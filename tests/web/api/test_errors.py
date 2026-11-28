@@ -1312,7 +1312,29 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
     "an equals sign for a limit": (
         "api_limits",
         _typed("T + P = 200"),
-        "The limit 'T + P = 200' cannot be read: write <= for at most, and >= for at least.",
+        (
+            "The limit 'T + P = 200' cannot be read: write <= for at most, and >= for at least. T and P add up to "
+            "200, so they are one factor: leave P out, as it is 200 minus T."
+        ),
+    ),
+    "an equals sign for three factors that add up": (
+        "api_limits",
+        _typed("T + P + T = 200"),
+        (
+            "The limit 'T + P + T = 200' cannot be read: write <= for at most, and >= for at least. Factors that "
+            "add up to a total are the parts of a mixture: choose a mixture design, or leave one out, as it is the "
+            "total minus the others."
+        ),
+    ),
+    "an equals sign with no sum": (
+        "api_limits",
+        _typed("T = 2*P"),
+        "The limit 'T = 2*P' cannot be read: write <= for at most, and >= for at least.",
+    ),
+    "an inequality's signs the wrong way round": (
+        "api_limits",
+        _typed("T + P =< 200"),
+        "The limit 'T + P =< 200' cannot be read: write <= for at most, and >= for at least.",
     ),
     "an unclosed bracket": (
         "api_limits",
@@ -1668,7 +1690,9 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _blend(FACTORS[0]),
         (
             "Factor T runs from 150 to 200, which is no proportion: each component of a mixture lies between 0 and "
-            "1, and a mixture on this page takes no process variables, such as a temperature."
+            "1, and a mixture on this page takes no process variables, such as a temperature. To study one, leave "
+            "a component out (it is what the others leave) and choose an optimal design; where two or more "
+            "components stay, add a limit on their sum."
         ),
     ),
     "mixture: a word for a bound": (

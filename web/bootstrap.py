@@ -1281,7 +1281,9 @@ def _components(spec: dict) -> list[Factor]:
         if low < -PROPORTION_TOLERANCE or high > 1 + PROPORTION_TOLERANCE:
             raise ValueError(
                 f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
-                "lies between 0 and 1, and a mixture on this page takes no process variables, such as a temperature."
+                "lies between 0 and 1, and a mixture on this page takes no process variables, such as a temperature. "
+                "To study one, leave a component out (it is what the others leave) and choose an optimal design; "
+                "where two or more components stay, add a limit on their sum."
             )
         if not low < high:
             raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
@@ -1372,6 +1374,8 @@ _UNWRITTEN_PRODUCT = re.compile(r"(?<![\w.])(\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)\s*(
 
 #: An equals sign on its own, or a comparison written backwards, as =< or =>.
 _EQUALS = re.compile(r"=<|=>|(?<![<>=!])=(?!=)")
+# Two factors set to a total, "Zinc + Binder = 100": what a reader with the two parts of a recipe types.
+_TWO_TO_A_TOTAL = re.compile(r"\s*([^\W\d]\w*)\s*\+\s*([^\W\d]\w*)\s*=\s*(\d+\.?\d*)\s*")
 
 #: How each comparison a limit cannot make is written.
 _NOT_A_LIMIT = {ast.Eq: "==", ast.NotEq: "!=", ast.Is: "is", ast.IsNot: "is not", ast.In: "in", ast.NotIn: "not in"}
@@ -1570,11 +1574,27 @@ def _misread(text: str, error: Exception) -> str:
     """Say what to change in a limit Python cannot read, for the slips a reader makes most."""
     if found := _UNWRITTEN_PRODUCT.search(text):
         return f"write {found[1]}*{found[2]} for {found[1]} times {found[2]}."
-    if _EQUALS.search(text):
-        return "write <= for at most, and >= for at least."
+    if found := _EQUALS.search(text):
+        return "write <= for at most, and >= for at least." + (_adds_up(text) if found[0] == "=" else "")
     message = str(getattr(error, "msg", error))
     return (
         "check it for a missing number, factor or bracket." if message.startswith("invalid syntax") else f"{message}."
+    )
+
+
+def _adds_up(text: str) -> str:
+    """Say what to do with factors that add up to a total, which is what an equality with a sum says; else ""."""
+    if found := _TWO_TO_A_TOTAL.fullmatch(text):
+        first, second, total = found.groups()
+        return (
+            f" {first} and {second} add up to {total}, so they are one factor: leave {second} out, as it is "
+            f"{total} minus {first}."
+        )
+    if "+" not in text.partition("=")[0]:
+        return ""
+    return (
+        " Factors that add up to a total are the parts of a mixture: choose a mixture design, or leave one out, as "
+        "it is the total minus the others."
     )
 
 

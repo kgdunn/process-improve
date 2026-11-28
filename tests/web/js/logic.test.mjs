@@ -1604,6 +1604,7 @@ describe("a mixture's components", () => {
     assert.equal(componentProblem({ name: "A", low: "0.1", high: "0.6" }), "");
     assert.match(componentProblem({ name: "A", low: "", high: "most" }), /^A: enter its lower and upper proportions as numbers/);
     assert.match(componentProblem({ name: "T", low: "150", high: "200" }), /^T runs from 150 to 200, which is no proportion/);
+    assert.match(componentProblem({ name: "T", low: "150", high: "200" }), /leave a component out .* and choose an optimal design/);
     assert.equal(componentProblem({ name: "A", low: "0.6", high: "0.4" }), "A: its lower proportion must be below its upper proportion.");
     assert.match(componentProblem({ name: "", low: "inf", high: "" }), /^A component without a name:/);
   });
