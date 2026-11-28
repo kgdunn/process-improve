@@ -699,7 +699,7 @@ Also:
 - **Lines named where they end.** A chart of four lines or fewer names each line at its end, in
   its color, beside the legend, where its card is wide enough.
 - **Save or copy a figure.** Take an image file, or an image on the clipboard to paste, for a
-  report or a slide.
+  report or a slide. Each chart says so on its card: "Save", beside "Expand".
   - *Details:* A PNG or an SVG in the shape shown, under its title: on white in the light
     theme's colors, whatever the page shows, or on the dark theme's background when "Dark
     background" is ticked, for a dark slide.

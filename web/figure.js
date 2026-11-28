@@ -301,11 +301,13 @@ async function show(div) {
 /**
  * Open the chart drawn in ``div`` in a window of its own, under its card's heading and over its caption. It is
  * drawn again there from what the page drew it from, with the code that draws it, when it has some. From there the
- * reader steps to the charts beside it on the page.
+ * reader steps to the charts beside it on the page. ``at`` names one of the window's buttons (its ``data-do``) to
+ * put the keyboard at, for a reader who opened it to save the figure.
  */
-export async function openFigure(div) {
+export async function openFigure(div, at) {
   if (!figureOf(div)) return;
   if (!dialog) build();
   if (!dialog.open) dialog.showModal();
   await show(div);
+  if (at) part(`[data-do=${at}]`).focus(); // opened to save the figure: the keyboard is at the way to
 }

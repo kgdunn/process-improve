@@ -1280,7 +1280,9 @@ table.runs input.setting { width: 5.5em; }
 .chart__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 6px; }
 /* The title takes the left, and what follows it the right: the views, and the button that opens the figure's own window. */
 .chart__head h3, .chart__head h4 { margin: 0; flex: 1 1 8em; min-width: 0; }
-.chart__head .expand { margin-left: auto; font-size: 0.85rem; }
+/* Save and Expand, at the right of the heading: the two stay together on one line. */
+.chart__does { margin-left: auto; display: flex; gap: 2px; white-space: nowrap; }
+.chart__does .link { font-size: 0.85rem; }
 .views { display: inline-flex; border: 1px solid var(--line); border-radius: var(--corner); overflow: hidden; }
 .views button { border: none; border-radius: 0; padding: 4px 10px; font-size: 0.85rem; background: var(--bg); color: var(--muted); }
 .views button + button { border-left: 1px solid var(--line); }
