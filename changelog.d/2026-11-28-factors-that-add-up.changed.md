@@ -1,0 +1,1 @@
+- factori.al says the way through for a recipe with a process variable. A limit typed as an equality of two factors, such as `Zinc + Binder = 100`, names the factor to leave out, and a mixture design given a process variable says to leave a component out and choose an optimal design.

@@ -208,7 +208,8 @@ Also:
   - *Details:* Up to 8 inequalities in the factors' own units, such as `T + 25*P <= 250`. A
     limit can also be proposed from the corners you mark as not runnable. The picture is
     drawn for each pair of factors. A limit on numeric factors holds at every level of a
-    categorical factor beside them.
+    categorical factor beside them. Two factors typed as adding up to a total, `A + B = 100`,
+    are one factor: the app says which to leave out.
 - **A limit for one level.** A raw material that can only be dosed up to 1.5 %, or a catalyst
   that cannot run above a temperature: a limit that holds at one level of a categorical
   factor and not at the others. It is built from five choices, not typed. Ranges that do not
@@ -1277,6 +1278,9 @@ The library also does what the app leaves out:
 - **Recipes with process settings.** The parts of a recipe beside factors such as a
   temperature, in one design, and a recipe of more than 6 parts.
   - *Details:* Mixture components and process factors given to `generate_design` together.
+    In the app, leave one part of the recipe out, as it is what the others leave, and choose
+    an optimal design; where two or more parts stay, a limit holds their sum. The app says so
+    when a mixture design is given a process setting.
 - **Sources of variation.** How much of the spread in a result comes from the batch, the
   operator or the measurement.
   - *Details:* `variance_components`, and `multistratum_anova` for runs made in groups; each is
