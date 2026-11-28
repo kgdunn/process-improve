@@ -1262,6 +1262,9 @@ table.runs button.setting:focus-visible { outline: 2px solid var(--accent); outl
 table.runs button.setting.off { color: var(--ink); font-weight: 600; text-decoration: underline dotted var(--warn); }
 table.runs input.setting { width: 5.5em; }
 .off-plan { margin: 8px 0 0; }
+/* A run the reader made at settings of their own: a fold under the run sheet, a box for each factor in a row. */
+.own-run { margin: 8px 0 0; }
+.own-run .row { flex-wrap: wrap; }
 .off-plan button { margin-left: 6px; }
 /* A heading's units, under its name: the run sheet's factors and its response. */
 .col-unit { display: block; padding: 0 10px 4px; font-size: 0.75rem; font-weight: 400; color: var(--muted); }

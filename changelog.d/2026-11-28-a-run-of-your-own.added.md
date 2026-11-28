@@ -1,0 +1,1 @@
+- factori.al takes a run made at settings of your own, such as an exploratory run made before the design: "Add a run you made at other settings", under the run sheet. The run joins the sheet and the model is fitted on it with the design's runs. Under the model's equation, a link goes to the runs and their results in standard order, to check a number by hand.

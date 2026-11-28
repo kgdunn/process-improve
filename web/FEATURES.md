@@ -285,6 +285,14 @@ Also:
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level
     stay as planned. The planned setting is kept with the study, and one press puts every
     run back on the plan. A study with such a run is saved in study format 10.
+- **A run you made at other settings.** An exploratory run made before the design, or any run
+  made beside it, joins the run sheet: type the settings it was made at under the sheet, then
+  its result. The model is fitted on it with the design's runs.
+  - *Details:* "Add a run you made at other settings", under the run sheet: a box for each
+    numeric factor and a choice of level for a categorical one. The run may lie outside a
+    factor's range. The study is then one of runs as given. In a study run in blocks the run
+    is a block of its own. Not for a mixture, nor for a design with a factor that is hard to
+    change.
 - **Practice before you spend a run.** Simulated results from a process whose true behavior is
   known, to see whether the analysis finds it. You set the noise, simulate again for new noise,
   and show the true process when you want it.
@@ -408,6 +416,9 @@ Also:
   statistician". Learn reads in sentences until you open it.
   - *Details:* The heading stays as you leave it, open or closed, for the next fit and the
     next visit. The report holds every table either way.
+- **From the model to the runs it was fitted on.** Under the equation, a link goes to the run
+  sheet in standard order (Yates's order), with each run's settings and results, to check a
+  number by hand.
 - **The model as terms to press.** Under "For the statistician", every term the model may
   hold is there, with the model's own ticked. One press takes a term out or puts it in, and
   the answer, its checks and the findings follow.

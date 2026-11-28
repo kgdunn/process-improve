@@ -715,6 +715,16 @@
                back to the plan. -->
           <p id="off-plan" class="hint off-plan" tabindex="-1" hidden><span id="off-plan-says"></span>
             <button type="button" id="off-plan-back" class="link" hidden>Put the planned settings back</button></p>
+          <!-- A run the reader made at settings of their own, such as an exploratory run before the design (app.js
+               renderOwnRun, addOwnRun; bootstrap.add_runs, kind "own"): it joins the end of the run sheet, and the model
+               is fitted on it with the design's runs. -->
+          <details id="own-run" class="own-run" hidden>
+            <summary>Add a run you made at other settings</summary>
+            <p class="hint">An exploratory run made before this design, or any run made beside it. It joins the end of
+              the run sheet, where you type its result, and the model is fitted on it with the rest.</p>
+            <div id="own-run-settings" class="row"></div>
+            <p class="actions"><button type="button" id="own-run-add" class="button">Add the run</button></p>
+          </details>
           <!-- The rest of What if, under the run sheet: the numbers behind the What-if row, the curve, and the settings
                kept with the study. -->
           <section id="what-if" class="best what-if" aria-labelledby="h-what-if" hidden>

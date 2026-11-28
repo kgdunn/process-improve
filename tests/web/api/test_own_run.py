@@ -22,7 +22,9 @@ def test_a_run_made_at_other_settings_joins_the_end_of_the_run_sheet(api, held):
     assert {name: last[name] for name in MADE} == MADE, "as it was made, not rounded to the design's settings"
     assert last["Run order"] == len(held["rows"]) + 1
     assert last["Std order"] == len(held["rows"]) + 1
-    assert sheet.iloc[:-1].to_numpy().tolist() == run_sheet(held).to_numpy().tolist(), "the runs before are as they were"
+    assert sheet.iloc[:-1].to_numpy().tolist() == run_sheet(held).to_numpy().tolist(), (
+        "the runs before are as they were"
+    )
     assert grown["spec"]["design_type"] == "given", "the plan is then the runs as they are"
     assert f"Run {len(held['rows']) + 1} was made at settings of your own" in grown["facts"]["notes"][0]
 

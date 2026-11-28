@@ -3277,6 +3277,7 @@ function renderRuns() {
   };
   t.onpaste = pasteResults;
   renderOffPlan();
+  if (opened) renderOwnRun();
   renderBench();
   renderRunDone();
   if (opened) foldRunHow();
@@ -3455,6 +3456,48 @@ function renderOffPlan() {
   box.hidden = isMixture(d.spec.design_type) || !d.spec.factors.some((f) => !isCategorical(f));
   $("#off-plan-says").textContent = runs.length ? offPlanWords(runs) : "A run made at another setting than planned? Type the setting it was really made at over the planned one.";
   $("#off-plan-back").hidden = !runs.length;
+}
+
+/**
+ * A run the reader made at settings of their own, such as an exploratory run before the design: a box for each factor
+ * (a level to choose for a categorical one), under the run sheet. It is offered where Python takes it: not for a
+ * mixture, whose runs are blends, nor for a design that sets a factor once for each group of runs.
+ */
+function renderOwnRun() {
+  const spec = state.design.spec;
+  const fold = $("#own-run");
+  fold.hidden = isMixture(spec.design_type) || Boolean(spec.options?.hard_to_change?.length);
+  fold.open = false;
+  const boxes = spec.factors.map((f) => {
+    const label = el("label", "", "");
+    const box = el(isCategorical(f) ? "select" : "input", "", "");
+    box.dataset.factor = f.name;
+    if (isCategorical(f)) box.append(...levelsOf(f).map((level) => el("option", "", String(level))));
+    else Object.assign(box, { type: "number", step: "any", placeholder: `${f.low} to ${f.high}` });
+    const held = el("span", "with-unit", "");
+    held.append(box, ...(isCategorical(f) || !f.units ? [] : [el("span", "unit", f.units)]));
+    label.append(el("span", "", f.name), held);
+    return label;
+  });
+  $("#own-run-settings").replaceChildren(...boxes);
+}
+
+/** Add the run the boxes describe to the end of the run sheet, and put the keyboard in its first result. */
+async function addOwnRun() {
+  const boxes = [...$("#own-run-settings").querySelectorAll("[data-factor]")];
+  const blank = boxes.find((box) => box.tagName === "INPUT" && (box.value.trim() === "" || !Number.isFinite(Number(box.value))));
+  if (blank) {
+    setStatus(`Type the setting of ${blank.dataset.factor} the run was made at, as a number.`, "error");
+    blank.focus();
+    return;
+  }
+  const settings = Object.fromEntries(boxes.map((box) => [box.dataset.factor, box.tagName === "INPUT" ? Number(box.value) : box.value]));
+  const before = state.design.rows.length;
+  await addRuns("own", { settings });
+  if (state.design.rows.length === before) return; // refused: the status line says why
+  const result = $("#design-table").querySelector(`input[data-response][data-index="${before}"]`);
+  result?.scrollIntoView({ block: "center" });
+  result?.focus();
 }
 
 function resultsChanged() {
@@ -4554,6 +4597,7 @@ function renderAnalysis(reply) {
   const parts = [
     el("p", "equation", markedEquation(r.equation)),
     said("hint", mixture ? "In proportions: each component's share of the blend." : scale),
+    standardOrderLink(),
     ...noteList(fitLines(r), "fit"),
     el("h3", "", "Coefficients"),
     said("hint", "The most significant first, the intercept last."),
@@ -4637,6 +4681,27 @@ function renderAnalysis(reply) {
   out.replaceChildren(...shown, fold);
   if (pressed?.isConnected) pressed.focus();
   renderAnswer();
+}
+
+/**
+ * The way from the model to the runs it was fitted on: the run sheet in standard order (Yates's order), with each
+ * run's settings and results, for the reader who checks a coefficient by hand.
+ */
+function standardOrderLink() {
+  const link = el("button", "link", "The runs and their results, in standard order");
+  link.type = "button";
+  link.id = "standard-order";
+  link.onclick = () => {
+    showPhase("run");
+    const t = $("#design-table");
+    const sort = [...t.querySelectorAll("th[aria-sort] button.sort")].find((button) => button.textContent.trim() === "Std order");
+    if (sort && sort.parentElement.getAttribute("aria-sort") !== "ascending") sort.click();
+    t._body?.rows[0]?.scrollIntoView({ block: "center" });
+    sort?.focus({ preventScroll: true });
+  };
+  const line = el("p", "hint", "");
+  line.append("To check a number by hand:", link);
+  return line;
 }
 
 const STATISTICIAN_KEY = "factorial-statistician";
@@ -8937,12 +9002,13 @@ async function addRuns(kind, more = {}) {
   scheduleSave();
   await analyseRuns();
   if (state.design !== design) return; // nor is a study that took the page during the analysis told of these runs
+  const [runs, their] = added === 1 ? ["1 run", "its result"] : [`${added} runs`, "their results"];
   if (practice) {
-    setStatus(`${added} runs added at the end of the run sheet, their results simulated.`);
+    setStatus(`${runs} added at the end of the run sheet, ${their} simulated.`);
     return;
   }
   showPhase("run");
-  setStatus(`${added} runs added at the end of the run sheet: enter their results in [Run].`);
+  setStatus(`${runs} added at the end of the run sheet: enter ${their} in [Run].`);
 }
 
 /**
@@ -10927,6 +10993,7 @@ $("#welcome-example").onclick = () => $("#show-example").click();
 $("#welcome-import").onclick = () => $("#import-data").click();
 $("#run-example").onclick = runExample;
 $("#off-plan-back").onclick = backOnPlan;
+$("#own-run-add").onclick = addOwnRun;
 // The ladder's pressed step follows the two settings that tell its steps apart, however they are changed.
 for (const id of ["#n_center_points", "#resolution"]) for (const kind of ["input", "change"]) $(id).addEventListener(kind, renderLadder);
 // A reader sent a link to the worked example lands in its results, far from the menu: the way to a study of their own
