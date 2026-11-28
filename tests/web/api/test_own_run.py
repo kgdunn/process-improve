@@ -1,0 +1,81 @@
+"""A run the reader made at settings of their own: ``api_add_runs`` with the kind ``own``.
+
+A chemist's first runs are often exploratory: made before the design, at settings no design holds. Such a run joins
+the end of the run sheet, as it was made, and the model is fitted on it with the design's runs.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.web._support import FACTORS, held_of, run_sheet
+
+MADE = {"T": 163, "P": 1.4, "F": 12.5}
+
+
+def test_a_run_made_at_other_settings_joins_the_end_of_the_run_sheet(api, held):
+    grown = api.ok("api_add_runs", {**held, "kind": "own", "settings": MADE})
+    assert grown["added"] == 1
+    assert grown["n_runs"] == len(held["rows"]) + 1
+    sheet = run_sheet(grown)
+    last = sheet.iloc[-1]
+    assert {name: last[name] for name in MADE} == MADE, "as it was made, not rounded to the design's settings"
+    assert last["Run order"] == len(held["rows"]) + 1
+    assert last["Std order"] == len(held["rows"]) + 1
+    assert sheet.iloc[:-1].to_numpy().tolist() == run_sheet(held).to_numpy().tolist(), "the runs before are as they were"
+    assert grown["spec"]["design_type"] == "given", "the plan is then the runs as they are"
+    assert f"Run {len(held['rows']) + 1} was made at settings of your own" in grown["facts"]["notes"][0]
+
+
+def test_the_model_is_fitted_on_it_with_the_design_s_runs(api, held, simulated):
+    grown = api.ok("api_add_runs", {**held, "responses": simulated["responses"], "kind": "own", "settings": MADE})
+    responses = [*simulated["responses"], 61.0]
+    fit = api.ok("api_analyze_runs", {**held_of(grown), "responses": responses})
+    assert len(fit["diagnostics"]) == len(responses), "a run of the fit like any other"
+    assert fit["diagnostics"][-1]["run"] == len(responses)
+
+
+def test_an_exploratory_run_may_lie_outside_a_factor_s_range_and_the_sheet_says_so(api, held):
+    grown = api.ok("api_add_runs", {**held, "kind": "own", "settings": {**MADE, "T": 140}})
+    assert grown["outside_range"] == ["T"]
+    assert run_sheet(grown).iloc[-1]["T"] == 140
+
+
+def test_a_categorical_factor_takes_the_level_the_run_was_made_at(api):
+    factors = [*FACTORS[:2], {"name": "S", "type": "categorical", "levels": ["old", "new"]}]
+    design = api.ok("api_make_design", {"design_type": "full_factorial", "factors": factors})
+    grown = api.ok("api_add_runs", {**held_of(design), "kind": "own", "settings": {"T": 170, "P": 2.5, "S": "new"}})
+    last = run_sheet(grown).iloc[-1]
+    assert (last["T"], last["P"], last["S"]) == (170, 2.5, "new")
+
+
+@pytest.mark.parametrize("settings", [None, {}, {"T": 160, "P": 2}, {**MADE, "F": "fast"}, {**MADE, "F": True}])
+def test_a_setting_that_is_no_number_is_asked_for_by_its_factor_s_name(api, held, settings):
+    error = api.error("api_add_runs", {**held, "kind": "own", "settings": settings})
+    missing = "T" if not settings else "F"
+    assert error == f"Type the setting of {missing} the run was made at, as a number."
+
+
+def test_a_run_past_a_limit_on_the_settings_is_refused(api):
+    spec = {"design_type": "d_optimal", "factors": FACTORS, "constraints": [{"expression": "T + 25*P <= 250"}]}
+    design = api.ok("api_make_design", spec)
+    error = api.error("api_add_runs", {**held_of(design), "kind": "own", "settings": {"T": 200, "P": 3, "F": 15}})
+    assert error == "A run at these settings would fall outside your limits on the settings."
+
+
+@pytest.mark.parametrize(
+    "more",
+    [{"kind": "own", "settings": MADE}, {"kind": "suggested", "n_runs": 1}],
+    ids=["a run of the reader's own", "a run a model of every run suggests"],
+)
+def test_in_a_study_run_in_blocks_a_run_added_later_is_a_block_of_its_own_and_the_model_still_fits(api, more):
+    """A run of the design with no block could not be fitted: made at another time, it is in a block of its own."""
+    design = api.ok("api_make_design", {"design_type": "full_factorial", "factors": FACTORS, "n_blocks": 2})
+    held = held_of(design)
+    held["spec"] = {**held["spec"], "response_info": {"goal": "maximize"}}
+    results = [60.0 + (i * 7) % 11 for i in range(len(held["rows"]))]
+    grown = api.ok("api_add_runs", {**held, "responses": results, **more})
+    assert run_sheet(grown).iloc[-1]["Block"] == 3
+    assert grown["spec"]["options"]["n_blocks"] == 3
+    fit = api.ok("api_analyze_runs", {**held_of(grown), "responses": [*results, 70.0]})
+    assert len(fit["diagnostics"]) == len(results) + 1
