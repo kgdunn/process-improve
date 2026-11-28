@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.web.e2e._page import open_question, reveal, run_sheet, sort_by, type_results
+from tests.web.e2e._page import generate, open_question, practise, reveal, run_sheet, sort_by, type_results
 
 
 def sorted_on(page) -> dict[str, str]:
@@ -143,6 +143,31 @@ def test_learn_points_to_the_what_if_row_over_the_runs(page):
         "(() => { const box = document.querySelector('#what-if-settings').getBoundingClientRect();"
         " return box.top < innerHeight && box.bottom > 0; })()"
     )
+
+
+FOLD = "#run-how"
+
+
+def test_a_study_that_opens_with_every_result_in_folds_how_results_come_in(page):
+    """The worked example has nothing to enter: its run sheet comes sooner, and the fold is a press away."""
+    page.click("#go-run")
+    assert page.get_attribute(FOLD, "open") is None
+    assert page.text_content(f"{FOLD} > summary") == "Enter or simulate results"
+    assert page.is_hidden("#tab-simulate")
+    assert page.is_visible("#run-source"), "where the results came from is still said, under the fold"
+    page.click(f"{FOLD} > summary")
+    assert page.is_visible("#tab-simulate")
+    assert page.is_visible("#simulate")
+
+
+def test_a_new_run_sheet_has_how_results_come_in_open_and_simulating_leaves_it_open(blank_page):
+    page = blank_page
+    generate(page)
+    assert page.get_attribute(FOLD, "open") is not None, "runs wait for their results"
+    practise(page)
+    page.click("#go-run")
+    assert page.get_attribute(FOLD, "open") is not None, "it does not shut under a hand that is simulating"
+    assert page.is_visible("#simulate")
 
 
 def test_a_typed_result_survives_a_sort(page):

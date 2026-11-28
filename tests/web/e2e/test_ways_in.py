@@ -40,7 +40,7 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
     assert page.text_content("#h-welcome") == "Find out what really makes the difference."
     assert page.locator("#welcome button").all_text_contents() == [
         "Start my first experiment",
-        "See a finished one",
+        "See a worked example",
         "Analyze data you have",
     ]
     assert page.locator("#welcome .welcome__promise li").all_text_contents() == [

@@ -288,8 +288,11 @@ Also:
   known, to see whether the analysis finds it. You set the noise, simulate again for new noise,
   and show the true process when you want it.
   [Show me](https://factori.al/?example=worked&show=panel-simulate)
-  - *Details:* Six processes with a known true model: A typical process, Main effects only, An
-    interaction, A maximum inside the ranges, Nothing active, and A random process. A mixture
+  - *Details:* The tabs to enter or to simulate results are one fold, "Enter or simulate
+    results": open while runs wait for a result, and closed when a study opens with every
+    result in, so its run sheet comes sooner. Six processes with a known true model: A typical
+    process, Main effects only, An interaction, A maximum inside the ranges, Nothing active,
+    and A random process. A mixture
     has one of its own (a synergy and an antagonism).
 - **A whole curve as a result.** A response that is a curve at each run, such as a spectrum
   or a color over time, pasted under the run sheet.
@@ -369,7 +372,8 @@ Also:
   highest Yield there: 68.25% (95% confidence interval for the mean: 66.17 to 70.33%)." The
   evidence follows it.
   [Show me](https://factori.al/?example=worked&show=answer)
-  - *Details:* The numbers are those of the best settings further down. With no goal to
+  - *Details:* Under the answer, "Try other settings" goes to the What-if row, over the runs
+    in Run. The numbers are those of the best settings further down. With no goal to
     reach, the answer is the factor that matters most. The report opens with the same answer.
     Beside the answer, where it sits: a line for each numeric factor, from the low end of its
     range to the high, with the setting as a point on it. For two or three numeric factors
@@ -918,7 +922,8 @@ Also:
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
   - *Details:* The glossary holds 80 terms. A definition opens on a hover, a press or the
-    keyboard.
+    keyboard. A touch screen is told once that a press and hold opens it: when the reader
+    first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
   - *Details:* 63 of the 80 terms have the link, and so do a design's name in the list of
@@ -983,7 +988,8 @@ Also:
 - **The worked example.** It opens at once, and can be run again in the tab. Its banner has
   a button, "Start my own study", for a reader sent a link to it.
   - *Details:* A reactor's yield, studied over Temperature, Pressure and Flow in the 15 runs
-    of a Box-Behnken design.
+    of a Box-Behnken design. The welcome's button to it reads "See a worked example". On a
+    phone its banner is one line, so the answer under it is on the first screen.
 - **Practice on a known process.** It shows the true model beside the fitted one.
 - **The user guide.** This list, as a page of the app. A point that ends with Show me
   opens the app on an example of it, at the part of the page that has it. Each of the 17

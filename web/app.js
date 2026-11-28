@@ -3218,7 +3218,8 @@ function renderRuns() {
   // Each row is a run, by its place in the order the runs are made, as the analysis and the charts name it.
   const order = d.columns.indexOf("Run order");
   t._run = (row) => (order < 0 ? row.index + 1 : row[order]);
-  if (t._design !== d) pressRun(null); // a run marked in the design before is none of this one's
+  const opened = t._design !== d; // this study's run sheet is drawn for the first time
+  if (opened) pressRun(null); // a run marked in the design before is none of this one's
   t._design = d;
   // A numeric factor's setting can be typed over with the setting the run was really made at. A mixture's cannot:
   // its proportions sum to one, so one cannot change alone.
@@ -3278,9 +3279,20 @@ function renderRuns() {
   renderOffPlan();
   renderBench();
   renderRunDone();
+  if (opened) foldRunHow();
   describeSource();
   renderBadges();
   renderCurves();
+}
+
+/**
+ * Fold how the results come in (Run's tabs to enter or simulate them) for a study that arrives with every result in:
+ * it has nothing to enter, and its run sheet comes sooner. Open while runs still wait for a result. It is set when a
+ * study is put on the page, and left as the reader has it from then on, so it never shuts under a hand that is
+ * simulating.
+ */
+function foldRunHow() {
+  $("#run-how").open = $("#run-done").hidden;
 }
 
 /** What each column of the run sheet holds: a factor's setting, a response's result, or another (an order, a block). */
@@ -3862,6 +3874,7 @@ function renderWhere() {
   }
   $("#goals").hidden = offered.length < 2; // one goal is no choice: its panel stands under the dials
   $("#what-if-link").hidden = $("#what-if").hidden;
+  $("#answer-what-if").hidden = $("#what-if").hidden; // the answer card's way to the same row
   $("#where").hidden = $("#what-if").hidden && !offered.length;
 }
 
@@ -9021,6 +9034,7 @@ async function showBuiltExample() {
   state.overlayTriangle = null;
   state.plotlyJs = example.plots.plotly_js;
   renderRuns();
+  foldRunHow(); // the example's results came after its design: it arrives with every one in
   renderTruth();
   showResultsCode();
   state.analysis = example.analysis;
@@ -10678,12 +10692,22 @@ applyMode(MODES.includes(document.documentElement.dataset.mode) ? document.docum
 
 // ---------------------------------------------------------------- wiring
 installTerms(GLOSSARY, CONTEXT);
-// A press and hold is not something a page shows, so a touch screen is told of it once, on a first visit.
+// A press and hold is not something a page shows, so a touch screen is told of it once, on a first visit: when the
+// reader first scrolls, so the tip lies over no part of the first screen they read. The page's own scrolls, as it
+// settles, are over by then.
 const TERMS_HINTED = "factorial-terms-hinted";
+const TERMS_HINT_AFTER = 2000; // ms
 try {
   if (window.matchMedia("(pointer: coarse)").matches && !localStorage.getItem(TERMS_HINTED)) {
-    localStorage.setItem(TERMS_HINTED, "yes");
-    setTimeout(() => toast("Press and hold a dotted word to see what it means."), 1500);
+    const hint = () => {
+      try {
+        localStorage.setItem(TERMS_HINTED, "yes");
+      } catch {
+        /* storage refused since: told again on the next visit */
+      }
+      toast("Press and hold a dotted word to see what it means.");
+    };
+    setTimeout(() => window.addEventListener("scroll", hint, { once: true, passive: true }), TERMS_HINT_AFTER);
   }
 } catch {
   /* storage refused: no hint, rather than one on every visit */
@@ -10967,6 +10991,7 @@ window.addEventListener("resize", () => mapFloats && floatMap(mapPlace)); // hel
 }
 whatIfBody.addEventListener("click", whatIfPressed);
 $("#to-what-if").onclick = goToWhatIf;
+$("#answer-what-if").onclick = goToWhatIf;
 $("#what-if-keep").addEventListener("submit", keepWhatIf);
 $("#what-if-kept-list").addEventListener("click", keptPressed);
 $("#balance-reset").onclick = () => {

@@ -41,6 +41,13 @@ def reveal(page: Any, selector: str) -> None:  # noqa: ANN401 - a Playwright Pag
     pane = page.evaluate("(s) => document.querySelector(s)?.closest('[data-pane]')?.dataset.pane ?? null", selector)
     if pane and page.get_attribute("#workspace", "data-phase") != pane:
         page.click(f"#go-{pane}")
+    # In Run, how the results come in is folded when a study opens with every result in: a part inside it is shown by
+    # pressing the fold open.
+    folded = (
+        "(s) => { const fold = document.querySelector(s)?.closest('#run-how'); return Boolean(fold && !fold.open); }"
+    )
+    if page.evaluate(folded, selector):
+        page.click("#run-how > summary")
     goal = page.evaluate("(s) => document.querySelector(s)?.closest('[data-goal]')?.dataset.goal ?? null", selector)
     if not goal:
         return
