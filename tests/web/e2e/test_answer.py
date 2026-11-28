@@ -66,6 +66,35 @@ def test_the_answer_leads_to_the_panel_of_the_best_settings(page):
     assert 0 <= top < 400, "the best settings, under the bar"
 
 
+def test_the_answer_leads_to_the_what_if_row_to_try_other_settings(page):
+    assert page.text_content("#answer-what-if") == "Try other settings"
+    page.click("#answer-what-if")
+    assert page.get_attribute("#workspace", "data-phase") == "run", "the What-if row is over the runs, in Run"
+    page.wait_for_function(
+        "(() => { const row = document.querySelector('#what-if-settings tr.what-if-row').getBoundingClientRect();"
+        " return row.top >= 0 && row.bottom <= innerHeight; })()"
+    )
+
+
+@pytest.mark.parametrize(
+    "context_options", [{"viewport": {"width": 390, "height": 664}, "is_mobile": True, "has_touch": True}]
+)
+def test_on_a_phone_the_worked_example_s_banner_is_one_line_and_nothing_lies_on_the_answer(page):
+    banner = page.locator("#demo-banner").bounding_box()
+    assert banner["height"] <= 56, "its name and its two buttons, on one line"
+    assert page.locator("#demo-banner .banner__more").first.is_hidden(), "what it was computed with is left out here"
+    for button, name in (("#example-new", "Start my own study"), ("#run-example", "Run it again in your browser")):
+        assert page.text_content(button) == name, "the button's whole name is still its own"
+        assert page.get_attribute(button, "aria-label") == name
+        box = page.locator(button).bounding_box()
+        assert banner["x"] <= box["x"]
+        assert box["x"] + box["width"] <= banner["x"] + banner["width"], "inside the banner"
+    answer = page.locator("#answer-expect").bounding_box()
+    assert answer["y"] + answer["height"] <= 664, "the answer's two sentences are on the first screen"
+    page.wait_for_timeout(2_500)  # longer than the tip about dotted words once waited
+    assert page.is_hidden("#toast"), "and the tip waits for a scroll: it lies on no part of them"
+
+
 def test_with_no_goal_to_reach_the_answer_is_what_matters_most(page):
     open_question(page)
     page.select_option("#response-goal", "learn")

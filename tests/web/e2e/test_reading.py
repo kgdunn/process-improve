@@ -386,10 +386,17 @@ def test_every_dotted_word_has_a_definition_its_control_describes(page):
 
 @pytest.mark.parametrize("context_options", [PHONE])
 def test_a_phone_is_told_once_that_a_dotted_word_opens_its_definition(context, site):
+    """Told when the reader first scrolls, so the tip lies over no part of the first screen they read."""
     page = context.new_page()
     page.goto(site)
+    page.wait_for_function("window.__pi.count('api_catalogue') === 1 && window.__pi.idle()")
+    page.wait_for_timeout(2_500)
+    assert page.text_content("#toast") != HINT, "not over the first screen"
+    page.evaluate("scrollBy(0, 200)")
     page.wait_for_function(f"document.querySelector('#toast').textContent === {HINT!r}")
     page.reload()
     page.wait_for_function("window.__pi.count('api_catalogue') === 1 && window.__pi.idle()")
-    page.wait_for_timeout(2_000)
+    page.wait_for_timeout(2_500)
+    page.evaluate("scrollBy(0, 200)")
+    page.wait_for_timeout(500)
     assert page.text_content("#toast") != HINT, "once, on a first visit"
