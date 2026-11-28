@@ -34,6 +34,7 @@ def test_the_workbook_goes_out_and_comes_back_in_under_pyodide(page, demo, tmp_p
     runs = pd.read_excel(path, sheet_name="Runs")
     np.testing.assert_allclose(runs["Yield"], [float(row[-1]) for row in run_sheet(page)])
 
+    reveal(page, "#tab-real")  # folded, for a study with every result in: the reader presses it open
     page.click("#tab-real")
     page.set_input_files("#upload", path)
     page.wait_for_function("window.__pi.count('api_read_workbook') === 1")
