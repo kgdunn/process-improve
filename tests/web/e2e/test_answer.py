@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web.e2e._page import generate, open_question, reveal, settled
+from tests.web.e2e._page import WIDE_FONT, generate, open_question, reveal, settled
 
 RUN = "Run at Temperature = 200 degC, Pressure = 1 bar and Flow = "
 EXPECT = "The model predicts the highest Yield there: "
@@ -77,9 +77,11 @@ def test_the_answer_leads_to_the_what_if_row_to_try_other_settings(page):
 
 
 @pytest.mark.parametrize(
-    "context_options", [{"viewport": {"width": 390, "height": 664}, "is_mobile": True, "has_touch": True}]
+    "context_options", [{"viewport": {"width": 360, "height": 640}, "is_mobile": True, "has_touch": True}]
 )
 def test_on_a_phone_the_worked_example_s_banner_is_one_line_and_nothing_lies_on_the_answer(page):
+    """On a small phone, in a font as wide as a device's own may be: the test's machine and a phone differ in theirs."""
+    page.add_style_tag(content=WIDE_FONT)
     banner = page.locator("#demo-banner").bounding_box()
     assert banner["height"] <= 56, "its name and its two buttons, on one line"
     assert page.locator("#demo-banner .banner__more").first.is_hidden(), "what it was computed with is left out here"
@@ -90,7 +92,7 @@ def test_on_a_phone_the_worked_example_s_banner_is_one_line_and_nothing_lies_on_
         assert banner["x"] <= box["x"]
         assert box["x"] + box["width"] <= banner["x"] + banner["width"], "inside the banner"
     answer = page.locator("#answer-expect").bounding_box()
-    assert answer["y"] + answer["height"] <= 664, "the answer's two sentences are on the first screen"
+    assert answer["y"] + answer["height"] <= 640, "the answer's two sentences are on the first screen"
     page.wait_for_timeout(2_500)  # longer than the tip about dotted words once waited
     assert page.is_hidden("#toast"), "and the tip waits for a scroll: it lies on no part of them"
 

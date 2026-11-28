@@ -676,15 +676,16 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
    the reader's own and run the example again. */
 #demo-banner:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 #demo-banner .actions { margin: 0; }
-/* On a phone the banner is one line: its name and two small buttons, so the answer under it is on the first screen. */
+/* On a phone the banner is one line: its name and two small buttons, so the answer under it is on the first screen.
+   It is sized to stay one line on a phone 360 pixels wide in a font as wide as a device's own may be. */
 @media (max-width: 600px) {
   #demo-banner .banner__more { display: none; }
-  #demo-banner .banner__name { display: inline-block; font-weight: 600; }
+  #demo-banner .banner__name { display: inline-block; }
   #demo-banner .banner__name::first-letter { text-transform: uppercase; }
-  #demo-banner:not([hidden]) { padding: 6px 8px; gap: 4px 6px; }
+  #demo-banner:not([hidden]) { padding: 6px; gap: 4px 6px; }
   #demo-banner p { margin: 0; white-space: nowrap; }
   #demo-banner .actions { flex-wrap: nowrap; gap: 4px; }
-  #demo-banner .actions button { padding: 5px 7px; font-size: 0.82rem; white-space: nowrap; }
+  #demo-banner .actions button { padding: 5px; font-size: 0.82rem; white-space: nowrap; }
 }
 /* How the results come in, in Run: a fold like the one over it ("One run at a time"). */
 .run-how > summary { font-weight: 600; }
