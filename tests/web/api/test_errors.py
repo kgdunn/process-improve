@@ -1671,6 +1671,16 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _runs(kind="recommended"),  # the worked example's results call for a new study, not runs added to this one
         "The results call for no runs to add to this study: see what the next step says.",
     ),
+    "add runs: a run of the reader's own with a setting left blank": (
+        "api_add_runs",
+        lambda ex: {**ex["held"], "kind": "own", "settings": {"T": 160, "P": 2}},
+        "Type the setting of F the run was made at, as a number.",
+    ),
+    "add runs: a run of the reader's own at no level of a categorical factor": (
+        "api_add_runs",
+        _supplied(kind="own", settings={"T": 160, "S": "newest"}),
+        "Choose the level of S the run was made at: A or B.",
+    ),
     "add runs: a mixture": (
         "api_add_runs",
         _mixed(kind="replicate"),

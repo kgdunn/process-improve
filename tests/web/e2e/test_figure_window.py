@@ -128,6 +128,25 @@ def test_every_chart_has_a_button_that_opens_it_in_a_window_of_its_own(page):
     )
 
 
+def test_every_chart_says_it_can_be_saved_and_the_press_opens_its_window_at_the_way_to(page):
+    """A reader sees on the card that a figure can be taken into a slide: "Save", beside Expand, on one line."""
+    open_more(page)
+    cards = page.locator("#charts figure.chart")
+    assert cards.locator(".chart__head .save-figure").count() == cards.count(), "on every chart"
+    card = page.locator("figure[data-chart=main_effects]")
+    assert card.locator(".chart__head .chart__does button").all_text_contents() == ["Save", "Expand"]
+    save, widen = (card.locator(f".chart__does .{name}").bounding_box() for name in ("save-figure", "expand"))
+    assert save["y"] == widen["y"], "the two on one line"
+    assert save["x"] + save["width"] <= widen["x"]
+    card.locator(".save-figure").click()
+    page.wait_for_function(SHOWN)
+    assert page.text_content("#figure-title") == "Average result at each setting"
+    assert page.evaluate("document.activeElement.dataset.do") == "png", "the keyboard is at the window's Save image"
+    with page.expect_download() as png:
+        page.keyboard.press("Enter")
+    assert png.value.suggested_filename == "average-result-at-each-setting.png"
+
+
 def test_the_window_s_module_is_loaded_once_a_chart_is_drawn_and_the_browser_is_idle(page):
     """The page's start waits for none of it, and the copy kept for use without a network copies what a visit loaded."""
     loaded = (

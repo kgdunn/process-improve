@@ -572,20 +572,31 @@ function offerWindow(div) {
     else div.before(head);
     if (heading) head.append(heading);
   }
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "link expand";
-  button.textContent = "Expand";
-  button.setAttribute("aria-label", "Expand this figure: open it in a window of its own, to look at it closely");
-  button.onclick = async () => {
-    try {
-      (await figureWindow()).openFigure(div);
-    } catch {
-      button.textContent = "Could not open: no network";
-      setTimeout(() => (button.textContent = "Expand"), 4000);
-    }
+  // Two ways into the window: to look at the figure closely, and to save or copy it, which the window does. "Save"
+  // is on the card so that a reader sees a figure can be taken into a report or a slide. The two keep one line.
+  const offer = (cls, words, label, at) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `link ${cls}`;
+    button.textContent = words;
+    button.setAttribute("aria-label", label);
+    button.onclick = async () => {
+      try {
+        await (await figureWindow()).openFigure(div, at);
+      } catch {
+        button.textContent = "Could not open: no network";
+        setTimeout(() => (button.textContent = words), 4000);
+      }
+    };
+    return button;
   };
-  head.append(button);
+  const does = document.createElement("span");
+  does.className = "chart__does";
+  does.append(
+    offer("save-figure", "Save", "Save or copy this figure as an image: it opens in a window of its own, with the ways to save it", "png"),
+    offer("expand", "Expand", "Expand this figure: open it in a window of its own, to look at it closely"),
+  );
+  head.append(does);
 }
 
 /** The light theme's colors, as style.css gives them: a report is read on white, whatever theme the page shows. */

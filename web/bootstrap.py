@@ -12018,6 +12018,41 @@ def _plant_setting(factor: dict, value: float) -> float:
     return round(value, decimals) + 0.0
 
 
+#: What ``add_runs`` calls a run the reader made at settings of their own, such as an exploratory run before the design.
+OWN = "own"
+
+
+def _own_made(request: dict, spec: dict) -> dict[str, Any]:
+    """Make the run the reader made at settings of their own, as :func:`_extension` makes an extension's.
+
+    ``settings`` holds the run's value of each factor, in the factor's own units, or its level. The run may lie
+    outside a factor's range, as an exploratory run often does: the run sheet then says so. The study keeps its
+    model: such a run is one more to estimate it from, and to judge the noise by, not a reason to fit a larger one.
+    """
+    typed = request.get("settings")
+    typed = typed if isinstance(typed, dict) else {}
+    settings: dict[str, float | str] = {}
+    for factor in spec["factors"]:
+        name, value = factor["name"], typed.get(factor["name"])
+        if _categorical(factor):
+            levels = [str(level) for level in _levels_of(factor)]
+            if str(value) not in levels:
+                raise ValueError(f"Choose the level of {name} the run was made at: {_listed(levels, 'or')}.")
+            settings[name] = str(value)
+        else:
+            number = None if isinstance(value, bool) else _number(value)
+            if number is None:
+                raise ValueError(f"Type the setting of {name} the run was made at, as a number.")
+            settings[name] = number
+    return {
+        "kind": OWN,
+        "new": _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float),
+        "said": "Run {first} was made at settings of your own, and the model is fitted on it with the rest.",
+        "model": spec["model"],
+        "blocked": False,
+    }
+
+
 def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str, Any]:
     """Make the runs :func:`suggest_runs` suggests, as :func:`_extension` makes an extension's, for the run sheet."""
     suggested = suggest_runs(request)["runs"]
@@ -12059,7 +12094,7 @@ def add_runs(request: dict) -> dict:
     returns it, with ``added``, the number of runs added.
     """
     kind = request.get("kind")
-    if kind not in EXTENSIONS and kind not in (RECOMMENDED, SUGGESTED):
+    if kind not in EXTENSIONS and kind not in (RECOMMENDED, SUGGESTED, OWN):
         raise ValueError(f"Unknown way to add runs {kind!r}.")
     spec, runs, design = _study_runs(request)
     made = _made_for(request, spec, design, kind)
@@ -12074,7 +12109,9 @@ def add_runs(request: dict) -> dict:
             row.insert(at, None if apart else 1)
     before = pd.DataFrame(rows, columns=columns)
     first_std, first_run = _last(before, "Std order") + 1, _last(before, "Run order") + 1
-    block = _last(before, BLOCK) + 1 if made["blocked"] else None
+    # In a study run in blocks, runs added later are a block of their own whatever their kind: made at another time,
+    # they are in none of the blocks before, and a run of the design with no block could not be fitted.
+    block = _last(before, BLOCK) + 1 if BLOCK in columns else None
     # The study's seed plus the runs before, so each set of runs added has an order of its own. A study saved before
     # studies had a seed keeps the page's one seed, as its report says.
     seed = (spec.get("options") or {}).get("random_state")
@@ -12140,6 +12177,8 @@ def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dic
         name = "The runs the results call for"
     elif kind == SUGGESTED:
         made, name = _suggested_made(request, spec, design), "The runs a model of every run suggests"
+    elif kind == OWN:
+        made, name = _own_made(request, spec), "A run at these settings"
     else:
         made = _extension(spec, design, kind)
         if made is None:

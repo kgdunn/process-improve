@@ -1,0 +1,1 @@
+- factori.al: in a study run in blocks, runs that a model of every run suggested were added with no block, and the analysis then refused the run sheet. Runs added later are now a block of their own.
