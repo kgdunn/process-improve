@@ -62,7 +62,10 @@ class RobustRegressionInput(BaseModel):
     )
     fit_intercept: bool = Field(
         True,
-        description="If true (default), fit an intercept term. If false, force through origin.",
+        description=(
+            "If true (default), fit an intercept term. If false, fit the line through the origin: its slope is "
+            "the weighted median of y / x, weighted by |x|, the least-absolute-deviations line through the origin."
+        ),
     )
     n_boot: int | None = Field(
         None,

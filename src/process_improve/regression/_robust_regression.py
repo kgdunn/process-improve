@@ -110,6 +110,51 @@ def _repeated_median(x: np.ndarray, y: np.ndarray) -> float:
     return float(np.median(row_medians))
 
 
+def _slopes_through_origin(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """
+    Slope of the least-absolute-deviations line through the origin, for each row of ``x`` and ``y``.
+
+    A line through the origin has one parameter, and every point with ``x != 0`` proposes a
+    value for it: its ratio ``y / x``. The sum of the absolute residuals is
+    ``sum(|y - b x|) = sum(|x| |y / x - b|)``, which the weighted median of the ratios
+    minimizes, each ratio weighted by its ``|x|``. A point near the origin, whose ratio is
+    mostly noise, counts for little, and a point at ``x = 0`` says nothing about the slope:
+    its weight is zero.
+
+    Where the weights below and above a gap between two ratios are equal, every slope in the
+    gap fits equally well; the middle of the gap is returned, as ``np.median`` returns the
+    mean of the middle pair. With equal weights the result is ``np.median`` of the ratios.
+
+    Parameters
+    ----------
+    x, y : np.ndarray
+        Finite arrays of the same shape, 1-D or 2-D. A 1-D pair is one row.
+
+    Returns
+    -------
+    np.ndarray
+        One slope per row. NaN for a row whose ``x`` are all zero, which has no slope.
+    """
+    x = np.atleast_2d(np.asarray(x, dtype=float))
+    y = np.atleast_2d(np.asarray(y, dtype=float))
+    weights = np.abs(x)
+    ratios = np.divide(y, x, out=np.zeros_like(y), where=x != 0)
+    order = np.argsort(ratios, axis=1, kind="stable")
+    ratios = np.take_along_axis(ratios, order, axis=1)
+    cumulative = np.cumsum(np.take_along_axis(weights, order, axis=1), axis=1)
+    total = cumulative[:, -1:]
+    # Half the weight is reached at ``lower`` and passed at ``upper``: the same ratio, unless the weights up to
+    # ``lower`` are exactly half, when ``upper`` is the next ratio that has weight. The tolerance is for the
+    # rounding of the running sum, which equal weights would else take past or short of half.
+    tolerance = 8 * np.finfo(float).eps * total
+    lower = np.argmax(cumulative >= total / 2 - tolerance, axis=1)
+    upper = np.argmax(cumulative > total / 2 + tolerance, axis=1)
+    rows = np.arange(ratios.shape[0])
+    slopes = (ratios[rows, lower] + ratios[rows, upper]) / 2
+    slopes[total[:, 0] == 0] = np.nan
+    return slopes
+
+
 def repeated_median_slope(x: np.ndarray, y: np.ndarray, nowarn: bool = False) -> float:
     """
     Robust slope calculation via Siegel's repeated-median estimator.
@@ -159,6 +204,33 @@ def repeated_median_slope(x: np.ndarray, y: np.ndarray, nowarn: bool = False) ->
     Netanyahu, 1998, https://link.springer.com/article/10.1007/PL00009190), but they are not
     used here.
     """
+    return _repeated_median(*_checked_pairs(x, y, nowarn))
+
+
+def _checked_pairs(x: np.ndarray, y: np.ndarray, nowarn: bool) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Return ``x`` and ``y`` as the finite pairs a robust slope is formed from, after the size checks.
+
+    These are the checks of :func:`repeated_median_slope`, which the fit through the origin
+    of :func:`robust_regression` makes too: the two fit the same data under the same limits.
+
+    Parameters
+    ----------
+    x, y : np.ndarray or sequence
+        The two variables, paired by position.
+    nowarn : bool
+        If ``True``, skip the minimum-length check and the SEC-19 cap on the number of points.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        1-D arrays of the pairs that are finite in both.
+
+    Raises
+    ------
+    ValueError
+        As :func:`repeated_median_slope` documents.
+    """
     x = x.copy().ravel() if isinstance(x, np.ndarray) else pd.Series(x).values.ravel()
     y = y.copy().ravel() if isinstance(y, np.ndarray) else pd.Series(y).values.ravel()
 
@@ -180,8 +252,7 @@ def repeated_median_slope(x: np.ndarray, y: np.ndarray, nowarn: bool = False) ->
                 "algorithm; increase settings.max_regression_points if intentional."
             )
 
-    x, y = _drop_non_finite_pairs(x, y)
-    return _repeated_median(x, y)
+    return _drop_non_finite_pairs(x, y)
 
 
 def _bootstrap_lines(
@@ -191,8 +262,10 @@ def _bootstrap_lines(
     Refit the robust line to ``n_boot`` resamples of the ``(x, y)`` pairs.
 
     Each resample draws N pairs with replacement and is fitted as :func:`robust_regression`
-    fits the data: the repeated-median slope, then the median intercept. A resample whose
-    x values are all equal has no slope and is left out.
+    fits the data: with an intercept, the repeated-median slope, then the median intercept;
+    without, the slope of the least-absolute-deviations line through the origin. A resample
+    with no slope is left out: one whose x values are all equal or, through the origin, all
+    zero.
 
     Parameters
     ----------
@@ -215,7 +288,10 @@ def _bootstrap_lines(
     if not isinstance(n_boot, (int, np.integer)) or n_boot < 1:
         raise ValueError(f"n_boot must be a positive integer; got {n_boot!r}.")
     picks = rng.integers(0, x.size, size=(n_boot, x.size))
-    slopes = np.array([_repeated_median(x[pick], y[pick]) for pick in picks])
+    if fit_intercept:
+        slopes = np.array([_repeated_median(x[pick], y[pick]) for pick in picks])
+    else:
+        slopes = _slopes_through_origin(x[picks], y[picks])
     has_slope = ~np.isnan(slopes)
     if not has_slope.any():
         # Only a few points and a few resamples can get here. One NaN each makes every interval NaN.
@@ -225,6 +301,34 @@ def _bootstrap_lines(
     intercepts = np.median(y_b - lines, axis=1) if fit_intercept else np.zeros(slopes.size)
     scale = 1.4826 * np.median(np.abs(y_b - lines - intercepts[:, None]), axis=1)
     return slopes, intercepts, scale * rng.standard_normal(slopes.size)
+
+
+def _robust_line(x: np.ndarray, y: np.ndarray, fit_intercept: bool, nowarn: bool) -> tuple[float, float]:
+    """
+    Fit the robust line of :func:`robust_regression`: its slope, then its intercept.
+
+    With an intercept the slope is the repeated median and the intercept the median of what
+    that slope leaves. A line through the origin is fitted as one: its slope is not that of the
+    line with an intercept, which fits the data only when their intercept is zero (#1513).
+
+    Parameters
+    ----------
+    x, y : np.ndarray
+        1-D arrays of the same length.
+    fit_intercept : bool
+        If ``False``, the line passes through the origin.
+    nowarn : bool
+        If ``True``, skip the minimum-length check and the SEC-19 cap on the number of points.
+
+    Returns
+    -------
+    tuple[float, float]
+        The slope and the intercept, which is 0 through the origin.
+    """
+    if fit_intercept:
+        slope = repeated_median_slope(x, y, nowarn=nowarn)
+        return slope, float(np.nanmedian(y - slope * x))
+    return float(_slopes_through_origin(*_checked_pairs(x, y, nowarn))[0]), 0.0
 
 
 def robust_regression(  # noqa: PLR0913, PLR0915
@@ -245,14 +349,20 @@ def robust_regression(  # noqa: PLR0913, PLR0915
 
     Simple robust regression between an `x` and a `y` using the `repeated_median_slope` method
     to calculate the slope. The intercept is the median intercept, when using that slope and the
-    provided `x` and `y` values, or forced to zero if fit_intercept=False.
+    provided `x` and `y` values.
+
+    With ``fit_intercept=False`` the line passes through the origin and its slope is fitted for
+    that model: the weighted median of the ratios ``y / x``, each weighted by its ``|x|``, which
+    is the least-absolute-deviations line through the origin (see Notes).
 
     Parameters
     ----------
     x, y : np.ndarray, pd.DataFrame or pd.Series
         Sequences of numerical values, paired by position.
     fit_intercept : bool, default True
-        If True, fits an intercept term. If False, forces regression through origin.
+        If True, fits an intercept term. If False, fits the line through the origin: its slope
+        is that of the least-absolute-deviations line through the origin, not the slope of the
+        line with an intercept.
     na_rm : bool, default True
         If True, removes all observations with one or more missing values.
     conflevel : float, default 0.95
@@ -291,7 +401,9 @@ def robust_regression(  # noqa: PLR0913, PLR0915
                                       (0 when ``fit_intercept=False``); ``np.nan``
                                       on the degenerate early-return path (see
                                       below), regardless of ``fit_intercept``
-            standard_errors:          a length-1 list containing the standard error of the slope
+            standard_errors:          a length-1 list containing the standard error of the slope:
+                                      ``SE`` over the root of ``x_ssq`` or, through the origin,
+                                      of the sum of squares of x
             standard_error_intercept: standard error for the intercept (np.nan if fit_intercept=False)
             R2:                       RegSS / (RegSS + RSS), around the robust line. Around a line
                                       that is not the least-squares one, RegSS + RSS is not the
@@ -356,6 +468,23 @@ def robust_regression(  # noqa: PLR0913, PLR0915
     :func:`repeated_median_slope`). The default 999 resamples take about 0.1 s for 100
     points, 3 s for 500 and over 10 s for 1,000; for more points, lower ``n_boot`` or use
     ``intervals="least_squares"``.
+
+    Through the origin (``fit_intercept=False``) every point with ``x != 0`` proposes a slope,
+    its ratio ``y / x``, and the slope returned is the weighted median of those ratios with
+    weights ``|x|``. That slope minimizes the sum of the absolute residuals, because
+    ``sum(|y - b x|) = sum(|x| |y / x - b|)``. A point near the origin, whose ratio is mostly
+    noise, counts for little, and a point at ``x = 0`` not at all. An outlier in ``y`` moves
+    the slope little; a point far from the origin weighs as its ``|x|``, so one such point
+    that is itself wrong can move it. The slope's standard error and the leverage are those of
+    a line through the origin: they rest on the sum of squares of ``x``, not of ``x`` around its
+    mean, so x values that are all equal still give a slope and its interval. The bootstrap
+    refits each resample the same way.
+
+    Up to 2.6.5, ``fit_intercept=False`` returned the repeated-median slope of the line *with*
+    an intercept and set the intercept to zero. That line fits the data only when their
+    intercept is zero: for ``y = 0.2 x - 0.5`` over x from 10 to 20 it gave the slope 0.2,
+    whose residuals are all -0.5, where the line through the origin has the slope 0.169. Its
+    standard error of the slope was also that of the line with an intercept (#1513).
     """
     if intervals not in (None, "bootstrap", "least_squares"):
         raise ValueError(f"intervals must be 'bootstrap' or 'least_squares'; got {intervals!r}.")
@@ -407,8 +536,7 @@ def robust_regression(  # noqa: PLR0913, PLR0915
     dof_resid = len(x) - k_params
 
     # Calculate robust regression
-    slope = repeated_median_slope(x, y, nowarn=nowarn)
-    intercept = np.nanmedian(y - slope * x) if fit_intercept else 0.0
+    slope, intercept = _robust_line(x, y, fit_intercept, nowarn)
     mean_x, mean_y = np.mean(x), np.mean(y)
 
     out["N"] = len(x)
@@ -437,8 +565,12 @@ def robust_regression(  # noqa: PLR0913, PLR0915
     pi_range = np.linspace(np.min(x), np.max(x), pi_resolution)
     pi_y_pred = out["intercept"] + out["coefficients"][0] * pi_range
 
+    # What the slope's uncertainty rests on: the spread of x around its mean or, for a line through the origin,
+    # around the origin, where x values that are all equal still set a slope.
+    spread = out["x_ssq"] if fit_intercept else np.sum(x**2)
+
     # Handle degenerate case where x has no variation
-    if out["x_ssq"] < __eps:
+    if spread < __eps:
         out["standard_error_intercept"] = np.nan
         out["conf_interval_intercept"] = np.array([np.nan, np.nan])
         out["standard_errors"] = [
@@ -454,7 +586,7 @@ def robust_regression(  # noqa: PLR0913, PLR0915
 
     else:
         out["standard_errors"] = [
-            out["SE"] * 1 / np.sqrt(out["x_ssq"]),
+            out["SE"] * 1 / np.sqrt(spread),
         ]
         if fit_intercept:
             out["standard_error_intercept"] = SE_b0 = out["SE"] * np.sqrt(1 / out["N"] + (mean_x) ** 2 / out["x_ssq"])
@@ -467,9 +599,8 @@ def robust_regression(  # noqa: PLR0913, PLR0915
             out["standard_error_intercept"] = np.nan
             out["conf_interval_intercept"] = np.array([np.nan, np.nan])
             # The model without intercept centers around the origin
-            x_ssq_origin = np.sum(x**2)
-            var_y = (out["SE"] ** 2) * (1 + (pi_range**2) / x_ssq_origin)
-            out["leverage"] = np.power(x, 2) / x_ssq_origin
+            var_y = (out["SE"] ** 2) * (1 + (pi_range**2) / spread)
+            out["leverage"] = np.power(x, 2) / spread
 
         std_y = np.sqrt(var_y)
         lower = pi_y_pred - c_t * std_y
@@ -494,7 +625,7 @@ def robust_regression(  # noqa: PLR0913, PLR0915
 
     # With no spread in x, or a non-finite value kept in (SE is then not finite), the NaN intervals above stand
     # whichever intervals is, so the default's change in 3.0 changes nothing.
-    has_intervals = out["x_ssq"] >= __eps and np.isfinite(out["SE"])
+    has_intervals = spread >= __eps and np.isfinite(out["SE"])
     # Nor does it for a perfect fit, whose residuals are rounding errors of a few units in the last place of the
     # line's largest term (at most 6 over 4,000 random exact lines): every resample lies on that line, so both
     # kinds of interval have zero width.
