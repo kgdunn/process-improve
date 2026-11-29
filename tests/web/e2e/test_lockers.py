@@ -72,8 +72,13 @@ def locker(tmp_path: Path, site: str) -> Iterator[Locker]:
 
 
 @pytest.fixture
-def in_lockers(open_context: Callable[[], Any], locker: Locker, site: str) -> Callable[[], Any]:
-    """Return a way to open a browser whose ``/api/locker`` reaches the locker, as Caddy passes it on."""
+def in_lockers(locker: Locker, open_context: Callable[[], Any], site: str) -> Callable[[], Any]:
+    """Return a way to open a browser whose ``/api/locker`` reaches the locker, as Caddy passes it on.
+
+    The locker is asked for before the browsers, so it is made first and stopped last: a page still open when a
+    test ends may ask the locker once more, and a locker stopped before its browsers closed refused that request,
+    which failed the test's teardown in some runs.
+    """
     kept = {"authorization", "if-match", "if-none-match", "content-type", "origin"}
 
     def forward(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
