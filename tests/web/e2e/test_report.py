@@ -26,10 +26,13 @@ def report_html(page: Any) -> str:  # noqa: ANN401 - a Playwright Page
     tested where it is the subject, below.
     """
     reveal(page, "#learn-report-view")
-    page.evaluate("window.opensTabs = window.open; window.open = () => null")
+    # Each is a function Playwright calls, which gives nothing back. Written as a bare assignment, the second ends in
+    # the browser's own ``open``, and Playwright calls a function an expression gives: a tab opened at "null", whose
+    # 404 reached the console of some runs and failed them.
+    page.evaluate("() => { window.opensTabs = window.open; window.open = () => null; }")
     with page.expect_download() as download:
         page.click("#learn-report-view")
-    page.evaluate("window.open = window.opensTabs")
+    page.evaluate("() => { window.open = window.opensTabs; }")
     settled(page)
     return Path(download.value.path()).read_text(encoding="utf-8")
 
