@@ -45,7 +45,7 @@ def test_the_study_keeps_its_model_and_the_runs_added_are_what_the_noise_is_judg
     grown = held_of(design)
     for settings in ({"pH": 4.8, "Temp": 18}, {"pH": 5.4, "Temp": 26}):
         grown = held_of(api.ok("api_add_runs", {**grown, "kind": "own", "settings": settings}))
-    assert grown["spec"]["model"] == design["spec"]["model"] == "interactions", "not the larger model six runs could fit"
+    assert grown["spec"]["model"] == design["spec"]["model"] == "interactions", "not a larger model"
     by_settings = {(4, 15): 61, (6, 15): 67, (4, 30): 69, (6, 30): 83, (4.8, 18): 66, (5.4, 26): 75}
     sheet = run_sheet(grown)
     responses = [by_settings[(row["pH"], row["Temp"])] for _, row in sheet.iterrows()]
