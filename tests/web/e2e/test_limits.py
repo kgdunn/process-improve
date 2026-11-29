@@ -94,6 +94,16 @@ def test_a_limit_that_cannot_be_read_says_why_and_holds_the_brief_back(blank_pag
     assert page.text_content("#candidates") == message
 
 
+def test_two_factors_that_add_up_to_a_total_are_one_factor_and_the_limit_says_which_to_leave_out(blank_page):
+    """The two parts of a recipe, typed as an equality: the page says the way through, not only what to retype."""
+    page = blank_page
+    type_limit(page, "T + P = 100")
+    assert limit_row(page).locator(".limit-problem").text_content() == (
+        "The limit 'T + P = 100' cannot be read: write <= for at most, and >= for at least. T and P add up to 100, "
+        "so they are one factor: leave P out, as it is 100 minus T."
+    )
+
+
 def test_with_limits_a_study_has_up_to_fourteen_factors_and_the_page_says_so(fresh_page):
     """An optimal design takes fifteen factors, so it is the limits, not the design, that hold the brief back."""
     page = fresh_page

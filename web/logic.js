@@ -405,7 +405,9 @@ export function componentProblem({ name, low, high }) {
   if (lower < 0 || upper > 1) {
     return (
       `${who} runs from ${lower} to ${upper}, which is no proportion: each component of a mixture lies between 0 ` +
-      "and 1, and a mixture on this page takes no process variables, such as a temperature."
+      "and 1, and a mixture on this page takes no process variables, such as a temperature. To study one, leave a " +
+      "component out (it is what the others leave) and choose an optimal design; where two or more components " +
+      "stay, add a limit on their sum."
     );
   }
   if (!(lower < upper)) return `${who}: its lower proportion must be below its upper proportion.`;
