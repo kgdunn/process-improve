@@ -290,7 +290,8 @@ Also:
   its result. The model is fitted on it with the design's runs.
   - *Details:* "Add a run you made at other settings", under the run sheet: a box for each
     numeric factor and a choice of level for a categorical one. The run may lie outside a
-    factor's range. The study is then one of runs as given. In a study run in blocks the run
+    factor's range. The study is then one of runs as given, and keeps its model: the run is
+    one more to estimate it from and to judge the noise by. In a study run in blocks the run
     is a block of its own. Not for a mixture, nor for a design with a factor that is hard to
     change.
 - **Practice before you spend a run.** Simulated results from a process whose true behavior is

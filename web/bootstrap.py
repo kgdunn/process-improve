@@ -12022,11 +12022,12 @@ def _plant_setting(factor: dict, value: float) -> float:
 OWN = "own"
 
 
-def _own_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str, Any]:
+def _own_made(request: dict, spec: dict) -> dict[str, Any]:
     """Make the run the reader made at settings of their own, as :func:`_extension` makes an extension's.
 
     ``settings`` holds the run's value of each factor, in the factor's own units, or its level. The run may lie
-    outside a factor's range, as an exploratory run often does: the run sheet then says so.
+    outside a factor's range, as an exploratory run often does: the run sheet then says so. The study keeps its
+    model: such a run is one more to estimate it from, and to judge the noise by, not a reason to fit a larger one.
     """
     typed = request.get("settings")
     typed = typed if isinstance(typed, dict) else {}
@@ -12043,14 +12044,11 @@ def _own_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str, Any]
             if number is None:
                 raise ValueError(f"Type the setting of {name} the run was made at, as a number.")
             settings[name] = number
-    kinds = ["categorical" if _categorical(f) else "numeric" for f in spec["factors"]]
-    new = _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float)
-    before = _coded(design, spec["factors"]).to_numpy(dtype=float)
     return {
         "kind": OWN,
-        "new": new,
+        "new": _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float),
         "said": "Run {first} was made at settings of your own, and the model is fitted on it with the rest.",
-        "model": _largest_model(np.vstack([before, new]), kinds),
+        "model": spec["model"],
         "blocked": False,
     }
 
@@ -12180,7 +12178,7 @@ def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dic
     elif kind == SUGGESTED:
         made, name = _suggested_made(request, spec, design), "The runs a model of every run suggests"
     elif kind == OWN:
-        made, name = _own_made(request, spec, design), "A run at these settings"
+        made, name = _own_made(request, spec), "A run at these settings"
     else:
         made = _extension(spec, design, kind)
         if made is None:

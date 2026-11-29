@@ -37,6 +37,22 @@ def test_the_model_is_fitted_on_it_with_the_design_s_runs(api, held, simulated):
     assert fit["diagnostics"][-1]["run"] == len(responses)
 
 
+def test_the_study_keeps_its_model_and_the_runs_added_are_what_the_noise_is_judged_by(api):
+    """Four runs fit the interaction model with nothing over; two exploratory runs leave two to judge the noise by."""
+    factors = [{"name": "pH", "low": 4, "high": 6}, {"name": "Temp", "low": 15, "high": 30, "units": "degC"}]
+    design = api.ok("api_make_design", {"design_type": "full_factorial", "factors": factors, "n_center_points": 0})
+    assert design["n_runs"] == 4
+    grown = held_of(design)
+    for settings in ({"pH": 4.8, "Temp": 18}, {"pH": 5.4, "Temp": 26}):
+        grown = held_of(api.ok("api_add_runs", {**grown, "kind": "own", "settings": settings}))
+    assert grown["spec"]["model"] == design["spec"]["model"] == "interactions", "not the larger model six runs could fit"
+    by_settings = {(4, 15): 61, (6, 15): 67, (4, 30): 69, (6, 30): 83, (4.8, 18): 66, (5.4, 26): 75}
+    sheet = run_sheet(grown)
+    responses = [by_settings[(row["pH"], row["Temp"])] for _, row in sheet.iterrows()]
+    fit = api.ok("api_analyze_runs", {**grown, "responses": responses})
+    assert fit["summary"]["df_residual"] == 2
+
+
 def test_an_exploratory_run_may_lie_outside_a_factor_s_range_and_the_sheet_says_so(api, held):
     grown = api.ok("api_add_runs", {**held, "kind": "own", "settings": {**MADE, "T": 140}})
     assert grown["outside_range"] == ["T"]
