@@ -1,0 +1,1 @@
+- factori.al walks a reader new to designed experiments through the worked example: "Walk me through it", on the example's banner, goes from Design to Next with a note over each stage that says why the stage is there and what to look at. The banner also says what the example is about.

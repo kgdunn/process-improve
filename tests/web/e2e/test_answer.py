@@ -85,12 +85,19 @@ def test_on_a_phone_the_worked_example_s_banner_is_one_line_and_nothing_lies_on_
     banner = page.locator("#demo-banner").bounding_box()
     assert banner["height"] <= 56, "its name and its two buttons, on one line"
     assert page.locator("#demo-banner .banner__more").first.is_hidden(), "what it was computed with is left out here"
-    for button, name in (("#example-new", "Start my own study"), ("#run-example", "Run it again in your browser")):
-        assert page.text_content(button) == name, "the button's whole name is still its own"
-        assert page.get_attribute(button, "aria-label") == name
+    named = {
+        "#tour-start": ("Guide me", "Walk me through it, a stage at a time"),
+        "#example-new": ("Start my own", "Start my own study"),
+    }
+    for button, (shown, name) in named.items():
+        assert page.inner_text(button) == shown, "a shorter name on a phone"
+        assert page.get_attribute(button, "aria-label") == name, "the button's whole name is still its own"
         box = page.locator(button).bounding_box()
         assert banner["x"] <= box["x"]
         assert box["x"] + box["width"] <= banner["x"] + banner["width"], "inside the banner"
+    assert page.is_hidden("#run-example"), (
+        "a phone has room for two: the walkthrough is offered before running it again"
+    )
     answer = page.locator("#answer-expect").bounding_box()
     assert answer["y"] + answer["height"] <= 640, "the answer's two sentences are on the first screen"
     page.wait_for_timeout(2_500)  # longer than the tip about dotted words once waited

@@ -47,7 +47,10 @@ BUDGET = {
     "a brief with a limit": 224,
     "a limit proposed from a corner": 254,
     "a new run sheet": 120,  # with the footer's sentence
-    "practising": 134,
+    # Once every run has a result, What if is drawn over the runs: its hint and the map's caption, some 25 words.
+    # They come a moment after the results, so the screen is read once they are there (140 words on a desktop and
+    # 150 on a phone); read before them it was 115, and the test passed or failed by when it looked.
+    "practising": 165,
     # With the best settings for its goal, which add some 55 words, and the what-if panel, some 23: its hint, and its
     # warning that the best settings lie beyond the runs. With "What the results say", some 70: the sentences a
     # reader would else have to work out of the tables below them. The settings that give a target and those that
@@ -113,6 +116,8 @@ def test_practising(blank_page):
     generate(page)
     practise(page)
     reveal(page, "#run-source")
+    page.wait_for_selector("#what-if-settings tr.what-if-row")
+    page.wait_for_function("!document.querySelector('#what-if-map').hidden")
     within_budget(page, "practising")
 
 

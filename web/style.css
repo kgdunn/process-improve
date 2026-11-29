@@ -676,6 +676,11 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
    the reader's own and run the example again. */
 #demo-banner:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 #demo-banner .actions { margin: 0; }
+/* Past a phone's width, its words take the room its buttons leave, on two lines where they must, so the buttons
+   stay beside them. */
+@media (min-width: 601px) {
+  #demo-banner > p:first-child { flex: 1 1 20em; min-width: 0; }
+}
 /* On a phone the banner is one line: its name and two small buttons, so the answer under it is on the first screen.
    It is sized to stay one line on a phone 360 pixels wide in a font as wide as a device's own may be. */
 @media (max-width: 600px) {
@@ -687,6 +692,22 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
   #demo-banner .actions { flex-wrap: nowrap; gap: 4px; }
   #demo-banner .actions button { padding: 5px; font-size: 0.82rem; white-space: nowrap; }
 }
+/* On a phone the banner has room for two buttons beside its name: the walkthrough, under a shorter name, and a
+   study of the reader's own. */
+#demo-banner .banner__short { display: none; }
+@media (max-width: 600px) {
+  #demo-banner #run-example { display: none; }
+  #demo-banner .banner__short { display: inline; }
+}
+/* The walkthrough's note, over the stage it is about: a card marked at its left, as a note in a margin is. */
+.tour {
+  margin: 12px 0 0; padding: 12px 14px; border-radius: var(--corner); background: var(--panel);
+  border: 1px solid var(--accent); border-left-width: 5px;
+}
+.tour p { margin: 4px 0; max-width: 78ch; }
+.tour__step { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+.tour #tour-look { color: var(--muted); }
+.tour .actions { margin-top: 10px; }
 /* How the results come in, in Run: a fold like the one over it ("One run at a time"). */
 .run-how > summary { font-weight: 600; }
 

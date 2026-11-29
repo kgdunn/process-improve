@@ -1600,6 +1600,47 @@ export const CHARTS = {
   },
 };
 
+/**
+ * The walkthrough of the worked example, for a reader new to designed experiments: a note for each stage, in the
+ * stages' order. ``why`` says what the stage is for, in the example's own terms, and ``look`` what to look at
+ * there. The page shows the note of the stage on show while the walkthrough is on (app.js renderTour).
+ */
+export const TOUR = [
+  {
+    phase: "plan",
+    stage: "Design",
+    why:
+      "A reactor makes a product, and the aim is the highest yield. Three settings might change it: temperature, " +
+      "pressure and flow. Changing one at a time takes more runs and cannot show how the settings act together, so " +
+      "the runs are planned to change all three at once.",
+    look: "Look at the question, each factor's range (how far you are willing to move it), and the design: 15 runs.",
+  },
+  {
+    phase: "run",
+    stage: "Run",
+    why:
+      "Each row is one run to make on the plant, at exactly these settings. The order is random, so that a drift " +
+      "over the day, such as a warming room or a tiring operator, is not taken for the effect of a setting.",
+    look: "Look at the run sheet and its results. Here they are simulated; in your own study you type them in.",
+  },
+  {
+    phase: "learn",
+    stage: "Learn",
+    why:
+      "A model is fitted to the 15 results: an equation that gives the yield at any settings inside the ranges, " +
+      "also at settings that were never run. It says which settings matter, by how much, and how sure that is.",
+    look: "Look at the answer first: where to run, and the yield to expect there, with its interval. Then at what each factor does.",
+  },
+  {
+    phase: "next",
+    stage: "Next",
+    why:
+      "One experiment seldom ends the search. Here the best settings are at the edge of the ranges, at the highest " +
+      "temperature and the lowest pressure, so better settings may lie further that way.",
+    look: "Look at what the results call for: a few runs along the path where the yield rises fastest, or a new study with the ranges moved.",
+  },
+];
+
 /** Each chart's heading, and what each shows and how to read it: read from CHARTS. */
 export const TITLES = Object.fromEntries(Object.entries(CHARTS).map(([key, chart]) => [key, chart.title]));
 export const CAPTIONS = Object.fromEntries(
