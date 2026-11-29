@@ -6753,8 +6753,10 @@ class _Chart(NamedTuple):
     legend_above: bool = False
 
 
-#: The charts under "More charts", in the page's order, by the key the page knows each by: logic.js's CHARTS
-#: holds each one's heading and caption, and tests/web/page/test_parity.py keeps the two in step.
+#: The charts drawn after the first ones, in the page's order, by the key the page knows each by: those under
+#: "More charts", and the fitted surface in three dimensions, which the page shows in the contour's card, by a
+#: switch there. logic.js's CHARTS holds each one's heading and caption, and tests/web/page/test_parity.py keeps
+#: the two in step.
 MORE_CHARTS: dict[str, _Chart] = {
     "perturbation": _Chart("perturbation", _dress_perturbation, legend_above=True),
     "main_effects": _Chart("main_effects", _dress_main_effects, legend_above=True),

@@ -621,7 +621,7 @@ Also:
 
 #### The 17 charts
 
-Nine charts come with the analysis. Eight more are one press away, under More charts.
+Ten charts come with the analysis. Seven more are one press away, under More charts.
 
 - **Coefficients.** How large each effect is, and how sure. Every fit has it, and it switches
   to the book's Pareto plot, and to the effects in the response's own units.
@@ -635,7 +635,7 @@ Nine charts come with the analysis. Eight more are one press away, under More ch
   factor.
   ![](chart-pictures/levels.webp)
 - **Fitted response surface.** A map of the response over two factors of your choice, the
-  others held at the best settings.
+  others held at the best settings. A switch under it, 2D or 3D, draws it in three dimensions.
   ![](chart-pictures/contour.webp)
 - **True response surface.** With simulated results: the true process, on the fitted
   surface's color scale.
@@ -673,7 +673,8 @@ Nine charts come with the analysis. Eight more are one press away, under More ch
   ![](chart-pictures/residuals_order.webp)
 - **Where the predictions are least certain.** *More charts.*
   ![](chart-pictures/prediction_variance.webp)
-- **Fitted response surface, in three dimensions.** A row of its own. *More charts.*
+- **Fitted response surface, in three dimensions.** The fitted response surface's other view,
+  in the same card: a shape to turn. The app keeps the view you chose.
   ![](chart-pictures/surface_3d.webp)
 - **Predictions at the corners.** A row of its own. *More charts.*
   ![](chart-pictures/cube.webp)
@@ -696,12 +697,18 @@ Also:
     that part of it, or turns a figure in three dimensions; Plotly's tools move it and put it
     back. On a touch screen a drag on a card scrolls the page, except on a figure in three
     dimensions, which it turns.
+- **A figure in three dimensions starts where it shows the most.** A surface is first seen
+  from its low side, so that it rises away from you and hides none of itself. The cube of
+  predictions is turned so that no corner lies on another.
+  - *Details:* One of eight views, each 20 degrees off a diagonal of the scene, at one height:
+    for a surface, the view the most of it faces; for points, the view that keeps the two
+    closest of them furthest apart on the screen. No view looks down an axis or a diagonal.
 - **Step through the figures.** Use the window's arrows or the left and right keys.
 - **Lines named where they end.** A chart of four lines or fewer names each line at its end, in
   its color, beside the legend, where its card is wide enough.
 - **Save or copy a figure.** Take an image file, or an image on the clipboard to paste, for a
-  report or a slide. Each chart says so on its card: "Save", under the chart at its right, apart from "Expand"
-  beside its heading; each has a small picture after its word.
+  report or a slide. Each chart says so on its card: "Save", under the chart at its right,
+  apart from "Expand" beside its heading; each has a small picture after its word.
   - *Details:* A PNG or an SVG in the shape shown, under its title: on white in the light
     theme's colors, whatever the page shows, or on the dark theme's background when "Dark
     background" is ticked, for a dark slide.

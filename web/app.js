@@ -5695,6 +5695,60 @@ function coefficientCard(analysis, simulated) {
   return { card, plot, show };
 }
 
+const SURFACE_VIEW = "factorial-surface";
+
+/** How the reader last chose to see the fitted surface: flat (its contours), or in three dimensions. */
+function surfaceView() {
+  try {
+    return localStorage.getItem(SURFACE_VIEW) === "surface_3d" ? "surface_3d" : "contour";
+  } catch {
+    return "contour";
+  }
+}
+
+/**
+ * The switch between the fitted surface's two views, both drawn from the same fit in the same card: 2D, its
+ * contours over two factors, and 3D, the surface as a shape to turn. It stands under the chart at its left, in the
+ * row that holds Save at its right (charts.js offerWindow). ``draw(view)`` draws a view, named by its key in CHARTS;
+ * what is given back shows a view and marks its button. The reader's choice is kept for the next fit and visit.
+ */
+function surfaceSwitch(card, draw) {
+  const foot = el("div", "chart__foot", "");
+  const views = el("div", "views", "");
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "Show the fitted surface");
+  const offered = [
+    ["contour", "2D", "In two dimensions: its contours over the two factors"],
+    ["surface_3d", "3D", "In three dimensions: a shape to turn"],
+  ];
+  const buttons = offered.map(([view, text, label]) => {
+    const button = el("button", "", text);
+    button.type = "button";
+    button.dataset.view = view;
+    button.setAttribute("aria-label", label);
+    return button;
+  });
+  views.append(...buttons);
+  foot.append(views);
+  card.plot.after(foot);
+  const show = (view) => {
+    card.card.dataset.view = view;
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
+    return draw(view);
+  };
+  for (const button of buttons) {
+    button.onclick = () => {
+      try {
+        localStorage.setItem(SURFACE_VIEW, button.dataset.view);
+      } catch {
+        /* storage refused: the view holds for this card */
+      }
+      show(button.dataset.view);
+    };
+  }
+  return show;
+}
+
 /** Draw the coefficient chart, then the library's plots for the same analysis. */
 /** One more each time the charts are drawn: a drawing still on its way when another starts stops where it is. */
 let chartTicket = 0;
@@ -5760,7 +5814,17 @@ async function drawCharts(request, mine, given = null) {
       if (key === "contour" && plots.axes?.length > 2) card.card.append(contourPicker(plots));
       if (key === "ternary" && plots.ternary.held) card.card.append(fittedTrianglePicker(plots));
       charts.append(card.card);
-      await draw(card.plot, figures[key], version, chartHeight(key), { python: python(key) });
+      if (key === "contour" && figures.surface_3d) {
+        // The fitted surface has two views in its one card: its caption is the view's own.
+        const says = { contour: card.card.querySelector("figcaption").textContent, surface_3d: captioned("surface_3d").card.querySelector("figcaption").textContent };
+        const show = surfaceSwitch(card, (view) => {
+          card.card.querySelector("figcaption").textContent = says[view];
+          return draw(card.plot, figures[view], version, chartHeight("contour"), { python: python(view) });
+        });
+        await show(surfaceView());
+      } else {
+        await draw(card.plot, figures[key], version, chartHeight(key), { python: python(key) });
+      }
       if (overtaken()) return;
     }
     const more = MORE_CHARTS.filter((key) => figures[key]);

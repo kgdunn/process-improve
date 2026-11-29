@@ -629,9 +629,18 @@ def test_a_column_offers_every_design_the_page_makes_there_and_marks_it(api, boo
 
 # --------------------------------------------------------------------------- the charts
 def test_the_charts_under_more_charts_are_the_ones_bootstrap_draws(bootstrap, node):
-    """logic.js holds each chart's heading, caption and level, and bootstrap.py how it is drawn: the same charts."""
-    (more,) = javascript(node, source("logic.js"), [("MORE_CHARTS", [])])
-    assert more == list(bootstrap.MORE_CHARTS)
+    """logic.js holds each chart's heading, caption and level, and bootstrap.py how it is drawn: the same charts.
+
+    bootstrap.py draws the charts under "More charts" and the fitted surface in three dimensions, which the page
+    shows in the contour's card, by a switch there: logic.js marks the first ``more`` and names the card as the
+    second's ``view``.
+    """
+    charts, more = javascript(node, source("logic.js"), [("CHARTS", []), ("MORE_CHARTS", [])])
+    assert [key for key, chart in charts.items() if chart.get("more") or chart.get("view")] == list(
+        bootstrap.MORE_CHARTS
+    )
+    assert more == [key for key in bootstrap.MORE_CHARTS if not charts[key].get("view")]
+    assert {chart["view"] for chart in charts.values() if chart.get("view")} == {"contour"}
 
 
 # --------------------------------------------------------------------------- what the worker answers

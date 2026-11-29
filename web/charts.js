@@ -135,10 +135,87 @@ export function wrapped(text, room, size = TITLE_SIZE) {
 /**
  * Where a figure in three dimensions is seen from: far enough back that its corners and their labels are in
  * view. Plotly fits the scene to the room's height, and cuts its sides off in a narrow room: a cube seen from
- * here is 0.9 times as wide as it is tall, so in a room narrower than that the camera stands back by as much.
+ * here is about 0.9 times as wide as it is tall, so in a room narrower than that the camera stands back by as much.
+ * ``FLOOR`` is how far out the eye stands over the floor of the scene, and ``HEIGHT`` how far above its middle.
  */
-const EYE = { x: 1.65, y: 1.65, z: 1.1 };
+const FLOOR = 2.33;
+const HEIGHT = 1.1;
 const SCENE_SHAPE = 0.9;
+
+/**
+ * The views a figure in three dimensions may start from, as angles round its upright axis, in degrees: 20 either
+ * side of each of the four diagonals. Down an axis one face of the scene hides the one behind it, and down a
+ * diagonal the near upright edge hides the far one, so that the corners of a cube lie on each other; turned 20
+ * degrees off a diagonal, a cube's corners are as far apart on the screen as they get at this height. The first is
+ * the view a figure with nothing to choose by gets.
+ */
+const VIEWS = [45, 135, 225, 315].flatMap((diagonal) => [diagonal - 20, diagonal + 20]);
+
+/** Each number of ``values`` as its share of the way from the least of them to the greatest, 0 to 1. */
+function shares(values) {
+  const flat = values.flat();
+  const [least, most] = [Math.min(...flat), Math.max(...flat)];
+  const share = (v) => (most > least ? (v - least) / (most - least) : 0.5);
+  return values.map((row) => (Array.isArray(row) ? row.map(share) : share(row)));
+}
+
+/**
+ * How much of a surface faces an eye that looks down ``towards`` (a unit vector from the scene to the eye): the
+ * area of the surface as that eye sees it, with the parts seen from behind left out. The surface is a height over
+ * a grid, in a scene drawn as a cube, so each axis is taken as its share of its own range. A cell that rises by
+ * ``zx`` along x and ``zy`` along y has the normal (-zx, -zy, 1), and its area as the eye sees it is that normal
+ * along ``towards``, times the cell's floor.
+ */
+function facing({ x, y, z }, towards) {
+  const [xs, ys, zs] = [shares(x), shares(y), shares(z)];
+  let seen = 0;
+  for (let i = 0; i + 1 < ys.length; i++) {
+    for (let j = 0; j + 1 < xs.length; j++) {
+      const [dx, dy] = [xs[j + 1] - xs[j], ys[i + 1] - ys[i]];
+      if (!dx || !dy) continue;
+      const zx = (zs[i][j + 1] - zs[i][j] + zs[i + 1][j + 1] - zs[i + 1][j]) / (2 * dx);
+      const zy = (zs[i + 1][j] - zs[i][j] + zs[i + 1][j + 1] - zs[i][j + 1]) / (2 * dy);
+      seen += Math.max(0, -zx * towards[0] - zy * towards[1] + towards[2]) * Math.abs(dx * dy);
+    }
+  }
+  return seen;
+}
+
+/** How far apart the two closest of some points are on the screen of an eye that looks down ``towards``. */
+function apart({ x, y, z }, towards) {
+  const [xs, ys, zs] = [shares(x), shares(y), shares(z)];
+  const flat = Math.hypot(towards[0], towards[1]);
+  const right = [-towards[1] / flat, towards[0] / flat, 0];
+  const up = [(-towards[2] * towards[0]) / flat, (-towards[2] * towards[1]) / flat, flat];
+  const at = xs.map((_, i) => [right, up].map((axis) => axis[0] * xs[i] + axis[1] * ys[i] + axis[2] * zs[i]));
+  let least = Infinity;
+  for (let i = 0; i < at.length; i++) {
+    for (let j = i + 1; j < at.length; j++) least = Math.min(least, Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]));
+  }
+  return least;
+}
+
+/**
+ * Where a figure in three dimensions is first seen from, chosen from what it draws (``data``, its traces): of the
+ * eight views of VIEWS, the one that shows the most. For a surface that is the view the most of it faces, which
+ * stands the eye on its low side, so that it rises away from the reader and hides none of itself. For points, such
+ * as the corners of a cube, it is the view that keeps the two closest of them furthest apart. A view takes the
+ * place of one before it only by showing 2% more, so two that show the same, as a cube's do, keep the first.
+ */
+export function startingEye(data = []) {
+  const surface = data.find((t) => t.type === "surface" && Array.isArray(t.z?.[0]) && Array.isArray(t.x) && Array.isArray(t.y));
+  const points = data.find((t) => t.type === "scatter3d" && String(t.mode ?? "").includes("markers") && t.x?.length > 1);
+  const shows = surface ? (towards) => facing(surface, towards) : points ? (towards) => apart(points, towards) : () => 0;
+  const far = Math.hypot(FLOOR, HEIGHT);
+  let best = null;
+  for (const degrees of VIEWS) {
+    const turn = (degrees * Math.PI) / 180;
+    const eye = { x: FLOOR * Math.cos(turn), y: FLOOR * Math.sin(turn), z: HEIGHT };
+    const shown = shows([eye.x / far, eye.y / far, eye.z / far]);
+    if (!best || shown > best.shown * 1.02) best = { eye, shown };
+  }
+  return best.eye;
+}
 
 /**
  * A contour's lines and their numbers, where a figure states none: the lines in the page's own color, the numbers
@@ -176,9 +253,10 @@ export function reportShape(layout, height, bar = 0) {
  * Restyle a figure's layout for the room it is drawn in: the page's colors, its size, no title, the legend
  * below. ``width`` is the room's, in pixels, where it is known, and ``bar`` the part of it a color bar takes:
  * each axis title is then wrapped to fit its axis, and a scene in three dimensions is seen whole. ``free`` is
- * for a figure in a window of its own, whose shape is the reader's to give: its axes fill the room.
+ * for a figure in a window of its own, whose shape is the reader's to give: its axes fill the room. ``eye`` is
+ * where a scene in three dimensions is first seen from (startingEye).
  */
-export function pageLayout(layout, height, colours = palette(), { width = 0, bar = 0, free = false } = {}) {
+export function pageLayout(layout, height, colours = palette(), { width = 0, bar = 0, free = false, eye = startingEye() } = {}) {
   const margin = { ...MARGIN, ...(layout.margin || {}) };
   // Plotly writes an axis's and a pointer's numbers itself: its decimal mark, then the mark between thousands.
   const separators = decimalMark() === "comma" ? ", " : ".,";
@@ -224,7 +302,7 @@ export function pageLayout(layout, height, colours = palette(), { width = 0, bar
     // A chart in three dimensions has its axes in a scene of its own, and needs no room for the flat ones.
     const { xaxis, yaxis, zaxis } = layout.scene;
     const back = width > bar ? Math.max(1, (SCENE_SHAPE * height) / (width - bar)) : 1;
-    const camera = { eye: { x: EYE.x * back, y: EYE.y * back, z: EYE.z * back } };
+    const camera = { eye: { x: eye.x * back, y: eye.y * back, z: eye.z * back } };
     restyled.scene = { camera, ...layout.scene, xaxis: axis(xaxis), yaxis: axis(yaxis), zaxis: axis(zaxis) };
     restyled.margin = { l: 0, r: 0, t: 0, b: 0 };
   }
@@ -412,6 +490,7 @@ function dressed(shown, height, colours, width) {
   const figure = madeIn(colours, shown.make);
   const data = pageData(figure.data, colours);
   const room = { width, bar: data.some(hasBar) ? BAR : 0, free: shown.toolbar };
+  if (figure.layout?.scene) room.eye = startingEye(data);
   const layout = pageLayout(figure.layout || {}, height, colours, room);
   const named = lineNames(data, figure.layout || {}, height - layout.margin.t - layout.margin.b, width, colours);
   if (named.length) layout.annotations = [...(layout.annotations ?? []), ...named];
@@ -593,8 +672,14 @@ function offerWindow(div) {
     };
     return button;
   };
-  if (!div.nextElementSibling?.matches(".save-figure")) {
-    div.after(offer("save-figure", "Save", "Save or copy this figure as an image: it opens in a window of its own, with the ways to save it", "png"));
+  // Save is under the chart at its right: in the row a card has there already (a switch between its views, at the
+  // left), or alone.
+  const under = div.nextElementSibling;
+  const row = under?.matches(".chart__foot") ? under : null;
+  if (!(row ? row.querySelector(":scope > .save-figure") : under?.matches(".save-figure"))) {
+    const save = offer("save-figure", "Save", "Save or copy this figure as an image: it opens in a window of its own, with the ways to save it", "png");
+    if (row) row.append(save);
+    else div.after(save);
   }
   const card = div.closest("figure.chart");
   const above = div.previousElementSibling;

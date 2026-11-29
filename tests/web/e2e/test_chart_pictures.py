@@ -26,8 +26,13 @@ PICTURES = Path(__file__).resolve().parents[3] / "web" / "chart-pictures"
 DRAWN = """() => { const cards = [...document.querySelectorAll('#charts figure[data-chart]')];
   return cards.length > 0 && window.__pi.idle() && cards.every((card) => card.querySelector('.js-plotly-plot')); }"""
 
-#: The charts drawn, by their keys in ``CHARTS`` (web/logic.js).
-KEYS = "() => [...document.querySelectorAll('#charts figure[data-chart]')].map((card) => card.dataset.chart)"
+#: The charts drawn, by their keys in ``CHARTS`` (web/logic.js): each card's, and each view a card's switch offers.
+KEYS = """() => [...document.querySelectorAll('#charts figure[data-chart]')].flatMap((card) => {
+  const views = [...card.querySelectorAll('.chart__foot .views button')].map((button) => button.dataset.view);
+  return [card.dataset.chart, ...views]; })"""
+
+#: The fitted surface is drawn in three dimensions, its other view, in the contour's card.
+TURNED = "document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'"
 
 #: A chart as a picture of the size the page asks for: its address, as data.
 PICTURE = """async (key) => {
@@ -122,7 +127,10 @@ def test_a_study_draws_the_charts_its_pictures_are_of(context, site, study):
         return
     PICTURES.mkdir(exist_ok=True)
     for key in STUDIES[study]:
-        address = page.evaluate(PICTURE, key)
+        if key == "surface_3d":
+            page.click("figure[data-chart=contour] .views button[data-view=surface_3d]")
+            page.wait_for_function(TURNED)
+        address = page.evaluate(PICTURE, "contour" if key == "surface_3d" else key)
         assert address.startswith("data:image/webp;base64,")
         (PICTURES / f"{key}.webp").write_bytes(base64.b64decode(address.split(",", 1)[1]))
 
