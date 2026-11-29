@@ -84,6 +84,7 @@ import {
   wrapped,
   ternaryRange,
   termRowsHeight,
+  startingEye,
 } from "../../../web/charts.js";
 
 const COLOURS = { fg: "#111", muted: "#666", line: "#ddd", accent: "#06c" };
@@ -499,6 +500,55 @@ describe("a card's layout", () => {
     assert.equal(free.yaxis.scaleratio, undefined);
     assert.equal(free.yaxis.constrain, undefined);
     assert.equal(equal.yaxis.scaleanchor, "x", "the figure it was drawn from is left as it was");
+  });
+
+  describe("where a figure in three dimensions is first seen from", () => {
+    const grid = Array.from({ length: 11 }, (_, i) => 150 + 5 * i);
+    const other = Array.from({ length: 11 }, (_, i) => 1 + 0.2 * i);
+    const surface = (height) => [{ type: "surface", x: grid, y: other, z: other.map((y) => grid.map((x) => height(x, y))) }];
+    const corners = [0, 1].flatMap((x) => [0, 1].flatMap((y) => [0, 1].map((z) => [x, y, z])));
+    const cube = [
+      { type: "scatter3d", mode: "lines", x: [0, 1], y: [0, 0], z: [0, 0] },
+      { type: "scatter3d", mode: "markers+text", x: corners.map((c) => c[0]), y: corners.map((c) => c[1]), z: corners.map((c) => c[2]) },
+    ];
+    const turn = (eye) => Math.round((((Math.atan2(eye.y, eye.x) * 180) / Math.PI + 360) % 360) * 10) / 10;
+
+    test("a surface is seen from its low side, so that it rises away from the reader", () => {
+      assert.ok(startingEye(surface((x) => x)).x < 0, "it rises with x: the eye stands at low x");
+      assert.ok(startingEye(surface((x) => -x)).x > 0, "it falls with x: the eye stands at high x");
+      const both = startingEye(surface((x, y) => x + 30 * y));
+      assert.ok(both.x < 0 && both.y < 0, "it rises with both: from the low corner");
+      const one = startingEye(surface((x, y) => x - 30 * y));
+      assert.ok(one.x < 0 && one.y > 0);
+    });
+
+    test("the more of the surface a view faces, the better: the side it rises least from loses", () => {
+      // Three times as steep along y as along x, in shares of each range: the eye stands nearer the y axis.
+      assert.equal(turn(startingEye(surface((x, y) => (x - 150) / 50 + (3 * (y - 1)) / 2))), 245);
+      assert.equal(turn(startingEye(surface((x, y) => (3 * (x - 150)) / 50 + (y - 1) / 2))), 205);
+    });
+
+    test("a cube's corners are seen 20 degrees off its diagonal, where they are furthest apart", () => {
+      assert.equal(turn(startingEye(cube)), 25, "the first of the views that show the same");
+    });
+
+    test("no view looks down an axis or a diagonal, and every one stands as far out and as high", () => {
+      const views = [surface((x) => x), surface((x, y) => -x - y), surface(() => 60), cube, []].map((data) => startingEye(data));
+      for (const eye of views) {
+        assert.ok([25, 65, 115, 155, 205, 245, 295, 335].includes(turn(eye)), `turned ${turn(eye)} degrees`);
+        assert.ok(Math.abs(Math.hypot(eye.x, eye.y) - 2.33) < 1e-9);
+        assert.equal(eye.z, 1.1);
+      }
+      assert.equal(turn(startingEye([])), 25, "a figure with nothing to choose by");
+      assert.equal(turn(startingEye(surface(() => 60))), 25, "a flat surface faces every view alike");
+    });
+
+    test("the layout takes the eye it is given, and a figure's own camera before it", () => {
+      const scene = { scene: { xaxis: {} } };
+      const eye = startingEye(surface((x) => x));
+      assert.deepEqual(pageLayout(scene, 420, COLOURS, { eye }).scene.camera.eye, eye);
+      assert.deepEqual(pageLayout(scene, 420, COLOURS).scene.camera.eye, startingEye());
+    });
   });
 
   test("a figure in three dimensions is seen whole: from further back in a narrow room", () => {

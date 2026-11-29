@@ -1462,7 +1462,8 @@ export const pairWords = (chosen) => (chosen ? "the two factors you chose" : "th
  * Every chart of Learn, in the order the page draws them: its heading (``title``); what it shows and how to read
  * it (``caption``, a sentence or a function of the surface's two factors and what the page knows of them); the
  * glossary's entry for its heading (``glossary``); and its ``height`` when not the usual. A chart under "More
- * charts" is marked ``more``: tests/web/page/test_parity.py keeps those the ones bootstrap.MORE_CHARTS draws.
+ * charts" is marked ``more``, and one shown in another's card, by a switch there, names that card as its ``view``:
+ * tests/web/page/test_parity.py keeps those two kinds the charts bootstrap.MORE_CHARTS draws.
  */
 export const CHARTS = {
   coefficients: { title: "Coefficients" },
@@ -1581,15 +1582,15 @@ export const CHARTS = {
       "The variance of a prediction, relative to the noise of one run, over the same two factors. It depends on where " +
       "the runs are, not on their results: predictions are firmest where it is lowest.",
   },
-  // A figure in three dimensions is small on a card two to a row: it takes a row of its own, after the cards that
-  // share theirs, so that none of those stands beside a gap (#1242).
+  // The fitted surface's other view, in its own card: a switch under the contours draws this in their place
+  // (app.js surfaceSwitch), so it has no card of its own. Its title names its code in a notebook of the study.
   surface_3d: {
     title: "Fitted response surface, in three dimensions",
-    more: true,
-    wide: true,
-    height: 420,
-    caption: (pair) => `The surface above, over ${pair.join(" and ")}, as a shape to turn: drag it.`,
+    view: "contour",
+    caption: (pair) => `The same surface, over ${pair.join(" and ")}, as a shape to turn: drag it.`,
   },
+  // A figure in three dimensions is small on a card two to a row: it takes a row of its own, after the cards that
+  // share theirs, so that none of those stands beside a gap (#1242).
   cube: {
     title: "Predictions at the corners",
     more: true,

@@ -1285,6 +1285,9 @@ table.runs input.setting { width: 5.5em; }
 .chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
 .chart__head .expand { margin-left: auto; }
 .save-figure { margin: 2px 0 0 auto; }
+/* The row under a chart that has a switch between its views: the switch at its left, Save at its right. */
+.chart__foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.chart__foot .save-figure { margin-top: 0; }
 .chart__icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .views { display: inline-flex; border: 1px solid var(--line); border-radius: var(--corner); overflow: hidden; }
 .views button { border: none; border-radius: 0; padding: 4px 10px; font-size: 0.85rem; background: var(--bg); color: var(--muted); }

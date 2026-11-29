@@ -1,0 +1,1 @@
+- factori.al: the fitted response surface is one card with a switch, 2D or 3D, in place of a second chart under More charts. A figure in three dimensions now starts at the view that shows the most: a surface from its low side, and the cube of predictions turned so that no corner lies on another.

@@ -359,7 +359,9 @@ def test_under_a_finger_a_card_in_three_dimensions_is_still_turned(page):
     open_more(page)
     page.wait_for_function(FITTED, arg="#charts")
     turns = "(plot) => plot._fullLayout.scene.dragmode"
-    for chart in ("surface_3d", "cube"):
+    page.click("figure[data-chart=contour] .views button[data-view=surface_3d]")
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
+    for chart in ("contour", "cube"):  # the fitted surface in its view in three dimensions, and the cube
         assert page.locator(f"figure[data-chart={chart}] .plot").evaluate(turns) == "turntable"
     expand(page, "cube")
     assert page.locator("dialog.figure .plot").evaluate(turns) == "turntable", "and in its window"
@@ -520,10 +522,10 @@ def test_the_window_steps_through_the_figures_beside_the_one_opened(page):
 def test_the_window_steps_through_the_further_charts_once_they_are_open(page):
     open_more(page)
     expand(page, "residuals")
-    assert place(page) == ["Residuals against fitted values", "4 of 13"]
+    assert place(page) == ["Residuals against fitted values", "4 of 12"]
     page.click("dialog.figure [data-do=after]")
     page.wait_for_function(SHOWN)
-    assert place(page) == ["Each factor's effect on the prediction", "5 of 13"]
+    assert place(page) == ["Each factor's effect on the prediction", "5 of 12"]
 
 
 def test_the_arrow_keys_on_the_corner_resize_the_figure_and_do_not_step(page):

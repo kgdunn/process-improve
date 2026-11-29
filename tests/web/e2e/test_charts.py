@@ -126,7 +126,7 @@ def term_labels(page) -> list[str]:
 
 
 def view(page) -> str:
-    return page.locator("#charts .views button[aria-pressed='true']").text_content()
+    return page.locator("figure[data-chart=coefficients] .views button[aria-pressed='true']").text_content()
 
 
 @pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])
@@ -248,7 +248,6 @@ MORE_TITLES = [
     "Residuals against the normal distribution",
     "Residuals in the order the runs were made",
     "Where the predictions are least certain",
-    "Fitted response surface, in three dimensions",
     "Predictions at the corners",
 ]
 
@@ -262,18 +261,85 @@ def open_more(page) -> None:
 
 
 def test_more_charts_are_drawn_when_their_heading_is_opened(page):
-    assert page.text_content("#more-charts > summary") == "More charts (8)"
+    assert page.text_content("#more-charts > summary") == "More charts (7)"
     assert page.locator("#more-charts figure").count() == 0, "a chart drawn while hidden has no width to fit"
     open_more(page)
     assert page.locator("#more-charts figure h3").all_text_contents() == MORE_TITLES
     assert all(caption.endswith(".") for caption in page.locator("#more-charts figcaption").all_text_contents())
     kinds = [traces[0]["type"] for traces in plots(page, "#more-charts")]
-    assert kinds == ["scatter", "scatter", "scatter", "scatter", "scatter", "contour", "surface", "scatter3d"]
+    assert kinds == ["scatter", "scatter", "scatter", "scatter", "scatter", "contour", "scatter3d"]
     rows = page.locator("#more-charts figure.chart").evaluate_all(
         "(cards) => cards.map((card) => [card.dataset.chart, Math.round(card.getBoundingClientRect().top)])"
     )
     alone = [key for key, top in rows if [t for _, t in rows].count(top) == 1]
-    assert alone == ["surface_3d", "cube"], "a figure in three dimensions has a row of its own, the others two to a row"
+    assert alone == ["cube"], "a figure in three dimensions has a row of its own, the others two to a row"
+
+
+def surface_view(page) -> list[list[str]]:
+    """Read the switch under the fitted surface: each button's word, and whether it is the view on show."""
+    buttons = page.locator("figure[data-chart=contour] .chart__foot .views button")
+    return buttons.evaluate_all("(all) => all.map((button) => [button.textContent, button.ariaPressed])")
+
+
+def test_the_fitted_surface_is_one_card_with_a_switch_between_two_and_three_dimensions(page):
+    """The contours and the surface as a shape are two views of one fit: a switch under the chart draws either."""
+    card = page.locator("figure[data-chart=contour]")
+    assert page.locator("figure[data-chart=surface_3d]").count() == 0, "no card of its own"
+    assert surface_view(page) == [["2D", "true"], ["3D", "false"]]
+    assert card.locator(".plot").evaluate("(plot) => plot.data[0].type") == "contour"
+    flat = card.locator("figcaption").text_content()
+    assert flat.startswith("Drawn over Temperature and Pressure")
+
+    card.locator(".views button[data-view=surface_3d]").click()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
+    assert surface_view(page) == [["2D", "false"], ["3D", "true"]]
+    assert card.get_attribute("data-view") == "surface_3d"
+    assert card.locator("figcaption").text_content() == (
+        "The same surface, over Temperature and Pressure, as a shape to turn: drag it."
+    )
+    assert card.locator("h3").text_content() == "Fitted response surface", "one heading for both views"
+
+    card.locator(".views button[data-view=contour]").click()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'contour'")
+    assert card.locator("figcaption").text_content() == flat
+
+
+def test_the_switch_and_save_share_the_row_under_the_chart_and_the_view_is_kept(page):
+    card = page.locator("figure[data-chart=contour]")
+    views, save, plot = (card.locator(part).bounding_box() for part in (".chart__foot .views", ".save-figure", ".plot"))
+    assert views["y"] >= plot["y"] + plot["height"] - 1, "under the chart"
+    assert abs((views["y"] + views["height"] / 2) - (save["y"] + save["height"] / 2)) <= 3, "one row"
+    assert views["x"] == pytest.approx(plot["x"], abs=2), "the switch at its left"
+    assert save["x"] + save["width"] == pytest.approx(plot["x"] + plot["width"], abs=2), "Save at its right"
+    assert card.locator(".save-figure").count() == 1
+
+    card.locator(".views button[data-view=surface_3d]").click()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
+    assert page.evaluate("localStorage.getItem('factorial-surface')") == "surface_3d"
+    page.reload()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot')?.data?.[0].type === 'surface'")
+    assert surface_view(page) == [["2D", "false"], ["3D", "true"]], "as the reader left it"
+    assert card.locator(".save-figure").count() == 1
+
+
+def test_a_figure_in_three_dimensions_starts_where_it_shows_the_most(page):
+    """The surface is seen from its low side, and the cube 20 degrees off its diagonal: neither down a diagonal."""
+    eye = "(plot) => plot.layout.scene.camera.eye"
+    turn = """(plot) => { const { x, y } = plot.layout.scene.camera.eye;
+      return Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360); }"""
+    card = page.locator("figure[data-chart=contour]")
+    card.locator(".views button[data-view=surface_3d]").click()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
+    surface = card.locator(".plot").evaluate("(plot) => ({ x: plot.data[0].x, y: plot.data[0].y, z: plot.data[0].z })")
+    seen = card.locator(".plot").evaluate(eye)
+    last = len(surface["x"]) - 1
+    rises_with_x = surface["z"][0][last] + surface["z"][last][last] > surface["z"][0][0] + surface["z"][last][0]
+    rises_with_y = surface["z"][last][0] + surface["z"][last][last] > surface["z"][0][0] + surface["z"][0][last]
+    assert (seen["x"] < 0) == rises_with_x, "the eye stands where the surface is low along the first factor"
+    assert (seen["y"] < 0) == rises_with_y, "and along the second"
+    assert card.locator(".plot").evaluate(turn) in (25, 65, 115, 155, 205, 245, 295, 335)
+    open_more(page)
+    assert page.locator("figure[data-chart=cube] .plot").evaluate(turn) == 25
 
 
 def test_each_factor_s_effect_is_drawn_with_the_band_of_its_interval_which_its_caption_explains(page):
@@ -302,7 +368,7 @@ ENDS = """() => Object.fromEntries([...document.querySelectorAll('#charts figure
 
 #: The ends of the default map, batlow: its light end for low on a light page, and its dark end on a dark one.
 LIGHT_ENDS, DARK_ENDS = ["#faccfa", "#011959"], ["#011959", "#faccfa"]
-SURFACES = ["contour", "true_contour", "surface_3d", "prediction_variance"]
+SURFACES = ["contour", "true_contour", "prediction_variance"]
 
 
 def test_on_a_dark_page_a_surface_is_dark_where_the_response_is_low_and_saved_as_a_light_page_s(page, tmp_path):

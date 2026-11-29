@@ -126,7 +126,7 @@ def test_every_chart_is_listed_by_its_title(bootstrap, node):
     listed = {re.match(r"\*\*(.+)\.\*\*", point).group(1): point for point in points(f"#### The {len(charts)} charts")}
     assert list(listed) == [chart["title"] for chart in charts.values()]
     more = [title for title, said in listed.items() if said.endswith("*More charts.*")]
-    assert more == [charts[key]["title"] for key in bootstrap.MORE_CHARTS]
+    assert more == [charts[key]["title"] for key in bootstrap.MORE_CHARTS if not charts[key].get("view")]
     words = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
     first = (
         f"{words[len(charts) - len(more)]} charts come with the analysis. {words[len(more)]} more are one press away"
