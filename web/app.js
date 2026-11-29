@@ -328,6 +328,7 @@ import {
   tradeOffCell,
   withResponses,
   withUnits,
+  TOUR,
 } from "./logic.js";
 import {
   CAMPAIGN_VERSION,
@@ -640,6 +641,7 @@ const tradeOpened = (kept = {}) => ({
 
 const state = {
   phase: "plan", // the phase on show: "plan", "run" or "learn"
+  touring: false, // whether the walkthrough of the worked example is on: a note over each stage (renderTour)
   design: null, // what api_make_design returned, or the runs of an uploaded workbook
   planKey: null, // the plan (factors, design and settings) the run sheet on the page was made from
   results: {}, // each response's results, by its column: one per run, in the design's row order, a number or null
@@ -837,6 +839,37 @@ function showPhase(phase) {
   const top = $("#workspace").getBoundingClientRect().top - $("#studybar").offsetHeight - 8;
   if (top < 0) window.scrollBy({ top, behavior: "instant" });
   if (phase === "plan") scheduleCandidates();
+  renderTour();
+}
+
+/**
+ * The walkthrough of the worked example: while it is on, the note of the stage on show stands over it (logic.js
+ * TOUR), with the way to the stage before and the one after; the last leads to a study of the reader's own. It ends
+ * when the reader ends it, and when the worked example leaves the page.
+ */
+function renderTour() {
+  if ($("#demo-banner").hidden) state.touring = false; // the worked example is not on the page
+  const at = state.touring ? TOUR.findIndex((step) => step.phase === state.phase) : -1;
+  $("#tour").hidden = at < 0;
+  $("#tour-start").hidden = state.touring;
+  if (at < 0) return;
+  const step = TOUR[at];
+  $("#tour-step").textContent = `Step ${at + 1} of ${TOUR.length}: ${step.stage}`;
+  $("#tour-why").textContent = step.why;
+  $("#tour-look").textContent = step.look;
+  $("#tour-back").hidden = at === 0;
+  // The stage after Learn is itself named Next: its button says what that stage holds.
+  const after = TOUR[at + 1];
+  $("#tour-next").textContent = !after ? "Start my own study" : after.stage === "Next" ? "Next: what comes next" : `Next: ${after.stage}`;
+}
+
+/** Go to the walkthrough's note ``by`` stages on from the one on show, and put the keyboard at it. */
+function stepTour(by) {
+  const to = TOUR[TOUR.findIndex((step) => step.phase === state.phase) + by];
+  if (!to) return;
+  showPhase(to.phase);
+  $("#tour").scrollIntoView({ block: "nearest" });
+  $("#tour").focus({ preventScroll: true });
 }
 
 /**
@@ -11063,6 +11096,21 @@ for (const id of ["#n_center_points", "#resolution"]) for (const kind of ["input
 // A reader sent a link to the worked example lands in its results, far from the menu: the way to a study of their own
 // is in the example's own banner.
 $("#example-new").onclick = () => $("#new-study").click();
+$("#tour-start").onclick = () => {
+  state.touring = true;
+  showPhase(TOUR[0].phase);
+  $("#tour").focus({ preventScroll: true });
+};
+$("#tour-back").onclick = () => stepTour(-1);
+$("#tour-next").onclick = () => {
+  if (TOUR.at(-1).phase === state.phase) $("#new-study").click(); // the last note: a study of the reader's own
+  else stepTour(1);
+};
+$("#tour-end").onclick = () => {
+  state.touring = false;
+  renderTour();
+  $("#tour-start").focus();
+};
 $("#bar-new").onclick = () => $("#new-study").click();
 // A press always changes the results: the first simulates them, and one more draws new noise for the same
 // process. With the seed as it was, a second press gave the same results, and looked as if it did nothing.
