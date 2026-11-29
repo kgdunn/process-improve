@@ -2426,6 +2426,7 @@ async function pickedDesign(picked, factors) {
 /** A run sheet made from the plan ``key``: it is the reader's study now, shown in Run. */
 function madeRunSheet(design, warnings, key) {
   $("#demo-banner").hidden = true;
+  renderTour(); // the worked example leaves the page, and its walkthrough with it
   $("#campaign-banner").hidden = true;
   if (new URLSearchParams(location.search).get(EXAMPLE_PARAM) === WORKED) history.replaceState(null, "", location.pathname);
   showDesign(design, warnings);
@@ -4391,6 +4392,7 @@ async function readUpload(file) {
   }
   const r = reply.result;
   $("#demo-banner").hidden = true;
+  renderTour(); // the worked example leaves the page, and its walkthrough with it
   $("#campaign-banner").hidden = true;
   flushSave();
   studyTicket += 1;
@@ -9311,6 +9313,7 @@ function newStudy() {
   setDesignForm({ design_type: "box_behnken", options: { n_center_points: 3, alpha: "face_centered" } });
   setAim(defaultAim(0));
   for (const id of ["#demo-banner", "#campaign-banner", "#run-out", "#design-out", "#share-out"]) $(id).hidden = true;
+  renderTour(); // the worked example leaves the page, and its walkthrough with it
   $("#run-empty").hidden = false;
   clearAnalysis();
   clearBalance();
@@ -9789,6 +9792,7 @@ async function openCampaign(c, record, message, resume = false) {
   flushSave();
   studyTicket += 1;
   $("#demo-banner").hidden = true;
+  renderTour(); // the worked example leaves the page, and its walkthrough with it
   setForm(c.design.spec);
   const left = stageLeft(record.id);
   state.practiceRound = false;

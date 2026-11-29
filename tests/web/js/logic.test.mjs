@@ -180,6 +180,7 @@ import {
   versionText,
   codedLevel,
   spacePoints,
+  TOUR,
 } from "../../../web/logic.js";
 
 describe("the version of the app", () => {
@@ -2133,5 +2134,29 @@ describe("a box the reader moves over the page", () => {
     for (const text of [null, "", "open", "{}", '{"left":1,"top":2,"width":0,"height":3}', '{"left":"a","top":2,"width":3,"height":4}']) {
       assert.equal(keptBox(text), null, String(text));
     }
+  });
+});
+
+describe("the walkthrough of the worked example", () => {
+  test("it has a note for each stage, in the stages' order", () => {
+    assert.deepEqual(
+      TOUR.map((step) => [step.phase, step.stage]),
+      [["plan", "Design"], ["run", "Run"], ["learn", "Learn"], ["next", "Next"]],
+    );
+  });
+
+  test("each note says why the stage is there, then what to look at, in whole sentences", () => {
+    for (const { stage, why, look } of TOUR) {
+      assert.match(why, /^[A-Z].*\.$/, `${stage}: why`);
+      assert.match(look, /^Look at .*\.$/, `${stage}: what to look at`);
+      assert.ok(why.split(" ").length <= 60, `${stage}: a note is short`);
+      assert.ok(![why, look].some((text) => text.includes("\u2014")), `${stage}: no dash for a pause`);
+    }
+  });
+
+  test("the first note says what the example is about, and the last why the search goes on", () => {
+    assert.match(TOUR[0].why, /highest yield.*temperature, pressure and flow/);
+    assert.match(TOUR[0].why, /one at a time/);
+    assert.match(TOUR.at(-1).why, /edge of the ranges/);
   });
 });

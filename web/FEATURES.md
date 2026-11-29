@@ -1006,11 +1006,20 @@ Also:
   Improvement using Data* (<https://learnche.org/pid>). A defined word leads there by way of
   its idea in the concept map. The book opens in one tab beside the app, and a later link goes
   to that tab.
-- **The worked example.** It opens at once, and can be run again in the tab. Its banner has
-  a button, "Start my own study", for a reader sent a link to it.
+- **The worked example.** It opens at once, and can be run again in the tab. Its banner says
+  what the example is about and has a button, "Start my own study", for a reader sent a link
+  to it.
   - *Details:* A reactor's yield, studied over Temperature, Pressure and Flow in the 15 runs
     of a Box-Behnken design. The welcome's button to it reads "See a worked example". On a
     phone its banner is one line, so the answer under it is on the first screen.
+- **A walkthrough of the worked example.** For a reader new to designed experiments: "Walk me
+  through it", on the example's banner, goes through the four stages from Design to Next. A
+  note over each stage says why the stage is there and what to look at.
+  - *Details:* The example still opens on its answer; the walkthrough is asked for. Each note
+    has Back, the way to the next stage and "End the walkthrough", and the last leads to a
+    study of your own. The note follows a stage chosen by its tab. On a phone the button reads
+    "Guide me", and stands in place of "Run again". The walkthrough ends when another study
+    takes the page, and is not kept over a reload.
 - **Practice on a known process.** It shows the true model beside the fitted one.
 - **The user guide.** This list, as a page of the app. A point that ends with Show me
   opens the app on an example of it, at the part of the page that has it. Each of the 17
