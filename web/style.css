@@ -1280,9 +1280,12 @@ table.runs input.setting { width: 5.5em; }
 .chart__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 6px; }
 /* The title takes the left, and what follows it the right: the views, and the button that opens the figure's own window. */
 .chart__head h3, .chart__head h4 { margin: 0; flex: 1 1 8em; min-width: 0; }
-/* Save and Expand, at the right of the heading: the two stay together on one line. */
-.chart__does { margin-left: auto; display: flex; gap: 2px; white-space: nowrap; }
-.chart__does .link { font-size: 0.85rem; }
+/* A chart's two buttons, each a word and a small picture after it: Expand at the right of the heading, and Save
+   under the chart at its right. */
+.chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
+.chart__head .expand { margin-left: auto; }
+.save-figure { margin: 2px 0 0 auto; }
+.chart__icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .views { display: inline-flex; border: 1px solid var(--line); border-radius: var(--corner); overflow: hidden; }
 .views button { border: none; border-radius: 0; padding: 4px 10px; font-size: 0.85rem; background: var(--bg); color: var(--muted); }
 .views button + button { border-left: 1px solid var(--line); }

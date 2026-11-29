@@ -553,13 +553,49 @@ export function wordsOf(div) {
   return { title, caption: captions.map(said).join(" ") };
 }
 
+/** The small pictures after the words of a chart's two buttons, drawn in the button's own color. */
+const ICON = {
+  expand: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9", // an arrow to each of two opposite corners
+  save: "M8 2.5v8M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11", // an arrow down onto a line
+};
+
 /**
- * Put the button that opens a chart in a window of its own (figure.js) at the right of its heading, once. Every
- * chart is drawn by draw(), so every chart has one. A chart in a card has the card's heading; one with no card
- * has the button alone, above it.
+ * Put a chart's two buttons on its card, once each. Expand, at the right of its heading, opens the chart in a
+ * window of its own (figure.js) to look at it closely. Save, under the chart at its right, opens the same window
+ * with the keyboard at "Save image", where the shape, the PNG, the SVG and the copy are: it is on the card so that
+ * a reader sees a figure can be taken into a report or a slide. Every chart is drawn by draw(), so every chart
+ * has both. A chart in a card has the card's heading; one with no card has Expand alone, above it.
  */
 function offerWindow(div) {
   if (div.closest("dialog.figure")) return; // the window's own chart
+  const offer = (cls, words, label, at) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `link ${cls}`;
+    button.setAttribute("aria-label", label);
+    const said = document.createElement("span");
+    said.textContent = words;
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 16 16");
+    icon.setAttribute("aria-hidden", "true");
+    icon.classList.add("chart__icon");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", ICON[at ? "save" : "expand"]);
+    icon.append(path);
+    button.append(said, icon);
+    button.onclick = async () => {
+      try {
+        await (await figureWindow()).openFigure(div, at);
+      } catch {
+        said.textContent = "Could not open: no network";
+        setTimeout(() => (said.textContent = words), 4000);
+      }
+    };
+    return button;
+  };
+  if (!div.nextElementSibling?.matches(".save-figure")) {
+    div.after(offer("save-figure", "Save", "Save or copy this figure as an image: it opens in a window of its own, with the ways to save it", "png"));
+  }
   const card = div.closest("figure.chart");
   const above = div.previousElementSibling;
   let head = card ? card.querySelector(".chart__head") : above?.matches(".chart__head") ? above : null;
@@ -572,31 +608,7 @@ function offerWindow(div) {
     else div.before(head);
     if (heading) head.append(heading);
   }
-  // Two ways into the window: to look at the figure closely, and to save or copy it, which the window does. "Save"
-  // is on the card so that a reader sees a figure can be taken into a report or a slide. The two keep one line.
-  const offer = (cls, words, label, at) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `link ${cls}`;
-    button.textContent = words;
-    button.setAttribute("aria-label", label);
-    button.onclick = async () => {
-      try {
-        await (await figureWindow()).openFigure(div, at);
-      } catch {
-        button.textContent = "Could not open: no network";
-        setTimeout(() => (button.textContent = words), 4000);
-      }
-    };
-    return button;
-  };
-  const does = document.createElement("span");
-  does.className = "chart__does";
-  does.append(
-    offer("save-figure", "Save", "Save or copy this figure as an image: it opens in a window of its own, with the ways to save it", "png"),
-    offer("expand", "Expand", "Expand this figure: open it in a window of its own, to look at it closely"),
-  );
-  head.append(does);
+  head.append(offer("expand", "Expand", "Expand this figure: open it in a window of its own, to look at it closely"));
 }
 
 /** The light theme's colors, as style.css gives them: a report is read on white, whatever theme the page shows. */

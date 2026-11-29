@@ -129,15 +129,21 @@ def test_every_chart_has_a_button_that_opens_it_in_a_window_of_its_own(page):
 
 
 def test_every_chart_says_it_can_be_saved_and_the_press_opens_its_window_at_the_way_to(page):
-    """A reader sees on the card that a figure can be taken into a slide: "Save", beside Expand, on one line."""
+    """A reader sees on the card that a figure can be taken into a slide: "Save", under each chart at its right."""
     open_more(page)
     cards = page.locator("#charts figure.chart")
-    assert cards.locator(".chart__head .save-figure").count() == cards.count(), "on every chart"
+    assert cards.locator(".save-figure").count() == cards.count(), "on every chart"
+    assert cards.locator(".chart__head .save-figure").count() == 0, "apart from Expand, which is beside the heading"
     card = page.locator("figure[data-chart=main_effects]")
-    assert card.locator(".chart__head .chart__does button").all_text_contents() == ["Save", "Expand"]
-    save, widen = (card.locator(f".chart__does .{name}").bounding_box() for name in ("save-figure", "expand"))
-    assert save["y"] == widen["y"], "the two on one line"
-    assert save["x"] + save["width"] <= widen["x"]
+    assert card.locator(".save-figure").text_content() == "Save"
+    assert card.locator(".expand").text_content() == "Expand"
+    assert card.locator(".save-figure svg, .expand svg").count() == 2, "a small picture after each word"
+    save, plot, whole = (card.locator(part).bounding_box() for part in (".save-figure", ".plot", ":scope"))
+    assert save["y"] >= plot["y"] + plot["height"] - 1, "under the chart"
+    assert save["x"] + save["width"] == pytest.approx(plot["x"] + plot["width"], abs=2), "at its right"
+    assert save["y"] + save["height"] <= whole["y"] + whole["height"]
+    words, picture = (card.locator(f".save-figure {part}").bounding_box() for part in ("span", "svg"))
+    assert words["x"] + words["width"] <= picture["x"], "the picture after the word"
     card.locator(".save-figure").click()
     page.wait_for_function(SHOWN)
     assert page.text_content("#figure-title") == "Average result at each setting"
