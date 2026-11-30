@@ -59,6 +59,29 @@ def test_the_map_s_links_into_the_book_open_one_tab_and_go_to_it_again(sites, si
     assert page.url.startswith(site), "and the map stays where it is"
 
 
+def test_a_term_found_by_its_sentence_alone_opens_a_tab_of_its_own(sites, site):
+    """A browser scrolls to a quoted sentence on another site only in a tab with no tie to the tab that opened it.
+
+    A term with no anchor of its own in the book is found on its page by its sentence alone. In the book's one tab
+    its link stopped at the top of the page, often a chapter's first one (a tester's report), so it has a tab of
+    its own. A term with a section of its own keeps the book's tab.
+    """
+    page = the_map(sites, site)
+    tab_of = lambda: [page.get_attribute("#card .map-book a", name) for name in ("target", "rel")]  # noqa: E731
+    alone = go_to(page, "experiment")
+    assert "#:~:text=" in alone, "no section's anchor before the sentence"
+    assert tab_of() == ["_blank", "noopener"]
+    with sites.expect_page() as opened:
+        page.click("#card .map-book a")
+    tab = opened.value
+    tab.wait_for_load_state()
+    assert not tab.evaluate(TIED), "so the browser may scroll to the sentence"
+    page.bring_to_front()
+    anchored = go_to(page, "resolution")
+    assert "#doe-design-resolution:~:text=" in anchored
+    assert tab_of() == ["pid-book", "opener"]
+
+
 def test_the_app_s_links_into_the_book_use_the_same_tab_as_the_map_s(sites, site):
     page = the_map(sites, site)
     go_to(page, "resolution")

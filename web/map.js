@@ -133,6 +133,12 @@ const bookUrl = n => {
 // the tab by its name and goes to it. A browser finds it only from the tab that opened it, so the tie is kept
 // (rel="opener"); the book is this app's own site. A link to any other site opens a new tab that has no such tie.
 const BOOK_TAB = 'target="pid-book" rel="opener"';
+// A term with no anchor of its own on its page is found there by its sentence alone, a text fragment. A browser
+// scrolls to a fragment on another site only in a tab with no tie to the tab that opened it, so in the book's tab
+// such a link stopped at the top of the page, often a chapter's first one (a tester's report). It gives up the
+// book's tab for a tab of its own, which goes to the sentence.
+const OWN_TAB = 'target="_blank" rel="noopener"';
+const bookTab = url => (url.includes("#:~:text=") ? OWN_TAB : BOOK_TAB);
 const linksOf = id => DATA.edges.filter(e => e.source === id || e.target === id);
 // The other textbooks checked against the graph (build_kg.py: sources, and each link's and term's `also`). A link is
 // one a text also states; a term is one a text defines as the book does, or one end of a link it states. The page
@@ -725,7 +731,7 @@ function render() {
       ${(n.found_as || []).length ? `<p class="map-aka map-elsewhere">In other texts: ${esc(n.found_as.join(", "))}</p>` : ""}
       ${termBooks.get(n.id).length ? `<p class="map-aka map-backed">Also in ${inBooks(termBooks.get(n.id))}</p>` : ""}
       <blockquote class="map-quote"><p>${asPrinted(n.quote)}</p></blockquote>
-      <p class="map-book"><a href="${bookUrl(n)}" ${BOOK_TAB}>Read it in the book</a></p>`;
+      <p class="map-book"><a href="${bookUrl(n)}" ${bookTab(bookUrl(n))}>Read it in the book</a></p>`;
     const groups = new Map();
     for (const e of linksOf(selected)) {
       const [rel, other] = e.source === selected ? [read(e.type, 0), e.target] : [read(e.type, 1), e.source];

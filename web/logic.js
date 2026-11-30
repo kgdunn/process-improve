@@ -387,6 +387,17 @@ export const MIXTURES = ["simplex_lattice", "simplex_centroid", "extreme_vertice
 export const isMixture = (designType) => MIXTURES.includes(designType);
 
 /**
+ * The mixture design a recipe starts with, from each factor's range as typed, [low, high] with null for a blank
+ * box: with a range that is no proportion (a temperature), the design that takes process variables; with a bound on
+ * a part, the one that keeps to bounds; else the simplex lattice. The reader may choose another from the list.
+ */
+export function recipeDesign(ranges) {
+  const beyond = (end) => end !== null && (end < 0 || end > 1);
+  if (ranges.some((range) => range.some(beyond))) return "mixture_process";
+  return ranges.some(([low, high]) => (low ?? 0) > 0 || (high ?? 1) < 1) ? "extreme_vertices" : "simplex_lattice";
+}
+
+/**
  * The mixture design whose factors are components and process variables, such as a temperature: a factor is a
  * process variable when its ``process`` is true. Mirrors bootstrap.BLEND_PROCESS, MIN_COMPONENTS and PROCESS_MODELS.
  */

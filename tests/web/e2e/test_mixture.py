@@ -11,6 +11,7 @@ import pytest
 
 from tests.web._support import FACTORS
 from tests.web.e2e._page import (
+    candidates_done,
     choose,
     factor_table,
     generate,
@@ -31,6 +32,12 @@ from tests.web.e2e.test_responses import add_response, pick, tabs
 
 #: Three components with their bounds left blank, as a reader types them.
 BLEND = [{"name": "Water"}, {"name": "Oil"}, {"name": "Wax"}]
+
+#: Three parts of a recipe, each with its least and its most share.
+PARTS = [("Zinc", "0.2", "0.6"), ("Binder", "0.2", "0.6"), ("Filler", "0.1", "0.4")]
+
+#: The design types that are a mixture's (logic.js MIXTURES).
+MIXTURE_TYPES = ("simplex_lattice", "simplex_centroid", "extreme_vertices", "mixture_process")
 
 
 def charts(page) -> list[str]:
@@ -96,6 +103,66 @@ def test_a_simplex_lattice_is_made_simulated_and_drawn_over_its_triangle(fresh_p
         "the models a mixture takes, and no other in the list: an option cannot be hidden in every browser"
     )
     assert page.locator("#scenario option").all_text_contents() == ["A synergy and an antagonism"]
+
+
+#: The design type the plan holds, what the study's line says of its factors, and which choice of factors is made.
+PLANNED = """() => [
+  document.querySelector('#design-type').value,
+  document.querySelector('#study-about').textContent,
+  document.querySelector('#factors-are input:checked').value,
+]"""
+
+
+def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(fresh_page):
+    """A formulator did not find the mixture designs in the list of design types (a tester's report)."""
+    page = fresh_page
+    page.click("#welcome-start")
+    choices = page.locator("#factors-are label").all_text_contents()
+    assert choices == ["Settings, each set on its own", "Parts of a recipe: their shares add up to 100%"]
+    assert page.is_hidden("#recipe-hint")
+    set_factors(page, [{"name": name, "low": low, "high": high} for name, low, high in PARTS])
+    name_response(page, "Gloss", "GU")
+    candidates_done(page)
+    design, about, are = page.evaluate(PLANNED)
+    assert (about, are) == ("· 3 factors", "settings")
+    assert design not in MIXTURE_TYPES, "designs for factors with ranges, until the reader says otherwise"
+    page.check("#factors-are input[value=recipe]")
+    assert page.evaluate(PLANNED) == ["extreme_vertices", "· 3 components", "recipe"], "bounds are typed"
+    assert page.text_content("#recipe-hint").startswith("A share is a proportion: type 0.2 for 20%.")
+    assert [page.text_content(h) for h in ("#h-low", "#h-high")] == ["Lower", "Upper"]
+    assert page.is_hidden("#factor-problems")
+    assert page.is_enabled("#generate")
+    # Settings again: the design the page had picked comes back, and its comparison with it.
+    page.check("#factors-are input[value=settings]")
+    candidates_done(page)
+    assert page.evaluate(PLANNED) == [design, "· 3 factors", "settings"]
+    assert page.is_hidden("#recipe-hint")
+    assert [page.text_content(h) for h in ("#h-low", "#h-high")] == ["Low", "High"]
+
+
+def test_a_recipe_takes_the_design_that_fits_what_is_typed(fresh_page):
+    page = fresh_page
+    page.click("#welcome-start")
+    set_factors(page, BLEND)
+    page.check("#factors-are input[value=recipe]")
+    assert page.evaluate(PLANNED)[0] == "simplex_lattice", "no bound typed: every blend is allowed"
+    # A thickness beside the parts: the design that takes process variables, the thickness marked as one.
+    page.check("#factors-are input[value=settings]")
+    set_factors(page, [*BLEND, {"name": "Thickness", "low": "40", "high": "80", "units": "um"}])
+    page.check("#factors-are input[value=recipe]")
+    assert page.evaluate(PLANNED)[:2] == ["mixture_process", "· 3 components and 1 process variable"]
+    assert page.is_hidden("#factor-problems")
+
+
+def test_the_choice_follows_a_design_taken_from_the_list(fresh_page):
+    page = fresh_page
+    page.click("#welcome-start")
+    set_factors(page, BLEND)
+    page.select_option("#design-type", "simplex_centroid")
+    assert page.evaluate(PLANNED)[2] == "recipe"
+    assert page.is_visible("#recipe-hint")
+    page.select_option("#design-type", "full_factorial")
+    assert page.evaluate(PLANNED)[2] == "settings"
 
 
 def test_a_model_the_lattice_cannot_estimate_is_refused_saying_why(fresh_page):

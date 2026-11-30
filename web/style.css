@@ -440,6 +440,18 @@ button, .button {
 .with-lock svg { width: 1.15em; height: 1.15em; flex: none; }
 .with-lock:not(.primary) svg { color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: progress; }
+/* What the factors are, over their table: two choices on a line, or one under the other where the card is narrow. */
+.factors-are { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 10px; padding: 0; border: 0; }
+.factors-are label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+/* A button at work (app.js atWork): a dot pulses at its right edge, in the room its padding leaves, so its words do
+   not move. It comes after a moment, so an answer that is there at once flashes nothing, and a second press waits. */
+button[aria-busy="true"] { position: relative; cursor: progress; }
+button[aria-busy="true"]::after {
+  content: ""; position: absolute; right: 4px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%;
+  background: currentColor; opacity: 0; animation: work-in 0.2s 0.3s forwards, busy 1.2s 0.5s ease-in-out infinite;
+}
+@keyframes work-in { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::after { animation: work-in 0s 0.3s forwards; } }
 .link { border: none; background: none; color: var(--accent); padding: 4px; }
 /* A stage named in a sentence (app.js stageLink, and the page's own sentences): the stage's dot, in its color, and its
    name, underlined as a link is. It has no padding, so the comma or the word after it follows as in any text. */
@@ -1321,6 +1333,9 @@ table.runs input.setting { width: 5.5em; }
    under the chart at its right. */
 .chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
 .chart__head .expand { margin-left: auto; }
+/* The way back from a zoom, offered once a chart is zoomed: before Expand, at the head's right. */
+.chart__head .reset-zoom { margin-left: auto; font-size: 0.85rem; white-space: nowrap; }
+.chart__head .reset-zoom + .expand { margin-left: 0; }
 .save-figure { margin: 2px 0 0 auto; }
 /* The row under a chart that has a switch between its views: the switch at its left, Save at its right. */
 .chart__foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
