@@ -732,7 +732,8 @@ Also:
     back. On a touch screen a drag on a card scrolls the page, except on a figure in three
     dimensions, which it turns.
 - **A chart you zoomed offers the way back.** A drag with a mouse across a chart on its card
-  zooms into it. Its heading then has "Reset zoom", which draws it as it was. A double press
+  zooms into it. Its heading then has an arrow that circles back, named "Reset zoom" to a
+  pointer held over it and to a screen reader, which draws the chart as it was. A double press
   on the chart does the same.
 - **A figure in three dimensions starts where it shows the most.** A surface is first seen
   from its low side, so that it rises away from you and hides none of itself. The cube of
@@ -1026,7 +1027,10 @@ Also:
   - *Details:* A link past the header, sortable headings, labeled controls, and text that
     meets WCAG AA contrast in both themes.
 - **Tables that sort.** The table of the effects also downloads for a spreadsheet.
-  - *Details:* The coefficients table downloads as .csv.
+  - *Details:* The coefficients table downloads as .csv. A press on a heading sorts by it, and a
+    second press turns the order. The column sorted by has an arrow that says which way. The other
+    headings show an arrow under the pointer or the keyboard, and on a touch screen, which has no
+    pointer to rest, each keeps its arrow.
 - **The page does not freeze.** It scrolls and takes typing while it computes, and a long
   search can be stopped.
   - *Details:* Python runs in a worker.

@@ -588,10 +588,17 @@ def test_a_chart_zoomed_by_a_drag_offers_the_way_back(page):
     zoom(page, "residuals")
     reset = card.locator(".chart__head .reset-zoom")
     reset.wait_for()
-    assert reset.text_content() == "Reset zoom"
+    # An icon alone, named for a reader who cannot see it and for a pointer that rests on it.
+    assert reset.text_content() == ""
+    assert reset.locator("svg.chart__icon").count() == 1
+    assert reset.get_attribute("aria-label") == "Reset zoom: draw this chart as it was"
+    assert reset.get_attribute("title") == "Reset zoom"
     near = page.evaluate(ACROSS, "residuals")
     assert near[1] - near[0] < 0.6 * (whole[1] - whole[0]), "the chart is zoomed"
-    assert card.locator(".chart__head button").all_text_contents()[-2:] == ["Reset zoom", "Expand"]
+    classes = card.locator(".chart__head button").evaluate_all("(all) => all.map((b) => b.className)")
+    assert classes[-2:] == ["link reset-zoom", "link expand"], "before Expand, at the head's right"
+    heading = card.locator(".chart__head h3").bounding_box()
+    assert heading["height"] < 30, "the heading keeps its one line: the icon takes little of the head's room"
     reset.click()
     page.wait_for_function("document.querySelectorAll('#charts [data-chart=residuals] .reset-zoom').length === 0")
     assert page.evaluate(ACROSS, "residuals") == pytest.approx(whole)

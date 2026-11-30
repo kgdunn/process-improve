@@ -587,6 +587,13 @@ button.sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 button.sort::after { content: " ↕"; color: var(--muted); font-weight: 400; font-size: 0.8em; }
 th[aria-sort="ascending"] button.sort::after { content: " ▲"; color: var(--accent); }
 th[aria-sort="descending"] button.sort::after { content: " ▼"; color: var(--accent); }
+/* An arrow on every heading was a row of marks that said one thing. With a pointer, the heading it rests on shows
+   its arrow, as does the one the keyboard is on; the arrow keeps its room, so no column moves. A touch screen has
+   no pointer to rest, and keeps every arrow. */
+@media (hover: hover) {
+  th[aria-sort="none"] button.sort::after { opacity: 0; }
+  th[aria-sort="none"] button.sort:hover::after, th[aria-sort="none"] button.sort:focus-visible::after { opacity: 1; }
+}
 @media (max-width: 480px) {
   table.data td, button.sort { padding: 4px 6px; }
   button.sort { white-space: normal; }
@@ -1333,8 +1340,9 @@ table.runs input.setting { width: 5.5em; }
    under the chart at its right. */
 .chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
 .chart__head .expand { margin-left: auto; }
-/* The way back from a zoom, offered once a chart is zoomed: before Expand, at the head's right. */
-.chart__head .reset-zoom { margin-left: auto; font-size: 0.85rem; white-space: nowrap; }
+/* The way back from a zoom, offered once a chart is zoomed: an icon before Expand, at the head's right, large
+   enough to press with a finger's width of room around it. */
+.chart__head .reset-zoom { margin-left: auto; display: flex; align-items: center; font-size: 1rem; padding: 4px 6px; }
 .chart__head .reset-zoom + .expand { margin-left: 0; }
 .save-figure { margin: 2px 0 0 auto; }
 /* The row under a chart that has a switch between its views: the switch at its left, Save at its right. */
