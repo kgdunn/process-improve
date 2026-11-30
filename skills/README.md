@@ -72,6 +72,11 @@ The two compose well. The MCP server gives Claude the tools; the skill tells
 it when and why to reach for each one, and what to do with the answer. Running
 both is the best of it.
 
+An assistant that runs somewhere else, such as Microsoft Copilot Studio, reaches
+the same server over HTTP: `process-improve-mcp --transport streamable-http`.
+The steps for each assistant are in
+[Use the tools from an AI assistant](https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html).
+
 ## Requirements
 
 ```bash
