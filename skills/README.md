@@ -75,7 +75,7 @@ both is the best of it.
 An assistant that runs somewhere else, such as Microsoft Copilot Studio, reaches
 the same server over HTTP: `process-improve-mcp --transport streamable-http`.
 The steps for each assistant are in
-[Use the tools from an AI assistant](https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html).
+[Use the tools from an AI assistant](https://github.com/kgdunn/process-improve/blob/main/docs/user_guide/ai_assistants.rst).
 
 ## Requirements
 

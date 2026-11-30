@@ -311,7 +311,7 @@ process-improve-mcp --transport streamable-http    # an assistant elsewhere reac
 GitHub Copilot in VS Code, Claude Desktop and Cursor use the first form. Microsoft Copilot Studio
 takes the second, which validates and isolates every call and asks for a key on any address but
 your own machine. The steps for each are in
-[Use the tools from an AI assistant](https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html).
+[Use the tools from an AI assistant](https://github.com/kgdunn/process-improve/blob/main/docs/user_guide/ai_assistants.rst).
 
 ## Citing process-improve
 
