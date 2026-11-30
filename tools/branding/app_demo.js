@@ -16,13 +16,16 @@ const args = process.env.PLAYWRIGHT_PROXY
   ? [`--proxy-server=${process.env.PLAYWRIGHT_PROXY}`, "--proxy-bypass-list=127.0.0.1;localhost"]
   : [];
 
-/** Show a phase, scroll its workspace to the top of the window, below the sticky study bar, and capture the window. */
-async function capture(page, phase, name) {
+/**
+ * Show a phase, scroll its workspace to the top of the window, below the sticky study bar, and capture the window.
+ * With `from`, the window starts at that part of the phase instead.
+ */
+async function capture(page, phase, name, from = "#workspace") {
   await page.click(`#go-${phase}`);
-  await page.evaluate(() => {
-    const top = document.querySelector("#workspace").getBoundingClientRect().top + window.scrollY;
+  await page.evaluate((selector) => {
+    const top = document.querySelector(selector).getBoundingClientRect().top + window.scrollY;
     window.scrollTo(0, top - document.querySelector("#studybar").offsetHeight - 8);
-  });
+  }, from);
   await page.mouse.move(0, 0); // so no chart shows its hover toolbar
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(out, name) });
@@ -44,7 +47,6 @@ async function capture(page, phase, name) {
   await page.click("#run-example");
   await page.waitForFunction(
     () =>
-      document.querySelector("#demo-when").textContent.includes("in this tab") &&
       document.querySelector("#status .status__text").textContent === "Analysis complete." &&
       document.querySelectorAll("#charts .main-svg").length >= 4,
     null,
@@ -62,7 +64,8 @@ async function capture(page, phase, name) {
 
   await page.click("#go-run");
   await page.click("#truth-toggle"); // the true process, beside the simulated results
-  await capture(page, "run", "demo-3-run.png");
+  // From where the results come in, so the frame holds the simulation and the top of the run sheet below it.
+  await capture(page, "run", "demo-3-run.png", "#run-how");
   await capture(page, "learn", "demo-4-learn.png");
   await capture(page, "next", "demo-5-next.png");
   await browser.close();
