@@ -499,15 +499,43 @@ jobs:
   # has to inspect the results itself: a job that merely `needs` the others is
   # skipped when one fails, and GitHub counts a skipped required check as passed. `coverage-report` is left out on purpose, so a
   # coverage dip shows red there without blocking a merge.
+  #
+  # On a pull request the macOS rows of `test` are advisory (continue-on-error). GitHub at times
+  # gives one no runner at all: the row is cancelled before it starts, `test` is then
+  # "abandoned", and continue-on-error does not cover a job that never began (#1466). The
+  # re-run of rerun-lost-runners.yml meets the same shortage when it lasts. So an abandoned
+  # `test` is excused on a pull request when the run's own jobs show that nothing else
+  # happened: every row of `test` that did not succeed is a macOS row that no runner took.
+  # A push to main, the nightly run and a manual run still gate on every row.
   ci-passed:
     name: CI passed
     if: ${{ !cancelled() }}
     needs: [lint, typecheck, web-app, web-app-webkit, test, coverage, test-free-threaded]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read  # this run's jobs, read when a row of `test` was abandoned
     steps:
     - name: Check that every job succeeded
       env:
         RESULTS: ${{ join(needs.*.result, ' ') }}
+        TEST: ${{ needs.test.result }}
+        EVENT: ${{ github.event_name }}
+        GH_TOKEN: ${{ github.token }}
+        JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
       run: |
         echo "Job results: $RESULTS"
-        for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+        excused=0
+        if [ "$TEST" = abandoned ] && [ "$EVENT" = pull_request ]; then
+          rows=$(gh api "$JOBS" --paginate --jq '.jobs[] | select(.name | startswith("test (")) | select(.conclusion != "success")
+            | "\(.name | contains("macos-latest")) \(.conclusion) \(.runner_id // 0) \(.name)"')
+          echo "Rows of test that did not succeed:"
+          echo "$rows"
+          others=$(grep -cv '^true cancelled 0 ' <<<"$rows" || true)
+          if [ -n "$rows" ] && [ "$others" -eq 0 ]; then
+            echo "Each is a macOS row that no runner took, advisory on a pull request: test counts as passed."
+            excused=1
+          fi
+        fi
+        failed=0
+        for result in $RESULTS; do [ "$result" = success ] || failed=$((failed + 1)); done
+        [ "$failed" -le "$excused" ]
