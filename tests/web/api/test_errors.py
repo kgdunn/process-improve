@@ -1716,8 +1716,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _blend(FACTORS[0]),
         (
             "Factor T runs from 150 to 200, which is no proportion: each component of a mixture lies between 0 and "
-            "1. For a process variable, such as a temperature, choose the design 'Mixture with process variables "
-            "(optimal)' and mark T as one."
+            "1, so 20% is entered as 0.2. For a process variable, such as a temperature, choose the design "
+            "'Mixture with process variables (optimal)' and mark T as one."
         ),
     ),
     "mixture with process variables: a range that is no proportion, not marked": (
@@ -1725,7 +1725,7 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _crossed(FACTORS[0]),
         (
             "Factor T runs from 150 to 200, which is no proportion: each component of a mixture lies between 0 and "
-            "1. If T is no part of the blend, mark it as a process variable."
+            "1, so 20% is entered as 0.2. If T is no part of the blend, mark it as a process variable."
         ),
     ),
     "mixture with process variables: a process variable with a word for a value": (

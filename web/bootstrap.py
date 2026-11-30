@@ -1374,7 +1374,7 @@ def _component(spec: dict, f: dict, name: str) -> Factor:
         )
         raise ValueError(
             f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
-            f"lies between 0 and 1. {way}"
+            f"lies between 0 and 1, so 20% is entered as 0.2. {way}"
         )
     if not low < high:
         raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
@@ -7501,7 +7501,7 @@ def relabel(request: dict) -> dict:
     spec = _checked_spec(design.get("spec") or {})
     renamed = _factors({"factors": request.get("factors"), "design_type": spec["design_type"]})
     before = spec["factors"]
-    after = [_factor_spec(f) for f in renamed]
+    after = _factor_specs(spec, renamed)  # a process variable of a mixture stays one under its new name
 
     def settings(f: dict) -> object:
         return ("labels", _levels_of(f)) if _categorical(f) else ("range", f["low"], f["high"])

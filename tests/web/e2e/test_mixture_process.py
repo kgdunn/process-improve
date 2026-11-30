@@ -24,9 +24,9 @@ FACTORS = [
 
 #: Each factor row's switch for a mixture with process variables: its words, and whether it is shown and on.
 KINDS = """() => [...document.querySelectorAll('#factors tbody tr')].map((tr) => {
-  const kind = tr.querySelector('.switch--process');
-  return [kind.querySelector('.switch__text').textContent, !kind.hidden, kind.querySelector('input').checked,
-          !tr.querySelector('.switch:not(.switch--process)').hidden];
+  const kind = tr.querySelector('.kind');
+  return [kind.querySelector('.kind__text').textContent, !kind.hidden, kind.querySelector('input').checked,
+          !tr.querySelector('.switch').hidden];
 })"""
 
 
@@ -44,7 +44,7 @@ def blend(fresh_page):
 
 def process_switch(page, row: int):
     """Return the Component or Process switch of a factor row, by its place."""
-    return page.locator("#factors tbody tr").nth(row).locator(".switch--process")
+    return page.locator("#factors tbody tr").nth(row).locator(".kind")
 
 
 def test_on_the_way_in_a_range_that_is_no_proportion_is_taken_as_a_process_variable(blend):
@@ -76,7 +76,8 @@ def test_a_component_with_a_range_that_is_no_proportion_is_told_to_be_marked(ble
     assert page.evaluate(KINDS)[3][:3] == ["Component", True, False]
     said = page.text_content("#factor-problems")
     assert said == (
-        "Thickness runs from 40 to 80, which is no proportion: each component of a mixture lies between 0 and 1. "
+        "Thickness runs from 40 to 80, which is no proportion: each component of a mixture lies between 0 and 1, so "
+        "20% is entered as 0.2. "
         "If Thickness is no part of the blend, mark it as a process variable."
     )
     assert page.is_disabled("#generate")

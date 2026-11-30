@@ -425,7 +425,7 @@ export function componentProblem({ name, low, high }, { process = false, design 
     const way = process
       ? `If ${who} is no part of the blend, mark it as a process variable.`
       : `For a process variable, such as a temperature, choose the design '${design}' and mark ${who} as one.`;
-    return `${who} runs from ${lower} to ${upper}, which is no proportion: each component of a mixture lies between 0 and 1. ${way}`;
+    return `${who} runs from ${lower} to ${upper}, which is no proportion: each component of a mixture lies between 0 and 1, so 20% is entered as 0.2. ${way}`;
   }
   if (!(lower < upper)) return `${who}: its lower proportion must be below its upper proportion.`;
   return "";

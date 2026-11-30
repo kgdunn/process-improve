@@ -1615,9 +1615,9 @@ describe("a mixture's components", () => {
     assert.match(componentProblem({ name: "T", low: "150", high: "200" }), /^T runs from 150 to 200, which is no proportion/);
     // A process variable has a design of its own: a mixture names it, and that design's rows have a switch for it.
     const named = componentProblem({ name: "T", low: "150", high: "200" }, { design: "Mixture with process variables (optimal)" });
-    assert.match(named, /lies between 0 and 1\. For a process variable, such as a temperature, choose the design 'Mixture with process variables \(optimal\)' and mark T as one\.$/);
+    assert.match(named, /lies between 0 and 1, so 20% is entered as 0\.2\. For a process variable, such as a temperature, choose the design 'Mixture with process variables \(optimal\)' and mark T as one\.$/);
     const marked = componentProblem({ name: "T", low: "150", high: "200" }, { process: true });
-    assert.match(marked, /lies between 0 and 1\. If T is no part of the blend, mark it as a process variable\.$/);
+    assert.match(marked, /lies between 0 and 1, so 20% is entered as 0\.2\. If T is no part of the blend, mark it as a process variable\.$/);
     assert.equal(componentProblem({ name: "A", low: "0.6", high: "0.4" }), "A: its lower proportion must be below its upper proportion.");
     assert.match(componentProblem({ name: "", low: "inf", high: "" }), /^A component without a name:/);
   });

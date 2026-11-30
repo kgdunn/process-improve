@@ -1237,9 +1237,9 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
     <td data-label="Type"><label class="switch">
       <input type="checkbox" name="categorical" role="switch" aria-label="Categorical">
       <span class="switch__track" aria-hidden="true"></span><span class="switch__text">Numeric</span>
-    </label><label class="switch switch--process" hidden>
+    </label><label class="kind" hidden>
       <input type="checkbox" name="process" role="switch" aria-label="Process variable">
-      <span class="switch__track" aria-hidden="true"></span><span class="switch__text">Component</span>
+      <span class="switch__track" aria-hidden="true"></span><span class="kind__text">Component</span>
     </label></td>
     <td data-label="Low"><input name="low" aria-label="Low">
       <div class="level-chips" role="list" aria-label="Levels" hidden><input name="level" class="level-chips__input" aria-label="Add a level"
@@ -1473,11 +1473,11 @@ function showType(tr, type) {
   units.placeholder = categorical ? "none" : "";
   // In a mixture with process variables the row's switch says which it is, in place of the one for a category.
   const process = processPlanned();
-  const [ofKind, ofType] = [tr.querySelector(".switch--process"), tr.querySelector(".switch:not(.switch--process)")];
+  const [ofKind, ofType] = [tr.querySelector(".kind"), tr.querySelector(".switch")];
   ofKind.hidden = !process;
   ofType.hidden = process;
   const wordsOfKind = isProcess(tr) ? "Process" : "Component"; // the column is as wide as "Categorical"
-  if (ofKind.querySelector(".switch__text").textContent !== wordsOfKind) ofKind.querySelector(".switch__text").textContent = wordsOfKind;
+  if (ofKind.querySelector(".kind__text").textContent !== wordsOfKind) ofKind.querySelector(".kind__text").textContent = wordsOfKind;
   tr.classList.toggle("process", isProcess(tr));
   // A mixture's component has a lower and an upper proportion, 0 and 1 when its boxes are left blank.
   const component = !categorical && mixturePlanned() && !isProcess(tr);

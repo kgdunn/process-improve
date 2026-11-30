@@ -244,13 +244,14 @@ def test_a_first_visit_has_every_design_and_every_part_of_the_page(blank_page):
     assert page.locator("#level").count() == 0, "there is no reading level to choose"
     assert page.evaluate("document.documentElement.dataset.level") is None
     designs = listed_designs(page)
-    assert len(designs) == 16, "every design the page makes"
-    assert {"full_factorial", "dsd", "omars", "d_optimal", "sobol", "extreme_vertices"} <= set(designs)
+    assert len(designs) == 17, "every design the page makes"
+    some = {"full_factorial", "dsd", "omars", "d_optimal", "sobol", "extreme_vertices", "mixture_process"}
+    assert some <= set(designs)
     assert "given" not in designs, "runs as given are listed once a study has had some"
     groups = page.locator("#design-type optgroup").evaluate_all(
         "(all) => all.map((one) => [one.label, one.children.length])"
     )
-    assert groups == [["Most used", 6], ["More designs", 7], ["Mixtures: proportions that sum to 1", 3]]
+    assert groups == [["Most used", 6], ["More designs", 7], ["Mixtures: proportions that sum to 1", 4]]
     most = page.locator('#design-type optgroup[label="Most used"] option').evaluate_all(
         "(all) => all.map((one) => one.value)"
     )

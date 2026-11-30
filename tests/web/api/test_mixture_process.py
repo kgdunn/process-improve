@@ -223,3 +223,22 @@ def test_a_design_that_comes_back_is_checked_as_it_was_stored(api, bootstrap):
     assert frame.loc[0].tolist() == [0.5, 0.3, 0.2, 0.5], (
         "the thickness coded: halfway from the middle to the high value"
     )
+
+
+def test_a_renamed_process_variable_stays_one(api):
+    design = make(api)
+    factors = [*COMPONENTS, {**THICKNESS, "name": "Coat", "units": "mm"}]
+    renamed = api.ok("api_relabel", {"design": design, "factors": factors})
+    assert renamed["columns"][2:6] == ["Zinc", "Binder", "Filler", "Coat"]
+    assert renamed["spec"]["factors"][3] == {"name": "Coat", "low": 40.0, "high": 80.0, "units": "mm", "process": True}
+    assert [f.get("process", False) for f in renamed["spec"]["factors"]] == [False, False, False, True]
+
+
+def test_the_workbook_brings_the_study_back_with_its_process_variable(api):
+    design = make(api)
+    held = {**held_of(design), "responses": simulated(design, TRUTH)}
+    book = api.ok("api_workbook", held)["xlsx_base64"]
+    analysis = api.ok("api_analyze", {"xlsx_base64": book})
+    assert [f.get("process", False) for f in analysis["spec"]["factors"]] == [False, False, False, True]
+    assert analysis["summary"]["r_squared"] == pytest.approx(1.0)
+    assert len(analysis["coefficients"]) == 12
