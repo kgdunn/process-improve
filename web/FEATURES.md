@@ -1055,6 +1055,10 @@ Also:
   Improvement using Data* (<https://learnche.org/pid>). A defined word leads there by way of
   its idea in the concept map. The book opens in one tab beside the app, and a later link goes
   to that tab.
+  - *Details:* A term of the concept map links to the sentence of the book it quotes. A term
+    with a section of its own in the book goes to that section, in the book's tab. A term with
+    none is found by its sentence alone, which a browser goes to only in a tab of its own: its
+    link opens one.
 - **The worked example.** It opens at once, and can be run again in the tab. Its banner says
   what the example is about and has a button, "Start my own study", for a reader sent a link
   to it.
