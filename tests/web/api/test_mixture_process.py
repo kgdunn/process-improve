@@ -138,6 +138,22 @@ def test_the_fit_recovers_a_known_model_exactly(api):
     assert (analysis["lenth"], analysis["effects"], analysis["not_estimable"]) == (None, [], [])
 
 
+def test_runs_of_pure_components_alone_are_fitted_on_their_proportions_too(api):
+    """A linear blending model's design is the pure components, each 0 or 1 in every run: the fit is of those."""
+    pure = [{"name": name, "low": None, "high": None, "units": ""} for name in ("A", "B", "C")]
+    request = {"design_type": "mixture_process", "factors": [*pure, THICKNESS], "mixture_model": "scheffe_linear"}
+    design = api.ok("api_make_design", request)
+    runs = run_sheet(design)
+    assert set(np.unique(runs[["A", "B", "C"]])) == {0.0, 1.0}
+    truth = {"A": 10.0, "B": 20.0, "C": 35.0, "C:Thickness": 8.0}
+    frame = runs[["A", "B", "C"]].assign(Thickness=(runs["Thickness"] - 60) / 20)
+    y = sum(c * frame[term.split(":")].prod(axis=1) for term, c in truth.items()).tolist()
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": y})
+    fitted = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}
+    assert fitted == pytest.approx({term: truth.get(term, 0.0) for term in fitted}, abs=1e-9)
+    assert analysis["equation"].startswith("y = 10·A + 0·A·Thickness + 20·B")
+
+
 def test_the_fit_tests_each_term_and_says_how_to_read_a_coefficient(api):
     design = make(api, budget=20)
     analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": simulated(design, TRUTH, noise=0.1)})

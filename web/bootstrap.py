@@ -4624,13 +4624,21 @@ def _blend_process_frame(runs: pd.DataFrame, spec: dict) -> pd.DataFrame:
 def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str, analyses: list[str]) -> dict:
     """Fit the model of a mixture with process variables to its runs, refusing one the runs cannot estimate in full.
 
-    ``frame`` holds each proportion as it is and each process variable coded (:func:`_blend_process_frame`).
+    ``frame`` holds each proportion as it is and each process variable coded (:func:`_blend_process_frame`), and
+    the model is fitted on the frame as it is (``coding="actual"``). Left to choose, the library codes each
+    column again from -1 to +1 unless it sees components in the data, which it does not in runs of pure
+    components alone, whose proportions are all 0 or 1: the coefficients were then of another scale.
     """
     names = [f["name"] for f in spec["factors"]]
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, _mixture_model(model, spec))
     out = doe.analyze_experiment(
-        frame, y, model=fitted.formula_rhs(), analysis_type=analyses, coding=None, significance_level=significance()
+        frame,
+        y,
+        model=fitted.formula_rhs(),
+        analysis_type=analyses,
+        coding="actual",
+        significance_level=significance(),
     )
     summary = out["model_summary"]
     if summary["rank_deficient"]:
