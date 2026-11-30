@@ -375,6 +375,10 @@ def test_four_components_have_the_cox_directions_and_a_triangle_of_three(api):
     picked = api.ok("api_plots", {**held, "best": found["coded"], "triangle": ["A", "B", "D"]})["ternary"]
     assert (picked["components"], picked["chosen"], picked["held"]) == (["A", "B", "D"], True, {"C": 0.0})
     assert picked["range"] == pytest.approx([10.0, 48.0])
+    # The best blend is all D: a triangle of the other three has nothing left to share, so none is drawn.
+    without = api.ok("api_plots", {**held, "best": found["coded"], "triangle": ["A", "B", "C"]})
+    assert "ternary" not in without
+    assert without["cox"]["through"] == "best"
 
 
 @pytest.mark.parametrize(
