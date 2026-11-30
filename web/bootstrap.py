@@ -4972,8 +4972,11 @@ def _response_words(spec: dict) -> tuple[str, str]:
 
 
 def _with_units(name: str, units: str) -> str:
-    """Write a quantity's name with its units, as an axis title: ``T (degC)``, or the name alone."""
-    return f"{name} ({units})" if units else name
+    """Write a quantity's name with its units, as an axis title: ``T [degC]``, or the name alone.
+
+    Units are in square brackets wherever the page writes them after a name (numbers.js ``withUnits``).
+    """
+    return f"{name} [{units}]" if units else name
 
 
 def _blocked(spec: dict) -> bool:

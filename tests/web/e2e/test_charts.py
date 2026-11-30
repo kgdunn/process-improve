@@ -175,7 +175,7 @@ def test_the_coefficients_are_drawn_as_effects_in_the_response_s_own_units(conte
     page.wait_for_function(EFFECTS)
     assert view(page) == "Effects"
     figure = coefficient_plot(page)
-    assert figure.evaluate("d => d.layout.xaxis.title.text") == "Change in Yield (%) over the range"
+    assert figure.evaluate("d => d.layout.xaxis.title.text") == "Change in Yield [%] over the range"
     names = [t["name"] for t in plots(page)[0]]
     assert names == ["Raises it", "Lowers it", "95% interval", "True effect", "Smaller than the change worth finding"]
     # Each bar is the term's move of Yield over the ranges: twice a coefficient, and a square's coefficient itself.

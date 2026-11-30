@@ -86,7 +86,7 @@ def test_the_report_names_what_a_model_was_fitted_with_once_the_worker_has_fetch
 def test_the_worked_example_s_report_holds_the_study_and_what_learn_makes_of_it(page, first_paint):
     html = report_html(page)
     report = opened(page, html)
-    assert report.text_content("h1") == "Yield (%), maximize: Box-Behnken in Temperature, Pressure and Flow", (
+    assert report.text_content("h1") == "Yield [%], maximize: Box-Behnken in Temperature, Pressure and Flow", (
         "the study's title"
     )
     assert headings(report) == [
@@ -143,7 +143,7 @@ def test_the_report_opens_in_a_tab_of_its_own_to_read(page):
     report.wait_for_url("blob:**")
     report.wait_for_load_state()
     for shown in (report, viewed_report(page)):
-        assert shown.text_content("h1") == "Yield (%), maximize: Box-Behnken in Temperature, Pressure and Flow"
+        assert shown.text_content("h1") == "Yield [%], maximize: Box-Behnken in Temperature, Pressure and Flow"
         assert "The next step" in headings(shown)
         assert status(page)[0].startswith("The report is open in a tab of its own")
         shown.close()
@@ -160,7 +160,7 @@ def test_save_as_pdf_opens_the_report_with_the_browser_s_print_over_it(page):
     report = popup.value
     report.wait_for_url("blob:**")
     report.wait_for_function("window.printed === 1")
-    assert report.title() == "Yield (%), maximize: Box-Behnken in Temperature, Pressure and Flow: report", (
+    assert report.title() == "Yield [%], maximize: Box-Behnken in Temperature, Pressure and Flow: report", (
         "the name the browser gives the PDF"
     )
     assert "@media print" in report.text_content("style"), "laid out for paper by the report's own styles"
@@ -181,7 +181,7 @@ def test_where_the_browser_opens_no_tab_the_report_is_downloaded_as_a_file(page)
         settled(page)
         assert download.value.suggested_filename == "box_behnken-15-runs-report.html"
         html = Path(download.value.path()).read_text(encoding="utf-8")
-        assert opened(page, html).text_content("h1").startswith("Yield (%), maximize: Box-Behnken")
+        assert opened(page, html).text_content("h1").startswith("Yield [%], maximize: Box-Behnken")
         assert status(page)[0].startswith("The browser opened no tab, so the report is downloaded")
 
 

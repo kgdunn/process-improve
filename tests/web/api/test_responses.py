@@ -295,7 +295,7 @@ def test_each_response_has_its_charts(api):
     plots = api.ok("api_plots", {**held, **results, "response": "Cost", "model": "interactions"})
     contour = json.loads(plots["figures"]["contour"])
     title = next(t["colorbar"]["title"]["text"] for t in contour["data"] if t.get("type") == "contour")
-    assert title == "Cost ($/kg)"
+    assert title == "Cost [$/kg]"
     assert plots["contour_factors"] == ["T", "F"], "the factors with the largest effects on the cost"
 
 

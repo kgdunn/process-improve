@@ -48,7 +48,7 @@ def test_the_reader_chooses_the_two_factors_of_the_surface(api, held, simulated)
     assert result["contour_factors"] == ["F", "T"]
     assert result["contour_chosen"]
     for key in ("contour", "surface_3d", "prediction_variance"):
-        assert "F (L/min)" in result["figures"][key], f"{key} is drawn over the factors chosen"
+        assert "F [L/min]" in result["figures"][key], f"{key} is drawn over the factors chosen"
     assert "F = 10" in result["figures"]["interaction"], "one line for each setting of the first factor, in its units"
 
 
@@ -58,7 +58,7 @@ def test_the_further_charts_are_in_the_reader_s_words_and_units(api, held, simul
         for k, v in api.ok("api_plots", {**held, "responses": simulated["responses"]})["figures"].items()
     }
     assert figures["surface_3d"]["layout"]["scene"]["xaxis"]["ticktext"] == ["150", "175", "200"]
-    assert figures["perturbation"]["layout"]["yaxis"]["title"]["text"] == "Predicted Yield (%)"
+    assert figures["perturbation"]["layout"]["yaxis"]["title"]["text"] == "Predicted Yield [%]"
     assert lines_of(figures["main_effects"])[0]["x"] == ["Low", "Middle", "High"]
     assert figures["interaction"]["data"][0]["x"] == ["1", "2", "3"], "the settings of P, in bar"
     corners = next(t for t in figures["cube"]["data"] if t["name"] == "Vertices")

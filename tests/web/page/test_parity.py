@@ -26,6 +26,7 @@ from tests.web._support import (
     ENTRY_POINT,
     FACTORS,
     NO_BOOK_PAGE,
+    WEB,
     correlated_study,
     factors_named,
     held_of,
@@ -277,6 +278,19 @@ def test_a_categorical_factor_s_levels_are_held_to_bootstrap_s_limits(bootstrap,
 def test_the_page_names_runs_as_given_as_bootstrap_does(bootstrap, node):
     assert javascript(node, source("logic.js"), [("GIVEN", [])]) == [bootstrap.GIVEN]
     assert bootstrap.GIVEN not in bootstrap.DESIGNS, "the page holds runs as given, and never makes them from the form"
+
+
+def test_units_follow_a_name_in_square_brackets_on_the_page_and_in_python(bootstrap, node):
+    """One way to write a quantity with its units, ``T [degC]``, and one place on each side that writes it."""
+    named = [("T", "degC"), ("Yield", "%"), ("Cost", "$/kg"), ("Hardness", "")]
+    asked = javascript(node, source("numbers.js"), [("withUnits", list(pair)) for pair in named])
+    assert asked == ["T [degC]", "Yield [%]", "Cost [$/kg]", "Hardness"]
+    assert asked == [bootstrap._with_units(*pair) for pair in named]
+    # Nothing writes units in round brackets itself: every file of the page goes through the one helper.
+    in_a_template = re.compile(r"\(\$\{[^}]*[uU]nits?[^}]*\}\)")
+    for file in sorted(WEB.glob("*.js")):
+        assert not in_a_template.search(file.read_text(encoding="utf-8")), f"{file.name} writes units in round brackets"
+    assert not re.search(r"\(\{[^}]*units?[^}]*\}\)", source("bootstrap.py")), "as does bootstrap.py"
 
 
 def test_the_page_reads_a_label_where_bootstrap_does(bootstrap, node):

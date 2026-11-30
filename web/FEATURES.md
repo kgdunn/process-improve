@@ -736,7 +736,9 @@ Also:
 
 #### Drawn to be read
 
-- Axes and titles are in your words and units. A long title wraps.
+- Axes and titles are in your words and units. A long title wraps. Units follow a name in
+  square brackets, `Temperature [degC]`, on every axis, heading and title; a table you paste
+  is read with its units in either kind of bracket.
 - Every chart fits its card and is drawn again when its room changes.
 - Light and dark themes. On a dark page a surface starts as dark as the page, with no glare.
 - Colors that are even to the eye. Factorial aims for charts that are scientifically

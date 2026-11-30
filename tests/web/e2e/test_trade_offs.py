@@ -66,7 +66,7 @@ def test_the_settings_tried_are_drawn_with_the_best_trade_off_the_runs_and_the_b
     assert page.input_value("#trade-across") == "Yield"
     assert page.input_value("#trade-up") == "Cost"
     axes = page.evaluate(f"(({{ xaxis, yaxis }}) => [xaxis.title.text, yaxis.title.text])({PLOT}.layout)")
-    assert axes == ["Yield (%): more is better", "Cost ($/kg): less is better"]
+    assert axes == ["Yield [%]: more is better", "Cost [$/kg]: less is better"]
     runs = page.evaluate(
         "document.querySelector('#trade-chart .plot').data.find((trace) => trace.meta === 'runs').x.length"
     )
@@ -94,14 +94,14 @@ def test_the_reader_picks_the_axes_and_what_colours_the_points(traded):
     page.wait_for_function("document.querySelector('#trade-chart .plot').layout.yaxis.title.text.startsWith('Purity')")
     assert (
         page.evaluate("document.querySelector('#trade-chart .plot').layout.yaxis.title.text")
-        == "Purity (%): nearer 63 is better"
+        == "Purity [%]: nearer 63 is better"
     )
     page.select_option("#trade-across", "Purity")  # the response on the other axis: the two change places
     page.wait_for_function("document.querySelector('#trade-chart .plot').layout.xaxis.title.text.startsWith('Purity')")
     assert [page.input_value("#trade-across"), page.input_value("#trade-up")] == ["Purity", "Yield"]
     page.select_option("#trade-colour", "Cost")
     page.wait_for_function(f"{TRIED}.at(-1).marker.showscale === true")
-    assert page.evaluate(f"{TRIED}.at(-1).marker.colorbar.title.text") == "Cost ($/kg)"
+    assert page.evaluate(f"{TRIED}.at(-1).marker.colorbar.title.text") == "Cost [$/kg]"
 
 
 def test_a_point_pressed_is_chosen_and_the_what_if_panel_moves_to_its_settings(traded):

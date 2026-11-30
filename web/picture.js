@@ -6,7 +6,7 @@
 // to look inside the region: the other factors are held where the reader sets them, and the
 // settings that can be run there are drawn exactly, with every straight limit's boundary.
 
-import { marked } from "./numbers.js";
+import { marked, withUnits } from "./numbers.js";
 import { isCategorical, listNames } from "./logic.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -463,7 +463,7 @@ function axes(x, y, box) {
   const bottom = box.top + box.size;
   const right = box.left + box.size;
   const middle = box.top + box.size / 2;
-  const named = (name, units) => (units ? `${name} (${units})` : name);
+  const named = withUnits;
   return [
     svg("text", { x: box.left, y: bottom + 14, class: "region__tick", "text-anchor": "start" }, num(ex.low)),
     svg("text", { x: right, y: bottom + 14, class: "region__tick", "text-anchor": "end" }, num(ex.high)),

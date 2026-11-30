@@ -222,7 +222,7 @@ describe("the effects in the response's own units", () => {
     assert.deepEqual(rises.error_x.array, [1, 1], "the interval's reach, over the same span");
     assert.deepEqual(falls.error_x.array, [0.5, 1]);
     assert.equal(key.name, "95% interval");
-    assert.equal(layout.xaxis.title.text, "Change in Yield (%) over the range");
+    assert.equal(layout.xaxis.title.text, "Change in Yield [%] over the range");
     assert.deepEqual(layout.shapes, [], "no band without a change worth finding");
   });
 
@@ -425,7 +425,7 @@ describe("the best settings", () => {
     assert.equal(figure.layout.barmode, "group");
     assert.deepEqual(figure.layout.yaxis.categoryarray, ["T", "P", "F"]);
     assert.equal(figure.layout.yaxis.autorange, "reversed", "the first factor at the top");
-    assert.equal(figure.layout.xaxis.title.text, "Change in Yield (%)");
+    assert.equal(figure.layout.xaxis.title.text, "Change in Yield [%]");
     assert.equal(figure.height, sensitivityHeight(3));
   });
 
@@ -478,11 +478,11 @@ describe("a card's layout", () => {
 
   test("an axis title is wrapped to the room its axis has, once the room is known", () => {
     const long = "Expected, were the residuals normally distributed";
-    const figure = { xaxis: { title: { text: long } }, yaxis: { title: { text: "Residual (%)" } } };
+    const figure = { xaxis: { title: { text: long } }, yaxis: { title: { text: "Residual [%]" } } };
     assert.equal(pageLayout(figure, 340, COLOURS).xaxis.title.text, long, "no room is known for a chart not yet shown");
     const narrow = pageLayout(figure, 340, COLOURS, { width: 340 });
     assert.equal(narrow.xaxis.title.text, "Expected, were the residuals<br>normally distributed");
-    assert.equal(narrow.yaxis.title.text, "Residual (%)", "a title that fits is left on its line");
+    assert.equal(narrow.yaxis.title.text, "Residual [%]", "a title that fits is left on its line");
     assert.equal(pageLayout(figure, 340, COLOURS, { width: 900 }).xaxis.title.text, long);
     const beside = pageLayout(figure, 340, COLOURS, { width: 404, bar: 64 }).xaxis.title.text;
     assert.equal(beside, narrow.xaxis.title.text, "a color bar takes its width from the axis");
@@ -687,7 +687,7 @@ describe("one run, marked wherever it is drawn", () => {
 
 describe("an axis title wrapped to its room", () => {
   test("broken at its spaces, into as few lines as fit", () => {
-    assert.equal(wrapped("Yield (%)", 300), "Yield (%)");
+    assert.equal(wrapped("Yield [%]", 300), "Yield [%]");
     assert.equal(wrapped("one two three four", 70, 10), "one two<br>three four", "12 letters to a line");
     assert.equal(wrapped("Predicted Conversion of the limiting reagent (mol %)", 200).split("<br>").length, 3);
   });
@@ -700,10 +700,10 @@ describe("an axis title wrapped to its room", () => {
 
 describe("a figure's traces, as the page draws them", () => {
   test("a color bar is narrow, with its title along its side", () => {
-    const contour = { type: "contour", z: [[1]], colorbar: { title: { text: "Yield (%)" } } };
+    const contour = { type: "contour", z: [[1]], colorbar: { title: { text: "Yield [%]" } } };
     const [drawn] = pageData([contour]);
-    assert.deepEqual(drawn.colorbar, { thickness: 12, outlinewidth: 0, title: { side: "right", text: "Yield (%)" } });
-    assert.deepEqual(contour.colorbar, { title: { text: "Yield (%)" } }, "the figure it was drawn from is left as it was");
+    assert.deepEqual(drawn.colorbar, { thickness: 12, outlinewidth: 0, title: { side: "right", text: "Yield [%]" } });
+    assert.deepEqual(contour.colorbar, { title: { text: "Yield [%]" } }, "the figure it was drawn from is left as it was");
     assert.equal(pageData([{ type: "surface", z: [[1]] }])[0].colorbar.title.side, "right", "one with no title yet");
     assert.equal(pageData([{ type: "heatmap", colorbar: { thickness: 20 } }])[0].colorbar.thickness, 20, "a figure's own width is kept");
   });
@@ -924,7 +924,7 @@ describe("the overlay of the acceptable ranges", () => {
     { name: "Yield", label: "Yield", units: "%", goal: "maximize", low: 55, high: 64 },
     { name: "Purity", label: "Purity", units: "%", goal: "target", target: 98.5, low: 97.5, high: 99.5 },
   ];
-  const AXES = { T: "T (degC)", P: "P (bar)" };
+  const AXES = { T: "T [degC]", P: "P [bar]" };
 
   test("a color of the page's with an opacity, for a shading the lines show through", () => {
     assert.equal(withAlpha("#2c5f7c", 0.2), "rgba(44, 95, 124, 0.2)");
@@ -964,7 +964,7 @@ describe("the overlay of the acceptable ranges", () => {
 
   test("its axes are the two factors in their own units, square, ticked at their settings", () => {
     const { layout } = overlayFigure(OVERLAY, RESPONSES, AXES, PAGE);
-    assert.equal(layout.xaxis.title.text, "T (degC)");
+    assert.equal(layout.xaxis.title.text, "T [degC]");
     assert.deepEqual(layout.xaxis.ticktext, ["150", "175", "200"]);
     assert.deepEqual(layout.yaxis.range, [-1, 1]);
     assert.equal(layout.yaxis.scaleanchor, "x");
@@ -1015,7 +1015,7 @@ describe("a mixture's pictures", () => {
     assert.deepEqual(surface.marker.color, ternary.grid.fitted);
     assert.deepEqual([surface.marker.cmin, surface.marker.cmax], [20, 33]);
     assert.deepEqual(surface.marker.colorscale, SURFACE);
-    assert.equal(surface.marker.colorbar.title.text, "Hardness (HV)");
+    assert.equal(surface.marker.colorbar.title.text, "Hardness [HV]");
     assert.deepEqual(runs.customdata, ternary.runs.y);
     assert.equal(runs.marker.color, "#ffffff", "a white face, which reads on every blue");
     assert.deepEqual([layout.ternary.aaxis.title.text, layout.ternary.baxis.title.text, layout.ternary.caxis.title.text], ternary.components);
@@ -1103,7 +1103,7 @@ describe("a campaign's two charts: every run in order, and every run where it wa
     assert.deepEqual(rounds[0].customdata, [1, 3], "each mark knows its run of its own round");
     assert.equal(new Set(rounds.map((trace) => trace.marker.color)).size, 3, "a color a round");
     assert.equal(rounds[0].hovertemplate, "Round 1, run %{customdata}<br>Yield: %{y:.4g} %<extra></extra>");
-    assert.deepEqual([layout.xaxis.range, layout.yaxis.title.text], [[0.5, 6.5], "Yield (%)"]);
+    assert.deepEqual([layout.xaxis.range, layout.yaxis.title.text], [[0.5, 6.5], "Yield [%]"]);
     assert.equal(campaignRunsFigure(runs.slice(0, 2), best.slice(0, 2), words, colours).data.filter((trace) => trace.mode === "markers").length, 1, "one round is one color");
   });
 
@@ -1149,7 +1149,7 @@ describe("a campaign's two charts: every run in order, and every run where it wa
       const marks = data.filter((trace) => trace.type === "scatter");
       assert.deepEqual(marks.map((trace) => trace.name), rounds.map((one) => `Round ${one.round}`)); // prettier-ignore
       assert.deepEqual(marks.map((trace) => [trace.x, trace.y]), rounds.map((one) => [one.x, one.y])); // prettier-ignore
-      assert.deepEqual([layout.xaxis.title.text, layout.yaxis.title.text], ["T (degC)", "P (bar)"]);
+      assert.deepEqual([layout.xaxis.title.text, layout.yaxis.title.text], ["T [degC]", "P [bar]"]);
       assert.equal(layout.xaxis.range, undefined, "the axes reach as far as the rounds do");
     });
   }
@@ -1167,8 +1167,8 @@ describe("the what-if map: a response over two factors, where the dials are", ()
     assert.deepEqual([contour.type, contour.x, contour.y, contour.z], ["contour", surface.x, surface.y, surface.z]);
     assert.equal(contour.contours.showlabels, true);
     assert.equal(contour.hovertemplate, "Yield: %{z:.4g} %<extra></extra>");
-    assert.deepEqual([layout.xaxis.title.text, layout.xaxis.range, layout.xaxis.fixedrange], ["T (degC)", [150, 200], true]);
-    assert.deepEqual([layout.yaxis.title.text, layout.yaxis.range, layout.yaxis.fixedrange], ["P (bar)", [1, 3], true]);
+    assert.deepEqual([layout.xaxis.title.text, layout.xaxis.range, layout.xaxis.fixedrange], ["T [degC]", [150, 200], true]);
+    assert.deepEqual([layout.yaxis.title.text, layout.yaxis.range, layout.yaxis.fixedrange], ["P [bar]", [1, 3], true]);
     assert.equal(layout.dragmode, false, "the page takes the drag");
   });
 
@@ -1220,8 +1220,8 @@ describe("the curve predicted at the what-if settings", () => {
     assert.deepEqual([data[2].line.dash, data[3].line.dash], ["dash", "dash"]);
     assert.deepEqual(data[4].y, predicted.curve);
     assert.equal(data.filter((trace) => trace.showlegend !== false).length, 3, "one legend entry a line");
-    assert.equal(layout.xaxis.title.text, "Time (min)");
-    assert.equal(layout.yaxis.title.text, "Colour (AU)");
+    assert.equal(layout.xaxis.title.text, "Time [min]");
+    assert.equal(layout.yaxis.title.text, "Colour [AU]");
   });
 
   test("dots a target the reader gave, at its own points, with a gap where it has no value", () => {

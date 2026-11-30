@@ -492,14 +492,14 @@ describe("the response, as the reader names it", () => {
   });
 
   test("a quantity with its units, or the name alone", () => {
-    assert.equal(withUnits("T", "degC"), "T (degC)");
+    assert.equal(withUnits("T", "degC"), "T [degC]");
     assert.equal(withUnits("T", ""), "T");
   });
 
   test("the study's title names the response, its units and its goal", () => {
-    assert.equal(responseTitle({ label: "Yield", units: "%", goal: "maximize" }), "Yield (%), maximize");
+    assert.equal(responseTitle({ label: "Yield", units: "%", goal: "maximize" }), "Yield [%], maximize");
     assert.equal(responseTitle({ label: "Cost", goal: "minimize" }), "Cost, minimize");
-    assert.equal(responseTitle({ label: "Purity", units: "%", goal: "target", target: 99.5 }), "Purity (%), target 99.5");
+    assert.equal(responseTitle({ label: "Purity", units: "%", goal: "target", target: 99.5 }), "Purity [%], target 99.5");
     assert.equal(responseTitle({ label: "Purity", goal: "target" }), "Purity, on target");
     assert.equal(responseTitle({ label: "Hardness", goal: "learn" }), "Hardness");
     assert.equal(responseTitle(undefined, "Yield_pct"), "Yield_pct", "a design made before the page asked");
@@ -1555,7 +1555,7 @@ describe("several responses", () => {
   });
 
   test("a study's title names its responses", () => {
-    assert.equal(responsesTitle([YIELD]), "Yield (%), maximize");
+    assert.equal(responsesTitle([YIELD]), "Yield [%], maximize");
     assert.equal(responsesTitle([YIELD, COST, PURITY]), "Yield, Cost and Purity");
     assert.equal(responsesTitle([YIELD, { name: "Cost_2" }]), "Yield and Cost_2", "a response not described, by its column");
   });
@@ -1568,7 +1568,7 @@ describe("several responses", () => {
   });
 
   test("each response's column is named from its words, unlike the factors and the responses before it", () => {
-    assert.deepEqual(responseColumns(["Yield", "Cost ($/kg)", "Purity"], ["T", "P"]), ["Yield", "Cost_kg", "Purity"]);
+    assert.deepEqual(responseColumns(["Yield", "Cost [$/kg]", "Purity"], ["T", "P"]), ["Yield", "Cost_kg", "Purity"]);
     assert.deepEqual(responseColumns(["Yield", "yield", "Yield"], ["T"]), ["Yield", "yield", "Yield_2"]);
     assert.deepEqual(responseColumns(["", ""], ["T"]), ["y", "y_2"]);
     assert.deepEqual(responseColumns(["T", "Block"], ["T"]), ["T_2", "Block_2"]);
@@ -1668,7 +1668,7 @@ describe("results pasted from a spreadsheet", () => {
   });
 
   test("headings name the columns: Run order matches the runs, a response's name or column its results", () => {
-    const placed = paste("Std order\tRun order\tT\tCost ($/kg)\tYield [%]\n1\t4\t150\t9.5\t60\n2\t1\t200\t8.5\t65");
+    const placed = paste("Std order\tRun order\tT\tCost [$/kg]\tYield [%]\n1\t4\t150\t9.5\t60\n2\t1\t200\t8.5\t65");
     assert.deepEqual(of(placed), ["cost[4]=9.5", "y[4]=60", "cost[1]=8.5", "y[1]=65"]);
     assert.equal(placed.said, "Pasted 4 results of Yield and Cost, matched to the runs by the Run order column.");
     assert.deepEqual(of(paste("y\n50\n51", { index: 0, name: "cost" })), ["y[0]=50", "y[4]=51"], "no Run order: in place");
@@ -1992,8 +1992,8 @@ describe("the question in one line", () => {
 
   test("the line says what is measured, what is changed and what is to be learned", () => {
     assert.equal(
-      questionLine("Yield (%), maximize", [T, P], "Which factors matter"),
-      "Yield (%), maximize · T 150 to 200 degC and P 1 to 3 · to learn which factors matter",
+      questionLine("Yield [%], maximize", [T, P], "Which factors matter"),
+      "Yield [%], maximize · T 150 to 200 degC and P 1 to 3 · to learn which factors matter",
     );
   });
 

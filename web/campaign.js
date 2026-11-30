@@ -1131,7 +1131,7 @@ export function sameCampaign(a, b) {
 // ---------------------------------------------------------------- words
 /**
  * A campaign's name in the list of saved studies: the design and the factors it varies, after the
- * response it is about when the reader described one ("Yield (%), maximize: Box-Behnken in T, P and F").
+ * response it is about when the reader described one ("Yield [%], maximize: Box-Behnken in T, P and F").
  */
 export function campaignTitle(designLabel, factorNames, response = "") {
   const names = factorNames.length > 1 ? `${factorNames.slice(0, -1).join(", ")} and ${factorNames.at(-1)}` : factorNames.join("");

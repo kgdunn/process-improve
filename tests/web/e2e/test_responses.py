@@ -179,7 +179,7 @@ def test_three_responses_are_made_simulated_and_analysed_response_by_response(fr
     assert calls(page, "api_best_settings")[-1]["payload"]["response"] == "Cost"
     assert page.text_content("#best .lead").startswith("These settings give the lowest Cost the model predicts: ")
     contour = page.locator("#charts .js-plotly-plot").nth(1)
-    assert "Cost ($/kg)" in contour.evaluate("(d) => d.data[0].colorbar.title.text")
+    assert "Cost [$/kg]" in contour.evaluate("(d) => d.data[0].colorbar.title.text")
 
 
 def test_the_response_tabs_answer_the_arrow_keys(fresh_page):
@@ -346,7 +346,7 @@ def test_a_study_of_one_response_saved_before_opens_as_it_was(context, site, api
     simulated = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 1})
     record = {
         "v": 1,
-        "title": "Yield (%), maximize: Box-Behnken in T, P and F",
+        "title": "Yield [%], maximize: Box-Behnken in T, P and F",
         "design": {**held, "model": design["model"], "n_runs": 15, "facts": design["facts"], "outside_range": []},
         "responses": simulated["responses"],
         "sources": ["simulated"] * 15,

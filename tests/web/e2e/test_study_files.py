@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 BANNER = "#campaign-banner"
 #: How a study made from the worked example's brief is titled: its response, then its design and factors.
-YIELD = "Yield (%), maximize: "
+YIELD = "Yield [%], maximize: "
 
 
 def two_studies(page) -> list[str]:

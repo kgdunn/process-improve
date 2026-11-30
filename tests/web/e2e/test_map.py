@@ -95,7 +95,7 @@ def test_on_a_wide_screen_the_map_is_beside_the_run_sheet_in_view_with_the_what_
     sheet = page.locator(".sheet-and-map > .scroll")
     assert sheet.evaluate("(box) => box.scrollWidth <= box.clientWidth"), "and the run sheet still fits its box"
     drawn = shown_map(page)
-    assert [axis["title"] for axis in drawn["axes"]] == ["Temperature (degC)", "Pressure (bar)"]
+    assert [axis["title"] for axis in drawn["axes"]] == ["Temperature [degC]", "Pressure [bar]"]
     assert [axis["range"] for axis in drawn["axes"]] == [[150, 200], [1, 3]]
 
     # The runs scroll past, and the map stays under the study's bar while the run sheet is in view.
@@ -181,7 +181,7 @@ def test_the_map_is_over_the_two_factors_the_surface_chart_was_given(mapped):
         "document.querySelector('#what-if-map-title').textContent === 'Yield over Temperature and Flow'"
     )
     drawn = shown_map(page)
-    assert [axis["title"] for axis in drawn["axes"]] == ["Temperature (degC)", "Flow (L/min)"]
+    assert [axis["title"] for axis in drawn["axes"]] == ["Temperature [degC]", "Flow [L/min]"]
     assert drawn["marks"]["The What-if row"] == pytest.approx(
         [setting(page, "Temperature"), setting(page, "Flow")], rel=1e-3
     )

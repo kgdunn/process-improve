@@ -214,7 +214,7 @@ describe("the analysis and the comparison", () => {
     const spec = { response: "y", response_info: { label: "Yield", units: "%" }, factors: FACTORS };
     const code = ownFigureCode("coefficients", "Coefficients", spec);
     assert.match(code, /^import plotly\.graph_objects as go\n\n# The figure "Coefficients": /);
-    assert.match(code, /xaxis_title="Coefficient: Yield \(%\)", yaxis_title="Term"\)\nfigure\.show\(\)$/);
+    assert.match(code, /xaxis_title="Coefficient: Yield \[%\]", yaxis_title="Term"\)\nfigure\.show\(\)$/);
     assert.match(ownFigureCode("coefficients", "Coefficients", { ...spec, analysis_transforms: { y: "log" } }), /on the scale the model is fitted on/);
     for (const key of ["true_contour", "true_ternary", "cox", "contour", "no such figure"]) assert.equal(ownFigureCode(key, "A figure", spec), null, key);
     const cox = { reference: { A: 0.5, B: 0.5 }, traces: [{ component: "A", change: [-0.5, 0, 0.5] }, { component: "B", change: [-0.2, 0.1] }] };
