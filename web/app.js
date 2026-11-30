@@ -3870,15 +3870,18 @@ function showChoicesFor(design) {
   for (const option of models.options) option.disabled = screensOnly(k) && INTERACTION_MODELS.includes(option.value);
   say($("#model-many"), screeningSentence(k, "learn"));
   $("#model-many").hidden = !screensOnly(k);
-  const taken = (option) => option.value === "" || mixture === ("mixture" in option.dataset);
-  // The reader's own terms are a model the run sheet takes, and never one the list offers: it is listed while chosen.
-  const offered = (option) => taken(option) && option.value !== CHOSEN_TERMS;
+  // A mixture with process variables is analyzed with the model its design was made for, and no other.
+  const asDesigned = withProcess(design.spec.design_type);
+  const taken = (option, list) => option.value === "" || (mixture === ("mixture" in option.dataset) && !(asDesigned && list === models));
   for (const [list, id, fallback] of [[scenarios, "#scenario", mixture ? "blend" : "reactor"], [models, "#model", ""]]) {
+    // The reader's own terms are a model the run sheet takes, and never one the list offers: it is listed while chosen.
+    const offered = (option) => taken(option, list) && option.value !== CHOSEN_TERMS;
     const chosen = list.option($(id).value);
-    list.show(offered, chosen && taken(chosen) && !chosen.disabled ? chosen.value : fallback);
+    list.show(offered, chosen && taken(chosen, list) && !chosen.disabled ? chosen.value : fallback);
   }
   showTerms();
-  $("#truth-units").textContent = `In ${mixture ? "proportions" : "coded units"}. The analysis estimates these coefficients from the noisy results.`;
+  const units = asDesigned ? "proportions, each process variable coded" : mixture ? "proportions" : "coded units";
+  $("#truth-units").textContent = `In ${units}. The analysis estimates these coefficients from the noisy results.`;
   showScenarioHint();
 }
 
@@ -4116,7 +4119,7 @@ async function eachAnalysis() {
     const request = analysisRequest(name);
     const analysis = await call("api_analyze_runs", request);
     if (!analysis.ok) continue;
-    const best = await call("api_best_settings", request);
+    const best = fitOnly() ? { ok: false } : await call("api_best_settings", request);
     out.push({
       response: name,
       model: analysis.result.formula ?? analysis.result.model,
@@ -6195,7 +6198,7 @@ function clearBest() {
  * null when there are none; ``mine`` is the analysis they belong to, and a later analysis drops this reply.
  */
 async function findBest(request, mine) {
-  const reply = await call("api_best_settings", request);
+  const reply = fitOnly() ? { ok: true, result: { goal: "learn" } } : await call("api_best_settings", request);
   if (mine !== ticket) return null;
   state.best = reply.ok ? reply.result : null;
   renderBest(reply);
@@ -6204,6 +6207,12 @@ async function findBest(request, mine) {
 
 /** Whether the study on the page is a mixture's: its best settings are then a blend of its components. */
 const blendStudy = () => isMixture(state.design?.spec?.design_type);
+
+/**
+ * Whether Learn has the fit alone for the study on the page: a mixture with process variables, whose best
+ * settings, What if and settings for a target Python does not offer yet (bootstrap._not_with_process).
+ */
+const fitOnly = () => withProcess(state.design?.spec?.design_type);
 
 /**
  * Learn's first words, over the evidence. With best settings: where to run and what the model expects there, in
@@ -6898,7 +6907,7 @@ function scheduleBalance() {
  */
 async function findBalance() {
   clearTimeout(balanceTimer);
-  if (!state.design || aimedResponses().length < 2 || !anyResult(state.results)) {
+  if (!state.design || fitOnly() || aimedResponses().length < 2 || !anyResult(state.results)) {
     clearBalance();
     return;
   }
@@ -7137,7 +7146,7 @@ function clearWhatIf() {
  * are found, so it can open at them. Settings the reader chose are kept while they still fit the factors.
  */
 async function findWhatIf() {
-  if (!state.design || (!anyResult(state.results) && !curvesRead())) {
+  if (!state.design || fitOnly() || (!anyResult(state.results) && !curvesRead())) {
     clearWhatIf();
     return;
   }
@@ -8150,7 +8159,7 @@ function clearTarget() {
  * the settings for the targets typed so far, found again on the results as they are now.
  */
 function showTarget() {
-  const responses = state.design ? targetResponses() : [];
+  const responses = state.design && !fitOnly() ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearTarget();
     return;
@@ -8444,7 +8453,7 @@ const sentWindows = () => Object.fromEntries(Object.entries(state.window.windows
 function showWindow() {
   // The windows are judged through the what-if panel's settings, so the section comes with that panel. A mixture
   // has no such panel, and nothing to hold: its windows are judged over every blend.
-  const responses = state.design && (state.whatIf || blendStudy()) ? targetResponses() : [];
+  const responses = state.design && !fitOnly() && (state.whatIf || blendStudy()) ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearWindow();
     return;

@@ -112,15 +112,21 @@ function contrastsAt(f, level) {
  * The page's mixture designs, as bootstrap.MIXTURES names them; each is the library's design type "mixture",
  * built for the Scheffé model its options name, and its factors are the components of a blend.
  */
-export const MIXTURES = ["simplex_lattice", "simplex_centroid", "extreme_vertices"];
+export const MIXTURES = ["simplex_lattice", "simplex_centroid", "extreme_vertices", "mixture_process"];
 
 const isMixture = (spec) => MIXTURES.includes(spec.design_type);
+
+/**
+ * A mixture with process variables (bootstrap.BLEND_PROCESS): a factor marked ``process`` has a range of its own,
+ * and the library makes the design as an optimal one, for the blending model with the process variables in it.
+ */
+const withProcess = (spec) => spec.design_type === "mixture_process";
 
 /**
  * The factors as Python makes them, as the list ``name``. With ``threeLevels``, each numeric factor is
  * given its low, center and high values as its levels, which generate_design reads as a three-level
  * factor: the page's option n_levels=3 for a Taguchi array, which is no argument of generate_design.
- * With ``mixture``, each is a component of a blend.
+ * With ``mixture``, each is a component of a blend, but one marked as a process variable.
  */
 function factorList(factors, threeLevels = false, name = "factors", mixture = false) {
   const levels = (f) => (threeLevels ? `, levels=[${f.low}, ${(f.low + f.high) / 2}, ${f.high}]` : "");
@@ -128,7 +134,7 @@ function factorList(factors, threeLevels = false, name = "factors", mixture = fa
   const rows = factors.map((f) =>
     labelled(f)
       ? `    Factor(name=${repr(f.name)}, type="categorical", levels=${repr(levelsOf(f))}),`
-      : `    Factor(name=${repr(f.name)}${mixture ? ', type="mixture"' : ""}, low=${f.low}, high=${f.high}${levels(f)}${units(f)}),`,
+      : `    Factor(name=${repr(f.name)}${mixture && !f.process ? ', type="mixture"' : ""}, low=${f.low}, high=${f.high}${levels(f)}${units(f)}),`,
   );
   const said = threeLevels ? "  # each numeric factor at its low, center and high values" : "";
   return [`${name} = [${said}`, ...rows, "]"].join("\n");
@@ -180,6 +186,17 @@ export function designCode(spec) {
       factorList(spec.factors),
       ...constraintLines(limits),
       "# The runs are taken as they were given: step 2 lists them, in the order given.",
+    ].join("\n");
+  }
+  if (withProcess(spec)) {
+    // The components and the process variables together: the library's optimal design for the model its options name.
+    return [
+      "from process_improve.experiments import Factor, generate_design",
+      "",
+      "# The components of the blend, each a proportion between its bounds, and the process variables, each with its range.",
+      factorList(spec.factors, false, "factors", true),
+      `result = generate_design(factors, design_type="d_optimal", ${kwargs(options)})`,
+      "print(result.design_actual)  # the runs, in randomized order: each blend's proportions sum to 1",
     ].join("\n");
   }
   if (isMixture(spec)) {
@@ -343,12 +360,14 @@ export function resultsCode(design, results, simulation = null) {
     ...runs,
     "    }",
     ")",
-    mixture
-      ? "# The proportions, as the Scheffé model is fitted: a mixture's components are not coded."
-      : "# The settings in coded units, as the model is fitted: -1 at a factor's low level, +1 at its high.",
+    withProcess(spec)
+      ? "# As the model is fitted: each proportion as it is, each process variable coded, -1 at its low value, +1 at its high."
+      : mixture
+        ? "# The proportions, as the Scheffé model is fitted: a mixture's components are not coded."
+        : "# The settings in coded units, as the model is fitted: -1 at a factor's low level, +1 at its high.",
     "X = pd.DataFrame(",
     "    {",
-    ...spec.factors.map((f) => (mixture ? `        ${repr(f.name)}: runs[${repr(f.name)}],` : codedLine(f))),
+    ...spec.factors.map((f) => (mixture && !f.process ? `        ${repr(f.name)}: runs[${repr(f.name)}],` : codedLine(f))),
     ...(blocked ? ['        "Block": runs["Block"],'] : []),
     "    }",
     ")",

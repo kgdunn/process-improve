@@ -4527,7 +4527,7 @@ def _mixture_analysis(
     coefficients the runs can estimate.
     """
     if _with_process(spec):
-        return _blend_process_analysis(runs, spec, model, aside)
+        return _blend_process_analysis(runs, spec, model, truth, aside)
     response = spec["response"]
     names = [f["name"] for f in spec["factors"]]
     model = _mixture_model(model)
@@ -4597,8 +4597,8 @@ BLEND_PROCESS_NOTES = [
         "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
     ),
     (
-        "Lenth's method, each component's effect along its Cox direction and the pictures over the blends are not "
-        "yet drawn for a mixture with process variables."
+        "The best settings, What if, the settings for a target and the pictures over the blends are not yet offered "
+        "for a mixture with process variables: the fitted equation gives the response at any blend and setting."
     ),
 ]
 
@@ -4635,12 +4635,16 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
     return out
 
 
-def _blend_process_analysis(runs: pd.DataFrame, spec: dict, model: str, aside: Collection[int] = ()) -> dict:
+def _blend_process_analysis(
+    runs: pd.DataFrame, spec: dict, model: str, truth: list[dict] | None = None, aside: Collection[int] = ()
+) -> dict:
     """Fit the model of a mixture with process variables to the completed runs.
 
     The model is the one the design was made for: the blending model in the components, and each process
     variable crossed with it or added to it (see :func:`_process_model`). It has no intercept, as the proportions
     sum to 1. A model the completed runs cannot fit is refused, saying how many of its coefficients they estimate.
+    With the true process the results were simulated from, each coefficient carries the value the same fit gives
+    on that process's results without noise, as :func:`_add_true_values` gives a design of factors with ranges.
     """
     response = spec["response"]
     names = [f["name"] for f in spec["factors"]]
@@ -4677,6 +4681,14 @@ def _blend_process_analysis(runs: pd.DataFrame, spec: dict, model: str, aside: C
         }
         for c in out["coefficients"]
     ]
+    if truth:
+        mean = TrueProcess(_true_coefficients(truth, names), sigma=1.0).mean(frame)
+        with _listening():
+            noiseless = _blend_process_fit(frame, pd.Series(mean, name="y"), spec, model, ["coefficients"])
+        # Rounded to drop the rounding error of a fit with no noise (a true zero reads 1e-14).
+        expected = {c["term"]: round(c["coefficient"], 9) + 0.0 for c in noiseless["coefficients"]}
+        for c in coefficients:
+            c["true_value"] = expected.get(c["term"])
     notes = list(BLEND_PROCESS_NOTES)
     if summary["df_residual"] == 0:
         notes.append(
