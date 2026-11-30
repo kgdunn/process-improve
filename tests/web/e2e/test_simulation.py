@@ -49,6 +49,31 @@ def test_simulating_fills_every_run_and_keeps_the_true_process_to_hand(blank_pag
     assert "TrueProcess(" in page.text_content("#py-run code")
 
 
+#: Whether a button says it is at work, and the buttons that say so.
+AT_WORK = "() => [...document.querySelectorAll('button[aria-busy=\"true\"]')].map((button) => button.id)"
+
+
+def test_the_button_pressed_says_it_is_at_work_until_python_has_answered(blank_page):
+    """A press that asks Python for something marks the button: the status line is out of sight of it."""
+    page = blank_page
+    generate(page)
+    reveal(page, "#tab-simulate")
+    page.click("#tab-simulate")
+    assert page.evaluate(AT_WORK) == [], "a press that asks Python for nothing marks no button"
+    page.evaluate("window.__pi.hold('api_simulate')")
+    page.click("#simulate")
+    page.wait_for_function("window.__pi.count('api_simulate') === 1")
+    assert page.evaluate(AT_WORK) == ["simulate"]
+    assert page.locator("#simulate").evaluate("(b) => getComputedStyle(b, '::after').content") != "none"
+    assert page.is_enabled("#simulate"), "it keeps the keyboard: a button switched off would lose it"
+    page.evaluate("window.__pi.release('api_simulate')")
+    settled(page)
+    # The analysis and the charts follow the results: the button is at work through all of them, and then rests.
+    page.wait_for_function(f"({AT_WORK})().length === 0")
+    assert status(page)[1] == "ok", status(page)
+    assert simulated_results(page), "and the results are there"
+
+
 def test_results_simulated_for_a_study_left_meanwhile_stay_out_of_the_new_one(blank_page):
     """A new study, started while the results are simulated, drops them: it has no run sheet, and no busy note."""
     page = blank_page

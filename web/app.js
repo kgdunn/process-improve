@@ -514,8 +514,52 @@ const python = pythonLine({
   },
 });
 
-/** Call a Python ``api_*`` function; resolves to its decoded {ok, result|error, warnings}. */
-const call = (fn, payload = {}) => python.call(fn, atLevel(payload));
+/**
+ * Call a Python ``api_*`` function; resolves to its decoded {ok, result|error, warnings}. The button whose press
+ * asked for it says it is at work until Python has answered (atWork).
+ */
+const call = async (fn, payload = {}) => {
+  atWork();
+  unanswered += 1;
+  try {
+    return await python.call(fn, atLevel(payload));
+  } finally {
+    unanswered -= 1;
+    restSoon();
+  }
+};
+
+/**
+ * The button a reader pressed says it is at work (``aria-busy``, which style.css draws) while Python answers what
+ * the press asked for. The status line says so too, but under the study's bar, where a reader looking at the button
+ * does not see it: a first press of "Simulate the results" looked like a button that did nothing. Only what the
+ * press itself asks counts: a question a timer or a reply asks later marks no button.
+ */
+let pressed = null; // the button of the press being handled
+let working = null; // the button shown at work
+let unanswered = 0; // the calls to Python not yet answered
+/** How long a button stays at work after an answer, in ms: the next question of the same press often follows it. */
+const WORK_LINGERS = 150;
+document.addEventListener(
+  "click",
+  (event) => {
+    pressed = event.target.closest?.("button") ?? null;
+    setTimeout(() => (pressed = null)); // once the press has been handled
+  },
+  true,
+);
+function atWork() {
+  if (!pressed || working) return;
+  working = pressed;
+  working.setAttribute("aria-busy", "true");
+}
+function restSoon() {
+  setTimeout(() => {
+    if (unanswered || !working) return;
+    working.removeAttribute("aria-busy");
+    working = null;
+  }, WORK_LINGERS);
+}
 
 /** A request with the study's significance level, when the study sets one: Python judges every test at it. */
 const atLevel = (payload) => (significance() === DEFAULT_SIGNIFICANCE ? payload : { ...payload, significance_level: significance() });
