@@ -667,10 +667,11 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
     run is on that triangle only if it holds the others at the same shares. For a mixture with
     process variables, a box for each process variable under the picture sets where the blends
     are drawn: at its best setting (the middle of its range until there is one), or at its
-    low, middle or high value. The runs drawn are those made at these settings, the star is
-    there when the settings are the best ones, and the colors keep their meaning from one
-    setting to the next, so changing a setting shows what the process does to the blends. The
-    Cox directions are drawn at the same settings.
+    low, middle or high value. The picture names the settings itself, so a saved picture and a
+    report keep them. The runs drawn are those made at these settings, the star is there when
+    the settings are the best ones, and the colors keep their meaning from one setting to the
+    next, so changing a setting shows what the process does to the blends. The Cox directions
+    are drawn at the same settings, which their axis names.
   ![](chart-pictures/ternary.webp)
 - **True response over the blends.** For a mixture with simulated results.
   ![](chart-pictures/true_ternary.webp)

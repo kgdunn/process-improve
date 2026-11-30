@@ -152,10 +152,11 @@ def learned(blend):
     return practised(blend)
 
 
-#: A chart of Learn's as Plotly drew it: its traces' kinds, and the ends of the first one's color scale.
+#: A chart of Learn's as Plotly drew it: its traces' kinds, the ends of the first one's color scale, and its note.
 DRAWN = """(key) => {
-  const { data } = document.querySelector(`#charts [data-chart="${key}"] .js-plotly-plot`);
-  return { kinds: data.map((trace) => trace.name), scale: [data[0].marker.cmin, data[0].marker.cmax] };
+  const { data, layout } = document.querySelector(`#charts [data-chart="${key}"] .js-plotly-plot`);
+  const scale = [data[0].marker.cmin, data[0].marker.cmax];
+  return { kinds: data.map((trace) => trace.name), scale, at: layout.annotations?.[0]?.text ?? null };
 }"""
 
 
@@ -210,10 +211,11 @@ def test_the_blends_are_drawn_at_the_setting_of_the_process_the_reader_chooses(l
     assert page.locator(f"label[for='{picker[1:]}']").text_content() == "Thickness at"
     caption = page.text_content("#charts [data-chart=ternary] figcaption")
     assert caption.endswith(
-        "the white dots are the runs made at the process settings below, and the star the best blend. "
+        "the white dots are the runs made at the process settings it names, and the star the best blend. "
         "The colors keep their meaning when you change a setting."
     )
     at_best = page.evaluate(DRAWN, "ternary")
+    assert re.fullmatch(r"Thickness = (40|80) um", at_best["at"]), "named on the picture, for a report and a saved one"
     assert at_best["kinds"] == ["Fitted response", "Runs", "Best blend"]
     plots = len(calls(page, "api_plots"))
     # The other end of the thickness than the best one: the blend starred is not the best one there.
@@ -227,6 +229,8 @@ def test_the_blends_are_drawn_at_the_setting_of_the_process_the_reader_chooses(l
     assert page.input_value(picker) == other, "the picker, drawn again with the charts, holds the choice"
     assert page.evaluate("document.activeElement.id") == picker[1:], "and the keyboard stays on it"
     elsewhere = page.evaluate(DRAWN, "ternary")
+    assert elsewhere["at"] == f"Thickness = {40 if other == 'low' else 80} um"
+    assert page.evaluate(DRAWN, "true_ternary")["at"] == elsewhere["at"]
     assert elsewhere["kinds"] == ["Fitted response", "Runs"], "no star"
     assert elsewhere["scale"] == at_best["scale"], "one color scale at every setting"
     assert page.evaluate(DRAWN, "true_ternary")["scale"] == at_best["scale"]

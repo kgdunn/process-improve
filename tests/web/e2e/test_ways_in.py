@@ -35,7 +35,8 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
     page = fresh_page
     assert page.get_attribute("#workspace", "data-phase") == "plan"
     assert page.text_content("#study-title") == "A new study"
-    assert page.is_visible("#welcome")
+    # The welcome is shown once the page has found no study kept in this browser, which can be after Python answers.
+    page.wait_for_selector("#welcome:not([hidden])")
     assert "Sense it. Test it. Improve it." in page.text_content("#welcome .tagline")
     assert page.text_content("#h-welcome") == "Find out what really makes the difference."
     assert page.locator("#welcome button").all_text_contents() == [

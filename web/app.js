@@ -5912,12 +5912,14 @@ async function drawCharts(request, mine, given = null) {
     // else the trace along each component's Cox direction.
     const words = { response: responseWords().label, units: responseWords().units };
     const { ternary, cox } = plots;
+    // The settings of the process variables the blends are drawn at, which each picture names: "Thickness = 80 um".
+    const process = (plots.process_at ?? []).map((p) => `${p.name} = ${withUnit(p.value, p.units)}`).join(", ");
     if (ternary) {
       const range = ternaryRange(ternary);
-      figures.ternary = () => ternaryFigure(ternary, { ...words, range, best: blend?.coded ?? null });
-      if (ternary.grid.true) figures.true_ternary = () => ternaryFigure(ternary, { ...words, range, values: "true" });
+      figures.ternary = () => ternaryFigure(ternary, { ...words, range, best: blend?.coded ?? null, process });
+      if (ternary.grid.true) figures.true_ternary = () => ternaryFigure(ternary, { ...words, range, values: "true", process });
     }
-    if (cox) figures.cox = () => coxFigure(cox, { ...words, best: blend && cox.through === "best" ? blend.predicted : null });
+    if (cox) figures.cox = () => coxFigure(cox, { ...words, best: blend && cox.through === "best" ? blend.predicted : null, process });
     const levels = state.analysis?.comparison;
     if (levels) figures.levels = () => levelsFigure(levels, comparisonWords());
     const limits = { shaded: plots.shaded, held: plots.held, factors: state.design.spec.factors, starred };

@@ -1257,7 +1257,7 @@ export function ternaryRange(ternary) {
  */
 export function ternaryFigure(
   ternary,
-  { response, units = "", values = "fitted", range = ternaryRange(ternary), best = null },
+  { response, units = "", values = "fitted", range = ternaryRange(ternary), best = null, process = "" },
   colours = palette(),
 ) {
   const [a, b, c] = ternary.components;
@@ -1327,6 +1327,11 @@ export function ternaryFigure(
       ternary: { sum: ternary.sum ?? 1, bgcolor: "rgba(0,0,0,0)", aaxis: axis(a), baxis: axis(b), caxis: axis(c) },
       margin: { l: 36, r: 36, t: 36, b: 36 },
       showlegend: false,
+      // The settings of the process variables the blends are drawn at (``process``), named on the picture itself,
+      // over its left corner: a saved picture and a report keep them, which the boxes under the card do not reach.
+      ...(process
+        ? { annotations: [{ text: process, xref: "paper", yref: "paper", x: 0, y: 1, xanchor: "left", yanchor: "bottom", showarrow: false, font: { size: 12, color: colours.muted } }] }
+        : {}),
     },
   };
 }
@@ -1342,9 +1347,9 @@ export const BEST_BLEND = "Best blend";
  * the fitted response as the component's share moves from the reference blend, the others keeping their
  * proportions to each other, a line per component; with the true process, its response dotted in the same color.
  * Drawn through the best blend (``cox.through`` is "best"), the lines cross there, at its prediction ``best``,
- * where a star marks it.
+ * where a star marks it. ``process`` names the settings of the process variables the lines are drawn at, on the axis.
  */
-export function coxFigure(cox, { response, units = "", best = null }, colours = palette()) {
+export function coxFigure(cox, { response, units = "", best = null, process = "" }, colours = palette()) {
   const data = cox.traces.flatMap((trace, i) => {
     const color = COMPONENT_COLOURS[i % COMPONENT_COLOURS.length];
     const fitted = {
@@ -1389,7 +1394,7 @@ export function coxFigure(cox, { response, units = "", best = null }, colours = 
   return {
     data,
     layout: {
-      xaxis: { title: { text: `Change in the component's proportion from ${from}` }, zeroline: true },
+      xaxis: { title: { text: `Change in the component's proportion from ${from}${process ? `, at ${process}` : ""}` }, zeroline: true },
       yaxis: { title: { text: withUnits(`Fitted ${response}`, units) } },
       legend: LEGEND_ABOVE,
       showlegend: true,
