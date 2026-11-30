@@ -314,6 +314,7 @@ import {
   ladderSteps,
   offPlanWords,
   questionSentence,
+  recipeDesign,
   responsesOf,
   responsesTitle,
   runBadge,
@@ -2062,6 +2063,9 @@ function refreshDesign() {
   renderHard();
   renderPossible();
   showComponents(); // before the factors are read: on the way into a mixture with process variables it marks them
+  // What the factors are follows the design, however it was chosen: from the list, a kept study, or the choice itself.
+  for (const choice of document.querySelectorAll("#factors-are input")) choice.checked = (choice.value === "recipe") === mixturePlanned();
+  $("#recipe-hint").hidden = !mixturePlanned();
   const k = factorCount();
   const factors = readFactors();
   const full = factorRows().length >= MAX_FACTORS; // the add buttons stop at the most factors a study has, and say so
@@ -11162,6 +11166,33 @@ $("#design-type").onchange = () => {
   renderStudyBar();
   saveDraft();
 };
+
+/**
+ * The reader says what the factors are: settings, or the parts of a recipe. A recipe takes the mixture design that
+ * fits what is typed (logic.recipeDesign), which the reader may change in the list of design types. Settings take
+ * back the design they had, and whether the reader had chosen it: the page picks again for a reader who had not.
+ */
+let settingsHad = null;
+function factorsAre(what) {
+  const select = $("#design-type");
+  if ((what === "recipe") === mixturePlanned()) return;
+  if (what === "recipe") {
+    settingsHad = { design: select.value, chosen: designChosen };
+    const typed = (tr) => ["low", "high"].map((name) => (box(tr, name).value.trim() === "" ? null : Number(box(tr, name).value)));
+    select.value = recipeDesign(factorRows().filter((tr) => typeOf(tr) === NUMERIC && !blankRow(tr)).map(typed));
+    designChosen = true;
+  } else {
+    const first = [...select.options].find((option) => !isMixture(option.value));
+    select.value = settingsHad?.design ?? first.value;
+    designChosen = settingsHad?.chosen ?? false;
+  }
+  refreshDesign();
+  listDesigns();
+  scheduleCandidates();
+  renderStudyBar();
+  saveDraft();
+}
+for (const choice of document.querySelectorAll("#factors-are input")) choice.onchange = () => factorsAre(choice.value);
 for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"]) $(id).onchange = refreshDesign;
 $("#alpha_value").oninput = refreshDesign; // a typed distance can put every run but the center runs on one sphere
 $("#budget").oninput = () => {

@@ -440,6 +440,9 @@ button, .button {
 .with-lock svg { width: 1.15em; height: 1.15em; flex: none; }
 .with-lock:not(.primary) svg { color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: progress; }
+/* What the factors are, over their table: two choices on a line, or one under the other where the card is narrow. */
+.factors-are { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 10px; padding: 0; border: 0; }
+.factors-are label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 /* A button at work (app.js atWork): a dot pulses at its right edge, in the room its padding leaves, so its words do
    not move. It comes after a moment, so an answer that is there at once flashes nothing, and a second press waits. */
 button[aria-busy="true"] { position: relative; cursor: progress; }

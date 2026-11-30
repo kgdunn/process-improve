@@ -152,6 +152,7 @@ import {
   componentProblem,
   withProcess,
   isMixture,
+  recipeDesign,
   mixtureProblem,
   proportionValue,
   modelKey,
@@ -1599,6 +1600,18 @@ describe("a mixture's components", () => {
     assert.deepEqual(MIXTURES.filter(isMixture), MIXTURES);
     assert.equal(isMixture("box_behnken"), false);
     assert.equal(isMixture(undefined), false);
+  });
+
+  test("a recipe starts with the mixture design that fits what is typed", () => {
+    // Nothing typed, or bounds left blank: every blend is allowed, which the lattice covers.
+    assert.equal(recipeDesign([]), "simplex_lattice");
+    assert.equal(recipeDesign([[null, null], [null, null], [0, 1]]), "simplex_lattice");
+    // A bound on a part: the corners of the blends the bounds allow.
+    assert.equal(recipeDesign([[0.2, 0.6], [null, null], [null, 0.4]]), "extreme_vertices");
+    // A range that is no proportion is a setting of the process, such as a temperature.
+    assert.equal(recipeDesign([[0.2, 0.6], [0.2, 0.6], [40, 80]]), "mixture_process");
+    assert.equal(recipeDesign([[null, null], [-1, null]]), "mixture_process");
+    assert.ok([[], [[0.2, 0.6]], [[40, 80]]].every((typed) => isMixture(recipeDesign(typed))));
   });
 
   test("a blank bound is 0 for the lower proportion and 1 for the upper; anything else is read as a level", () => {

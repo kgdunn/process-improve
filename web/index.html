@@ -290,6 +290,17 @@
 
       <section id="factors-card" class="card" aria-labelledby="h-factors">
         <h2 id="h-factors">What might change it?</h2>
+        <!-- What the factors are (app.js factorsAre): settings, each with a range of its own, or the parts of a
+             recipe, which a mixture design blends. It is the design type's group in the reader's words, where the
+             factors are typed: a formulator did not find the mixture designs in the list of design types (a
+             tester's report). -->
+        <fieldset id="factors-are" class="factors-are">
+          <legend class="sr">What the factors are</legend>
+          <label><input type="radio" name="factors-are" value="settings" checked><span>Settings, each set on its own</span></label>
+          <label><input type="radio" name="factors-are" value="recipe"><span>Parts of a recipe: their shares add up to 100%</span></label>
+        </fieldset>
+        <p id="recipe-hint" class="hint" hidden>A share is a proportion: type 0.2 for 20%. A blank Lower is none of the
+          recipe, and a blank Upper all of it.</p>
         <table class="factors" id="factors">
           <thead><tr><th>Factor name</th><th>Type</th><th id="h-low">Low</th><th id="h-high">High</th><th>Units</th><th><span class="sr">Remove</span></th></tr></thead>
           <tbody></tbody>

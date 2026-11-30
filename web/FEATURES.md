@@ -164,6 +164,14 @@ Also:
   - *Details:* Design reads the question back as one sentence over the form: "Find the settings
     of Temperature, Pressure and Flow that give the highest Yield." With no goal it reads
     "Learn how ... change Yield", and a mixture's settings are a blend.
+- **Say that the factors are the parts of a recipe.** Over the factors, one choice says what
+  they are: settings, each set on its own, or the parts of a recipe, whose shares add up to
+  100%. A recipe gets a mixture design.
+  - *Details:* The mixture design is the one that fits what is typed: the simplex lattice with
+    no bound typed, extreme vertices with a bound on a part, and the design with process
+    variables when a factor's range is no proportion, such as a temperature. The list of design
+    types offers the others, and the choice follows a design taken from that list. Back at
+    settings, the design the study had comes back.
 - **The ladder: start small and add runs.** For two to five numeric factors, the designs are
   steps on one line: half the corners, every corner, center points, then axial points. Each
   step says its runs, the runs it adds, and what they let you learn. Press one to plan it.
@@ -723,6 +731,9 @@ Also:
     that part of it, or turns a figure in three dimensions; Plotly's tools move it and put it
     back. On a touch screen a drag on a card scrolls the page, except on a figure in three
     dimensions, which it turns.
+- **A chart you zoomed offers the way back.** A drag with a mouse across a chart on its card
+  zooms into it. Its heading then has "Reset zoom", which draws it as it was. A double press
+  on the chart does the same.
 - **A figure in three dimensions starts where it shows the most.** A surface is first seen
   from its low side, so that it rises away from you and hides none of itself. The cube of
   predictions is turned so that no corner lies on another.
@@ -919,6 +930,11 @@ Also:
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
     nor the page moves when it comes and goes. An error stays, in room of its own.
+- **The button you pressed says it is at work.** While the app works on what a press asked
+  for, a dot pulses at the button's right edge, so a press never looks ignored.
+  - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
+    nothing, and it stays until every question of that press is answered. The button keeps
+    the keyboard.
 - **The question in one line.** On Run and Learn the response, the factors and the aim are one
   line, so the runs and the results have the page's width. "Change" opens the same form that
   Design has.
