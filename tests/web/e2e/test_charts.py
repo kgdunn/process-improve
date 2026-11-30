@@ -58,7 +58,8 @@ def test_each_chart_has_its_title_and_caption(page):
     assert page.locator("#charts figure h3").all_text_contents() == TITLES
     assert page.locator("#charts .chart.wide figcaption").count() == 0, "the coefficients' legend says it all"
     captions = page.locator("#charts figcaption").all_text_contents()
-    assert "over Temperature and Pressure, the two factors with the largest main effects" in captions[0]
+    assert captions[0].startswith("Drawn over the two factors with the largest main effects, with Flow at ")
+    assert "Temperature" not in captions[0], "the axes and the boxes under the surface name the two factors"
 
 
 def test_the_coefficient_chart_marks_the_true_values(page):
@@ -288,15 +289,13 @@ def test_the_fitted_surface_is_one_card_with_a_switch_between_two_and_three_dime
     assert surface_view(page) == [["2D", "true"], ["3D", "false"]]
     assert card.locator(".plot").evaluate("(plot) => plot.data[0].type") == "contour"
     flat = card.locator("figcaption").text_content()
-    assert flat.startswith("Drawn over Temperature and Pressure")
+    assert flat.startswith("Drawn over the two factors with the largest main effects")
 
     card.locator(".views button[data-view=surface_3d]").click()
     page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
     assert surface_view(page) == [["2D", "false"], ["3D", "true"]]
     assert card.get_attribute("data-view") == "surface_3d"
-    assert card.locator("figcaption").text_content() == (
-        "The same surface, over Temperature and Pressure, as a shape to turn: drag it."
-    )
+    assert card.locator("figcaption").text_content() == "The same surface, as a shape to turn: drag it."
     assert card.locator("h3").text_content() == "Fitted response surface", "one heading for both views"
 
     card.locator(".views button[data-view=contour]").click()
@@ -470,14 +469,66 @@ def test_the_reader_chooses_the_two_factors_the_surface_is_drawn_over(page):
     page.wait_for_function(f"window.__pi.count('api_plots') > {plotted} && window.__pi.idle()")
     page.wait_for_function("document.querySelector('#charts figcaption').textContent.includes('you chose')")
     assert calls(page, "api_plots")[-1]["payload"]["contour_factors"] == ["Temperature", "Flow"]
-    assert (
-        "over Temperature and Flow, the two factors you chose"
-        in page.locator("#charts figcaption").first.text_content()
-    )
+    assert page.locator("#charts figcaption").first.text_content().startswith("Drawn over the two factors you chose")
     assert page.locator("#more-charts").evaluate("(box) => box.open"), "it stays open as the charts are drawn again"
     page.wait_for_function(
         "(n) => document.querySelectorAll('#more-charts .js-plotly-plot').length === n", arg=len(MORE_TITLES)
     )
+
+
+def picker_boxes(page) -> dict:
+    """Where the surface's words and its two boxes are, and the room the card gives them."""
+    return page.evaluate(
+        """() => {
+          const row = document.querySelector('.contour-picker__row');
+          const box = (part) => { const r = part.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+          const boxes = [...row.querySelectorAll('select')].map(box);
+          return { room: box(row), words: box(row.querySelector('span')), boxes };
+        }"""
+    )
+
+
+@pytest.mark.parametrize(
+    "context_options",
+    [
+        {"viewport": {"width": 390, "height": 800}, "is_mobile": True, "has_touch": True},
+        {"viewport": {"width": 1100, "height": 800}},
+    ],
+    ids=["phone", "three cards to a row"],
+)
+def test_in_a_narrow_card_the_surface_s_words_and_boxes_have_a_line_each(page):
+    """The words "Draw it over", then a box to a line: one left edge, one width, and no box beside the words."""
+    reveal(page, "#contour-factor-1")
+    assert page.locator(".contour-picker__row").text_content() == "Draw it over" + "TemperaturePressureFlow" * 2
+    at = picker_boxes(page)
+    words, (first, second) = at["words"], at["boxes"]
+    assert words[3] <= first[1] <= first[3] <= second[1], "the words, then a box under them, then the other"
+    assert words[0] == pytest.approx(first[0], abs=0.5), "one left edge"
+    assert first[0] == pytest.approx(second[0], abs=0.5)
+    assert first[2] - first[0] == pytest.approx(second[2] - second[0], abs=0.5), "and the boxes one width"
+    assert second[2] <= at["room"][2] + 0.5, "inside the card"
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": 620, "height": 900}}])
+def test_in_a_card_with_room_the_words_and_both_boxes_share_one_line(page):
+    """One card to a row, 620px wide: room for the words and both boxes at their widest."""
+    reveal(page, "#contour-factor-1")
+    at = picker_boxes(page)
+    words, (first, second) = at["words"], at["boxes"]
+    middle = lambda box: (box[1] + box[3]) / 2  # noqa: E731 - a one-line reading of a box
+    assert middle(words) == pytest.approx(middle(first), abs=2)
+    assert middle(first) == pytest.approx(middle(second), abs=0.5)
+    assert words[2] <= first[0] <= first[2] <= second[0], "in reading order"
+    assert second[2] <= at["room"][2] + 0.5, "inside the card"
+
+
+def test_the_way_back_to_the_two_largest_effects_has_a_line_of_its_own(page):
+    page.select_option("#contour-factor-2", "Flow")
+    page.wait_for_function("document.querySelector('#charts figcaption').textContent.includes('you chose')")
+    row, back = (page.locator(part).bounding_box() for part in (".contour-picker__row", "#contour-largest"))
+    assert back["y"] >= row["y"] + row["height"] - 0.5, "under the boxes"
+    assert back["x"] == pytest.approx(row["x"], abs=1), "at their left edge"
+    assert page.inner_text("#contour-largest") == "Back to the two largest effects"
 
 
 def test_choosing_the_factor_the_other_box_holds_makes_the_two_change_places(page):

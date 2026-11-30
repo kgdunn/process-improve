@@ -1456,7 +1456,8 @@ export function simplerWords(found, fmt) {
 
 
 /** How the caption of a response surface says which two factors it is drawn over. */
-export const pairWords = (chosen) => (chosen ? "the two factors you chose" : "the two factors with the largest main effects");
+export const pairWords = (chosen, factors = []) =>
+  factors.length === 2 ? "both factors" : chosen ? "the two factors you chose" : "the two factors with the largest main effects";
 
 /**
  * Every chart of Learn, in the order the page draws them: its heading (``title``); what it shows and how to read
@@ -1483,16 +1484,19 @@ export const CHARTS = {
     /**
      * With limits on the settings the surface is grayed where a setting cannot be run, and when the
      * center of the ranges cannot be run, the others are held at a central setting that can (``held``,
-     * in their own units).
+     * in their own units). The two factors are named on the axes and in the boxes under the surface, so the
+     * caption does not name them again. A study of two factors has no others to hold.
      */
-    caption: (pair, { shaded = false, held = [], factors = [], chosen = false } = {}) => {
+    caption: (_, { shaded = false, held = [], factors = [], chosen = false } = {}) => {
       const units = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
       const others = held.length
         ? `, with ${listNames(held.map((h) => `${h.name} at ${inUnits(h.value, units[h.name])}`))}, since the center of ` +
           "the ranges cannot be run"
-        : ", with the others at their center";
+        : factors.length === 2
+          ? ""
+          : ", with the others at their center";
       const grey = shaded ? "; gray: settings outside your limits" : "";
-      return `Drawn over ${pair.join(" and ")}, ${pairWords(chosen)}${others}${grey}; the dots are the runs.`;
+      return `Drawn over ${pairWords(chosen, factors)}${others}${grey}; the dots are the runs.`;
     },
   },
   true_contour: {
@@ -1587,7 +1591,7 @@ export const CHARTS = {
   surface_3d: {
     title: "Fitted response surface, in three dimensions",
     view: "contour",
-    caption: (pair) => `The same surface, over ${pair.join(" and ")}, as a shape to turn: drag it.`,
+    caption: "The same surface, as a shape to turn: drag it.",
   },
   // A figure in three dimensions is small on a card two to a row: it takes a row of its own, after the cards that
   // share theirs, so that none of those stands beside a gap (#1242).

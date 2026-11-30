@@ -128,7 +128,7 @@ def test_a_star_marks_the_best_settings_on_the_surface_drawn_through_them(page, 
     caption = page.locator("#charts figure", has_text="Fitted response surface").locator("figcaption").text_content()
     f = next(s for s in best["settings"] if s["name"] == "Flow")
     assert caption == (
-        "Drawn over Temperature and Pressure, the two factors with the largest main effects, "
+        "Drawn over the two factors with the largest main effects, "
         f"with Flow at {num(f['value'])} L/min, its best setting; the star marks the best settings; "
         "the dots are the runs."
     )

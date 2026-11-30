@@ -637,6 +637,10 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **Fitted response surface.** A map of the response over two factors of your choice, the
   others held at the best settings. A switch under it, 2D or 3D, draws it in three dimensions.
   ![](chart-pictures/contour.webp)
+  - *Details:* Two boxes under the chart choose the two factors. They share one line with
+    their words where the card has room, and take a line each where it has not. The caption
+    says which two they are (the largest effects, or your choice) and leaves their names to
+    the axes and the boxes.
 - **True response surface.** With simulated results: the true process, on the fitted
   surface's color scale.
   ![](chart-pictures/true_contour.webp)

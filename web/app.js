@@ -5967,7 +5967,7 @@ function moreCharts(keys, figures, captioned, version, python) {
  * It is a way of looking and no part of the study, so it is not saved with one.
  */
 function contourPicker(plots) {
-  const row = el("p", "hint contour-picker", "");
+  const box = el("div", "hint contour-picker", "");
   const redraw = (focus) => {
     const request = analysisRequest();
     // The picker is drawn again with the charts: the keyboard stays where it was, or goes to the first box.
@@ -5990,7 +5990,10 @@ function contourPicker(plots) {
       redraw(`#${select.id}`);
     };
   });
-  row.append("Draw it over ", selects[0], " and ", selects[1]);
+  // The words and the two boxes: one line where the card has the room, else a line each (style.css).
+  const row = el("p", "contour-picker__row", "");
+  row.append(el("span", "", "Draw it over"), ...selects);
+  box.append(row);
   if (plots.contour_chosen) {
     const back = el("button", "link", "Back to the two largest effects");
     back.type = "button";
@@ -5999,9 +6002,9 @@ function contourPicker(plots) {
       delete state.contourPairs[state.shown];
       redraw(`#${selects[0].id}`); // the button goes with the choice it took back: the first box takes the keyboard
     };
-    row.append(". ", back);
+    box.append(back);
   }
-  return row;
+  return box;
 }
 
 /**
