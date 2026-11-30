@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments import Factor, generate_design
+from process_improve.experiments.designs_mixture_process import mixture_process_model
 from tests.web._support import held_of, run_sheet
 
 #: Three components, two of them with bounds, and one process variable in its own units.
@@ -152,11 +153,24 @@ def test_the_fit_tests_each_term_and_says_how_to_read_a_coefficient(api):
     assert analysis["notes"][2].startswith("The best settings, What if, the settings for a target")
 
 
-def test_runs_still_to_do_are_left_out_of_the_fit(api):
+def test_runs_still_to_do_are_left_out_of_the_fit(api, bootstrap):
     design = make(api, budget=20)
     y = simulated(design, TRUTH, noise=0.5)
-    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": [*y[:17], None, None, None]})
-    assert (analysis["n_completed"], analysis["pending_runs"]) == (17, [18, 19, 20])
+    # Which runs can wait depends on the design the search found, which differs from one machine to another: three
+    # are left out whose loss still leaves the model its 12 coefficients.
+    frame = bootstrap._blend_process_frame(run_sheet(design), design["spec"])
+    model = mixture_process_model(["Zinc", "Binder", "Filler"], ["Thickness"], design["model"])
+    columns = model.matrix({name: frame[name].to_numpy() for name in frame})
+    done = list(range(len(y)))
+    for run in reversed(range(len(y))):
+        rest = [i for i in done if i != run]
+        if len(done) > 17 and np.linalg.matrix_rank(columns[rest]) == model.n_parameters:
+            done = rest
+    waiting = [run for run in range(len(y)) if run not in done]
+    assert len(waiting) == 3
+    responses = [None if run in waiting else value for run, value in enumerate(y)]
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": responses})
+    assert (analysis["n_completed"], analysis["pending_runs"]) == (17, [run + 1 for run in waiting])
 
 
 def test_practice_results_come_from_the_blend_with_a_part_for_each_process_variable(api):
