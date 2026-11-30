@@ -226,6 +226,13 @@ def test_the_residuals_are_drawn_and_no_picture_over_the_blends(api):
     assert (plots["contour_factors"], plots["held_best"]) == ([], False)
 
 
+def test_a_fit_that_uses_every_run_has_no_residuals_to_draw(api):
+    pytest.importorskip("plotly", reason="the page installs plotly for its first chart")
+    design = make(api, budget=12)
+    plots = api.ok("api_plots", {**held_of(design), "responses": simulated(design, TRUTH)})
+    assert plots["figures"] == {}, "12 runs for 12 coefficients leave no error to draw"
+
+
 @pytest.mark.parametrize(
     ("fn", "what"),
     [
