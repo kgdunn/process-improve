@@ -11,9 +11,9 @@ from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _regis
 from process_improve.tool_spec import clean, tool_spec
 
 # The tool's limits. Within them every design that exists has its minimum-aberration generators, searched or
-# tabulated, so a cell is a design or blank, never unknown.
+# tabulated, so a cell is a design or blank, never unknown. 50 factors is where single-letter names run out.
 _MAX_RUNS = 128
-_MAX_FACTORS = 12
+_MAX_FACTORS = 50
 
 
 class TradeOffTableInput(BaseModel):
@@ -29,7 +29,7 @@ class TradeOffTableInput(BaseModel):
     )
     factors: list[int] = Field(
         default=[3, 4, 5, 6, 7, 8, 9],
-        description="Factor counts, one per column of the table. Each between 2 and 12.",
+        description="Factor counts, one per column of the table. Each between 2 and 50.",
         min_length=1,
         max_length=11,
     )

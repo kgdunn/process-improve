@@ -863,9 +863,17 @@ class TestTradeOffTable:
         result = execute_tool_call("trade_off_table", {"runs": [7], "factors": [5]})
         assert "power of 2" in result["error"]
 
+    def test_up_to_50_factors_are_answered(self) -> None:
+        """The limit was 12 factors, for the search behind a cell; every size is now searched or listed."""
+        result = execute_tool_call("trade_off_table", {"runs": [16, 32, 64, 128], "factors": [30, 50]})
+        cells = {(c["runs"], c["factors"]): c for c in result["cells"]}
+        assert [cells[runs, 30]["exists"] for runs in (16, 32, 64, 128)] == [False, True, True, True]
+        assert [len(cells[runs, 50]["generators"]) for runs in (64, 128)] == [44, 43]
+        assert cells[128, 30]["label"] == "2^(30-23) IV"
+
     def test_out_of_range_factors_returns_error(self) -> None:
         result = execute_tool_call("trade_off_table", {"runs": [8], "factors": [99]})
-        assert "between 2 and 12" in result["error"]
+        assert "between 2 and 50" in result["error"]
 
     def test_unknown_key_is_rejected_by_the_schema(self) -> None:
         """``extra="forbid"`` closes the kwarg-injection vector (SEC-15)."""
