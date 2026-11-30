@@ -4709,7 +4709,14 @@ function renderAnalysis(reply) {
   // them, closed until it is opened.
   const parts = [
     el("p", "equation", markedEquation(r.equation)),
-    said("hint", mixture ? "In proportions: each component's share of the blend." : scale),
+    said(
+      "hint",
+      withProcess(r.spec?.design_type)
+        ? "Each component in proportions, its share of the blend, and each process variable coded: -1 at its low value, +1 at its high."
+        : mixture
+          ? "In proportions: each component's share of the blend."
+          : scale,
+    ),
     standardOrderLink(),
     ...noteList(fitLines(r), "fit"),
     el("h3", "", "Coefficients"),
@@ -6198,7 +6205,11 @@ function clearBest() {
  * null when there are none; ``mine`` is the analysis they belong to, and a later analysis drops this reply.
  */
 async function findBest(request, mine) {
-  const reply = fitOnly() ? { ok: true, result: { goal: "learn" } } : await call("api_best_settings", request);
+  if (fitOnly()) {
+    clearBest(); // no best settings to find, and no words that promise them
+    return null;
+  }
+  const reply = await call("api_best_settings", request);
   if (mine !== ticket) return null;
   state.best = reply.ok ? reply.result : null;
   renderBest(reply);
@@ -9351,7 +9362,9 @@ async function runExample() {
 }
 
 function showScenarioHint() {
-  $("#scenario-hint").textContent = $("#scenario").selectedOptions[0].dataset.hint;
+  // A mixture with process variables is simulated from the blend's process, with a part for each process variable.
+  const process = fitOnly() ? " Each process variable changes how two of the components act." : "";
+  $("#scenario-hint").textContent = $("#scenario").selectedOptions[0].dataset.hint + process;
 }
 
 // ---------------------------------------------------------------- a new study

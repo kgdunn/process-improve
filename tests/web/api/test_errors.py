@@ -258,6 +258,22 @@ def _blend(*factors: dict, **change: object) -> Callable[[Example], dict]:
     return lambda _: {"design_type": "simplex_lattice", "factors": sent, **change}
 
 
+#: A process variable of a mixture: a thickness, with a range in its own units.
+THICKNESS = {"name": "Thickness", "low": 40, "high": 80, "units": "um", "process": True}
+
+
+def _crossed(*factors: dict, **change: object) -> Callable[[Example], dict]:
+    """Build a request for a mixture of three components with a thickness, the factors changed by ``factors``."""
+    named = {f["name"]: f for f in factors}
+    sent = [{**c, **named.pop(c["name"], {})} for c in [*COMPONENTS, THICKNESS]] + list(named.values())
+    return lambda _: {"design_type": "mixture_process", "factors": sent, **change}
+
+
+def _processed(**change: object) -> Callable[[Example], dict]:
+    """Build a request about the runs of a mixture with a process variable, with simulated results, changed."""
+    return lambda ex: {**ex["mixture_process"], **change}
+
+
 def _mixed(**change: object) -> Callable[[Example], dict]:
     """Build a request about the runs of a simplex lattice in three components, with simulated results, changed."""
     return lambda ex: {**ex["mixture"], **change}
@@ -1700,9 +1716,90 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _blend(FACTORS[0]),
         (
             "Factor T runs from 150 to 200, which is no proportion: each component of a mixture lies between 0 and "
-            "1, and a mixture on this page takes no process variables, such as a temperature. To study one, leave "
-            "a component out (it is what the others leave) and choose an optimal design; where two or more "
-            "components stay, add a limit on their sum."
+            "1. For a process variable, such as a temperature, choose the design 'Mixture with process variables "
+            "(optimal)' and mark T as one."
+        ),
+    ),
+    "mixture with process variables: a range that is no proportion, not marked": (
+        "api_make_design",
+        _crossed(FACTORS[0]),
+        (
+            "Factor T runs from 150 to 200, which is no proportion: each component of a mixture lies between 0 and "
+            "1. If T is no part of the blend, mark it as a process variable."
+        ),
+    ),
+    "mixture with process variables: a process variable with a word for a value": (
+        "api_make_design",
+        _crossed({**THICKNESS, "high": "thick"}),
+        "Process variable Thickness: enter a number for both its low and its high value.",
+    ),
+    "mixture with process variables: a process variable's low above its high": (
+        "api_make_design",
+        _crossed({**THICKNESS, "low": 90}),
+        "Process variable Thickness: the low value must be below the high value.",
+    ),
+    "mixture with process variables: no process variable": (
+        "api_make_design",
+        _crossed({**THICKNESS, "low": 0.1, "high": 0.5, "process": False}),
+        (
+            "The Mixture with process variables (optimal) design takes 2 components or more and 1 process variable "
+            "or more, 8 factors at most; you have 4 components and 0 process variables."
+        ),
+    ),
+    "mixture with process variables: a blending model it is not built for": (
+        "api_make_design",
+        _crossed(mixture_model="scheffe_special_cubic"),
+        (
+            "A mixture with process variables is built for the linear or quadratic blending model, not "
+            "'scheffe_special_cubic'."
+        ),
+    ),
+    "mixture with process variables: an unknown way for the process variables to enter": (
+        "api_make_design",
+        _crossed(process_model="nested"),
+        "The process variables are crossed with the blending model, or added to it.",
+    ),
+    "mixture with process variables: fewer runs than coefficients": (
+        "api_make_design",
+        _crossed(budget=5),
+        "This model has 12 coefficients, so the design has 12 to 60 runs.",
+    ),
+    "mixture with process variables: a model of a mixture alone": (
+        "api_analyze_runs",
+        _processed(model="scheffe_quadratic"),
+        (
+            "A mixture with process variables is analyzed with the linear or quadratic blending model, its process "
+            "variables crossed with it or added to it, not 'scheffe_quadratic'."
+        ),
+    ),
+    "mixture with process variables: too few completed runs": (
+        "api_analyze_runs",
+        lambda ex: {
+            **ex["mixture_process"],
+            "responses": [*ex["mixture_process"]["responses"][:5], *[None] * (len(ex["mixture_process"]["rows"]) - 5)],
+        },
+        (
+            "This model has 12 coefficients, so it needs at least 12 completed runs, and 5 are complete. "
+            "Still to run: 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16."
+        ),
+    ),
+    "mixture with process variables: runs that cannot fit the model": (
+        "api_analyze_runs",
+        lambda ex: {
+            **ex["mixture_process"],
+            "rows": [ex["mixture_process"]["rows"][0][:2] + row[2:] for row in [ex["mixture_process"]["rows"][0]] * 16],
+        },
+        "These 16 runs cannot fit this model: only 1 of its 12 coefficients can be estimated from them.",
+    ),
+    "mixture with process variables: the best settings": (
+        "api_best_settings",
+        lambda ex: {
+            **ex["mixture_process"],
+            "spec": {**ex["mixture_process"]["spec"], "response_info": {"goal": "maximize"}},
+        },
+        (
+            "A mixture with process variables has its design, its run sheet and its fitted model on this page so "
+            "far: the best settings are not yet offered for one."
         ),
     ),
     "mixture: a word for a bound": (
@@ -1926,11 +2023,14 @@ def example(worked_example: dict[str, Any], api) -> Example:
     lattice = api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": COMPONENTS})
     mixture = {key: lattice[key] for key in ("spec", "columns", "rows")}
     responses = api.ok("api_simulate", mixture)["responses"]
+    crossed = api.ok("api_make_design", {"design_type": "mixture_process", "factors": [*COMPONENTS, THICKNESS]})
+    processed = {key: crossed[key] for key in ("spec", "columns", "rows")}
     return {
         **worked_example,
         "workbook": workbook_of(api, worked_example["design"]),
         "dsd": {key: dsd[key] for key in ("spec", "columns", "rows")},
         "mixture": {**mixture, "responses": responses},
+        "mixture_process": {**processed, "responses": api.ok("api_simulate", processed)["responses"]},
         "nested": nested,
     }
 
