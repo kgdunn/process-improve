@@ -522,6 +522,13 @@ estimator's public surface updates that file in the same change:
   docstring gives the source's label with its citation. A retired name is not
   reused for something else: a caller still reading it would get other
   numbers with no error.
+- **Units of measurement follow a name in square brackets**, `Temperature [degC]`,
+  never round brackets. This holds for an axis title, a column heading, a
+  study's title and the Python the browser app shows. The app writes it in one
+  place on each side, `withUnits` in `web/numbers.js` and `_with_units` in
+  `web/bootstrap.py`, and `tests/web/page/test_parity.py` fails if a file of
+  the app writes units in round brackets itself. What a reader types or pastes
+  with round brackets, `Yield (%)`, is still read.
 
 ## Adding a public name to the experiments package
 

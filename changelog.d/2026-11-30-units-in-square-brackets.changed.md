@@ -1,1 +1,0 @@
-- factori.al writes units after a name in square brackets, `Temperature [degC]`, on every axis, heading and study title, and in the Python it shows; they were in round brackets. A pasted table and a saved study are read as before, with units in either kind of bracket.

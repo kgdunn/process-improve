@@ -1,1 +1,0 @@
-- factori.al: under the fitted response surface, the caption no longer repeats the two factors that the axes and the two boxes already name, and the words "Draw it over" and the two boxes share one line where the card has room and take a line each, at one left edge, where it has not. A study of two factors is said to be drawn over both.

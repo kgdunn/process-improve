@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web.e2e._page import reveal, settled
+from tests.web.e2e._page import first_paint_done, reveal
 
 #: Whether a tab can reach the tab that opened it.
 TIED = "() => window.opener !== null"
@@ -69,7 +69,8 @@ def test_the_app_s_links_into_the_book_use_the_same_tab_as_the_map_s(sites, site
     # The same tab goes on to the app, as a reader who follows the map's way back does.
     page.bring_to_front()
     page.goto(f"{site}?example=worked")
-    settled(page)
+    # Until the worked example is drawn: it shows Learn when it opens, which would hide the Design stage again.
+    first_paint_done(page)
     # The footer no longer links to the book, which the page for learning does: the design's hint is a link of the app.
     reveal(page, "#design-hint a")
     link = page.locator("#design-hint a[target='pid-book']")
