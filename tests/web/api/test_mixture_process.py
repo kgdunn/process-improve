@@ -236,18 +236,134 @@ def test_a_fit_that_uses_every_run_has_no_residuals_to_draw(api):
 @pytest.mark.parametrize(
     ("fn", "what"),
     [
-        ("api_target_settings", "the settings that meet a target are"),
-        ("api_specification", "the settings inside a specification are"),
-        ("api_balance", "the settings that balance several responses are"),
+        ("api_target_settings", "The settings that meet a target are"),
+        ("api_specification", "The settings inside a specification are"),
+        ("api_balance", "The settings that balance several responses are"),
     ],
 )
 def test_what_is_not_offered_yet_is_refused_in_one_sentence(api, fn, what):
     design = make(api)
     held = {**held_of(design), "responses": simulated(design, TRUTH)}
-    assert api.error(fn, held) == (
-        "A mixture with process variables has its design, its run sheet and its fitted model on this page so far: "
-        f"{what} not yet offered for one."
+    assert api.error(fn, held) == f"{what} not yet offered for a mixture with process variables."
+
+
+# --------------------------------------------------------------------------- the best settings
+def best(api, design: dict, goal: str = "maximize", target: float | None = None, noise: float = 0.0, **more) -> dict:
+    """Return the best blend and process settings the page finds for a goal, on results of the known model."""
+    info = {"goal": goal, **({} if target is None else {"target": target})}
+    held = {**held_of(design), "spec": {**design["spec"], "response_info": info}}
+    return api.ok("api_best_settings", {**held, "responses": simulated(design, TRUTH, noise), **more})
+
+
+def at(found: dict) -> dict[str, float]:
+    """Return each factor's best setting, in its own units, to the thousandth a blend is weighed out to."""
+    return {s["name"]: round(s["value"], 3) for s in found["settings"]}
+
+
+def test_the_best_settings_are_a_blend_and_a_setting_of_each_process_variable(api):
+    # At the high thickness the binder's coefficient is 80 + 6, so the blend takes all the binder its bound allows,
+    # and the zinc, which blends with it in synergy, takes the rest: 60(0.4) + 86(0.6) + 30(0.4)(0.6) = 82.8.
+    found = best(api, make(api, budget=20))
+    assert at(found) == {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": 80.0}
+    assert found["predicted"] == pytest.approx(82.8)
+    assert [s["kind"] for s in found["settings"]] == ["component", "component", "component", "numeric"]
+    assert found["coded"] == pytest.approx({"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": 1.0})
+    binder, thickness = found["settings"][1], found["settings"][3]
+    assert (binder["end"], binder["beyond"]) == ("high", True), "more binder would give more, past the bound set"
+    assert (thickness["end"], thickness["beyond"], thickness["units"]) == ("high", True, "um")
+    assert found["settings"][2]["beyond"] is False, "no proportion goes below 0"
+    assert (found["flat"], found["limits"], found["stationary"], found["ascent"]) == (False, [], None, None)
+
+
+def test_the_lowest_response_is_at_the_other_end_of_the_process(api):
+    # At the low thickness the binder's coefficient is 80 - 6: 60(0.4) + 74(0.2) + 40(0.4) + 30(0.4)(0.2) = 57.2.
+    found = best(api, make(api, budget=20), "minimize")
+    assert at(found) == {"Zinc": 0.4, "Binder": 0.2, "Filler": 0.4, "Thickness": 40.0}
+    assert found["predicted"] == pytest.approx(57.2)
+    assert found["settings"][3]["end"] == "low"
+
+
+def test_a_target_between_the_two_is_reached(api):
+    found = best(api, make(api, budget=20), "target", 70.0)
+    assert found["reached"] is True
+    assert found["predicted"] == pytest.approx(70.0, abs=1e-3)
+    blend = [s["value"] for s in found["settings"][:3]]
+    assert sum(blend) == pytest.approx(1.0)
+    assert 40.0 <= found["settings"][3]["value"] <= 80.0
+
+
+def test_the_prediction_has_its_intervals_and_the_runs_reach_it(api):
+    found = best(api, make(api, budget=20), noise=0.3)
+    low, high = found["confidence"]
+    assert low < found["predicted"] < high
+    assert found["prediction"][0] < low, "one new run is less sure than the mean"
+    assert found["extrapolating"] is False, "a corner of the region, where the design has a run"
+    assert found["leverage"] == pytest.approx(found["max_leverage"], rel=0.5)
+
+
+def test_each_factor_is_moved_to_say_how_tightly_to_hold_it(api):
+    found = best(api, make(api, budget=20))
+    moved = {s["name"]: s for s in found["sensitivity"]}
+    assert list(moved) == ["Zinc", "Binder", "Filler", "Thickness"]
+    # The thickness alone, the blend as found: 6 a coded unit for each part of binder, 0.6 of it, over a tenth.
+    thickness = moved["Thickness"]
+    assert thickness["step"] == pytest.approx(2.0), "a twentieth of its range, in its own units"
+    assert (thickness["down"], thickness["up"]) == pytest.approx((-0.36, 0.36))
+    assert (thickness["down_runnable"], thickness["up_runnable"]) == (True, False), "it is at its high value"
+    # A component along its Cox direction, the thickness as found: 2% more filler takes 0.8% of zinc and 1.2% of binder.
+    after = 60 * 0.392 + 86 * 0.588 + 40 * 0.02 + 30 * 0.392 * 0.588
+    assert moved["Filler"]["up"] == pytest.approx(after - 82.8)
+    assert moved["Filler"]["down_runnable"] is False
+
+
+def test_the_confirmation_runs_are_at_the_blend_weighed_out_and_the_process_as_set(api):
+    design = make(api, budget=20)
+    found = best(api, design)
+    assert found["confirm_at"] == {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": 80.0}
+    assert found["rounding"] == {"decimals": 3, "adjusted": None}
+    # Three confirmation runs there, two with a result, as the page adds them to the run sheet.
+    columns = [*design["columns"], "Confirmation run"]
+    rows = [[*row, None] for row in design["rows"]]
+    cells = {"Confirmation run": "yes", **found["confirm_at"]}
+    rows += [[{**cells, "Run order": len(rows) + i + 1}.get(c) for c in columns] for i in range(3)]
+    responses = [*simulated(design, TRUTH, 0.3), 82.6, 83.1, None]
+    held = {"spec": {**design["spec"], "response_info": {"goal": "maximize"}}, "columns": columns, "rows": rows}
+    [group] = api.ok("api_best_settings", {**held, "responses": responses})["confirmation"]
+    assert (group["runs"], group["done"], group["mean"]) == (3, 2, pytest.approx(82.85))
+    assert group["at"]["Thickness"] == 80.0
+    assert group["predicted"] == pytest.approx(82.8, abs=0.6), "the model's own prediction there, the thickness coded"
+    assert group["inside"] is True
+
+
+def test_a_model_that_predicts_the_same_everywhere_has_no_best_settings(api):
+    design = make(api, budget=20)
+    held = {**held_of(design), "spec": {**design["spec"], "response_info": {"goal": "maximize"}}}
+    assert api.ok("api_best_settings", {**held, "responses": [50.0] * 20}) == {
+        "goal": "maximize",
+        "target": None,
+        "flat": True,
+        "confirmation": [],
+    }
+
+
+def test_a_goal_of_learning_asks_for_no_search(api):
+    design = make(api)
+    assert api.ok("api_best_settings", {**held_of(design), "responses": simulated(design, TRUTH)}) == {"goal": "learn"}
+
+
+def test_two_process_variables_are_each_set(api):
+    design = make(api, THICKNESS, SPEED, budget=24)
+    runs = run_sheet(design)
+    # A known model in which the speed lowers what the zinc gives: the best is at the low speed.
+    frame = runs[["Zinc", "Binder", "Filler"]].assign(
+        Thickness=(runs["Thickness"] - 60) / 20, Speed=(runs["Speed"] - 200) / 100
     )
+    truth = {**TRUTH, "Zinc:Speed": -4.0}
+    y = sum(c * frame[term.split(":")].prod(axis=1) for term, c in truth.items()).tolist()
+    held = {**held_of(design), "spec": {**design["spec"], "response_info": {"goal": "maximize"}}}
+    found = api.ok("api_best_settings", {**held, "responses": y})
+    assert at(found) == {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": 80.0, "Speed": 100.0}
+    assert found["predicted"] == pytest.approx(82.8 + 4 * 0.4)
 
 
 def test_a_design_that_comes_back_is_checked_as_it_was_stored(api, bootstrap):
