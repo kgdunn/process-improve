@@ -60,6 +60,7 @@ import {
   tradeOffFigure,
 } from "./charts.js";
 import {
+  BLEND_PROCESS_SENSITIVITY,
   BLEND_SENSITIVITY,
   blendUnclearSaid,
   CONFIRMATION,
@@ -660,6 +661,7 @@ const state = {
   practiceRound: false, // the results on the page are a practice round's: simulated by one press in Design
   analysis: null,
   triangles: {}, // for a response's column, the three components of four or more its triangle is drawn over
+  processAt: {}, // for a response's column, the setting of each process variable its blends are drawn at, where chosen
   overlayTriangle: null, // the three the balance, a target and a specification are drawn over: else the largest shares
   contourPairs: {}, // for a response's column, the two factors the reader chose to draw its surface over: else the largest two
   moreCharts: false, // whether "More charts" is open
@@ -2539,6 +2541,7 @@ function showDesign(design, warnings = [], { save = true } = {}) {
   state.setAside = {};
   state.contourPairs = {};
   state.triangles = {};
+  state.processAt = {};
   state.overlayTriangle = null;
   state.curves = null;
   state.curve = { fit: null, problem: null, target: null }; // the fit of the curves before goes with them
@@ -4121,7 +4124,7 @@ async function eachAnalysis() {
     const request = analysisRequest(name);
     const analysis = await call("api_analyze_runs", request);
     if (!analysis.ok) continue;
-    const best = fitOnly() ? { ok: false } : await call("api_best_settings", request);
+    const best = await call("api_best_settings", request);
     out.push({
       response: name,
       model: analysis.result.formula ?? analysis.result.model,
@@ -4486,6 +4489,7 @@ async function readUpload(file) {
   state.setAside = {};
   state.contourPairs = {};
   state.triangles = {};
+  state.processAt = {};
   state.overlayTriangle = null;
   state.curves = r.curves ?? null;
   state.shown = names[0];
@@ -5908,16 +5912,19 @@ async function drawCharts(request, mine, given = null) {
     // else the trace along each component's Cox direction.
     const words = { response: responseWords().label, units: responseWords().units };
     const { ternary, cox } = plots;
+    // The settings of the process variables the blends are drawn at, which each picture names: "Thickness = 80 um".
+    const process = (plots.process_at ?? []).map((p) => `${p.name} = ${withUnit(p.value, p.units)}`).join(", ");
     if (ternary) {
       const range = ternaryRange(ternary);
-      figures.ternary = () => ternaryFigure(ternary, { ...words, range, best: blend?.coded ?? null });
-      if (ternary.grid.true) figures.true_ternary = () => ternaryFigure(ternary, { ...words, range, values: "true" });
+      figures.ternary = () => ternaryFigure(ternary, { ...words, range, best: blend?.coded ?? null, process });
+      if (ternary.grid.true) figures.true_ternary = () => ternaryFigure(ternary, { ...words, range, values: "true", process });
     }
-    if (cox) figures.cox = () => coxFigure(cox, { ...words, best: blend && cox.through === "best" ? blend.predicted : null });
+    if (cox) figures.cox = () => coxFigure(cox, { ...words, best: blend && cox.through === "best" ? blend.predicted : null, process });
     const levels = state.analysis?.comparison;
     if (levels) figures.levels = () => levelsFigure(levels, comparisonWords());
     const limits = { shaded: plots.shaded, held: plots.held, factors: state.design.spec.factors, starred };
     limits.blendHeld = plots.ternary?.held ?? null; // the components a triangle of four or more holds: its caption names them
+    limits.process = Boolean(plots.process_at?.length); // the blends are drawn at settings of process variables, chosen under them
     limits.chosen = Boolean(plots.contour_chosen);
     // The bands around the lines of each factor's effect, which its caption says how to read: none without error left.
     limits.banded = Boolean(figures.perturbation?.data.some((trace) => trace.meta === "interval"));
@@ -5935,6 +5942,7 @@ async function drawCharts(request, mine, given = null) {
       const card = captioned(key);
       if (key === "contour" && plots.axes?.length > 2) card.card.append(contourPicker(plots));
       if (key === "ternary" && plots.ternary.held) card.card.append(fittedTrianglePicker(plots));
+      if (["ternary", "cox"].includes(key) && plots.process_at?.length) card.card.append(processPicker(plots, key));
       charts.append(card.card);
       if (key === "contour" && figures.surface_3d) {
         // The fitted surface has two views in its one card: its caption is the view's own.
@@ -5990,6 +5998,7 @@ function figureAlone(key, plots = null) {
     contour: plots?.plot_options?.contour,
     cox: plots?.cox,
     ternary: plots?.ternary,
+    processAt: plots?.process_at ?? null,
     process: processOf(spec.response),
     model: formula ?? model,
     complete,
@@ -6130,6 +6139,42 @@ function trianglePicker(shown, chosen, pick, id = "triangle", backWords = "Back 
   return row;
 }
 
+/**
+ * Under a picture over the blends of a mixture with process variables (``key``, the triangle or the Cox directions):
+ * a box for each process variable, to choose the setting the blends are drawn at. It is the best settings' own when
+ * there are best settings, else the middle of its range, until the reader chooses its low, middle or high value. The
+ * choice is the response's own, a way of looking and no part of the study, as the surface's two factors are.
+ */
+function processPicker(plots, key) {
+  // Each variable's name and its box share a line, the names in one column and the boxes in the next (style.css).
+  const box = el("div", "hint process-picker", "");
+  const ranges = Object.fromEntries(processFactors().map((f) => [f.name, f]));
+  for (const p of plots.process_at) {
+    const select = el("select", "", "");
+    select.id = `${key}-process-${p.name}`;
+    const label = el("label", "", `${p.name} at`);
+    label.htmlFor = select.id;
+    const { low, high } = ranges[p.name];
+    const at = { low, middle: (low + high) / 2, high };
+    if (p.best !== null) select.append(new Option(`Best: ${withUnit(p.best, p.units)}`, "best"));
+    for (const [word, words] of Object.entries(PROCESS_WORDS)) select.append(new Option(`${words}: ${withUnit(at[word], p.units)}`, word));
+    select.value = p.at;
+    select.onchange = () => {
+      const chosen = { ...state.processAt[state.shown] };
+      if (select.value === "best") delete chosen[p.name];
+      else chosen[p.name] = select.value;
+      state.processAt[state.shown] = chosen;
+      const request = analysisRequest();
+      drawCharts(state.best?.coded ? { ...request, best: state.best.coded } : request, ticket).then(() => document.getElementById(select.id)?.focus());
+    };
+    box.append(label, select);
+  }
+  return box;
+}
+
+/** Where a process variable can be set for the pictures over the blends (bootstrap.PROCESS_AT), as the page calls each. */
+const PROCESS_WORDS = { low: "Low", middle: "Middle", high: "High" };
+
 /** The picker of the fitted response's triangle: its three are kept for the response shown, and the charts redrawn. */
 function fittedTrianglePicker(plots) {
   const pick = (three, focus) => {
@@ -6167,11 +6212,16 @@ async function libraryPlots(request, mine) {
   const pair = state.contourPairs[shown]?.every((name) => names.includes(name)) ? state.contourPairs[shown] : null;
   // The same for the three components of a mixture's triangle.
   const three = state.triangles[shown]?.every((name) => names.includes(name)) ? state.triangles[shown] : null;
-  const asked = { ...request, ...(pair ? { contour_factors: pair } : {}), ...(three ? { triangle: three } : {}) };
+  // And for the setting of each process variable the blends of a mixture with them are drawn at.
+  const process = processFactors().map((f) => f.name);
+  const set = Object.entries(state.processAt[shown] ?? {}).filter(([name]) => process.includes(name));
+  const at = set.length ? { process_at: Object.fromEntries(set) } : {};
+  const asked = { ...request, ...(pair ? { contour_factors: pair } : {}), ...(three ? { triangle: three } : {}), ...at };
   let reply = await call("api_plots", asked);
-  if (!reply.ok && (pair || three) && !reply.stopped) {
+  if (!reply.ok && (pair || three || set.length) && !reply.stopped) {
     delete state.triangles[shown];
     delete state.contourPairs[shown];
+    delete state.processAt[shown];
     reply = await call("api_plots", request);
   }
   if (mine === ticket && [analysisSaid, pythonSaid].includes(statusTicket)) {
@@ -6207,10 +6257,6 @@ function clearBest() {
  * null when there are none; ``mine`` is the analysis they belong to, and a later analysis drops this reply.
  */
 async function findBest(request, mine) {
-  if (fitOnly()) {
-    clearBest(); // no best settings to find, and no words that promise them
-    return null;
-  }
   const reply = await call("api_best_settings", request);
   if (mine !== ticket) return null;
   state.best = reply.ok ? reply.result : null;
@@ -6222,10 +6268,14 @@ async function findBest(request, mine) {
 const blendStudy = () => isMixture(state.design?.spec?.design_type);
 
 /**
- * Whether Learn has the fit alone for the study on the page: a mixture with process variables, whose best
- * settings, What if and settings for a target Python does not offer yet (bootstrap._not_with_process).
+ * Whether the study on the page is a mixture with process variables, which has its fit, its best settings and
+ * its pictures: What if, the settings for a target and the balance of several responses Python does not offer
+ * for one yet (bootstrap._not_with_process).
  */
 const fitOnly = () => withProcess(state.design?.spec?.design_type);
+
+/** The process variables of the study on the page, a mixture with them: each a factor with a range and units. */
+const processFactors = () => (fitOnly() ? state.design.spec.factors.filter((f) => f.process) : []);
 
 /**
  * Learn's first words, over the evidence. With best settings: where to run and what the model expects there, in
@@ -6317,8 +6367,10 @@ function renderBest(reply) {
   $("#best").hidden = false;
   $("#best-chart").hidden = true;
   $("#confirm").hidden = true;
-  $("#h-best").textContent = blend ? "The best blend for your goal" : "The best settings for your goal";
-  $("#best-chart .term").textContent = blend ? "How tightly to weigh out each component" : "How tightly to hold each factor";
+  // A blend with process variables is a blend and settings: its factors are held, as those of a study with ranges.
+  const process = processFactors().length > 0;
+  $("#h-best").textContent = !blend ? "The best settings for your goal" : process ? "The best blend and process settings for your goal" : "The best blend for your goal";
+  $("#best-chart .term").textContent = blend && !process ? "How tightly to weigh out each component" : "How tightly to hold each factor";
   if (!best.settings) {
     hidePython("best");
     const text = best.flat ? flatSentence(words, { blend }) : noGoalSentence(best, words, { blend });
@@ -6355,11 +6407,15 @@ function renderBest(reply) {
  * bounds, the two intervals and the leverage, how tightly to weigh out each component, and the confirmation runs.
  */
 function renderBlend(best, words) {
-  const rows = best.settings.map((s) => [s.name, num(s.value), blendWhere(s, best, words)]);
+  // A process variable is a factor with a range: its setting has its units, and lies at an end of its range or inside it.
+  const rows = best.settings.map((s) =>
+    s.kind === "component" ? [s.name, num(s.value), blendWhere(s, best, words)] : [s.name, withUnit(s.value, s.units), whereWords(s, best, words)],
+  );
+  const heads = processFactors().length ? ["Factor", "Best setting", "Where it lies"] : ["Component", "Proportion", "Where it lies"];
   const cautions = [blendExtrapolation(best), best.unclear ? blendUnclearSaid() : ""].filter(Boolean);
   $("#best-out").replaceChildren(
     said("lead", blendLead(best, words)),
-    table(["Component", "Proportion", "Where it lies"], rows),
+    table(heads, rows),
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(blendSentences(best)),
@@ -6394,8 +6450,8 @@ function knownTable(rows) {
 function renderConfirmation(best, words) {
   const groups = best.confirmation ?? [];
   const blend = blendStudy();
-  const factors = blend ? state.design.spec.factors.map((f) => ({ ...f, units: "" })) : state.design.spec.factors;
-  const where = blend ? "this blend" : "these settings";
+  const factors = blend ? state.design.spec.factors.map((f) => (f.process ? f : { ...f, units: "" })) : state.design.spec.factors;
+  const where = blend ? (processFactors().length ? "this blend and these process settings" : "this blend") : "these settings";
   $("#confirm").hidden = false;
   $("#confirm-out").replaceChildren(
     ...(blend ? [said("hint", weighingSentence(best))] : []),
@@ -6421,13 +6477,13 @@ async function drawBestChart() {
     card.hidden = true;
     return;
   }
-  const blend = blendStudy(); // a component's step is a share of the blend, with no units
-  const units = Object.fromEntries(state.design.spec.factors.map((f) => [f.name, blend ? "" : (f.units ?? "")]));
+  const blend = blendStudy(); // a component's step is a share of the blend, with no units; a process variable's has its own
+  const units = Object.fromEntries(state.design.spec.factors.map((f) => [f.name, blend && !f.process ? "" : (f.units ?? "")]));
   const items = best.sensitivity.map((s) => ({ ...s, units: units[s.name] }));
   const figure = () => sensitivityFigure(items, wordsOf(state.shown));
   card.hidden = false;
   const caption = card.querySelector("figcaption");
-  caption.textContent = blend ? BLEND_SENSITIVITY : sensitivityCaption(best);
+  caption.textContent = blend ? (processFactors().length ? BLEND_PROCESS_SENSITIVITY : BLEND_SENSITIVITY) : sensitivityCaption(best);
   caption.hidden = !caption.textContent; // the legend, the axis and the heading's definition say the rest
   // The code moves each numeric factor the model holds, as the bars drawn do.
   const python = figureAfter("best", () => {
@@ -9296,6 +9352,7 @@ async function showBuiltExample() {
   state.setAside = {};
   state.contourPairs = {};
   state.triangles = {};
+  state.processAt = {};
   state.overlayTriangle = null;
   state.plotlyJs = example.plots.plotly_js;
   renderRuns();
@@ -9905,6 +9962,7 @@ async function openCampaign(c, record, message, resume = false) {
   state.setAside = structuredClone(c.set_aside ?? {});
   state.contourPairs = {};
   state.triangles = {};
+  state.processAt = {};
   state.overlayTriangle = null;
   state.curves = c.curves ? structuredClone(c.curves) : null;
   state.shown = names[0];

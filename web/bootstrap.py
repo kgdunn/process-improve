@@ -1291,17 +1291,23 @@ def _with_process(spec: dict) -> bool:
 
 
 def _not_with_process(spec: dict, what: str) -> None:
-    """Refuse ``what`` for a mixture with process variables, which has its design and its fitted model so far."""
+    """Refuse ``what``, which starts the sentence, for a mixture with process variables: the page lacks it so far."""
     if _with_process(spec):
-        raise ValueError(
-            f"A mixture with process variables has its design, its run sheet and its fitted model on this page so "
-            f"far: {what} not yet offered for one."
-        )
+        raise ValueError(f"{what} not yet offered for a mixture with process variables.")
 
 
 def _is_process(spec: dict, factor: dict) -> bool:
     """Say whether a factor the page holds is a process variable of a mixture with them: ``process`` says so."""
     return _with_process(spec) and factor.get("process") is True
+
+
+def _blend_alone(spec: dict) -> dict:
+    """Return a mixture's specification with its components alone, as the helpers of a blend take it.
+
+    A blend's bounds, its triangle and its Cox directions are of the components. With process variables, each
+    is found at settings of those, on the model held there (:func:`_held_at`).
+    """
+    return {**spec, "factors": [f for f in spec["factors"] if not _is_process(spec, f)]}
 
 
 def _process_factors(spec: dict) -> list[Factor]:
@@ -4597,8 +4603,8 @@ BLEND_PROCESS_NOTES = [
         "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
     ),
     (
-        "The best settings, What if, the settings for a target and the pictures over the blends are not yet offered "
-        "for a mixture with process variables: the fitted equation gives the response at any blend and setting."
+        "What if, the settings for a target and the balance of several responses are not yet offered for a mixture "
+        "with process variables: the fitted equation gives the response at any blend and setting."
     ),
 ]
 
@@ -4618,13 +4624,21 @@ def _blend_process_frame(runs: pd.DataFrame, spec: dict) -> pd.DataFrame:
 def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str, analyses: list[str]) -> dict:
     """Fit the model of a mixture with process variables to its runs, refusing one the runs cannot estimate in full.
 
-    ``frame`` holds each proportion as it is and each process variable coded (:func:`_blend_process_frame`).
+    ``frame`` holds each proportion as it is and each process variable coded (:func:`_blend_process_frame`), and
+    the model is fitted on the frame as it is (``coding="actual"``). Left to choose, the library codes each
+    column again from -1 to +1 unless it sees components in the data, which it does not in runs of pure
+    components alone, whose proportions are all 0 or 1: the coefficients were then of another scale.
     """
     names = [f["name"] for f in spec["factors"]]
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, _mixture_model(model, spec))
     out = doe.analyze_experiment(
-        frame, y, model=fitted.formula_rhs(), analysis_type=analyses, coding=None, significance_level=significance()
+        frame,
+        y,
+        model=fitted.formula_rhs(),
+        analysis_type=analyses,
+        coding="actual",
+        significance_level=significance(),
     )
     summary = out["model_summary"]
     if summary["rank_deficient"]:
@@ -7238,16 +7252,31 @@ def _mixture_plots(request: dict, spec: dict) -> dict:
     return reply
 
 
-def _blend_process_plots(request: dict, spec: dict) -> dict:
-    """Draw the analysis of a mixture with process variables: the residuals against the fitted values.
+#: Where the pictures over the blends can be drawn along a process variable, by the word the page sends, coded.
+PROCESS_AT = {"low": -1.0, "middle": 0.0, "high": 1.0}
 
-    The pictures over the blends (a triangle, the Cox directions) are of a mixture alone, and are not drawn while
-    a process variable changes them: the page draws the coefficients itself, from the analysis.
+
+def _blend_process_plots(request: dict, spec: dict) -> dict:
+    """Draw the analysis of a mixture with process variables: the response over the blends, and the residuals.
+
+    The pictures over the blends are a mixture's (:func:`_mixture_plots`): the triangle of three components, or
+    of three of more with the Cox directions. A process variable changes them, so they are drawn at one setting
+    of each (``process_at`` in the reply, see :func:`_process_at`), on the model held there, which is then a
+    model of the blend alone (:func:`_blend_model_at`). The runs drawn on a triangle are those made at these
+    settings. ``range`` of a triangle is the least and the most of the response over its blends at every low and
+    high value of the process variables, so the colors mean the same whichever settings it is drawn at.
+
+    ``held_best`` says the pictures are at the best settings' own process settings: the page then stars the
+    best blend on the triangle, and the Cox directions go through it. Else they go through the centroid of the
+    design's blends.
     """
     plotly = _installed("plotly")  # before the library's charts, which import it
     from process_improve.experiments.visualization.plots import create_plot  # noqa: PLC0415
 
     response = spec["response"]
+    names = [f["name"] for f in spec["factors"]]
+    blend = _blend_alone(spec)
+    of_blend = [f["name"] for f in blend["factors"]]
     runs = _design_runs(_runs_frame(request, spec))
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
@@ -7268,14 +7297,132 @@ def _blend_process_plots(request: dict, spec: dict) -> dict:
         )
         dressed = _dressed(figure.to_plotly(), "residuals_vs_fitted", spec, [])
         figures["residuals"] = json.dumps(dressed, cls=plotly.utils.PlotlyJSONEncoder)
-    return {
+    best = _best_sent(request.get("best"), spec)
+    at, drawn_at = _process_at(request.get("process_at"), spec, best)
+    at_best = best is not None and all(abs(at[name] - best[name]) <= PROPORTION_TOLERANCE for name in at)
+    models = {"fitted": [{"term": c["term"], "coefficient": c["coefficient"]} for c in out["coefficients"]]}
+    if truth := request.get("truth"):
+        models["true"] = [{"term": t, "coefficient": c} for t, c in _true_coefficients(truth, names).items()]
+    fitted, true = (_blend_model_at(models[key], at, of_blend) if key in models else None for key in ("fitted", "true"))
+    here = np.all(np.abs(frame[list(at)].to_numpy() - np.array(list(at.values()))) <= PROPORTION_TOLERANCE, axis=1)
+    reply: dict[str, Any] = {
         "figures": figures,
         "contour_factors": [],
         "shaded": False,
         "held": [],
-        "held_best": False,
+        "held_best": at_best,
+        "process_at": drawn_at,
         "plotly_js": plotly.offline.get_plotlyjs_version(),
     }
+    picked = _triangle_picked(request.get("triangle"), of_blend)
+    if len(of_blend) == 3:
+        triangle = _ternary(blend, frame.loc[here, of_blend], y[here], fitted, true)
+    else:
+        centroid = frame[of_blend].mean().to_numpy()  # of the design's blends, where no best blend is to go through
+        through = np.array([best[name] for name in of_blend]) if at_best else centroid  # type: ignore[index]
+        reply["cox"] = _cox_through(blend, through, fitted, true)
+        if not at_best:
+            del reply["cox"]["through"]
+        triangle = _sub_triangle(blend, through, picked or _largest_three(reply["cox"]), fitted, true)
+        if triangle is not None:
+            triangle["chosen"] = request.get("triangle") is not None
+    if triangle is not None:
+        reply["ternary"] = triangle | {"range": _range_over_process(triangle, models, spec)}
+    return reply
+
+
+def _best_sent(raw: object, spec: dict) -> dict[str, float] | None:
+    """Return the best settings the page sends with the charts of a mixture with process variables; None without.
+
+    ``raw`` is the settings as :func:`_best_blend` gives them, ``coded``: the blend, checked as
+    :func:`_blend_sent` checks a mixture's, and each process variable coded, within its range.
+    """
+    if raw is None:
+        return None
+    names = [f["name"] for f in spec["factors"]]
+    if not (isinstance(raw, dict) and set(raw) == set(names)):
+        raise ValueError("The page sent a best blend this page did not write.")
+    blend = _blend_alone(spec)
+    of_blend = [f["name"] for f in blend["factors"]]
+    sent = dict(zip(of_blend, _blend_sent({n: raw[n] for n in of_blend}, blend).tolist(), strict=True))  # type: ignore[union-attr]
+    for name in names:
+        if name in sent:
+            continue
+        coded = _number(raw[name])
+        if coded is None or abs(coded) > 1 + PROPORTION_TOLERANCE:
+            raise ValueError("The page sent a best blend this page did not write.")
+        sent[name] = coded
+    return sent
+
+
+def _process_at(
+    raw: object, spec: dict, best: dict[str, float] | None
+) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """Return each process variable's coded setting the pictures over the blends are drawn at, and what to say of it.
+
+    ``raw`` holds the reader's choice for a process variable, one of :data:`PROCESS_AT`. A process variable
+    without one is at its best setting (``best``, coded) when there is one, else at the middle of its range.
+    What is said of each is its ``name``, where it is ``at`` (``best``, or the reader's word), that setting in
+    its own units (``value``) and coded, its ``units``, and the ``best`` setting in its own units, or None.
+    """
+    process = [f for f in spec["factors"] if _is_process(spec, f)]
+    chosen = {} if raw is None else raw
+    if not (
+        isinstance(chosen, dict)
+        and set(chosen) <= {f["name"] for f in process}
+        and all(isinstance(word, str) and word in PROCESS_AT for word in chosen.values())
+    ):
+        raise ValueError("Draw the blends at the low, the middle or the high value of each process variable.")
+    at, said = {}, []
+    for f in process:
+        name = f["name"]
+        word = chosen.get(name) or ("middle" if best is None else "best")
+        coded = best[name] if word == "best" else PROCESS_AT[word]  # type: ignore[index]
+        middle, half = (f["high"] + f["low"]) / 2, (f["high"] - f["low"]) / 2
+        at[name] = coded
+        said.append(
+            {
+                "name": name,
+                "at": word,
+                "value": middle + coded * half,
+                "coded": coded,
+                "units": f["units"],
+                "best": None if best is None else middle + best[name] * half,
+            }
+        )
+    return at, said
+
+
+def _blend_model_at(model: list[dict], at: dict[str, float], components: list[str]) -> dict[str, float]:
+    """Return a model of a blend and process variables with those held at ``at``: a model of the blend alone.
+
+    Each term loses its process variables, its coefficient multiplied by their settings (:func:`_held_at`). A
+    process variable added to the blending model leaves a constant, which is the same amount on every
+    component's own term, as the proportions sum to 1: so the model keeps the form :func:`_blended` evaluates.
+    """
+    held = {c["term"]: c["coefficient"] for c in _held_at(model, at)}
+    constant = held.pop("Intercept", 0.0)
+    return {term: value + (constant if term in components else 0.0) for term, value in held.items()}
+
+
+def _range_over_process(triangle: dict, models: dict[str, list[dict]], spec: dict) -> list[float]:
+    """Return the least and the most of the response over a triangle's blends, at every end of the process ranges.
+
+    The models are linear in each process variable, so over its range a blend's response is least and most
+    at an end: the corners of the process ranges hold the extremes. With the true process's model too, the
+    range is of both, as the page draws them on one scale.
+    """
+    names = [f["name"] for f in spec["factors"]]
+    of_process = [f["name"] for f in spec["factors"] if _is_process(spec, f)]
+    grid = triangle["grid"]
+    points = pd.DataFrame({name: np.full(len(grid["a"]), triangle.get("held", {}).get(name, 0.0)) for name in names})
+    for axis, name in zip("abc", triangle["components"], strict=True):
+        points[name] = grid[axis]
+    values = []
+    for corner in itertools.product((-1.0, 1.0), repeat=len(of_process)):
+        points[of_process] = corner
+        values += [_predict(model, names, points[names].to_numpy(dtype=float)) for model in models.values()]
+    return [float(f"{np.min(values):.6g}"), float(f"{np.max(values):.6g}")]
 
 
 def _blend_sent(raw: object, spec: dict) -> np.ndarray | None:
@@ -8872,7 +9019,6 @@ def best_settings(request: dict) -> dict:
     the page shows needs to make the same search.
     """
     whole = _checked_spec(request.get("spec") or {})
-    _not_with_process(whole, "the best settings are")
     spec = _for_response(whole, request.get("response"))  # the response whose goal is met: the first, or the one named
     info = spec.get("response_info") or {}
     goal = info.get("goal", "learn")
@@ -9624,7 +9770,8 @@ def _confirmation(runs: pd.DataFrame, spec: dict, fitted: _FittedModel) -> list[
         return []
     names = [f["name"] for f in spec["factors"]]
     values = pd.to_numeric(runs[spec["response"]], errors="coerce")
-    coded = runs[names].astype(float) if _mixture(spec) else _coded(runs, spec["factors"])  # as the model is fitted
+    # As each model is fitted: a mixture's proportions as they are, and each process variable coded.
+    coded = _blend_process_frame(runs, spec) if _mixture(spec) else _coded(runs, spec["factors"])
     groups: dict[tuple, list[int]] = {}
     for i in np.flatnonzero(confirming).tolist():
         groups.setdefault(tuple(runs.loc[i, names].tolist()), []).append(i)
@@ -9677,37 +9824,61 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
     :func:`_blend_sensitivity`). ``confirm_at`` is the blend as it is weighed out, and ``rounding`` says
     how it was rounded (see :func:`_weighed`). A way to move on, a stationary point and the limits on
     the settings do not apply to a blend: ``ascent`` and ``stationary`` are None, and ``limits`` empty.
+
+    With process variables the search is over the blends and each process variable's range together, on
+    the model of both. A process variable's setting is of ``kind`` ``numeric``, as a factor's with a range
+    (see :func:`_settings_reply`), coded in ``coded``; in ``sensitivity`` it moves alone, the blend as found,
+    and each component moves along its Cox direction with the process as found; and ``confirm_at`` gives it
+    rounded for the plant (see :func:`_practical`).
     """
     from process_improve.experiments import optimize_responses  # noqa: PLC0415 - loaded when a goal asks for it
 
     every_run = _runs_frame(request, whole)
     design = _design_runs(every_run)
     names = [f["name"] for f in spec["factors"]]
-    fitted = _blend_fit(design, spec, _mixture_model(request.get("model") or spec["model"]))
+    fitted = _blend_fit(design, spec, _mixture_model(request.get("model") or spec["model"], spec))
     size = float(pd.to_numeric(design[spec["response"]], errors="coerce").abs().max())
     coefficients = [  # as the analysis shows them: a coefficient within the fit's round-off of 0 is 0
         {"term": c["term"], "coefficient": _snapped(c["coefficient"], ROUND_OFF * size)}
         for c in fitted.out["coefficients"]
     ]
-    if np.ptp(_predict(coefficients, names, design[names].to_numpy(dtype=float))) <= FLAT_BLEND * size:
+    at_runs = _blend_process_frame(design, spec)[names].to_numpy(dtype=float)
+    if np.ptp(_predict(coefficients, names, at_runs)) <= FLAT_BLEND * size:
         return {"goal": goal, "target": target, "flat": True, "confirmation": []}  # every blend predicts the same
     sought = _goal(goal, target, coefficients, spec["response"])
     with _listening() as heard:
         found = optimize_responses(
             [{"response_name": spec["response"], "coefficients": coefficients, "factor_names": names}],
             goals=[sought],
-            region=DesignRegion(_components(whole)),
+            region=DesignRegion([*_components(whole), *_process_factors(whole)]),
             significance_level=significance(),
         )["desirability"]
     _relay(heard)
-    low, high = _bounds(spec)
-    x = _on_bounds(found["optimal_coded"], names, low, high)
-    point = dict(zip(names, x.tolist(), strict=True))
+    blend = _blend_alone(spec)
+    process = [f for f in spec["factors"] if _is_process(spec, f)]
+    of_blend, of_process = [f["name"] for f in blend["factors"]], [f["name"] for f in process]
+    x = _on_bounds(found["optimal_coded"], of_blend, *_bounds(blend))
+    z = _on_bounds(found["optimal_coded"], of_process, -np.ones(len(process)), np.ones(len(process)))
+    blend_at, process_at = dict(zip(of_blend, x.tolist(), strict=True)), dict(zip(of_process, z.tolist(), strict=True))
+    point = {name: (blend_at | process_at)[name] for name in names}
     predicted, confidence, prediction, leverage = fitted.at(point)
     spread = sum(abs(c["coefficient"]) for c in coefficients)
     reached = None if goal != "target" else abs(predicted - target) <= 1e-4 * max(spread, 1e-12)  # type: ignore[operator]
-    ascent = _sense(goal, target, predicted, reached=bool(reached)) * _gradient(coefficients, names, x)
-    confirm_at, rounding = _weighed(spec, x)
+    slopes = _gradient(coefficients, names, np.array([point[name] for name in names]))
+    ascent = dict(zip(names, (_sense(goal, target, predicted, reached=bool(reached)) * slopes).tolist(), strict=True))
+    tiny = 1e-9 * max(spread, 1.0)
+    weighed, rounding = _weighed(blend, x)
+    confirm_at = weighed | _practical({"factors": process}, point, None)
+    settings = [
+        *_blend_settings(blend, x, np.array([ascent[name] for name in of_blend]), tiny),
+        *_settings_reply(
+            {"factors": process}, point, set(names), np.array([ascent[name] for name in of_process]), tiny
+        ),
+    ]
+    sensitivity = [  # each component with the process as found, and each process variable with the blend as found
+        *_blend_sensitivity(_held_at(coefficients, process_at), blend, x),
+        *_sensitivity(_held_at(coefficients, blend_at), process, z, None, set(names)),
+    ]
     return {
         "goal": goal,
         "target": target,
@@ -9720,18 +9891,24 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
         "leverage": leverage,
         "max_leverage": fitted.max_leverage,
         "extrapolating": leverage > fitted.max_leverage * (1 + 1e-9) + 1e-12,
-        "settings": _blend_settings(spec, x, ascent, 1e-9 * max(spread, 1.0)),
+        "settings": _in_order(settings, names),
         "coded": point,
         "limits": [],
         "stationary": None,
         "ascent": None,
-        "unclear": _unclear_blend(fitted.out),
-        "sensitivity": _blend_sensitivity(coefficients, spec, x),
-        "confirm_at": confirm_at,
+        "unclear": _unclear_blend(fitted.out, set(of_blend) if process else None),
+        "sensitivity": _in_order(sensitivity, names),
+        "confirm_at": {name: confirm_at[name] for name in names},
         "rounding": rounding,
         "confirmation": _confirmation(every_run, spec, fitted),
         "search": {"held": {}, "goal": sought},
     }
+
+
+def _in_order(items: list[dict[str, Any]], names: list[str]) -> list[dict[str, Any]]:
+    """Return what is said of each factor in the factors' own order, as the run sheet lists them."""
+    by_name = {item["name"]: item for item in items}
+    return [by_name[name] for name in names]
 
 
 def _blend_fit(runs: pd.DataFrame, spec: dict, model: str) -> _FittedModel:
@@ -9739,16 +9916,24 @@ def _blend_fit(runs: pd.DataFrame, spec: dict, model: str) -> _FittedModel:
 
     A Scheffé model is fitted on the proportions as they are, with no intercept, so a blend's row of
     the model matrix is its proportions and their products: :class:`_FittedModel` builds it from the
-    terms, as it does a coded row.
+    terms, as it does a coded row. With process variables the model holds them too, each coded
+    (:func:`_blend_process_fit`), and a row is the products of the proportions and the coded settings.
     """
     names = [f["name"] for f in spec["factors"]]
     y = pd.to_numeric(runs[spec["response"]], errors="coerce")
     done = y.notna().to_numpy()
     if not done.any():
         raise ValueError("Enter results first: the best blend is found on the model fitted to them.")
-    blends = runs.loc[done, names].astype(float).reset_index(drop=True)
+    blends = _blend_process_frame(runs.loc[done], spec).reset_index(drop=True)
     results = y[done].reset_index(drop=True).rename(spec["response"])
-    fit = {"out": _mixture_fit(blends, results, model, ["coefficients", "anova"]), "formula": model}
+    if _with_process(spec):
+        of_process = [f["name"] for f in spec["factors"] if f.get("process")]
+        formula = mixture_process_model([n for n in names if n not in of_process], of_process, model).formula_rhs()
+        with _listening():
+            out = _blend_process_fit(blends, results, spec, model, ["coefficients", "anova"])
+        fit = {"out": out, "formula": formula}
+    else:
+        fit = {"out": _mixture_fit(blends, results, model, ["coefficients", "anova"]), "formula": model}
     return _FittedModel(fit, blends, names).with_residuals(y[done])
 
 
@@ -9771,14 +9956,17 @@ def _bounds(spec: dict) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-def _unclear_blend(out: dict[str, Any]) -> bool:
+def _unclear_blend(out: dict[str, Any], untested: Collection[str] | None = None) -> bool:
     """Say whether no test of a mixture's ANOVA finds anything clearly larger than the noise: no p-value below 0.05.
 
     The mixture ANOVA tests whether the components blend alike, and each blending term on its own (a
     component's own coefficient is not tested against 0). With no runs left to estimate the noise it
-    tests nothing, and nothing is said.
+    tests nothing, and nothing is said. The ANOVA of a mixture with process variables does test each
+    component's own coefficient against 0, which a response far from 0 passes whatever the blends do:
+    those rows, ``untested``, are left out, so the blending terms and the process variables decide.
     """
-    p_values = [row.get("p_value") for row in out.get("anova_table") or []]
+    rows = [row for row in out.get("anova_table") or [] if row.get("source") not in (untested or ())]
+    p_values = [row.get("p_value") for row in rows]
     known = [p for p in p_values if p is not None and math.isfinite(p)]
     return bool(known) and all(p >= significance() for p in known)
 
@@ -9987,7 +10175,7 @@ def _balance_fits(
     responses with a goal there is nothing to balance, and no fit or goal is made.
     """
     whole = _checked_spec(request.get("spec") or {})
-    _not_with_process(whole, "the settings that balance several responses are")
+    _not_with_process(whole, "The settings that balance several responses are")
     transforms = whole.get("analysis_transforms") or {}
     # Each transformed response is balanced on its model's scale, its range's ends put there (see _scaled_range).
     every_run, whole = _on_model_scale(_runs_frame(request, whole), whole)
@@ -10248,7 +10436,7 @@ def target_settings(request: dict) -> dict:
     from scipy import optimize  # noqa: PLC0415 - scipy is loaded with the library
 
     whole = _checked_spec(request.get("spec") or {})
-    _not_with_process(whole, "the settings that meet a target are")
+    _not_with_process(whole, "The settings that meet a target are")
     if _mixture(whole):
         return _target_blend(request, whole)
     transforms = whole.get("analysis_transforms") or {}
@@ -10780,7 +10968,7 @@ def specification(request: dict) -> dict:
     from process_improve.experiments import feasible_region  # noqa: PLC0415 - loaded when a window is typed
 
     whole = _checked_spec(request.get("spec") or {})
-    _not_with_process(whole, "the settings inside a specification are")
+    _not_with_process(whole, "The settings inside a specification are")
     if _mixture(whole):
         return _blend_specification(request, whole)
     transforms = whole.get("analysis_transforms") or {}

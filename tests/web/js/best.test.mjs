@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  BLEND_PROCESS_SENSITIVITY,
   BLEND_SENSITIVITY,
   blendUnclearSaid,
   CONFIRMATION,
@@ -201,11 +202,22 @@ describe("the answer Learn opens with", () => {
   });
 
   test("a mixture's answer is its blend", () => {
-    const share = (name, value) => ({ name, kind: "numeric", value, in_model: true });
+    const share = (name, value) => ({ name, kind: "component", value, in_model: true });
     const blend = { ...WORKED, settings: [share("A", 0.5), share("B", 0.25), share("C", 0.25)], goal: "target", target: 90, reached: false };
     const said = answerWords(blend, { label: "Hardness", units: "" }, { blend: true });
     assert.equal(said.run, "Blend A = 0.5, B = 0.25 and C = 0.25.");
     assert.match(said.expect, /^No blend within your bounds reaches the target of 90: this one comes closest, at 68\.25 /);
+  });
+
+  test("with process variables the blend is blended, then run at their settings, each in its own units", () => {
+    const share = (name, value) => ({ name, kind: "component", value, units: "", in_model: true });
+    const thickness = { name: "Thickness", kind: "numeric", value: 80, units: "um", in_model: true };
+    const blend = { ...WORKED, settings: [share("Zinc", 0.4), share("Binder", 0.6), thickness] };
+    const said = answerWords(blend, { label: "Gloss", units: "GU" }, { blend: true });
+    assert.equal(said.run, "Blend Zinc = 0.4 and Binder = 0.6, and run it at Thickness = 80 um.");
+    // In the factors' own order, where a process variable is listed among the components.
+    const mixed = answerWords({ ...blend, settings: [blend.settings[0], thickness, blend.settings[1]] }, { label: "Gloss", units: "GU" }, { blend: true });
+    assert.equal(mixed.run, "Blend Zinc = 0.4 and Binder = 0.6, and run it at Thickness = 80 um.");
   });
 
   test("nothing to state without settings: a goal of learning, a target not typed, a flat model", () => {
@@ -691,6 +703,28 @@ describe("a mixture's best blend", () => {
     assert.match(blendExtrapolation({ ...BLEND, extrapolating: true }), /^This blend lies beyond the runs/);
     assert.match(blendUnclearSaid(), /so this blend may follow the noise\.$/);
     assert.match(BLEND_SENSITIVITY, /the others keeping their proportions to each other, so the blend still sums to 1\.$/);
+  });
+
+  test("with process variables, each sentence names the blend at its process settings", () => {
+    const thickness = { name: "Thickness", kind: "numeric", value: 80, units: "um", in_model: true, end: "high", beyond: true };
+    const both = { ...BLEND, settings: [...BLEND.settings, thickness] };
+    assert.equal(blendLead(both, HARDNESS), "This blend, at these process settings, gives the highest Hardness the model predicts: 54.69 HV.");
+    const missed = { ...both, goal: "target", target: 60, reached: false };
+    assert.equal(
+      blendLead(missed, HARDNESS),
+      "No blend within your bounds, at any setting of the process, reaches the target of 60 HV. This one comes closest: 54.69 HV.",
+    );
+    assert.match(blendExtrapolation({ ...both, extrapolating: true }), /^This blend, at these process settings, lies beyond the runs/);
+    assert.deepEqual(blendSentences(both), [], "a setting at an end: the table says so");
+    const inside = { ...both, settings: [component("A", 0.5), component("B", 0.5), { ...thickness, end: null, beyond: false }] };
+    assert.deepEqual(blendSentences(inside), [
+      "Every component is between its bounds, and every process variable inside its range: this blend is the top of the fitted surface.",
+    ]);
+    assert.equal(whereWords(thickness, both, HARDNESS), "high end; a higher Hardness may lie above");
+    assert.match(BLEND_PROCESS_SENSITIVITY, /so the blend still sums to 1\. Each process variable is moved alone\.$/);
+    const tell = { said: () => "", number: fmt, p: pval, share: wholeShare };
+    const checks = checksOf({ summary: {}, findings: [] }, { ...both, leverage: 0.5, max_leverage: 0.8 }, tell, { blend: true });
+    assert.equal(checks.at(-1).says, "This blend, at these process settings, lies where the runs can speak for the prediction.");
   });
 
   test("the confirmation runs weigh out the blend, and say which component takes the rounding", () => {

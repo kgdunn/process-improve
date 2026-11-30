@@ -126,9 +126,10 @@ four mixture designs under a heading of their own.
   process changes how they act.
   - *Details:* Two components or more and one process variable or more; a switch on each factor
     row says which it is. The model is the linear or quadratic blending model, with the process
-    variables crossed with it or added to it. Learn has the fit so far: the equation, the
-    coefficients, the ANOVA and the residuals. The best settings, What if and the pictures
-    over the blends are not yet offered for it.
+    variables crossed with it or added to it. Learn has the fit (the equation, the
+    coefficients, the ANOVA and the residuals), the best blend with the setting of each process
+    variable, and the response over the blends at a setting of the process you choose. What if,
+    the settings for a target and several responses balanced are not yet offered for it.
 
 Also:
 
@@ -503,6 +504,12 @@ Also:
   - *Details:* Scheffé models: linear, quadratic or special cubic blending, with the
     mixture's analysis of variance and each component's effect along its Cox direction.
 - **The best blend.** It is searched for over the blends the bounds allow.
+  - *Details:* With process variables, the blend and the setting of each process variable are
+    found together. Learn says to blend the components and to run the blend at those settings,
+    each in its own units, and whether a higher (or lower) response may lie past an end of a
+    process variable's range. Each component is moved along its Cox direction and each process
+    variable alone, to say how tightly to hold it. The confirmation runs are at the blend as it
+    is weighed out and at the process settings.
 
 #### From the results to a decision
 
@@ -657,7 +664,14 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   the response most, the others held at the best blend once there is one.
   - *Details:* The three share what the held components leave, so the triangle reads in the
     recipe's own proportions; its caption names what is held. Its runs are not drawn, since a
-    run is on that triangle only if it holds the others at the same shares.
+    run is on that triangle only if it holds the others at the same shares. For a mixture with
+    process variables, a box for each process variable under the picture sets where the blends
+    are drawn: at its best setting (the middle of its range until there is one), or at its
+    low, middle or high value. The picture names the settings itself, so a saved picture and a
+    report keep them. The runs drawn are those made at these settings, the star is there when
+    the settings are the best ones, and the colors keep their meaning from one setting to the
+    next, so changing a setting shows what the process does to the blends. The Cox directions
+    are drawn at the same settings, which their axis names.
   ![](chart-pictures/ternary.webp)
 - **True response over the blends.** For a mixture with simulated results.
   ![](chart-pictures/true_ternary.webp)

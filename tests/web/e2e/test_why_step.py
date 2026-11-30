@@ -93,7 +93,8 @@ def test_the_worked_example_has_its_walkthrough_instead(page):
 
 def test_a_first_visit_has_its_welcome_instead(fresh_page):
     page = fresh_page
-    assert page.is_visible("#welcome")
+    # The welcome is shown once the page has found no study kept in this browser, which can be after Python answers.
+    page.wait_for_selector("#welcome:not([hidden])")
     assert page.is_hidden("#why"), "the welcome says the four steps"
     page.click("#welcome-start")
     assert page.is_visible("#why > summary")

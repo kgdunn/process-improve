@@ -1009,6 +1009,12 @@ describe("a mixture's pictures", () => {
   test("a triangle of blends, colored by the response on one scale for the fitted and the true surface", () => {
     assert.deepEqual(ternaryRange(ternary), [20, 33]);
     assert.deepEqual(ternaryRange({ ...ternary, grid: { ...ternary.grid, true: null } }), [20, 31]);
+    // Drawn at settings of process variables, the scale is the one Python gives: the same at every setting.
+    assert.deepEqual(ternaryRange({ ...ternary, range: [12, 40] }), [12, 40]);
+    // And the picture names those settings itself, so a saved picture and a report keep them.
+    assert.equal(ternaryFigure(ternary, { response: "Hardness" }, COLOURS).layout.annotations, undefined);
+    const [note] = ternaryFigure(ternary, { response: "Hardness", process: "Thickness = 80 um" }, COLOURS).layout.annotations;
+    assert.deepEqual([note.text, note.xref, note.x, note.y, note.showarrow], ["Thickness = 80 um", "paper", 0, 1, false]);
     const { data, layout } = ternaryFigure(ternary, { response: "Hardness", units: "HV" }, COLOURS);
     const [surface, runs] = data;
     assert.equal(surface.type, "scatterternary");
@@ -1048,6 +1054,9 @@ describe("a mixture's pictures", () => {
 
   test("drawn through the best blend, the lines cross at the star", () => {
     const traces = ["A", "B", "C", "D"].map((component) => ({ component, change: [-0.25, 0, 0.75], fitted: [1, 2, 1.5], true: null }));
+    // Of a mixture with process variables, the axis names the settings of the process the lines are drawn at.
+    const set = coxFigure({ components: ["A", "B", "C", "D"], traces }, { response: "y", process: "Speed = 300 rpm" }, COLOURS);
+    assert.equal(set.layout.xaxis.title.text, "Change in the component's proportion from the reference blend, at Speed = 300 rpm");
     const through = coxFigure({ components: ["A", "B", "C", "D"], traces, through: "best" }, { response: "y", best: 2 }, COLOURS);
     const star = through.data.at(-1);
     assert.equal(star.name, BEST_BLEND);

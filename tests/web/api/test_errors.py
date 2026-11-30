@@ -1791,16 +1791,15 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         },
         "These 16 runs cannot fit this model: only 1 of its 12 coefficients can be estimated from them.",
     ),
-    "mixture with process variables: the best settings": (
-        "api_best_settings",
-        lambda ex: {
-            **ex["mixture_process"],
-            "spec": {**ex["mixture_process"]["spec"], "response_info": {"goal": "maximize"}},
-        },
-        (
-            "A mixture with process variables has its design, its run sheet and its fitted model on this page so "
-            "far: the best settings are not yet offered for one."
-        ),
+    "mixture with process variables: a setting the pictures are not drawn at": (
+        "api_plots",
+        _processed(process_at={"Thickness": "top"}),
+        "Draw the blends at the low, the middle or the high value of each process variable.",
+    ),
+    "mixture with process variables: the settings for a target": (
+        "api_target_settings",
+        _processed(),
+        "The settings that meet a target are not yet offered for a mixture with process variables.",
     ),
     "mixture: a word for a bound": (
         "api_make_design",
