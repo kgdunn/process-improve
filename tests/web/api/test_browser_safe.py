@@ -138,8 +138,10 @@ for design_type in bootstrap.DESIGNS:
     call("api_make_design", {"design_type": design_type, "factors": abc})
 bounds = {"A": (0.2, 0.7), "B": (0.1, 0.6), "C": (0.0, 0.5)}
 bounded = [{"name": n, "low": low, "high": high} for n, (low, high) in bounds.items()]
+thickness = {"name": "Thickness", "low": 40, "high": 80, "process": True}  # a mixture's process variable
+blends = {"extreme_vertices": bounded, bootstrap.BLEND_PROCESS: [*abc, thickness]}
 for mixture in bootstrap.MIXTURES:
-    call("api_make_design", {"design_type": mixture, "factors": bounded if mixture == "extreme_vertices" else abc})
+    call("api_make_design", {"design_type": mixture, "factors": blends.get(mixture, abc)})
 levels = [*abc[:2], {"name": "Catalyst", "type": "categorical", "levels": ["X", "Y", "Z"]}]
 call("api_make_design", {"design_type": "full_factorial", "factors": levels})
 call("api_make_design", {"design_type": "full_factorial", "factors": abc, "n_blocks": 2})
