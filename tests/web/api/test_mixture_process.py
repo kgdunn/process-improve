@@ -17,7 +17,7 @@ import pytest
 
 from process_improve.experiments import Factor, generate_design
 from process_improve.experiments.designs_mixture_process import mixture_process_model
-from tests.web._support import held_of, run_sheet
+from tests.web._support import edit_workbook, held_of, run_sheet, workbook_of
 
 #: Three components, two of them with bounds, and one process variable in its own units.
 COMPONENTS = [
@@ -173,6 +173,23 @@ def test_runs_still_to_do_are_left_out_of_the_fit(api, bootstrap):
     assert (analysis["n_completed"], analysis["pending_runs"]) == (17, [run + 1 for run in waiting])
 
 
+def test_a_fit_that_uses_every_run_says_that_nothing_can_be_tested(api):
+    design = make(api, budget=12)
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": simulated(design, TRUTH)})
+    assert analysis["summary"]["df_residual"] == 0, "12 runs for 12 coefficients"
+    assert analysis["notes"][-1] == (
+        "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
+        "be tested. Add runs."
+    )
+    assert {c["term"]: c["coefficient"] for c in analysis["coefficients"]}["Binder:Thickness"] == pytest.approx(6.0)
+
+
+def test_a_workbook_without_its_process_variable_is_refused(api):
+    """A process variable's column deleted from the Runs sheet in Excel is named in the refusal."""
+    book = edit_workbook(workbook_of(api, make(api)), lambda sheets: sheets["Runs"].pop("Thickness"))
+    assert api.error("api_analyze", {"xlsx_base64": book}) == "The Runs sheet is missing column(s): Thickness."
+
+
 def test_practice_results_come_from_the_blend_with_a_part_for_each_process_variable(api):
     design = make(api, THICKNESS, SPEED)
     practice = api.ok("api_simulate", {**held_of(design), "seed": 3})
@@ -231,6 +248,10 @@ def test_a_design_that_comes_back_is_checked_as_it_was_stored(api, bootstrap):
     checked = bootstrap._checked_spec(spec)
     assert checked["model"] == "scheffe_linear + main_effects"
     assert checked["factors"] == spec["factors"], "a process variable stays one"
+    unnamed = {key: value for key, value in spec.items() if key != "model"}
+    assert bootstrap._checked_spec(unnamed)["model"] == "scheffe_quadratic * main_effects", (
+        "a study that names no model is fitted with quadratic blending, the process crossed with it"
+    )
     frame = bootstrap._blend_process_frame(
         pd.DataFrame({"Zinc": [0.5], "Binder": [0.3], "Filler": [0.2], "Thickness": [70]}), spec
     )
