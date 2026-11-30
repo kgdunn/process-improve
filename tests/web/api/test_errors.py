@@ -1791,6 +1791,11 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         },
         "These 16 runs cannot fit this model: only 1 of its 12 coefficients can be estimated from them.",
     ),
+    "mixture with process variables: a setting the pictures are not drawn at": (
+        "api_plots",
+        _processed(process_at={"Thickness": "top"}),
+        "Draw the blends at the low, the middle or the high value of each process variable.",
+    ),
     "mixture with process variables: the settings for a target": (
         "api_target_settings",
         _processed(),

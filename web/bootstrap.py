@@ -7252,16 +7252,31 @@ def _mixture_plots(request: dict, spec: dict) -> dict:
     return reply
 
 
-def _blend_process_plots(request: dict, spec: dict) -> dict:
-    """Draw the analysis of a mixture with process variables: the residuals against the fitted values.
+#: Where the pictures over the blends can be drawn along a process variable, by the word the page sends, coded.
+PROCESS_AT = {"low": -1.0, "middle": 0.0, "high": 1.0}
 
-    The pictures over the blends (a triangle, the Cox directions) are of a mixture alone, and are not drawn while
-    a process variable changes them: the page draws the coefficients itself, from the analysis.
+
+def _blend_process_plots(request: dict, spec: dict) -> dict:
+    """Draw the analysis of a mixture with process variables: the response over the blends, and the residuals.
+
+    The pictures over the blends are a mixture's (:func:`_mixture_plots`): the triangle of three components, or
+    of three of more with the Cox directions. A process variable changes them, so they are drawn at one setting
+    of each (``process_at`` in the reply, see :func:`_process_at`), on the model held there, which is then a
+    model of the blend alone (:func:`_blend_model_at`). The runs drawn on a triangle are those made at these
+    settings. ``range`` of a triangle is the least and the most of the response over its blends at every low and
+    high value of the process variables, so the colors mean the same whichever settings it is drawn at.
+
+    ``held_best`` says the pictures are at the best settings' own process settings: the page then stars the
+    best blend on the triangle, and the Cox directions go through it. Else they go through the centroid of the
+    design's blends.
     """
     plotly = _installed("plotly")  # before the library's charts, which import it
     from process_improve.experiments.visualization.plots import create_plot  # noqa: PLC0415
 
     response = spec["response"]
+    names = [f["name"] for f in spec["factors"]]
+    blend = _blend_alone(spec)
+    of_blend = [f["name"] for f in blend["factors"]]
     runs = _design_runs(_runs_frame(request, spec))
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
@@ -7282,14 +7297,132 @@ def _blend_process_plots(request: dict, spec: dict) -> dict:
         )
         dressed = _dressed(figure.to_plotly(), "residuals_vs_fitted", spec, [])
         figures["residuals"] = json.dumps(dressed, cls=plotly.utils.PlotlyJSONEncoder)
-    return {
+    best = _best_sent(request.get("best"), spec)
+    at, drawn_at = _process_at(request.get("process_at"), spec, best)
+    at_best = best is not None and all(abs(at[name] - best[name]) <= PROPORTION_TOLERANCE for name in at)
+    models = {"fitted": [{"term": c["term"], "coefficient": c["coefficient"]} for c in out["coefficients"]]}
+    if truth := request.get("truth"):
+        models["true"] = [{"term": t, "coefficient": c} for t, c in _true_coefficients(truth, names).items()]
+    fitted, true = (_blend_model_at(models[key], at, of_blend) if key in models else None for key in ("fitted", "true"))
+    here = np.all(np.abs(frame[list(at)].to_numpy() - np.array(list(at.values()))) <= PROPORTION_TOLERANCE, axis=1)
+    reply: dict[str, Any] = {
         "figures": figures,
         "contour_factors": [],
         "shaded": False,
         "held": [],
-        "held_best": False,
+        "held_best": at_best,
+        "process_at": drawn_at,
         "plotly_js": plotly.offline.get_plotlyjs_version(),
     }
+    picked = _triangle_picked(request.get("triangle"), of_blend)
+    if len(of_blend) == 3:
+        triangle = _ternary(blend, frame.loc[here, of_blend], y[here], fitted, true)
+    else:
+        centroid = frame[of_blend].mean().to_numpy()  # of the design's blends, where no best blend is to go through
+        through = np.array([best[name] for name in of_blend]) if at_best else centroid  # type: ignore[index]
+        reply["cox"] = _cox_through(blend, through, fitted, true)
+        if not at_best:
+            del reply["cox"]["through"]
+        triangle = _sub_triangle(blend, through, picked or _largest_three(reply["cox"]), fitted, true)
+        if triangle is not None:
+            triangle["chosen"] = request.get("triangle") is not None
+    if triangle is not None:
+        reply["ternary"] = triangle | {"range": _range_over_process(triangle, models, spec)}
+    return reply
+
+
+def _best_sent(raw: object, spec: dict) -> dict[str, float] | None:
+    """Return the best settings the page sends with the charts of a mixture with process variables; None without.
+
+    ``raw`` is the settings as :func:`_best_blend` gives them, ``coded``: the blend, checked as
+    :func:`_blend_sent` checks a mixture's, and each process variable coded, within its range.
+    """
+    if raw is None:
+        return None
+    names = [f["name"] for f in spec["factors"]]
+    if not (isinstance(raw, dict) and set(raw) == set(names)):
+        raise ValueError("The page sent a best blend this page did not write.")
+    blend = _blend_alone(spec)
+    of_blend = [f["name"] for f in blend["factors"]]
+    sent = dict(zip(of_blend, _blend_sent({n: raw[n] for n in of_blend}, blend).tolist(), strict=True))  # type: ignore[union-attr]
+    for name in names:
+        if name in sent:
+            continue
+        coded = _number(raw[name])
+        if coded is None or abs(coded) > 1 + PROPORTION_TOLERANCE:
+            raise ValueError("The page sent a best blend this page did not write.")
+        sent[name] = coded
+    return sent
+
+
+def _process_at(
+    raw: object, spec: dict, best: dict[str, float] | None
+) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """Return each process variable's coded setting the pictures over the blends are drawn at, and what to say of it.
+
+    ``raw`` holds the reader's choice for a process variable, one of :data:`PROCESS_AT`. A process variable
+    without one is at its best setting (``best``, coded) when there is one, else at the middle of its range.
+    What is said of each is its ``name``, where it is ``at`` (``best``, or the reader's word), that setting in
+    its own units (``value``) and coded, its ``units``, and the ``best`` setting in its own units, or None.
+    """
+    process = [f for f in spec["factors"] if _is_process(spec, f)]
+    chosen = {} if raw is None else raw
+    if not (
+        isinstance(chosen, dict)
+        and set(chosen) <= {f["name"] for f in process}
+        and all(isinstance(word, str) and word in PROCESS_AT for word in chosen.values())
+    ):
+        raise ValueError("Draw the blends at the low, the middle or the high value of each process variable.")
+    at, said = {}, []
+    for f in process:
+        name = f["name"]
+        word = chosen.get(name) or ("middle" if best is None else "best")
+        coded = best[name] if word == "best" else PROCESS_AT[word]  # type: ignore[index]
+        middle, half = (f["high"] + f["low"]) / 2, (f["high"] - f["low"]) / 2
+        at[name] = coded
+        said.append(
+            {
+                "name": name,
+                "at": word,
+                "value": middle + coded * half,
+                "coded": coded,
+                "units": f["units"],
+                "best": None if best is None else middle + best[name] * half,
+            }
+        )
+    return at, said
+
+
+def _blend_model_at(model: list[dict], at: dict[str, float], components: list[str]) -> dict[str, float]:
+    """Return a model of a blend and process variables with those held at ``at``: a model of the blend alone.
+
+    Each term loses its process variables, its coefficient multiplied by their settings (:func:`_held_at`). A
+    process variable added to the blending model leaves a constant, which is the same amount on every
+    component's own term, as the proportions sum to 1: so the model keeps the form :func:`_blended` evaluates.
+    """
+    held = {c["term"]: c["coefficient"] for c in _held_at(model, at)}
+    constant = held.pop("Intercept", 0.0)
+    return {term: value + (constant if term in components else 0.0) for term, value in held.items()}
+
+
+def _range_over_process(triangle: dict, models: dict[str, list[dict]], spec: dict) -> list[float]:
+    """Return the least and the most of the response over a triangle's blends, at every end of the process ranges.
+
+    The models are linear in each process variable, so over its range a blend's response is least and most
+    at an end: the corners of the process ranges hold the extremes. With the true process's model too, the
+    range is of both, as the page draws them on one scale.
+    """
+    names = [f["name"] for f in spec["factors"]]
+    of_process = [f["name"] for f in spec["factors"] if _is_process(spec, f)]
+    grid = triangle["grid"]
+    points = pd.DataFrame({name: np.full(len(grid["a"]), triangle.get("held", {}).get(name, 0.0)) for name in names})
+    for axis, name in zip("abc", triangle["components"], strict=True):
+        points[name] = grid[axis]
+    values = []
+    for corner in itertools.product((-1.0, 1.0), repeat=len(of_process)):
+        points[of_process] = corner
+        values += [_predict(model, names, points[names].to_numpy(dtype=float)) for model in models.values()]
+    return [float(f"{np.min(values):.6g}"), float(f"{np.max(values):.6g}")]
 
 
 def _blend_sent(raw: object, spec: dict) -> np.ndarray | None:

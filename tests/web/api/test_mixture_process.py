@@ -231,15 +231,177 @@ def test_after_practice_each_coefficient_has_its_true_value(api):
     assert true["Zinc:Binder:Thickness"] == 0.0, "a term the process does not have"
 
 
-def test_the_residuals_are_drawn_and_no_picture_over_the_blends(api):
+# --------------------------------------------------------------------------- the pictures over the blends
+def expected(zinc: float, binder: float, filler: float, thickness: float) -> float:
+    """Return the known model's response at a blend and a coded thickness."""
+    return 60 * zinc + 80 * binder + 40 * filler + 30 * zinc * binder + 6 * binder * thickness
+
+
+def triangle_at(api, design: dict, **more: object) -> dict:
+    """Return the charts of the design with results of the known model, as the page asks for them."""
     pytest.importorskip("plotly", reason="the page installs plotly for its first chart")
-    design = make(api, budget=20)
-    held = {**held_of(design), "responses": simulated(design, TRUTH, noise=0.5)}
-    plots = api.ok("api_plots", held)
+    return api.ok("api_plots", {**held_of(design), "responses": simulated(design, TRUTH), **more})
+
+
+def test_the_triangle_is_drawn_at_the_middle_of_the_process_until_there_are_best_settings(api):
+    plots = triangle_at(api, make(api, budget=20))
     assert list(plots["figures"]) == ["residuals"]
-    assert "ternary" not in plots
-    assert "cox" not in plots
-    assert (plots["contour_factors"], plots["held_best"]) == ([], False)
+    assert plots["process_at"] == [
+        {"name": "Thickness", "at": "middle", "value": 60.0, "coded": 0.0, "units": "um", "best": None}
+    ]
+    triangle = plots["ternary"]
+    assert triangle["components"] == ["Zinc", "Binder", "Filler"]
+    grid = triangle["grid"]
+    for i in (0, 100, 400, len(grid["a"]) - 1):
+        blend = (grid["a"][i], grid["b"][i], grid["c"][i])
+        assert grid["fitted"][i] == pytest.approx(expected(*blend, 0.0)), "the blending model alone, at the middle"
+    assert triangle["runs"]["y"] == [], "the design has no run at the middle of the thickness"
+    assert (plots["held_best"], "cox" in plots) == (False, False)
+
+
+def test_the_reader_chooses_the_setting_of_the_process_the_triangle_is_drawn_at(api):
+    design = make(api, budget=20)
+    runs = run_sheet(design)
+    for word, coded, value in (("low", -1.0, 40.0), ("high", 1.0, 80.0)):
+        plots = triangle_at(api, design, process_at={"Thickness": word})
+        assert plots["process_at"][0] | {"best": None} == {
+            "name": "Thickness",
+            "at": word,
+            "value": value,
+            "coded": coded,
+            "units": "um",
+            "best": None,
+        }
+        grid, drawn = plots["ternary"]["grid"], plots["ternary"]["runs"]
+        i = len(grid["a"]) // 2
+        assert grid["fitted"][i] == pytest.approx(expected(grid["a"][i], grid["b"][i], grid["c"][i], coded))
+        made = runs[runs["Thickness"] == value]
+        assert sorted(drawn["a"]) == pytest.approx(sorted(made["Zinc"])), (
+            "the runs made at this thickness, and no other"
+        )
+        assert len(drawn["y"]) == len(made)
+
+
+def test_the_colors_mean_the_same_at_every_setting_of_the_process(api):
+    design = make(api, budget=20)
+    ranges, extremes = [], []
+    for word in ("low", "middle", "high"):
+        triangle = triangle_at(api, design, process_at={"Thickness": word})["ternary"]
+        ranges.append(triangle["range"])
+        extremes += [min(triangle["grid"]["fitted"]), max(triangle["grid"]["fitted"])]
+    assert ranges[0] == ranges[1] == ranges[2]
+    # The least is at the low thickness and the most at the high one, over the blends the triangle draws: its
+    # lattice stops a step short of the two best blends, which give 57.2 and 82.8.
+    least, most = ranges[0]
+    assert (least, most) == pytest.approx((min(extremes), max(extremes)))
+    assert 57.2 < least < 57.6
+    assert 82.4 < most < 82.8
+
+
+def test_with_best_settings_the_triangle_is_drawn_at_them_and_stars_the_blend(api):
+    design = make(api, budget=20)
+    found = best(api, design)
+    plots = triangle_at(api, design, best=found["coded"])
+    assert plots["held_best"] is True
+    assert plots["process_at"] == [
+        {"name": "Thickness", "at": "best", "value": 80.0, "coded": 1.0, "units": "um", "best": 80.0}
+    ]
+    drawn = max(plots["ternary"]["grid"]["fitted"])  # the lattice's blend nearest the best one, a step short of it
+    assert found["predicted"] - 0.4 < drawn < found["predicted"]
+    # At another setting the blend starred is not the best one there, so it is not starred.
+    low = triangle_at(api, design, best=found["coded"], process_at={"Thickness": "low"})
+    assert low["held_best"] is False
+    assert low["process_at"][0] == {
+        "name": "Thickness",
+        "at": "low",
+        "value": 40.0,
+        "coded": -1.0,
+        "units": "um",
+        "best": 80.0,
+    }
+
+
+def test_the_true_process_is_drawn_at_the_same_setting(api):
+    design = make(api, budget=20)
+    held = held_of(design)
+    practice = api.ok("api_simulate", held)
+    asked = {**held, "responses": practice["responses"], "truth": practice["truth"]}
+    true = {t["term"]: t["coefficient"] for t in practice["truth"]}
+    for word, coded in (("low", -1.0), ("high", 1.0)):
+        grid = api.ok("api_plots", {**asked, "process_at": {"Thickness": word}})["ternary"]["grid"]
+        i = len(grid["a"]) // 3
+        blend = {"Zinc": grid["a"][i], "Binder": grid["b"][i], "Filler": grid["c"][i], "Thickness": coded}
+        at = sum(c * np.prod([blend[part] for part in term.split(":")]) for term, c in true.items())
+        assert grid["true"][i] == pytest.approx(at, rel=1e-5)
+
+
+def test_a_process_variable_added_to_the_blending_shifts_every_blend_alike(api):
+    design = make(api, budget=20, process_model="added")
+    runs = run_sheet(design)
+    y = (60 * runs["Zinc"] + 80 * runs["Binder"] + 40 * runs["Filler"] + 5 * (runs["Thickness"] - 60) / 20).tolist()
+    held = {**held_of(design), "responses": y}
+    low, high = (
+        api.ok("api_plots", {**held, "process_at": {"Thickness": word}})["ternary"]["grid"]["fitted"]
+        for word in ("low", "high")
+    )
+    assert np.subtract(high, low) == pytest.approx(10.0), "5 a coded unit, on every blend"
+
+
+FOUR = [{"name": name, "low": None, "high": None, "units": ""} for name in ("A", "B", "C", "D")]
+
+
+def test_four_components_have_the_cox_directions_and_a_triangle_of_three(api):
+    pytest.importorskip("plotly", reason="the page installs plotly for its first chart")
+    design = api.ok(
+        "api_make_design",
+        {"design_type": "mixture_process", "factors": [*FOUR, THICKNESS], "mixture_model": "scheffe_linear"},
+    )
+    runs = run_sheet(design)
+    coded = (runs["Thickness"] - 60) / 20
+    y = (10 * runs["A"] + 20 * runs["B"] + 35 * runs["C"] + 40 * runs["D"] + 8 * runs["D"] * coded).tolist()
+    spec = {**design["spec"], "response_info": {"goal": "maximize"}}
+    held = {**held_of(design), "spec": spec, "responses": y}
+    plots = api.ok("api_plots", held)
+    assert plots["cox"]["components"] == ["A", "B", "C", "D"]
+    assert "through" not in plots["cox"], "the centroid of the design's blends, with no best blend sent"
+    assert plots["cox"]["reference"] == pytest.approx(runs[["A", "B", "C", "D"]].mean().to_dict())
+    assert plots["ternary"]["components"] == ["A", "C", "D"], "the three whose lines move the response most"
+    found = api.ok("api_best_settings", held)
+    assert at(found) == {"A": 0.0, "B": 0.0, "C": 0.0, "D": 1.0, "Thickness": 80.0}
+    through = api.ok("api_plots", {**held, "best": found["coded"]})
+    assert (through["held_best"], through["cox"]["through"]) == (True, "best")
+    d = next(trace for trace in through["cox"]["traces"] if trace["component"] == "D")
+    assert d["fitted"][d["change"].index(0.0)] == pytest.approx(48.0), "all of D at the high thickness: 40 + 8"
+    picked = api.ok("api_plots", {**held, "best": found["coded"], "triangle": ["A", "B", "D"]})["ternary"]
+    assert (picked["components"], picked["chosen"], picked["held"]) == (["A", "B", "D"], True, {"C": 0.0})
+    assert picked["range"] == pytest.approx([10.0, 48.0])
+
+
+@pytest.mark.parametrize(
+    "process_at", [{"Thickness": "top"}, {"Zinc": "low"}, {"Thickness": 1.0}, ["Thickness"], "high"]
+)
+def test_a_setting_of_the_process_the_page_does_not_offer_is_refused(api, process_at):
+    design = make(api)
+    held = {**held_of(design), "responses": simulated(design, TRUTH), "process_at": process_at}
+    assert api.error("api_plots", held) == (
+        "Draw the blends at the low, the middle or the high value of each process variable."
+    )
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0},
+        {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": 1.5},
+        {"Zinc": 0.4, "Binder": 0.6, "Filler": 0.0, "Thickness": "high"},
+        {"Zinc": 0.4, "Binder": 0.7, "Filler": 0.0, "Thickness": 1.0},
+        [0.4, 0.6, 0.0, 1.0],
+    ],
+)
+def test_best_settings_the_page_did_not_write_are_refused(api, sent):
+    design = make(api)
+    held = {**held_of(design), "responses": simulated(design, TRUTH), "best": sent}
+    assert api.error("api_plots", held) == "The page sent a best blend this page did not write."
 
 
 def test_a_fit_that_uses_every_run_has_no_residuals_to_draw(api):
