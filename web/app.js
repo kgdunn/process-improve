@@ -231,6 +231,8 @@ import {
   checkSentences,
   severalSentence,
   completeRuns,
+  BLEND_PROCESS,
+  blendProcessTerms,
   componentProblem,
   defaultAim,
   defaultResolution,
@@ -327,6 +329,7 @@ import {
   tradeOffBeyond,
   tradeOffCell,
   withResponses,
+  withProcess,
   withUnits,
   TOUR,
   WHY,
@@ -777,6 +780,9 @@ function wordsOf(name) {
 }
 /** Whether the plan is a mixture's: the factors are then the components of a blend, each a proportion. */
 const mixturePlanned = () => isMixture($("#design-type").value);
+/** Whether the mixture planned takes process variables, and whether a factor row is marked as one of them. */
+const processPlanned = () => withProcess($("#design-type").value);
+const isProcess = (tr) => processPlanned() && box(tr, "process").checked;
 
 // ---------------------------------------------------------------- the phases
 const PANES = { plan: "#step-plan", run: "#step-run", learn: "#step-analyse", next: "#step-next" };
@@ -953,11 +959,16 @@ function renderStudyBar() {
           : NEW_STUDY;
   const k = readFactors().length;
   const noun = mixturePlanned() ? "component" : "factor";
+  const counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  // A mixture with process variables counts each kind: "3 components and 1 process variable".
+  const m = readFactors().filter((f) => f.process).length;
   const about = state.design
     ? `${designLabel(state.design.spec.design_type)}, ${designRows(state.design).rows.length} runs`
-    : k
-      ? `${k} ${noun}${k === 1 ? "" : "s"}`
-      : "";
+    : m
+      ? `${counted(k - m, "component")} and ${counted(m, "process variable")}`
+      : k
+        ? counted(k, noun)
+        : "";
   $("#study-about").textContent = about ? `· ${about}` : "";
   renderQuestion();
   renderBadges();
@@ -1224,6 +1235,9 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
     <td data-label="Type"><label class="switch">
       <input type="checkbox" name="categorical" role="switch" aria-label="Categorical">
       <span class="switch__track" aria-hidden="true"></span><span class="switch__text">Numeric</span>
+    </label><label class="switch switch--process" hidden>
+      <input type="checkbox" name="process" role="switch" aria-label="Process variable">
+      <span class="switch__track" aria-hidden="true"></span><span class="switch__text">Component</span>
     </label></td>
     <td data-label="Low"><input name="low" aria-label="Low">
       <div class="level-chips" role="list" aria-label="Levels" hidden><input name="level" class="level-chips__input" aria-label="Add a level"
@@ -1232,6 +1246,8 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
     <td data-label="Units"><input name="units" aria-label="Units" size="6"></td>
     <td><button type="button" class="link" aria-label="Remove factor">✕</button></td>`;
   for (const key of ["name", "units"]) box(tr, key).value = f[key] ?? "";
+  box(tr, "process").checked = f.process === true; // of a mixture with process variables
+  box(tr, "process").addEventListener("input", () => showType(tr, typeOf(tr)));
   tr.dataset.name = box(tr, "name").value.trim(); // the name the limits know it by
   if (isCategorical(f)) {
     setChips(tr, levelsOf(f).map((v) => String(v)));
@@ -1453,8 +1469,16 @@ function showType(tr, type) {
   }
   units.disabled = categorical;
   units.placeholder = categorical ? "none" : "";
+  // In a mixture with process variables the row's switch says which it is, in place of the one for a category.
+  const process = processPlanned();
+  const [ofKind, ofType] = [tr.querySelector(".switch--process"), tr.querySelector(".switch:not(.switch--process)")];
+  ofKind.hidden = !process;
+  ofType.hidden = process;
+  const wordsOfKind = isProcess(tr) ? "Process" : "Component"; // the column is as wide as "Categorical"
+  if (ofKind.querySelector(".switch__text").textContent !== wordsOfKind) ofKind.querySelector(".switch__text").textContent = wordsOfKind;
+  tr.classList.toggle("process", isProcess(tr));
   // A mixture's component has a lower and an upper proportion, 0 and 1 when its boxes are left blank.
-  const component = !categorical && mixturePlanned();
+  const component = !categorical && mixturePlanned() && !isProcess(tr);
   const [lower, upper] = component ? ["Lower", "Upper"] : ["Low", "High"];
   for (const [name, label, blank] of [["low", lower, "0"], ["high", upper, "1"]]) {
     box(tr, name).setAttribute("aria-label", component ? `${label} proportion` : label);
@@ -1464,11 +1488,26 @@ function showType(tr, type) {
   if (categorical) first.dataset.label = "Levels";
 }
 
+/** Whether the factor table is shown for a mixture with process variables: its rows were read for it on the way in. */
+let processShown = false;
+
 /** Head the factor table, and show each row, as the plan reads them: a mixture's components, or factors with ranges. */
 function showComponents() {
   const mixture = mixturePlanned();
-  $("#h-low").textContent = mixture ? "Lower" : "Low";
-  $("#h-high").textContent = mixture ? "Upper" : "High";
+  const process = processPlanned();
+  // A column that holds both kinds of row is headed for both.
+  $("#h-low").textContent = process ? "Lower or low" : mixture ? "Lower" : "Low";
+  $("#h-high").textContent = process ? "Upper or high" : mixture ? "Upper" : "High";
+  // On the way into the design, a factor whose range is no proportion is taken as a process variable: the reader
+  // changes any the page read wrongly. A row marked already stays marked.
+  if (process && !processShown) {
+    for (const tr of factorRows()) {
+      const [low, high] = ["low", "high"].map((name) => Number(box(tr, name).value));
+      const typed = ["low", "high"].every((name) => box(tr, name).value.trim() !== "");
+      if (typeOf(tr) === NUMERIC && typed && (low < 0 || high > 1)) box(tr, "process").checked = true;
+    }
+  }
+  processShown = process;
   for (const tr of factorRows()) showType(tr, typeOf(tr));
   $("#limits-mixture").hidden = !mixture;
   $("#possible").hidden = mixture; // a component's bounds are its lower and upper proportions
@@ -1514,7 +1553,9 @@ function showFactorProblems() {
     const named = nameProblem(names[i], others, all.indexOf(tr) + 1, taken);
     const categorical = typeOf(tr) === CATEGORICAL;
     const typed = { name: names[i], low: box(tr, "low").value, high: box(tr, "high").value, ...(categorical ? { levels: chipLevels(tr) } : {}) };
-    const levels = mixture && !categorical ? componentProblem(typed) : levelProblem(typed, typeOf(tr));
+    const design = $(`#design-type option[value="${BLEND_PROCESS}"]`).textContent.trim();
+    const component = mixture && !categorical && !isProcess(tr);
+    const levels = component ? componentProblem(typed, { process: processPlanned(), design }) : levelProblem(typed, typeOf(tr));
     unready ||= Boolean(named || levels);
     const untouched = !categorical && !tr.dataset.visited && !box(tr, "low").value.trim() && !box(tr, "high").value.trim();
     const said = [named, untouched ? "" : levels].filter(Boolean);
@@ -1529,7 +1570,7 @@ function showFactorProblems() {
   // A mixture's components, each ready, must still sum as a blend can, with bounds the design type takes.
   if (mixture && !unready && rows.length && !rows.some((tr) => typeOf(tr) === CATEGORICAL)) {
     const option = $("#design-type").selectedOptions[0];
-    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim());
+    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim(), Number(option.dataset.maxFactors));
     problems.push(together);
     unready = Boolean(together);
   }
@@ -1544,14 +1585,21 @@ function readFactors() {
   // A blank box is sent as null, which Python reports, rather than as Number("") = 0; a label, as text. A categorical
   // factor says its type and lists its levels, any text, so a level 1 stays a label. For a mixture, a blank box is the
   // component's bound: 0 for the lower proportion, 1 for the upper.
+  // A process variable of a mixture has a low and a high value, as any factor with a range, and says what it is.
   const mixture = mixturePlanned();
-  const level = (tr, name, blank) => (mixture ? proportionValue : levelValue)(box(tr, name).value, blank);
+  const level = (tr, name, blank) => (mixture && !isProcess(tr) ? proportionValue : levelValue)(box(tr, name).value, blank);
   return factorRows()
     .filter((tr) => !blankRow(tr))
     .map((tr) =>
       typeOf(tr) === CATEGORICAL
         ? categoricalFactor(box(tr, "name").value.trim(), chipLevels(tr))
-        : { name: box(tr, "name").value.trim(), low: level(tr, "low", 0), high: level(tr, "high", 1), units: box(tr, "units").value.trim() },
+        : {
+            name: box(tr, "name").value.trim(),
+            low: level(tr, "low", 0),
+            high: level(tr, "high", 1),
+            units: box(tr, "units").value.trim(),
+            ...(isProcess(tr) ? { process: true } : {}),
+          },
     );
 }
 
@@ -1884,9 +1932,12 @@ function setDesignForm(spec) {
   $("#n_levels").value = String(options.n_levels ?? 2); // a Taguchi array at two levels stores none
   if (isMixture(spec.design_type)) {
     // A mixture design stores the Scheffé model it is built for: a lattice's degree, or what extreme vertices are for.
-    if (options.model_type === "scheffe_linear" || options.model_type === "scheffe_quadratic") {
-      $("#lattice_degree").value = options.model_type === "scheffe_linear" ? "1" : "2";
-      $("#mixture_model").value = options.model_type;
+    // With process variables the model is the blending model, then * (crossed) or + (added), then their effects.
+    const [blending, sign] = String(options.model_type ?? "").split(" ");
+    if (blending === "scheffe_linear" || blending === "scheffe_quadratic") {
+      $("#lattice_degree").value = blending === "scheffe_linear" ? "1" : "2";
+      $("#mixture_model").value = blending;
+      $("#process_model").value = sign === "+" ? "added" : "crossed";
     }
   } else if (options.model_type) {
     $("#model_type").value = options.model_type;
@@ -1962,6 +2013,7 @@ function refreshDesign() {
   renderLadder();
   renderHard();
   renderPossible();
+  showComponents(); // before the factors are read: on the way into a mixture with process variables it marks them
   const k = factorCount();
   const factors = readFactors();
   const full = factorRows().length >= MAX_FACTORS; // the add buttons stop at the most factors a study has, and say so
@@ -1975,7 +2027,6 @@ function refreshDesign() {
   const twoLevels = (option) => several.length > 0 && !SEVERAL_LEVEL_DESIGNS.includes(option.value) && option.value !== GIVEN;
   const limited = hasLimits();
   const outsideLimits = (option) => limited && !REGION_DESIGNS.includes(option.value) && option.value !== GIVEN;
-  showComponents();
   for (const option of designs.options) {
     option.disabled =
       k < Number(option.dataset.minFactors) ||
@@ -2013,8 +2064,13 @@ function refreshDesign() {
 
   // A space-filling design is made for no model: its runs are so many a factor, and Learn fits the aim's model.
   const spread = SPACE_FILLING.includes(option.value);
-  const p = nCoefficients(factors, spread ? OPTIMAL_MODEL[currentAim()] : $("#model_type").value);
-  if (!budgetEdited) $("#budget").value = defaultBudget(option.value, factors, $("#model_type").value);
+  // A mixture with process variables is made for its blending model and how the process variables enter it.
+  const blend = withProcess(option.value);
+  const m = factors.filter((f) => f.process).length;
+  const p = blend
+    ? blendProcessTerms(k - m, m, $("#mixture_model").value, $("#process_model").value)
+    : nCoefficients(factors, spread ? OPTIMAL_MODEL[currentAim()] : $("#model_type").value);
+  if (!budgetEdited) $("#budget").value = blend ? p + SPARE_RUNS : defaultBudget(option.value, factors, $("#model_type").value);
   const omars = option.value === "omars";
   say(
     $("#budget-hint"),
@@ -2248,6 +2304,7 @@ function planKey() {
     model_type: $("#model_type").value,
     lattice_degree: $("#lattice_degree").value,
     mixture_model: $("#mixture_model").value,
+    process_model: $("#process_model").value,
   };
   const taken = option.dataset.options.split(" ").map((key) => [key, values[key]]);
   const factors = readFactors();
@@ -2388,6 +2445,7 @@ async function generate({ randomState } = {}) {
     model_type: $("#model_type").value,
     lattice_degree: Number($("#lattice_degree").value),
     mixture_model: $("#mixture_model").value,
+    process_model: $("#process_model").value,
     constraints: currentLimits(),
     runs: $("#design-type").value === GIVEN ? givenRuns() : undefined,
     blocks: $("#design-type").value === GIVEN ? givenBlocks() : undefined,
@@ -10997,7 +11055,7 @@ $("#n_levels").onchange = markStale;
 for (const id of ["#n_center_points", "#n_replicates", "#n_blocks"]) $(id).addEventListener("input", markStale);
 // An option the reader sets is theirs, as a design they name is: the page's own pick from a comparison that ends later
 // would put the option back (#1355).
-const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model"];
+const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"];
 for (const id of PLAN_OPTIONS) $(id).addEventListener("input", () => (designChosen = true));
 for (const id of ["#design-type", "#n_center_points", "#n_replicates"]) $(id).addEventListener("input", markLevelRuns);
 $("#generate").onclick = async () => {

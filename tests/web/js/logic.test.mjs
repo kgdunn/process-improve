@@ -147,7 +147,10 @@ import {
   withResponses,
   MIXTURES,
   boundedComponents,
+  BLEND_PROCESS,
+  blendProcessTerms,
   componentProblem,
+  withProcess,
   isMixture,
   mixtureProblem,
   proportionValue,
@@ -1610,9 +1613,38 @@ describe("a mixture's components", () => {
     assert.equal(componentProblem({ name: "A", low: "0.1", high: "0.6" }), "");
     assert.match(componentProblem({ name: "A", low: "", high: "most" }), /^A: enter its lower and upper proportions as numbers/);
     assert.match(componentProblem({ name: "T", low: "150", high: "200" }), /^T runs from 150 to 200, which is no proportion/);
-    assert.match(componentProblem({ name: "T", low: "150", high: "200" }), /leave a component out .* and choose an optimal design/);
+    // A process variable has a design of its own: a mixture names it, and that design's rows have a switch for it.
+    const named = componentProblem({ name: "T", low: "150", high: "200" }, { design: "Mixture with process variables (optimal)" });
+    assert.match(named, /lies between 0 and 1\. For a process variable, such as a temperature, choose the design 'Mixture with process variables \(optimal\)' and mark T as one\.$/);
+    const marked = componentProblem({ name: "T", low: "150", high: "200" }, { process: true });
+    assert.match(marked, /lies between 0 and 1\. If T is no part of the blend, mark it as a process variable\.$/);
     assert.equal(componentProblem({ name: "A", low: "0.6", high: "0.4" }), "A: its lower proportion must be below its upper proportion.");
     assert.match(componentProblem({ name: "", low: "inf", high: "" }), /^A component without a name:/);
+  });
+
+  test("a mixture with process variables has two components or more and a process variable or more", () => {
+    const label = "Mixture with process variables (optimal)";
+    const components = ["A", "B", "C"].map((name) => ({ name, low: 0, high: 1 }));
+    const thickness = { name: "Thickness", low: 40, high: 80, process: true };
+    assert.equal(withProcess(BLEND_PROCESS), true);
+    assert.equal(withProcess("extreme_vertices"), false);
+    assert.equal(mixtureProblem([...components, thickness], BLEND_PROCESS, label), "", "bounds or none: an optimal design takes both");
+    assert.equal(mixtureProblem([{ ...components[0], low: 0.2 }, ...components.slice(1), thickness], BLEND_PROCESS, label), "");
+    assert.equal(
+      mixtureProblem(components, BLEND_PROCESS, label),
+      `The ${label} design takes 2 components or more and 1 process variable or more, 8 factors at most; you have 3 components and 0 process variables.`,
+    );
+    assert.match(mixtureProblem([components[0], thickness], BLEND_PROCESS, label), /you have 1 component and 1 process variable\.$/);
+    // The sums are of the components alone: a process variable's range is no part of the blend.
+    const tight = components.map((c) => ({ ...c, low: 0.4 }));
+    assert.match(mixtureProblem([...tight, thickness], BLEND_PROCESS, label), /^The lower proportions sum to 1\.2,/);
+  });
+
+  test("the model of a mixture with process variables has the blending terms, each crossed with or added to", () => {
+    assert.equal(blendProcessTerms(3, 1, "scheffe_quadratic", "crossed"), 12);
+    assert.equal(blendProcessTerms(3, 1, "scheffe_quadratic", "added"), 7);
+    assert.equal(blendProcessTerms(3, 2, "scheffe_linear", "crossed"), 9);
+    assert.equal(blendProcessTerms(2, 1, "scheffe_linear", "added"), 3);
   });
 
   test("together, the bounds leave more than one blend, and suit the design type", () => {

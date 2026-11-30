@@ -401,10 +401,9 @@ MIXTURES: dict[str, dict[str, Any]] = {
 #: The library's design type for every mixture design.
 MIXTURE = "mixture"
 
-#: The mixture design whose factors are components and process variables; what a factor's ``kind`` is for a
-#: process variable (a component has none); and the fewest of each.
+#: The mixture design whose factors are components and process variables: a factor the page holds is a process
+#: variable when its ``process`` is true, and a component otherwise. The fewest components of such a design.
 BLEND_PROCESS = "mixture_process"
-PROCESS = "process"
 MIN_COMPONENTS = 2
 #: How the process variables enter a mixture's model, as the page names it, and how the library joins the two
 #: models: crossed, every blending term changes with each process variable; added, each shifts every blend alike.
@@ -1100,7 +1099,7 @@ def _factor_specs(spec: dict, factors: list[Factor]) -> list[dict[str, Any]]:
     """Write a study's factors as the page holds them: in a mixture with process variables, those marked as such."""
     if not _with_process(spec):
         return [_factor_spec(f) for f in factors]
-    return [_factor_spec(f) if f.type == "mixture" else {**_factor_spec(f), "kind": PROCESS} for f in factors]
+    return [_factor_spec(f) if f.type == "mixture" else {**_factor_spec(f), "process": True} for f in factors]
 
 
 def _categorical(factor: dict) -> bool:
@@ -1292,8 +1291,8 @@ def _with_process(spec: dict) -> bool:
 
 
 def _is_process(spec: dict, factor: dict) -> bool:
-    """Say whether a factor the page holds is a process variable of a mixture with them: its ``kind`` says so."""
-    return _with_process(spec) and factor.get("kind") == PROCESS
+    """Say whether a factor the page holds is a process variable of a mixture with them: ``process`` says so."""
+    return _with_process(spec) and factor.get("process") is True
 
 
 def _process_factors(spec: dict) -> list[Factor]:
@@ -4600,7 +4599,7 @@ def _blend_process_frame(runs: pd.DataFrame, spec: dict) -> pd.DataFrame:
     frame = pd.DataFrame(index=runs.index)
     for f in spec["factors"]:
         values = runs[f["name"]].astype(float)
-        if f.get("kind") == PROCESS:  # -1 at its low value and +1 at its high value, as the design was made
+        if f.get("process"):  # -1 at its low value and +1 at its high value, as the design was made
             middle, half = (f["high"] + f["low"]) / 2, (f["high"] - f["low"]) / 2
             values = (values - middle) / half
         frame[f["name"]] = values
@@ -4623,7 +4622,7 @@ def _blend_process_analysis(runs: pd.DataFrame, spec: dict, model: str, aside: C
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
     pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
-    process = [f["name"] for f in spec["factors"] if f.get("kind") == PROCESS]
+    process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, model)
     n_terms = fitted.n_parameters
     if done.sum() < n_terms:
