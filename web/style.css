@@ -1330,6 +1330,9 @@ table.runs input.setting { width: 5.5em; }
    under the chart at its right. */
 .chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
 .chart__head .expand { margin-left: auto; }
+/* The way back from a zoom, offered once a chart is zoomed: before Expand, at the head's right. */
+.chart__head .reset-zoom { margin-left: auto; font-size: 0.85rem; white-space: nowrap; }
+.chart__head .reset-zoom + .expand { margin-left: 0; }
 .save-figure { margin: 2px 0 0 auto; }
 /* The row under a chart that has a switch between its views: the switch at its left, Save at its right. */
 .chart__foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }

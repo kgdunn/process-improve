@@ -444,6 +444,11 @@ const listening = new WeakSet();
 function listenForRuns(div) {
   if (listening.has(div)) return;
   listening.add(div);
+  // A zoom is a new range for an axis (or a new least share, on a triangle); a double press puts every axis back.
+  div.on("plotly_relayout", (event) => {
+    if (Object.keys(event ?? {}).some((key) => /axis\d*\.(range(\[\d\])?|min)$/.test(key))) offerReset(div, true);
+  });
+  div.on("plotly_doubleclick", () => offerReset(div, false));
   const run = (event) => event.points.filter((point) => drawsRuns(point.data)).map((point) => runAt(point.customdata))[0];
   div.on("plotly_hover", (event) => run(event) !== undefined && restOnRun(run(event), div));
   div.on("plotly_unhover", () => restOnRun(null, div));
@@ -591,8 +596,41 @@ export async function draw(div, figure, version, height = 340, { toolbar = false
   if (!div.hasAttribute("role")) div.setAttribute("role", "img");
   if (!div.hasAttribute("aria-label")) div.setAttribute("aria-label", wordsOf(div).title);
   await react(div, shown);
+  offerReset(div, false); // a figure drawn anew is at its own view
   watch(div);
   (window.requestIdleCallback ?? setTimeout)(() => figureWindow().catch(() => {})); // asked for again at a press
+}
+
+/**
+ * Offer, in a chart's head, to put its zoom back: or take the offer away. A drag across a chart on a card zooms
+ * it, and a double press, which nothing on the page says, was the one way back (a tester's report). The press draws
+ * the figure again as it was first drawn. A figure's own window has Plotly's toolbar for this, and no offer.
+ */
+function offerReset(div, zoomed) {
+  if (div.closest("dialog.figure")) return;
+  const card = div.closest("figure.chart");
+  const above = div.previousElementSibling;
+  const head = card ? card.querySelector(".chart__head") : above?.matches(".chart__head") ? above : null;
+  let button = head?.querySelector(".reset-zoom");
+  if (!zoomed) {
+    if (button?.contains(document.activeElement)) head.querySelector(".expand")?.focus(); // the keyboard stays in the head
+    button?.remove();
+    return;
+  }
+  if (!head || button) return;
+  button = document.createElement("button");
+  button.type = "button";
+  button.className = "link reset-zoom";
+  button.textContent = "Reset zoom";
+  button.onclick = () => {
+    const shown = drawn.get(div);
+    if (!shown) return;
+    shown.revision = ++draws; // a new revision: Plotly lets go of the reader's zoom
+    react(div, shown).then(() => offerReset(div, false));
+  };
+  const expand = head.querySelector(".expand");
+  if (expand) expand.before(button);
+  else head.append(button);
 }
 
 /**

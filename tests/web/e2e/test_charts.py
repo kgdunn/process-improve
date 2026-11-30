@@ -561,3 +561,47 @@ def test_a_button_takes_the_reader_s_choice_of_factors_back_to_the_two_largest(p
     assert [page.input_value(f"#contour-factor-{at}") for at in (1, 2)] == ["Temperature", "Pressure"]
     assert page.locator("#contour-largest").count() == 0
     page.wait_for_function("document.activeElement.id === 'contour-factor-1'")  # the button went with the choice
+
+
+#: The ends of a chart's horizontal axis, as Plotly draws it now.
+ACROSS = """(key) => {
+  const plot = document.querySelector(`#charts [data-chart="${key}"] .js-plotly-plot`);
+  return plot._fullLayout.xaxis.range.map(Number);
+}"""
+
+
+def zoom(page, key: str) -> None:
+    """Drag a box across the middle of a chart on its card, as a reader does with a mouse: Plotly zooms to it."""
+    area = page.locator(f"#charts [data-chart={key}] .plot .nsewdrag").first.bounding_box()
+    page.mouse.move(area["x"] + 0.3 * area["width"], area["y"] + 0.3 * area["height"])
+    page.mouse.down()
+    page.mouse.move(area["x"] + 0.7 * area["width"], area["y"] + 0.7 * area["height"], steps=8)
+    page.mouse.up()
+
+
+def test_a_chart_zoomed_by_a_drag_offers_the_way_back(page):
+    """A drag across a chart zooms it, and nothing said that a double press puts it back (a tester's report)."""
+    card = page.locator("#charts [data-chart=residuals]")
+    card.scroll_into_view_if_needed()
+    assert card.locator(".reset-zoom").count() == 0, "nothing to put back yet"
+    whole = page.evaluate(ACROSS, "residuals")
+    zoom(page, "residuals")
+    reset = card.locator(".chart__head .reset-zoom")
+    reset.wait_for()
+    assert reset.text_content() == "Reset zoom"
+    near = page.evaluate(ACROSS, "residuals")
+    assert near[1] - near[0] < 0.6 * (whole[1] - whole[0]), "the chart is zoomed"
+    assert card.locator(".chart__head button").all_text_contents()[-2:] == ["Reset zoom", "Expand"]
+    reset.click()
+    page.wait_for_function("document.querySelectorAll('#charts [data-chart=residuals] .reset-zoom').length === 0")
+    assert page.evaluate(ACROSS, "residuals") == pytest.approx(whole)
+    # A double press, Plotly's own way back, takes the offer away too. Plotly counts presses under 0.3 s apart as
+    # one gesture, so the test waits between its gestures, as a reader's hand does.
+    page.wait_for_timeout(400)
+    zoom(page, "residuals")
+    reset.wait_for()
+    area = card.locator(".plot .nsewdrag").first.bounding_box()
+    page.wait_for_timeout(400)
+    page.mouse.dblclick(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+    page.wait_for_function("document.querySelectorAll('#charts [data-chart=residuals] .reset-zoom').length === 0")
+    assert page.evaluate(ACROSS, "residuals") == pytest.approx(whole)
