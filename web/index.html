@@ -178,20 +178,20 @@
        a paragraph: the screens' budgets of running text (tests/web/e2e/test_reading.py) do not count it. -->
   <div class="studyname"><span class="studybar__title"><span id="study-title">A new study</span> <span id="study-about"></span></span></div>
 
-  <!-- The worked example's banner. On a narrow screen it is one line (style.css): what the example is about and what
-       it was computed with, and the ends of its buttons' names, are left out there, so the answer under it is on the
-       first screen; the walkthrough's button has a shorter name there. -->
+  <!-- The worked example's banner. On a narrow screen it is one line (style.css): what the example is about, and the
+       ends of its buttons' names, are left out there, so the answer under it is on the first screen; the
+       walkthrough's button has a shorter name there. -->
   <div id="demo-banner" class="banner" hidden>
-    <p><span class="banner__more">The </span><span class="banner__name">worked example</span><span class="banner__more">: which of temperature, pressure and flow raise a reactor's yield, and where to run it. Computed with <span id="demo-version">process-improve</span>
-      <span id="demo-when">when this page was built</span>.</span></p>
+    <p><span class="banner__more">The </span><span class="banner__name">worked example</span><span class="banner__more">: using 3 factors (temperature, pressure and flow) to increase the percentage product yield from a reactor.</span></p>
     <p class="actions"><button type="button" id="tour-start" class="button" aria-label="Walk me through it, a stage at a time"><span class="banner__short">Guide me</span><span class="banner__more">Walk me through it</span></button>
       <button type="button" id="example-new" class="primary" aria-label="Start my own study">Start my own<span class="banner__more"> study</span></button>
       <button type="button" id="run-example" class="button" aria-label="Run it again in your browser">Run <span class="banner__more">it </span>again<span class="banner__more"> in your browser</span></button></p>
   </div>
   <!-- The walkthrough of the worked example, for a reader new to designed experiments (app.js renderTour; logic.js
-       TOUR): over each stage, why the stage is there and what to look at, and the way to the next. -->
+       TOUR): over each stage, why the stage is there and what to look at, and the way to the next. Its heading is
+       the stage as the bar shows the one on show: the same point, color and letters, so the two read as one thing. -->
   <aside id="tour" class="tour" aria-labelledby="tour-step" tabindex="-1" hidden>
-    <p id="tour-step" class="tour__step"></p>
+    <p id="tour-step" class="tour__step"><span class="tour__point" aria-hidden="true"></span><span id="tour-stage"></span> <span id="tour-count" class="tour__count"></span></p>
     <p id="tour-why"></p>
     <p id="tour-look"></p>
     <p class="actions">

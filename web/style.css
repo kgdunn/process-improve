@@ -699,13 +699,22 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
   #demo-banner #run-example { display: none; }
   #demo-banner .banner__short { display: inline; }
 }
-/* The walkthrough's note, over the stage it is about: a card marked at its left, as a note in a margin is. */
+/* The walkthrough's note, over the stage it is about: a card marked at its left, as a note in a margin is, in the
+   stage's color. Its heading is the stage as the bar shows the one on show (.phases [aria-selected="true"]): the same
+   point with its ring, and the name in the same letters. */
 .tour {
   margin: 12px 0 0; padding: 12px 14px; border-radius: var(--corner); background: var(--panel);
-  border: 1px solid var(--accent); border-left-width: 5px;
+  border: 1px solid var(--stage, var(--accent)); border-left-width: 5px;
 }
 .tour p { margin: 4px 0; max-width: 78ch; }
-.tour__step { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+.tour__step { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; font-weight: 600; }
+.tour__point {
+  flex: none; width: 16px; height: 16px; margin: 4px 4px 4px 5px; border-radius: 50%; background: var(--stage);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--stage) 24%, transparent);
+}
+.tour__count { margin-left: 4px; font-size: 0.82rem; font-weight: 400; color: var(--muted); }
+/* The way on wears the color of the stage it leads to, as the workspace's buttons to a stage do (#generate). */
+.tour .primary { background: var(--stage); border-color: var(--stage); }
 .tour #tour-look { color: var(--muted); }
 .tour .actions { margin-top: 10px; }
 /* How the results come in, in Run: a fold like the one over it ("One run at a time"). */

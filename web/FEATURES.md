@@ -1015,7 +1015,8 @@ Also:
 - **A walkthrough of the worked example.** For a reader new to designed experiments: "Walk me
   through it", on the example's banner, goes through the four stages from Design to Next. A
   note over each stage says why the stage is there and what to look at.
-  - *Details:* The example still opens on its answer; the walkthrough is asked for. Each note
+  - *Details:* The example still opens on its answer; the walkthrough is asked for. A note's
+    heading is its stage as the bar shows it: the same point, color and letters. Each note
     has Back, the way to the next stage and "End the walkthrough", and the last leads to a
     study of your own. The note follows a stage chosen by its tab. On a phone the button reads
     "Guide me", and stands in place of "Run again". The walkthrough ends when another study

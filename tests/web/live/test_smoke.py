@@ -17,7 +17,6 @@ pytestmark = pytest.mark.smoke
 
 def test_python_starts_with_the_package_the_page_was_built_with(page, demo):
     assert status(page) == (f"Ready: process-improve {demo['version']}", "ok")
-    assert page.text_content("#demo-version") == f"process-improve {demo['version']}"
 
 
 def test_the_app_s_own_python_arrives_compiled_for_the_python_that_runs_it(page):
