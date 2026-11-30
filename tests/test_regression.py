@@ -1615,3 +1615,185 @@ def test_robust_regression_tool_fits_a_thousand_points_with_its_default_resample
 
     assert out["n_boot"] == 39
     assert out["slope_confidence_interval"][0] < out["slope"] < out["slope_confidence_interval"][1]
+
+
+# --------------------------------------------------------------------------- a line through the origin (#1513)
+#: The report's data: a line with the intercept -0.5, which a line through the origin fits with another slope.
+ORIGIN_X = np.array([10.0, 12, 14, 16, 18, 20])
+ORIGIN_Y = 0.2 * ORIGIN_X - 0.5
+
+
+def _sum_abs_residuals(slope: float, x: np.ndarray, y: np.ndarray) -> float:
+    return float(np.abs(y - slope * x).sum())
+
+
+def test_robust_regression_through_the_origin_fits_its_slope_for_that_line() -> None:
+    """The slope is not that of the line with an intercept, set on the origin: it is fitted through the origin."""
+    with_intercept = robust_regression(ORIGIN_X, ORIGIN_Y, intervals="least_squares")
+    through = robust_regression(ORIGIN_X, ORIGIN_Y, fit_intercept=False, intervals="least_squares")
+    assert with_intercept["coefficients"] == pytest.approx([0.2])
+    assert through["intercept"] == 0.0
+    # The weighted median of y / x with weights x: the ratios, in order, reach half the weight between 14 and 16.
+    assert through["coefficients"] == pytest.approx([0.16875])
+    assert through["fitted_values"] == pytest.approx(0.16875 * ORIGIN_X)
+    assert through["residuals"] == pytest.approx(ORIGIN_Y - 0.16875 * ORIGIN_X)
+    assert _sum_abs_residuals(0.2, ORIGIN_X, ORIGIN_Y) == pytest.approx(3.0), (
+        "the slope up to 2.6.5: every residual -0.5"
+    )
+    assert _sum_abs_residuals(through["coefficients"][0], ORIGIN_X, ORIGIN_Y) == pytest.approx(0.5625)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_robust_regression_through_the_origin_has_the_least_sum_of_absolute_residuals(seed: int) -> None:
+    """No slope fits better: one of the ratios y / x always does as well as any, and none does better than this."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(-5, 5, size=int(rng.integers(3, 15)))
+    y = 1.5 * x + rng.normal(size=x.size) + rng.uniform(-2, 2)
+    slope = robust_regression(x, y, fit_intercept=False, intervals="least_squares")["coefficients"][0]
+    best = min(_sum_abs_residuals(ratio, x, y) for ratio in y / x)
+    assert _sum_abs_residuals(slope, x, y) == pytest.approx(best)
+
+
+def test_robust_regression_through_the_origin_keeps_a_line_that_passes_through_it() -> None:
+    """Data on a line through the origin give that line, as before, with x below zero too."""
+    x = np.array([-4.0, -2, 1, 3, 5, 8])
+    out = robust_regression(x, 2.5 * x, fit_intercept=False, intervals="least_squares")
+    assert out["coefficients"] == pytest.approx([2.5])
+    assert out["residuals"] == pytest.approx(np.zeros(x.size), abs=1e-12)
+
+
+def test_robust_regression_through_the_origin_resists_an_outlier_in_y() -> None:
+    """One wild y moves the least-squares slope through the origin a long way, and this one hardly."""
+    x = np.arange(1.0, 12.0)
+    y = 3.0 * x
+    y[4] = 400.0
+    robust = robust_regression(x, y, fit_intercept=False, intervals="least_squares")["coefficients"][0]
+    least_squares = float(np.sum(x * y) / np.sum(x * x))
+    assert robust == pytest.approx(3.0)
+    assert least_squares > 6.0
+
+
+def test_robust_regression_through_the_origin_weighs_each_ratio_by_its_x() -> None:
+    """A point near the origin, whose ratio is mostly noise, does not decide the slope; one at x = 0 says nothing."""
+    x = np.array([0.0, 0.01, 0.02, 10.0, 20.0])
+    y = np.array([7.0, 5.0, -3.0, 20.0, 41.0])
+    out = robust_regression(x, y, fit_intercept=False, intervals="least_squares")
+    # The ratios, in order: -150 (weight 0.02), 2 (10), 2.05 (20), 500 (0.01). Half the weight, 15.015, is at 2.05.
+    assert out["coefficients"] == pytest.approx([2.05])
+    assert float(np.median(y[1:] / x[1:])) == pytest.approx(2.025), "the unweighted median lets the two noisy ratios in"
+
+
+def test_slopes_through_origin_takes_the_middle_of_a_gap_and_is_the_median_for_equal_weights() -> None:
+    """Where the weights either side of a gap are equal every slope in it fits as well: its middle, as np.median."""
+    from process_improve.regression._robust_regression import _slopes_through_origin
+
+    even = np.array([1.0, 2.0, 3.0, 10.0])
+    assert _slopes_through_origin(np.ones(4), even) == pytest.approx([np.median(even)])
+    assert _slopes_through_origin(np.full(4, 0.1), 0.1 * even) == pytest.approx([2.5]), "weights whose sum rounds"
+    odd = np.array([5.0, 1.0, 2.0, 3.0, 10.0])
+    assert _slopes_through_origin(np.ones(5), odd) == pytest.approx([3.0])
+    # Weights 3, 1 and 2 on the ratios 1, 2 and 4: half of 6 is reached exactly at the first, so the gap is 1 to 2.
+    assert _slopes_through_origin(np.array([3.0, 1.0, 2.0]), np.array([3.0, 2.0, 8.0])) == pytest.approx([1.5])
+    # A point at x = 0 between them has no weight, and does not narrow the gap.
+    assert _slopes_through_origin(np.array([3.0, 0.0, 1.0, 2.0]), np.array([3.0, 9.0, 2.0, 8.0])) == pytest.approx(
+        [1.5]
+    )
+    assert np.isnan(_slopes_through_origin(np.zeros(3), np.ones(3))).all(), "no x but zero: no slope"
+    rows_x, rows_y = np.array([[1.0, 2.0, 4.0], [2.0, 2.0, 2.0]]), np.array([[1.0, 4.0, 4.0], [2.0, 8.0, 4.0]])
+    assert _slopes_through_origin(rows_x, rows_y) == pytest.approx([1.0, 2.0]), "a slope a row"
+
+
+def test_robust_regression_through_the_origin_has_the_standard_error_of_a_line_through_the_origin() -> None:
+    """The slope's standard error rests on the sum of squares of x, as the leverage does, not on its spread."""
+    rng = np.random.default_rng(3)
+    x = np.linspace(5.0, 9.0, 12)
+    y = 2.0 * x + rng.normal(scale=0.3, size=x.size)
+    out = robust_regression(x, y, fit_intercept=False, intervals="least_squares")
+    expected = out["SE"] / np.sqrt(np.sum(x**2))
+    assert out["standard_errors"] == pytest.approx([expected])
+    assert out["standard_errors"][0] < out["SE"] / np.sqrt(out["x_ssq"]) / 3, "up to 2.6.5 it was the wider of the two"
+    slope = out["coefficients"][0]
+    assert out["t_value"] == pytest.approx([slope / expected])
+    width = out["conf_intervals"][0][1] - out["conf_intervals"][0][0]
+    assert width == pytest.approx(2 * out["standard_errors"][0] * 2.200985160082949), (
+        "t for 95% on 11 degrees of freedom"
+    )
+    assert out["x_ssq"] == pytest.approx(np.sum((x - x.mean()) ** 2)), "the key keeps its meaning"
+
+
+def test_robust_regression_through_the_origin_takes_x_values_that_are_all_equal() -> None:
+    """With an intercept, equal x values set no slope. Through the origin they do: the median of y over that x."""
+    x, y = np.full(5, 2.0), np.array([3.0, 4.0, 5.0, 4.0, 4.0])
+    through = robust_regression(x, y, fit_intercept=False, intervals="least_squares")
+    assert through["coefficients"] == pytest.approx([2.0])
+    assert np.isfinite(through["standard_errors"][0])
+    assert np.isfinite(through["conf_intervals"]).all()
+    assert through["leverage"] == pytest.approx(np.full(5, 0.2))
+    boot = robust_regression(x, y, fit_intercept=False, intervals="bootstrap")
+    assert boot["conf_intervals"][0][0] <= 2.0 <= boot["conf_intervals"][0][1]
+    with_intercept = robust_regression(x, y, intervals="least_squares")
+    assert np.isnan(with_intercept["coefficients"][0]), "unchanged: no slope without spread in x"
+
+
+def test_robust_regression_through_the_origin_with_every_x_zero_has_no_slope() -> None:
+    out = robust_regression(np.zeros(4), np.array([1.0, 2.0, 3.0, 4.0]), fit_intercept=False, intervals="bootstrap")
+    assert np.isnan(out["coefficients"][0])
+    assert np.isnan(out["conf_intervals"]).all()
+
+
+def test_robust_regression_bootstrap_through_the_origin_refits_each_resample_through_the_origin() -> None:
+    """The interval is for the slope through the origin: it holds that slope, not the slope with an intercept."""
+    out = robust_regression(ORIGIN_X, ORIGIN_Y, fit_intercept=False, intervals="bootstrap")
+    lower, upper = out["conf_intervals"][0]
+    assert lower <= 0.16875 <= upper
+    assert upper < 0.2, "the slope of the line with an intercept lies outside it"
+    assert np.isnan(out["conf_interval_intercept"]).all()
+    assert np.all(out["pi_range"][:, 1] <= out["pi_range"][:, 2])
+    again = robust_regression(ORIGIN_X, ORIGIN_Y, fit_intercept=False, intervals="bootstrap")
+    np.testing.assert_array_equal(out["conf_intervals"], again["conf_intervals"])
+
+
+def test_bootstrap_lines_through_the_origin_are_the_weighted_median_of_each_resample() -> None:
+    from process_improve.regression._robust_regression import _bootstrap_lines, _slopes_through_origin
+
+    slopes, intercepts, _ = _bootstrap_lines(ORIGIN_X, ORIGIN_Y, False, 25, np.random.default_rng(11))
+    picks = np.random.default_rng(11).integers(0, ORIGIN_X.size, size=(25, ORIGIN_X.size))
+    np.testing.assert_allclose(slopes, _slopes_through_origin(ORIGIN_X[picks], ORIGIN_Y[picks]))
+    assert not intercepts.any()
+
+
+def test_robust_regression_with_an_intercept_is_as_it_was() -> None:
+    """The line with an intercept, and its bootstrap, are untouched by the fit through the origin: 2.6.5's numbers."""
+    y = ORIGIN_Y + np.array([0.0, 0.3, -0.2, 0.1, 0.0, -0.1])
+    out = robust_regression(ORIGIN_X, y, intervals="bootstrap")
+    assert out["coefficients"] == pytest.approx([0.15])
+    assert out["intercept"] == pytest.approx(0.4)
+    assert out["conf_intervals"] == pytest.approx(np.array([[0.05, 0.2833333333]]))
+    assert out["conf_interval_intercept"] == pytest.approx(np.array([-1.8, 1.405]))
+
+
+def test_robust_regression_through_the_origin_makes_the_checks_the_slope_makes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same limits either way: too many points are refused unless nowarn says otherwise."""
+    from process_improve.config import settings
+
+    monkeypatch.setattr(settings, "max_regression_points", 8)
+    x = np.arange(1.0, 11.0)
+    with pytest.raises(ValueError, match="exceeds the SEC-19 cap of 8"):
+        robust_regression(x, 2 * x, fit_intercept=False, intervals="least_squares")
+    out = robust_regression(x, 2 * x, fit_intercept=False, nowarn=True, intervals="least_squares")
+    assert out["coefficients"] == pytest.approx([2.0])
+    kept = robust_regression(
+        np.array([1.0, 2.0, np.nan, 4.0, 5.0]),
+        np.array([2.0, 4.0, 6.0, np.inf, 10.0]),
+        fit_intercept=False,
+        na_rm=False,
+    )
+    assert kept["coefficients"] == pytest.approx([2.0]), "pairs that are not finite are left out of the slope"
+
+
+def test_robust_regression_tool_through_the_origin_returns_the_slope_through_the_origin() -> None:
+    result = execute_tool_call(
+        "robust_regression", {"x": ORIGIN_X.tolist(), "y": ORIGIN_Y.tolist(), "fit_intercept": False}
+    )
+    assert result["slope"] == pytest.approx(0.16875)
+    assert result["intercept"] == 0.0
