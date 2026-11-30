@@ -335,7 +335,7 @@ export function pageLayout(layout, height, colours = palette(), { width = 0, bar
     const titled = (given, more = {}) => {
       const dressed = axis(given, SCENE_TITLE);
       if (!small) return dressed;
-      return { ...dressed, ...more, tickfont: { size: 10 }, title: { ...dressed.title, font: { size: 11 } } };
+      return { ...dressed, ...more, tickfont: { size: 11 }, title: { ...dressed.title, font: { size: 12 } } };
     };
     restyled.scene = { camera, ...layout.scene, xaxis: titled(xaxis), yaxis: titled(yaxis), zaxis: titled(zaxis, { nticks: 5 }) };
     restyled.margin = { l: 0, r: 0, t: 0, b: 0 };

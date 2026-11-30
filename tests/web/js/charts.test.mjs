@@ -603,12 +603,12 @@ describe("a card's layout", () => {
     const scene = { scene: { xaxis: named("Temperature [degC]"), yaxis: named("Flow [L/min]"), zaxis: named("Yield [%]") } };
     const narrow = pageLayout(scene, 340, COLOURS, { width: 300 }).scene;
     for (const axis of [narrow.xaxis, narrow.yaxis, narrow.zaxis]) {
-      assert.deepEqual([axis.tickfont.size, axis.title.font.size], [10, 11]);
+      assert.deepEqual([axis.tickfont.size, axis.title.font.size], [11, 12]);
     }
     assert.deepEqual([narrow.zaxis.nticks, narrow.xaxis.nticks], [5, undefined], "the upright axis alone has fewer numbers");
     assert.equal(narrow.xaxis.title.text, "Temperature<br>[degC]");
     const beside = pageLayout(scene, 340, COLOURS, { width: 440, bar: 64 }).scene;
-    assert.equal(beside.xaxis.tickfont.size, 10, "a color bar takes its width from the room");
+    assert.equal(beside.xaxis.tickfont.size, 11, "a color bar takes its width from the room");
   });
 });
 
