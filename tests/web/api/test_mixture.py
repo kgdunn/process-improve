@@ -60,7 +60,8 @@ def proportions(design: dict) -> pd.DataFrame:
 
 def test_every_mixture_the_page_offers_is_tested_here(bootstrap):
     assert list(bootstrap.MIXTURES) == list(ALL_MIXTURES)
-    assert {request["design_type"] for request, _ in KINDS.values()} == set(ALL_MIXTURES)
+    # A mixture with process variables has factors that are no components: test_mixture_process.py is its own.
+    assert {request["design_type"] for request, _ in KINDS.values()} == set(ALL_MIXTURES) - {bootstrap.BLEND_PROCESS}
     assert not set(bootstrap.MIXTURES) & set(bootstrap.DESIGNS), "the comparison never tries a mixture"
 
 

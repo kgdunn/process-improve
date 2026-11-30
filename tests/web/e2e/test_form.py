@@ -251,7 +251,7 @@ def test_two_labels_make_a_factor_categorical_and_leave_the_two_level_designs(pa
     set_factors(page, [*factors_named("A", "B"), {"name": "Supplier", "low": "old", "high": "new", "units": ""}])
     numeric = ["dsd", "omars", "box_behnken", "ccd", "maximin_lhs", "sobol"]  # the optimal designs take a label
     assert sorted(disabled_designs(page)) == sorted(
-        [*numeric, "simplex_lattice", "simplex_centroid", "extreme_vertices"]
+        [*numeric, "simplex_lattice", "simplex_centroid", "extreme_vertices", "mixture_process"]
     )
     assert page.text_content("#design-hint") == (
         "Box-Behnken needs numeric factors, and Supplier is categorical: choose a full factorial, fractional "

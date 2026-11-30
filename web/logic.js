@@ -381,10 +381,27 @@ export const GIVEN = "given";
  * The mixture designs, as bootstrap.MIXTURES names them: the factors are the components of a blend, each a
  * proportion between its lower and upper bounds, and every run's proportions sum to 1.
  */
-export const MIXTURES = ["simplex_lattice", "simplex_centroid", "extreme_vertices"];
+export const MIXTURES = ["simplex_lattice", "simplex_centroid", "extreme_vertices", "mixture_process"];
 
 /** Whether a design type is a mixture's. */
 export const isMixture = (designType) => MIXTURES.includes(designType);
+
+/**
+ * The mixture design whose factors are components and process variables, such as a temperature: a factor is a
+ * process variable when its ``process`` is true. Mirrors bootstrap.BLEND_PROCESS, MIN_COMPONENTS and PROCESS_MODELS.
+ */
+export const BLEND_PROCESS = "mixture_process";
+export const withProcess = (designType) => designType === BLEND_PROCESS;
+export const MIN_COMPONENTS = 2;
+
+/**
+ * The coefficients of a mixture's model with its process variables: the blending model's terms in ``q`` components,
+ * each changed by each of ``m`` process variables (``enters`` "crossed") or with one term more for each ("added").
+ */
+export function blendProcessTerms(q, m, blending, enters) {
+  const terms = q + (blending === "scheffe_linear" ? 0 : (q * (q - 1)) / 2);
+  return enters === "added" ? terms + m : terms * (1 + m);
+}
 
 /** The models a mixture is analyzed with; mirrors bootstrap.MIXTURE_MODELS. */
 export const MIXTURE_MODELS = ["scheffe_linear", "scheffe_quadratic", "scheffe_special_cubic"];
@@ -396,19 +413,19 @@ export const proportionValue = (text, blank) => (String(text ?? "").trim() === "
  * What a component's bounds need, in a sentence the page shows under the table; "" when they are ready. A
  * blank box is 0 or 1. The rules are those bootstrap.py applies to a mixture's components.
  */
-export function componentProblem({ name, low, high }) {
+export function componentProblem({ name, low, high }, { process = false, design = "" } = {}) {
   const who = String(name ?? "").trim() || "A component without a name";
   const [lower, upper] = [proportionValue(low, 0), proportionValue(high, 1)];
   if (typeof lower !== "number" || typeof upper !== "number" || !Number.isFinite(lower) || !Number.isFinite(upper)) {
     return `${who}: enter its lower and upper proportions as numbers, or leave them blank for 0 and 1.`;
   }
   if (lower < 0 || upper > 1) {
-    return (
-      `${who} runs from ${lower} to ${upper}, which is no proportion: each component of a mixture lies between 0 ` +
-      "and 1, and a mixture on this page takes no process variables, such as a temperature. To study one, leave a " +
-      "component out (it is what the others leave) and choose an optimal design; where two or more components " +
-      "stay, add a limit on their sum."
-    );
+    // In the design that takes process variables (``process``) the row's own switch says so; any other mixture
+    // names that design (``design``, its name in the list).
+    const way = process
+      ? `If ${who} is no part of the blend, mark it as a process variable.`
+      : `For a process variable, such as a temperature, choose the design '${design}' and mark ${who} as one.`;
+    return `${who} runs from ${lower} to ${upper}, which is no proportion: each component of a mixture lies between 0 and 1, so 20% is entered as 0.2. ${way}`;
   }
   if (!(lower < upper)) return `${who}: its lower proportion must be below its upper proportion.`;
   return "";
@@ -420,9 +437,20 @@ export const boundedComponents = (factors) => factors.filter((f) => f.low > 0 ||
 /**
  * What a mixture's components, each ready on its own, still need together for the design type, in a sentence;
  * "" when nothing. The lower proportions must sum to less than 1 and the upper ones to more than 1; extreme
- * vertices need a bound, and the simplex designs none. ``factors`` are as the form sends them for a mixture.
+ * vertices need a bound, and the simplex designs none. ``factors`` are as the form sends them for a mixture. A
+ * mixture with process variables needs two components or more and a process variable or more, ``most`` factors
+ * at most, and takes its components with bounds or without.
  */
-export function mixtureProblem(factors, designType, label) {
+export function mixtureProblem(every, designType, label, most = 8) {
+  const process = withProcess(designType);
+  const factors = process ? every.filter((f) => !f.process) : every;
+  const [q, m] = [factors.length, every.length - factors.length];
+  if (process && (q < MIN_COMPONENTS || !m || q + m > most)) {
+    return (
+      `The ${label} design takes ${MIN_COMPONENTS} components or more and 1 process variable or more, ${most} factors ` +
+      `at most; you have ${q} component${q === 1 ? "" : "s"} and ${m} process variable${m === 1 ? "" : "s"}.`
+    );
+  }
   const sum = (key) => factors.reduce((total, f) => total + f[key], 0);
   const figures = (x) => Number(x.toPrecision(4));
   if (sum("low") > 1 - 1e-9) {
@@ -437,6 +465,7 @@ export function mixtureProblem(factors, designType, label) {
       "components reaches 1, and at 1 only one does. Raise some of them."
     );
   }
+  if (process) return ""; // an optimal design: its components have bounds or none
   const bounded = boundedComponents(factors);
   if (designType === "extreme_vertices" && !bounded.length) {
     return (

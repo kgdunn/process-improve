@@ -68,6 +68,7 @@ from process_improve.experiments._orthogonal_arrays import orthogonal_array
 from process_improve.experiments.compare import MODELS as COMPARISON_MODELS
 from process_improve.experiments.design_measures import estimable_models, model_matrix
 from process_improve.experiments.designs_constrained import MAX_EXPRESSION_LENGTH, factor_lookup, parse_constraint
+from process_improve.experiments.designs_mixture_process import mixture_process_model
 from process_improve.experiments.run_sheet import _without_the_clock
 from process_improve.univariate import (
     bartlett_test,
@@ -385,10 +386,30 @@ MIXTURES: dict[str, dict[str, Any]] = {
         "min_factors": 3,
         "max_factors": 6,
     },
+    "mixture_process": {
+        "label": "Mixture with process variables (optimal)",
+        "hint": (
+            "Blends of the components, each made at a setting of every process variable, such as a temperature: "
+            "the runs that best estimate the blending model and how each process variable changes it."
+        ),
+        "options": ["mixture_model", "process_model", "budget"],
+        "min_factors": 3,
+        "max_factors": 8,
+    },
 }
 
 #: The library's design type for every mixture design.
 MIXTURE = "mixture"
+
+#: The mixture design whose factors are components and process variables: a factor the page holds is a process
+#: variable when its ``process`` is true, and a component otherwise. The fewest components of such a design.
+BLEND_PROCESS = "mixture_process"
+MIN_COMPONENTS = 2
+#: How the process variables enter a mixture's model, as the page names it, and how the library joins the two
+#: models: crossed, every blending term changes with each process variable; added, each shifts every blend alike.
+PROCESS_MODELS = {"crossed": "*", "added": "+"}
+#: The most runs of a mixture with process variables: beyond these the search for the runs is slow in a browser.
+MAX_BLEND_PROCESS_RUNS = 60
 
 #: The models a mixture is analyzed with, as ``analyze_experiment`` names them: the Scheffé models, which have no
 #: intercept, since the proportions sum to 1. Each is named in a sentence by its words.
@@ -975,7 +996,11 @@ def _factor_names(raw: list) -> list[str]:
 def _factors(spec: dict) -> list[Factor]:
     """Build and check the ``Factor`` list from the specification."""
     if spec.get("design_type") in MIXTURES:
-        return _components(spec)
+        components = _components(spec)
+        if not _with_process(spec):
+            return components
+        held = {f.name: f for f in [*components, *_process_factors(spec)]}
+        return [held[name] for name in _factor_names(spec["factors"])]  # in the order the reader has them
     raw = spec.get("factors") or []
     names = _factor_names(raw)
     factors = []
@@ -1068,6 +1093,13 @@ def _factor_spec(f: Factor) -> dict[str, Any]:
             return {"name": f.name, **two, "units": ""}
         return {"name": f.name, "type": "categorical", "levels": levels, **two, "units": ""}
     return {"name": f.name, "low": f.low, "high": f.high, "units": f.units}
+
+
+def _factor_specs(spec: dict, factors: list[Factor]) -> list[dict[str, Any]]:
+    """Write a study's factors as the page holds them: in a mixture with process variables, those marked as such."""
+    if not _with_process(spec):
+        return [_factor_spec(f) for f in factors]
+    return [_factor_spec(f) if f.type == "mixture" else {**_factor_spec(f), "process": True} for f in factors]
 
 
 def _categorical(factor: dict) -> bool:
@@ -1253,48 +1285,58 @@ def _mixture(spec: dict) -> bool:
     return spec.get("design_type") in MIXTURES
 
 
+def _with_process(spec: dict) -> bool:
+    """Say whether a specification is a mixture's with process variables: some factors are no part of the blend."""
+    return spec.get("design_type") == BLEND_PROCESS
+
+
+def _not_with_process(spec: dict, what: str) -> None:
+    """Refuse ``what`` for a mixture with process variables, which has its design and its fitted model so far."""
+    if _with_process(spec):
+        raise ValueError(
+            f"A mixture with process variables has its design, its run sheet and its fitted model on this page so "
+            f"far: {what} not yet offered for one."
+        )
+
+
+def _is_process(spec: dict, factor: dict) -> bool:
+    """Say whether a factor the page holds is a process variable of a mixture with them: ``process`` says so."""
+    return _with_process(spec) and factor.get("process") is True
+
+
+def _process_factors(spec: dict) -> list[Factor]:
+    """Build and check the process variables of a mixture with them: each a factor with a low and a high value."""
+    raw = spec.get("factors") or []
+    process = []
+    for f, name in zip(raw, _factor_names(raw), strict=True):
+        if not _is_process(spec, f):
+            continue
+        low, high = _number(f.get("low")), _number(f.get("high"))
+        if _categorical(f) or low is None or high is None:
+            raise ValueError(f"Process variable {name}: enter a number for both its low and its high value.")
+        if not low < high:
+            raise ValueError(f"Process variable {name}: the low value must be below the high value.")
+        process.append(Factor(name=name, low=low, high=high, units=str(f.get("units", ""))))
+    return process
+
+
 def _components(spec: dict) -> list[Factor]:
     """Build and check a mixture's components: each a proportion between its lower and upper bounds.
 
     A component's low and high are its lower and upper proportions, 0 and 1 when left blank (the
     page sends a blank box as null). A proportion lies between 0 and 1, so a factor with a range
-    beyond them is a process variable, which a mixture on this page does not take; nor does it take
-    a categorical factor. The lower proportions must sum to less than 1, and the upper ones to more
-    than 1, or no blend meets them, or only one. The design type decides how many components there
-    may be, and whether they may have bounds (see :func:`_check_bounds`).
+    beyond them is a process variable, which one design takes (:data:`BLEND_PROCESS`), where the
+    reader marks it as one; a mixture takes no categorical factor. The lower proportions must sum to
+    less than 1, and the upper ones to more than 1, or no blend meets them, or only one. The design
+    type decides how many components there may be, and whether they may have bounds (see
+    :func:`_check_bounds`).
     """
     design_type = spec["design_type"]
     raw = spec.get("factors") or []
-    names = _factor_names(raw)
-    components = []
-    for f, name in zip(raw, names, strict=True):
-        if _categorical(f) or (_label(f.get("low")) is not None and _label(f.get("high")) is not None):
-            raise ValueError(
-                f"A mixture's factors are its components, each a proportion, and {name} is categorical: remove it, "
-                "or choose a design for factors with ranges."
-            )
-        low, high = _proportion(f.get("low"), 0.0), _proportion(f.get("high"), 1.0)
-        if low is None or high is None:
-            raise ValueError(
-                f"Component {name}: enter its lower and upper proportions as numbers, or leave them blank for 0 and 1."
-            )
-        if low < -PROPORTION_TOLERANCE or high > 1 + PROPORTION_TOLERANCE:
-            raise ValueError(
-                f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
-                "lies between 0 and 1, and a mixture on this page takes no process variables, such as a temperature. "
-                "To study one, leave a component out (it is what the others leave) and choose an optimal design; "
-                "where two or more components stay, add a limit on their sum."
-            )
-        if not low < high:
-            raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
-        units = str(f.get("units", ""))
-        components.append(Factor(name=name, type="mixture", low=max(low, 0.0), high=min(high, 1.0), units=units))
-    info = MIXTURES[design_type]
-    if not info["min_factors"] <= len(components) <= info["max_factors"]:
-        raise ValueError(
-            f"The {info['label']} design takes {info['min_factors']} to {info['max_factors']} components on this "
-            f"page; you have {len(components)}."
-        )
+    components = [
+        _component(spec, f, name) for f, name in zip(raw, _factor_names(raw), strict=True) if not _is_process(spec, f)
+    ]
+    _check_component_count(spec, len(components), len(raw) - len(components))
     lows, highs = sum(c.low for c in components), sum(c.high for c in components)  # type: ignore[misc]
     if lows > 1 - PROPORTION_TOLERANCE:
         raise ValueError(
@@ -1306,8 +1348,55 @@ def _components(spec: dict) -> list[Factor]:
             f"The upper proportions sum to {highs:.4g}, and must sum to more than 1: below 1 no blend of the "
             "components reaches 1, and at 1 only one does. Raise some of them."
         )
-    _check_bounds(design_type, components)
+    if not _with_process(spec):  # an optimal design takes components with bounds and without
+        _check_bounds(design_type, components)
     return components
+
+
+def _component(spec: dict, f: dict, name: str) -> Factor:
+    """Build and check one component of a mixture, from the factor the page holds: a proportion with its bounds."""
+    if _categorical(f) or (_label(f.get("low")) is not None and _label(f.get("high")) is not None):
+        raise ValueError(
+            f"A mixture's factors are its components, each a proportion, and {name} is categorical: remove it, "
+            "or choose a design for factors with ranges."
+        )
+    low, high = _proportion(f.get("low"), 0.0), _proportion(f.get("high"), 1.0)
+    if low is None or high is None:
+        raise ValueError(
+            f"Component {name}: enter its lower and upper proportions as numbers, or leave them blank for 0 and 1."
+        )
+    if low < -PROPORTION_TOLERANCE or high > 1 + PROPORTION_TOLERANCE:
+        way = (
+            f"If {name} is no part of the blend, mark it as a process variable."
+            if _with_process(spec)
+            else f"For a process variable, such as a temperature, choose the design "
+            f"{MIXTURES[BLEND_PROCESS]['label']!r} and mark {name} as one."
+        )
+        raise ValueError(
+            f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
+            f"lies between 0 and 1, so 20% is entered as 0.2. {way}"
+        )
+    if not low < high:
+        raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
+    return Factor(name=name, type="mixture", low=max(low, 0.0), high=min(high, 1.0), units=str(f.get("units", "")))
+
+
+def _check_component_count(spec: dict, q: int, m: int) -> None:
+    """Refuse a mixture of too few or too many components, or one with process variables and none marked."""
+    info = MIXTURES[spec["design_type"]]
+    if not _with_process(spec):
+        if not info["min_factors"] <= q <= info["max_factors"]:
+            raise ValueError(
+                f"The {info['label']} design takes {info['min_factors']} to {info['max_factors']} components on "
+                f"this page; you have {q}."
+            )
+        return
+    if q < MIN_COMPONENTS or not m or q + m > info["max_factors"]:
+        raise ValueError(
+            f"The {info['label']} design takes {MIN_COMPONENTS} components or more and 1 process variable or "
+            f"more, {info['max_factors']} factors at most; you have {q} component{'s' if q != 1 else ''} and "
+            f"{m} process variable{'s' if m != 1 else ''}."
+        )
 
 
 def _proportion(value: object, blank: float) -> float | None:
@@ -1337,13 +1426,42 @@ def _check_bounds(design_type: str, components: list[Factor]) -> None:
         )
 
 
-def _mixture_model(model: object) -> str:
-    """Read the model a mixture is analyzed with: one of :data:`MIXTURE_MODELS`."""
+def _process_model(model: object) -> tuple[str, str] | None:
+    """Split the model of a mixture with process variables into its blending model and how the process enters.
+
+    The model is written as the library takes it, ``scheffe_quadratic * main_effects``: a blending model, then
+    ``*`` (crossed) or ``+`` (added), then the process variables' main effects. None for any other text.
+    """
+    parts = str(model).split()
+    if len(parts) != 3 or parts[0] not in VERTICES_MODELS or parts[2] != "main_effects":
+        return None
+    enters = next((name for name, sign in PROCESS_MODELS.items() if sign == parts[1]), None)
+    return (parts[0], enters) if enters else None
+
+
+def _mixture_model(model: object, spec: dict | None = None) -> str:
+    """Read the model a mixture is analyzed with: one of :data:`MIXTURE_MODELS`.
+
+    A mixture with process variables (``spec`` says so) is analyzed with the model its design was made for,
+    written as the library takes it (see :func:`_process_model`).
+    """
+    if spec is not None and _with_process(spec):
+        if _process_model(model) is None:
+            raise ValueError(
+                "A mixture with process variables is analyzed with the linear or quadratic blending model, its "
+                f"process variables crossed with it or added to it, not {model!r}."
+            )
+        return str(model)
     if model not in MIXTURE_MODELS:
         raise ValueError(
             f"A mixture is analyzed with the linear, quadratic or special cubic blending model, not {model!r}."
         )
     return str(model)
+
+
+def _default_mixture_model(spec: dict) -> str:
+    """Return the model a mixture is analyzed with when none is named: quadratic blending, the process crossed."""
+    return f"{MIXTURE_MODELS[1]} * main_effects" if _with_process(spec) else MIXTURE_MODELS[1]
 
 
 def _mixture_terms(q: int, model: str) -> int:
@@ -2105,6 +2223,8 @@ def _mixture_design(spec: dict) -> dict:
             "A mixture takes no limits on the settings on this page: give each component its lower and upper "
             "proportions instead, or remove the limits."
         )
+    if _with_process(spec):
+        return _blend_process_design(spec)
     components = _components(spec)
     responses = _checked_responses(spec, components, blank="y")
     kwargs = _mixture_options(spec, design_type)
@@ -2141,6 +2261,91 @@ def _mixture_design(spec: dict) -> dict:
         "rows": [list(row) for row in runs.itertuples(index=False)],
         "outside_range": [],
         "model": stored["model"],
+        "facts": facts,
+        "spec": stored,
+    }
+
+
+def _blend_process_model(spec: dict) -> str:
+    """Read the model a mixture with process variables is designed for, as the library takes it."""
+    blending = spec.get("mixture_model", VERTICES_MODELS[0])
+    if blending not in VERTICES_MODELS:
+        raise ValueError(
+            f"A mixture with process variables is built for the linear or quadratic blending model, not {blending!r}."
+        )
+    enters = spec.get("process_model", next(iter(PROCESS_MODELS)))
+    if enters not in PROCESS_MODELS:
+        raise ValueError("The process variables are crossed with the blending model, or added to it.")
+    return f"{blending} {PROCESS_MODELS[enters]} main_effects"
+
+
+def _blend_process_design(spec: dict) -> dict:
+    """Make an optimal design for the components of a blend together with process variables.
+
+    Each run is a blend, in proportions that sum to 1, made at a setting of every process variable, in its own
+    units. The library chooses the runs that estimate the model best (D-optimal) from the blends the bounds allow
+    at the low and high setting of each process variable. The reader gives the number of runs, else it is the
+    model's coefficients and :data:`SPARE_RUNS` more.
+    """
+    factors = _factors(spec)
+    responses = _checked_responses(spec, factors, blank="y")
+    model = _blend_process_model(spec)
+    seed = int(spec.get("random_state", spec.get("random_seed", RUN_ORDER_SEED)))
+    names = [f.name for f in factors]
+    components = [f.name for f in factors if f.type == "mixture"]
+    n_terms = mixture_process_model(components, [n for n in names if n not in components], model).n_parameters
+    asked = _number(spec.get("budget")) if spec.get("budget") not in (None, "") else None
+    if asked is not None and (asked != int(asked) or not n_terms <= asked <= MAX_BLEND_PROCESS_RUNS):
+        raise ValueError(
+            f"This model has {n_terms} coefficients, so the design has {n_terms} to {MAX_BLEND_PROCESS_RUNS} runs."
+        )
+    budget = int(asked) if asked is not None else n_terms + SPARE_RUNS
+    result = generate_design(factors, design_type="d_optimal", model_type=model, budget=budget, random_state=seed)
+    runs = result.design_actual[names].astype(float)
+    for name in components:
+        runs[name] = [_proportion_shown(v) for v in runs[name]]
+    runs = runs.reset_index(drop=True)
+    runs.insert(0, "Run order", range(1, len(runs) + 1))
+    runs.insert(0, "Std order", result.run_order)
+    for response in responses:  # a column for each response's results, in the brief's order
+        runs[response["name"]] = np.nan
+    kwargs = {"model_type": model, "budget": budget, "random_state": seed}
+    stored = {
+        "version": SPEC_VERSION,
+        "design_type": BLEND_PROCESS,
+        "factors": _factor_specs(spec, factors),
+        "response": responses[0]["name"],
+        "model": model,
+        "options": kwargs,
+        **_stored_responses(responses),
+        **_aimed(spec),
+    }
+    blending, enters = _process_model(model)  # type: ignore[misc]
+    how = (
+        "every blending term changes with each process variable"
+        if enters == "crossed"
+        else "each process variable shifts the response alike for every blend"
+    )
+    facts = {
+        "resolution": None,
+        "generators": [],
+        "defining_relation": [],
+        "aliases": [],
+        "center_runs": 0,
+        "notes": [
+            "Each run is a blend, whose proportions sum to 1, made at a setting of every process variable.",
+            (
+                f"The {len(runs)} runs are a D-optimal choice for the {MIXTURE_WORDS[blending]} model with the "
+                f"process variables {enters}: {how}. The model has {n_terms} coefficients."
+            ),
+        ],
+    }
+    return {
+        "n_runs": len(runs),
+        "columns": list(runs.columns),
+        "rows": [list(row) for row in runs.itertuples(index=False)],
+        "outside_range": [],
+        "model": model,
         "facts": facts,
         "spec": stored,
     }
@@ -4321,6 +4526,8 @@ def _mixture_analysis(
     :func:`_cox_effects`). A model the design cannot fit is refused, saying how many of its
     coefficients the runs can estimate.
     """
+    if _with_process(spec):
+        return _blend_process_analysis(runs, spec, model, truth, aside)
     response = spec["response"]
     names = [f["name"] for f in spec["factors"]]
     model = _mixture_model(model)
@@ -4375,6 +4582,134 @@ def _mixture_analysis(
         "notes": notes,
         "equation": _equation(_response_words(spec)[0], coefficients),
         "effects": _cox_effects(out, names),
+    }
+
+
+#: What the page says of a fit of a mixture with process variables, whose coefficients read unlike a factorial's.
+BLEND_PROCESS_NOTES = [
+    (
+        "A component's coefficient is the response predicted for that component alone, with every process variable "
+        "at the middle of its range. A term of two components is how far their blends depart from a straight line "
+        "between the two."
+    ),
+    (
+        "A term with a process variable is how much the term before it changes from the middle of that variable's "
+        "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
+    ),
+    (
+        "The best settings, What if, the settings for a target and the pictures over the blends are not yet offered "
+        "for a mixture with process variables: the fitted equation gives the response at any blend and setting."
+    ),
+]
+
+
+def _blend_process_frame(runs: pd.DataFrame, spec: dict) -> pd.DataFrame:
+    """Return a mixture's runs as its model is fitted: each proportion as it is, each process variable coded."""
+    frame = pd.DataFrame(index=runs.index)
+    for f in spec["factors"]:
+        values = runs[f["name"]].astype(float)
+        if f.get("process"):  # -1 at its low value and +1 at its high value, as the design was made
+            middle, half = (f["high"] + f["low"]) / 2, (f["high"] - f["low"]) / 2
+            values = (values - middle) / half
+        frame[f["name"]] = values
+    return frame
+
+
+def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str, analyses: list[str]) -> dict:
+    """Fit the model of a mixture with process variables to its runs, refusing one the runs cannot estimate in full.
+
+    ``frame`` holds each proportion as it is and each process variable coded (:func:`_blend_process_frame`).
+    """
+    names = [f["name"] for f in spec["factors"]]
+    process = [f["name"] for f in spec["factors"] if f.get("process")]
+    fitted = mixture_process_model([n for n in names if n not in process], process, _mixture_model(model, spec))
+    out = doe.analyze_experiment(
+        frame, y, model=fitted.formula_rhs(), analysis_type=analyses, coding=None, significance_level=significance()
+    )
+    summary = out["model_summary"]
+    if summary["rank_deficient"]:
+        raise ValueError(
+            f"These {summary['n_obs']} runs cannot fit this model: only {summary['model_rank']} of its "
+            f"{summary['n_terms']} coefficients can be estimated from them."
+        )
+    return out
+
+
+def _blend_process_analysis(
+    runs: pd.DataFrame, spec: dict, model: str, truth: list[dict] | None = None, aside: Collection[int] = ()
+) -> dict:
+    """Fit the model of a mixture with process variables to the completed runs.
+
+    The model is the one the design was made for: the blending model in the components, and each process
+    variable crossed with it or added to it (see :func:`_process_model`). It has no intercept, as the proportions
+    sum to 1. A model the completed runs cannot fit is refused, saying how many of its coefficients they estimate.
+    With the true process the results were simulated from, each coefficient carries the value the same fit gives
+    on that process's results without noise, as :func:`_add_true_values` gives a design of factors with ranges.
+    """
+    response = spec["response"]
+    names = [f["name"] for f in spec["factors"]]
+    model = _mixture_model(model, spec)
+    missing_cols = [c for c in [*names, response] if c not in runs.columns]
+    if missing_cols:
+        raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
+    y = pd.to_numeric(runs[response], errors="coerce")
+    done = y.notna()
+    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    process = [f["name"] for f in spec["factors"] if f.get("process")]
+    fitted = mixture_process_model([n for n in names if n not in process], process, model)
+    n_terms = fitted.n_parameters
+    if done.sum() < n_terms:
+        complete = int(done.sum())
+        raise ValueError(
+            f"This model has {n_terms} coefficients, so it needs at least {n_terms} completed runs, and {complete} "
+            f"{'is' if complete == 1 else 'are'} complete.{_runs_lacking(pending, aside)}"
+        )
+    frame = _blend_process_frame(runs.loc[done], spec).reset_index(drop=True)
+    with _listening() as heard:
+        analyses = ["anova", "coefficients", "lack_of_fit"]
+        out = _blend_process_fit(frame, y[done].reset_index(drop=True).rename(response), spec, model, analyses)
+    summary = out["model_summary"]
+    _relay(heard)
+    zero = ROUND_OFF * float(y[done].abs().max())
+    coefficients = [
+        {
+            **c,
+            "coefficient": _snapped(c["coefficient"], zero),
+            "label": _pretty(c["term"]),
+            "aliases": [],
+            "block": False,
+        }
+        for c in out["coefficients"]
+    ]
+    if truth:
+        mean = TrueProcess(_true_coefficients(truth, names), sigma=1.0).mean(frame)
+        with _listening():
+            noiseless = _blend_process_fit(frame, pd.Series(mean, name="y"), spec, model, ["coefficients"])
+        # Rounded to drop the rounding error of a fit with no noise (a true zero reads 1e-14).
+        expected = {c["term"]: round(c["coefficient"], 9) + 0.0 for c in noiseless["coefficients"]}
+        for c in coefficients:
+            c["true_value"] = expected.get(c["term"])
+    notes = list(BLEND_PROCESS_NOTES)
+    if summary["df_residual"] == 0:
+        notes.append(
+            "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
+            "be tested. Add runs."
+        )
+    return {
+        "spec": spec,
+        "model": model,
+        "formula": fitted.formula_rhs(),
+        "n_completed": int(done.sum()),
+        "pending_runs": pending,
+        "summary": summary,
+        "coefficients": coefficients,
+        "anova": [{**a, "source": _pretty(a["source"])} for a in out.get("anova_table", [])],
+        "lack_of_fit": out.get("lack_of_fit"),
+        "lenth": None,
+        "not_estimable": [],
+        "notes": notes,
+        "equation": _equation(_response_words(spec)[0], coefficients),
+        "effects": [],
     }
 
 
@@ -4858,7 +5193,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
     factors = _factors(spec)
     responses = _checked_responses(spec, factors)
     if _mixture(spec):
-        model = _mixture_model(spec.get("model") or MIXTURE_MODELS[1])
+        model = _mixture_model(spec.get("model") or _default_mixture_model(spec), spec)
         if spec.get("constraints"):
             raise ValueError(
                 "A mixture takes no limits on the settings on this page: give each component its lower and upper "
@@ -4882,7 +5217,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
         chosen += list(others.values())
     for one in chosen:
         if _mixture(spec):
-            _mixture_model(one)
+            _mixture_model(one, spec)
         else:
             _checked_model(one, names, labelled)
     # read_workbook checks what_if itself.
@@ -4905,7 +5240,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
     transforms = _checked_transforms(spec, responses)
     return {
         **checked,
-        "factors": [_factor_spec(f) for f in factors],
+        "factors": _factor_specs(spec, factors),
         "response": responses[0]["name"],
         "model": model,
         "options": {
@@ -5235,6 +5570,29 @@ def _mixture_process(
     return TrueProcess(coefficients, sigma=_noise(request, scenario["sigma"]))
 
 
+#: How far each process variable of a mixture moves the response of two of its components, from the middle of
+#: its range to its high value, in noise standard deviations: up for one component, down for the next.
+PROCESS_SHIFTS = (6.0, -3.0)
+
+
+def _blend_process_truth(key: str, spec: dict, request: dict, **known: Any) -> TrueProcess:  # noqa: ANN401
+    """Return a mixture scenario's process over the components, each process variable changing how two of them act.
+
+    The blend's part is the scenario's own (:func:`_mixture_process`). Each process variable then raises the
+    response of one component and lowers that of the next (:data:`PROCESS_SHIFTS`), a different pair for each
+    variable, so the fit has an effect of each process variable to find.
+    """
+    names = [f["name"] for f in spec["factors"]]
+    process = [f["name"] for f in spec["factors"] if f.get("process")]
+    components = [n for n in names if n not in process]
+    blend = _mixture_process(key, components, request, **known)
+    coefficients = dict(blend.coefficients)
+    for i, variable in enumerate(process):
+        for step, shift in enumerate(PROCESS_SHIFTS):
+            coefficients[f"{components[(i + step) % len(components)]}:{variable}"] = shift * blend.sigma
+    return TrueProcess(coefficients, sigma=blend.sigma)
+
+
 def _moved_terms(terms: dict[tuple[int, ...], float], place: int, k: int) -> dict[tuple[int, ...], float]:
     """Move a scenario's terms to other factors, for the response in ``place`` (0 for the first) of ``k`` factors.
 
@@ -5273,12 +5631,17 @@ def simulate(request: dict) -> dict:
     mixture = _mixture(spec)
     key = str(request.get("scenario") or ("blend" if mixture else "reactor"))
     seed = int(request.get("seed", 1))
-    # A mixture's process is in the proportions themselves, which are not coded.
-    settings = runs[names].astype(float) if mixture else _coded(runs, spec["factors"])
+    # A mixture's process is in the proportions themselves, which are not coded; its process variables are.
+    if _with_process(spec):
+        settings = _blend_process_frame(runs, spec)
+    else:
+        settings = runs[names].astype(float) if mixture else _coded(runs, spec["factors"])
     simulated = []
     for place, response in enumerate(_responses(spec)):
         known = {"typical": response.get("typical"), "noise": response.get("noise"), "place": place}
-        if mixture:
+        if _with_process(spec):
+            process = _blend_process_truth(key, spec, request, **known)
+        elif mixture:
             process = _mixture_process(key, names, request, **known)
         else:
             process = _scenario_process(key, names, request, _categorical_names(spec), **known)
@@ -6051,7 +6414,7 @@ def workbook(request: dict) -> dict:
     spec = _checked_spec(request.get("spec") or {})
     if request.get("model"):
         if _mixture(spec):
-            _mixture_model(request["model"])
+            _mixture_model(request["model"], spec)
         else:
             _checked_model(request["model"], [f["name"] for f in spec["factors"]], _categorical_names(spec))
         spec = {**spec, "analysis_model": request["model"]}
@@ -6334,6 +6697,8 @@ def plots(request: dict) -> dict:
     spec = _checked_spec(request.get("spec") or {})
     every_run, _ = _on_model_scale(_runs_frame(request, spec), spec)
     spec = _for_response(spec, request.get("response"))  # the response drawn: the first, or the one named
+    if _with_process(spec):
+        return _blend_process_plots(request, spec)
     if _mixture(spec):
         return _mixture_plots(request, spec)
     transform = _transform_of(spec)
@@ -6873,6 +7238,46 @@ def _mixture_plots(request: dict, spec: dict) -> dict:
     return reply
 
 
+def _blend_process_plots(request: dict, spec: dict) -> dict:
+    """Draw the analysis of a mixture with process variables: the residuals against the fitted values.
+
+    The pictures over the blends (a triangle, the Cox directions) are of a mixture alone, and are not drawn while
+    a process variable changes them: the page draws the coefficients itself, from the analysis.
+    """
+    plotly = _installed("plotly")  # before the library's charts, which import it
+    from process_improve.experiments.visualization.plots import create_plot  # noqa: PLC0415
+
+    response = spec["response"]
+    runs = _design_runs(_runs_frame(request, spec))
+    y = pd.to_numeric(runs[response], errors="coerce")
+    done = y.notna()
+    frame = _blend_process_frame(runs.loc[done], spec).reset_index(drop=True)
+    y = y[done].reset_index(drop=True).rename(response)
+    with _listening():
+        out = _blend_process_fit(
+            frame, y, spec, request.get("model") or spec["model"], ["coefficients", "residual_diagnostics"]
+        )
+    figures = {}
+    if out["model_summary"]["df_residual"] > 0:
+        figure = create_plot(
+            "residuals_vs_fitted",
+            analysis_results=out,
+            design_data=frame.assign(**{response: y}).to_dict("records"),
+            response_column=response,
+            confidence_level=confidence_level(),
+        )
+        dressed = _dressed(figure.to_plotly(), "residuals_vs_fitted", spec, [])
+        figures["residuals"] = json.dumps(dressed, cls=plotly.utils.PlotlyJSONEncoder)
+    return {
+        "figures": figures,
+        "contour_factors": [],
+        "shaded": False,
+        "held": [],
+        "held_best": False,
+        "plotly_js": plotly.offline.get_plotlyjs_version(),
+    }
+
+
 def _blend_sent(raw: object, spec: dict) -> np.ndarray | None:
     """Return the best blend the page sends with its charts, checked as a blend of the components; None without one.
 
@@ -7096,7 +7501,7 @@ def relabel(request: dict) -> dict:
     spec = _checked_spec(design.get("spec") or {})
     renamed = _factors({"factors": request.get("factors"), "design_type": spec["design_type"]})
     before = spec["factors"]
-    after = [_factor_spec(f) for f in renamed]
+    after = _factor_specs(spec, renamed)  # a process variable of a mixture stays one under its new name
 
     def settings(f: dict) -> object:
         return ("labels", _levels_of(f)) if _categorical(f) else ("range", f["low"], f["high"])
@@ -8467,6 +8872,7 @@ def best_settings(request: dict) -> dict:
     the page shows needs to make the same search.
     """
     whole = _checked_spec(request.get("spec") or {})
+    _not_with_process(whole, "the best settings are")
     spec = _for_response(whole, request.get("response"))  # the response whose goal is met: the first, or the one named
     info = spec.get("response_info") or {}
     goal = info.get("goal", "learn")
@@ -9581,6 +9987,7 @@ def _balance_fits(
     responses with a goal there is nothing to balance, and no fit or goal is made.
     """
     whole = _checked_spec(request.get("spec") or {})
+    _not_with_process(whole, "the settings that balance several responses are")
     transforms = whole.get("analysis_transforms") or {}
     # Each transformed response is balanced on its model's scale, its range's ends put there (see _scaled_range).
     every_run, whole = _on_model_scale(_runs_frame(request, whole), whole)
@@ -9841,6 +10248,7 @@ def target_settings(request: dict) -> dict:
     from scipy import optimize  # noqa: PLC0415 - scipy is loaded with the library
 
     whole = _checked_spec(request.get("spec") or {})
+    _not_with_process(whole, "the settings that meet a target are")
     if _mixture(whole):
         return _target_blend(request, whole)
     transforms = whole.get("analysis_transforms") or {}
@@ -10372,6 +10780,7 @@ def specification(request: dict) -> dict:
     from process_improve.experiments import feasible_region  # noqa: PLC0415 - loaded when a window is typed
 
     whole = _checked_spec(request.get("spec") or {})
+    _not_with_process(whole, "the settings inside a specification are")
     if _mixture(whole):
         return _blend_specification(request, whole)
     transforms = whole.get("analysis_transforms") or {}
