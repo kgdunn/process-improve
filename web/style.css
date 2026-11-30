@@ -2640,6 +2640,10 @@ div.contour-picker { container-type: inline-size; }
   .contour-picker__row select { width: auto; max-width: 9em; min-width: 0; }
 }
 .contour-picker > .link { padding-left: 0; }
+/* The setting of each process variable the blends are drawn at: its name and its box on one line, the names in one
+   column and the boxes in the next, so several variables line up. */
+.process-picker { display: grid; grid-template-columns: max-content minmax(0, max-content); gap: 6px 8px; align-items: center; margin: 8px 0 0; }
+.process-picker select { max-width: 100%; }
 .triangle-picker__boxes { display: flex; gap: 6px; margin: 4px 0; }
 .triangle-picker__boxes select { flex: 1 1 0; min-width: 0; max-width: 9em; }
 @media (pointer: coarse) {

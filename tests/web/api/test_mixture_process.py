@@ -166,7 +166,7 @@ def test_the_fit_tests_each_term_and_says_how_to_read_a_coefficient(api):
     assert by_label["Binder·Thickness"]["p_value"] < 0.05, "the effect that is there is found"
     assert analysis["notes"][0].startswith("A component's coefficient is the response predicted for that component")
     assert "the variable is coded, -1 at its low value and +1 at its high value" in analysis["notes"][1]
-    assert analysis["notes"][2].startswith("The best settings, What if, the settings for a target")
+    assert analysis["notes"][2].startswith("What if, the settings for a target and the balance of several responses")
 
 
 def test_runs_still_to_do_are_left_out_of_the_fit(api, bootstrap):

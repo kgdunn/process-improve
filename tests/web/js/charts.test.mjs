@@ -1009,6 +1009,8 @@ describe("a mixture's pictures", () => {
   test("a triangle of blends, colored by the response on one scale for the fitted and the true surface", () => {
     assert.deepEqual(ternaryRange(ternary), [20, 33]);
     assert.deepEqual(ternaryRange({ ...ternary, grid: { ...ternary.grid, true: null } }), [20, 31]);
+    // Drawn at settings of process variables, the scale is the one Python gives: the same at every setting.
+    assert.deepEqual(ternaryRange({ ...ternary, range: [12, 40] }), [12, 40]);
     const { data, layout } = ternaryFigure(ternary, { response: "Hardness", units: "HV" }, COLOURS);
     const [surface, runs] = data;
     assert.equal(surface.type, "scatterternary");

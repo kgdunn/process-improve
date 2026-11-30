@@ -752,10 +752,13 @@ const OWN_FIGURES = {
       ...shown(`${across} (coded)`, `${up} (coded)`),
     ];
   },
-  ternary: (title, spec, { process, ternary = null, best = null }, values = "fitted") => {
+  ternary: (title, spec, { process, ternary = null, best = null, processAt = null }, values = "fitted") => {
     // Of four components or more, the triangle is of three (``ternary.components``), the others held (``ternary.held``).
     const held = ternary?.held ?? null;
-    const names = held ? ternary.components : spec.factors.map((f) => f.name);
+    // With process variables the triangle is of the components, at the setting of each the page draws it at
+    // (``processAt``, as bootstrap._process_at says them), on one color scale whatever the settings (``ternary.range``).
+    const set = processAt?.length ? Object.fromEntries(processAt.map((p) => [p.name, p.coded])) : null;
+    const names = held ? ternary.components : spec.factors.filter((f) => !f.process).map((f) => f.name);
     const [a, b, c] = names.map(repr);
     const bound = (side) => spec.factors.filter((f) => names.includes(f.name)).map((f) => f[side]);
     const model = values === "fitted";
@@ -783,20 +786,32 @@ const OWN_FIGURES = {
       `grid = pd.DataFrame(low + (share - low.sum()) * lattice, columns=${repr(names)})`,
       "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
       ...(held ? ["grid = grid.assign(**held)"] : []),
+      ...(set
+        ? [
+            `at_process = ${repr(set)}  # each process variable where the page draws the blends, coded: -1 low, +1 high`,
+            "grid = grid.assign(**at_process)",
+          ]
+        : []),
       ...(model
         ? [
-            "# A Scheffé model's response at a blend: each term's coefficient times the product of its components.",
+            set
+              ? "# The model's response at a blend and these settings: each term's coefficient times the product of its factors."
+              : "# A Scheffé model's response at a blend: each term's coefficient times the product of its components.",
             'fitted = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}',
             `response = ${blended("grid", "fitted")}`,
           ]
         : [...knownProcess(process), "response = truth.mean(grid)"]),
-      ...(held ? [] : ["had = y.notna()  # the runs that have their result"]),
+      ...(held
+        ? []
+        : set
+          ? ["had = y.notna() & np.isclose(X[list(at_process)], list(at_process.values())).all(axis=1)  # the runs made at these settings"]
+          : ["had = y.notna()  # the runs that have their result"]),
       ...(model && best ? [`best = ${repr(Object.fromEntries(names.map((name) => [name, best[name]])))}  # the best blend, starred as on the page`] : []),
       "figure = go.Figure(",
       "    [",
       "        go.Scatterternary(",
       `            a=grid[${a}], b=grid[${b}], c=grid[${c}], mode="markers", name=${repr(model ? "Fitted response" : "True response")},`,
-      `            marker={"color": response, "colorscale": colorscale(${colourArgs()}), "size": 7, "colorbar": {"title": {"text": ${repr(axisWords(spec))}}}},`,
+      `            marker={"color": response, "colorscale": colorscale(${colourArgs()}), "size": 7, "colorbar": {"title": {"text": ${repr(axisWords(spec))}}}${set && ternary?.range ? `, "cmin": ${ternary.range[0]}, "cmax": ${ternary.range[1]}` : ""}},`,
       "        ),",
       ...(held
         ? []
@@ -822,10 +837,11 @@ const OWN_FIGURES = {
     ];
   },
   true_ternary: (title, spec, about) => OWN_FIGURES.ternary(title, spec, about, "true"),
-  cox: (title, spec, { cox }) => {
+  cox: (title, spec, { cox, processAt = null }) => {
     if (!cox) return null;
     const spans = Object.fromEntries(cox.traces.map((trace) => [trace.component, [trace.change[0], trace.change.at(-1)]]));
     const best = cox.through === "best";
+    const set = processAt?.length ? Object.fromEntries(processAt.map((p) => [p.name, p.coded])) : null;
     return [
       "import numpy as np",
       "import pandas as pd",
@@ -833,8 +849,9 @@ const OWN_FIGURES = {
       "",
       `# The figure "${title}": the fitted response as each component moves away from one blend along its`,
       "# Cox direction, on which the other components keep their proportions to each other.",
-      `through = pd.Series(${repr(cox.reference)})  # ${best ? "the best blend" : "the blend the effects are taken from"}`,
+      `through = pd.Series(${repr(cox.reference)})  # ${best ? "the best blend" : set ? "the centroid of the design's blends" : "the blend the effects are taken from"}`,
       `spans = ${repr(spans)}  # how far each component moves from it, as the page draws it`,
+      ...(set ? [`at_process = ${repr(set)}  # each process variable where the page draws the lines, coded: -1 low, +1 high`] : []),
       'fitted = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}',
       "figure = go.Figure()",
       "for name, (start, stop) in spans.items():",
@@ -842,8 +859,12 @@ const OWN_FIGURES = {
         ? "    change = np.unique(np.append(np.linspace(start, stop, 41), 0.0))  # and the best blend itself, at 0"
         : "    change = np.linspace(start, stop, 41)",
       "    share = through[name] + change",
-      "    blends = pd.DataFrame(np.outer((1 - share) / (1 - through[name]), through), columns=through.index)",
+      "    others, rest = through.drop(name), 1 - through[name]",
+      "    # The others keep their proportions to each other; with none of them in the blend, they share the change equally.",
+      "    kept = others / rest if rest > 1e-9 else pd.Series(1 / len(others), index=others.index)",
+      "    blends = pd.DataFrame(np.outer(1 - share, kept), columns=others.index)",
       "    blends[name] = share",
+      ...(set ? ["    blends = blends.assign(**at_process)"] : []),
       "    # A Scheffé model's response at a blend: each term's coefficient times the product of its components.",
       `    figure.add_scatter(x=change, y=${blended("blends", "fitted")}, mode="lines", name=name)`,
       ...shown("Change in a component's proportion", axisWords(spec)),
@@ -935,36 +956,52 @@ export function comparisonFigureCode({ asked = null, limits = [], label = null }
  * others keeping their proportions to each other so that the blend still sums to 1, and the change in the prediction.
  */
 function blendSensitivityCode(names, spec) {
-  const bound = (side) => names.map((name) => spec.factors.find((f) => f.name === name)[side]);
+  // With process variables, the components move along their Cox directions and each process variable moves alone.
+  const process = spec.factors.filter((f) => f.process && names.includes(f.name)).map((f) => f.name);
+  const components = names.filter((name) => !process.includes(name));
+  const bound = (side) => components.map((name) => spec.factors.find((f) => f.name === name)[side]);
+  const all = process.length > 0;
   return [
     "import plotly.graph_objects as go",
     "",
-    '# The figure "How tightly to hold each component": how much the prediction changes when one component moves 5%',
+    `# The figure "How tightly to hold each ${all ? "factor" : "component"}": how much the prediction changes when one component moves 5%`,
     "# of its range from the best blend, along its Cox direction: the others keep their proportions to each other, so",
     "# the blend still sums to 1. A component alone in the blend leaves the others to share the change equally.",
     'fitted = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}',
     "blend = at.iloc[0]",
-    `names = ${repr(names)}`,
+    `names = ${repr(components)}`,
     `low, high = ${repr(bound("low"))}, ${repr(bound("high"))}`,
     "rows = []",
     "for name, lowest, highest in zip(names, low, high, strict=True):",
-    "    others = [n for n in blend.index if n != name]",
+    all ? "    others = [n for n in names if n != name]" : "    others = [n for n in blend.index if n != name]",
     "    rest = 1 - blend[name]  # what the other components share",
     "    for change in (-0.05 * (highest - lowest), 0.05 * (highest - lowest)):",
     "        moved = blend.copy()",
     "        moved[others] = blend[others] * (rest - change) / rest if rest > 1e-9 else (rest - change) / len(others)",
     "        moved[name] = blend[name] + change",
     "        rows.append(moved)",
+    ...(all
+      ? [
+          "# A process variable moves alone, the blend as it is: 5% of its range is 0.1 in coded units.",
+          `process = ${repr(process)}`,
+          "for name in process:",
+          "    for step in (-0.1, 0.1):",
+          "        moved = blend.copy()",
+          "        moved[name] = blend[name] + step",
+          "        rows.append(moved)",
+          "names = [*names, *process]",
+        ]
+      : []),
     "moved = pd.DataFrame(rows)",
     `here = ${blended("at", "fitted")}.iloc[0]`,
-    `change = (${blended("moved", "fitted")} - here).tolist()  # lowered, then raised, for each component in turn`,
+    `change = (${blended("moved", "fitted")} - here).tolist()  # lowered, then raised, for each ${all ? "factor" : "component"} in turn`,
     "figure = go.Figure(",
     "    [",
     '        go.Bar(name="Lowered 5% of its range", y=names, x=change[0::2], orientation="h"),',
     '        go.Bar(name="Raised 5% of its range", y=names, x=change[1::2], orientation="h"),',
     "    ]",
     ")",
-    ...shown(`Change in the prediction: ${axisWords(spec)}`, "Component"),
+    ...shown(`Change in the prediction: ${axisWords(spec)}`, all ? "Factor" : "Component"),
   ].join("\n");
 }
 
@@ -1939,6 +1976,8 @@ export function bestCode(best, spec, model, complete = true) {
 function blendCode(best, spec, model, complete) {
   const response = spec.response || "y";
   const fitted = complete ? "X, y" : "X[done], y[done]";
+  // With process variables the region is of the blends and each process variable's range, which the model codes.
+  const process = withProcess(spec);
   return [
     "import pandas as pd",
     "from process_improve.experiments import DesignRegion, analyze_experiment, optimize_responses",
@@ -1954,10 +1993,14 @@ function blendCode(best, spec, model, complete) {
     "        }",
     "    ],",
     "    goals=[goal],",
-    "    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1",
+    process
+      ? "    region=DesignRegion(factors),  # the blends, and each process variable over its range"
+      : "    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1",
     ...argLine(levelArg(), 4),
     ')["desirability"]',
-    'print(best["optimal_coded"])  # the best blend: each component\'s proportion',
+    process
+      ? 'print(best["optimal_coded"])  # the best blend, and each process variable coded: -1 its low value, +1 its high'
+      : 'print(best["optimal_coded"])  # the best blend: each component\'s proportion',
     `print(best["predicted_responses"][${repr(response)}])  # what the model predicts there`,
     "",
     `# The prediction there, with its ${confidencePercent()} confidence interval for the mean and prediction interval for one new run.`,

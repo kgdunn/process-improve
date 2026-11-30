@@ -107,7 +107,10 @@ export function leadSentence(best, { label, units }) {
  */
 export function answerWords(best, { label, units }, { blend = false } = {}) {
   if (!best?.settings) return null;
-  const at = listed(best.settings.map((setting) => settingWords(setting, setting.units)));
+  const said = (settings) => listed(settings.map((setting) => settingWords(setting, setting.units)));
+  // A blend with process variables is blended of its components, then run at the settings of the process.
+  const process = blend ? processOf(best) : [];
+  const at = process.length ? `${said(best.settings.filter((setting) => !process.includes(setting)))}, and run it at ${said(process)}` : said(best.settings);
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
   const mean = best.confidence ? ` (${level} confidence interval for the mean: ${rangeWords(best.confidence, units)})` : "";
   const predicted = `${withUnit(best.predicted, units)}${mean}`;
@@ -189,7 +192,7 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
   if (best?.settings) {
     const numbers = `Leverage ${lev(best.leverage)}; the runs' is ${lev(best.max_leverage)} at most`;
     const beyond = (blend ? blendExtrapolation : extrapolationSentence)(best);
-    const within = `${blend ? "This blend lies" : "These settings lie"} where the runs can speak for the prediction.`;
+    const within = `${blend ? `${blendOf(best)} lies` : "These settings lie"} where the runs can speak for the prediction.`;
     const [state, title] = beyond ? ["look", "Beyond the runs"] : ["ok", "Within the runs' reach"];
     checks.push({ key: "reach", state, title, says: beyond || within, numbers });
   }
@@ -382,10 +385,18 @@ export function confirmationSentences(group, factors, { label, units }, where = 
  */
 export function blendLead(best, { label, units }) {
   const predicted = withUnit(best.predicted, units);
-  if (best.goal !== "target") return `This blend gives the ${SUPERLATIVE[best.goal]} ${label} the model predicts: ${predicted}.`;
-  if (best.reached) return `This blend gives ${label} on its target, ${withUnit(best.target, units)}, as the model predicts.`;
-  return `No blend within your bounds reaches the target of ${withUnit(best.target, units)}. This one comes closest: ${predicted}.`;
+  const blend = blendOf(best);
+  if (best.goal !== "target") return `${blend} gives the ${SUPERLATIVE[best.goal]} ${label} the model predicts: ${predicted}.`;
+  if (best.reached) return `${blend} gives ${label} on its target, ${withUnit(best.target, units)}, as the model predicts.`;
+  const none = processOf(best).length ? "No blend within your bounds, at any setting of the process," : "No blend within your bounds";
+  return `${none} reaches the target of ${withUnit(best.target, units)}. This one comes closest: ${predicted}.`;
 }
+
+/** The process variables of a best blend: its settings that are factors with a range. None for a mixture alone. */
+const processOf = (best) => (best.settings ?? []).filter((setting) => setting.kind === "numeric");
+
+/** What a sentence calls the best blend: with process variables, the blend is the best one at their settings. */
+const blendOf = (best) => (processOf(best).length ? "This blend, at these process settings," : "This blend");
 
 /**
  * Where a component's proportion lies, as the table of the best blend says it: at its lower or upper bound, and
@@ -405,12 +416,13 @@ export function blendWhere(setting, best = null, { label = "" } = {}) {
 export function blendSentences(best) {
   if (best.goal === "target") return best.reached ? ["Other blends reach the target too."] : [];
   if ((best.settings ?? []).some((s) => s.end)) return [];
-  return [`Every component is between its bounds: this blend is the ${best.goal === "maximize" ? "top" : "bottom"} of the fitted surface.`];
+  const all = processOf(best).length ? "Every component is between its bounds, and every process variable inside its range" : "Every component is between its bounds";
+  return [`${all}: this blend is the ${best.goal === "maximize" ? "top" : "bottom"} of the fitted surface.`];
 }
 
 /** What the panel says when the best blend leans on the model beyond the runs; else nothing. */
 export const blendExtrapolation = (best) =>
-  best.extrapolating ? "This blend lies beyond the runs, so the prediction leans on the model there: confirm it with a run." : "";
+  best.extrapolating ? `${blendOf(best)} lies beyond the runs, so the prediction leans on the model there: confirm it with a run.` : "";
 
 /** The caution when no test of a mixture's model finds anything clearly larger than the noise. */
 export const blendUnclearSaid = () =>
@@ -419,6 +431,9 @@ export const blendUnclearSaid = () =>
 /** What the chart of how tightly to weigh out each component moves: each along its Cox direction. */
 export const BLEND_SENSITIVITY =
   "Each component is moved with the others keeping their proportions to each other, so the blend still sums to 1.";
+
+/** The same chart of a blend with process variables: a process variable moves alone, the blend as it is. */
+export const BLEND_PROCESS_SENSITIVITY = `${BLEND_SENSITIVITY} Each process variable is moved alone.`;
 
 /**
  * How the confirmation runs weigh out the best blend: each proportion rounded, and the component that takes what the

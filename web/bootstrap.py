@@ -4603,8 +4603,8 @@ BLEND_PROCESS_NOTES = [
         "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
     ),
     (
-        "The best settings, What if, the settings for a target and the pictures over the blends are not yet offered "
-        "for a mixture with process variables: the fitted equation gives the response at any blend and setting."
+        "What if, the settings for a target and the balance of several responses are not yet offered for a mixture "
+        "with process variables: the fitted equation gives the response at any blend and setting."
     ),
 ]
 

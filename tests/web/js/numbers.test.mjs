@@ -123,6 +123,10 @@ describe("the triangle of three of four components or more", () => {
     setDecimalMark("comma");
     assert.match(CHARTS.ternary.caption(null, { blendHeld: { Wax: 0.25 } }), /with Wax held at 0,25; the other three share the rest/);
     assert.match(CHARTS.ternary.caption(null, {}), /the white dots are the runs\.$/, "of three components, as before");
+    // Of a mixture with process variables: the runs are those made at the settings chosen under the triangle.
+    const process = CHARTS.ternary.caption(null, { process: true, starred: true });
+    assert.match(process, /the white dots are the runs made at the process settings below, and the star the best blend\. The colors keep their meaning when you change a setting\.$/);
+    assert.match(CHARTS.cox.caption(null, { process: true }), /the lines cross at the reference blend\. The process is as set below\.$/);
   });
 
   test("the overlays over such a triangle name what is held, and draw no runs", () => {

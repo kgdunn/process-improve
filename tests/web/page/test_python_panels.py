@@ -419,6 +419,44 @@ def test_the_python_shown_reproduces_a_mixture_with_process_variables(api, node,
     assert "Intercept" not in coefficients_of(namespace)
 
 
+def with_process(api, goal: str = "maximize", target: float | None = None, **options: object) -> tuple[dict, dict]:
+    """Make a mixture with a process variable, 20 runs, its response given a goal; return it and its simulation."""
+    request = {"design_type": "mixture_process", "factors": WITH_PROCESS, "budget": 20, **options}
+    made = held_of(api.ok("api_make_design", request))
+    return aimed(made, goal, target), api.ok("api_simulate", {**made, "seed": 5})
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("enters", "goal", "target"),
+    [("crossed", "maximize", None), ("added", "minimize", None), ("crossed", "target", 53.0)],
+    ids=["crossed-maximize", "added-minimize", "crossed-target"],
+)
+def test_the_best_settings_code_of_a_mixture_with_process_variables_finds_the_page_s(api, node, enters, goal, target):
+    """The code searches the blends and the process variable's range together, on the model of both."""
+    held, simulation = with_process(api, goal, target, process_model=enters)
+    request = {**held, "responses": simulation["responses"]}
+    analysis, best = api.ok("api_analyze_runs", request), api.ok("api_best_settings", request)
+    assert [s["kind"] for s in best["settings"]] == ["component", "component", "component", "numeric"]
+    code = best_panel(node, held, simulation["responses"], (analysis, best), simulation)
+    assert "region=DesignRegion(factors),  # the blends, and each process variable over its range" in code
+    namespace = run(code)
+    assert_same_fit(namespace, analysis)
+    assert_same_best(namespace, best, held["spec"])
+    assert sum(list(namespace["best"]["optimal_coded"].values())[:3]) == pytest.approx(1.0)
+    # How tightly to hold each factor: its code moves each component along its Cox direction, and the thickness alone.
+    go = pytest.importorskip("plotly.graph_objects", reason="the page installs plotly for its first chart")
+    names = [s["name"] for s in best["sensitivity"]]
+    moves = javascript(node, source("python.js"), [("sensitivityCode", [names, held["spec"], analysis["formula"]])])[0]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(go.Figure, "show", lambda *_, **__: None)
+        run(moves, namespace)
+    assert namespace["names"] == names
+    expected = [change for s in best["sensitivity"] for change in (s["down"], s["up"])]
+    size = max(abs(v) for v in simulation["responses"])
+    np.testing.assert_allclose(namespace["change"], expected, rtol=1e-6, atol=1e-9 * size)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("request_", MIXTURES[1:3], ids=["lattice", "centroid"])
 def test_the_python_shown_reproduces_a_mixture_s_simulation_and_its_scheffe_fit(api, node, request_):
@@ -585,7 +623,9 @@ def assert_same_best(namespace: dict, best: dict, spec: dict) -> None:
     """Assert that the code's optimizer finds the page's best settings, and the page's prediction and intervals."""
     found = namespace["best"]
     for setting, factor in zip(best["settings"], spec["factors"], strict=True):
-        if setting["kind"] == "numeric":
+        if factor.get("process"):  # of a mixture: coded, as the model of the blend and the process holds it
+            assert found["optimal_coded"][setting["name"]] == pytest.approx(setting["coded"], abs=1e-6)
+        elif setting["kind"] == "numeric":
             tolerance = 1e-6 * (factor["high"] - factor["low"])
             assert found["optimal_actual"][setting["name"]] == pytest.approx(setting["value"], abs=tolerance)
         elif setting["kind"] == "component":  # a mixture's proportions, which its Scheffé model is fitted on
@@ -1833,6 +1873,62 @@ def test_a_mixture_s_triangle_code_stars_the_best_blend_as_the_page_does(api, no
     assert (star.name, star.marker.symbol) == ("Best blend", "star")
     for corner, factor in zip("abc", held["spec"]["factors"], strict=True):
         assert star[corner][0] == pytest.approx(best[factor["name"]])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("word", ["best", "low", "middle"])
+def test_the_triangles_of_a_mixture_with_process_variables_are_drawn_by_their_code(api, node, monkeypatch, word):
+    """Over the blends at the setting of the thickness the page draws them at, with the runs made at that setting."""
+    held, simulation = with_process(api)
+    responses = simulation["responses"]
+    request = {**held, "responses": responses}
+    analysis, best = api.ok("api_analyze_runs", request), api.ok("api_best_settings", request)["coded"]
+    chosen = {} if word == "best" else {"process_at": {"Thickness": word}}
+    plots = api.ok("api_plots", {**request, "truth": simulation["truth"], "best": best, **chosen})
+    ternary = plots["ternary"]
+    assert plots["held_best"] == (word == "best")
+    about = {
+        "process": simulation,
+        "ternary": ternary,
+        "processAt": plots["process_at"],
+        "best": best if plots["held_best"] else None,
+    }
+    steps = steps_of(held, responses, analysis, simulation)
+    for key, values in (("ternary", "fitted"), ("true_ternary", "true")):
+        surface, runs, *star = own_figure(node, monkeypatch, steps, key, held["spec"], about).data
+        for corner in "abc":
+            np.testing.assert_allclose(surface[corner], ternary["grid"][corner], atol=1e-9, err_msg=f"{key} {corner}")
+            np.testing.assert_allclose(runs[corner], ternary["runs"][corner], atol=1e-12)
+        np.testing.assert_allclose(surface.marker.color, ternary["grid"][values], rtol=1e-5, err_msg=key)
+        assert [surface.marker.cmin, surface.marker.cmax] == ternary["range"], "one scale at every setting"
+        assert len(star) == int(key == "ternary" and word == "best"), "the best blend, where it is the best"
+    assert len(ternary["runs"]["y"]) == (0 if word == "middle" else 10)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("through", ["the centroid", "the best blend"])
+def test_the_cox_lines_of_a_mixture_with_process_variables_are_drawn_by_their_code(api, node, monkeypatch, through):
+    four = [{"name": name, "low": None, "high": None, "units": ""} for name in "ABCD"]
+    speed = {"name": "Speed", "low": 100, "high": 300, "units": "rpm", "process": True}
+    request = {"design_type": "mixture_process", "factors": [*four, speed], "mixture_model": "scheffe_linear"}
+    held = aimed(held_of(api.ok("api_make_design", request)), "maximize")
+    responses = api.ok("api_simulate", {**held, "seed": 5})["responses"]
+    asked = {**held, "responses": responses}
+    analysis = api.ok("api_analyze_runs", asked)
+    best = api.ok("api_best_settings", asked)["coded"] if through == "the best blend" else None
+    plots = api.ok("api_plots", {**asked, **({"best": best} if best else {})})
+    cox = plots["cox"]
+    assert (cox.get("through") == "best") == (best is not None)
+    about = {"cox": cox, "processAt": plots["process_at"]}
+    drawn = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "cox", held["spec"], about)
+    assert [trace.name for trace in drawn.data] == [trace["component"] for trace in cox["traces"]]
+    for mine, theirs in zip(drawn.data, cox["traces"], strict=True):
+        np.testing.assert_allclose(mine.x, theirs["change"], atol=1e-6, err_msg=theirs["component"])
+        np.testing.assert_allclose(mine.y, theirs["fitted"], rtol=1e-5, err_msg=theirs["component"])
+    # The triangle of three of the four, the fourth held, at the same setting of the speed.
+    about = {"ternary": plots["ternary"], "processAt": plots["process_at"]}
+    (surface,) = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "ternary", held["spec"], about).data
+    np.testing.assert_allclose(surface.marker.color, plots["ternary"]["grid"]["fitted"], rtol=1e-5)
 
 
 @pytest.mark.slow

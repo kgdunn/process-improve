@@ -1242,6 +1242,9 @@ const RUN_MARKER = { symbol: "circle", size: 10, color: "#ffffff", line: { width
  * results were simulated, so the fitted and the true surface share one scale.
  */
 export function ternaryRange(ternary) {
+  // A triangle drawn at settings of process variables has the range over every setting: its colors then mean the same
+  // whichever it is drawn at (bootstrap._range_over_process).
+  if (ternary.range) return ternary.range;
   const values = [...ternary.grid.fitted, ...(ternary.grid.true ?? [])].filter(Number.isFinite);
   return [Math.min(...values), Math.max(...values)];
 }

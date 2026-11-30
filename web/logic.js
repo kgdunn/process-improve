@@ -1483,6 +1483,12 @@ export function simplerWords(found, fmt) {
 }
 
 
+/**
+ * What a triangle's caption adds for a mixture with process variables, drawn at the settings chosen under it: its
+ * color scale is the response's range over every setting (bootstrap._range_over_process).
+ */
+const PROCESS_COLORS = " The colors keep their meaning when you change a setting.";
+
 /** How the caption of a response surface says which two factors it is drawn over. */
 export const pairWords = (chosen, factors = []) =>
   factors.length === 2 ? "both factors" : chosen ? "the two factors you chose" : "the two factors with the largest main effects";
@@ -1538,12 +1544,13 @@ export const CHARTS = {
      * With the best blend found, a star marks it (``starred``). Of four components or more, the triangle is of three,
      * the others held (``blendHeld``, each name with its share): its corners are where one of the three takes all they share.
      */
-    caption: (_, { starred = false, blendHeld = null } = {}) =>
-      blendHeld
+    caption: (_, { starred = false, blendHeld = null, process = false } = {}) =>
+      (blendHeld
         ? `Each point is a blend, colored by the fitted response, with ${heldWords(blendHeld)}; the other three share the ` +
           `rest, and each corner is where one of them takes all of it${starred ? ". The star is the best blend" : ""}.`
         : "Each corner is a pure component and each point a blend, colored by the fitted response, over the blends the " +
-          `bounds allow; the white dots are the runs${starred ? ", and the star the best blend" : ""}.`,
+          `bounds allow; the white dots are the runs${process ? " made at the process settings below" : ""}` +
+          `${starred ? ", and the star the best blend" : ""}.`) + (process ? PROCESS_COLORS : ""),
   },
   true_ternary: {
     title: "True response over the blends",
@@ -1552,12 +1559,13 @@ export const CHARTS = {
   cox: {
     title: "Fitted response along each Cox direction",
     /** With the best blend found, the lines go through it and a star marks it (``starred``); else through the reference blend. */
-    caption: (_, { starred = false } = {}) =>
-      starred
+    caption: (_, { starred = false, process = false } = {}) =>
+      (starred
         ? "Each line changes one component's share of the best blend while the others keep their proportions to each " +
           "other; the lines cross at the best blend, which the star marks."
         : "Each line changes one component's share of the reference blend, the centroid of the design's blends, while " +
-          "the others keep their proportions to each other; the lines cross at the reference blend.",
+          "the others keep their proportions to each other; the lines cross at the reference blend.") +
+      (process ? " The process is as set below." : ""),
   },
   residuals: {
     title: "Residuals against fitted values",
