@@ -379,6 +379,46 @@ def test_the_design_code_reproduces_each_mixture_the_page_makes(api, node, reque
     np.testing.assert_allclose(made, run_sheet(design)[names], atol=1e-11)
 
 
+#: A mixture with a process variable: three components, two with bounds, and a thickness in its own units.
+WITH_PROCESS = [
+    {"name": "Zinc", "low": 0.2, "high": 0.6, "units": ""},
+    {"name": "Binder", "low": 0.2, "high": 0.6, "units": ""},
+    {"name": "Filler", "low": None, "high": 0.4, "units": ""},
+    {"name": "Thickness", "low": 40, "high": 80, "units": "um", "process": True},
+]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("enters", ["crossed", "added"])
+def test_the_python_shown_reproduces_a_mixture_with_process_variables(api, node, enters):
+    """The library's D-optimal design for the model, then its fit: each proportion as it is, the thickness coded."""
+    request = {"design_type": "mixture_process", "factors": WITH_PROCESS, "process_model": enters}
+    held = held_of(api.ok("api_make_design", request))
+    names = [f["name"] for f in held["spec"]["factors"]]
+    code = page_code(node, "designCode", held["spec"])
+    assert 'design_type="d_optimal"' in code
+    namespace = run(code)
+    assert [f.type == "mixture" for f in namespace["factors"]] == [True, True, True, False]
+    made = namespace["result"].design_actual[names].to_numpy(dtype=float)
+    np.testing.assert_allclose(made, run_sheet(held)[names], atol=1e-11)
+
+    simulation = api.ok("api_simulate", {**held, "seed": 5})
+    analysis = api.ok("api_analyze_runs", {**held, "responses": simulation["responses"]})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, simulation["responses"], simulation]),
+        ("analyseCode", [analysis["formula"], True]),
+    )
+    namespace = run(code)
+    np.testing.assert_allclose(namespace["y"], simulation["responses"], atol=1e-9)
+    thickness = (run_sheet(held)["Thickness"].astype(float) - 60) / 20
+    np.testing.assert_allclose(namespace["X"]["Thickness"], thickness, atol=1e-12)
+    np.testing.assert_allclose(namespace["X"][names[:3]], run_sheet(held)[names[:3]].astype(float), atol=1e-12)
+    assert_same_fit(namespace, analysis)
+    assert "Intercept" not in coefficients_of(namespace)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("request_", MIXTURES[1:3], ids=["lattice", "centroid"])
 def test_the_python_shown_reproduces_a_mixture_s_simulation_and_its_scheffe_fit(api, node, request_):
