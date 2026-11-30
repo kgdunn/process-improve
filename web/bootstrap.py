@@ -6670,12 +6670,13 @@ def _factor_axis(factor: dict) -> dict[str, Any]:
 
 
 def _dress_surface_3d(figure: dict, w: dict) -> None:
+    """Name a surface's axes, in the response's units. It has no color bar: its upright axis has the same numbers."""
     response = {"title": {"text": _with_units(w["label"], w["units"])}}
     for trace in figure["data"]:
         if w["transform"] is not None:
             z = np.asarray(trace["z"], float).tolist()
             trace["z"] = [[_put_back(v, w["transform"]) for v in row] for row in z]
-        trace["colorbar"] = response
+        trace["showscale"] = False  # a bar would say the upright axis twice, and take the room a narrow card lacks
     x, y = (_factor_axis(f) for f in w["drawn"])
     figure["layout"]["scene"] = {"xaxis": x, "yaxis": y, "zaxis": response}
 

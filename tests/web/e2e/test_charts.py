@@ -341,6 +341,18 @@ def test_a_figure_in_three_dimensions_starts_where_it_shows_the_most(page):
     assert page.locator("figure[data-chart=cube] .plot").evaluate(turn) == 25
 
 
+def test_a_surface_that_rises_away_from_the_reader_starts_as_its_flat_plot_reads(page):
+    """Over Temperature and Flow the yield rises with both: from 245 degrees the axes are as the flat plot has them."""
+    page.select_option("#contour-factor-2", "Flow")
+    page.wait_for_function("document.querySelector('#charts figcaption').textContent.includes('you chose')")
+    card = page.locator("figure[data-chart=contour]")
+    card.locator(".views button[data-view=surface_3d]").click()
+    page.wait_for_function("document.querySelector('figure[data-chart=contour] .plot').data[0].type === 'surface'")
+    turn = """(plot) => { const { x, y } = plot.layout.scene.camera.eye;
+      return Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360); }"""
+    assert card.locator(".plot").evaluate(turn) == 245, "the first factor left to right, the second front to back"
+
+
 def test_each_factor_s_effect_is_drawn_with_the_band_of_its_interval_which_its_caption_explains(page):
     open_more(page)
     card = page.locator("figure[data-chart=perturbation]")

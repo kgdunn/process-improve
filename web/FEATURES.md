@@ -707,6 +707,11 @@ Also:
   - *Details:* One of eight views, each 20 degrees off a diagonal of the scene, at one height:
     for a surface, the view the most of it faces; for points, the view that keeps the two
     closest of them furthest apart on the screen. No view looks down an axis or a diagonal.
+    A surface starts with its axes as its flat plot has them, the first factor from left to
+    right and the second from front to back, where that view shows at least 80% of what the
+    best view shows. Its axes' words stay in view in a card of any width: a long title takes
+    two lines, and a narrow card has smaller letters. It has no color bar, since its upright
+    axis has the same numbers.
 - **Step through the figures.** Use the window's arrows or the left and right keys.
 - **Lines named where they end.** A chart of four lines or fewer names each line at its end, in
   its color, beside the legend, where its card is wide enough.

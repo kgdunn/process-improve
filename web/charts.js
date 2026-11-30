@@ -141,6 +141,18 @@ export function wrapped(text, room, size = TITLE_SIZE) {
 const FLOOR = 2.33;
 const HEIGHT = 1.1;
 const SCENE_SHAPE = 0.9;
+/**
+ * The room a scene's axes take outside its cube, which Plotly cuts off at the edge of the figure. Their numbers
+ * and titles hang out at each side by about ``SCENE_HANG`` pixels, so the cube is fitted to the room less that. A
+ * title is broken into lines of about ``SCENE_TITLE`` pixels, which puts long units under their name. The camera
+ * looks at a point ``SCENE_DROP`` under the middle of the scene, which lifts the scene and leaves the titles under
+ * it in view.
+ */
+const SCENE_HANG = 50;
+const SCENE_HANG_SMALL = 40;
+const SCENE_TITLE = 100;
+const SCENE_DROP = -0.16;
+const SCENE_SMALL = 400;
 
 /**
  * The views a figure in three dimensions may start from, as angles round its upright axis, in degrees: 20 either
@@ -196,25 +208,39 @@ function apart({ x, y, z }, towards) {
 }
 
 /**
+ * The two views of VIEWS from which a surface reads as its flat plot does: its first factor from left to right, and
+ * its second from the front to the back, as the flat plot has it from the bottom to the top. A surface starts from
+ * the better of the two when that one shows at least ``NEAR_BEST`` of what the best view shows, so that a reader
+ * who switches from the flat plot finds the axes where they were.
+ */
+const AS_FLAT = [245, 295];
+const NEAR_BEST = 0.8;
+
+/**
  * Where a figure in three dimensions is first seen from, chosen from what it draws (``data``, its traces): of the
  * eight views of VIEWS, the one that shows the most. For a surface that is the view the most of it faces, which
  * stands the eye on its low side, so that it rises away from the reader and hides none of itself. For points, such
  * as the corners of a cube, it is the view that keeps the two closest of them furthest apart. A view takes the
  * place of one before it only by showing 2% more, so two that show the same, as a cube's do, keep the first.
+ *
+ * A surface has a flat plot beside it, and starts as that plot reads (AS_FLAT) where little is lost by it: a surface
+ * that rises toward the reader there hides itself, and keeps the view that shows the most.
  */
 export function startingEye(data = []) {
   const surface = data.find((t) => t.type === "surface" && Array.isArray(t.z?.[0]) && Array.isArray(t.x) && Array.isArray(t.y));
   const points = data.find((t) => t.type === "scatter3d" && String(t.mode ?? "").includes("markers") && t.x?.length > 1);
   const shows = surface ? (towards) => facing(surface, towards) : points ? (towards) => apart(points, towards) : () => 0;
   const far = Math.hypot(FLOOR, HEIGHT);
-  let best = null;
-  for (const degrees of VIEWS) {
+  const views = VIEWS.map((degrees) => {
     const turn = (degrees * Math.PI) / 180;
     const eye = { x: FLOOR * Math.cos(turn), y: FLOOR * Math.sin(turn), z: HEIGHT };
-    const shown = shows([eye.x / far, eye.y / far, eye.z / far]);
-    if (!best || shown > best.shown * 1.02) best = { eye, shown };
-  }
-  return best.eye;
+    return { degrees, eye, shown: shows([eye.x / far, eye.y / far, eye.z / far]) };
+  });
+  const most = (best, view) => (view.shown > best.shown * 1.02 ? view : best);
+  const best = views.reduce(most);
+  if (!surface) return best.eye;
+  const flat = views.filter((view) => AS_FLAT.includes(view.degrees)).reduce(most);
+  return flat.shown >= NEAR_BEST * best.shown ? flat.eye : best.eye;
 }
 
 /**
@@ -301,9 +327,17 @@ export function pageLayout(layout, height, colours = palette(), { width = 0, bar
   if (layout.scene) {
     // A chart in three dimensions has its axes in a scene of its own, and needs no room for the flat ones.
     const { xaxis, yaxis, zaxis } = layout.scene;
-    const back = width > bar ? Math.max(1, (SCENE_SHAPE * height) / (width - bar)) : 1;
-    const camera = { eye: { x: eye.x * back, y: eye.y * back, z: eye.z * back } };
-    restyled.scene = { camera, ...layout.scene, xaxis: axis(xaxis), yaxis: axis(yaxis), zaxis: axis(zaxis) };
+    // In a narrow room the cube is small and its axes' words are not: smaller letters, and fewer numbers up its side.
+    const small = width > 0 && width - bar < SCENE_SMALL;
+    const room = width - bar - 2 * (small ? SCENE_HANG_SMALL : SCENE_HANG);
+    const back = width > bar ? Math.max(1, (SCENE_SHAPE * height) / Math.max(room, 1)) : 1;
+    const camera = { eye: { x: eye.x * back, y: eye.y * back, z: eye.z * back }, center: { x: 0, y: 0, z: SCENE_DROP } };
+    const titled = (given, more = {}) => {
+      const dressed = axis(given, SCENE_TITLE);
+      if (!small) return dressed;
+      return { ...dressed, ...more, tickfont: { size: 10 }, title: { ...dressed.title, font: { size: 11 } } };
+    };
+    restyled.scene = { camera, ...layout.scene, xaxis: titled(xaxis), yaxis: titled(yaxis), zaxis: titled(zaxis, { nticks: 5 }) };
     restyled.margin = { l: 0, r: 0, t: 0, b: 0 };
   }
   delete restyled.width;
