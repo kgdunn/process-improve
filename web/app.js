@@ -11060,7 +11060,7 @@ $("#design-type").onchange = () => {
   renderStudyBar();
   saveDraft();
 };
-for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model"]) $(id).onchange = refreshDesign;
+for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"]) $(id).onchange = refreshDesign;
 $("#alpha_value").oninput = refreshDesign; // a typed distance can put every run but the center runs on one sphere
 $("#budget").oninput = () => {
   budgetEdited = $("#budget").value !== "";
