@@ -93,7 +93,7 @@ def test_a_renamed_factor_is_renamed_everywhere_and_its_runs_and_results_stay(pa
         assert "Heat" in words(shown), shown
         assert "Temperature" not in words(shown), shown
     assert chart(page, 1, "d => d.layout.xaxis.title.text") == "Heat (degC)"
-    assert "over Heat and Pressure" in page.locator("#charts figcaption").first.text_content()
+    assert [page.input_value(f"#contour-factor-{at}") for at in (1, 2)] == ["Heat", "Pressure"], "the surface's boxes"
     for panel in ("#py-design", "#py-run", "#py-analyse"):
         code = page.text_content(f"{panel} code")
         assert "Heat" in code, panel
