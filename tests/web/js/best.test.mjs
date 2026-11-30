@@ -472,9 +472,15 @@ describe("the response surface drawn through the best settings", () => {
     const caption = bestContourCaption(["T", "P"], { held: [{ name: "F", value: 18.0372 }], factors: FACTORS, starred: true });
     assert.equal(
       caption,
-      "Drawn over T and P, the two factors with the largest main effects, with F at 18.04 L/min, its best setting; " +
+      "Drawn over the two factors with the largest main effects, with F at 18.04 L/min, its best setting; " +
         "the star marks the best settings; the dots are the runs.",
     );
+  });
+
+  test("the factors' names are left to the axes and the boxes, and two factors are both of them", () => {
+    assert.match(bestContourCaption(["T", "P"], { factors: FACTORS, chosen: true }), /^Drawn over the two factors you chose;/);
+    const both = bestContourCaption(["T", "P"], { factors: FACTORS.slice(0, 2), starred: true });
+    assert.equal(both, "Drawn over both factors; the star marks the best settings; the dots are the runs.");
   });
 
   test("a level held, the limits shaded, and no star", () => {

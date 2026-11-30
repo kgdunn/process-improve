@@ -1,0 +1,1 @@
+- factori.al: the fitted response surface in three dimensions starts with its axes as its flat plot has them, the first factor from left to right and the second from front to back, where that view shows at least 80% of what the best view shows. A surface that rises toward the reader in that view keeps the view that shows the most.

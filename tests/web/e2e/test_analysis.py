@@ -296,7 +296,7 @@ def test_a_box_behnken_design_with_a_factor_named_i_is_made_analysed_and_drawn(b
     anova = page.locator("#statistician > .scroll table").last.locator("tbody tr td:first-child").all_text_contents()
     assert anova == [*terms, "Residual"]
     page.wait_for_function("document.querySelectorAll('#charts .js-plotly-plot').length === 4")
-    assert "over T and I" in page.locator("#charts figcaption").first.text_content()
+    assert [page.input_value(f"#contour-factor-{at}") for at in (1, 2)] == ["T", "I"], "the surface is drawn over them"
 
 
 def test_a_blocked_design_shows_each_run_s_block_and_fits_the_blocks(blank_page):

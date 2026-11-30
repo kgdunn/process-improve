@@ -525,7 +525,26 @@ describe("a card's layout", () => {
     test("the more of the surface a view faces, the better: the side it rises least from loses", () => {
       // Three times as steep along y as along x, in shares of each range: the eye stands nearer the y axis.
       assert.equal(turn(startingEye(surface((x, y) => (x - 150) / 50 + (3 * (y - 1)) / 2))), 245);
-      assert.equal(turn(startingEye(surface((x, y) => (3 * (x - 150)) / 50 + (y - 1) / 2))), 205);
+      // Nine times as steep along x: the eye stands nearer the x axis, where far more of it faces the reader.
+      assert.equal(turn(startingEye(surface((x, y) => (9 * (x - 150)) / 50 + (y - 1) / 2))), 205);
+    });
+
+    test("a surface starts as its flat plot reads where that view shows nearly as much as the best", () => {
+      // From 245 and 295 degrees the first factor runs left to right and the second front to back.
+      const peak = surface((x, y) => -(((x - 175) / 25) ** 2) - (y - 2) ** 2);
+      assert.equal(turn(startingEye(peak)), 245, "a peak in the middle looks the same from every side");
+      assert.equal(turn(startingEye(surface(() => 60))), 245, "as a flat surface does");
+      // Three times as steep along x as along y: 205 degrees shows the most, and 245 shows 81% of that.
+      assert.equal(turn(startingEye(surface((x, y) => (3 * (x - 150)) / 50 + (y - 1) / 2))), 245);
+      // Falling with x and rising with y: of the two, the one on its low side.
+      assert.equal(turn(startingEye(surface((x, y) => -(x - 150) / 50 + (3 * (y - 1)) / 2))), 295);
+    });
+
+    test("a surface that rises toward the reader in that view hides itself, and keeps the view that shows the most", () => {
+      // The worked example's shape: up with the first factor, down with the second. Its low side is at 115 to 155.
+      const tilted = surface((x, y) => (x - 150) / 50 - (y - 1) / 2);
+      assert.ok([115, 155].includes(turn(startingEye(tilted))));
+      assert.equal(turn(startingEye(surface((x, y) => -(y - 1)))), 65, "down with the second factor alone");
     });
 
     test("a cube's corners are seen 20 degrees off its diagonal, where they are furthest apart", () => {
@@ -540,7 +559,7 @@ describe("a card's layout", () => {
         assert.equal(eye.z, 1.1);
       }
       assert.equal(turn(startingEye([])), 25, "a figure with nothing to choose by");
-      assert.equal(turn(startingEye(surface(() => 60))), 25, "a flat surface faces every view alike");
+      assert.equal(turn(startingEye(surface(() => 60))), 245, "a flat surface faces every view alike: as its flat plot reads");
     });
 
     test("the layout takes the eye it is given, and a figure's own camera before it", () => {
@@ -555,14 +574,41 @@ describe("a card's layout", () => {
     const scene = { scene: { xaxis: { title: { text: "T" } } } };
     const eye = (room) => pageLayout(scene, 420, COLOURS, room).scene.camera.eye;
     assert.deepEqual(eye({ width: 800 }), eye({}), "a room wider than it is tall, as one not yet known");
-    assert.deepEqual(eye({ width: 0.9 * 420 }), eye({}), "a cube seen from a corner is 0.9 times as wide as tall");
-    const narrow = eye({ width: 339, bar: 64 });
-    const back = (0.9 * 420) / (339 - 64);
+    // A cube seen from a corner is 0.9 times as wide as tall, and its axes' numbers and titles hang 50px out at each side.
+    assert.deepEqual(eye({ width: 0.9 * 420 + 100 }), eye({}));
+    const narrow = eye({ width: 520, bar: 64 });
+    const back = (0.9 * 420) / (520 - 64 - 100);
     assert.ok(Math.abs(narrow.x / eye({}).x - back) < 1e-12);
     assert.ok(Math.abs(narrow.z / eye({}).z - back) < 1e-12, "back along the line it looks down");
+    const phone = eye({ width: 300 });
+    assert.ok(Math.abs(phone.x / eye({}).x - (0.9 * 420) / (300 - 80)) < 1e-12, "a narrow room's smaller letters hang 40px out");
     const turned = { scene: { camera: { eye: { x: 2, y: 0, z: 0 } } } };
     assert.deepEqual(pageLayout(turned, 420, COLOURS, { width: 300 }).scene.camera.eye, { x: 2, y: 0, z: 0 }, "a figure's own camera is kept");
     assert.deepEqual(pageLayout(scene, 420, COLOURS).margin, { l: 0, r: 0, t: 0, b: 0 });
+  });
+
+  test("a scene's axes keep their words in view: long titles on two lines, and the scene lifted over those under it", () => {
+    const named = (text) => ({ title: { text } });
+    const scene = { scene: { xaxis: named("Temperature [degC]"), yaxis: named("Flow [L/min]"), zaxis: named("Yield [%]") } };
+    const wide = pageLayout(scene, 420, COLOURS, { width: 600 }).scene;
+    assert.equal(wide.xaxis.title.text, "Temperature<br>[degC]", "the units under a long name");
+    assert.equal(wide.yaxis.title.text, "Flow [L/min]", "a short title on one line");
+    assert.deepEqual(wide.camera.center, { x: 0, y: 0, z: -0.16 }, "the camera looks under the middle, which lifts the scene");
+    assert.equal(wide.zaxis.nticks, undefined);
+    assert.equal(wide.xaxis.tickfont, undefined, "the figure's own letters where there is room");
+  });
+
+  test("in a narrow room a scene has smaller letters, and fewer numbers up its side", () => {
+    const named = (text) => ({ title: { text } });
+    const scene = { scene: { xaxis: named("Temperature [degC]"), yaxis: named("Flow [L/min]"), zaxis: named("Yield [%]") } };
+    const narrow = pageLayout(scene, 340, COLOURS, { width: 300 }).scene;
+    for (const axis of [narrow.xaxis, narrow.yaxis, narrow.zaxis]) {
+      assert.deepEqual([axis.tickfont.size, axis.title.font.size], [11, 12]);
+    }
+    assert.deepEqual([narrow.zaxis.nticks, narrow.xaxis.nticks], [5, undefined], "the upright axis alone has fewer numbers");
+    assert.equal(narrow.xaxis.title.text, "Temperature<br>[degC]");
+    const beside = pageLayout(scene, 340, COLOURS, { width: 440, bar: 64 }).scene;
+    assert.equal(beside.xaxis.tickfont.size, 11, "a color bar takes its width from the room");
   });
 });
 

@@ -1456,7 +1456,8 @@ export function simplerWords(found, fmt) {
 
 
 /** How the caption of a response surface says which two factors it is drawn over. */
-export const pairWords = (chosen) => (chosen ? "the two factors you chose" : "the two factors with the largest main effects");
+export const pairWords = (chosen, factors = []) =>
+  factors.length === 2 ? "both factors" : chosen ? "the two factors you chose" : "the two factors with the largest main effects";
 
 /**
  * Every chart of Learn, in the order the page draws them: its heading (``title``); what it shows and how to read
@@ -1483,16 +1484,19 @@ export const CHARTS = {
     /**
      * With limits on the settings the surface is grayed where a setting cannot be run, and when the
      * center of the ranges cannot be run, the others are held at a central setting that can (``held``,
-     * in their own units).
+     * in their own units). The two factors are named on the axes and in the boxes under the surface, so the
+     * caption does not name them again. A study of two factors has no others to hold.
      */
-    caption: (pair, { shaded = false, held = [], factors = [], chosen = false } = {}) => {
+    caption: (_, { shaded = false, held = [], factors = [], chosen = false } = {}) => {
       const units = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
       const others = held.length
         ? `, with ${listNames(held.map((h) => `${h.name} at ${inUnits(h.value, units[h.name])}`))}, since the center of ` +
           "the ranges cannot be run"
-        : ", with the others at their center";
+        : factors.length === 2
+          ? ""
+          : ", with the others at their center";
       const grey = shaded ? "; gray: settings outside your limits" : "";
-      return `Drawn over ${pair.join(" and ")}, ${pairWords(chosen)}${others}${grey}; the dots are the runs.`;
+      return `Drawn over ${pairWords(chosen, factors)}${others}${grey}; the dots are the runs.`;
     },
   },
   true_contour: {
@@ -1587,7 +1591,7 @@ export const CHARTS = {
   surface_3d: {
     title: "Fitted response surface, in three dimensions",
     view: "contour",
-    caption: (pair) => `The same surface, over ${pair.join(" and ")}, as a shape to turn: drag it.`,
+    caption: "The same surface, as a shape to turn: drag it.",
   },
   // A figure in three dimensions is small on a card two to a row: it takes a row of its own, after the cards that
   // share theirs, so that none of those stands beside a gap (#1242).
@@ -1640,6 +1644,40 @@ export const TOUR = [
     look: "Look at what the results call for: a few runs along the path where the yield rises fastest, or a new study with the ranges moved.",
   },
 ];
+
+/**
+ * "Why this step?", over each stage of a study of the reader's own: what TOUR says of the worked example, said of any
+ * study, by stage. ``why`` says what the stage is for, and ``how`` what to do there. Each holds for a study made
+ * here and for one read from a table the reader has.
+ */
+export const WHY = {
+  plan: {
+    why:
+      "A study starts from a question: what you measure, and the factors, the settings that might change it. " +
+      "Changing one factor at a time takes more runs and cannot show how the factors act together, so the runs are " +
+      "planned to change all of them at once.",
+    how: "Name what you measure, then each factor and how far you are willing to move it. Then choose a design: each says how many runs it takes and what it can tell you.",
+  },
+  run: {
+    why:
+      "Each row is one run: the settings to set, and the result measured there. A design's runs are put in a random " +
+      "order, so that a drift over the day, such as a warming room or a tiring operator, is not taken for the effect " +
+      "of a factor.",
+    how: "Make the runs in the order shown, and type each result in as you get it.",
+  },
+  learn: {
+    why:
+      "A model is fitted to your results: an equation that gives the result at any settings inside the ranges, also " +
+      "at settings you never ran. It says which factors matter, by how much, and how sure that is.",
+    how: "Read the answer first, at the top. Then look at what each factor does, and at the charts under it.",
+  },
+  next: {
+    why:
+      "One experiment seldom ends the search. The best settings may lie outside the ranges you tried, or the results " +
+      "may leave a question that a few more runs can settle.",
+    how: "Look at what your results call for: confirm the best settings with a run, move toward better ones, or stop.",
+  },
+};
 
 /** Each chart's heading, and what each shows and how to read it: read from CHARTS. */
 export const TITLES = Object.fromEntries(Object.entries(CHARTS).map(([key, chart]) => [key, chart.title]));

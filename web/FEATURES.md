@@ -637,6 +637,10 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **Fitted response surface.** A map of the response over two factors of your choice, the
   others held at the best settings. A switch under it, 2D or 3D, draws it in three dimensions.
   ![](chart-pictures/contour.webp)
+  - *Details:* Two boxes under the chart choose the two factors. They share one line with
+    their words where the card has room, and take a line each where it has not. The caption
+    says which two they are (the largest effects, or your choice) and leaves their names to
+    the axes and the boxes.
 - **True response surface.** With simulated results: the true process, on the fitted
   surface's color scale.
   ![](chart-pictures/true_contour.webp)
@@ -703,6 +707,11 @@ Also:
   - *Details:* One of eight views, each 20 degrees off a diagonal of the scene, at one height:
     for a surface, the view the most of it faces; for points, the view that keeps the two
     closest of them furthest apart on the screen. No view looks down an axis or a diagonal.
+    A surface starts with its axes as its flat plot has them, the first factor from left to
+    right and the second from front to back, where that view shows at least 80% of what the
+    best view shows. Its axes' words stay in view in a card of any width: a long title takes
+    two lines, and a narrow card has smaller letters. It has no color bar, since its upright
+    axis has the same numbers.
 - **Step through the figures.** Use the window's arrows or the left and right keys.
 - **Lines named where they end.** A chart of four lines or fewer names each line at its end, in
   its color, beside the legend, where its card is wide enough.
@@ -1021,6 +1030,12 @@ Also:
     study of your own. The note follows a stage chosen by its tab. On a phone the button reads
     "Guide me", and stands in place of "Run again". The walkthrough ends when another study
     takes the page, and is not kept over a reload.
+- **"Why this step?" on a study of your own.** One line over each stage opens a note that
+  says why the stage is there and what to do in it.
+  - *Details:* What the walkthrough says of the worked example, said of any study. The note
+    is closed until you ask for it, is headed by its stage as the bar shows it, and follows
+    the stage on show, open or closed as you left it. The worked example offers its
+    walkthrough in its place, and a first visit its welcome.
 - **Practice on a known process.** It shows the true model beside the fitted one.
 - **The user guide.** This list, as a page of the app. A point that ends with Show me
   opens the app on an example of it, at the part of the page that has it. Each of the 17

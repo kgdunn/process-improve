@@ -329,6 +329,7 @@ import {
   withResponses,
   withUnits,
   TOUR,
+  WHY,
 } from "./logic.js";
 import {
   CAMPAIGN_VERSION,
@@ -840,6 +841,19 @@ function showPhase(phase) {
   if (top < 0) window.scrollBy({ top, behavior: "instant" });
   if (phase === "plan") scheduleCandidates();
   renderTour();
+  renderWhy();
+}
+
+/**
+ * "Why this step?": the note of the stage on show, for a study of the reader's own (logic.js WHY). It is closed until
+ * it is asked for, and from one stage to the next it stays as the reader left it.
+ */
+function renderWhy() {
+  const { why, how } = WHY[state.phase];
+  $("#why-note").className = `tour stage-${state.phase}`; // the stage's color (style.css --stage)
+  $("#why-stage").textContent = TOUR.find((step) => step.phase === state.phase).stage;
+  $("#why-why").textContent = why;
+  $("#why-how").textContent = how;
 }
 
 /**
@@ -5967,7 +5981,7 @@ function moreCharts(keys, figures, captioned, version, python) {
  * It is a way of looking and no part of the study, so it is not saved with one.
  */
 function contourPicker(plots) {
-  const row = el("p", "hint contour-picker", "");
+  const box = el("div", "hint contour-picker", "");
   const redraw = (focus) => {
     const request = analysisRequest();
     // The picker is drawn again with the charts: the keyboard stays where it was, or goes to the first box.
@@ -5990,7 +6004,10 @@ function contourPicker(plots) {
       redraw(`#${select.id}`);
     };
   });
-  row.append("Draw it over ", selects[0], " and ", selects[1]);
+  // The words and the two boxes: one line where the card has the room, else a line each (style.css).
+  const row = el("p", "contour-picker__row", "");
+  row.append(el("span", "", "Draw it over"), ...selects);
+  box.append(row);
   if (plots.contour_chosen) {
     const back = el("button", "link", "Back to the two largest effects");
     back.type = "button";
@@ -5999,9 +6016,9 @@ function contourPicker(plots) {
       delete state.contourPairs[state.shown];
       redraw(`#${selects[0].id}`); // the button goes with the choice it took back: the first box takes the keyboard
     };
-    row.append(". ", back);
+    box.append(back);
   }
-  return row;
+  return box;
 }
 
 /**
@@ -11099,6 +11116,7 @@ for (const id of ["#n_center_points", "#resolution"]) for (const kind of ["input
 // A reader sent a link to the worked example lands in its results, far from the menu: the way to a study of their own
 // is in the example's own banner.
 $("#example-new").onclick = () => $("#new-study").click();
+renderWhy(); // the note of the stage the page opens on
 $("#tour-start").onclick = () => {
   state.touring = true;
   showPhase(TOUR[0].phase);

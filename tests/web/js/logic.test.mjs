@@ -181,6 +181,7 @@ import {
   codedLevel,
   spacePoints,
   TOUR,
+  WHY,
 } from "../../../web/logic.js";
 
 describe("the version of the app", () => {
@@ -670,9 +671,13 @@ describe("words and numbers", () => {
     assert.match(PICKED_WORDS, /^The terms of this model were picked from these same results/);
   });
 
-  test("the captions name the factors drawn", () => {
-    assert.match(CAPTIONS.contour(["T", "P"]), /over T and P, the two factors with the largest main effects/);
-    assert.match(CAPTIONS.contour(["F", "T"], { chosen: true }), /over F and T, the two factors you chose/);
+  test("the surface's caption says which two factors, and leaves their names to the axes and the boxes", () => {
+    assert.match(CAPTIONS.contour(["T", "P"]), /^Drawn over the two factors with the largest main effects, with the others/);
+    assert.match(CAPTIONS.contour(["F", "T"], { chosen: true }), /^Drawn over the two factors you chose, with the others/);
+    assert.doesNotMatch(CAPTIONS.contour(["T", "P"]), /T and P/);
+    assert.equal(CAPTIONS.surface_3d, "The same surface, as a shape to turn: drag it.");
+    const both = [{ name: "T" }, { name: "P" }];
+    assert.equal(CAPTIONS.contour(["T", "P"], { factors: both }), "Drawn over both factors; the dots are the runs.", "none to hold");
     assert.deepEqual([chartHeight("contour"), chartHeight("cube")], [340, 420]);
     assert.deepEqual([chartHeight("cube", 1200), chartHeight("cube", 360), chartHeight("contour", 1200)], [540, 420, 340], "a scene on a row of its own, on a desk");
     for (const key of MORE_CHARTS) {
@@ -696,12 +701,12 @@ describe("words and numbers", () => {
     const factors = [{ name: "F", units: "L/min" }];
     assert.equal(
       CAPTIONS.contour(["T", "P"], { shaded: true, held: [], factors }),
-      "Drawn over T and P, the two factors with the largest main effects, with the others at their center; gray: " +
+      "Drawn over the two factors with the largest main effects, with the others at their center; gray: " +
         "settings outside your limits; the dots are the runs.",
     );
     assert.equal(
       CAPTIONS.contour(["T", "P"], { shaded: true, held: [{ name: "F", value: 16.666666667 }], factors }),
-      "Drawn over T and P, the two factors with the largest main effects, with F at 16.67 L/min, since the center " +
+      "Drawn over the two factors with the largest main effects, with F at 16.67 L/min, since the center " +
         "of the ranges cannot be run; gray: settings outside your limits; the dots are the runs.",
     );
   });
@@ -2158,5 +2163,32 @@ describe("the walkthrough of the worked example", () => {
     assert.match(TOUR[0].why, /highest yield.*temperature, pressure and flow/);
     assert.match(TOUR[0].why, /one at a time/);
     assert.match(TOUR.at(-1).why, /edge of the ranges/);
+  });
+});
+
+describe('"Why this step?", on a study of the reader\'s own', () => {
+  test("it has a note for each stage the walkthrough has", () => {
+    assert.deepEqual(Object.keys(WHY), TOUR.map((step) => step.phase));
+  });
+
+  test("each note says why the stage is there, then what to do, in whole sentences", () => {
+    for (const [stage, { why, how }] of Object.entries(WHY)) {
+      for (const text of [why, how]) {
+        assert.match(text, /^[A-Z].*\.$/, `${stage}: ${text}`);
+        assert.ok(!text.includes("\u2014"), `${stage}: no dash for a pause`);
+      }
+      assert.ok(why.split(" ").length <= 60, `${stage}: a note is short`);
+    }
+  });
+
+  test("no note speaks of the worked example: each holds for any study", () => {
+    for (const [stage, { why, how }] of Object.entries(WHY)) {
+      assert.doesNotMatch(`${why} ${how}`, /reactor|yield|temperature|pressure|flow|15 runs|simulated/i, stage);
+    }
+  });
+
+  test("the first note says why the runs are planned, as the walkthrough's does", () => {
+    assert.match(WHY.plan.why, /one factor at a time takes more runs/);
+    assert.match(TOUR[0].why, /one at a time takes more runs/);
   });
 });

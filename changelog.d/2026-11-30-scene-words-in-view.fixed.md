@@ -1,0 +1,1 @@
+- factori.al: a figure in three dimensions keeps the words of its axes in view in a card of any width. A long axis title takes two lines, the scene is lifted over the titles under it, and in a narrow card the letters are smaller and the upright axis has fewer numbers. The fitted surface in three dimensions has no color bar: its upright axis has the same numbers.
