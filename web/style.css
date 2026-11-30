@@ -715,7 +715,13 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .tour__count { margin-left: 4px; font-size: 0.82rem; font-weight: 400; color: var(--muted); }
 /* The way on wears the color of the stage it leads to, as the workspace's buttons to a stage do (#generate). */
 .tour .primary { background: var(--stage); border-color: var(--stage); }
-.tour #tour-look { color: var(--muted); }
+.tour #tour-look, .tour #why-how { color: var(--muted); }
+/* "Why this step?": one quiet line over the stage, which opens the stage's note. It is not beside the worked example's
+   banner, which offers the walkthrough, nor beside a first visit's welcome, which says the four steps. */
+.why { margin: 10px 0 0; }
+.why > summary { width: fit-content; font-size: 0.9rem; }
+.why > .tour { margin-top: 6px; }
+#welcome:not([hidden]) ~ .why, #demo-banner:not([hidden]) ~ .why { display: none; }
 .tour .actions { margin-top: 10px; }
 /* How the results come in, in Run: a fold like the one over it ("One run at a time"). */
 .run-how > summary { font-weight: 600; }

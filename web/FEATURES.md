@@ -1025,6 +1025,12 @@ Also:
     study of your own. The note follows a stage chosen by its tab. On a phone the button reads
     "Guide me", and stands in place of "Run again". The walkthrough ends when another study
     takes the page, and is not kept over a reload.
+- **"Why this step?" on a study of your own.** One line over each stage opens a note that
+  says why the stage is there and what to do in it.
+  - *Details:* What the walkthrough says of the worked example, said of any study. The note
+    is closed until you ask for it, is headed by its stage as the bar shows it, and follows
+    the stage on show, open or closed as you left it. The worked example offers its
+    walkthrough in its place, and a first visit its welcome.
 - **Practice on a known process.** It shows the true model beside the fitted one.
 - **The user guide.** This list, as a page of the app. A point that ends with Show me
   opens the app on an example of it, at the part of the page that has it. Each of the 17

@@ -1645,6 +1645,40 @@ export const TOUR = [
   },
 ];
 
+/**
+ * "Why this step?", over each stage of a study of the reader's own: what TOUR says of the worked example, said of any
+ * study, by stage. ``why`` says what the stage is for, and ``how`` what to do there. Each holds for a study made
+ * here and for one read from a table the reader has.
+ */
+export const WHY = {
+  plan: {
+    why:
+      "A study starts from a question: what you measure, and the factors, the settings that might change it. " +
+      "Changing one factor at a time takes more runs and cannot show how the factors act together, so the runs are " +
+      "planned to change all of them at once.",
+    how: "Name what you measure, then each factor and how far you are willing to move it. Then choose a design: each says how many runs it takes and what it can tell you.",
+  },
+  run: {
+    why:
+      "Each row is one run: the settings to set, and the result measured there. A design's runs are put in a random " +
+      "order, so that a drift over the day, such as a warming room or a tiring operator, is not taken for the effect " +
+      "of a factor.",
+    how: "Make the runs in the order shown, and type each result in as you get it.",
+  },
+  learn: {
+    why:
+      "A model is fitted to your results: an equation that gives the result at any settings inside the ranges, also " +
+      "at settings you never ran. It says which factors matter, by how much, and how sure that is.",
+    how: "Read the answer first, at the top. Then look at what each factor does, and at the charts under it.",
+  },
+  next: {
+    why:
+      "One experiment seldom ends the search. The best settings may lie outside the ranges you tried, or the results " +
+      "may leave a question that a few more runs can settle.",
+    how: "Look at what your results call for: confirm the best settings with a run, move toward better ones, or stop.",
+  },
+};
+
 /** Each chart's heading, and what each shows and how to read it: read from CHARTS. */
 export const TITLES = Object.fromEntries(Object.entries(CHARTS).map(([key, chart]) => [key, chart.title]));
 export const CAPTIONS = Object.fromEntries(

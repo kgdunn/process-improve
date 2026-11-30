@@ -1,0 +1,1 @@
+- factori.al: "Why this step?", one line over each stage of a study of your own, opens a note that says why the stage is there and what to do in it. It is what the walkthrough says of the worked example, said of any study, and it follows the stage on show.

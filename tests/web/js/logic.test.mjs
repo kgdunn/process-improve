@@ -181,6 +181,7 @@ import {
   codedLevel,
   spacePoints,
   TOUR,
+  WHY,
 } from "../../../web/logic.js";
 
 describe("the version of the app", () => {
@@ -2162,5 +2163,32 @@ describe("the walkthrough of the worked example", () => {
     assert.match(TOUR[0].why, /highest yield.*temperature, pressure and flow/);
     assert.match(TOUR[0].why, /one at a time/);
     assert.match(TOUR.at(-1).why, /edge of the ranges/);
+  });
+});
+
+describe('"Why this step?", on a study of the reader\'s own', () => {
+  test("it has a note for each stage the walkthrough has", () => {
+    assert.deepEqual(Object.keys(WHY), TOUR.map((step) => step.phase));
+  });
+
+  test("each note says why the stage is there, then what to do, in whole sentences", () => {
+    for (const [stage, { why, how }] of Object.entries(WHY)) {
+      for (const text of [why, how]) {
+        assert.match(text, /^[A-Z].*\.$/, `${stage}: ${text}`);
+        assert.ok(!text.includes("\u2014"), `${stage}: no dash for a pause`);
+      }
+      assert.ok(why.split(" ").length <= 60, `${stage}: a note is short`);
+    }
+  });
+
+  test("no note speaks of the worked example: each holds for any study", () => {
+    for (const [stage, { why, how }] of Object.entries(WHY)) {
+      assert.doesNotMatch(`${why} ${how}`, /reactor|yield|temperature|pressure|flow|15 runs|simulated/i, stage);
+    }
+  });
+
+  test("the first note says why the runs are planned, as the walkthrough's does", () => {
+    assert.match(WHY.plan.why, /one factor at a time takes more runs/);
+    assert.match(TOUR[0].why, /one at a time takes more runs/);
   });
 });

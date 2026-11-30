@@ -329,6 +329,7 @@ import {
   withResponses,
   withUnits,
   TOUR,
+  WHY,
 } from "./logic.js";
 import {
   CAMPAIGN_VERSION,
@@ -840,6 +841,19 @@ function showPhase(phase) {
   if (top < 0) window.scrollBy({ top, behavior: "instant" });
   if (phase === "plan") scheduleCandidates();
   renderTour();
+  renderWhy();
+}
+
+/**
+ * "Why this step?": the note of the stage on show, for a study of the reader's own (logic.js WHY). It is closed until
+ * it is asked for, and from one stage to the next it stays as the reader left it.
+ */
+function renderWhy() {
+  const { why, how } = WHY[state.phase];
+  $("#why-note").className = `tour stage-${state.phase}`; // the stage's color (style.css --stage)
+  $("#why-stage").textContent = TOUR.find((step) => step.phase === state.phase).stage;
+  $("#why-why").textContent = why;
+  $("#why-how").textContent = how;
 }
 
 /**
@@ -11102,6 +11116,7 @@ for (const id of ["#n_center_points", "#resolution"]) for (const kind of ["input
 // A reader sent a link to the worked example lands in its results, far from the menu: the way to a study of their own
 // is in the example's own banner.
 $("#example-new").onclick = () => $("#new-study").click();
+renderWhy(); // the note of the stage the page opens on
 $("#tour-start").onclick = () => {
   state.touring = true;
   showPhase(TOUR[0].phase);

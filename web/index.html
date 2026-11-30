@@ -200,6 +200,17 @@
       <button type="button" id="tour-end" class="link">End the walkthrough</button>
     </p>
   </aside>
+  <!-- "Why this step?", over each stage of a study of the reader's own (app.js renderWhy; logic.js WHY): what the
+       walkthrough says of the worked example, said of any study. It is closed until it is asked for. The worked
+       example offers its walkthrough and a first visit has its welcome, so it is beside neither (style.css). -->
+  <details id="why" class="why">
+    <summary>Why this step?</summary>
+    <div id="why-note" class="tour">
+      <p class="tour__step"><span class="tour__point" aria-hidden="true"></span><span id="why-stage"></span></p>
+      <p id="why-why"></p>
+      <p id="why-how"></p>
+    </div>
+  </details>
   <p id="campaign-banner" class="banner" role="status" hidden></p>
 
   <div id="workspace" class="workspace" data-phase="plan">
