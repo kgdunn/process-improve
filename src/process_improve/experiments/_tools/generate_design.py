@@ -199,7 +199,9 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
         "Continuous factors require 'low' and 'high' bounds. Categorical factors require 'levels'. "
         "If design_type is not specified, one is auto-selected based on the number of factors and budget. "
         "Returns the design matrix in both coded (-1/+1) and actual units, run order, and metadata, "
-        "including metadata['region'] to pass on to evaluate_design and optimize_responses."
+        "including metadata['region'] to pass on to evaluate_design and optimize_responses. "
+        "The rows are already in the randomized order to run them: use them as they are listed. "
+        "run_order[i] is the place row i had in the standard order, for reference, and is not to be applied again."
     ),
     input_model=GenerateDesignInput,
     rng={"uses_rng": True, "seed_param": "random_state", "default_seed": 42},

@@ -62,8 +62,9 @@ python scripts/doe_tool.py call generate_design --input design_spec.json --outpu
 
 with `design_type: "fractional_factorial"`, `resolution: 4`,
 `n_center_points: 0`. Returned 16 runs, 7 factors, declared resolution 4, with
-both `design_coded` and `design_actual` (real units) plus a randomized
-`run_order`.
+both `design_coded` and `design_actual` (real units), their rows already in the
+randomized order to run them. `run_order` gives each row's place in the standard
+order, for reference.
 
 ## 4. Verify
 
@@ -95,8 +96,9 @@ turns out to matter, a follow-up will be needed to say which one it is.*
 
 ## 5. Run sheet
 
-Hand over `design_actual` in real units, ordered by `run_order`, with an empty
-Yield column. Stress that the order is deliberate and should not be
+Hand over `design_actual` in real units, in the order its rows are listed, with
+an empty Yield column: the rows are already in the randomized run order, so do
+not sort them by `run_order`. Stress that the order is deliberate and should not be
 rearranged for convenience: it is what protects the results against drift.
 
 ## 6. Analyze
