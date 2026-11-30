@@ -127,14 +127,14 @@ def test_the_charts_are_in_the_reader_s_words_and_units(api, held, simulated):
     pytest.importorskip("plotly", reason="the page installs plotly for its first chart")
     result = api.ok("api_plots", {**held, "responses": simulated["responses"], "truth": simulated["truth"]})
     contour = json.loads(result["figures"]["contour"])
-    assert contour["layout"]["xaxis"]["title"]["text"] == "T (degC)"
+    assert contour["layout"]["xaxis"]["title"]["text"] == "T [degC]"
     assert contour["layout"]["xaxis"]["ticktext"] == ["150", "175", "200"]
     assert contour["layout"]["xaxis"]["tickvals"] == [-1, 0, 1]
-    assert contour["layout"]["yaxis"]["title"]["text"] == "P (bar)"
-    assert contour["data"][0]["colorbar"]["title"]["text"] == "Yield (%)"
+    assert contour["layout"]["yaxis"]["title"]["text"] == "P [bar]"
+    assert contour["data"][0]["colorbar"]["title"]["text"] == "Yield [%]"
     residuals = json.loads(result["figures"]["residuals"])
-    assert residuals["layout"]["xaxis"]["title"]["text"] == "Fitted Yield (%)"
-    assert residuals["layout"]["yaxis"]["title"]["text"] == "Residual (%)"
+    assert residuals["layout"]["xaxis"]["title"]["text"] == "Fitted Yield [%]"
+    assert residuals["layout"]["yaxis"]["title"]["text"] == "Residual [%]"
 
 
 def test_a_categorical_axis_is_marked_with_its_labels(api):
@@ -146,4 +146,4 @@ def test_a_categorical_axis_is_marked_with_its_labels(api):
     contour = json.loads(result["figures"]["contour"])
     axes = {contour["layout"][a]["title"]["text"]: contour["layout"][a] for a in ("xaxis", "yaxis")}
     assert axes["S"]["ticktext"] == ["old", "new"]
-    assert axes["T (degC)"]["ticktext"] == ["150", "175", "200"]
+    assert axes["T [degC]"]["ticktext"] == ["150", "175", "200"]

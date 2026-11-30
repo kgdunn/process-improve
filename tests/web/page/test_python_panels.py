@@ -1382,7 +1382,7 @@ def test_the_map_s_code_draws_the_surface_the_page_draws(api, node, monkeypatch,
     (contour,) = made["fig"].data
     assert list(contour.x) == pytest.approx(drawn["x"])
     assert list(contour.y) == pytest.approx(drawn["y"])
-    assert (made["fig"].layout.xaxis.title.text, made["fig"].layout.yaxis.title.text) == ("T (degC)", "F (L/min)")
+    assert (made["fig"].layout.xaxis.title.text, made["fig"].layout.yaxis.title.text) == ("T [degC]", "F [L/min]")
 
 
 @pytest.mark.slow
@@ -1423,7 +1423,7 @@ def test_the_campaign_s_code_draws_the_runs_and_each_round_s_model_as_the_page_d
         assert list(contour.y) == pytest.approx(one["surface"]["y"])
     marks = [trace for trace in fig.data if trace.type == "scatter"]
     assert [(trace.name, list(trace.x)) for trace in marks] == [(f"Round {one['round']}", one["x"]) for one in drawn]
-    assert (fig.layout.xaxis.title.text, fig.layout.yaxis.title.text) == ("T (degC)", "P (bar)")
+    assert (fig.layout.xaxis.title.text, fig.layout.yaxis.title.text) == ("T [degC]", "P [bar]")
 
     # Every run in the order made, and the best so far for each goal as campaign.js works it out.
     for goal in ({"goal": "maximize"}, {"goal": "minimize"}, {"goal": "target", "target": "64.2"}, {"goal": "learn"}):
@@ -1951,7 +1951,7 @@ def test_the_effects_view_s_code_draws_each_effect_over_its_range_and_the_change
     assert list(bars.marker.color) == ["#E69F00" if c["coefficient"] > 0 else "#0072B2" for c in shown]
     (band,) = figure.layout.shapes
     assert (band.x0, band.x1) == (-2, 2), "the change worth finding, either side of no change"
-    assert figure.layout.xaxis.title.text == "Change in Yield (%) over the range"
+    assert figure.layout.xaxis.title.text == "Change in Yield [%] over the range"
 
 
 @pytest.mark.slow

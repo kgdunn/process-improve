@@ -122,7 +122,7 @@ def test_the_brief_holds_the_worked_example_s_response_factors_and_aim(page, fir
     assert float(page.input_value("#response-typical")) == described["typical"]
     assert float(page.input_value("#response-noise")) == described["noise"]
     assert float(page.input_value("#response-change")) == described["smallest_change"]
-    assert page.text_content("#study-title") == "Yield (%), maximize"
+    assert page.text_content("#study-title") == "Yield [%], maximize"
     assert factor_table(page) == [
         {key: str(f[key]) for key in ("name", "low", "high", "units")} for f in inputs["design"]["factors"]
     ]

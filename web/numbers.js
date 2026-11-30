@@ -21,6 +21,12 @@ export const decimalMark = () => (mark === "," ? "comma" : "period");
 export const marked = (text) => (mark === "." ? text : String(text).replace(".", ","));
 
 /**
+ * A quantity's name with its units, as a heading, an axis or a study's title shows it: "T [degC]", or the name
+ * alone. Units are in square brackets wherever the app writes them after a name; bootstrap._with_units mirrors it.
+ */
+export const withUnits = (name, units) => (units ? `${name} [${units}]` : name);
+
+/**
  * A number typed with the reader's mark, written with a point: "1,5" is "1.5" while the mark is a comma. Text that
  * is no such number is as it was, so a label such as "A,B" stays a label.
  */

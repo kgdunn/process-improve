@@ -331,7 +331,7 @@ describe("the words for a saved design", () => {
   });
 
   test("after the response it is about, when the reader described one", () => {
-    assert.equal(campaignTitle("Box-Behnken", ["T", "P", "F"], "Yield (%), maximize"), "Yield (%), maximize: Box-Behnken in T, P and F");
+    assert.equal(campaignTitle("Box-Behnken", ["T", "P", "F"], "Yield [%], maximize"), "Yield [%], maximize: Box-Behnken in T, P and F");
   });
 
   test("when it was saved", () => {

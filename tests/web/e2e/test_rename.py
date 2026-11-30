@@ -92,7 +92,7 @@ def test_a_renamed_factor_is_renamed_everywhere_and_its_runs_and_results_stay(pa
     ):
         assert "Heat" in words(shown), shown
         assert "Temperature" not in words(shown), shown
-    assert chart(page, 1, "d => d.layout.xaxis.title.text") == "Heat (degC)"
+    assert chart(page, 1, "d => d.layout.xaxis.title.text") == "Heat [degC]"
     assert [page.input_value(f"#contour-factor-{at}") for at in (1, 2)] == ["Heat", "Pressure"], "the surface's boxes"
     for panel in ("#py-design", "#py-run", "#py-analyse"):
         code = page.text_content(f"{panel} code")
@@ -119,7 +119,7 @@ def test_units_are_taken_as_names_are(page):
     rename(page, 0, "K", key="units")
     assert page.locator("#design-table thead th[aria-sort]").nth(2).locator(".col-unit").text_content() == "K"
     assert 'units="K"' in page.text_content("#py-design code")
-    assert chart(page, 1, "d => d.layout.xaxis.title.text") == "Temperature (K)"
+    assert chart(page, 1, "d => d.layout.xaxis.title.text") == "Temperature [K]"
     assert page.is_hidden("#design-stale")
 
 
@@ -132,7 +132,7 @@ def test_units_changed_alone_reach_the_what_if_panel(page):
     reveal(page, "#what-if")
     row = page.locator('#what-if-settings td.what-if-factor[data-factor="Temperature"]')
     assert row.locator("[name=slider]").get_attribute("aria-label") == "Temperature, from 150 to 200 K"
-    assert row.locator("[name=number]").get_attribute("aria-label") == "Temperature (K)"
+    assert row.locator("[name=number]").get_attribute("aria-label") == "Temperature [K]"
 
 
 #: The corner marked in the test below, once F's units are L/h.

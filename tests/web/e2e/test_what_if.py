@@ -210,8 +210,8 @@ def test_settings_kept_under_a_name_are_listed_with_each_response_there(studied)
     page.wait_for_selector("#what-if-kept:not([hidden])")
     [cooler] = kept(page)
     assert cooler["name"] == "Cooler"
-    assert cooler["settings"]["T (degC)"] == "160"
-    assert list(cooler["settings"]) == ["T (degC)", "P (bar)", "F (L/min)"], "a column for each factor"
+    assert cooler["settings"]["T [degC]"] == "160"
+    assert list(cooler["settings"]) == ["T [degC]", "P [bar]", "F [L/min]"], "a column for each factor"
     # Each response there as the panel showed it: its prediction over its 95% prediction interval.
     assert cooler["responses"] == [[row[1], row[3]] for row in there]
     assert cooler["buttons"] == [
@@ -351,9 +351,9 @@ def test_kept_settings_follow_a_factor_renamed(page):
     rename(page, 0, "Heat")
     in_learn(page)
     page.wait_for_function(
-        "document.querySelector('#what-if-kept-list thead th:nth-child(2)')?.textContent === 'Heat (degC)'"
+        "document.querySelector('#what-if-kept-list thead th:nth-child(2)')?.textContent === 'Heat [degC]'"
     )
     [after] = kept(page)
-    assert after["settings"]["Heat (degC)"] == before["settings"]["Temperature (degC)"] == "160"
+    assert after["settings"]["Heat [degC]"] == before["settings"]["Temperature [degC]"] == "160"
     assert after["responses"] == before["responses"], "the same settings, under the factor's new name"
     assert after["hint"] is None

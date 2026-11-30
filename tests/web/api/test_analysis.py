@@ -400,11 +400,11 @@ def test_a_box_behnken_design_with_a_factor_named_i_is_made_analysed_and_drawn(a
     assert analysis["equation"] == as_x["equation"].replace("X", "I")
     assert charts["contour_factors"] == ["T", "I"]
     contour, contour_x = (json.loads(c["figures"]["contour"]) for c in (charts, charts_x))
-    assert contour["layout"]["yaxis"]["title"]["text"] == "I (bar)"
+    assert contour["layout"]["yaxis"]["title"]["text"] == "I [bar]"
     np.testing.assert_allclose(contour["data"][0]["z"], contour_x["data"][0]["z"])
     # The prediction variance is of the fitted formula too, whose squares call I(): once there was no such chart.
     variance, variance_x = (json.loads(c["figures"]["prediction_variance"]) for c in (charts, charts_x))
-    assert variance["layout"]["yaxis"]["title"]["text"] == "I (bar)"
+    assert variance["layout"]["yaxis"]["title"]["text"] == "I [bar]"
     np.testing.assert_allclose(variance["data"][0]["z"], variance_x["data"][0]["z"])
 
 

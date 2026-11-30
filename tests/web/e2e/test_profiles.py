@@ -247,7 +247,7 @@ def test_with_several_responses_each_has_its_row_of_profiles_on_its_own_scale(fr
     assert len(set(scales.values())) == 3, "each response has a scale of its own"
     # Each row is named once, beside its pictures; the three of a factor stand one under another, over its slider.
     names = page.locator("#what-if-settings .what-if-label").all_text_contents()
-    assert names == ["Yield (%)", "Cost ($/kg)", "Purity (%)"]
+    assert names == ["Yield [%]", "Cost [$/kg]", "Purity [%]"]
     tops = page.locator('#what-if-settings [data-factor="T"] svg.profile').evaluate_all(
         "(all) => all.map((one) => one.getBoundingClientRect().top)"
     )
@@ -273,7 +273,7 @@ def test_with_several_responses_each_has_its_row_of_profiles_on_its_own_scale(fr
 def test_a_response_is_named_once_beside_its_pictures(what_if):
     assert what_if.locator("#what-if-settings .profile__name").count() == 0, "a picture does not name its response"
     labels = what_if.locator("#what-if-settings .what-if-label").all_text_contents()
-    assert labels == ["Yield (%)"]
+    assert labels == ["Yield [%]"]
 
 
 @pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])

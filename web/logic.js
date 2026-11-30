@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { confidencePercent, heldWords, marked, pointed, significance } from "./numbers.js";
+import { confidencePercent, heldWords, marked, pointed, significance, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -707,7 +707,7 @@ export function partialSentence(runs, label, fitted) {
 }
 
 /**
- * The responses as a study's title names them: one as responseTitle does ("Yield (%), maximize"), several by
+ * The responses as a study's title names them: one as responseTitle does ("Yield [%], maximize"), several by
  * their names ("Yield, Cost and Purity").
  */
 export function responsesTitle(responses) {
@@ -744,11 +744,10 @@ export function responseColumns(labels, factorNames = [], kept = []) {
   });
 }
 
-/** A quantity's name with its units, as a heading or an axis shows it: "T (degC)", or the name alone. */
-export const withUnits = (name, units) => (units ? `${name} (${units})` : name);
+export { withUnits }; // a quantity's name with its units, "T [degC]" (numbers.js)
 
 /**
- * The response as the study's title names it: "Yield (%), maximize", "Purity (%), target 99.5",
+ * The response as the study's title names it: "Yield [%], maximize", "Purity [%], target 99.5",
  * "Hardness", or the column's name for a design made before the page asked for more.
  */
 export function responseTitle(info, name = DEFAULT_RESPONSE) {

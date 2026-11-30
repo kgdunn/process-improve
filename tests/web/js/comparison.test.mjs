@@ -172,7 +172,7 @@ describe("the chart of the runs at each level", () => {
   test("names the levels on the axis, and a level with one run has no interval", () => {
     assert.deepEqual(figure.layout.xaxis.ticktext, ["A", "B"]);
     assert.equal(figure.layout.xaxis.title.text, "method");
-    assert.equal(figure.layout.yaxis.title.text, "Yield (%)");
+    assert.equal(figure.layout.yaxis.title.text, "Yield [%]");
     const one = compared();
     Object.assign(one.levels[1], { n: 1, std_dev: null, ci_low: null, ci_high: null });
     assert.deepEqual(levelsFigure(one, { response: "y" }, COLOURS).data[1].error_y.array, [9, 0]);

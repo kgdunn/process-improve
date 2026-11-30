@@ -34,7 +34,7 @@ from tests.web.e2e._page import (
 
 BANNER = "#campaign-banner"
 #: How a study made from the worked example's brief is titled: its response, then its design and factors.
-YIELD = "Yield (%), maximize: "
+YIELD = "Yield [%], maximize: "
 
 
 def results(page) -> list[str]:
@@ -427,7 +427,7 @@ def test_a_brief_not_yet_made_into_a_run_sheet_is_kept_as_a_draft(context, fresh
     assert again.input_value("#response-target") == "99.5"
     assert [f["name"] for f in factor_table(again)] == ["T", "P"]
     assert again.is_checked('input[name="aim"][value="interactions"]')
-    assert again.text_content("#study-title") == "Purity (%), target 99.5"
+    assert again.text_content("#study-title") == "Purity [%], target 99.5"
 
 
 def test_a_brief_typed_just_before_the_page_is_hidden_is_kept(context, site):

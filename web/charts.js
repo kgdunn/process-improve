@@ -4,7 +4,7 @@
 // be reached costs the picture, not the result. Nothing runs against the document until a
 // chart is built or drawn, so tests/web/js imports this module under Node.
 
-import { confidencePercent, decimalMark, marked as inMark } from "./numbers.js"; // "marked" is this module's own word for a run
+import { confidencePercent, decimalMark, marked as inMark, withUnits } from "./numbers.js"; // "marked" is this module's own word for a run
 
 const CDN = (version) => `https://cdn.jsdelivr.net/npm/plotly.js-dist-min@${version}/plotly.min.js`;
 /**
@@ -1047,7 +1047,7 @@ export function effectsFigure(coefficients, { simulated = false, change = null, 
     data,
     layout: {
       barmode: "overlay",
-      xaxis: { title: { text: `Change in ${label}${units ? ` (${units})` : ""} over the range` }, zeroline: true },
+      xaxis: { title: { text: `Change in ${withUnits(label, units)} over the range` }, zeroline: true },
       yaxis: termAxis(labels),
       legend: LEGEND_ABOVE,
       showlegend: true,
@@ -1236,7 +1236,6 @@ export const shownColours = (name) => rampOf(name, isDark(palette()) !== flipped
 const RUN_MARKER = { symbol: "circle", size: 10, color: "#ffffff", line: { width: 1.5, color: "#1a1a1a" } };
 
 /** A quantity's name with its units, as an axis or a color bar shows it. */
-const withUnits = (name, units) => (units ? `${name} (${units})` : name);
 
 /**
  * The lowest and highest response a ternary plot colors: over the fitted values, and the true ones when the
@@ -1616,7 +1615,7 @@ export function sensitivityFigure(sensitivity, { label, units = "" }, colours = 
     layout: {
       barmode: "group",
       bargap: 0.25,
-      xaxis: { title: { text: `Change in ${label}${units ? ` (${units})` : ""}` }, zeroline: true },
+      xaxis: { title: { text: `Change in ${withUnits(label, units)}` }, zeroline: true },
       yaxis: termAxis(names),
       legend: LEGEND_ABOVE,
       showlegend: true,

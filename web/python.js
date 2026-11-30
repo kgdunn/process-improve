@@ -3,7 +3,7 @@
 // so the code copied from any one of them runs as it is, in a script or a notebook.
 
 import { DEFAULT_COLOUR_MAP, colourMap, colourMapFlipped } from "./charts.js";
-import { DEFAULT_SIGNIFICANCE, confidencePercent, significance } from "./numbers.js";
+import { DEFAULT_SIGNIFICANCE, confidencePercent, significance, withUnits } from "./numbers.js";
 
 /**
  * A value as Python reads it back: a string in double quotes, True, False and None, a number as
@@ -545,7 +545,7 @@ const fittedTo = (spec, complete) =>
 function axisWords(spec) {
   const info = spec?.response_info ?? {};
   const label = info.label || spec?.response || "y";
-  return info.units ? `${label} (${info.units})` : label;
+  return withUnits(label, info.units);
 }
 
 /** The lines that end a figure's code: its axes named, and the figure shown. */
@@ -707,7 +707,7 @@ const OWN_FIGURES = {
       "        ),",
       "    ]",
       ")",
-      ...shown(factor.units ? `${factor.name} (${factor.units})` : factor.name, axisWords(spec)),
+      ...shown(withUnits(factor.name, factor.units), axisWords(spec)),
     ];
   },
   true_contour: (title, spec, { contour, process }) => {
@@ -1185,7 +1185,7 @@ export function tradeOffCode(view, balance, spec) {
 }
 
 /** A response of the balance as an axis names it: its label, with its units. */
-const axisOf = (r) => (r.units ? `${r.label} (${r.units})` : r.label);
+const axisOf = (r) => withUnits(r.label, r.units);
 
 /**
  * The settings that give each response its target, after step 2's ``runs`` and ``X``: each response with a target
@@ -1609,7 +1609,7 @@ export function curveCode(design, curves, fit, at) {
   const { label, units, argument } = spec.curve;
   const used = new Set([...spec.factors.flatMap(columnsOf), ...spec.factors.flatMap((f) => indicatorsIn(fit.formula, f).map(({ name }) => name))]);
   const only = Object.fromEntries(Object.entries(at).filter(([name]) => used.has(name)));
-  const along = argument.units ? `${argument.label} (${argument.units})` : argument.label;
+  const along = withUnits(argument.label, argument.units);
   return [
     "import pandas as pd",
     "import plotly.graph_objects as go",
@@ -1641,7 +1641,7 @@ export function curveCode(design, curves, fit, at) {
     '        go.Scatter(x=points, y=predicted["curve"].iloc[0], name="Predicted"),',
     "    ]",
     ")",
-    ...shown(along, units ? `${label} (${units})` : label),
+    ...shown(along, withUnits(label, units)),
   ].join("\n");
 }
 
@@ -2187,7 +2187,7 @@ export function campaignRunsCode(runs, { label, units = "", goal = "", target = 
     `    fig.add_scatter(x=made.index + 1, y=made[${repr(label)}], mode="markers", name=f"Round {name}")`,
     ...(best.length ? ['fig.add_scatter(x=runs.index + 1, y=runs["Best so far"], mode="lines", line_shape="hv", name="Best so far")'] : []),
     ...(aimed ? [`fig.add_hline(y=${Number(target)}, line_dash="dash")  # the target`] : []),
-    `fig.update_layout(xaxis_title="Runs, in the order they were made", yaxis_title=${repr(units ? `${label} (${units})` : label)})`,
+    `fig.update_layout(xaxis_title="Runs, in the order they were made", yaxis_title=${repr(withUnits(label, units))})`,
     "fig.show()",
   ].join("\n");
 }
@@ -2207,7 +2207,7 @@ const PUT_BACK = { log: "np.exp(z)", sqrt: "np.maximum(z, 0) ** 2", inverse: "np
  * study with the code that study shows.
  */
 export function campaignMapCode(rounds, { label, units = "", pair, axes, points }) {
-  const title = (one) => (one.units ? `${one.name} (${one.units})` : one.name);
+  const title = (one) => withUnits(one.name, one.units);
   const side = ([low, high]) => `${low} + (side + 1) / 2 * (${high} - ${low})`;
   const drawn = rounds.flatMap((one) => {
     const marks = `fig.add_scatter(x=${repr(one.x)}, y=${repr(one.y)}, mode="markers", name="Round ${one.round}")`;
@@ -2236,7 +2236,7 @@ export function campaignMapCode(rounds, { label, units = "", pair, axes, points 
     `side = np.linspace(-1, 1, ${points})  # a factor from its low end to its high end, in coded units`,
     ...drawn,
     "",
-    `fig.update_layout(xaxis_title=${repr(title(axes[0]))}, yaxis_title=${repr(title(axes[1]))}, coloraxis_colorbar_title=${repr(units ? `${label} (${units})` : label)})`,
+    `fig.update_layout(xaxis_title=${repr(title(axes[0]))}, yaxis_title=${repr(title(axes[1]))}, coloraxis_colorbar_title=${repr(withUnits(label, units))})`,
     "fig.show()",
   ].join("\n");
 }
@@ -2250,7 +2250,7 @@ export function mapCode(spec, name, formula, at, settings, pair, points) {
   const scale = scaleLines(spec, [name]);
   const [first, second] = pair.map((one) => spec.factors.find((f) => f.name === one));
   const side = (f) => `${f.low} + (side + 1) / 2 * (${f.high} - ${f.low})`;
-  const title = (f) => (f.units ? `${f.name} (${f.units})` : f.name);
+  const title = (f) => withUnits(f.name, f.units);
   return [
     "import numpy as np",
     "import plotly.graph_objects as go",
