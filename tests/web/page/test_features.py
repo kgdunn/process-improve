@@ -42,7 +42,10 @@ LIMITS = {
     "Runs of an OMARS design": lambda app: app.MAX_OMARS_RUNS,
     "Runs at each level of a one-factor study": lambda app: app.MAX_LEVEL_RUNS,
     "Points along a curve": lambda app: app.MAX_CURVE_POINTS,
-    "Components of a mixture": lambda app: max(info["max_factors"] for info in app.MIXTURES.values()),
+    "Components of a mixture": lambda app: max(
+        info["max_factors"] for design, info in app.MIXTURES.items() if design != app.BLEND_PROCESS
+    ),
+    "Factors of a mixture with process variables": lambda app: app.MIXTURES[app.BLEND_PROCESS]["max_factors"],
 }
 
 
@@ -193,9 +196,9 @@ def test_each_design_the_library_makes_is_listed_beside_what_the_app_takes_for_i
     )
     assert set(bootstrap.DESIGNS) <= set(named), "the app makes each of its designs by the library's name for it"
     made = {design: [info] for design, info in bootstrap.DESIGNS.items()}
-    made[bootstrap.MIXTURE] = list(
-        bootstrap.MIXTURES.values()
-    )  # the app's three mixture designs are one to the library
+    # The app's three designs of a mixture alone are one to the library; one with process variables is the
+    # library's D-optimal design, which the app lists already.
+    made[bootstrap.MIXTURE] = [info for design, info in bootstrap.MIXTURES.items() if design != bootstrap.BLEND_PROCESS]
 
     def in_the_app(design: str) -> str:
         if design not in made:

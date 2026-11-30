@@ -299,6 +299,7 @@ export const DESIGN_CONTEXT = {
   simplex_lattice: "mixture_design",
   simplex_centroid: "mixture_design",
   extreme_vertices: "mixture_design",
+  mixture_process: "mixture_design",
 };
 
 /**

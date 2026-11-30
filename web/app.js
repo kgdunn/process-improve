@@ -419,6 +419,8 @@ const BOOK_PAGES = {
   simplex_lattice: `${BOOK}/mixture-experiments#doe-mixture-designs`,
   simplex_centroid: `${BOOK}/mixture-experiments#doe-mixture-designs`,
   extreme_vertices: `${BOOK}/mixture-experiments#doe-mixture-designs`,
+  // The section's own heading, which the book gives no label of its own.
+  mixture_process: `${BOOK}/mixture-experiments#mixture-experiments-with-process-variables`,
   lenth: `${BOOK}/full-factorial-designs/assessing-significance-of-main-effects-and-interactions#doe-lenth-method`,
   measures: `${BOOK}/omars-designs#doe-omars-metric-choice`,
   fds: `${BOOK}/judging-and-comparing-designs#doe-fds-plot`,

@@ -154,6 +154,7 @@ def test_every_link_to_the_book_is_extensionless_and_one_the_page_checked():
         "full-factorial-designs/assessing-significance-of-main-effects-and-interactions#doe-lenth-method",
         "judging-and-comparing-designs#doe-fds-plot",
         "mixture-experiments#doe-mixture-designs",
+        "mixture-experiments#mixture-experiments-with-process-variables",
     }
     text = source("index.html") + source("app.js")
     links = set(re.findall(r"learnche\.org/pid/design-analysis-experiments/([\w/#.-]+)", text))

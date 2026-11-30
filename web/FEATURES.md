@@ -46,7 +46,7 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
   browser.
 - **Works with no network.** After one visit the app opens and runs offline: in a plant, a
   lab or a plane.
-- **16 designs.** One form makes them all, from a full factorial to optimal, space-filling and
+- **17 designs.** One form makes them all, from a full factorial to optimal, space-filling and
   mixture designs, also when some settings cannot be run.
 - **From a question to a recommendation.** Say what you want to learn. The app lists the
   designs that can answer it, analyzes your results, finds the best settings, and says what
@@ -68,10 +68,10 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
 
 ### Choose a design
 
-*16 designs in one list, each for a kind of question.*
+*17 designs in one list, each for a kind of question.*
 
-The design list holds 16 designs, in two groups: the six most used, then the rest, with the
-three mixture designs under a heading of their own.
+The design list holds 17 designs, in two groups: the six most used, then the rest, with the
+four mixture designs under a heading of their own.
 
 - **Full factorial (2-level).** For 1 to 7 factors. Every combination of low and high: the
   whole picture, for a few factors.
@@ -121,6 +121,14 @@ three mixture designs under a heading of their own.
 - **Extreme vertices (mixture with bounds).** For 3 to 6 factors. For a recipe in which each
   part has a least and a most.
   - *Details:* A lower and an upper proportion for each component.
+- **Mixture with process variables (optimal).** For 3 to 8 factors. For a recipe made at
+  settings of a process, such as a coating at a thickness: which parts matter, and whether the
+  process changes how they act.
+  - *Details:* Two components or more and one process variable or more; a switch on each factor
+    row says which it is. The model is the linear or quadratic blending model, with the process
+    variables crossed with it or added to it. Learn has the fit so far: the equation, the
+    coefficients, the ANOVA and the residuals. The best settings, What if and the pictures
+    over the blends are not yet offered for it.
 
 Also:
 
@@ -1268,6 +1276,7 @@ What a careful reader, or an organization, asks before using a tool.
 | Runs at each level of a one-factor study | 50 |
 | Points along a curve | 1,000 |
 | Components of a mixture | 6 |
+| Factors of a mixture with process variables | 8 |
 
 The first visit takes longest, as Python and its packages are fetched. In Chromium the app
 was ready in about 11 seconds on a first visit and about 8 seconds after (Nov 2026).
