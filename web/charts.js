@@ -605,6 +605,9 @@ export async function draw(div, figure, version, height = 340, { toolbar = false
  * Offer, in a chart's head, to put its zoom back: or take the offer away. A drag across a chart on a card zooms
  * it, and a double press, which nothing on the page says, was the one way back (a tester's report). The press draws
  * the figure again as it was first drawn. A figure's own window has Plotly's toolbar for this, and no offer.
+ *
+ * The offer is an icon alone, an arrow that circles back, named for a reader who cannot see it and for a pointer
+ * that rests on it: it comes and goes beside Expand, and words there pushed a card's heading onto a second line.
  */
 function offerReset(div, zoomed) {
   if (div.closest("dialog.figure")) return;
@@ -621,7 +624,9 @@ function offerReset(div, zoomed) {
   button = document.createElement("button");
   button.type = "button";
   button.className = "link reset-zoom";
-  button.textContent = "Reset zoom";
+  button.setAttribute("aria-label", "Reset zoom: draw this chart as it was");
+  button.title = "Reset zoom";
+  button.append(icon("reset"));
   button.onclick = () => {
     const shown = drawn.get(div);
     if (!shown) return;
@@ -708,7 +713,20 @@ export function wordsOf(div) {
 const ICON = {
   expand: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9", // an arrow to each of two opposite corners
   save: "M8 2.5v8M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11", // an arrow down onto a line
+  reset: "M3 2.5v3.2h3.2M3.02 5.68A5.5 5.5 0 1 1 2.58 8.96", // an arrow that circles back to where it began
 };
+
+/** One of the charts' icons (ICON), drawn in the words' color at their size (style.css .chart__icon). */
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("chart__icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICON[name]);
+  svg.append(path);
+  return svg;
+}
 
 /**
  * Put a chart's two buttons on its card, once each. Expand, at the right of its heading, opens the chart in a
@@ -726,14 +744,7 @@ function offerWindow(div) {
     button.setAttribute("aria-label", label);
     const said = document.createElement("span");
     said.textContent = words;
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 16 16");
-    icon.setAttribute("aria-hidden", "true");
-    icon.classList.add("chart__icon");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", ICON[at ? "save" : "expand"]);
-    icon.append(path);
-    button.append(said, icon);
+    button.append(said, icon(at ? "save" : "expand"));
     button.onclick = async () => {
       try {
         await (await figureWindow()).openFigure(div, at);
