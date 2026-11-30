@@ -1325,50 +1325,10 @@ def _components(spec: dict) -> list[Factor]:
     """
     design_type = spec["design_type"]
     raw = spec.get("factors") or []
-    names = _factor_names(raw)
-    components = []
-    for f, name in zip(raw, names, strict=True):
-        if _is_process(spec, f):
-            continue
-        if _categorical(f) or (_label(f.get("low")) is not None and _label(f.get("high")) is not None):
-            raise ValueError(
-                f"A mixture's factors are its components, each a proportion, and {name} is categorical: remove it, "
-                "or choose a design for factors with ranges."
-            )
-        low, high = _proportion(f.get("low"), 0.0), _proportion(f.get("high"), 1.0)
-        if low is None or high is None:
-            raise ValueError(
-                f"Component {name}: enter its lower and upper proportions as numbers, or leave them blank for 0 and 1."
-            )
-        if low < -PROPORTION_TOLERANCE or high > 1 + PROPORTION_TOLERANCE:
-            way = (
-                f"If {name} is no part of the blend, mark it as a process variable."
-                if _with_process(spec)
-                else f"For a process variable, such as a temperature, choose the design "
-                f"{MIXTURES[BLEND_PROCESS]['label']!r} and mark {name} as one."
-            )
-            raise ValueError(
-                f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
-                f"lies between 0 and 1. {way}"
-            )
-        if not low < high:
-            raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
-        units = str(f.get("units", ""))
-        components.append(Factor(name=name, type="mixture", low=max(low, 0.0), high=min(high, 1.0), units=units))
-    info = MIXTURES[design_type]
-    if _with_process(spec):
-        q, m = len(components), len(raw) - len(components)
-        if q < MIN_COMPONENTS or not m or len(raw) > info["max_factors"]:
-            raise ValueError(
-                f"The {info['label']} design takes {MIN_COMPONENTS} components or more and 1 process variable or "
-                f"more, {info['max_factors']} factors at most; you have {q} component{'s' if q != 1 else ''} and "
-                f"{m} process variable{'s' if m != 1 else ''}."
-            )
-    elif not info["min_factors"] <= len(components) <= info["max_factors"]:
-        raise ValueError(
-            f"The {info['label']} design takes {info['min_factors']} to {info['max_factors']} components on this "
-            f"page; you have {len(components)}."
-        )
+    components = [
+        _component(spec, f, name) for f, name in zip(raw, _factor_names(raw), strict=True) if not _is_process(spec, f)
+    ]
+    _check_component_count(spec, len(components), len(raw) - len(components))
     lows, highs = sum(c.low for c in components), sum(c.high for c in components)  # type: ignore[misc]
     if lows > 1 - PROPORTION_TOLERANCE:
         raise ValueError(
@@ -1383,6 +1343,52 @@ def _components(spec: dict) -> list[Factor]:
     if not _with_process(spec):  # an optimal design takes components with bounds and without
         _check_bounds(design_type, components)
     return components
+
+
+def _component(spec: dict, f: dict, name: str) -> Factor:
+    """Build and check one component of a mixture, from the factor the page holds: a proportion with its bounds."""
+    if _categorical(f) or (_label(f.get("low")) is not None and _label(f.get("high")) is not None):
+        raise ValueError(
+            f"A mixture's factors are its components, each a proportion, and {name} is categorical: remove it, "
+            "or choose a design for factors with ranges."
+        )
+    low, high = _proportion(f.get("low"), 0.0), _proportion(f.get("high"), 1.0)
+    if low is None or high is None:
+        raise ValueError(
+            f"Component {name}: enter its lower and upper proportions as numbers, or leave them blank for 0 and 1."
+        )
+    if low < -PROPORTION_TOLERANCE or high > 1 + PROPORTION_TOLERANCE:
+        way = (
+            f"If {name} is no part of the blend, mark it as a process variable."
+            if _with_process(spec)
+            else f"For a process variable, such as a temperature, choose the design "
+            f"{MIXTURES[BLEND_PROCESS]['label']!r} and mark {name} as one."
+        )
+        raise ValueError(
+            f"Factor {name} runs from {low:g} to {high:g}, which is no proportion: each component of a mixture "
+            f"lies between 0 and 1. {way}"
+        )
+    if not low < high:
+        raise ValueError(f"Component {name}: its lower proportion must be below its upper proportion.")
+    return Factor(name=name, type="mixture", low=max(low, 0.0), high=min(high, 1.0), units=str(f.get("units", "")))
+
+
+def _check_component_count(spec: dict, q: int, m: int) -> None:
+    """Refuse a mixture of too few or too many components, or one with process variables and none marked."""
+    info = MIXTURES[spec["design_type"]]
+    if not _with_process(spec):
+        if not info["min_factors"] <= q <= info["max_factors"]:
+            raise ValueError(
+                f"The {info['label']} design takes {info['min_factors']} to {info['max_factors']} components on "
+                f"this page; you have {q}."
+            )
+        return
+    if q < MIN_COMPONENTS or not m or q + m > info["max_factors"]:
+        raise ValueError(
+            f"The {info['label']} design takes {MIN_COMPONENTS} components or more and 1 process variable or "
+            f"more, {info['max_factors']} factors at most; you have {q} component{'s' if q != 1 else ''} and "
+            f"{m} process variable{'s' if m != 1 else ''}."
+        )
 
 
 def _proportion(value: object, blank: float) -> float | None:
@@ -2320,8 +2326,10 @@ def _blend_process_design(spec: dict) -> dict:
         "center_runs": 0,
         "notes": [
             "Each run is a blend, whose proportions sum to 1, made at a setting of every process variable.",
-            f"The {len(runs)} runs are a D-optimal choice for the {MIXTURE_WORDS[blending]} model with the process "
-            f"variables {enters}: {how}. The model has {n_terms} coefficients.",
+            (
+                f"The {len(runs)} runs are a D-optimal choice for the {MIXTURE_WORDS[blending]} model with the "
+                f"process variables {enters}: {how}. The model has {n_terms} coefficients."
+            ),
         ],
     }
     return {
@@ -4571,13 +4579,19 @@ def _mixture_analysis(
 
 #: What the page says of a fit of a mixture with process variables, whose coefficients read unlike a factorial's.
 BLEND_PROCESS_NOTES = [
-    "A component's coefficient is the response predicted for that component alone, with every process variable at "
-    "the middle of its range. A term of two components is how far their blends depart from a straight line "
-    "between the two.",
-    "A term with a process variable is how much the term before it changes from the middle of that variable's "
-    "range to its high value: the variable is coded, -1 at its low value and +1 at its high value.",
-    "Lenth's method, each component's effect along its Cox direction and the pictures over the blends are not "
-    "yet drawn for a mixture with process variables.",
+    (
+        "A component's coefficient is the response predicted for that component alone, with every process variable "
+        "at the middle of its range. A term of two components is how far their blends depart from a straight line "
+        "between the two."
+    ),
+    (
+        "A term with a process variable is how much the term before it changes from the middle of that variable's "
+        "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
+    ),
+    (
+        "Lenth's method, each component's effect along its Cox direction and the pictures over the blends are not "
+        "yet drawn for a mixture with process variables."
+    ),
 ]
 
 
