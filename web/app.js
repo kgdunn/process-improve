@@ -854,12 +854,15 @@ function renderTour() {
   $("#tour-start").hidden = state.touring;
   if (at < 0) return;
   const step = TOUR[at];
-  $("#tour-step").textContent = `Step ${at + 1} of ${TOUR.length}: ${step.stage}`;
+  $("#tour").className = `tour stage-${step.phase}`; // the stage's color (style.css --stage)
+  $("#tour-stage").textContent = step.stage;
+  $("#tour-count").textContent = `Step ${at + 1} of ${TOUR.length}`;
   $("#tour-why").textContent = step.why;
   $("#tour-look").textContent = step.look;
   $("#tour-back").hidden = at === 0;
   // The stage after Learn is itself named Next: its button says what that stage holds.
   const after = TOUR[at + 1];
+  $("#tour-next").className = `primary stage-${after?.phase ?? "plan"}`; // the color of the stage it leads to
   $("#tour-next").textContent = !after ? "Start my own study" : after.stage === "Next" ? "Next: what comes next" : `Next: ${after.stage}`;
 }
 
@@ -9213,8 +9216,6 @@ async function showBuiltExample() {
   showWindow(); // and those for a specification's windows
   if (example.next) state.next = { design: state.design, key: null, ...nextOf(example.next) }; // asked again on a change
   renderNext(); // what its results call for; its Box-Behnken design takes no runs added
-  $("#demo-version").textContent = `process-improve ${example.version}`;
-  $("#demo-when").textContent = "when this page was built";
   $("#welcome").hidden = true;
   $("#demo-banner").hidden = false;
   if (example.comparison) {
@@ -9260,8 +9261,6 @@ async function runExample() {
   state.example = true;
   state.exampleBrief = briefKey();
   history.replaceState(null, "", `${location.pathname}?${EXAMPLE_PARAM}=${WORKED}`);
-  $("#demo-version").textContent = `process-improve ${state.version ?? ""}`.trim();
-  $("#demo-when").textContent = "in this tab, just now";
   $("#demo-banner").hidden = false;
   await simulateResults();
   showPhase("learn");

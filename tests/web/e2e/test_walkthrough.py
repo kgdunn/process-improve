@@ -3,7 +3,7 @@
 The worked example opens on its answer, which a reader who knows designed experiments wants first. A reader who does
 not is in the middle of a story: the banner says what the example is about and offers to walk them through it. From
 Design to Next, a note over each stage says why the stage is there and what to look at, with the way back, the way on
-and the way out.
+and the way out. The note's heading is the stage as the bar shows it, so the reader sees which stage the note is about.
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ def phase(page) -> str:
 
 
 def note(page) -> dict:
-    """Read the note on show: its step, what it says, and its buttons that are offered."""
+    """Read the note on show: its stage and step, what it says, and its buttons that are offered."""
     return page.evaluate(
         """() => ({
-          step: document.querySelector('#tour-step').textContent,
+          stage: document.querySelector('#tour-stage').textContent,
+          step: document.querySelector('#tour-count').textContent,
           why: document.querySelector('#tour-why').textContent,
           look: document.querySelector('#tour-look').textContent,
           buttons: [...document.querySelectorAll('#tour .actions button:not([hidden])')].map((b) => b.textContent),
@@ -38,10 +39,10 @@ def test_the_worked_example_opens_on_its_answer_and_offers_the_walkthrough(page)
     assert page.inner_text("#tour-start") == "Walk me through it"
     assert page.get_attribute("#tour-start", "aria-label") == "Walk me through it, a stage at a time"
     said = " ".join(page.text_content("#demo-banner > p:first-child").split())
-    assert said.startswith(
-        "The worked example: which of temperature, pressure and flow raise a reactor's yield, and where to run it."
-    ), "what the example is about, before what it was computed with"
-    assert "Computed with process-improve" in said
+    assert said == (
+        "The worked example: using 3 factors (temperature, pressure and flow) to increase the percentage product "
+        "yield from a reactor."
+    ), "what the example is about, and no more"
 
 
 def test_the_walkthrough_goes_from_design_to_next_a_note_over_each_stage(page):
@@ -50,7 +51,7 @@ def test_the_walkthrough_goes_from_design_to_next_a_note_over_each_stage(page):
     for at, (stage, name) in enumerate(STAGES):
         assert phase(page) == stage
         shown = note(page)
-        assert shown["step"] == f"Step {at + 1} of 4: {name}"
+        assert (shown["stage"], shown["step"]) == (name, f"Step {at + 1} of 4")
         assert shown["look"].startswith("Look at "), "what to look at, under why the stage is there"
         back = [] if at == 0 else ["Back"]
         assert shown["buttons"] == [*back, ON[at], "End the walkthrough"]
@@ -59,6 +60,38 @@ def test_the_walkthrough_goes_from_design_to_next_a_note_over_each_stage(page):
         assert 0 <= box["y"] < page.viewport_size["height"], "and the note is on the screen"
         if at < len(STAGES) - 1:
             page.click("#tour-next")
+
+
+#: What makes a stage's point and its name in the bar: read from the tab on show, and from the note's heading.
+LOOK = """([point, name]) => {
+  const dot = getComputedStyle(document.querySelector(point));
+  const word = getComputedStyle(document.querySelector(name));
+  return {
+    color: dot.backgroundColor, width: dot.width, height: dot.height, round: dot.borderRadius, ring: dot.boxShadow,
+    font: word.fontFamily, size: word.fontSize, weight: word.fontWeight, ink: word.color,
+  };
+}"""
+
+
+def test_the_note_s_heading_is_the_stage_as_the_bar_shows_it(page):
+    """The same point, ring, color and letters as the stage on show in the bar: no doubt which stage the note is on."""
+    page.click("#tour-start")
+    colors = []
+    for at, (stage, name) in enumerate(STAGES):
+        tab = page.evaluate(LOOK, [f"#go-{stage} .step", f"#go-{stage}"])
+        heading = page.evaluate(LOOK, ["#tour .tour__point", "#tour-stage"])
+        assert heading == tab, f"{name}: the heading reads as its tab does"
+        assert page.get_attribute(f"#go-{stage}", "aria-selected") == "true"
+        edge = page.evaluate("getComputedStyle(document.querySelector('#tour')).borderLeftColor")
+        assert edge == tab["color"], "and the note's edge is in the stage's color"
+        colors.append(tab["color"])
+        # The way on wears the color of the stage it leads to; the last leads to the Design of a study of your own.
+        to = STAGES[at + 1][0] if at < len(STAGES) - 1 else "plan"
+        leads = page.evaluate("getComputedStyle(document.querySelector('#tour-next')).backgroundColor")
+        assert leads == page.evaluate(f"getComputedStyle(document.querySelector('#go-{to} .step')).backgroundColor")
+        if at < len(STAGES) - 1:
+            page.click("#tour-next")
+    assert len(set(colors)) == len(STAGES), "each stage has a color of its own"
 
 
 def test_the_first_note_says_what_the_example_is_about_and_why_the_runs_are_planned(page):
@@ -74,11 +107,11 @@ def test_the_first_note_says_what_the_example_is_about_and_why_the_runs_are_plan
 def test_back_goes_to_the_stage_before_and_the_note_follows_a_stage_chosen_by_its_tab(page):
     page.click("#tour-start")
     page.click("#tour-next")
-    assert note(page)["step"] == "Step 2 of 4: Run"
+    assert note(page)["stage"] == "Run"
     page.click("#tour-back")
-    assert (phase(page), note(page)["step"]) == ("plan", "Step 1 of 4: Design")
+    assert (phase(page), note(page)["stage"]) == ("plan", "Design")
     page.click("#go-learn")
-    assert note(page)["step"] == "Step 3 of 4: Learn", "the note of the stage on show"
+    assert (note(page)["stage"], note(page)["step"]) == ("Learn", "Step 3 of 4"), "the note of the stage on show"
     page.click("#go-next")
     assert note(page)["buttons"] == ["Back", "Start my own study", "End the walkthrough"]
 
@@ -127,7 +160,7 @@ def test_a_study_of_the_reader_s_own_is_offered_no_walkthrough(blank_page):
 def test_on_a_phone_the_note_fits_the_screen_s_width(page):
     page.add_style_tag(content=WIDE_FONT)
     page.click("#tour-start")
-    assert page.text_content("#tour-step") == "Step 1 of 4: Design"
+    assert page.text_content("#tour-step") == "Design Step 1 of 4"
     card = page.locator("#tour").bounding_box()
     assert card["x"] >= 0
     assert card["x"] + card["width"] <= 360

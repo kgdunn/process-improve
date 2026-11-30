@@ -64,7 +64,6 @@ def test_a_first_visit_starts_a_new_study_at_its_response(fresh_page):
 def test_the_worked_example_is_drawn_before_python_has_started(context, site, first_paint):
     page = open_while_python_starts(context, site)
     assert page.is_visible("#demo-banner")
-    assert page.text_content("#demo-version") == f"process-improve {first_paint['version']}"
     assert status(page) == ("Showing the worked example while Python starts...", "busy")
     assert phase(page) == "learn", "the worked example opens on what it learned"
     assert len(run_sheet(page)) == len(first_paint["design"]["rows"])
