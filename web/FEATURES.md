@@ -1027,7 +1027,10 @@ Also:
   - *Details:* A link past the header, sortable headings, labeled controls, and text that
     meets WCAG AA contrast in both themes.
 - **Tables that sort.** The table of the effects also downloads for a spreadsheet.
-  - *Details:* The coefficients table downloads as .csv.
+  - *Details:* The coefficients table downloads as .csv. A press on a heading sorts by it, and a
+    second press turns the order. The column sorted by has an arrow that says which way. The other
+    headings show an arrow under the pointer or the keyboard, and on a touch screen, which has no
+    pointer to rest, each keeps its arrow.
 - **The page does not freeze.** It scrolls and takes typing while it computes, and a long
   search can be stopped.
   - *Details:* Python runs in a worker.

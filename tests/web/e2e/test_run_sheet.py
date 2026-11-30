@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tests.web.e2e._page import generate, open_question, practise, reveal, run_sheet, sort_by, type_results
 
 
@@ -36,6 +38,39 @@ def test_a_column_heading_sorts_the_sheet_up_then_down(page):
     sort_by(page, "Temperature")
     assert [float(row[2]) for row in run_sheet(page)] == sorted(settings, reverse=True)
     assert sorted_on(page)["Temperature"] == "descending"
+
+
+#: A phone: a screen read by a finger, with no pointer to rest on a heading.
+TOUCH_SCREEN = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True}
+
+#: The headings whose arrow is drawn: the mark after each heading's words, which says that it sorts.
+ARROWS = """() => [...document.querySelectorAll('#design-table th[aria-sort] button.sort')]
+  .filter((b) => getComputedStyle(b, '::after').opacity === '1').map((b) => b.textContent.trim())"""
+
+
+def test_an_arrow_marks_the_sorted_column_and_the_heading_a_reader_is_on(page):
+    """An arrow on every heading was a row of marks that said one thing."""
+    reveal(page, "#design-table")
+    page.mouse.move(0, 0)
+    assert page.evaluate(ARROWS) == ["Run order"], "the column the sheet is sorted by, alone"
+    heading = page.locator("#design-table th button.sort", has_text="Temperature")
+    before = heading.bounding_box()
+    heading.hover()
+    assert page.evaluate(ARROWS) == ["Run order", "Temperature"], "and the one under the pointer"
+    assert heading.bounding_box() == before, "the arrow keeps its room, so no column moves"
+    page.mouse.move(0, 0)
+    page.locator("#design-table th button.sort", has_text="Run order").focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.textContent.trim()") == "Temperature"
+    assert page.evaluate(ARROWS) == ["Run order", "Temperature"], "or the one the keyboard is on"
+
+
+@pytest.mark.parametrize("context_options", [TOUCH_SCREEN])
+def test_on_a_touch_screen_every_heading_keeps_its_arrow(page):
+    """No pointer rests on a heading there, so nothing else would say that it sorts."""
+    reveal(page, "#design-table")
+    assert page.evaluate("matchMedia('(hover: none)').matches")
+    assert page.evaluate(ARROWS) == page.locator("#design-table th button.sort").all_text_contents()
 
 
 def test_runs_still_to_do_sort_last_either_way(page):

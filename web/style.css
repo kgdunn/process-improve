@@ -587,6 +587,13 @@ button.sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 button.sort::after { content: " ↕"; color: var(--muted); font-weight: 400; font-size: 0.8em; }
 th[aria-sort="ascending"] button.sort::after { content: " ▲"; color: var(--accent); }
 th[aria-sort="descending"] button.sort::after { content: " ▼"; color: var(--accent); }
+/* An arrow on every heading was a row of marks that said one thing. With a pointer, the heading it rests on shows
+   its arrow, as does the one the keyboard is on; the arrow keeps its room, so no column moves. A touch screen has
+   no pointer to rest, and keeps every arrow. */
+@media (hover: hover) {
+  th[aria-sort="none"] button.sort::after { opacity: 0; }
+  th[aria-sort="none"] button.sort:hover::after, th[aria-sort="none"] button.sort:focus-visible::after { opacity: 1; }
+}
 @media (max-width: 480px) {
   table.data td, button.sort { padding: 4px 6px; }
   button.sort { white-space: normal; }
