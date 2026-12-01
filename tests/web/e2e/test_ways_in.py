@@ -45,7 +45,7 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
         "Analyze data you have",
     ]
     assert page.locator("#welcome .welcome__promise li").all_text_contents() == [
-        "Free, with nothing to install",
+        "Free. No install, no account.",
         "Your numbers stay on this device",
         "Works without internet",
         "Use it from an AI assistant",

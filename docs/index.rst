@@ -186,6 +186,7 @@ Learn the methods
    architecture
    scaling
    validation
+   security
    user_guide/index
    api/index
 
