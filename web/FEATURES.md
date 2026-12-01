@@ -40,8 +40,9 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
 
 ## In one minute
 
-- **Nothing to install.** Open a web page and start. No account, no cost, and the code is
-  open source.
+- **No account, and there never will be one.** Nothing to install and nothing to sign up for:
+  open a web page and start. Factorial wants to know as little about you as it can, and only
+  as much as makes it a useful tool. It costs nothing, and the code is open source.
 - **Your data stays on your device.** What you type and what you measure never leave your
   browser.
 - **Works with no network.** After one visit the app opens and runs offline: in a plant, a
@@ -1112,7 +1113,8 @@ What a careful reader, or an organization, asks before using a tool.
 #### Where your data goes
 
 - **Nowhere you do not send it.** What you type, your results and your analyses stay in your
-  browser. There is no account to make, and nothing follows you around the web.
+  browser. There is no account to make, there never will be one, and nothing follows you
+  around the web.
   - *Details:* Python (CPython in WebAssembly) runs in the tab. The server sends the app's
     files, keeps the encrypted study of each locker, and nothing more: it has no database, no
     accounts, no cookies and no tracking script. A Content-Security-Policy names every host a

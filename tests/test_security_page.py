@@ -60,6 +60,17 @@ def test_the_page_shows_the_file_it_offers_to_download():
     assert len({row["Topic"] for row in rows()}) == 5, "data, access, software, vulnerabilities and the vendor"
 
 
+def test_it_says_there_is_no_account_and_never_will_be():
+    """The maintainer's promise: the project knows as little of its users as makes a useful tool."""
+    said = " ".join(PAGE.split())
+    assert "There is no account, and there never will be one." in said
+    assert "as little about the people who use it as it can, and only as much as makes a useful tool" in said
+    assert "the app has no accounts, and never will have" in answer("How do users sign in")
+    features = " ".join(source("web/FEATURES.md").split())
+    assert "**No account, and there never will be one.**" in features
+    assert "<li>Free. No install, no account.</li>" in source("web/index.html"), "a first visit is told so"
+
+
 def test_the_answers_that_say_no_are_on_the_page_too():
     """A reviewer who reads only the top must meet what is not offered."""
     for question in (
