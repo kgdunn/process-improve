@@ -386,7 +386,11 @@ const FORM = `
         screenshot of this tab</label>
       <p class="hint">The screenshot shows what is on screen, including your study's data.</p>
       <p class="hint" data-note="shot" role="status" hidden></p>
-      <img id="feedback-shot" class="feedback__shot" alt="The screenshot that goes with the report" hidden>
+      <div id="feedback-shot-frame" class="feedback__shot-frame">
+        <img id="feedback-shot" class="feedback__shot" alt="The screenshot that goes with the report" hidden>
+      </div>
+      <button type="button" id="feedback-shot-look" class="link" aria-expanded="false"
+        aria-controls="feedback-shot-frame" hidden>Look at it closely</button>
       <label class="check"><input type="checkbox" id="feedback-study" name="study"> Include my study, so the result
         can be reproduced</label>
       <p class="hint" data-note="study"></p>
@@ -492,12 +496,29 @@ export function installFeedback({ context, study = null, hasStudy = () => false,
     }
   }
 
+  /**
+   * Show the screenshot at the form's full width, in a frame to scroll, or small again. Small, a long page is a
+   * narrow strip no one can read, and a reader who cannot see what a screenshot shows is right not to send it.
+   */
+  function lookClosely(closely) {
+    const frame = dialog.querySelector("#feedback-shot-frame");
+    const look = dialog.querySelector("#feedback-shot-look");
+    frame.classList.toggle("large", closely);
+    look.setAttribute("aria-expanded", String(closely));
+    look.textContent = closely ? "Make it small again" : "Look at it closely";
+    // The frame scrolls when it is large: the keyboard reaches it then, and it has a name.
+    if (closely) Object.assign(frame, { tabIndex: 0, role: "group", ariaLabel: "The screenshot, at full width" });
+    else for (const name of ["tabindex", "role", "aria-label"]) frame.removeAttribute(name);
+  }
+
   /** Show the screenshot under its box, and say what is happening to it; "" says nothing. */
   function showShot(text = "") {
     const image = dialog.querySelector("#feedback-shot");
     if (shot) image.src = shot;
     else image.removeAttribute("src");
     image.hidden = !shot;
+    dialog.querySelector("#feedback-shot-look").hidden = !shot;
+    lookClosely(false); // a new screenshot, or none, starts small
     note("shot").textContent = text;
     note("shot").hidden = !text;
   }
@@ -536,6 +557,10 @@ export function installFeedback({ context, study = null, hasStudy = () => false,
       event.preventDefault();
       send();
     });
+    // The screenshot is looked at closely by its button, or by a press on the picture itself.
+    const closely = () => lookClosely(dialog.querySelector("#feedback-shot-look").getAttribute("aria-expanded") !== "true");
+    dialog.querySelector("#feedback-shot-look").addEventListener("click", closely);
+    dialog.querySelector("#feedback-shot").addEventListener("click", closely);
     field("screenshot").addEventListener("change", () => {
       if (field("screenshot").checked) {
         capture();

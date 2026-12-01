@@ -377,6 +377,34 @@ def test_the_screenshot_box_is_ticked_and_a_jpeg_of_the_tab_is_sent(page, relay)
     assert width / height == pytest.approx(main[0] / main[1], rel=0.02), "the whole of the page, its shape kept"
 
 
+def test_the_screenshot_can_be_looked_at_closely_before_it_is_sent(page, relay):
+    """Small, a long page is a strip no one can read, and a reader who cannot see what it shows will not send it."""
+    open_feedback(page)
+    page.wait_for_selector(SHOT, state="visible", timeout=30_000)
+    look, frame, shot = (page.locator(f"#feedback-shot{part}") for part in ("-look", "-frame", ""))
+    assert (look.text_content(), look.get_attribute("aria-expanded")) == ("Look at it closely", "false")
+    small = shot.bounding_box()
+    assert small["height"] <= 162, "small at first: the whole page, as a strip"
+
+    look.click()
+    assert (look.text_content(), look.get_attribute("aria-expanded")) == ("Make it small again", "true")
+    large = shot.bounding_box()
+    assert large["width"] > 3 * small["width"], "wide enough to read"
+    assert large["width"] <= frame.bounding_box()["width"], "the form's width, and no wider"
+    reached = frame.evaluate("(f) => [f.scrollHeight > f.clientHeight, f.tabIndex, f.getAttribute('aria-label')]")
+    assert reached == [True, 0, "The screenshot, at full width"], "a long page scrolls in its frame, by keyboard too"
+
+    shot.click()
+    assert look.get_attribute("aria-expanded") == "false", "a press on the picture does the same"
+    assert frame.get_attribute("tabindex") is None
+    look.click()
+    page.uncheck("#feedback-screenshot")
+    assert look.is_hidden(), "no screenshot, nothing to look at"
+    page.check("#feedback-screenshot")
+    page.wait_for_selector(SHOT, state="visible", timeout=30_000)
+    assert look.get_attribute("aria-expanded") == "false", "a new screenshot starts small"
+
+
 def test_untick_the_box_and_no_screenshot_is_sent(page, relay):
     open_feedback(page)
     page.uncheck("#feedback-screenshot")
