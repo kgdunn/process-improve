@@ -950,6 +950,10 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **Use it from an AI assistant.** The tools this app runs also answer an assistant
+  that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
+  package makes the design and every number. The welcome and the footer link to the package's
+  page on how to connect one.
 - **A color for each step.** Design is blue, Run is ochre, Learn is green and Next is red:
   in the bar, in the welcome, and in the app's mark and its browser icon. Every screen says
   which step it is: what you choose there and the button to press there are in the step's
@@ -1047,7 +1051,7 @@ Also:
 - **A footer to scan.** What Factorial is in a sentence, a button to this list, links in named
   groups, what is kept on the device, and which version of the app you have. The links are
   Open the app, User guide, Design catalog, Is it accurate? and Learn experimental design,
-  then How it works and Python package.
+  then How it works, Python package and AI assistants.
   - *Details:* The version is the commit the app was built from, as a link to it, and the day and
     time of that commit, in your own time zone on a 24-hour clock. A report sent from Feedback ends with the same version.
 

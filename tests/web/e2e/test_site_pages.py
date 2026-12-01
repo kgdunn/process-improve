@@ -32,6 +32,7 @@ LINKS = [
     "Learn experimental design",
     "How it works",
     "Python package",
+    "AI assistants",
 ]
 #: The page the footer does not name: it is reached from validation, so no link of the footer is the page on show.
 REACHED_FROM_VALIDATION = "catalog/reproduced/"

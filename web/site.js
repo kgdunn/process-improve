@@ -27,6 +27,7 @@ export const SITE_LINKS = [
     links: [
       ["technical-details-how-factorial-works.html", "How it works"],
       ["https://github.com/kgdunn/process-improve", "Python package"],
+      ["https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html", "AI assistants"],
     ],
   },
 ];
