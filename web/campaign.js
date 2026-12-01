@@ -29,8 +29,9 @@ import { SIGNIFICANCE_LEVELS } from "./numbers.js";
  * Format 14 holds what the study's trade-off chart shows (``trade``), which an earlier page would drop.
  * Format 15 holds a factor's possible range (``possible`` in the design), past which no run can be made: an earlier
  * page would drop it and offer such runs.
+ * Format 16 holds how each run is made, in the reader's own words (``procedure``): dropped too.
  */
-export const CAMPAIGN_VERSION = 15;
+export const CAMPAIGN_VERSION = 16;
 
 /** The format of a study of one factor; a study of more factors keeps format 1. */
 export const ONE_FACTOR_FORMAT = 2;
@@ -77,6 +78,10 @@ export const TRADE_FORMAT = 14;
 /** The format of a study whose factors have a possible range (``possible``): settings past it cannot be made. */
 export const POSSIBLE_FORMAT = 15;
 
+/** The format of a study that says how each run is made (``procedure``), and the most characters of it a study holds. */
+export const PROCEDURE_FORMAT = 16;
+export const PROCEDURE_HELD = 2000;
+
 /** What a study's trade-off chart colors its points by when it is the overall desirability, as app.js names it. */
 export const OVERALL_D = "(D)";
 
@@ -92,10 +97,11 @@ export const CURVE_POINTS_HELD = 1000;
 /**
  * The lowest format that holds a study of this specification, which the study is saved in. ``study`` holds what it
  * keeps besides its runs and results, under the study's own keys: ``what_if``, ``set_aside``, ``targets``, ``windows``,
- * ``builds_on``, ``planned``, ``settings`` and ``trade``.
+ * ``builds_on``, ``planned``, ``settings``, ``trade`` and ``procedure``.
  */
 export function studyFormat(spec, study = {}) {
   const { what_if: kept = [], set_aside: setAside = {}, targets = {}, windows = {}, builds_on: builtOn = [], planned = {} } = study;
+  if (study.procedure) return PROCEDURE_FORMAT;
   if (Object.keys(spec.possible ?? {}).length) return POSSIBLE_FORMAT;
   if (Object.keys(study.trade ?? {}).length) return TRADE_FORMAT;
   if (study.settings?.significance_level !== undefined) return SIGNIFICANCE_FORMAT;
@@ -679,8 +685,10 @@ export function checkCampaign(data) {
   const planned = plannedSettings(data.planned, s.factors, n);
   const settings = studySettings(data.settings);
   const trade = tradeKept(data.trade, names, s.factors);
+  // How each run is made, in the reader's words: any text, of several lines, or none.
+  const procedure = data.procedure === undefined || data.procedure === null ? "" : text(data.procedure, "its procedure", PROCEDURE_HELD);
   const out = {
-    v: studyFormat(s, { what_if: kept, set_aside: aside, targets, windows, builds_on: built, planned, settings, trade }),
+    v: studyFormat(s, { what_if: kept, set_aside: aside, targets, windows, builds_on: built, planned, settings, trade, procedure }),
     title: data.title === undefined ? "" : text(data.title, "its title", 200),
     design: {
       spec: s,
@@ -709,6 +717,7 @@ export function checkCampaign(data) {
   if (Object.keys(planned).length) out.planned = planned;
   if (Object.keys(settings).length) out.settings = settings;
   if (Object.keys(trade).length) out.trade = trade;
+  if (procedure) out.procedure = procedure;
   if (s.curve) out.curves = curvesOf(data.curves, n, s.curve.argument.values.length);
   return out;
 }
@@ -1010,6 +1019,7 @@ export function shareable(campaign, withResults) {
   if (campaign.targets) out.targets = campaign.targets; // what Learn was asked: its answers are found again
   if (campaign.windows) out.windows = campaign.windows;
   if (campaign.builds_on) out.builds_on = campaign.builds_on; // names the round before: a link carries this study alone
+  if (campaign.procedure) out.procedure = campaign.procedure; // how the runs are made goes with the runs to make
   if (withResults) {
     Object.assign(out, { responses: campaign.responses, sources: campaign.sources, simulation: campaign.simulation });
     if (campaign.more_responses) Object.assign(out, { more_responses: campaign.more_responses, more_sources: campaign.more_sources });

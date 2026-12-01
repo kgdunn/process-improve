@@ -173,6 +173,13 @@ export function briefHtml(spec, { aim = "", mixture = false } = {}) {
   return parts.join("\n");
 }
 
+/** How each run is made, as the reader wrote it, to print over the run sheet: a line of theirs is a line here. */
+export function procedureHtml(procedure) {
+  const lines = (procedure ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return "";
+  return `<p><strong>How each run is made</strong></p>\n${lines.map((line) => `<p>${escape(line)}</p>`).join("\n")}\n`;
+}
+
 /**
  * The run sheet with its results, as Run shows it: the design's columns, each response's column holding its
  * results, a simulated one in italics. ``results`` and ``marks`` are by response, a list a run each.

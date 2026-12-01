@@ -73,7 +73,7 @@ ORIGIN = "https://factori.al"
 #: The app's address before a study's packed text: the link that opens the reader's study.
 STUDY_LINK = "https://factori.al/#c="
 #: The topics, by the name a report gives, as the page lists them (``web/feedback.js``).
-TOPICS = {"algorithm": "Algorithm or model", "interface": "Interface suggestion", "general": "General"}
+TOPICS = {"algorithm": "A result", "interface": "The page", "general": "Anything else"}
 #: A message's length, in characters: at least this many once its spaces are trimmed, at most that many.
 MESSAGE_MIN = 10
 MESSAGE_MAX = 5000

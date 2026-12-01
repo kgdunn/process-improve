@@ -157,7 +157,7 @@ def test_what_the_dialog_lists_is_what_is_sent(page, relay):
     page.check("#feedback-study")
     shown = listed(page)
     assert shown[:3] == [
-        "Topic: General",
+        "Topic: Anything else",
         f"Your message: {len(MESSAGE)} characters",
         "Your email address, for a reply and a receipt: reader@example.com",
     ]
@@ -377,6 +377,34 @@ def test_the_screenshot_box_is_ticked_and_a_jpeg_of_the_tab_is_sent(page, relay)
     assert width / height == pytest.approx(main[0] / main[1], rel=0.02), "the whole of the page, its shape kept"
 
 
+def test_the_screenshot_can_be_looked_at_closely_before_it_is_sent(page, relay):
+    """Small, a long page is a strip no one can read, and a reader who cannot see what it shows will not send it."""
+    open_feedback(page)
+    page.wait_for_selector(SHOT, state="visible", timeout=30_000)
+    look, frame, shot = (page.locator(f"#feedback-shot{part}") for part in ("-look", "-frame", ""))
+    assert (look.text_content(), look.get_attribute("aria-expanded")) == ("Look at it closely", "false")
+    small = shot.bounding_box()
+    assert small["height"] <= 162, "small at first: the whole page, as a strip"
+
+    look.click()
+    assert (look.text_content(), look.get_attribute("aria-expanded")) == ("Make it small again", "true")
+    large = shot.bounding_box()
+    assert large["width"] > 3 * small["width"], "wide enough to read"
+    assert large["width"] <= frame.bounding_box()["width"], "the form's width, and no wider"
+    reached = frame.evaluate("(f) => [f.scrollHeight > f.clientHeight, f.tabIndex, f.getAttribute('aria-label')]")
+    assert reached == [True, 0, "The screenshot, at full width"], "a long page scrolls in its frame, by keyboard too"
+
+    shot.click()
+    assert look.get_attribute("aria-expanded") == "false", "a press on the picture does the same"
+    assert frame.get_attribute("tabindex") is None
+    look.click()
+    page.uncheck("#feedback-screenshot")
+    assert look.is_hidden(), "no screenshot, nothing to look at"
+    page.check("#feedback-screenshot")
+    page.wait_for_selector(SHOT, state="visible", timeout=30_000)
+    assert look.get_attribute("aria-expanded") == "false", "a new screenshot starts small"
+
+
 def test_untick_the_box_and_no_screenshot_is_sent(page, relay):
     open_feedback(page)
     page.uncheck("#feedback-screenshot")
@@ -421,7 +449,7 @@ def test_a_report_that_does_not_go_is_offered_the_other_ways(page, relay, consol
     assert page.text_content(f'{FALLBACK} [data-note="why"]') == f"{why} Send it one of these ways instead:"
     fields = issue_fields(page)
     assert set(fields) == {"template", "title", "topic", "message", "context"}
-    assert (fields["template"], fields["topic"], fields["message"]) == (["web_app.yml"], ["General"], [MESSAGE])
+    assert (fields["template"], fields["topic"], fields["message"]) == (["web_app.yml"], ["Anything else"], [MESSAGE])
     assert "Tab on show: Learn" in fields["context"][0]
     href = page.get_attribute("#feedback-issue", "href")
     assert "reader%40example.com" not in href
@@ -442,7 +470,7 @@ def test_the_report_is_copied_as_text(context, page, relay, site, console):
     page.click("#feedback-copy")
     page.wait_for_function(f"document.querySelector('{STATUS}').textContent.startsWith('The report is copied')")
     copied = page.evaluate("navigator.clipboard.readText()")
-    assert copied.startswith(f"Topic: General\n\n{MESSAGE}\n\nWhat the page sent with it:\n")
+    assert copied.startswith(f"Topic: Anything else\n\n{MESSAGE}\n\nWhat the page sent with it:\n")
     assert "  Tab on show: Learn\n" in copied
     assert "reader@example.com" not in copied
 
@@ -479,7 +507,7 @@ def test_a_copy_at_another_address_sends_nothing_itself(context, relay, plotly_j
     assert issue_fields(page)["message"] == [MESSAGE]
     page.click("#feedback-copy")
     page.wait_for_selector("#feedback-copied", state="visible")
-    assert page.input_value("#feedback-copied").startswith(f"Topic: General\n\n{MESSAGE}")
+    assert page.input_value("#feedback-copied").startswith(f"Topic: Anything else\n\n{MESSAGE}")
     assert page.text_content(STATUS).startswith("The browser would not copy the report"), "no clipboard over http"
     assert relay.reports == []
     sent = [name for name in asked if name.startswith(("api/", "vendor/")) and not name.startswith("vendor/outfit/")]

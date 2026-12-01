@@ -15,6 +15,8 @@ import {
   LEVELS_FORMAT,
   MANY_FACTORS_FORMAT,
   ONE_FACTOR_FORMAT,
+  PROCEDURE_FORMAT,
+  PROCEDURE_HELD,
   SCENARIOS_HELD,
   REF_PARAM,
   SHOW_PARAM,
@@ -1011,7 +1013,7 @@ describe("a factor's possible range", () => {
     assert.equal(studyFormat(ranged(possible).design.spec, {}), POSSIBLE_FORMAT);
     const read = checkCampaign({ ...ranged(possible), v: POSSIBLE_FORMAT });
     assert.deepEqual(read.design.spec.possible, possible);
-    assert.equal(CAMPAIGN_VERSION, POSSIBLE_FORMAT, "the page reads it");
+    assert.ok(CAMPAIGN_VERSION >= POSSIBLE_FORMAT, "the page reads it");
     const blank = checkCampaign({ ...ranged({ [numeric()]: [null, null] }), v: POSSIBLE_FORMAT });
     assert.equal(blank.design.spec.possible, undefined, "a range of two blanks is none");
   });
@@ -1118,5 +1120,39 @@ describe("the runs along a path of steepest ascent", () => {
     assert.deepEqual(pathVerdict([9, 7, 8], { goal: "minimize" }), { best: 1, worse: 2, next: null });
     assert.deepEqual(pathVerdict([40, 48, 53], { goal: "target", target: 50 }), { best: 1, worse: 2, next: null });
     assert.deepEqual(pathVerdict([40, 48], { goal: "learn" }), { best: null, worse: null, next: 0 }, "a goal that names no best");
+  });
+});
+
+describe("how each run is made", () => {
+  const told = (procedure) => ({ ...campaign(), procedure });
+  const steps = "Heat to the set temperature.\nHold for 10 minutes, then take the sample.";
+
+  test("is kept in a format of its own, which a page from before it refuses", () => {
+    const kept = checkCampaign(told(steps));
+    assert.equal(kept.procedure, steps, "as typed, its lines too");
+    assert.equal(kept.v, PROCEDURE_FORMAT);
+    assert.equal(CAMPAIGN_VERSION, PROCEDURE_FORMAT, "the page reads it");
+    assert.equal(studyFormat(campaign().design.spec, { procedure: steps }), PROCEDURE_FORMAT);
+  });
+
+  test("is optional: a study with none is saved as it was before", () => {
+    for (const none of [undefined, null, ""]) {
+      const kept = checkCampaign(told(none));
+      assert.equal("procedure" in kept, false);
+      assert.equal(kept.v, 1);
+    }
+  });
+
+  test("is text of at most PROCEDURE_HELD characters", () => {
+    assert.equal(checkCampaign(told("x".repeat(PROCEDURE_HELD))).procedure.length, PROCEDURE_HELD);
+    assert.throws(() => checkCampaign(told("x".repeat(PROCEDURE_HELD + 1))), /its procedure is not text/);
+    assert.throws(() => checkCampaign(told(["step 1"])), /its procedure is not text/);
+  });
+
+  test("goes with a shared study, with its results or without", () => {
+    const kept = checkCampaign(told(steps));
+    assert.equal(shareable(kept, false).procedure, steps);
+    assert.equal(shareable(kept, true).procedure, steps);
+    assert.equal("procedure" in shareable(checkCampaign(campaign()), true), false);
   });
 });

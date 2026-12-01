@@ -275,6 +275,12 @@ Also:
   - *Details:* The order is the randomized one. A response's goal is the window typed for it,
     else its acceptable range in the balance, else the way its goal points: highest, lowest, or
     a target.
+- **How each run is made, in your words.** An optional box over the run sheet takes the
+  procedure for a run. It is kept with the study, goes with its file and its link, and is
+  printed over the run sheet in the report.
+  - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
+    whoever makes the runs. A locker has the procedure it was shared with, and the workbook
+    does not carry one.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a
@@ -1048,7 +1054,9 @@ Also:
 - **Feedback.** Send it from the bar or the footer, or beside an analysis that failed. A list
   shows what is sent.
   - *Details:* A link can open the form with a request written, as "Request it" does beside
-    each design the app does not make yet. Nothing is sent until you press Send.
+    each design the app does not make yet. Nothing is sent until you press Send. The screenshot
+    is shown small; "Look at it closely" shows it at the form's width, to read what it holds
+    before it goes.
 - **A footer to scan.** What Factorial is in a sentence, a button to this list, links in named
   groups, what is kept on the device, and which version of the app you have. The links are
   Open the app, User guide, Design catalog, Is it accurate? and Learn experimental design,

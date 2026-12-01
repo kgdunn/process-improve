@@ -191,14 +191,14 @@ def test_a_report_is_emailed_to_the_maintainer(server, outbox):
     assert REFERENCE.fullmatch(reply["reference"])
     [mail] = outbox.to("kevin@example.org")
     assert mail["From"] == "Factorial feedback <feedback@factori.al>"
-    assert mail["Subject"] == f"[Factorial feedback: Algorithm or model] {reply['reference']}"
+    assert mail["Subject"] == f"[Factorial feedback: A result] {reply['reference']}"
     assert mail["Reply-To"] == READER
     assert mail["Message-ID"].endswith("@factori.al>")
     assert outbox.steps[:3] == [("connect", "smtp.example.net", 587, relay.SMTP_SECONDS), ("starttls", True),
                                 ("login", "sender@factori.al", "the password")]  # fmt: skip
     assert ("send", "feedback@factori.al", ["kevin@example.org"]) in outbox.steps, "the maintainer, and nobody else"
     text = mail.get_body(("plain",)).get_content()
-    assert text.startswith(f"Topic: Algorithm or model\nReply to: {READER}\n\n{MESSAGE}\n")
+    assert text.startswith(f"Topic: A result\nReply to: {READER}\n\n{MESSAGE}\n")
     assert f"Study: https://factori.al/#c={STUDY}\n" in text
     assert "App commit" not in text
     assert text.endswith(f"\n\nVersion: {CONTEXT['commit']}\n"), "the version, on the last line"
@@ -215,7 +215,7 @@ def test_a_report_of_a_message_alone_says_what_it_lacks(server, outbox):
     status, _, reply = ask(server, {"topic": "general", "message": "  Ça marche: ∑ and é read well.  "})
     assert (status, reply["receipt"]) == (200, False), "no address, so no receipt"
     [mail] = outbox.emails
-    assert mail["Subject"] == f"[Factorial feedback: General] {reply['reference']}"
+    assert mail["Subject"] == f"[Factorial feedback: Anything else] {reply['reference']}"
     assert mail["Reply-To"] is None
     assert not list(mail.iter_attachments())
     text = mail.get_body(("plain",)).get_content()
@@ -232,7 +232,7 @@ def test_a_message_s_line_breaks_stay_in_the_body(server, outbox):
     assert status == 200
     [mail] = outbox.to("kevin@example.org")
     assert mail["Bcc"] is None
-    assert mail.get_all("Subject") == [f"[Factorial feedback: Algorithm or model] {reply['reference']}"]
+    assert mail.get_all("Subject") == [f"[Factorial feedback: A result] {reply['reference']}"]
     assert ("send", "feedback@factori.al", ["kevin@example.org"]) in outbox.steps
     assert "Bcc: victim@example.com" in mail.get_body(("plain",)).get_content()
     assert not any("victim" in step for step in map(str, outbox.steps)), "nobody else is sent anything"
@@ -276,7 +276,7 @@ def test_the_reader_gets_a_receipt_that_holds_none_of_their_words(server, outbox
     assert not list(note.iter_attachments()), "no screenshot"
     text = note.get_body(("plain",)).get_content()
     day = "2026-10-18"  # the test's clock: noon, UTC
-    words = {"reference": reply["reference"], "site": relay.ORIGIN, "topic": "Algorithm or model"}
+    words = {"reference": reply["reference"], "site": relay.ORIGIN, "topic": "A result"}
     assert text == relay.RECEIPT.format(**words, day=day)
     for sent in (MESSAGE, STUDY, *CONTEXT["stamp"], CONTEXT["errors"][0], CONTEXT["browser"]):
         assert sent not in note.as_string()
