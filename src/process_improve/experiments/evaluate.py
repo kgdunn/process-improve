@@ -24,12 +24,12 @@ import logging
 import re
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from patsy import EvalFactor, ModelDesc, Sum, Term, Treatment, build_design_matrices, dmatrix
+from patsy import ContrastMatrix, EvalFactor, ModelDesc, Sum, Term, Treatment, build_design_matrices, dmatrix
 from patsy import categorical as patsy_categorical
 from patsy.design_info import DesignInfo
 from scipy import stats
@@ -169,7 +169,37 @@ def _roman(n: int) -> str:
 
 
 #: Codings for a categorical (label) factor; see ``categorical_coding`` in :func:`evaluate_design`.
-CATEGORICAL_CODINGS = ("effect", "treatment")
+CATEGORICAL_CODINGS = ("effect", "treatment", "orthogonal")
+
+#: The metrics that describe a fitted model's coefficients, so they keep the coding the model is fitted
+#: in (effect coding) when ``categorical_coding`` is left to its default; the others describe the design.
+_FITTED_CODING_METRICS = frozenset({"power", "vif"})
+
+
+class _Orthogonal:
+    """Orthogonal contrasts for a categorical factor of three or more levels.
+
+    The effect-coding (``Sum``) columns, each with the last level at -1, are made orthogonal
+    in order by Gram-Schmidt, and each is scaled so its squares over the ``L`` levels sum to
+    ``L``. A design that runs every level equally often then has ``X'X = N I`` in the
+    factor's columns: the ideal design that D-, A- and estimation efficiency are measured
+    against, so such a design scores 100. The columns are contrasts, not levels, and are
+    named ``[O.1]``, ``[O.2]``, ...
+    """
+
+    def code_without_intercept(self, levels: list) -> ContrastMatrix:
+        """Return the ``L - 1`` orthogonal contrast columns."""
+        effect = np.asarray(Sum().code_without_intercept(levels).matrix, dtype=float)
+        q, r = np.linalg.qr(effect)
+        q = q * np.sign(np.diag(r)) * np.sqrt(len(levels))  # each column points the way its effect column does
+        return ContrastMatrix(q, [f"[O.{j}]" for j in range(1, len(levels))])
+
+    def code_with_intercept(self, levels: list) -> ContrastMatrix:
+        """Return the full-rank coding a model without an intercept needs: a constant column, then the contrasts."""
+        contrasts = self.code_without_intercept(levels)
+        return ContrastMatrix(
+            np.column_stack([np.ones(len(levels)), contrasts.matrix]), ["[mean]", *contrasts.column_suffixes]
+        )
 
 
 def _patsy_data(
@@ -184,7 +214,9 @@ def _patsy_data(
     blocks. The contrast travels with the data, not the formula, so the column names
     read ``C[S.y]`` and ``A:C[S.y]``, and a formula that names a contrast itself
     (``C(cat, Treatment)``) overrides it. ``"treatment"`` returns the data unchanged, so
-    patsy's default treatment (0/1) coding applies.
+    patsy's default treatment (0/1) coding applies. ``"orthogonal"`` codes a factor of
+    three or more levels by :class:`_Orthogonal` and a two-level factor as ``"effect"`` does
+    (for two levels the two codings are the same).
 
     With ``reduced_rank`` (a mixture-process model, which has no intercept) every contrast
     is wrapped in :class:`~process_improve.experiments.designs_mixture_process.ReducedRank`,
@@ -205,6 +237,8 @@ def _patsy_data(
         contrast: Any
         if categorical_coding == "treatment":
             contrast = Treatment()
+        elif categorical_coding == "orthogonal" and n_levels > 2:
+            contrast = _Orthogonal()
         else:
             contrast = Sum(omit=0) if n_levels == 2 and name != "Block" else Sum
         if reduced_rank:
@@ -231,7 +265,7 @@ def _build_model_matrix(
         patsy formula, or *None* (defaults to ``"interactions"``).
     factor_names : list[str]
         Ordered factor names.
-    categorical_coding : {"effect", "treatment"}
+    categorical_coding : {"effect", "treatment", "orthogonal"}
         How a categorical (label) column is coded; see :func:`_patsy_data`.
     reduced_rank : bool
         Code every categorical factor in ``L - 1`` columns, as a model without an
@@ -885,11 +919,11 @@ def _mixture_process_formula(
 def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """G-efficiency: ``100 * p / (N * max d(x))``, the maximum taken over the design region.
 
-    This is the definition of Atkinson, Donev and Tobias and of Montgomery: ``p`` over the
-    maximum scaled prediction variance ``N d(x)``. JMP and SAS PROC OPTEX report its
-    square root, ``100 * sqrt(p / (N * max d(x)))``, so below 100 the two disagree (82.8
-    against 91.0 for a 3^2 factorial under the quadratic model); ``max_prediction_variance``
-    is returned so either can be formed.
+    This is the definition of Atkinson, Donev and Tobias and of Montgomery, and the one
+    published design software reports: ``p`` over the maximum scaled prediction variance
+    ``N d(x)``. Some software reports its square root, ``100 * sqrt(p / (N * max d(x)))``,
+    which is larger below 100 (91.0 against 82.8 for a 3^2 factorial under the quadratic
+    model); ``max_prediction_variance`` is returned so either can be formed.
     """
     if ctx.is_singular:
         return {"g_efficiency": None, "note": "Design is rank-deficient for the specified model."}
@@ -1356,19 +1390,47 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
 
 
 def _compute_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
-    """Prediction variance d(x_i) = x_i' (X'X)^-1 x_i at each design point."""
+    """Prediction variance ``d(x) = x' (X'X)^-1 x`` at each point of a region given as points, else at each run."""
     if ctx.is_singular:
         return {"prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
 
     # ``XtX_inv`` is non-None whenever the design is not singular (guarded above).
     assert ctx.XtX_inv is not None
-    pv = _prediction_variance_at_points(ctx.X, ctx.XtX_inv)
+    if isinstance(ctx.region, pd.DataFrame):
+        pv = _prediction_variance_of_frame(ctx, ctx.region)
+    else:
+        pv = _prediction_variance_at_points(ctx.X, ctx.XtX_inv)
     pv_list = [float(v) for v in pv]
     return {
         "prediction_variance": pv_list,
         "mean": float(np.mean(pv)),
         "max": float(np.max(pv)),
         "min": float(np.min(pv)),
+    }
+
+
+def _compute_estimation_efficiency(ctx: _EvalContext) -> dict[str, Any]:
+    """Each coefficient's relative standard error, and the increase in its confidence-interval length.
+
+    The relative standard error is ``sqrt(c_jj)``, with ``c = (X'X)^-1``: the coefficient's
+    standard error in units of sigma, known before any run is made. An ideal design of ``N``
+    runs (orthogonal, every column at -1 or +1) has ``c_jj = 1 / N``; the increase in the
+    length of the confidence interval over it is ``sqrt(N c_jj) - 1``, 0 for the ideal design.
+    Unlike the VIF, which sees only the correlation between terms, it also counts a column
+    that is not always at -1 or +1, such as a factor at its centre in some runs.
+    """
+    if ctx.is_singular:
+        return {"estimation_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+    assert ctx.XtX_inv is not None
+    variances = np.diag(ctx.XtX_inv)
+    return {
+        "estimation_efficiency": {
+            name: {
+                "relative_standard_error": float(np.sqrt(variance)),
+                "ci_length_increase": float(np.sqrt(ctx.N * variance) - 1.0),
+            }
+            for name, variance in zip(ctx.column_names, variances, strict=True)
+        }
     }
 
 
@@ -1420,6 +1482,30 @@ def _coefficient_power(
     return 1.0 - stats.ncf.cdf(f_crit, dfn=1, dfd=df_resid, nc=ncp)
 
 
+def _term_power(coefficient_over_sigma: float, c_block: np.ndarray, df_resid: int, alpha: float) -> float:
+    """Power of the F test that every column of a term is zero, at level *alpha*.
+
+    Each of the term's ``r`` columns has the coefficient *coefficient_over_sigma* (in units of
+    sigma), and ``c_block`` is the term's block of ``(X'X)^-1``: the noncentrality is
+    ``b' c_block^-1 b``, and the test has ``r`` and *df_resid* degrees of freedom.
+    """
+    b = np.full(c_block.shape[0], coefficient_over_sigma)
+    ncp = float(b @ np.linalg.solve(c_block, b))
+    f_crit = stats.f.ppf(1.0 - alpha, dfn=len(b), dfd=df_resid)
+    return float(1.0 - stats.ncf.cdf(f_crit, dfn=len(b), dfd=df_resid, nc=ncp))
+
+
+def _multi_column_terms(ctx: _EvalContext) -> dict[str, list[int]]:
+    """Each model term with two or more columns (a categorical factor of three or more levels), by column index."""
+    position = {name: i for i, name in enumerate(ctx.column_names)}
+    terms: dict[str, list[int]] = {}
+    for term, columns in ctx.design_info.term_name_slices.items():
+        index = [position[n] for n in ctx.design_info.column_names[columns] if n in position]
+        if len(index) > 1 and not ctx.blending_terms.intersection(ctx.design_info.column_names[columns]):
+            terms[term] = index
+    return terms
+
+
 def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     """Power of the t-test (an F-test on 1 df) of each model coefficient against zero.
 
@@ -1431,6 +1517,10 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     For a Scheffé mixture model the linear blending coefficients are left out: they are
     the expected responses of the pure components, and testing one against zero is not
     a meaningful hypothesis (the mixture analysis tests them jointly, for equality).
+
+    A term with several columns (a categorical factor of three or more levels) is also
+    tested whole, by the F test that all its columns are zero, each column's coefficient
+    at ``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term.
     """
     if ctx.is_singular:
         return {"power": None, "note": "Design is rank-deficient for the specified model."}
@@ -1452,9 +1542,17 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     def power_at(coefficient: float, i: int) -> float:
         return float(_coefficient_power(coefficient / sigma, diag_inv[i], df_resid, ctx.alpha))
 
+    xtx_inv = ctx.XtX_inv
+
+    def term_power_at(coefficient: float, index: list[int]) -> float:
+        return _term_power(coefficient / sigma, xtx_inv[np.ix_(index, index)], df_resid, ctx.alpha)
+
+    whole = _multi_column_terms(ctx)
     result: dict[str, Any]
     if ctx.effect_size is not None:
         result = {"power": {name: power_at(ctx.effect_size, i) for i, name in terms}}
+        if whole:
+            result["effect_power"] = {term: term_power_at(ctx.effect_size, index) for term, index in whole.items()}
     else:
         # No effect_size: power curves over a range of coefficients
         effect_sizes = np.linspace(0.5 * sigma, 3.0 * sigma, 20)
@@ -1465,6 +1563,11 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
             },
             "sigma": float(sigma),
         }
+        if whole:
+            result["effect_power_curves"] = {
+                term: [{"effect_size": float(es), "power": term_power_at(float(es), index)} for es in effect_sizes]
+                for term, index in whole.items()
+            }
     if ctx.blending_terms:
         result["note"] = (
             "The linear blending terms are not tested against zero, so they have no power here; the "
@@ -2104,6 +2207,7 @@ _METRIC_REGISTRY: dict[str, Callable[[_EvalContext], Any]] = {
     "alias_matrix": _compute_alias_matrix,
     "fds": _compute_fds,
     "prediction_variance": _compute_prediction_variance,
+    "estimation_efficiency": _compute_estimation_efficiency,
     "vif": _compute_vif,
     "condition_number": _compute_condition_number,
     "scaled_condition_number": _compute_scaled_condition_number,
@@ -2205,7 +2309,10 @@ def _blocks_as_factor(blocks: pd.Series, model: str) -> pd.Categorical:
 def _separate_run_columns(
     design_df: pd.DataFrame, factor_names: list[str], model: str | None
 ) -> tuple[pd.DataFrame, list[str], str | None]:
-    """Drop ``RunOrder`` and ``WholePlot``, and keep ``Block`` only when the model formula uses it.
+    """Drop ``WholePlot``, and keep ``RunOrder`` and ``Block`` only when the model formula names them.
+
+    A formula that names ``RunOrder`` (``"A + B + RunOrder"``) gets a linear time trend: the run
+    order, coded onto [-1, 1] as the factors are.
 
     A formula that names ``Block`` (``"A + B + Block"``) gets it as a categorical
     factor (see :func:`_blocks_as_factor`). Otherwise the block column is dropped, and when the design has more than
@@ -2213,7 +2320,13 @@ def _separate_run_columns(
     residual degrees of freedom by ``n_blocks - 1``.
     """
     factor_names = [f for f in factor_names if f not in RESERVED_COLUMN_NAMES]
-    design_df = design_df.drop(columns=["RunOrder", WHOLE_PLOT_COL], errors="ignore")
+    trend = model is not None and "RunOrder" in design_df.columns and re.search(r"\bRunOrder\b", model) is not None
+    design_df = design_df.drop(columns=[WHOLE_PLOT_COL] if trend else ["RunOrder", WHOLE_PLOT_COL], errors="ignore")
+    if trend:
+        order = design_df["RunOrder"].astype(float)
+        half_range = (order.max() - order.min()) / 2 or 1.0
+        design_df = design_df.assign(RunOrder=(order - (order.max() + order.min()) / 2) / half_range)
+        factor_names = [*factor_names, "RunOrder"]
     if "Block" not in design_df.columns:
         return design_df, factor_names, None
     if model is not None and re.search(r"\bBlock\b", model):
@@ -2292,7 +2405,7 @@ def evaluate_design(  # noqa: PLR0913
     include_vertices: bool = True,
     fds_resolution: int | None = None,
     random_state: int | np.random.Generator | None = 42,
-    categorical_coding: str = "effect",
+    categorical_coding: str | None = None,
     integration: str = "sample",
     max_search: str = "sample",
     random_effects: Mapping[str, float] | None = None,
@@ -2326,7 +2439,9 @@ def evaluate_design(  # noqa: PLR0913
         else ``"interactions"``. Otherwise ``None`` means
         ``"interactions"``.  A formula may name a ``Block`` column (``"A + B +
         Block"``) to include the blocks as a categorical factor; otherwise the
-        blocks are left out and a note says so. Numbered blocks are then in numeric
+        blocks are left out and a note says so. A formula may name a ``RunOrder``
+        column for a linear time trend, the run order coded onto [-1, 1]; otherwise
+        it is left out. Numbered blocks are then in numeric
         order, block 10 after block 9, and a contrast names one by its number:
         ``C(Block, Treatment(1))`` for block 1. Naming it as text,
         ``C(Block, Treatment('1'))``, is deprecated since 2.5.0 and will be removed in 3.0.
@@ -2337,7 +2452,10 @@ def evaluate_design(  # noqa: PLR0913
         ``"e_optimality"``, ``"correlation"``, ``"estimate_correlation"`` (the
         correlations between the estimated second-order effects, by kind of pair),
         ``"alias_matrix"``, ``"fds"``,
-        ``"prediction_variance"``, ``"vif"``, ``"condition_number"``,
+        ``"prediction_variance"`` (at each run, or at each point of a ``region`` given as
+        points), ``"estimation_efficiency"`` (each coefficient's standard error in units of
+        sigma, and how much longer its confidence interval is than in an ideal design of as
+        many runs), ``"vif"``, ``"condition_number"``,
         ``"scaled_condition_number"`` (with each column of the model matrix scaled to
         unit length, so the factors' units do not count), ``"power"``, ``"screening_power"`` (the
         average power of each kind of test of a screening study, Jones and Nachtsheim's Table 7;
@@ -2345,7 +2463,7 @@ def evaluate_design(  # noqa: PLR0913
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
         ``"clear_effects"``, ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
-        Tobias; Montgomery), where JMP reports its square root. The
+        Tobias; Montgomery); some software reports its square root instead. The
         optimality-criterion metrics also accept the opposite suffix as an alias
         (e.g. ``"d_optimality"`` for ``"d_efficiency"``, ``"i_optimality"`` for
         ``"average_prediction_variance"``, ``"a_efficiency"`` for
@@ -2371,10 +2489,11 @@ def evaluate_design(  # noqa: PLR0913
         mixture-process region): a constrained design should not be judged on corners
         it may not visit.
         A DataFrame is a discrete region, such as the candidate points an optimal
-        design was chosen from: one row per point and a column per factor, in the
-        design's units (coded, for a :class:`DesignResult`). The average and the
-        maximum are then taken over exactly those points, each counted once, with
-        no sampling.
+        design was chosen from, or the settings a prediction is wanted at: one row per
+        point and a column per factor, in the design's units (coded, for a
+        :class:`DesignResult`). The average and the maximum are then taken over exactly
+        those points, each counted once, with no sampling, and ``prediction_variance``
+        is reported at each of them rather than at the runs.
         ``None`` (default) uses the region a :class:`DesignResult` recorded when
         it was generated with constraints or mixture factors, and the cube
         otherwise.
@@ -2398,17 +2517,24 @@ def evaluate_design(  # noqa: PLR0913
         maximum prediction variance.
     random_state : int, numpy.random.Generator or None
         Seed for the region sampler (default 42, so repeated calls agree).
-    categorical_coding : {"effect", "treatment"}
-        How a categorical (label) factor enters the model. ``"effect"`` (default) is
-        sum-to-zero effect coding, the usual convention in DoE software and the coding
-        the built-in optimal designs are built in: a two-level factor is -1 and +1 (first
-        and second level in sorted order), and a factor with ``L > 2`` levels gets ``L - 1``
-        columns, the last level at -1 in every column (names such as ``"C[S.lo]"``).
-        ``"treatment"`` is patsy's 0/1 dummy coding against the first level (``"C[T.y]"``),
-        which earlier releases used. The A- and E-criteria, VIF, both condition numbers,
-        power and the alias matrix depend on the coding; the prediction-variance metrics,
-        D rankings and the degrees of freedom do not. A ``Block`` column named in the
-        formula is sum-coded under ``"effect"``, as ``analyze_experiment`` codes blocks.
+    categorical_coding : {"effect", "treatment", "orthogonal"} or None
+        How a categorical (label) factor enters the model. ``"effect"`` is sum-to-zero
+        effect coding, the coding ``analyze_experiment`` fits a model in: a two-level
+        factor is -1 and +1 (first and second level in sorted order), and a factor with
+        ``L > 2`` levels gets ``L - 1`` columns, the last level at -1 in every column (names
+        such as ``"C[S.lo]"``). ``"orthogonal"`` makes those ``L - 1`` columns orthogonal and
+        scales each so its squares over the levels sum to ``L`` (names ``"C[O.1]"``,
+        ``"C[O.2]"``, ...), so a design that runs every level equally often is the ideal
+        design the efficiencies are measured against, and scores 100; a two-level factor is
+        coded as under ``"effect"``. ``"treatment"`` is patsy's 0/1 dummy coding against the
+        first level (``"C[T.y]"``). ``None`` (default) uses ``"orthogonal"`` for the metrics
+        that describe the design and ``"effect"`` for ``power`` and ``vif``, which describe
+        the coefficients of the fitted model, as published design software reports them.
+        The D-, A- and E-criteria, VIF, both condition numbers, power, estimation efficiency,
+        the correlations and the alias matrix depend on the coding; the prediction-variance
+        metrics, G-efficiency, D rankings and the degrees of freedom do not. A ``Block``
+        column named in the formula is coded as a categorical factor; under ``"effect"``
+        with plain sum coding, as ``analyze_experiment`` codes blocks.
     integration : {"sample", "exact"}
         How the region average of the prediction variance (the I-criterion, in
         ``average_prediction_variance``) is worked out. ``"sample"``
@@ -2511,36 +2637,41 @@ def evaluate_design(  # noqa: PLR0913
     design_df, factor_names, model, region, stand_ins = _stand_in_factors(design_df, factor_names, model, region, words)
 
     # --- Build context ---
-    ctx = _build_context(
-        _EvalRequest(
-            design_df=design_df,
-            factor_names=factor_names,
-            model=model,
-            generators=generators,
-            defining_relation=defining_relation,
-            resolution=resolution,
-            effect_size=effect_size,
-            alpha=alpha,
-            sigma=sigma,
-            region=region,
-            n_samples=n_samples,
-            include_vertices=include_vertices,
-            random_state=random_state,
-            fds_resolution=fds_resolution,
-            design_type=design_type,
-            categorical_coding=categorical_coding,
-            integration=integration,
-            max_search=max_search,
-            random_effects=groups,
-            alias_terms=alias_terms,
-        )
+    request = _EvalRequest(
+        design_df=design_df,
+        factor_names=factor_names,
+        model=model,
+        generators=generators,
+        defining_relation=defining_relation,
+        resolution=resolution,
+        effect_size=effect_size,
+        alpha=alpha,
+        sigma=sigma,
+        region=region,
+        n_samples=n_samples,
+        include_vertices=include_vertices,
+        random_state=random_state,
+        fds_resolution=fds_resolution,
+        design_type=design_type,
+        categorical_coding=categorical_coding or "orthogonal",
+        integration=integration,
+        max_search=max_search,
+        random_effects=groups,
+        alias_terms=alias_terms,
+    )
+    ctx = _build_context(request)
+    # By default the coefficients of the fitted model (power, VIF) keep the coding the model is fitted in.
+    fitted = (
+        _build_context(replace(request, categorical_coding="effect"))
+        if categorical_coding is None and _FITTED_CODING_METRICS.intersection(metrics)
+        else ctx
     )
 
     # --- Compute requested metrics; each metric's note is kept under its own name ---
     results: dict[str, Any] = {}
     notes: dict[str, str] = {}
     for m in metrics:
-        result = dict(_METRIC_REGISTRY[m](ctx))
+        result = dict(_METRIC_REGISTRY[m](fitted if m in _FITTED_CODING_METRICS else ctx))
         note = result.pop("note", None)
         if note:
             notes[m] = note
@@ -2574,7 +2705,7 @@ def evaluate_all(  # noqa: PLR0913
     include_vertices: bool = True,
     fds_resolution: int | None = None,
     random_state: int | np.random.Generator | None = 42,
-    categorical_coding: str = "effect",
+    categorical_coding: str | None = None,
     integration: str = "sample",
     max_search: str = "sample",
     random_effects: Mapping[str, float] | None = None,
