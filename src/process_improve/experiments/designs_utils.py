@@ -84,19 +84,42 @@ def categorical_codes(n_levels: int) -> np.ndarray:
     return np.linspace(-1.0, 1.0, n_levels)
 
 
-def categorical_effect_columns(codes: np.ndarray, n_levels: int) -> np.ndarray:
-    """Effect (sum-to-zero) model columns of a categorical factor, one row per run.
+def orthogonal_contrasts(n_levels: int) -> np.ndarray:
+    """Orthogonal contrasts of a categorical factor of three or more levels: one row per level.
 
-    The factor contributes ``n_levels - 1`` columns, each summing to zero over the
-    levels, so its main effect is measured from the average of the levels rather than
-    from a reference level. ``evaluate_design`` builds the same columns with patsy's
-    ``Sum`` contrast, so the two agree exactly when ``codes`` index the levels in the
-    order patsy sorts them (see :func:`sorted_level_ranks`):
+    The effect-coding columns (level ``j`` at +1 in column ``j``, the last level at -1 in
+    every column, patsy's ``Sum``) are made orthogonal in order by Gram-Schmidt, and each is
+    scaled so its squares over the levels sum to ``n_levels``. A design that runs every level
+    equally often then has ``X'X = N I`` in the factor's columns: the ideal design that D-, A-
+    and estimation efficiency are measured against. The A-, E- and K-criteria depend on the
+    coding, so the design searches and ``evaluate_design`` share this one.
 
-    * two levels: the first is -1 and the second +1, like a coded continuous factor
-      and like the effects of ``analyze_experiment`` (patsy ``Sum(omit=0)``);
-    * three or more: level ``j`` is +1 in column ``j`` and the last level is -1 in
-      every column (patsy ``Sum``, also pyoptex's effect encoding).
+    Parameters
+    ----------
+    n_levels : int
+        Number of levels of the factor.
+
+    Returns
+    -------
+    numpy.ndarray
+        Array of shape ``(n_levels, n_levels - 1)``.
+    """
+    effect = np.vstack([np.eye(n_levels - 1), -np.ones((1, n_levels - 1))])
+    q, r = np.linalg.qr(effect)
+    return q * np.sign(np.diag(r)) * np.sqrt(n_levels)  # each column points the way its effect column does
+
+
+def categorical_design_columns(codes: np.ndarray, n_levels: int) -> np.ndarray:
+    """Model columns of a categorical factor as the design searches code it, one row per run.
+
+    The factor contributes ``n_levels - 1`` columns, each summing to zero over the levels.
+    ``evaluate_design`` builds the same columns for the design's properties, so the two agree
+    exactly when ``codes`` index the levels in the order patsy sorts them (see
+    :func:`sorted_level_ranks`):
+
+    * two levels: the first is -1 and the second +1, like a coded continuous factor and
+      like the effects of ``analyze_experiment`` (patsy ``Sum(omit=0)``);
+    * three or more: :func:`orthogonal_contrasts`.
 
     Parameters
     ----------
@@ -113,15 +136,14 @@ def categorical_effect_columns(codes: np.ndarray, n_levels: int) -> np.ndarray:
     codes = np.asarray(codes, dtype=int).reshape(-1)
     if n_levels == 2:
         return np.where(codes == 0, -1.0, 1.0)[:, None]
-    contrast = np.vstack([np.eye(n_levels - 1), -np.ones((1, n_levels - 1))])
-    return contrast[codes]
+    return orthogonal_contrasts(n_levels)[codes]
 
 
 def sorted_level_ranks(levels: list) -> np.ndarray:
     """Position of each declared level once the levels are sorted the way patsy sorts labels.
 
     ``evaluate_design`` reads a categorical factor from its label column, whose levels
-    patsy puts in sorted order; indexing :func:`categorical_effect_columns` by these
+    patsy puts in sorted order; indexing :func:`categorical_design_columns` by these
     ranks makes the design builder code the levels the same way.
 
     Parameters

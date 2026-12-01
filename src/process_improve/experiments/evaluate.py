@@ -50,7 +50,7 @@ from process_improve.experiments._moment_aberration import NotTwoLevelError, mom
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
 from process_improve.experiments.designs_mixture_process import ReducedRank, category_levels, mixture_process_model
 from process_improve.experiments.designs_three_level import MODULUS
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL
+from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL, orthogonal_contrasts
 from process_improve.experiments.factor import DesignResult, FactorType
 from process_improve.experiments.region import DesignRegion
 from process_improve.experiments.true_process import _canonical
@@ -188,11 +188,8 @@ class _Orthogonal:
     """
 
     def code_without_intercept(self, levels: list) -> ContrastMatrix:
-        """Return the ``L - 1`` orthogonal contrast columns."""
-        effect = np.asarray(Sum().code_without_intercept(levels).matrix, dtype=float)
-        q, r = np.linalg.qr(effect)
-        q = q * np.sign(np.diag(r)) * np.sqrt(len(levels))  # each column points the way its effect column does
-        return ContrastMatrix(q, [f"[O.{j}]" for j in range(1, len(levels))])
+        """Return the ``L - 1`` orthogonal contrast columns, the ones the design searches use."""
+        return ContrastMatrix(orthogonal_contrasts(len(levels)), [f"[O.{j}]" for j in range(1, len(levels))])
 
     def code_with_intercept(self, levels: list) -> ContrastMatrix:
         """Return the full-rank coding a model without an intercept needs: a constant column, then the contrasts."""
@@ -464,6 +461,22 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         kept_columns=kept,
         lost_columns=lost,
     )
+
+
+def _lost_by_term(ctx: _EvalContext) -> str:
+    """Say how many columns of each term the region costs: ``"1 of the 2 columns of T:catalyst"``.
+
+    A term is named rather than a column, as a contrast column of a categorical factor
+    stands for no single level, and which of a term's columns is set aside is a choice.
+    """
+    lost = set(ctx.lost_columns or [])
+    parts = []
+    for term, columns in ctx.design_info.term_name_slices.items():
+        names = ctx.design_info.column_names[columns]
+        count = len(lost.intersection(names))
+        if count:
+            parts.append(f"{count} of the {len(names)} column{'s' if len(names) > 1 else ''} of {term}")
+    return ", ".join(parts)
 
 
 #: Points of a region with rules on which the model's estimable columns are judged.
@@ -2683,10 +2696,10 @@ def evaluate_design(  # noqa: PLR0913
     if ctx.lost_columns:
         on_levels = isinstance(ctx.region, DesignRegion) and ctx.region.rules is not None
         notes["inestimable_columns"] = (
-            f"The region's constraints {'on categorical factors ' if on_levels else ''}leave the column(s) "
-            f"{ctx.lost_columns} inestimable over every "
+            f"The region's constraints {'on categorical factors ' if on_levels else ''}leave "
+            f"{_lost_by_term(ctx)} inestimable over every "
             f"{'allowed combination of levels' if on_levels else 'setting they allow'}; the metrics are for the "
-            "model without them."
+            f"model without the column(s) {ctx.lost_columns}."
         )
     if notes:
         results["notes"] = notes

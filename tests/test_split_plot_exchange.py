@@ -149,10 +149,7 @@ def test_categorical_factors_take_their_labels_and_their_effect_coding():
     assert set(runs["Oven"]) <= {"x", "y", "z"}
     assert runs.groupby("plot")["Oven"].nunique().max() == 1
     model = "C(Oven) + T + P + C(Oven):T + C(Oven):P + T:P"
-    # The search works in effect coding; evaluate_design codes a 3-level factor orthogonally unless asked.
-    found = evaluate_design(
-        runs, model=model, metric="information_matrix", random_effects={"plot": 0.5}, categorical_coding="effect"
-    )
+    found = evaluate_design(runs, model=model, metric="information_matrix", random_effects={"plot": 0.5})
     assert meta["log_det_information"] == pytest.approx(found["information_matrix"]["log_determinant"])
 
 

@@ -95,7 +95,7 @@ from process_improve.experiments.designs_mixture_constrained import (
     scheffe_model,
 )
 from process_improve.experiments.designs_utils import (
-    categorical_effect_columns,
+    categorical_design_columns,
     refuse_budget_below_model,
     sorted_level_ranks,
 )
@@ -153,7 +153,7 @@ class Atom:
 
         ``data`` maps a factor name to its column: proportions or coded values, or the
         labels of a categorical factor, which are coded sum-to-zero, as
-        :func:`~process_improve.experiments.designs_utils.categorical_effect_columns` does.
+        :func:`~process_improve.experiments.designs_utils.categorical_design_columns` does.
         """
         if self.power == "categorical":
             labels = np.asarray(data[self.names[0]]).astype(str)
@@ -162,7 +162,7 @@ class Atom:
             if unknown:
                 raise ValueError(f"Factor {self.names[0]!r} has levels {declared}; got {unknown}.")
             index = np.array([declared.index(label) for label in labels], dtype=int)
-            return categorical_effect_columns(sorted_level_ranks(list(self.levels))[index], len(self.levels))
+            return categorical_design_columns(sorted_level_ranks(list(self.levels))[index], len(self.levels))
         if self.power == "square":
             values = np.asarray(data[self.names[0]], dtype=float) ** 2
         elif self.power == "cubic":

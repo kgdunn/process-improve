@@ -290,7 +290,6 @@ A categorical factor (a column of level labels) enters the model in effect
 levels. A two-level factor is coded -1 for its first level and +1 for its
 second (in sorted order), like a coded continuous factor; with more levels, the
 last level in sorted order is -1 in every column. The terms read ``C[S.lo]``.
-The built-in optimal designs (``generate_design``) are built in the same coding.
 This is the coding ``power`` and ``vif`` use by default, as they describe the
 coefficients of the model that is fitted.
 
@@ -302,7 +301,14 @@ scaled so its squares over the :math:`L` levels sum to :math:`L` (terms ``C[O.1]
 measured against, and so scores 100, as published design software reports it. In
 effect coding the same design scores less: a 40-run design orthogonal in its 4- and
 5-level factors has a D-efficiency of 62.2. A two-level factor is coded the same way
-in both.
+in both. The built-in optimal designs (``generate_design``) are searched for in this
+coding, so the criterion a design reports is the one ``evaluate_design`` returns. The
+D-, I- and G-criteria pick the same designs in any coding; the A-, E- and K-criteria
+do not, and they are optimized for the ideal the efficiencies are measured against.
+
+The rule, in short: a number about the design (an efficiency, a criterion, the aliasing)
+uses orthogonal coding, and a number about a fitted coefficient (its power, its VIF, the
+analysis) uses effect coding.
 
 The coding matters for some metrics and not others. The D-, A- and E-criteria, VIF,
 the condition numbers, power, estimation efficiency, the correlations and the alias

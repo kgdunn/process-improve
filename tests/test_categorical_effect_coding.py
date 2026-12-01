@@ -38,6 +38,35 @@ def _effect_columns(labels: list) -> np.ndarray:
     return np.vstack([np.eye(len(levels) - 1), -np.ones((1, len(levels) - 1))])[index]
 
 
+def _orthogonal_columns(labels: list) -> np.ndarray:
+    """Orthogonal coding of one categorical column, written out independently of the library.
+
+    Levels in sorted order. Two levels: as effect coding. Three or more: the effect-coding
+    columns made orthogonal in order (Gram-Schmidt), each scaled so its squares over the
+    levels sum to the number of levels.
+    """
+    levels = sorted(set(labels))
+    if len(levels) == 2:
+        return _effect_columns(labels)
+    effect = np.vstack([np.eye(len(levels) - 1), -np.ones((1, len(levels) - 1))])
+    basis = []
+    for column in effect.T:
+        remainder = column.copy()
+        for done in basis:
+            remainder -= (remainder @ done) / (done @ done) * done
+        basis.append(remainder)
+    contrasts = np.column_stack([b * np.sqrt(len(levels) / (b @ b)) for b in basis])
+    return contrasts[np.array([levels.index(v) for v in labels])]
+
+
+def _orthogonal_model_matrix(design: pd.DataFrame) -> np.ndarray:
+    """Intercept, A, B, C and the two-factor interactions, with C coded orthogonally."""
+    a = design["A"].to_numpy(dtype=float)
+    b = design["B"].to_numpy(dtype=float)
+    c = _orthogonal_columns(list(design["C"]))
+    return np.column_stack([np.ones(len(a)), a, b, c, a * b, a[:, None] * c, b[:, None] * c])
+
+
 def _effect_model_matrix(design: pd.DataFrame) -> np.ndarray:
     """Intercept, A, B, C and the two-factor interactions, with C effect-coded."""
     a = design["A"].to_numpy(dtype=float)
@@ -213,15 +242,15 @@ class TestTreatmentCoding:
 # Quality of the built-in exchange's designs, judged in effect coding
 # ---------------------------------------------------------------------------
 
-#: Five-seed means (seeds 0-4, 16 runs, interactions model) measured on the treatment-coded
-#: exchange, each design scored in effect coding. Effect coding changes which designs the
-#: A-, E- and K-criteria prefer, so the new designs must be no worse on these numbers.
+#: Five-seed means (seeds 0-4, 16 runs, interactions model), each design scored in orthogonal coding,
+#: the coding the exchange searches in. The coding changes which designs the A-, E- and K-criteria
+#: prefer; scored this way, the earlier effect-coded search gave A 0.6843, E 12.0 and K 1.95.
 #: "lo mid hi" is declared out of sorted order, so the reference level is not the last declared.
 _EXCHANGE_BASELINE = {
-    ("lo mid hi", "a_optimal"): 1.0625,
-    ("lo mid hi", "e_optimal"): 5.071796769724491,
-    ("lo mid hi", "k_optimal"): 3.797273352909202,
-    ("lo mid hi", "d_optimal"): 23.958672110309426,
+    ("lo mid hi", "a_optimal"): 0.6835839598997494,
+    ("lo mid hi", "e_optimal"): 11.999999999999988,
+    ("lo mid hi", "k_optimal"): 1.5000000000000018,
+    ("lo mid hi", "d_optimal"): 27.25450897631376,
     ("x y", "a_optimal"): 0.4375,
     ("x y", "e_optimal"): 16.0,
     ("x y", "k_optimal"): 1.0,
@@ -248,8 +277,8 @@ def _exchange_designs(levels: str, criterion: str) -> list:
         ]
 
 
-def _effect_score(design: pd.DataFrame, criterion: str) -> float:
-    x = _effect_model_matrix(design)
+def _design_score(design: pd.DataFrame, criterion: str) -> float:
+    x = _orthogonal_model_matrix(design)
     info = x.T @ x
     eig = np.linalg.eigvalsh(info)
     return {
@@ -261,9 +290,9 @@ def _effect_score(design: pd.DataFrame, criterion: str) -> float:
 
 
 @pytest.mark.parametrize(("levels", "criterion"), list(_EXCHANGE_BASELINE))
-def test_exchange_designs_are_no_worse_in_effect_coding(levels: str, criterion: str) -> None:
+def test_exchange_designs_are_no_worse_in_orthogonal_coding(levels: str, criterion: str) -> None:
     designs = _exchange_designs(levels, criterion)
-    mean = float(np.mean([_effect_score(r.design[["A", "B", "C"]], criterion) for r in designs]))
+    mean = float(np.mean([_design_score(r.design[["A", "B", "C"]], criterion) for r in designs]))
     baseline = _EXCHANGE_BASELINE[(levels, criterion)]
     if criterion in ("a_optimal", "k_optimal"):
         assert mean <= baseline * (1 + 1e-9)
@@ -288,20 +317,18 @@ def test_exchange_trace_criterion_equals_evaluate_design() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = generate_design(_factors(["lo", "mid", "hi"]), design_type="a_optimal", budget=14, random_state=1)
-    # The search works in effect coding; evaluate_design codes a 3-level factor orthogonally unless asked.
-    a = evaluate_design(result, metric="a_optimality", categorical_coding="effect")["a_optimality"]
+    a = evaluate_design(result, metric="a_optimality")["a_optimality"]
     assert result.metadata["trace_criterion"] == pytest.approx(a, rel=1e-9)
-    assert a == pytest.approx(_effect_score(result.design[["A", "B", "C"]], "a_optimal"), rel=1e-9)
+    assert a == pytest.approx(_design_score(result.design[["A", "B", "C"]], "a_optimal"), rel=1e-9)
 
 
 @pytest.mark.parametrize("levels", [["lo", "mid", "hi"], ["x", "y"]])
-def test_pyoptex_a_optimal_trace_equals_the_effect_coded_recomputation(levels: list[str]) -> None:
+def test_pyoptex_a_optimal_trace_equals_the_orthogonal_recomputation(levels: list[str]) -> None:
     pytest.importorskip("pyoptex")
     factors = [*_factors(levels)[:2], Factor(name="cat", type="categorical", levels=levels)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = generate_design(factors, design_type="a_optimal", budget=14, random_state=1, backend="pyoptex")
-    trace = -result.metadata["metric_value"]  # pyoptex reports -trace, in its own effect coding
+    trace = -result.metadata["metric_value"]  # pyoptex reports -trace, in the coordinates it is given
     assert result.metadata["trace_criterion"] == pytest.approx(trace, rel=1e-9)
-    found = evaluate_design(result, metric="a_optimality", categorical_coding="effect")["a_optimality"]
-    assert found == pytest.approx(trace, rel=1e-9)
+    assert evaluate_design(result, metric="a_optimality")["a_optimality"] == pytest.approx(trace, rel=1e-9)

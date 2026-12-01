@@ -21,6 +21,7 @@ from process_improve.experiments import (
     optimize_responses,
 )
 from process_improve.experiments.designs_mixture_process import ReducedRank, ReducedRankFormula, mixture_process_model
+from process_improve.experiments.evaluate import _Orthogonal
 
 #: Three bounded components and two process factors, used for the region and the designs.
 BLENDS = [
@@ -542,9 +543,9 @@ def _with_catalyst(n: int = 60, seed: int = 0) -> pd.DataFrame:
     return data.assign(catalyst=np.random.default_rng(seed + 1).choice(list("ABC"), size=n))
 
 
-def _reduced(data: pd.DataFrame) -> dict:
+def _reduced(data: pd.DataFrame, contrast: object | None = None) -> dict:
     """Return the data as evaluate_design hands them to patsy: the categorical column boxed with its contrast."""
-    return {**data, "catalyst": patsy_categorical.C(data["catalyst"], ReducedRank())}
+    return {**data, "catalyst": patsy_categorical.C(data["catalyst"], ReducedRank(contrast))}
 
 
 class TestCategoricalModels:
@@ -585,8 +586,10 @@ class TestCategoricalModels:
     def test_matrix_and_reduced_rank_formula_agree(self, model_type: str) -> None:
         data = _with_catalyst()
         model = mixture_process_model(["x1", "x2", "x3"], ["T", "catalyst"], model_type, LEVELS)
-        ours = model.matrix(data)
-        theirs = np.asarray(dmatrix(model.formula_rhs(), _reduced(data)))
+        ours = model.matrix(
+            data
+        )  # the design engine codes the three-level catalyst orthogonally, as evaluate_design does
+        theirs = np.asarray(dmatrix(model.formula_rhs(), _reduced(data, _Orthogonal())))
         assert theirs.shape == ours.shape
         matches = np.isclose(ours[:, :, None], theirs[:, None, :]).all(axis=0)
         assert (matches.sum(axis=1) == 1).all()
@@ -633,8 +636,7 @@ class TestCategoricalDesigns:
         result = generate_design(WITH_CATALYST, model_type=model_type, random_state=1)
         x = mixture_process_model(["x1", "x2", "x3"], ["T", "catalyst"], model_type, LEVELS).matrix(result.design)
         expected = 100 * np.exp(_log_det(x) / x.shape[1]) / len(x)
-        # The engine works in effect coding; evaluate_design codes a 3-level factor orthogonally unless asked.
-        quality = evaluate_design(result, metric=["d_efficiency", "degrees_of_freedom"], categorical_coding="effect")
+        quality = evaluate_design(result, metric=["d_efficiency", "degrees_of_freedom"])
         assert quality["d_efficiency"] == pytest.approx(expected)
         assert quality["degrees_of_freedom"]["model"] == x.shape[1] - 1  # full rank; the blends span the mean
 
@@ -737,7 +739,8 @@ class TestCategoricalAnalysis:
             chosen = analyze_experiment(data, response_column="y", model=model, analysis_type="model_selection")
         chosen = chosen["model_selection"]
         assert chosen["selected_terms"][-2:] == ["x3:catalyst", "T:catalyst"]
-        assert chosen["n_terms"] == len(chosen["selected_terms"]) + 2  # each catalyst term is two columns, not three
+        with_catalyst = sum("catalyst" in term for term in chosen["selected_terms"])
+        assert chosen["n_terms"] == len(chosen["selected_terms"]) + with_catalyst  # each is two columns, not three
 
     @pytest.mark.parametrize("analysis_type", ["effects", "lenth_method"])
     def test_effects_are_refused_beside_components(

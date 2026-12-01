@@ -36,7 +36,7 @@ from process_improve.experiments.designs_split_plot import (
     _scores,
     _settings,
 )
-from process_improve.experiments.designs_utils import categorical_effect_columns, sorted_level_ranks
+from process_improve.experiments.designs_utils import categorical_design_columns, sorted_level_ranks
 
 if TYPE_CHECKING:
     from process_improve.experiments.factor import Factor
@@ -97,7 +97,7 @@ def covariate_design(
     units : pandas.DataFrame
         The candidate units, one per row, with a column per covariate: numeric covariates enter
         the model as they are given (code them to -1 and +1 for a criterion on the coded scale),
-        and the others as categorical, effect-coded. The index names the units.
+        and the others as categorical, coded as the design searches code them. The index names the units.
     factors : list[Factor]
         The factors set for each run: continuous (coded from -1 to +1) or categorical.
     n_runs : int
@@ -188,7 +188,7 @@ def _check(units: pd.DataFrame, factors: list[Factor], n_runs: int, options: Cov
 
 
 def _covariate_columns(units: pd.DataFrame) -> np.ndarray:
-    """Return the covariates' model columns: numeric ones as given, the others effect-coded."""
+    """Return the covariates' model columns: numeric ones as given, the others as the design searches code them."""
     columns = []
     for name in units.columns:
         values = units[name]
@@ -198,7 +198,7 @@ def _covariate_columns(units: pd.DataFrame) -> np.ndarray:
             levels = sorted(pd.unique(values).tolist(), key=str)
             ranks = sorted_level_ranks(levels)
             codes = ranks[[levels.index(v) for v in values]]
-            columns.append(categorical_effect_columns(codes, len(levels)))
+            columns.append(categorical_design_columns(codes, len(levels)))
     return np.hstack(columns) if columns else np.empty((len(units), 0))
 
 
