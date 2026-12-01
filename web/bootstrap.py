@@ -4603,8 +4603,8 @@ BLEND_PROCESS_NOTES = [
         "range to its high value: the variable is coded, -1 at its low value and +1 at its high value."
     ),
     (
-        "What if, the settings for a target and the balance of several responses are not yet offered for a mixture "
-        "with process variables: the fitted equation gives the response at any blend and setting."
+        "The settings for a target and the balance of several responses are not yet offered for a mixture with "
+        "process variables: What if, and the fitted equation, give the response at any blend and setting."
     ),
 ]
 
@@ -11933,12 +11933,15 @@ def predictors(request: dict) -> dict:
     ``factors`` says how a setting becomes the columns, the same for every response: a numeric
     factor is coded from its range, and a categorical factor's level is the columns
     :func:`_held_columns` writes for it, its contrasts and its indicators. A response without
-    results is ``waiting``; one whose model cannot be fitted has its ``error``. A mixture's blends
-    are not predicted here yet: the reply says ``mixture`` and holds no responses.
+    results is ``waiting``; one whose model cannot be fitted has its ``error``.
+
+    A mixture says ``mixture``, and each response is fitted as its analysis fits it (:func:`_blend_fit`).
+    A component's column is its proportion as it is (``kind`` ``component``, with its bounds), and a
+    process variable's is its setting coded from its range, as a numeric factor's.
     """
     whole = _checked_spec(request.get("spec") or {})
     if _mixture(whole):
-        return {"mixture": True, "factors": [], "responses": []}
+        return _blend_predictors(request, whole)
     every_run, whole = _on_model_scale(_runs_frame(request, whole), whole)
     design = _design_runs(every_run)
     names = [f["name"] for f in whole["factors"]]
@@ -11966,6 +11969,31 @@ def predictors(request: dict) -> dict:
         except ValueError as exc:
             responses.append(words | {"error": str(exc)})
     return {"mixture": False, "factors": [_coding(f, whole) for f in whole["factors"]], "responses": responses}
+
+
+def _blend_predictors(request: dict, whole: dict) -> dict:
+    """Return each response of a mixture fitted as :func:`predictors` fits it, and how a blend becomes the columns."""
+    design = _design_runs(_runs_frame(request, whole))
+    raw_models = request.get("models") or {}
+    if not isinstance(raw_models, dict):
+        raise ValueError("The page sent models for the responses this page did not write.")  # noqa: TRY004
+    responses = []
+    for r in _responses(whole):
+        words = {"name": r["name"], "label": _words(r), "units": r.get("units") or ""}
+        if pd.to_numeric(design[r["name"]], errors="coerce").dropna().empty:
+            responses.append(words | {"waiting": True})
+            continue
+        spec = _for_response(whole, r["name"])
+        try:
+            model = _mixture_model(raw_models.get(r["name"]) or spec["model"], spec)
+            responses.append(words | _predictor(_blend_fit(design, spec, model)))
+        except ValueError as exc:
+            responses.append(words | {"error": str(exc)})
+    factors = [
+        {"name": f["name"], "kind": "numeric" if f.get("process") else "component", "low": f["low"], "high": f["high"]}
+        for f in whole["factors"]
+    ]
+    return {"mixture": True, "factors": factors, "responses": responses}
 
 
 def _predictor(fitted: _FittedModel) -> dict[str, Any]:

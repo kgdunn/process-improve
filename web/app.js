@@ -132,6 +132,8 @@ import {
   mapPair,
   surfaceOf,
   profileOf,
+  blendMoved,
+  blendRange,
   profilePieces,
   profileRange,
   profileWords,
@@ -7306,7 +7308,7 @@ async function findWhatIf() {
  */
 function showWhatIf(result) {
   const curve = state.curve.fit || state.curve.problem;
-  if (!result || result.mixture || (!result.responses.some((r) => r.terms) && !curve)) {
+  if (!result || (!result.responses.some((r) => r.terms) && !curve)) {
     clearWhatIf();
     return;
   }
@@ -7540,7 +7542,7 @@ function drawProfiles(w) {
  */
 function profileParts(f, points, range, value, { width, height }) {
   const { pad } = PROFILE;
-  const numeric = f.kind === "numeric";
+  const numeric = f.kind !== "categorical"; // a component, as a numeric factor, is drawn along its values
   const [low, high] = numeric ? [points[0].value, points.at(-1).value] : [0, points.length - 1];
   const across = (v) => pad + (high > low ? ((width - 2 * pad) * (v - low)) / (high - low) : (width - 2 * pad) / 2);
   const up = (v) => height - pad - ((height - 2 * pad) * (v - range[0])) / (range[1] - range[0]);
@@ -7741,7 +7743,8 @@ function dragProfile(e, f) {
   }
   const left = edge + PROFILE.pad;
   const share = Math.min(1, Math.max(0, (e.clientX - left) / (drawing.clientWidth - 2 * PROFILE.pad)));
-  const [low, high] = [Math.min(f.low, f.high), Math.max(f.low, f.high)];
+  // A component's profile spans the proportions the others' bounds allow it (best.js profileOf).
+  const [low, high] = f.kind === "component" ? blendRange(state.whatIf.factors, f.name) : [Math.min(f.low, f.high), Math.max(f.low, f.high)];
   const step = sliderStep(f);
   const stepped = low + Math.round((share * (high - low)) / step) * step;
   setWhatIf({ [f.name]: Math.min(high, Math.max(low, Number(stepped.toPrecision(12)))) });
@@ -7752,6 +7755,10 @@ function dragProfile(e, f) {
  * and the limits the settings break a moment later.
  */
 function setWhatIf(changes) {
+  // One component of a blend moved: the others share the rest, so the proportions still sum to 1 (best.js blendMoved).
+  const { factors, settings } = state.whatIf;
+  const moved = Object.keys(changes).filter((name) => factors.find((f) => f.name === name)?.kind === "component");
+  if (moved.length === 1) changes = { ...changes, ...blendMoved(factors, settings, moved[0], changes[moved[0]]) };
   if (Object.entries(changes).every(([name, value]) => state.whatIf.settings[name] === value)) return;
   state.whatIf.settings = { ...state.whatIf.settings, ...changes };
   renderWhatIf();
@@ -8092,7 +8099,7 @@ function whatIfChanged(e) {
   if (!row || !state.whatIf) return;
   const f = state.whatIf.factors.find((one) => one.name === row.dataset.factor);
   let value = e.target.value;
-  if (f.kind === "numeric") {
+  if (f.kind !== "categorical") {
     value = numberOrNull(value);
     if (value === null) return; // a number half typed: the panel waits for the rest
     value = Math.min(Math.max(value, Math.min(f.low, f.high)), Math.max(f.low, f.high)); // the models hold inside the range
@@ -8180,7 +8187,7 @@ function keptRow(w, s, units, fits) {
   tr.append(name);
   for (const f of w.factors) {
     const value = s.settings[f.name];
-    tr.append(el("td", "", value === undefined ? "" : f.kind === "numeric" ? num(value) : String(value)));
+    tr.append(el("td", "", value === undefined ? "" : f.kind === "categorical" ? String(value) : num(value)));
   }
   const actions = el("td", "kept__do", "");
   const problem = keptProblem(w, s, units);
@@ -8415,7 +8422,8 @@ function rangeMark(setting, factor, units) {
 /** Show the settings found: whether they give the targets, each factor's setting, each response there, and the chart. */
 function renderTargetFound() {
   const found = state.target.found;
-  for (const id of ["#target-actions", "#target-solve"]) $(id).hidden = !found;
+  $("#target-actions").hidden = !found;
+  if (!found) $("#target-solve").hidden = true; // shown by solveFactor, for a factor that can move alone
   if (!found) {
     $("#target-out").replaceChildren();
     $("#target-chart").hidden = true;
@@ -8443,7 +8451,7 @@ function renderTargetFound() {
   );
   $("#target-confirm").hidden = confirmedAt(state.design, found.confirm_at); // runs there already: their results are what is wanted
   $("#target-confirm").textContent = `Add 3 confirmation runs at ${here}`;
-  $("#target-what-if").hidden = !state.whatIf; // a mixture has no what-if panel to see them under
+  $("#target-what-if").hidden = !state.whatIf; // no what-if panel yet, before every fit is in
   showPanelCode("target", targetCode(found, state.design.spec));
   drawTargetChart();
 }
@@ -8534,7 +8542,8 @@ async function solveFactor() {
   const w = state.whatIf;
   const box = $("#target-solve");
   const mine = ++solveTicket;
-  box.hidden = !found || !w;
+  const alone = rangedFactors().filter((f) => f.kind !== "component"); // a component of a blend cannot move alone
+  box.hidden = !found || !w || !alone.length;
   if (box.hidden) return;
   const units = factorUnits();
   const keep = (select, list) => {
@@ -8542,7 +8551,7 @@ async function solveFactor() {
     select.replaceChildren(...list.map(([value, text]) => new Option(text, value, false, value === chosen)));
     return chosen;
   };
-  const factor = keep($("#solve-factor"), rangedFactors().map((f) => [f.name, withUnits(f.name, units[f.name])]));
+  const factor = keep($("#solve-factor"), alone.map((f) => [f.name, withUnits(f.name, units[f.name])]));
   const response = keep($("#solve-response"), found.responses.map((r) => [r.name, withUnits(r.label, r.units)]));
   const asked = { ...fitsAsked(), response, target: targets[response], factor, settings: w.settings };
   const reply = await call("api_solve_for", asked);
@@ -8710,7 +8719,7 @@ function renderWindow() {
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;
-  $("#window-what-if").hidden = !state.whatIf; // a mixture has no what-if panel to see them under
+  $("#window-what-if").hidden = !state.whatIf; // no what-if panel yet, before every fit is in
   showPanelCode("window", windowCode(found, state.design.spec));
   drawWindowChart();
 }

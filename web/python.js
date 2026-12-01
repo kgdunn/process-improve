@@ -2342,9 +2342,13 @@ export function mapCode(spec, name, formula, at, settings, pair, points) {
  * the study that the models predict at, each its ``name`` and its columns ``at``: each response is predicted at them
  * too. ``profiled`` is the column of the response whose profiles the panel draws, with how many ``points`` each is
  * drawn through (best.js profileOf): the code then predicts it as each numeric factor alone moves across its range.
- * It builds on the design and its results.
+ * It builds on the design and its results. For a mixture, ``X`` holds each proportion as it is and each process
+ * variable coded, as its Scheffé model is fitted (``coding="actual"``); a component's profile, which moves the others
+ * along its Cox direction, is not written out, and a process variable's is.
  */
 export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = null) {
+  const mixture = isMixture(spec);
+  const asIs = mixture ? ', coding="actual"' : ""; // the proportions as they are, as the blend's model was fitted
   const words = spec.factors.map((f) =>
     labelled(f) ? `${f.name} at ${settings[f.name]}` : `${f.name} = ${Number(settings[f.name].toPrecision(4))}${f.units ? ` ${f.units}` : ""}`,
   );
@@ -2358,13 +2362,13 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     `kept = pd.DataFrame(${repr(kept.map((k) => only(k.at)))}, index=${repr(kept.map((k) => k.name))})`,
     `for name, model in ${repr(formulas)}.items():`,
     "    done = runs[name].notna()",
-    `    prediction = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction", new_points=kept${levelArg()})`,
+    `    prediction = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction"${asIs}, new_points=kept${levelArg()})`,
     '    for scenario, predicted in zip(kept.index, prediction["predictions"], strict=True):',
     scale.lines.length
       ? `        print(f"{name}, {scenario}:", {key: float(${scale.back("v")}) for key, v in predicted.items()})  # in its units`
       : '        print(f"{name}, {scenario}:", predicted)',
   ];
-  const moved = spec.factors.filter((f) => !labelled(f)).map((f) => f.name);
+  const moved = spec.factors.filter((f) => !labelled(f) && (!mixture || f.process)).map((f) => f.name);
   const profileLines = [
     "",
     `# The profiles the panel draws: ${profiled?.name} as each factor alone moves from its low end to its high end (-1 to 1`,
@@ -2374,7 +2378,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     `for factor in ${repr(moved)}:`,
     `    along = pd.concat([at] * ${profiled?.points}, ignore_index=True)`,
     `    along[factor] = np.linspace(-1, 1, ${profiled?.points})`,
-    `    profile = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction", new_points=along${levelArg()})`,
+    `    profile = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction"${asIs}, new_points=along${levelArg()})`,
     `    print(f"Profile against {factor}:", [float(${scale.back('p["predicted"]')}) for p in profile["predictions"]])`,
   ];
   const profiles = profiled && formulas[profiled.name] && moved.length ? profileLines : [];
@@ -2385,7 +2389,9 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     "",
     ...scale.lines,
     ...indicatorLines(spec, models),
-    `# The settings, ${words.join(", ")}, in coded units as the columns of X.`,
+    mixture
+      ? `# The settings, ${words.join(", ")}, as the columns of X: each proportion as it is${withProcess(spec) ? ", each process variable coded" : ""}.`
+      : `# The settings, ${words.join(", ")}, in coded units as the columns of X.`,
     `at = pd.DataFrame([${repr(only(at))}])`,
     `# Each response's prediction there, from its own model fitted to the runs that have its result, with its ${confidencePercent()}`,
     "# confidence interval for the mean (ci_low to ci_high) and prediction interval for one new run (pi_low to pi_high).",
@@ -2393,7 +2399,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     `# ${100 - 50 * significance()}% point: pi_low is the least of them and pi_high the greatest.`,
     `for name, model in ${repr(formulas)}.items():`,
     "    done = runs[name].notna()",
-    `    prediction = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction", new_points=at${levelArg()})`,
+    `    prediction = analyze_experiment(X[done], ${scale.on("runs[name][done]")}, model=model, analysis_type="prediction"${asIs}, new_points=at${levelArg()})`,
     scale.lines.length
       ? `    print(name, {key: float(${scale.back("v")}) for key, v in prediction["predictions"][0].items()})  # in its units`
       : '    print(name, prediction["predictions"][0])',

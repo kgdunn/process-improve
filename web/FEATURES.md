@@ -129,8 +129,8 @@ four mixture designs under a heading of their own.
     row says which it is. The model is the linear or quadratic blending model, with the process
     variables crossed with it or added to it. Learn has the fit (the equation, the
     coefficients, the ANOVA and the residuals), the best blend with the setting of each process
-    variable, and the response over the blends at a setting of the process you choose. What if,
-    the settings for a target and several responses balanced are not yet offered for it.
+    variable, the response over the blends at a setting of the process you choose, and What if.
+    The settings for a target and several responses balanced are not yet offered for it.
 
 Also:
 
@@ -359,6 +359,14 @@ Also:
     are a press away, under the run sheet. On a phone the run sheet scrolls sideways, the names
     of its rows held in place. Learn has a link to the What-if row. The Python gives the
     profiles of the response Learn shows.
+- **What if, for a blend.** A mixture has the What-if row too: a box and a slider for each
+  component. Move one, and the others share what is left as they shared it before, so the
+  proportions still sum to 1 and each stays inside its bounds. Its picture is the response
+  as that component moves that way, its Cox direction.
+  - *Details:* The row starts at the best blend when there is one, else at each component's
+    lower bound with the rest shared by the room each has above it. A process variable beside
+    the blend moves alone, as a factor with a range does. The Python shown predicts the blend
+    with its proportions as they are, as its model was fitted.
 - **A map beside the run sheet.** The response over two factors, with the others where the
   What-if row has them. Press or drag on it to set both factors at once. It marks where the
   row is, stars the best settings, and fades where the settings lie beyond the runs.

@@ -428,8 +428,7 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     assert page.text_content("#target-chart figcaption").startswith("Each corner is a pure component")
     assert page.locator("#target-chart .trade-view").is_hidden(), "the triangle has no two factors to pick"
     assert page.text_content("#target-confirm") == "Add 3 confirmation runs at this blend"
-    for part in ("#target-what-if", "#target-solve"):
-        assert page.locator(part).is_hidden(), part
+    assert_the_blend_found_goes_under_what_if(page)
     assert "DesignRegion(factors).sample(" in page.text_content("#py-target code"), "the blends, as the page draws them"
 
     reveal(page, "#window")
@@ -447,7 +446,7 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     assert listed[0] == "Every response inside its window"
     assert listed[-2:] == ["Runs you made", "Surest blend"]
     assert page.text_content("#window-confirm") == "Add 3 confirmation runs at the surest blend"
-    assert page.locator("#window-what-if").is_hidden()
+    assert page.locator("#window-what-if").is_visible(), "the surest blend can be set under What if"
     assert "feasible_region(models, windows, tried" in page.text_content("#py-window code"), "judged as the page does"
     before = len(run_sheet(page))
     page.click("#window-confirm")
@@ -480,3 +479,43 @@ def test_a_mixture_s_balance_has_a_trade_off_chart_over_its_blends(fresh_page):
     page.wait_for_selector("#trade-chosen table")
     said = page.text_content("#trade-chosen .lead")
     assert said.startswith("Settings chosen: Water = ")
+
+
+# --------------------------------------------------------------------------- what if: a blend
+WHAT_IF_BOXES = """() => Object.fromEntries([...document.querySelectorAll('#what-if-settings td.what-if-factor')]
+  .map((cell) => [cell.dataset.factor, Number(cell.querySelector('input[name=number]').value)]))"""
+
+
+def test_what_if_moves_one_component_and_the_others_share_the_rest(fresh_page):
+    """A blend's proportions sum to 1: one moved, the others keep their shares of what is left (its Cox direction)."""
+    page = fresh_page
+    made_mixture(page)
+    reveal(page, "#what-if")
+    page.wait_for_selector("#what-if:not([hidden])")
+    names = [f["name"] for f in BLEND]
+    start = page.evaluate(WHAT_IF_BOXES)
+    assert sorted(start) == sorted(names)
+    assert sum(start.values()) == pytest.approx(1, abs=2e-4), "as the boxes show it, to four figures"
+    before = page.locator("#what-if-out tbody tr").first.locator("td").first.text_content()
+
+    first, *others = names
+    box = page.locator(f'#what-if-settings [data-factor="{first}"] input[name="number"]')
+    box.fill("0.6")
+    box.press("Tab")
+    moved = page.evaluate(WHAT_IF_BOXES)
+    assert moved[first] == pytest.approx(0.6)
+    assert sum(moved.values()) == pytest.approx(1, abs=2e-4), "the blend still sums to 1"
+    ratio = start[others[0]] / start[others[1]]
+    assert moved[others[0]] / moved[others[1]] == pytest.approx(ratio, rel=1e-3), "the others keep their shares"
+    assert page.locator("#what-if-out tbody tr").first.locator("td").first.text_content() == before, "its name"
+    assert 'coding="actual"' in page.text_content("#py-what-if code"), "the code predicts the blend as it was fitted"
+    assert page.locator("#what-if-settings .what-if-pictures svg, #what-if-settings svg").count() >= len(names)
+
+
+def assert_the_blend_found_goes_under_what_if(page) -> None:
+    """Check that a blend found for a target is set under What if, and that no component of it is solved for alone."""
+    assert page.locator("#target-solve").is_hidden(), "no component of a blend moves alone"
+    page.click("#target-what-if")
+    reveal(page, "#what-if")
+    shown = page.evaluate(WHAT_IF_BOXES)
+    assert sum(shown.values()) == pytest.approx(1, abs=2e-4), "the blend found, set under What if"
