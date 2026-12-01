@@ -179,3 +179,9 @@ html[data-theme="dark"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* The security questionnaire (_ext/questionnaire.py): where an answer can be checked sits close under it, smaller. */
+p.questionnaire-check {
+  margin-top: -0.6rem;
+  font-size: 0.9em;
+}

@@ -65,11 +65,8 @@ Where each statement is shown
 The questionnaire, answered
 ---------------------------
 
-The questions a vendor review most often asks, with the answer and the place to check it. A path
-without an address is a file of the repository.
-:download:`Download it as a file <_static/security-questionnaire.csv>` to paste into your own form.
+The questions a vendor review most often asks, each with its answer and the place to check it.
+:download:`Download them as one file <_static/security-questionnaire.csv>`, to paste the answers
+into your own form.
 
-.. csv-table::
-   :file: _static/security-questionnaire.csv
-   :header-rows: 1
-   :widths: 10 24 44 22
+.. questionnaire:: _static/security-questionnaire.csv

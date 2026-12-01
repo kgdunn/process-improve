@@ -29,6 +29,7 @@ extensions = [
     "sphinx.ext.mathjax",
     "nbsphinx",
     "page_description",  # _ext/: each page's own description in its link preview
+    "questionnaire",  # _ext/: the security questionnaire, one CSV file, as questions and answers
 ]
 
 templates_path = ["_templates"]

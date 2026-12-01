@@ -51,6 +51,15 @@ def test_every_question_is_answered_and_every_file_it_names_exists():
         assert (ROOT / path).is_file(), path
 
 
+def test_the_page_shows_the_file_it_offers_to_download():
+    """One file is the questionnaire: a second copy of an answer on the page would drift from it."""
+    file = "_static/security-questionnaire.csv"
+    assert f".. questionnaire:: {file}" in PAGE
+    assert f"<{file}>`" in PAGE, "offered to download"
+    assert '"questionnaire",' in source("docs/conf.py"), "the directive that shows it is loaded"
+    assert len({row["Topic"] for row in rows()}) == 5, "data, access, software, vulnerabilities and the vendor"
+
+
 def test_the_answers_that_say_no_are_on_the_page_too():
     """A reviewer who reads only the top must meet what is not offered."""
     for question in (
