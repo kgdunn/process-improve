@@ -11,6 +11,74 @@ those changes.
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-01
+
+### Added
+
+- **The MCP server can be reached from another machine.** `process-improve-mcp --transport streamable-http`
+  serves the registered tools over Streamable HTTP at `/mcp`, which is what Microsoft Copilot Studio and
+  Microsoft 365 Copilot take; stdio stays the default. Over HTTP every call runs in safe mode (validated, in a
+  process of its own, with a time and a memory limit), and on any address but a loopback one a caller must
+  present the key in `PROCESS_IMPROVE_MCP_API_KEY`, in an `X-API-Key` header or as a bearer token; the server
+  does not start there without one. A new page of the user guide, "Use the tools from an AI assistant", has the
+  steps for GitHub Copilot in VS Code, Copilot Studio and Claude.
+- **Factorial finds the best settings of a mixture with process variables, and draws the response over its
+  blends.** The blend and the setting of each process variable that best meet the response's goal are found
+  together, on the model of both. Learn says where to run, each process variable in its own units, with the
+  intervals, how tightly to hold each factor, and confirmation runs at the blend and the process settings. The
+  triangle of three components, and the Cox directions with a triangle of three for four or more, are drawn at a
+  setting of each process variable: the best one, or the low, middle or high value chosen in a box under the
+  picture. The colors keep their meaning from one setting to the next, so changing a setting shows what the
+  process does to the blends. The Python the page shows makes the same search and draws the same pictures. What
+  if, the settings for a target and several responses balanced are still not offered for this design (#1531).
+- **The Python shown for the Cox directions no longer divides by zero through a best blend that is one pure
+  component.** The other components then share the change equally, as the page's own lines do.
+- **Factorial asks whether the factors are the parts of a recipe.** Over the factors in Design, one choice says
+  what they are: settings, each set on its own, or the parts of a recipe, whose shares add up to 100%. A recipe
+  gets the mixture design that fits what is typed (the simplex lattice, extreme vertices with a bound on a part,
+  or the design with process variables beside a temperature), and a line says how a share is typed. The mixture
+  designs were in the list of design types alone, where a formulator did not find them (a tester's report).
+- **Factorial says that its tools also answer an AI assistant.** A first visit's welcome has a fourth promise, "Use
+  it from an AI assistant", and every page's footer has "AI assistants". Both lead to the
+  package's page on connecting an assistant that speaks MCP. A group that wanted its experiments "driven by AI"
+  read the page as one more point-and-click tool: nothing on it said the same tools can be called in words.
+
+### Changed
+
+- **A table's headings in Factorial are quieter.** Each heading had an arrow to say that it sorts the table, so a
+  table of seven columns had seven. The column the table is sorted by keeps its arrow. Another heading shows its
+  arrow under the pointer or the keyboard, and on a touch screen each keeps it.
+- **The `trade_off_table` agent tool takes up to 50 factors, not 12.** Its limit guarded the cost of the
+  minimum-aberration search behind each cell. Every size up to 50 factors in up to 128 runs is now searched in
+  seconds or listed, so a cell is a design or blank, and 50 is where single-letter factor names run out.
+- **A chart in Factorial that was zoomed offers the way back.** A drag across a chart on its card zooms it, and a
+  double press was the one way back, which nothing on the page said. A zoomed chart's heading now has an arrow
+  that circles back, named "Reset zoom" to a pointer and to a screen reader.
+- **The button pressed in Factorial says it is at work.** While Python answers what a press asked for, a dot
+  pulses at the button's right edge. The status line said so already, under the study's bar, where a reader
+  looking at the button did not see it: a first press of "Simulate the results" looked ignored.
+
+### Fixed
+
+- **The `generate_design` tool says that its rows are already in run order.** The tool returned the runs in the
+  randomized order to make them, with `run_order` beside them, and its description did not say which was which.
+  An assistant given the tool read `run_order` as an order still to apply, and shuffled the runs a second time: a
+  valid random order, but not the one the seed gives, and the sheet no longer matched the design the library
+  held. The description now says the rows are used as they are listed, and that `run_order` is each row's place
+  in the standard order. The `doe-designer` skill's worked example said to order the rows by `run_order`, and
+  is corrected.
+- **A term of the concept map with no section of its own in the book links to its sentence again.** Such a
+  term (40 of the 237, among them experiment, run, response and factor) is found on its page by the sentence the
+  map quotes, a text fragment. A browser scrolls to one on another site only in a tab with no tie to the tab
+  that opened it, so since the book's links share one tab these stopped at the top of the page, often a
+  chapter's first one (a tester's report). Their link now opens a tab of its own, which goes to the sentence.
+  A term with a section of its own keeps the book's tab.
+- **Factorial fits a mixture with process variables on its proportions when every run is a pure component.**
+  A linear blending model's design holds the pure components alone, so each proportion is 0 or 1 in every run. The
+  page left the scale of the fit to the library, which then coded each column again from -1 to +1: the
+  predictions were right, but the coefficients, the equation and the true values after practice results were of
+  that other scale. The fit now names its scale, as the Python the page shows always did (#1531).
+
 ## [2.7.0] - 2026-11-30
 
 ### Added
@@ -14230,7 +14298,8 @@ this entry records them together.
 - Reworked the README with a sharper value proposition and a
   "Why not scikit-learn?" comparison table.
 
-[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.7.1...HEAD
+[2.7.1]: https://github.com/kgdunn/process-improve/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/kgdunn/process-improve/compare/v2.6.5...v2.7.0
 [2.6.5]: https://github.com/kgdunn/process-improve/compare/v2.6.0...v2.6.5
 [2.6.0]: https://github.com/kgdunn/process-improve/compare/v2.5.0...v2.6.0
