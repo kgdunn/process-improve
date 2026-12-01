@@ -5,6 +5,8 @@
     "order of the book's table, each with the book's result. runs: one per row of the book's table, its settings",
     "in coded units (a label's low level -1, its high level +1) and the result last. order: the run order the",
     "book prints, where it prints one. blocks: the block (the day) of each run. note: shown when the example opens.",
+    "reference: the reference catalog's experiment and response a link opens, where its name is not the",
+    "experiment's, and codes: how a descriptive result (Yes, No) is entered as the number the page fits.",
     "tests/web/api/test_book_examples.py checks every coefficient the book prints against each of these."
   ],
   "examples": [
@@ -580,6 +582,90 @@
         [1.4, 0, 111],
         [0, 1.4, 136],
         [0, -1.4, 98]
+      ]
+    },
+    {
+      "name": "polish-milky",
+      "title": "Wood polish: milky appearance, 1 for Yes, 0 for No",
+      "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-wood-polish",
+      "note": "Milky appearance is entered as a number: 1 for Yes, 0 for No, as the book's table gives it.",
+      "reference": {"experiment": "polish-formulation", "response": "y_1", "codes": {"Yes": 1, "No": 0}},
+      "design": {
+        "design_type": "full_factorial",
+        "factors": [
+          {"name": "A", "low": 10, "high": 30, "units": "%"},
+          {"name": "B", "low": 1, "high": 4, "units": "%"},
+          {"name": "C", "low": "P", "high": "Q", "units": ""}
+        ],
+        "response": "Milky",
+        "n_center_points": 0
+      },
+      "model": "interactions",
+      "runs": [
+        [-1, -1, -1, 1],
+        [1, -1, -1, 0],
+        [-1, 1, -1, 1],
+        [1, 1, -1, 0],
+        [-1, -1, 1, 1],
+        [1, -1, 1, 0],
+        [-1, 1, 1, 1],
+        [1, 1, 1, 0]
+      ]
+    },
+    {
+      "name": "polish-viscous",
+      "title": "Wood polish: viscous, 1 for Yes, 0 for No",
+      "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-wood-polish",
+      "note": "Viscous is entered as a number: 1 for Yes, 0 for No, as the book's table gives it.",
+      "reference": {"experiment": "polish-formulation", "response": "y_2", "codes": {"Yes": 1, "No": 0}},
+      "design": {
+        "design_type": "full_factorial",
+        "factors": [
+          {"name": "A", "low": 10, "high": 30, "units": "%"},
+          {"name": "B", "low": 1, "high": 4, "units": "%"},
+          {"name": "C", "low": "P", "high": "Q", "units": ""}
+        ],
+        "response": "Viscous",
+        "n_center_points": 0
+      },
+      "model": "interactions",
+      "runs": [
+        [-1, -1, -1, 1],
+        [1, -1, -1, 1],
+        [-1, 1, -1, 0],
+        [1, 1, -1, 0],
+        [-1, -1, 1, 1],
+        [1, -1, 1, 1],
+        [-1, 1, 1, 0],
+        [1, 1, 1, 0]
+      ]
+    },
+    {
+      "name": "polish-yellow",
+      "title": "Wood polish: yellow colour, 1 for Slightly, 0 for No",
+      "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-wood-polish",
+      "note": "Yellow colour is entered as a number: 1 for Slightly, 0 for No, as the book's table gives it.",
+      "reference": {"experiment": "polish-formulation", "response": "y_3", "codes": {"Slightly": 1, "No": 0}},
+      "design": {
+        "design_type": "full_factorial",
+        "factors": [
+          {"name": "A", "low": 10, "high": 30, "units": "%"},
+          {"name": "B", "low": 1, "high": 4, "units": "%"},
+          {"name": "C", "low": "P", "high": "Q", "units": ""}
+        ],
+        "response": "Yellow",
+        "n_center_points": 0
+      },
+      "model": "interactions",
+      "runs": [
+        [-1, -1, -1, 0],
+        [1, -1, -1, 0],
+        [-1, 1, -1, 0],
+        [1, 1, -1, 0],
+        [-1, -1, 1, 0],
+        [1, -1, 1, 1],
+        [-1, 1, 1, 0],
+        [1, 1, 1, 1]
       ]
     }
   ]

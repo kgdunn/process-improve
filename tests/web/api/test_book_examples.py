@@ -217,6 +217,11 @@ EXAMPLES = {
     # Two exercises that print no coefficients, only the runs: where to run next, and a model to fit.
     "exercise: product stability": Example("product-stability"),
     "exercise: central composite design in stirrer speed and time": Example("ccd-stirrer-question"),
+    # The wood polish's three yes/no attributes, each a link of its own with the answers entered as 1 and 0.
+    # The book reads the table by eye and prints no coefficients.
+    "exercise: wood polish, milky appearance": Example("polish-milky"),
+    "exercise: wood polish, viscous": Example("polish-viscous"),
+    "exercise: wood polish, yellow colour": Example("polish-yellow"),
     # The exercise's first parts take the six runs as one group, before the days are brought in.
     "exercise: side product": Example(
         "side-product",
@@ -415,7 +420,17 @@ def _reference_runs(name: str) -> list[tuple]:
     The settings are those the book prints (1.41, say, where the reference catalog recomputes with the square
     root of 2 it stands for): the page matches each result to a run of the design it makes by them.
     """
-    experiment = next(e for e in reference_catalogue.reference_experiments("pid-book") if e["name"] == name)
+    reference = catalogue()[name].get("reference", {})
+    experiment = next(
+        e
+        for e in reference_catalogue.reference_experiments("pid-book")
+        if e["name"] == reference.get("experiment", name)
+    )
+    if "codes" in reference:  # a descriptive result (Yes, No), entered as the number the link's note gives
+        at = experiment["runs"]["columns"]
+        factors = [at.index(f["name"]) for f in experiment["factors"]]
+        answer = at.index(reference["response"])
+        return [(*(row[i] for i in factors), reference["codes"][row[answer]]) for row in experiment["runs"]["rows"]]
     printed = {**experiment, "runs": {**experiment["runs"], "exact": None}}
     settings, responses = reference_catalogue._coded_runs(printed, None)
     return [(*row, y) for row, y in zip(settings.itertuples(index=False), responses.iloc[:, 0], strict=True)]
