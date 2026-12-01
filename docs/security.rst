@@ -18,7 +18,7 @@ In short
 - **The page can reach four hosts and no other**, by its Content-Security-Policy: ``factori.al``,
   ``cdn.jsdelivr.net``, ``pypi.org`` and ``files.pythonhosted.org``. It sets no cookie and loads no
   tracking script.
-- **There is no account, and there never will be one.** The project wants to know as little about
+- **There is no account.** The project wants to know as little about
   the people who use it as it can, and only as much as makes a useful tool: how often each page is
   opened, and not by whom.
 - **A release is signed, and lists what is in it.** It is published only from a version tag, to
