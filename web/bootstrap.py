@@ -11940,15 +11940,15 @@ def predictors(request: dict) -> dict:
     process variable's is its setting coded from its range, as a numeric factor's.
     """
     whole = _checked_spec(request.get("spec") or {})
+    raw_models = request.get("models") or {}
+    if not isinstance(raw_models, dict):
+        raise ValueError("The page sent models for the responses this page did not write.")  # noqa: TRY004
     if _mixture(whole):
-        return _blend_predictors(request, whole)
+        return _blend_predictors(request, whole, raw_models)
     every_run, whole = _on_model_scale(_runs_frame(request, whole), whole)
     design = _design_runs(every_run)
     names = [f["name"] for f in whole["factors"]]
     categorical = _categorical_names(whole)
-    raw_models = request.get("models") or {}
-    if not isinstance(raw_models, dict):
-        raise ValueError("The page sent models for the responses this page did not write.")  # noqa: TRY004
     transforms = whole.get("analysis_transforms") or {}
     responses = []
     for r in _responses(whole):
@@ -11971,12 +11971,9 @@ def predictors(request: dict) -> dict:
     return {"mixture": False, "factors": [_coding(f, whole) for f in whole["factors"]], "responses": responses}
 
 
-def _blend_predictors(request: dict, whole: dict) -> dict:
+def _blend_predictors(request: dict, whole: dict, raw_models: dict) -> dict:
     """Return each response of a mixture fitted as :func:`predictors` fits it, and how a blend becomes the columns."""
     design = _design_runs(_runs_frame(request, whole))
-    raw_models = request.get("models") or {}
-    if not isinstance(raw_models, dict):
-        raise ValueError("The page sent models for the responses this page did not write.")  # noqa: TRY004
     responses = []
     for r in _responses(whole):
         words = {"name": r["name"], "label": _words(r), "units": r.get("units") or ""}
