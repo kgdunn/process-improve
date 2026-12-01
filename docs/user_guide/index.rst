@@ -28,3 +28,4 @@ User Guide
    interactions
    batch_simulator
    batch_control
+   ai_assistants

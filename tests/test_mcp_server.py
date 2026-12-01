@@ -19,18 +19,27 @@ not installed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("mcp.server.mcpserver")
 
+import uvicorn  # the web server the mcp package serves HTTP with
+
 from process_improve import mcp_server
+from process_improve.config import settings
 from process_improve.tool_safety import ToolTimeoutError
 from process_improve.tool_spec import get_tool_specs
 
@@ -203,7 +212,7 @@ def test_call_tool_dispatches_raw_arguments(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_main_runs_created_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``main()`` creates the server and hands control to its ``run()`` loop."""
+    """``main()`` creates the server and hands control to its ``run()`` loop: stdio, with no argument."""
     ran: list[bool] = []
 
     class _FakeServer:
@@ -211,9 +220,108 @@ def test_main_runs_created_server(monkeypatch: pytest.MonkeyPatch) -> None:
             ran.append(True)
 
     monkeypatch.setattr(mcp_server, "create_server", _FakeServer)
-    mcp_server.main()
+    mcp_server.main([])
 
     assert ran == [True]
+
+
+# ---------------------------------------------------------------------------
+# Streamable HTTP: a client on another machine
+# ---------------------------------------------------------------------------
+
+_KEY = "a-long-random-value"
+
+
+@contextlib.contextmanager
+def _served(key: str | None) -> Iterator[str]:
+    """Serve the tools over HTTP on a free port of this machine; yield the endpoint's URL."""
+    app = mcp_server.http_app(mcp_server.create_server(), "127.0.0.1", key)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        while not server.started:
+            assert thread.is_alive(), "the server did not start"
+            time.sleep(0.01)
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/mcp"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def _asked(url: str, method: str, params: dict | None = None, headers: dict | None = None) -> tuple[int, dict]:
+    """Send one JSON-RPC request as an HTTP client does, past any proxy; return the status and the answer."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    accepts = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    request = urllib.request.Request(url, data=body, headers={**accepts, **(headers or {})})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=30) as reply:
+            return reply.status, json.loads(reply.read())
+    except urllib.error.HTTPError as refused:
+        return refused.code, {"www-authenticate": refused.headers.get("WWW-Authenticate")}
+
+
+@pytest.mark.integration
+def test_the_tools_are_listed_and_called_over_http() -> None:
+    """Each request stands alone and is answered in JSON: no session to open first, no stream to read."""
+    with _served(None) as url:
+        status, listed = _asked(url, "tools/list")
+        assert status == HTTPStatus.OK
+        assert [tool["name"] for tool in listed["result"]["tools"]] == [spec["name"] for spec in get_tool_specs()]
+        arguments = {"values": [1.0, 2.0, 3.0, 4.0, 100.0], "scale": "raw"}
+        status, called = _asked(url, "tools/call", {"name": "median_absolute_deviation", "arguments": arguments})
+        assert status == HTTPStatus.OK
+        assert json.loads(called["result"]["content"][0]["text"])["mad"] == pytest.approx(1.0)
+
+
+@pytest.mark.integration
+def test_over_http_a_request_without_the_key_is_refused() -> None:
+    """With a key set, a caller presents it in ``X-API-Key`` or as a bearer token, or is answered 401."""
+    with _served(_KEY) as url:
+        for refused in ({}, {"X-API-Key": "wrong"}, {"Authorization": f"Basic {_KEY}"}, {"Authorization": "Bearer"}):
+            status, answer = _asked(url, "tools/list", headers=refused)
+            assert (status, answer) == (HTTPStatus.UNAUTHORIZED, {"www-authenticate": "Bearer"}), refused
+        for carried in ({"X-API-Key": _KEY}, {"Authorization": f"Bearer {_KEY}"}, {"authorization": f"bearer {_KEY}"}):
+            status, answer = _asked(url, "tools/list", headers=carried)
+            assert status == HTTPStatus.OK, carried
+            assert len(answer["result"]["tools"]) == len(get_tool_specs())
+
+
+@pytest.fixture
+def served(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """Record what ``serve_http`` hands to uvicorn, in place of serving; leave safe mode as it was found."""
+    calls: list[dict] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **how: calls.append({"app": app, **how}))
+    monkeypatch.setattr(mcp_server, "create_server", lambda: "the server")
+    monkeypatch.setattr(mcp_server, "http_app", lambda server, host, key: (server, host, key))
+    monkeypatch.setattr(settings, "mcp_safe_mode", False)
+    monkeypatch.delenv(mcp_server.API_KEY_VARIABLE, raising=False)
+    return calls
+
+
+def test_serving_http_turns_safe_mode_on(served: list[dict]) -> None:
+    """A transport others can reach is not the user's own machine: every call is validated and isolated."""
+    mcp_server.main(["--transport", "streamable-http", "--port", "8123"])
+
+    assert settings.mcp_safe_mode is True
+    assert served == [{"app": ("the server", "127.0.0.1", None), "host": "127.0.0.1", "port": 8123}]
+
+
+def test_serving_beyond_this_machine_needs_a_key(served: list[dict], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Off the loopback address the server does not start without a key, and says which variable holds it."""
+    with pytest.raises(SystemExit, match=mcp_server.API_KEY_VARIABLE):
+        mcp_server.serve_http("0.0.0.0", 8000)  # noqa: S104 - the address a container listens on
+    assert served == []
+    assert settings.mcp_safe_mode is False, "nothing was changed by a refusal"
+
+    monkeypatch.setenv(mcp_server.API_KEY_VARIABLE, "")  # an empty value is no key
+    with pytest.raises(SystemExit):
+        mcp_server.serve_http("0.0.0.0", 8000)  # noqa: S104
+
+    monkeypatch.setenv(mcp_server.API_KEY_VARIABLE, _KEY)
+    mcp_server.serve_http("0.0.0.0", 8000)  # noqa: S104
+    assert served == [{"app": ("the server", "0.0.0.0", _KEY), "host": "0.0.0.0", "port": 8000}]  # noqa: S104
 
 
 # ---------------------------------------------------------------------------

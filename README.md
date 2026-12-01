@@ -298,6 +298,21 @@ it claims. See [`skills/README.md`](https://github.com/kgdunn/process-improve/bl
 for the other install routes (local folder, claude.ai upload) and for the MCP server, which
 exposes the same tool registry without the workflow guidance.
 
+## Use it from Copilot or another assistant
+
+The same tools are an MCP server, for any assistant that speaks the Model Context Protocol:
+
+```bash
+pip install 'process-improve[mcp]'
+process-improve-mcp                                # an assistant on your machine starts it (stdio)
+process-improve-mcp --transport streamable-http    # an assistant elsewhere reaches it (HTTP)
+```
+
+GitHub Copilot in VS Code, Claude Desktop and Cursor use the first form. Microsoft Copilot Studio
+takes the second, which validates and isolates every call and asks for a key on any address but
+your own machine. The steps for each are in
+[Use the tools from an AI assistant](https://github.com/kgdunn/process-improve/blob/main/docs/user_guide/ai_assistants.rst).
+
 ## Citing process-improve
 
 If you use this package in academic work, please cite it. The
