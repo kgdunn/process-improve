@@ -72,7 +72,7 @@ def test_the_footer_says_what_factorial_is_and_names_each_group_of_its_links(pag
         ],
         [
             "Behind it",
-            ["How it works", "Python package"],
+            ["How it works", "Python package", "AI assistants"],
         ],
         ["Something wrong or missing?", ["Send feedback"]],
     ]

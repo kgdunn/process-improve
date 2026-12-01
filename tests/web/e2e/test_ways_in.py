@@ -48,7 +48,14 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
         "Free, with nothing to install",
         "Your numbers stay on this device",
         "Works without internet",
+        "Use it from an AI assistant",
     ]
+    # The last is the way to the package's tools from an assistant: its page, in a tab of its own.
+    asked = page.locator("#welcome .welcome__promise a")
+    assert asked.get_attribute("href") == "https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html"
+    assert (asked.get_attribute("target"), asked.get_attribute("rel")) == ("_blank", "noopener")
+    tops = page.locator("#welcome .welcome__promise li").evaluate_all("(all) => all.map((li) => li.offsetTop)")
+    assert len(set(tops)) == 1, "the four are one line on a desk"
     welcome, question = page.locator("#welcome").bounding_box(), page.locator("#response-card").bounding_box()
     assert welcome["y"] + welcome["height"] <= question["y"], "over the question it says to start with"
     assert page.evaluate("document.activeElement.id") != "response", "the welcome has the first screen, not a box"
