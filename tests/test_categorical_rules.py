@@ -317,7 +317,7 @@ class TestRegion:
         assert set(frame["catalyst"]) == {"A", "C"}
         design = generate_design(factors, design_type="i_optimal", budget=12, constraints=[rule], random_state=0)
         assert design.metadata["inestimable_columns"] == {"T:catalyst": 1}
-        notes = evaluate_design(design, metric="d_efficiency")["notes"]
+        notes = evaluate_design(design, metric="d_efficiency", categorical_coding="effect")["notes"]
         assert "['T:catalyst[S.B]'] inestimable" in notes["inestimable_columns"]
 
     def test_support_frame_holds_each_combination(self, region: DesignRegion) -> None:
@@ -365,7 +365,8 @@ class TestGenerateAndEvaluate:
         assert DesignRegion.from_dict(design.metadata["region"]).rules is not None
 
     def test_evaluation_drops_the_same_column_and_matches_the_engine(self, design: DesignResult) -> None:
-        result = evaluate_design(design, metric="d_efficiency")
+        # The engine works in effect coding; evaluate_design codes a 3-level factor orthogonally unless asked.
+        result = evaluate_design(design, metric="d_efficiency", categorical_coding="effect")
         assert "inestimable_columns" in result["notes"]
         p, n = 14, 20  # 15 interaction-model coefficients, one lost to the missing cell
         log_det = p * np.log(result["d_efficiency"] * n / 100)
