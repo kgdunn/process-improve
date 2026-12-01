@@ -1035,3 +1035,58 @@ class TestDetectMultivariateOutliers:
                 "detect_multivariate_outliers",
                 {"data": [["x", "y"], ["a", "b"]], "n_components": 1},
             )
+
+
+# ---------------------------------------------------------------------------
+# A schema with no references, which every MCP client can read (#1540)
+# ---------------------------------------------------------------------------
+
+
+def _references(node: object) -> list[str]:
+    """Return every ``$ref`` and ``$defs`` key anywhere in a JSON schema."""
+    if isinstance(node, dict):
+        return [key for key in node if key in ("$ref", "$defs")] + [r for v in node.values() for r in _references(v)]
+    if isinstance(node, list):
+        return [r for v in node for r in _references(v)]
+    return []
+
+
+def test_no_tool_s_input_schema_holds_a_reference() -> None:
+    """Copilot Studio leaves out a tool whose input uses ``$ref``: the workbench's five tools used one."""
+    from process_improve.tool_spec import get_tool_specs
+
+    specs = {spec["name"]: spec["input_schema"] for spec in get_tool_specs()}
+    assert {name: _references(schema) for name, schema in specs.items() if _references(schema)} == {}
+    source = specs["mva_open"]["properties"]["source"]
+    kinds = sorted(set(json.dumps(source).split('"title": ')[1:]))
+    assert any(kind.startswith('"DatasetSource"') for kind in kinds), "the dataset's definition, written in place"
+
+
+def test_a_definition_is_written_in_place_with_the_words_beside_its_reference() -> None:
+    from process_improve._tool_registry import inline_definitions
+
+    schema = {
+        "$defs": {"Inner": {"type": "object", "properties": {"x": {"type": "number"}}, "description": "inner"}},
+        "type": "object",
+        "properties": {
+            "a": {"$ref": "#/$defs/Inner", "description": "beside"},
+            "b": {"anyOf": [{"$ref": "#/$defs/Inner"}]},
+        },
+    }
+    out = inline_definitions(schema)
+    assert out["properties"]["a"] == {
+        "type": "object",
+        "properties": {"x": {"type": "number"}},
+        "description": "beside",
+    }
+    assert out["properties"]["b"]["anyOf"][0]["description"] == "inner"
+    assert "$defs" not in out
+    assert _references(out) == []
+
+
+def test_a_definition_that_refers_to_itself_is_refused() -> None:
+    from process_improve._tool_registry import inline_definitions
+
+    looped = {"$defs": {"Node": {"properties": {"next": {"$ref": "#/$defs/Node"}}}}, "$ref": "#/$defs/Node"}
+    with pytest.raises(ValueError, match="'Node' refers to itself"):
+        inline_definitions(looped)
