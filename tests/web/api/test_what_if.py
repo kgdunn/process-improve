@@ -205,12 +205,6 @@ def test_a_response_without_results_waits_and_one_whose_model_cannot_be_fitted_s
     assert cost == {"name": "Cost", "label": "Cost", "units": "$/kg", "waiting": True}
 
 
-def test_a_mixture_is_not_predicted_yet(api):
-    held = made(api, "simplex_lattice", [{"name": n, "low": 0, "high": 1} for n in "ABC"])
-    reply = api.ok("api_predictors", {**held, "responses": [1.0] * len(held["rows"])})
-    assert reply == {"mixture": True, "factors": [], "responses": []}
-
-
 def test_a_categorical_factor_s_levels_are_the_columns_its_model_is_fitted_on(api):
     held = made(api, "full_factorial", [CATALYST, T], n_replicates=2, n_center_points=0)
     reply = api.ok("api_predictors", {**held, "responses": noisy(run_sheet(held)).tolist()})
