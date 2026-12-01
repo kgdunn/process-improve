@@ -649,6 +649,14 @@
               <div class="scroll"><table id="correlation-pairs" class="data"></table></div>
             </details>
           </div>
+          <!-- How each run is made, in the reader's own words (app.js renderProcedure): optional, kept with the study and
+               printed over the run sheet in the report. Open when the study has one, so whoever makes the runs reads it. -->
+          <details id="procedure-box" class="procedure">
+            <summary>How each run is made <span class="hint">(optional)</span></summary>
+            <textarea id="procedure" rows="4" maxlength="2000" aria-label="How each run is made" aria-describedby="procedure-hint"
+              placeholder="For example: heat to the set temperature, hold for 10 minutes, then take the sample."></textarea>
+            <p id="procedure-hint" class="hint">Kept with this study, and printed over the run sheet in the report.</p>
+          </details>
           <!-- The run sheet a run at a time (app.js renderBench): the run to make now, its settings in large type, its
                result, and whether it failed. For a phone at the bench, where it is open at first; the whole sheet
                stays under it. -->

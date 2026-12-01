@@ -392,7 +392,7 @@ import {
 } from "./limits.js";
 import { redrawRuns } from "./picture.js";
 import { drawFieldChart } from "./field-chart.js";
-import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
+import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, procedureHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
 import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, figureCode, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
 import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
@@ -3360,9 +3360,36 @@ function responseWords(spec = state.design.spec) {
  * each result as it comes in. Simulated values are marked until they are edited. Each heading
  * carries its units under it, and each response's is named as the reader names it.
  */
+/** The study the procedure's box was last opened or folded for: it is the reader's to open or fold after that. */
+let procedureOf = null;
+
+/**
+ * How each run is made, in the reader's own words: optional, kept with the study (its ``procedure``) and printed
+ * over the run sheet in the report. The box is open when a study that has one is shown, so whoever makes the runs
+ * reads it. The worked example is not kept, so it has no box.
+ */
+function renderProcedure() {
+  const box = $("#procedure-box");
+  const typed = $("#procedure");
+  const procedure = state.campaign?.procedure ?? "";
+  box.hidden = !state.campaign;
+  if (typed.value !== procedure) typed.value = procedure;
+  const study = state.campaign?.id ?? null;
+  if (study !== procedureOf) box.open = Boolean(procedure);
+  procedureOf = study;
+}
+
+$("#procedure").oninput = (e) => {
+  if (!state.campaign) return;
+  if (e.target.value.trim()) state.campaign.procedure = e.target.value;
+  else delete state.campaign.procedure; // an empty box is no procedure: the study is saved as it was before it had one
+  scheduleSave();
+};
+
 function renderRuns() {
   const d = state.design;
   showChoicesFor(d);
+  renderProcedure();
   $("#run-empty").hidden = true;
   $("#run-out").hidden = false;
   const t = $("#design-table");
@@ -4409,7 +4436,7 @@ async function makeReport() {
       { heading: "The brief", html: briefHtml(spec, { aim: aimWords(spec.aim), mixture: isMixture(spec.design_type) }) },
       {
         heading: `The design: ${designLabel(spec.design_type)}, ${rows.length} runs`,
-        html: noted + runSheetHtml(state.design, state.results, state.marks),
+        html: noted + procedureHtml(state.campaign?.procedure) + runSheetHtml(state.design, state.results, state.marks),
       },
       ...learned,
       ...closing,
@@ -9688,6 +9715,7 @@ function currentCampaign() {
       planned: state.design.planned ?? {},
       settings: state.settings,
       trade: keptTrade(),
+      procedure: state.campaign?.procedure,
     }),
     title: state.campaign?.title ?? titleOf(spec),
     design: { spec, columns, rows, model, n_runs: rows.length, facts: facts ?? null, outside_range: outside ?? [] },
@@ -9705,6 +9733,7 @@ function currentCampaign() {
     ...(state.buildsOn.length ? { builds_on: state.buildsOn } : {}),
     ...(Object.keys(state.settings).length ? { settings: state.settings } : {}),
     ...(Object.keys(keptTrade()).length ? { trade: keptTrade() } : {}),
+    ...(state.campaign?.procedure ? { procedure: state.campaign.procedure } : {}),
     ...sentCurves(),
   };
 }
@@ -10000,7 +10029,12 @@ async function openCampaign(c, record, message, resume = false) {
   const left = stageLeft(record.id);
   state.practiceRound = false;
   const { locker, ...bookkeeping } = record;
-  state.campaign = { ...bookkeeping, title: c.title || titleOf(c.design.spec), ...(c.source ? { source: c.source } : {}) };
+  state.campaign = {
+    ...bookkeeping,
+    title: c.title || titleOf(c.design.spec),
+    ...(c.source ? { source: c.source } : {}),
+    ...(c.procedure ? { procedure: c.procedure } : {}),
+  };
   state.locker = null;
   state.design = { ...c.design, ...(c.planned ? { planned: structuredClone(c.planned) } : {}) };
   state.planKey = planKey();

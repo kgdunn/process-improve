@@ -2707,6 +2707,11 @@ div.contour-picker { container-type: inline-size; }
 /* The dialog that makes a study of the reader's own table (import.js). */
 dialog.import { width: min(860px, 100vw - 32px); }
 .import-source { display: grid; gap: 8px; justify-items: start; margin: 12px 0; }
+/* How each run is made (app.js renderProcedure): the reader's own words, in the page's letters, with room around them. */
+.procedure textarea {
+  width: 100%; margin-top: 6px; padding: 8px 10px; font: inherit; line-height: 1.45; resize: vertical;
+  border: 1px solid var(--line); border-radius: var(--corner); background: var(--panel);
+}
 .import-source textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
 .import-choose { cursor: pointer; }
 .import-choose:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
