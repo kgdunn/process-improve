@@ -214,6 +214,9 @@ EXAMPLES = {
             "A·D": "7.25",
         },
     ),
+    # Two exercises that print no coefficients, only the runs: where to run next, and a model to fit.
+    "exercise: product stability": Example("product-stability"),
+    "exercise: central composite design in stirrer speed and time": Example("ccd-stirrer-question"),
     # The exercise's first parts take the six runs as one group, before the days are brought in.
     "exercise: side product": Example(
         "side-product",

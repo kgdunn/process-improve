@@ -863,7 +863,7 @@ Also:
     runs change afterwards stops keeping in step, and can be shared in a new locker. A locker nobody
     changes for 30 days is removed, and "Remove the locker for everyone" removes it at once; each
     browser keeps its own copy of the study. The study file leaves a locker out.
-- **Examples by name.** The book's 19 examples and 3 published examples each open from a
+- **Examples by name.** The book's 21 examples and 3 published examples each open from a
   link.
   - *Details:* With `?book=<name>` and with `?example=<name>`.
 
@@ -1190,7 +1190,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 #### Why the answers can be trusted
 
-- **Checked against the books.** For the book's 19 examples the app gives the numbers the
+- **Checked against the books.** For the book's 21 examples the app gives the numbers the
   book prints, and a page reports how closely the numbers of 22 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its

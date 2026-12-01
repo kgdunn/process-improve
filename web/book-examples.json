@@ -362,6 +362,65 @@
       ]
     },
     {
+      "name": "product-stability",
+      "title": "Product stability: monomer, acid, catalyst and temperature, eight runs so far",
+      "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-product-stability",
+      "design": {
+        "design_type": "fractional_factorial",
+        "factors": [
+          {"name": "A", "low": 30, "high": 50, "units": "%"},
+          {"name": "B", "low": "low", "high": "high", "units": ""},
+          {"name": "C", "low": 2, "high": 3, "units": "%"},
+          {"name": "D", "low": 393, "high": 423, "units": "K"}
+        ],
+        "response": "Stability",
+        "n_center_points": 0,
+        "resolution": 4
+      },
+      "model": "interactions",
+      "order": [5, 6, 1, 4, 2, 7, 3, 8],
+      "runs": [
+        [-1, -1, -1, -1, 40],
+        [1, -1, -1, 1, 27],
+        [-1, 1, -1, 1, 35],
+        [1, 1, -1, -1, 21],
+        [-1, -1, 1, 1, 39],
+        [1, -1, 1, -1, 27],
+        [-1, 1, 1, -1, 27],
+        [1, 1, 1, 1, 20]
+      ]
+    },
+    {
+      "name": "ccd-stirrer-question",
+      "title": "Stirrer speed and stirring time: a rotatable central composite design",
+      "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-central-composite",
+      "design": {
+        "design_type": "ccd",
+        "factors": [
+          {"name": "A", "low": 200, "high": 340, "units": "rpm"},
+          {"name": "B", "low": 30, "high": 40, "units": "min"}
+        ],
+        "response": "y",
+        "n_center_points": 4,
+        "alpha": "rotatable"
+      },
+      "model": "quadratic",
+      "runs": [
+        [-1, -1, 234],
+        [1, -1, 252],
+        [-1, 1, 273],
+        [1, 1, 231],
+        [0, 0, 261],
+        [0, 0, 258],
+        [0, 0, 267],
+        [0, 0, 258],
+        [0, -1.41, 243],
+        [1.41, 0, 243],
+        [0, 1.41, 240],
+        [-1.41, 0, 249]
+      ]
+    },
+    {
       "name": "side-product",
       "title": "Side product, made over two days",
       "page": "design-analysis-experiments/design-analysis-experiments-exercises#doe-exercise-side-product",
