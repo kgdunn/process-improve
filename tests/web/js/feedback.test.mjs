@@ -74,7 +74,7 @@ describe("the report", () => {
   });
 
   test("names each topic as the relay does", () => {
-    assert.deepEqual(TOPICS, { algorithm: "Algorithm or model", interface: "Interface suggestion", general: "General" });
+    assert.deepEqual(TOPICS, { algorithm: "A result", interface: "The page", general: "Anything else" });
   });
 });
 
@@ -242,7 +242,7 @@ describe("what the dialog says will be sent", () => {
   test("names every part of the report, and what it leaves out", () => {
     const all = sentLines({ topic: "algorithm", message: ` ${MESSAGE} `, email: "reader@example.com", screenshot: SHOT, studied: true });
     assert.deepEqual(all, [
-      "Topic: Algorithm or model",
+      "Topic: A result",
       `Your message: ${MESSAGE.length} characters`,
       "Your email address, for a reply and a receipt: reader@example.com",
       "A screenshot of this tab: a JPEG of 1 KB",
@@ -311,8 +311,8 @@ describe("the other ways to send a report", () => {
     assert.equal(`${link.origin}${link.pathname}`, ISSUES);
     assert.deepEqual([...link.searchParams.keys()], ["template", "title", "topic", "message", "context"]);
     assert.equal(link.searchParams.get("template"), "web_app.yml");
-    assert.equal(link.searchParams.get("title"), `[Factorial] Algorithm or model: ${MESSAGE.slice(0, 60)}...`);
-    assert.equal(link.searchParams.get("topic"), "Algorithm or model");
+    assert.equal(link.searchParams.get("title"), `[Factorial] A result: ${MESSAGE.slice(0, 60)}...`);
+    assert.equal(link.searchParams.get("topic"), "A result");
     assert.equal(link.searchParams.get("message"), `${MESSAGE}\nWith a second line.`);
     assert.equal(link.searchParams.get("context"), contextLines(CONTEXT_SENT).join("\n"));
     assert.ok(!issueUrl({ ...report, message: "Short title" }).includes("..."), "a short first line whole");
@@ -333,14 +333,14 @@ describe("the other ways to send a report", () => {
     const link = mailtoUrl(report);
     assert.ok(link.startsWith(`mailto:${MAIL_TO}?subject=`));
     const params = new URLSearchParams(link.slice(link.indexOf("?") + 1));
-    assert.equal(params.get("subject"), "[Factorial feedback: Algorithm or model]");
+    assert.equal(params.get("subject"), "[Factorial feedback: A result]");
     assert.equal(params.get("body"), reportText(report));
   });
 
   test("the copy is the topic, the message and the context, as text", () => {
     assert.equal(
       reportText({ topic: "general", message: " Hello, maintainer. ", context: { tab: "Run" } }),
-      "Topic: General\n\nHello, maintainer.\n\nWhat the page sent with it:\n  Tab on show: Run\n  Last Python errors: none",
+      "Topic: Anything else\n\nHello, maintainer.\n\nWhat the page sent with it:\n  Tab on show: Run\n  Last Python errors: none",
     );
   });
 

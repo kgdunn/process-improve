@@ -93,7 +93,7 @@ def test_the_issue_link_fills_in_the_issue_form_s_own_fields(node):
     assert all(fields[key]["type"] in {"input", "textarea"} for key in fields), "a link fills only the text fields"
     required = {key for key, item in fields.items() if item.get("validations", {}).get("required")}
     assert required <= set(sent)
-    assert sent["title"] == ["[Factorial] General: A message for the form."]
+    assert sent["title"] == ["[Factorial] Anything else: A message for the form."]
     assert form["title"] == "[Factorial] "
 
 

@@ -16,7 +16,7 @@ body:
     id: topic
     attributes:
       label: Topic
-      description: Algorithm or model, Interface suggestion, or General.
+      description: A result, The page, or Anything else.
     validations:
       required: false
   - type: textarea

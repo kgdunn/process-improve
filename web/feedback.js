@@ -8,7 +8,7 @@
 // nothing.
 
 /** The topics, by the name a report gives, as the relay names them (feedback_relay.TOPICS). */
-export const TOPICS = { algorithm: "Algorithm or model", interface: "Interface suggestion", general: "General" };
+export const TOPICS = { algorithm: "A result", interface: "The page", general: "Anything else" };
 
 /**
  * The word in an address that opens Feedback with a request written: ?request=supersaturated asks for a design the
@@ -429,7 +429,7 @@ const NO_STUDY = "There is no run sheet yet, so there is no study to send.";
 
 /**
  * Make the Feedback dialog, and open it from every button with a ``data-feedback`` attribute, on the topic that names
- * (General when it names none). The page lends it ``context()``, which resolves to what the page sends of itself (the
+ * (Anything else when it names none). The page lends it ``context()``, which resolves to what the page sends of itself (the
  * keys of CONTEXT), ``study()``, which resolves to the study's packed text, and ``hasStudy()``, whether there is one.
  * A page with stages lends ``writeSentence(node, text)``, which writes a sentence with each stage it names, "[Run]",
  * as a link to it: a press on one closes the dialog, so the stage is in sight. Without it the name is plain text.

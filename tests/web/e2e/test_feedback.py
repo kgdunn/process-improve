@@ -157,7 +157,7 @@ def test_what_the_dialog_lists_is_what_is_sent(page, relay):
     page.check("#feedback-study")
     shown = listed(page)
     assert shown[:3] == [
-        "Topic: General",
+        "Topic: Anything else",
         f"Your message: {len(MESSAGE)} characters",
         "Your email address, for a reply and a receipt: reader@example.com",
     ]
@@ -449,7 +449,7 @@ def test_a_report_that_does_not_go_is_offered_the_other_ways(page, relay, consol
     assert page.text_content(f'{FALLBACK} [data-note="why"]') == f"{why} Send it one of these ways instead:"
     fields = issue_fields(page)
     assert set(fields) == {"template", "title", "topic", "message", "context"}
-    assert (fields["template"], fields["topic"], fields["message"]) == (["web_app.yml"], ["General"], [MESSAGE])
+    assert (fields["template"], fields["topic"], fields["message"]) == (["web_app.yml"], ["Anything else"], [MESSAGE])
     assert "Tab on show: Learn" in fields["context"][0]
     href = page.get_attribute("#feedback-issue", "href")
     assert "reader%40example.com" not in href
@@ -470,7 +470,7 @@ def test_the_report_is_copied_as_text(context, page, relay, site, console):
     page.click("#feedback-copy")
     page.wait_for_function(f"document.querySelector('{STATUS}').textContent.startsWith('The report is copied')")
     copied = page.evaluate("navigator.clipboard.readText()")
-    assert copied.startswith(f"Topic: General\n\n{MESSAGE}\n\nWhat the page sent with it:\n")
+    assert copied.startswith(f"Topic: Anything else\n\n{MESSAGE}\n\nWhat the page sent with it:\n")
     assert "  Tab on show: Learn\n" in copied
     assert "reader@example.com" not in copied
 
@@ -507,7 +507,7 @@ def test_a_copy_at_another_address_sends_nothing_itself(context, relay, plotly_j
     assert issue_fields(page)["message"] == [MESSAGE]
     page.click("#feedback-copy")
     page.wait_for_selector("#feedback-copied", state="visible")
-    assert page.input_value("#feedback-copied").startswith(f"Topic: General\n\n{MESSAGE}")
+    assert page.input_value("#feedback-copied").startswith(f"Topic: Anything else\n\n{MESSAGE}")
     assert page.text_content(STATUS).startswith("The browser would not copy the report"), "no clipboard over http"
     assert relay.reports == []
     sent = [name for name in asked if name.startswith(("api/", "vendor/")) and not name.startswith("vendor/outfit/")]
