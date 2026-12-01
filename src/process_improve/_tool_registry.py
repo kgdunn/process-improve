@@ -150,7 +150,7 @@ def tool_spec(
         spec: dict[str, Any] = {
             "name": name,
             "description": full_description,
-            "input_schema": input_model.model_json_schema(),
+            "input_schema": inline_definitions(input_model.model_json_schema()),
         }
         if category:
             spec["category"] = category
@@ -163,6 +163,47 @@ def tool_spec(
         return func
 
     return decorator
+
+
+def inline_definitions(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return ``schema`` with each ``$ref`` to its ``$defs`` replaced by the definition it names.
+
+    Pydantic writes a nested model once, under ``$defs``, and points to it with ``$ref``. Some
+    clients of the MCP server cannot follow a reference: Microsoft Copilot Studio leaves out a
+    tool whose input uses one (#1540). The schema written out in place says the same thing.
+    Words beside a reference, such as its ``description``, are kept over the definition's own.
+
+    Parameters
+    ----------
+    schema : dict[str, Any]
+        A JSON schema, as ``BaseModel.model_json_schema()`` returns it.
+
+    Returns
+    -------
+    dict[str, Any]
+        The same schema with no ``$ref`` and no ``$defs``.
+
+    Raises
+    ------
+    ValueError
+        If a definition refers to itself, which no schema written out in place can hold.
+    """
+    definitions = schema.get("$defs", {})
+
+    def written_out(node: Any, within: tuple[str, ...]) -> Any:  # noqa: ANN401 - any part of a JSON schema
+        if isinstance(node, list):
+            return [written_out(item, within) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            name = node["$ref"].removeprefix("#/$defs/")
+            if name in within:
+                raise ValueError(f"the schema's definition {name!r} refers to itself, so it cannot be written out")
+            beside = {key: value for key, value in node.items() if key != "$ref"}
+            return {**written_out(definitions[name], (*within, name)), **written_out(beside, within)}
+        return {key: written_out(value, within) for key, value in node.items() if key != "$defs"}
+
+    return written_out(schema, ())
 
 
 # ---------------------------------------------------------------------------

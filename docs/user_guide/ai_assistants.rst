@@ -124,9 +124,8 @@ written.
 Known limits there, from `Microsoft's troubleshooting page
 <https://learn.microsoft.com/microsoft-copilot-studio/mcp-troubleshooting>`_:
 
-- A tool whose input uses a reference type is left out. That is the five tools of the multivariate
-  workbench: ``mva_open``, ``mva_fit``, ``mva_explain``, ``mva_predict`` and ``mva_script``. The
-  tools for experiments are not among them.
+- A tool whose input uses a reference type is left out. No tool of this package uses one: each
+  tool's input is written out in full.
 - An input that offers a fixed set of choices is shown to the agent as free text. The library still
   refuses a value outside the set, and says which values it takes.
 - A company's data policy for Power Platform connectors applies to an MCP server too.
