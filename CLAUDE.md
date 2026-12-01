@@ -394,6 +394,9 @@ these fits. A PR that opens more issues than it closes says so in its report.
   another, never a bare number. This holds in tables, lists, questions and
   reminders too:
   [process-improve #958](https://github.com/kgdunn/process-improve/pull/958).
+- Do not name competing products in PR titles, PR bodies, commit messages or
+  issues: say "commercial software". Naming one is fine where the feature reads
+  its files, as the app's import does.
 
 ## Updating this file (CLAUDE.md)
 
