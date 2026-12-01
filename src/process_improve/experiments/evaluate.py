@@ -463,20 +463,22 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
     )
 
 
-def _lost_by_term(ctx: _EvalContext) -> str:
-    """Say how many columns of each term the region costs: ``"1 of the 2 columns of T:catalyst"``.
+def _lost_by_term(ctx: _EvalContext) -> str | None:
+    """Say what the region costs a term that keeps some of its columns: ``"1 of the 2 columns of T:catalyst"``.
 
-    A term is named rather than a column, as a contrast column of a categorical factor
-    stands for no single level, and which of a term's columns is set aside is a choice.
+    Such a term is named rather than its column, as a contrast column of a categorical factor
+    stands for no single level, and which of the term's columns is set aside is a choice.
+    ``None`` when every lost column is a whole term, which its column's name then says.
     """
     lost = set(ctx.lost_columns or [])
-    parts = []
+    parts, partial = [], False
     for term, columns in ctx.design_info.term_name_slices.items():
         names = ctx.design_info.column_names[columns]
         count = len(lost.intersection(names))
         if count:
-            parts.append(f"{count} of the {len(names)} column{'s' if len(names) > 1 else ''} of {term}")
-    return ", ".join(parts)
+            partial = partial or count < len(names)
+            parts.append(term if count == len(names) == 1 else f"{count} of the {len(names)} columns of {term}")
+    return ", ".join(parts) if partial else None
 
 
 #: Points of a region with rules on which the model's estimable columns are judged.
@@ -2695,11 +2697,12 @@ def evaluate_design(  # noqa: PLR0913
         notes["random_effects"] = groups_note
     if ctx.lost_columns:
         on_levels = isinstance(ctx.region, DesignRegion) and ctx.region.rules is not None
+        by_term = _lost_by_term(ctx)
         notes["inestimable_columns"] = (
             f"The region's constraints {'on categorical factors ' if on_levels else ''}leave "
-            f"{_lost_by_term(ctx)} inestimable over every "
+            f"{by_term or f'the column(s) {ctx.lost_columns}'} inestimable over every "
             f"{'allowed combination of levels' if on_levels else 'setting they allow'}; the metrics are for the "
-            f"model without the column(s) {ctx.lost_columns}."
+            f"model without {f'the column(s) {ctx.lost_columns}' if by_term else 'them'}."
         )
     if notes:
         results["notes"] = notes
