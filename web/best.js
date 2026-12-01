@@ -791,13 +791,15 @@ export function balanceConfirmation(group, factors, responses) {
 /**
  * The columns the models are fitted on at the reader's settings: a numeric factor's setting coded from its range, -1 at
  * its low end and +1 at its high end, as bootstrap._coded_column codes it, and a categorical factor's level as the
- * columns Python wrote for it (bootstrap._coding). ``factors`` is bootstrap.predictors' ``factors``; ``settings``
- * holds each factor's number in its own units, or its level.
+ * columns Python wrote for it (bootstrap._coding). A mixture's component is its proportion as it is, as its Scheffé
+ * model is fitted. ``factors`` is bootstrap.predictors' ``factors``; ``settings`` holds each factor's number in its own
+ * units, or its level.
  */
 export function columnsAt(factors, settings) {
   const columns = {};
   for (const f of factors) {
-    if (f.kind === "numeric") columns[f.name] = (settings[f.name] - (f.high + f.low) / 2) / ((f.high - f.low) / 2);
+    if (f.kind === "component") columns[f.name] = settings[f.name];
+    else if (f.kind === "numeric") columns[f.name] = (settings[f.name] - (f.high + f.low) / 2) / ((f.high - f.low) / 2);
     else Object.assign(columns, f.columns[f.levels.indexOf(settings[f.name])]);
   }
   return columns;
@@ -981,8 +983,73 @@ function quantile(values, q) {
 export function whatIfStart(factors, balance, best) {
   const [from, found] = balance?.settings ? ["balanced", balance.settings] : best?.settings ? ["best", best.settings] : ["center", []];
   const given = Object.fromEntries(found.map((s) => [s.name, s.value]));
-  const middle = (f) => (f.kind === "numeric" ? (f.low + f.high) / 2 : f.levels[0]);
+  const blend = middleBlend(factors);
+  const middle = (f) => (f.kind === "component" ? blend[f.name] : f.kind === "numeric" ? (f.low + f.high) / 2 : f.levels[0]);
   return { from, settings: Object.fromEntries(factors.map((f) => [f.name, given[f.name] ?? middle(f)])) };
+}
+
+/** How near to 1 a blend's proportions must sum, against round-off. */
+const BLEND_TOLERANCE = 1e-9;
+
+const blendParts = (factors) => factors.filter((f) => f.kind === "component");
+const rounded = (value) => Number(value.toPrecision(12)); // 0.3, not 0.30000000000000004
+
+/**
+ * The blend the what-if panel starts at with no best blend to start from: each component at its lower bound, and
+ * what that leaves of the whole shared by the room each has above it. With no bounds, each takes an equal share.
+ */
+export function middleBlend(factors) {
+  const parts = blendParts(factors);
+  const left = 1 - parts.reduce((sum, f) => sum + f.low, 0);
+  const room = parts.reduce((sum, f) => sum + (f.high - f.low), 0);
+  return Object.fromEntries(parts.map((f) => [f.name, rounded(f.low + (room > 0 ? (left * (f.high - f.low)) / room : 0))]));
+}
+
+/**
+ * The proportions a component can take, the others within their bounds: its own bounds, narrowed where the others'
+ * bounds leave it more, or less, of the whole than they would.
+ */
+export function blendRange(factors, name) {
+  const parts = blendParts(factors);
+  const f = parts.find((one) => one.name === name);
+  const others = parts.filter((one) => one !== f);
+  const lows = others.reduce((sum, one) => sum + one.low, 0);
+  const highs = others.reduce((sum, one) => sum + one.high, 0);
+  return [Math.max(f.low, 1 - highs), Math.min(f.high, 1 - lows)];
+}
+
+/**
+ * A blend with one component moved to ``value``: the others share what is left of the whole as they shared it before,
+ * each in proportion to how far it was above its lower bound (its Cox direction), so the proportions still sum to 1.
+ * The value is first held to what the others' bounds allow (blendRange), and a component that would pass its upper
+ * bound stops there, the rest shared among the others. Returns every component's proportion.
+ */
+export function blendMoved(factors, settings, name, value) {
+  const parts = blendParts(factors);
+  const [least, most] = blendRange(factors, name);
+  const at = Math.min(most, Math.max(least, value));
+  const out = { [name]: rounded(at) };
+  let free = parts.filter((f) => f.name !== name);
+  let left = 1 - at - free.reduce((sum, f) => sum + f.low, 0); // to share above the others' lower bounds
+  const above = (f) => Math.max(0, settings[f.name] - f.low);
+  const weight = free.some((f) => above(f) > 0) ? above : (f) => f.high - f.low;
+  for (let capped = true; capped && free.length; ) {
+    capped = false;
+    const total = free.reduce((sum, f) => sum + weight(f), 0);
+    for (const f of free) {
+      const share = total > 0 ? (left * weight(f)) / total : left / free.length;
+      if (share > f.high - f.low + BLEND_TOLERANCE) {
+        out[f.name] = f.high; // at its upper bound: the others share what is left
+        left -= f.high - f.low;
+        free = free.filter((one) => one !== f);
+        capped = true;
+        break;
+      }
+    }
+  }
+  const total = free.reduce((sum, f) => sum + weight(f), 0);
+  for (const f of free) out[f.name] = rounded(f.low + (total > 0 ? (left * weight(f)) / total : left / free.length));
+  return out;
 }
 
 /** The What-if row's preset of where it starts, by whatIfStart's ``from``, and of the middle of the ranges. */
@@ -1031,6 +1098,11 @@ export function limitWords(expression) {
 
 export function scenarioProblem(factors, settings, units = {}, broken = []) {
   const not = "so the models do not predict there";
+  const parts = blendParts(factors);
+  if (parts.length && parts.every((f) => Number.isFinite(settings[f.name]))) {
+    const whole = parts.reduce((sum, f) => sum + settings[f.name], 0);
+    if (Math.abs(whole - 1) > 1e-6) return `This blend's proportions sum to ${num(whole)}, not to 1, ${not}.`;
+  }
   for (const f of factors) {
     const v = settings[f.name];
     if (v === undefined) return `These settings do not set ${f.name}, ${not}.`;
@@ -1083,10 +1155,13 @@ export const PROFILE_POINTS = 25;
  */
 export function profileOf(fit, factors, settings, name) {
   const f = factors.find((one) => one.name === name);
-  const [low, high] = [Math.min(f.low, f.high), Math.max(f.low, f.high)];
+  const blend = f.kind === "component";
+  // A component moves along its Cox direction, over the proportions the others' bounds allow it.
+  const [low, high] = blend ? blendRange(factors, name) : [Math.min(f.low, f.high), Math.max(f.low, f.high)];
   const across = Array.from({ length: PROFILE_POINTS }, (_, i) => low + ((high - low) * i) / (PROFILE_POINTS - 1));
-  return (f.kind === "numeric" ? across : f.levels).map((value) => {
-    const { predicted, confidence, extrapolating } = predictAt(fit, columnsAt(factors, { ...settings, [name]: value }));
+  return (f.kind === "categorical" ? f.levels : across).map((value) => {
+    const moved = blend ? blendMoved(factors, settings, name, value) : { [name]: value };
+    const { predicted, confidence, extrapolating } = predictAt(fit, columnsAt(factors, { ...settings, ...moved }));
     return { value, predicted, confidence, extrapolating };
   });
 }
@@ -1127,14 +1202,15 @@ export function profilePieces(points) {
  * runs. ``words`` is the response's ``label`` and ``units``; ``units`` the factor's.
  */
 export function profileWords(f, points, { label, units }, factorUnits = "") {
-  const at = (point) => `${withUnit(point.predicted, units)} at ${f.kind === "numeric" ? withUnit(point.value, factorUnits) : point.value}`;
+  const at = (point) => `${withUnit(point.predicted, units)} at ${f.kind === "categorical" ? point.value : withUnit(point.value, factorUnits)}`;
   const beyond = points.some((point) => point.extrapolating) ? " Part of it lies beyond the runs." : "";
-  if (f.kind !== "numeric") return `${label} at each level of ${f.name}: ${listed(points.map(at))}.${beyond}`;
+  if (f.kind === "categorical") return `${label} at each level of ${f.name}: ${listed(points.map(at))}.${beyond}`;
   const [first, last] = [points[0], points.at(-1)];
   const top = points.reduce((best, point) => (point.predicted > best.predicted ? point : best));
   const bottom = points.reduce((best, point) => (point.predicted < best.predicted ? point : best));
   const inside = [first, last].includes(top) ? ([first, last].includes(bottom) ? "" : `, lowest at ${at(bottom)}`) : `, highest at ${at(top)}`;
-  return `${label} against ${f.name}, the other factors where they are set: ${at(first)}, ${at(last)}${inside}.${beyond}`;
+  const others = f.kind === "component" ? "the other components sharing the rest as they do now" : "the other factors where they are set";
+  return `${label} against ${f.name}, ${others}: ${at(first)}, ${at(last)}${inside}.${beyond}`;
 }
 
 /** How many points along each side a response's map is drawn through, its two ends among them. */

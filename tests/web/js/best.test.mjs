@@ -7,7 +7,10 @@ import { describe, test } from "node:test";
 import {
   BLEND_PROCESS_SENSITIVITY,
   BLEND_SENSITIVITY,
+  blendMoved,
+  blendRange,
   blendUnclearSaid,
+  middleBlend,
   CONFIRMATION,
   NO_BLEND_OVERLAY,
   CONFIRMATION_RUNS,
@@ -1474,5 +1477,60 @@ describe("the settings that meet a specification", async () => {
     assert.match(said, /Inside the line of 90%, a new run meets every window at least that often/);
     assert.match(said, /The star marks the settings What if holds, and the dots your runs\. Gray: settings outside your limits\.$/);
     assert.doesNotMatch(windowCaption({ ...overlay, probability: null, runnable: null, held: [] }), /Inside the line|Gray|as What if has/);
+  });
+});
+
+describe("what if: a blend", () => {
+  const parts = [
+    { name: "A", kind: "component", low: 0, high: 1 },
+    { name: "B", kind: "component", low: 0, high: 1 },
+    { name: "C", kind: "component", low: 0, high: 1 },
+  ];
+  const bounded = [
+    { name: "A", kind: "component", low: 0.2, high: 0.7 },
+    { name: "B", kind: "component", low: 0.1, high: 0.6 },
+    { name: "C", kind: "component", low: 0.0, high: 0.5 },
+  ];
+  const sum = (blend) => Object.values(blend).reduce((a, b) => a + b, 0);
+
+  test("starts at equal shares, or at the lower bounds with the rest shared by each one's room", () => {
+    const equal = middleBlend(parts);
+    for (const v of Object.values(equal)) assert.ok(Math.abs(v - 1 / 3) < 1e-9);
+    const start = middleBlend(bounded);
+    assert.ok(Math.abs(sum(start) - 1) < 1e-9);
+    for (const f of bounded) assert.ok(start[f.name] >= f.low && start[f.name] <= f.high, f.name);
+    assert.equal(whatIfStart(bounded, null, null).from, "center");
+  });
+
+  test("moving one component shares the rest among the others as they were, so the blend still sums to 1", () => {
+    const moved = blendMoved(parts, { A: 0.2, B: 0.6, C: 0.2 }, "A", 0.6);
+    assert.deepEqual(moved, { A: 0.6, B: 0.3, C: 0.1 }, "B keeps three times C's share: its Cox direction");
+    assert.ok(Math.abs(sum(moved) - 1) < 1e-12);
+  });
+
+  test("a component is held to what the others' bounds allow, and another stops at its upper bound", () => {
+    assert.deepEqual(blendRange(bounded, "A"), [0.2, 0.7]);
+    assert.deepEqual(blendRange(bounded, "C"), [0.0, 0.5]);
+    const low = blendMoved(bounded, { A: 0.4, B: 0.3, C: 0.3 }, "A", 0.0);
+    assert.equal(low.A, 0.2, "no lower than its bound");
+    const shifted = blendMoved(bounded, { A: 0.25, B: 0.1, C: 0.65 }, "B", 0.1);
+    for (const f of bounded) assert.ok(shifted[f.name] >= f.low - 1e-12 && shifted[f.name] <= f.high + 1e-12, f.name);
+    assert.ok(Math.abs(sum(shifted) - 1) < 1e-12);
+  });
+
+  test("a component's column is its proportion as it is, and a blend that does not sum to 1 is refused", () => {
+    const factors = [...parts, { name: "T", kind: "numeric", low: 40, high: 80 }];
+    assert.deepEqual(columnsAt(factors, { A: 0.5, B: 0.3, C: 0.2, T: 70 }), { A: 0.5, B: 0.3, C: 0.2, T: 0.5 });
+    assert.match(scenarioProblem(parts, { A: 0.5, B: 0.3, C: 0.3 }), /proportions sum to 1\.1, not to 1/);
+    assert.equal(scenarioProblem(parts, { A: 0.5, B: 0.3, C: 0.2 }), null);
+  });
+
+  test("a component's profile moves the others along its Cox direction, within the range it can take", () => {
+    const fit = { terms: [["A"], ["B"], ["C"]], coefficients: [10, 20, 30], inverse: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mse: null, t: null, max_leverage: 1 };
+    const profile = profileOf(fit, bounded, { A: 0.4, B: 0.3, C: 0.3 }, "A");
+    assert.equal(profile[0].value, 0.2);
+    assert.equal(profile.at(-1).value, 0.7);
+    for (const point of profile) assert.ok(Number.isFinite(point.predicted));
+    assert.ok(Math.abs(predictAt(fit, { A: 1, B: 0, C: 0 }).predicted - 10) < 1e-12, "a pure component, its own coefficient");
   });
 });

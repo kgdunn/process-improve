@@ -1337,6 +1337,36 @@ def test_the_what_if_code_predicts_each_response_as_the_panel_shows_it(api, node
     assert_same_predictions(printed_predictions(code, list(shown)), shown)
 
 
+@pytest.mark.slow
+def test_the_what_if_code_predicts_a_blend_of_each_response_of_a_mixture_as_the_panel_shows_it(api, node):
+    """A blend is its proportions as they are, as its Scheffé model was fitted: the code says coding="actual"."""
+    responses = [{"name": "Hardness", "goal": "maximize"}, {"name": "Cost", "goal": "minimize"}]
+    request = {**MIXTURES[1], "factors": components("simplex_lattice"), "responses": responses, "n_replicates": 2}
+    held = held_of(api.ok("api_make_design", request))
+    simulation = api.ok("api_simulate", {**held, "seed": 5})
+    results = {"Hardness": simulation["responses"], "Cost": simulation["more"]["Cost"]["responses"]}
+    sent = {"responses": results["Hardness"], "more_responses": {"Cost": results["Cost"]}}
+    reply = api.ok("api_predictors", {**held, **sent})
+    assert [f["kind"] for f in reply["factors"]] == ["component"] * 3
+    names = [f["name"] for f in reply["factors"]]
+    code, shown = what_if_panel(node, held, results, reply, dict(zip(names, [0.5, 0.3, 0.2], strict=True)))
+    assert 'coding="actual"' in code
+    assert_same_predictions(printed_predictions(code, list(shown)), shown)
+
+
+@pytest.mark.slow
+def test_the_what_if_code_predicts_a_blend_and_a_process_setting_as_the_panel_shows_it(api, node):
+    held, simulation = with_process(api)
+    results = {held["spec"]["response"]: simulation["responses"]}
+    reply = api.ok("api_predictors", {**held, "responses": simulation["responses"]})
+    kinds = {f["name"]: f["kind"] for f in reply["factors"]}
+    settings = {name: (0.3 if kind == "component" else 70.0) for name, kind in kinds.items()}
+    parts = [name for name, kind in kinds.items() if kind == "component"]
+    settings[parts[-1]] = round(1 - 0.3 * (len(parts) - 1), 12)
+    code, shown = what_if_panel(node, held, results, reply, settings)
+    assert_same_predictions(printed_predictions(code, list(shown)), shown)
+
+
 def test_the_what_if_code_sets_a_factor_of_several_levels_as_its_contrasts(api, node):
     catalyst = {"name": "Catalyst", "type": "categorical", "levels": ["A", "B", "C"], "units": ""}
     spec = {"design_type": "full_factorial", "factors": [catalyst, FACTORS[0]], "n_replicates": 2, "n_center_points": 0}

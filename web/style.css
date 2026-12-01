@@ -1315,6 +1315,20 @@ table.runs input {
   width: 6.5em; padding: 2px 6px; text-align: right; font: inherit; font-variant-numeric: tabular-nums;
 }
 table.runs input.sim { font-style: italic; color: var(--muted); }
+/* A result left out of its response's fit (app.js markAside): kept on the sheet, struck through. The button beside each
+   result shows under the pointer or the keyboard, and always on a touch screen and when it is pressed. */
+table.runs input.aside { text-decoration: line-through; color: var(--muted); }
+table.runs button.aside-toggle {
+  margin-left: 2px; padding: 2px; border: none; background: none; color: var(--muted); cursor: pointer;
+  vertical-align: middle; line-height: 0;
+}
+table.runs button.aside-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+table.runs button.aside-toggle[aria-pressed="true"] { color: var(--warn); }
+table.runs button.aside-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) {
+  table.runs button.aside-toggle[aria-pressed="false"] { visibility: hidden; }
+  table.runs tr:hover button.aside-toggle, table.runs td:focus-within button.aside-toggle { visibility: visible; }
+}
 /* A setting on the run sheet reads as the planned number it is, in print: a button with no box, underlined when it
    is pointed at, that turns into a box to type the setting the run was really made at. One typed over is the
    reader's own: in ink, with a dotted rule under it. */
@@ -1347,7 +1361,8 @@ table.runs input.setting { width: 5.5em; }
 .chart__head h3, .chart__head h4 { margin: 0; flex: 1 1 8em; min-width: 0; }
 /* A chart's two buttons, each a word and a small picture after it: Expand at the right of the heading, and Save
    under the chart at its right. */
-.chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; white-space: nowrap; }
+/* Expand and Save are icons alone (charts.js offerWindow), at the reset's size, with room around them to press. */
+.chart__head .expand, .save-figure { display: flex; align-items: center; gap: 5px; font-size: 1rem; padding: 4px 6px; white-space: nowrap; }
 .chart__head .expand { margin-left: auto; }
 /* The way back from a zoom, offered once a chart is zoomed: an icon before Expand, at the head's right, large
    enough to press with a finger's width of room around it. */

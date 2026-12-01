@@ -135,15 +135,17 @@ def test_every_chart_says_it_can_be_saved_and_the_press_opens_its_window_at_the_
     assert cards.locator(".save-figure").count() == cards.count(), "on every chart"
     assert cards.locator(".chart__head .save-figure").count() == 0, "apart from Expand, which is beside the heading"
     card = page.locator("figure[data-chart=main_effects]")
-    assert card.locator(".save-figure").text_content() == "Save"
-    assert card.locator(".expand").text_content() == "Expand"
-    assert card.locator(".save-figure svg, .expand svg").count() == 2, "a small picture after each word"
+    # An icon alone, as the zoom's reset is: the word for a pointer that rests on it, and for a screen reader.
+    for part, word in ((".save-figure", "Save"), (".expand", "Expand")):
+        button = card.locator(part)
+        assert button.get_attribute("title") == word
+        assert button.locator("span.sr").text_content() == word, "said, not shown"
+        assert button.locator("svg").count() == 1
+        assert button.bounding_box()["width"] < 30, "the icon's width"
     save, plot, whole = (card.locator(part).bounding_box() for part in (".save-figure", ".plot", ":scope"))
     assert save["y"] >= plot["y"] + plot["height"] - 1, "under the chart"
     assert save["x"] + save["width"] == pytest.approx(plot["x"] + plot["width"], abs=2), "at its right"
     assert save["y"] + save["height"] <= whole["y"] + whole["height"]
-    words, picture = (card.locator(f".save-figure {part}").bounding_box() for part in ("span", "svg"))
-    assert words["x"] + words["width"] <= picture["x"], "the picture after the word"
     card.locator(".save-figure").click()
     page.wait_for_function(SHOWN)
     assert page.text_content("#figure-title") == "Average result at each setting"

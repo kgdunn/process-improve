@@ -132,6 +132,8 @@ import {
   mapPair,
   surfaceOf,
   profileOf,
+  blendMoved,
+  blendRange,
   profilePieces,
   profileRange,
   profileWords,
@@ -3386,6 +3388,41 @@ $("#procedure").oninput = (e) => {
   scheduleSave();
 };
 
+/** A circle struck through: a result left out of the fit. */
+const ASIDE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11M4.1 4.1l7.8 7.8"/></svg>';
+
+/**
+ * The button beside a result on the run sheet that leaves it out of its response's fit, or puts it back: named for
+ * the result it is beside (``said``). Whether it is pressed, and its name, follow the study (markAside).
+ */
+const asideToggle = (name, i, said) =>
+  `<button type="button" class="aside-toggle" data-index="${i}" data-response="${escape(name)}" data-said="${escape(said)}" aria-pressed="false">${ASIDE_ICON}</button>`;
+
+/**
+ * Mark each result left out of its response's fit on the run sheet: struck through, its button pressed. The result
+ * stays on the sheet, in the study and in its file; Learn, the report and the code say it was left out. A result
+ * still to be typed has no button.
+ */
+function markAside() {
+  for (const button of $("#design-table").querySelectorAll("button.aside-toggle")) {
+    const [name, i] = [button.dataset.response, Number(button.dataset.index)];
+    const has = Number.isFinite(state.results[name]?.[i]);
+    const aside = has && Boolean(state.setAside[name]?.includes(i));
+    button.hidden = !has;
+    button.setAttribute("aria-pressed", String(aside));
+    button.setAttribute("aria-label", aside ? `Put ${button.dataset.said} back in the fit` : `Leave ${button.dataset.said} out of the fit`);
+    button.title = aside ? "Left out of the fit: press to put it back" : "Leave out of the fit";
+    button.previousElementSibling?.classList.toggle("aside", aside);
+  }
+}
+
+/** Leave a result out of its response's fit from the run sheet, or put it back: as Learn's "Set aside" does. */
+function leaveOut(name, place) {
+  if (!Number.isFinite(state.results[name]?.[place])) return;
+  state.setAside = toggleAside(state.setAside, name, place);
+  resultsChanged(); // every fit is made again without it, and the study is saved
+}
+
 function renderRuns() {
   const d = state.design;
   showChoicesFor(d);
@@ -3430,7 +3467,7 @@ function renderRuns() {
     const cls = state.marks[name]?.[i] === "simulated" ? "sim" : "";
     const label = escape(words[name].label);
     const out = failed.has(i) ? ' disabled placeholder="failed"' : ""; // a run that failed has no result
-    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>`;
+    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
   };
   t._key = (row, col) => (at.has(col) ? state.results[at.get(col)]?.[row.index] : row[col]); // a result sorts by its value
   const factorUnits = Object.fromEntries(d.spec.factors.map((f) => [f.name, f.units ?? ""]));
@@ -3452,6 +3489,8 @@ function renderRuns() {
   t._body.onclick = (e) => {
     const button = e.target.closest("button.setting");
     if (button) editSetting(button);
+    const aside = e.target.closest("button.aside-toggle");
+    if (aside) leaveOut(aside.dataset.response, Number(aside.dataset.index));
   };
   t.oninput = (e) => {
     const input = e.target.closest("input[data-response]");
@@ -3543,6 +3582,7 @@ function missMark() {
 function markGoals() {
   const t = $("#design-table");
   if (!state.design || !t.tHead) return;
+  markAside();
   const bands = Object.fromEntries(resultNames().map((name) => [name, sheetBand(name)]));
   for (const cell of t.querySelectorAll(".sheet-goals td[data-response]")) {
     const band = bands[cell.dataset.response];
@@ -4981,6 +5021,7 @@ function backInTheFit(name, place) {
  */
 async function setRunAside(place) {
   state.setAside = toggleAside(state.setAside, state.shown, place);
+  markAside();
   scheduleSave();
   showResultsCode();
   await analyseRuns();
@@ -7306,7 +7347,7 @@ async function findWhatIf() {
  */
 function showWhatIf(result) {
   const curve = state.curve.fit || state.curve.problem;
-  if (!result || result.mixture || (!result.responses.some((r) => r.terms) && !curve)) {
+  if (!result || (!result.responses.some((r) => r.terms) && !curve)) {
     clearWhatIf();
     return;
   }
@@ -7540,7 +7581,7 @@ function drawProfiles(w) {
  */
 function profileParts(f, points, range, value, { width, height }) {
   const { pad } = PROFILE;
-  const numeric = f.kind === "numeric";
+  const numeric = f.kind !== "categorical"; // a component, as a numeric factor, is drawn along its values
   const [low, high] = numeric ? [points[0].value, points.at(-1).value] : [0, points.length - 1];
   const across = (v) => pad + (high > low ? ((width - 2 * pad) * (v - low)) / (high - low) : (width - 2 * pad) / 2);
   const up = (v) => height - pad - ((height - 2 * pad) * (v - range[0])) / (range[1] - range[0]);
@@ -7741,7 +7782,8 @@ function dragProfile(e, f) {
   }
   const left = edge + PROFILE.pad;
   const share = Math.min(1, Math.max(0, (e.clientX - left) / (drawing.clientWidth - 2 * PROFILE.pad)));
-  const [low, high] = [Math.min(f.low, f.high), Math.max(f.low, f.high)];
+  // A component's profile spans the proportions the others' bounds allow it (best.js profileOf).
+  const [low, high] = f.kind === "component" ? blendRange(state.whatIf.factors, f.name) : [Math.min(f.low, f.high), Math.max(f.low, f.high)];
   const step = sliderStep(f);
   const stepped = low + Math.round((share * (high - low)) / step) * step;
   setWhatIf({ [f.name]: Math.min(high, Math.max(low, Number(stepped.toPrecision(12)))) });
@@ -7752,6 +7794,10 @@ function dragProfile(e, f) {
  * and the limits the settings break a moment later.
  */
 function setWhatIf(changes) {
+  // One component of a blend moved: the others share the rest, so the proportions still sum to 1 (best.js blendMoved).
+  const { factors, settings } = state.whatIf;
+  const moved = Object.keys(changes).filter((name) => factors.find((f) => f.name === name)?.kind === "component");
+  if (moved.length === 1) changes = { ...changes, ...blendMoved(factors, settings, moved[0], changes[moved[0]]) };
   if (Object.entries(changes).every(([name, value]) => state.whatIf.settings[name] === value)) return;
   state.whatIf.settings = { ...state.whatIf.settings, ...changes };
   renderWhatIf();
@@ -8092,7 +8138,7 @@ function whatIfChanged(e) {
   if (!row || !state.whatIf) return;
   const f = state.whatIf.factors.find((one) => one.name === row.dataset.factor);
   let value = e.target.value;
-  if (f.kind === "numeric") {
+  if (f.kind !== "categorical") {
     value = numberOrNull(value);
     if (value === null) return; // a number half typed: the panel waits for the rest
     value = Math.min(Math.max(value, Math.min(f.low, f.high)), Math.max(f.low, f.high)); // the models hold inside the range
@@ -8180,7 +8226,7 @@ function keptRow(w, s, units, fits) {
   tr.append(name);
   for (const f of w.factors) {
     const value = s.settings[f.name];
-    tr.append(el("td", "", value === undefined ? "" : f.kind === "numeric" ? num(value) : String(value)));
+    tr.append(el("td", "", value === undefined ? "" : f.kind === "categorical" ? String(value) : num(value)));
   }
   const actions = el("td", "kept__do", "");
   const problem = keptProblem(w, s, units);
@@ -8415,7 +8461,8 @@ function rangeMark(setting, factor, units) {
 /** Show the settings found: whether they give the targets, each factor's setting, each response there, and the chart. */
 function renderTargetFound() {
   const found = state.target.found;
-  for (const id of ["#target-actions", "#target-solve"]) $(id).hidden = !found;
+  $("#target-actions").hidden = !found;
+  if (!found) $("#target-solve").hidden = true; // shown by solveFactor, for a factor that can move alone
   if (!found) {
     $("#target-out").replaceChildren();
     $("#target-chart").hidden = true;
@@ -8443,7 +8490,7 @@ function renderTargetFound() {
   );
   $("#target-confirm").hidden = confirmedAt(state.design, found.confirm_at); // runs there already: their results are what is wanted
   $("#target-confirm").textContent = `Add 3 confirmation runs at ${here}`;
-  $("#target-what-if").hidden = !state.whatIf; // a mixture has no what-if panel to see them under
+  $("#target-what-if").hidden = !state.whatIf; // no what-if panel yet, before every fit is in
   showPanelCode("target", targetCode(found, state.design.spec));
   drawTargetChart();
 }
@@ -8534,7 +8581,8 @@ async function solveFactor() {
   const w = state.whatIf;
   const box = $("#target-solve");
   const mine = ++solveTicket;
-  box.hidden = !found || !w;
+  const alone = rangedFactors().filter((f) => f.kind !== "component"); // a component of a blend cannot move alone
+  box.hidden = !found || !w || !alone.length;
   if (box.hidden) return;
   const units = factorUnits();
   const keep = (select, list) => {
@@ -8542,7 +8590,7 @@ async function solveFactor() {
     select.replaceChildren(...list.map(([value, text]) => new Option(text, value, false, value === chosen)));
     return chosen;
   };
-  const factor = keep($("#solve-factor"), rangedFactors().map((f) => [f.name, withUnits(f.name, units[f.name])]));
+  const factor = keep($("#solve-factor"), alone.map((f) => [f.name, withUnits(f.name, units[f.name])]));
   const response = keep($("#solve-response"), found.responses.map((r) => [r.name, withUnits(r.label, r.units)]));
   const asked = { ...fitsAsked(), response, target: targets[response], factor, settings: w.settings };
   const reply = await call("api_solve_for", asked);
@@ -8710,7 +8758,7 @@ function renderWindow() {
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;
-  $("#window-what-if").hidden = !state.whatIf; // a mixture has no what-if panel to see them under
+  $("#window-what-if").hidden = !state.whatIf; // no what-if panel yet, before every fit is in
   showPanelCode("window", windowCode(found, state.design.spec));
   drawWindowChart();
 }

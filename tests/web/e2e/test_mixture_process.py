@@ -198,7 +198,7 @@ def test_learn_shows_the_fit_the_best_settings_and_the_blends(learned):
     assert "True value" in table.locator("thead").text_content(), "after practice results"
     assert page.locator("#model option:not([hidden]):not([disabled])").all_text_contents() == ["As designed"]
     notes = page.locator("#analysis .facts li").all_text_contents()
-    assert any(note.startswith("What if, the settings for a target and the balance of several") for note in notes)
+    assert any(note.startswith("The settings for a target and the balance of several") for note in notes)
 
 
 def test_the_blends_are_drawn_at_the_setting_of_the_process_the_reader_chooses(learned):

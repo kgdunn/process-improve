@@ -478,3 +478,51 @@ def test_each_response_of_a_mixture_has_its_own_best_blend_and_they_are_balanced
     assert balance["balanced"] is True, "the two goals are balanced over the blends"
     assert balance["aimed"] == ["Hardness", "Cost"]
     assert sum(s["value"] for s in balance["settings"]) == pytest.approx(1.0)
+
+
+# --------------------------------------------------------------------------- what if: a blend's prediction
+def test_what_if_predicts_a_blend_from_the_scheffe_fit_with_its_intervals(api, bootstrap):
+    """Each component's column is its proportion as it is, so the page predicts any blend from the numbers sent."""
+    design = make(api, "simplex centroid", 3, n_replicates=2)
+    noise = np.random.default_rng(1).normal(0, 0.5, design["n_runs"])
+    y = blended(proportions(design), TRUE_THREE) + noise
+    reply = api.ok("api_predictors", {**held_of(design), "responses": y.tolist()})
+    assert reply["mixture"] is True
+    assert reply["factors"] == [{"name": n, "kind": "component", "low": 0.0, "high": 1.0} for n in "ABC"]
+    [fit] = reply["responses"]
+    assert fit["formula"] == "scheffe_quadratic"
+    assert "Intercept" not in [":".join(t) for t in fit["terms"]], "a Scheffé model has no intercept"
+    blend = {"A": 0.5, "B": 0.3, "C": 0.2}
+    row = np.array([np.prod([blend[p] for p in parts]) for parts in fit["terms"]])
+    predicted = row @ np.array(fit["coefficients"])
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": y.tolist()})
+    coefficients = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}
+    expected = sum(v * np.prod([blend[p] for p in t.split(":")]) for t, v in coefficients.items())
+    assert predicted == pytest.approx(expected, rel=1e-9), "the analysis's own model"
+    assert fit["df"] == design["n_runs"] - 6
+    assert fit["max_leverage"] < 1
+
+
+def test_what_if_codes_a_process_variable_from_its_range_beside_the_blend(api):
+    factors = [*components("A", "B"), {"name": "T", "low": 40, "high": 80, "units": "C", "process": True}]
+    design = api.ok("api_make_design", {"design_type": "mixture_process", "factors": factors})
+    blends = proportions_and_process(design)
+    y = 10 * blends["A"] + 4 * blends["B"] + 2 * blends["A"] * (blends["T"] - 60) / 20
+    reply = api.ok("api_predictors", {**held_of(design), "responses": y.tolist()})
+    assert [f["kind"] for f in reply["factors"]] == ["component", "component", "numeric"]
+    assert reply["factors"][2] == {"name": "T", "kind": "numeric", "low": 40, "high": 80}
+    assert reply["responses"][0]["coefficients"], "the model of both is fitted"
+
+
+def test_what_if_says_why_a_response_cannot_be_fitted_and_waits_for_one_without_results(api):
+    design = make(api, "simplex lattice, degree 1", 3)
+    reply = api.ok("api_predictors", {**held_of(design), "responses": [None] * design["n_runs"]})
+    assert reply["responses"][0]["waiting"] is True
+    y = blended(proportions(design), TRUE_THREE)
+    reply = api.ok("api_predictors", {**held_of(design), "responses": y.tolist(), "models": {"y": "scheffe_cubic"}})
+    assert "error" in reply["responses"][0]
+
+
+def proportions_and_process(design: dict) -> pd.DataFrame:
+    """Return a design's runs as their proportions and process settings, a column per factor."""
+    return run_sheet(design)[[f["name"] for f in design["spec"]["factors"]]].astype(float)

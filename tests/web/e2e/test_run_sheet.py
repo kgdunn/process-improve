@@ -224,3 +224,40 @@ def test_the_run_sheet_downloads_as_csv_with_its_results(page):
     assert len(lines) == 17, "the headings, fifteen runs, and the last line's end"
     assert all(line.split(",")[-1] for line in lines[1:16]), "every run has its result"
     assert page.evaluate("window.__pi.calls.length") == asked, "Python is not asked"
+
+
+#: Each result's button on the run sheet: its run's place, whether it is pressed, and whether its result is struck.
+ASIDE = """() => [...document.querySelectorAll('#design-table button.aside-toggle')].map((b) => [
+  Number(b.dataset.index), b.getAttribute('aria-pressed'),
+  b.previousElementSibling.classList.contains('aside'), b.hidden])"""
+
+
+def test_a_result_left_out_of_the_fit_from_the_run_sheet_is_kept_there_and_struck_through(page):
+    """The model is fitted without it; the result stays on the sheet, and Learn says it was left out."""
+    reveal(page, "#design-table")
+    before = run_sheet(page)
+    button = page.locator('#design-table button.aside-toggle[data-index="2"]').first
+    assert button.get_attribute("aria-label") == "Leave Yield, run 3 out of the fit"
+    page.locator('#design-table input[data-response][data-index="2"]').first.hover()
+    button.click()
+    page.wait_for_selector("#aside-runs", state="attached")
+    assert page.text_content("#aside-runs").startswith("Run 3 is set aside: the model is fitted without it.")
+    marked = [row for row in page.evaluate(ASIDE) if row[0] == 2]
+    assert marked == [[2, "true", True, False]], "pressed, and its result struck through"
+    assert button.get_attribute("aria-label") == "Put Yield, run 3 back in the fit"
+    assert run_sheet(page) == before, "the result is kept on the sheet"
+    button.click()
+    page.wait_for_selector("#aside-runs", state="detached")
+    assert [row for row in page.evaluate(ASIDE) if row[0] == 2] == [[2, "false", False, False]]
+
+
+def test_a_result_set_aside_in_learn_is_marked_on_the_run_sheet_and_a_blank_one_has_no_button(page):
+    reveal(page, "#design-table")
+    type_results(page, {0: ""})
+    assert page.evaluate(ASIDE)[0][3] is True, "nothing to leave out yet"
+    page.click("#go-learn")
+    page.locator("#analysis details.diagnostics > summary").click()
+    page.locator("#analysis details.diagnostics button", has_text="Set aside").nth(1).click()
+    page.wait_for_selector("#aside-runs", state="attached")
+    reveal(page, "#design-table")
+    assert sum(row[1] == "true" and row[2] for row in page.evaluate(ASIDE)) == 1, "the one Learn set aside"
