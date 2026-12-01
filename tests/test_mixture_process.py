@@ -633,7 +633,8 @@ class TestCategoricalDesigns:
         result = generate_design(WITH_CATALYST, model_type=model_type, random_state=1)
         x = mixture_process_model(["x1", "x2", "x3"], ["T", "catalyst"], model_type, LEVELS).matrix(result.design)
         expected = 100 * np.exp(_log_det(x) / x.shape[1]) / len(x)
-        quality = evaluate_design(result, metric=["d_efficiency", "degrees_of_freedom"])
+        # The engine works in effect coding; evaluate_design codes a 3-level factor orthogonally unless asked.
+        quality = evaluate_design(result, metric=["d_efficiency", "degrees_of_freedom"], categorical_coding="effect")
         assert quality["d_efficiency"] == pytest.approx(expected)
         assert quality["degrees_of_freedom"]["model"] == x.shape[1] - 1  # full rank; the blends span the mean
 
