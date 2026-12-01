@@ -240,9 +240,9 @@ def _patsy_data(
         elif categorical_coding == "orthogonal" and n_levels > 2:
             contrast = _Orthogonal()
         else:
-            contrast = Sum(omit=0) if n_levels == 2 and name != "Block" else Sum
+            contrast = Sum(omit=0) if n_levels == 2 and name != "Block" else Sum()
         if reduced_rank:
-            contrast = ReducedRank(contrast() if contrast is Sum else contrast)
+            contrast = ReducedRank(contrast)
         data[name] = patsy_categorical.C(column, contrast)
     return data
 
