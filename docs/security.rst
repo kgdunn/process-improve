@@ -1,0 +1,75 @@
+.. _security:
+
+For an IT or security review
+============================
+
+This page is for a reviewer in IT, security or procurement. It says what happens to your data, and
+how the software is built and released, for both parts of the project: process-improve, the Python
+package, and Factorial, the browser app at https://factori.al/. Each statement names the file that
+shows it, in the `repository <https://github.com/kgdunn/process-improve>`_, so nothing here has to be
+taken on trust. Where the answer is no, it says no.
+
+In short
+--------
+
+- **Your data stays on your device.** Factorial does every calculation in the browser tab. A study
+  leaves the device only when its user sends it, and a study shared with a colleague is encrypted
+  in the browser first, with a key the server never receives.
+- **The page can reach four hosts and no other**, by its Content-Security-Policy: ``factori.al``,
+  ``cdn.jsdelivr.net``, ``pypi.org`` and ``files.pythonhosted.org``. It sets no cookie and loads no
+  tracking script.
+- **A release is signed, and lists what is in it.** It is published only from a version tag, to
+  PyPI by trusted publishing, with a sigstore attestation (PEP 740) and a CycloneDX bill of
+  materials.
+- **The code is scanned and tested on every change**: CodeQL on the Python and the JavaScript,
+  the tests on Python 3.11 to 3.14 over three operating systems, and a coverage gate of 96%.
+- **All of it is open**, under the MIT license, and the app runs from your own server if you want
+  it to.
+
+What is not offered: a support contract, a service level, a third-party penetration test, or a
+certificate such as SOC 2 or ISO 27001. One person maintains the project, and only the latest
+release gets security fixes.
+
+Where each statement is shown
+-----------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 54
+
+   * - Statement
+     - Where to check it
+   * - What Factorial does with a study: where it is computed and kept, what a server sees, and how
+       a shared study is encrypted.
+     - `How Factorial works <https://factori.al/technical-details-how-factorial-works.html>`_, which
+       the tests hold to the code (``tests/web/page/test_about.py``).
+   * - The hosts a page may reach, and the headers every page is sent with.
+     - ``deploy/factorial/factorial.caddy``
+   * - How a release is built, signed and published, and its bill of materials.
+     - ``.github/workflows/publish.yml``; the attestation is with each file on
+       `PyPI <https://pypi.org/project/process-improve/#files>`_, and the bill of materials with
+       each `GitHub release <https://github.com/kgdunn/process-improve/releases>`_.
+   * - Code scanning, and updates of the dependencies.
+     - ``.github/workflows/codeql.yml``, ``.github/dependabot.yml``
+   * - The tests a change must pass.
+     - ``.github/workflows/run-tests.yml``, ``pytest.ini``, ``.github/workflows/mutation.yml``
+   * - That the statistics are right.
+     - :doc:`validation`
+   * - How to report a vulnerability, and which versions are fixed.
+     - ``SECURITY.md``
+   * - The findings so far, each with its threat model and its fix.
+     - ``SECURITY_AUDIT.md``
+   * - What protects the tools when an AI assistant on another machine calls them.
+     - :doc:`user_guide/ai_assistants`
+
+The questionnaire, answered
+---------------------------
+
+The questions a vendor review most often asks, with the answer and the place to check it. A path
+without an address is a file of the repository.
+:download:`Download it as a file <_static/security-questionnaire.csv>` to paste into your own form.
+
+.. csv-table::
+   :file: _static/security-questionnaire.csv
+   :header-rows: 1
+   :widths: 10 24 44 22

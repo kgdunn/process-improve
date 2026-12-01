@@ -313,6 +313,12 @@ takes the second, which validates and isolates every call and asks for a key on 
 your own machine. The steps for each are in
 [Use the tools from an AI assistant](https://github.com/kgdunn/process-improve/blob/main/docs/user_guide/ai_assistants.rst).
 
+## For an IT or security review
+
+Where your data goes, how a release is built and signed, and what is not offered, with a vendor
+questionnaire already answered and the file that shows each answer:
+[For an IT or security review](https://github.com/kgdunn/process-improve/blob/main/docs/security.rst).
+
 ## Citing process-improve
 
 If you use this package in academic work, please cite it. The

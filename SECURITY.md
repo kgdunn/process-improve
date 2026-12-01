@@ -7,6 +7,10 @@ registry as agent-callable tools over a
 when deliberately fronted by HTTP, by remote callers, the project takes security
 reports seriously.
 
+A reviewer in IT, security or procurement will find a vendor questionnaire already
+answered, each answer with the file that shows it, in
+[`docs/security.rst`](docs/security.rst).
+
 ## Supported versions
 
 Only the latest released version on
@@ -68,7 +72,7 @@ In summary:
 
 - Tool inputs are validated against per-tool pydantic models
   (`extra="forbid"`), and the safe-execution path
-  (`PROCESS_IMPROVE_MCP_SAFE_MODE=1`) adds input-size caps, a wall-clock
+  (`PROCESS_IMPROVE_MCP_SAFE_MODE=1`, and always on over the HTTP transport) adds input-size caps, a wall-clock
   timeout with worker termination, and a per-subprocess memory cap.
 - Model formulas are validated against a strict Wilkinson-subset allowlist
   before they reach `patsy`/`statsmodels`, which would otherwise evaluate them
