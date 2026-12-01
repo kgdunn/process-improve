@@ -497,7 +497,8 @@ Also:
   - *Details:* Fitted value, residual, leverage and Cook's distance. A run is marked by the
     Bonferroni outlier test.
 - **Set a doubtful run aside.** The model is fitted without it. The run keeps its result,
-  and Learn, the report and the code all say it was left out.
+  and Learn, the report and the code all say it was left out. On the run sheet the result is
+  struck through, and a button beside each result leaves it out of the fit, or puts it back.
 - **Simplify the model.** The app proposes the terms worth keeping. Nothing is fitted until
   you accept, and the app then says the terms were picked from the same results. The offer
   stands with the terms that show no sign of an effect, in what the results say. "Keep the
@@ -765,8 +766,9 @@ Also:
 - **Lines named where they end.** A chart of four lines or fewer names each line at its end, in
   its color, beside the legend, where its card is wide enough.
 - **Save or copy a figure.** Take an image file, or an image on the clipboard to paste, for a
-  report or a slide. Each chart says so on its card: "Save", under the chart at its right,
-  apart from "Expand" beside its heading; each has a small picture after its word.
+  report or a slide. Each chart says so on its card: a save icon under the chart at its right,
+  apart from the expand icon beside its heading. Each is an icon alone, named "Save" and
+  "Expand" to a pointer that rests on it and to a screen reader.
   - *Details:* A PNG or an SVG in the shape shown, under its title: on white in the light
     theme's colors, whatever the page shows, or on the dark theme's background when "Dark
     background" is ticked, for a dark slide.

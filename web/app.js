@@ -3388,6 +3388,41 @@ $("#procedure").oninput = (e) => {
   scheduleSave();
 };
 
+/** A circle struck through: a result left out of the fit. */
+const ASIDE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11M4.1 4.1l7.8 7.8"/></svg>';
+
+/**
+ * The button beside a result on the run sheet that leaves it out of its response's fit, or puts it back: named for
+ * the result it is beside (``said``). Whether it is pressed, and its name, follow the study (markAside).
+ */
+const asideToggle = (name, i, said) =>
+  `<button type="button" class="aside-toggle" data-index="${i}" data-response="${escape(name)}" data-said="${escape(said)}" aria-pressed="false">${ASIDE_ICON}</button>`;
+
+/**
+ * Mark each result left out of its response's fit on the run sheet: struck through, its button pressed. The result
+ * stays on the sheet, in the study and in its file; Learn, the report and the code say it was left out. A result
+ * still to be typed has no button.
+ */
+function markAside() {
+  for (const button of $("#design-table").querySelectorAll("button.aside-toggle")) {
+    const [name, i] = [button.dataset.response, Number(button.dataset.index)];
+    const has = Number.isFinite(state.results[name]?.[i]);
+    const aside = has && Boolean(state.setAside[name]?.includes(i));
+    button.hidden = !has;
+    button.setAttribute("aria-pressed", String(aside));
+    button.setAttribute("aria-label", aside ? `Put ${button.dataset.said} back in the fit` : `Leave ${button.dataset.said} out of the fit`);
+    button.title = aside ? "Left out of the fit: press to put it back" : "Leave out of the fit";
+    button.previousElementSibling?.classList.toggle("aside", aside);
+  }
+}
+
+/** Leave a result out of its response's fit from the run sheet, or put it back: as Learn's "Set aside" does. */
+function leaveOut(name, place) {
+  if (!Number.isFinite(state.results[name]?.[place])) return;
+  state.setAside = toggleAside(state.setAside, name, place);
+  resultsChanged(); // every fit is made again without it, and the study is saved
+}
+
 function renderRuns() {
   const d = state.design;
   showChoicesFor(d);
@@ -3432,7 +3467,7 @@ function renderRuns() {
     const cls = state.marks[name]?.[i] === "simulated" ? "sim" : "";
     const label = escape(words[name].label);
     const out = failed.has(i) ? ' disabled placeholder="failed"' : ""; // a run that failed has no result
-    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>`;
+    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
   };
   t._key = (row, col) => (at.has(col) ? state.results[at.get(col)]?.[row.index] : row[col]); // a result sorts by its value
   const factorUnits = Object.fromEntries(d.spec.factors.map((f) => [f.name, f.units ?? ""]));
@@ -3454,6 +3489,8 @@ function renderRuns() {
   t._body.onclick = (e) => {
     const button = e.target.closest("button.setting");
     if (button) editSetting(button);
+    const aside = e.target.closest("button.aside-toggle");
+    if (aside) leaveOut(aside.dataset.response, Number(aside.dataset.index));
   };
   t.oninput = (e) => {
     const input = e.target.closest("input[data-response]");
@@ -3545,6 +3582,7 @@ function missMark() {
 function markGoals() {
   const t = $("#design-table");
   if (!state.design || !t.tHead) return;
+  markAside();
   const bands = Object.fromEntries(resultNames().map((name) => [name, sheetBand(name)]));
   for (const cell of t.querySelectorAll(".sheet-goals td[data-response]")) {
     const band = bands[cell.dataset.response];
@@ -4983,6 +5021,7 @@ function backInTheFit(name, place) {
  */
 async function setRunAside(place) {
   state.setAside = toggleAside(state.setAside, state.shown, place);
+  markAside();
   scheduleSave();
   showResultsCode();
   await analyseRuns();

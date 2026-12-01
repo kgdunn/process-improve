@@ -709,7 +709,7 @@ export function wordsOf(div) {
   return { title, caption: captions.map(said).join(" ") };
 }
 
-/** The small pictures after the words of a chart's two buttons, drawn in the button's own color. */
+/** The pictures that are a chart's buttons, drawn in the button's own color: each is named for a reader who cannot see it. */
 const ICON = {
   expand: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9", // an arrow to each of two opposite corners
   save: "M8 2.5v8M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11", // an arrow down onto a line
@@ -742,7 +742,10 @@ function offerWindow(div) {
     button.type = "button";
     button.className = `link ${cls}`;
     button.setAttribute("aria-label", label);
+    button.title = words; // the icon alone is on the card: its word to a pointer that rests on it
+    // The word is kept for a reader who cannot see the icon, and shown when there is something to say: a failure.
     const said = document.createElement("span");
+    said.className = "sr";
     said.textContent = words;
     button.append(said, icon(at ? "save" : "expand"));
     button.onclick = async () => {
@@ -750,7 +753,11 @@ function offerWindow(div) {
         await (await figureWindow()).openFigure(div, at);
       } catch {
         said.textContent = "Could not open: no network";
-        setTimeout(() => (said.textContent = words), 4000);
+        said.classList.remove("sr");
+        setTimeout(() => {
+          said.textContent = words;
+          said.classList.add("sr");
+        }, 4000);
       }
     };
     return button;
