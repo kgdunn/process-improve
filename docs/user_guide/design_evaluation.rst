@@ -73,6 +73,15 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
   worst-estimated direction in parameter space (**higher** is better).
 - ``vif`` - variance inflation factor per term; how much each coefficient
   variance is inflated by non-orthogonality.
+- ``estimation_efficiency`` - per term, the relative standard error
+  :math:`\sqrt{c_{jj}}` (the coefficient's standard error in units of :math:`\sigma`,
+  known before any run is made), and how much longer its confidence interval is than in
+  an ideal design with as many runs, :math:`\sqrt{N c_{jj}} - 1`, with
+  :math:`c = (X^\top X)^{-1}`. The VIF sees only correlation between terms; this also
+  sees spread. Each main effect of the 15-run three-factor Box-Behnken design has a VIF
+  of 1, yet a confidence interval 37% longer than ideal, because each factor is at its
+  low or high setting in only 8 of the 15 runs: :math:`1 / c_{jj} = 8`, so the design
+  estimates each main effect as well as an ideal 8-run design would.
 - ``condition_number`` - conditioning of the model matrix.
 - ``scaled_condition_number`` - the same with each column scaled to unit length, so
   the factors' units do not count: 1 for orthogonal columns.
@@ -245,6 +254,9 @@ Power
 ``effect_size`` for a single power value per term, or omit it for a power curve
 over a range of effect sizes.  ``effect_size`` is the anticipated coefficient in
 coded units, which for a two-level factor is half its high-minus-low effect.
+A term with several columns, such as a categorical factor of three or more levels,
+is also tested whole, by the F test that all its columns are zero, each at
+``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term.
 
 ``screening_power`` asks instead how likely a screening design is to find one active term of
 each kind, in the model an analyst would fit to find it: Jones and Nachtsheim's (2011) six
@@ -278,15 +290,27 @@ A categorical factor (a column of level labels) enters the model in effect
 levels. A two-level factor is coded -1 for its first level and +1 for its
 second (in sorted order), like a coded continuous factor; with more levels, the
 last level in sorted order is -1 in every column. The terms read ``C[S.lo]``.
-The built-in optimal designs (``generate_design``) are built in the same coding,
-so the criterion value a design reports is the one ``evaluate_design`` returns.
+The built-in optimal designs (``generate_design``) are built in the same coding.
+This is the coding ``power`` and ``vif`` use by default, as they describe the
+coefficients of the model that is fitted.
 
-The coding matters for some metrics and not others. The A- and E-criteria, VIF,
-the condition number, power and the alias matrix depend on it; the prediction
-variance (``average_prediction_variance``, ``g_efficiency``, ``fds``), the
-ranking of designs by D-efficiency and the degrees of freedom do not. Pass
-``categorical_coding="treatment"`` for 0/1 dummy coding against the first
-level (terms ``C[T.mid]``), which earlier releases used.
+The metrics that describe the design itself code a factor of three or more levels
+orthogonally by default: its effect-coding columns are made orthogonal and each is
+scaled so its squares over the :math:`L` levels sum to :math:`L` (terms ``C[O.1]``,
+``C[O.2]``, ...). A design that runs every level equally often then has
+:math:`X^\top X = N I` in the factor's columns, the ideal design the efficiencies are
+measured against, and so scores 100, as published design software reports it. In
+effect coding the same design scores less: a 40-run design orthogonal in its 4- and
+5-level factors has a D-efficiency of 62.2. A two-level factor is coded the same way
+in both.
+
+The coding matters for some metrics and not others. The D-, A- and E-criteria, VIF,
+the condition numbers, power, estimation efficiency, the correlations and the alias
+matrix depend on it; the prediction variance (``average_prediction_variance``,
+``g_efficiency``, ``fds``), the ranking of designs by D-efficiency and the degrees of
+freedom do not. Pass ``categorical_coding="effect"`` or ``"orthogonal"`` to code every
+metric one way, or ``"treatment"`` for 0/1 dummy coding against the first level
+(terms ``C[T.mid]``), which earlier releases used.
 :func:`~process_improve.experiments.analyze_experiment` codes its coefficients'
 categorical factors much the same way by default (``coding="auto"``): a two-level
 factor at -1 and +1 and, in a named model, a factor with more levels in sum-to-zero
