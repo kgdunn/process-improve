@@ -281,6 +281,15 @@ For two-level fractional factorials the tool also reports ``alias_structure``,
 ``confounding``, ``resolution``, ``defining_relation``, ``clear_effects``, and
 ``minimum_aberration`` from the generators.
 
+A design run in fixed blocks loses the words confounded with its blocks, and every
+alias of those words. A main effect or two-factor interaction among them is the
+difference between blocks, so it is not clear: ``clear_effects`` lists it under
+``confounded_with_blocks``, and ``alias_structure`` and ``confounding`` end its chain
+with ``Block``. A half fraction of five factors in two blocks, the blocks confounded
+with ``ABC``, has ``DE = ABC + Block``: nine clear interactions, not ten. The
+``resolution`` is the fraction's own and does not count the blocks. Blocks named in
+``random_effects`` are not fixed blocks and confound nothing.
+
 Categorical factors
 ~~~~~~~~~~~~~~~~~~~
 
