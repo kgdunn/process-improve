@@ -1290,6 +1290,14 @@ def analyze_experiment(  # noqa: PLR0913
         (``margins="simulated"``; Westfall, Young and Lin, 1998): the false-alarm rates
         are the significance level, for one contrast and for a whole analysis. The
         simulated responses are a fixed table, so one design always has the same margins.
+        Each effect also has its ``t_ratio``, the contrast over the pseudo standard error,
+        with a ``p_value`` (one ratio that large) and a ``p_value_simultaneous`` (the
+        largest ratio of an analysis that large) from 20,000 analyses of pure noise (Ye and
+        Hamada, 2000), and ``t_ratio_margins`` gives that null's quantiles at the
+        significance level: 2.16 and 4.24 for 15 contrasts at 0.05, where Lenth's t
+        quantiles, which ``ME`` and ``SME`` keep as published, are 2.57 and 5.22. For the
+        t-ratio every contrast is put on one variance; the effects of a design with
+        squares do not have one, and ``lenth_note`` then says to read the t-ratios.
         The curvature test uses pure error from the replicated runs.
 
         Each of the ``"coefficients"`` carries its ``std_error``, ``t_value``, ``p_value``, its
