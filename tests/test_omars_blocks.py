@@ -100,6 +100,19 @@ def test_the_block_column_and_the_blocks_argument_give_the_same_result(eighteen_
         analyze_omars(eighteen_runs, y, blocks=eighteen_runs["Block"])
 
 
+def test_a_term_the_blocks_take_whole_is_not_searched_for(eighteen_runs: pd.DataFrame) -> None:
+    """Blocks made of the sign of A times B: A:B is one value in each block, so nothing of it is left to find."""
+    product = eighteen_runs["A"] * eighteen_runs["B"]
+    blocks = np.sign(product).astype(int)  # -1, 0 and +1: three blocks, orthogonal to every main effect
+    x = eighteen_runs[NAMES].to_numpy(dtype=float)
+    y = 50 + 8 * x[:, 0] + 12 * product + 6 * x[:, 2] ** 2 + np.random.default_rng(3).normal(0, 1, 18)
+    result = analyze_omars(eighteen_runs[NAMES], y, blocks=blocks, alpha_second_overall=0.5, alpha_second_subset=0.5)
+    assert result.details["n_blocks"] == 3
+    assert result.details["design_structure"]["main_effects_clear_of_blocks"]
+    assert result.details["candidate_terms"] == 20  # the 21 second-order terms less A:B
+    assert "A:B" not in result.active_interactions
+
+
 def test_one_block_is_no_blocks(eighteen_runs: pd.DataFrame) -> None:
     """Every run in one block: the analysis of the design without blocks."""
     y = _response(eighteen_runs, seed=7)

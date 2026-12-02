@@ -706,10 +706,15 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         candidate = candidate[:, keep]
         labels = [labels[i] for i in keep]
 
+    if block_columns.shape[1] and candidate.shape[1]:
+        # Each candidate beside the blocks, as the response above is. A term the blocks take whole
+        # (one value in each block) has nothing left to be found by, so it is not searched for.
+        candidate = candidate - _hat(block_columns) @ candidate
+        left = np.linalg.norm(candidate, axis=0) > 1e-8 * math.sqrt(n_runs)
+        candidate, labels = candidate[:, left], [label for label, keep in zip(labels, left, strict=True) if keep]
+
     if candidate.shape[1] == 0:
         return result
-    if block_columns.shape[1]:  # each candidate beside the blocks, as the response above is
-        candidate = candidate - _hat(block_columns) @ candidate
 
     candidate_rank = int(np.linalg.matrix_rank(candidate))
     limit, reason = _subset_limit(n_runs, n_factors, full_so_rank, candidate_rank, candidate.shape[1], max_subset_terms)
