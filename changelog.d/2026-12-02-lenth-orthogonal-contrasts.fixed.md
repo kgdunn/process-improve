@@ -11,7 +11,7 @@
   pseudo standard error of 5.79 on the effect scale.
   When the main effects are not orthogonal to each other (a supersaturated design, a lost run), choosing
   their order from the data makes the largest contrasts larger than chance alone would: with Lenth's own
-  margins, 18 factors in 12 runs gave a false alarm in 11% of analyses of pure noise instead of 5%. `ME` and
+  margins, 18 factors in 12 runs gave a false alarm in 10% of analyses of pure noise instead of 5%. `ME` and
   `SME` are then the quantiles of the same analysis over 20,000 responses of pure noise on the same runs
   (`margins="simulated"`), which holds both rates at the significance level. Otherwise they are Lenth's
   (`margins="lenth"`).

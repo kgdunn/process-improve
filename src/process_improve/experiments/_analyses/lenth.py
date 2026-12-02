@@ -218,7 +218,9 @@ def _simulated_ratios(rotation: _Rotation, alpha: float) -> tuple[float, float]:
     beyond the second, with probability ``alpha`` over the whole analysis.
 
     The draws are a fixed table for the design's size, so one design always has the same
-    margins: the null distribution is a property of the design, not of the data.
+    margins: the null distribution is a property of the design, not of the data. With
+    ``_NULL_DRAWS`` of them, the false-alarm rate of a margin at ``alpha = 0.05`` is within
+    about 0.003 of it (two standard errors of the simulated quantile).
     """
     n_runs, n_terms = rotation.alone.shape
     rng = np.random.default_rng([n_runs, n_terms])

@@ -245,7 +245,7 @@ def test_simulated_margins_hold_their_false_alarm_rates_for_a_factorial_that_los
 
 @pytest.mark.slow
 def test_simulated_margins_hold_their_false_alarm_rates_for_a_supersaturated_design() -> None:
-    """The same for forward selection among 18 factors in 12 runs, where Lenth's own margins give 8% and 11%."""
+    """The same for forward selection among 18 factors in 12 runs, where Lenth's own margins give 8% and 10%."""
     names = [f"X{i}" for i in range(1, 19)]
     rotation = _rotation_of(_signs(SUPERSATURATED, names).to_numpy(), names)
     individual, experimentwise = _false_alarm_rates(rotation, draws=20_000, seed=12)
