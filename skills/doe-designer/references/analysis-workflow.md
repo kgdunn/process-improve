@@ -43,6 +43,13 @@ fall on a straight line through the origin, and the ones that matter fall off
 it to the right. It is often more persuasive to a user than a p-value, because
 they can see the gap.
 
+When the model's columns are not orthogonal in the design (a Plackett-Burman
+design fitted with interactions, a supersaturated design, a factorial that lost
+a run), the coefficients are not separate estimates. `lenth_method` then returns
+orthogonal contrasts in their order of entry (`contrasts="orthogonal"`) and a
+`lenth_note`. Pass the note on, and read each effect as what its term adds
+beside the terms entered before it, not as the term's own effect.
+
 Do not pool high-order interactions into an error term without saying so. It
 is a defensible move when the design is resolution V or better and the
 three-factor interactions are genuinely believed negligible, but it is a

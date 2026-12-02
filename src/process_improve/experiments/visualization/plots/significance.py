@@ -44,13 +44,14 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
     and the number of effects ``m``, by the analysis's own formulas (Lenth, 1989):
     ``ME = t(1 - alpha/2, m/3) * PSE`` and ``SME = t(gamma, m/3) * PSE`` with
     ``gamma = (1 + (1 - alpha)**(1/m)) / 2``. Without a PSE the reported margins are
-    drawn, labeled with the level they were computed at.
+    drawn, labeled with the level they were computed at; so are margins the analysis
+    simulated (``margins="simulated"``), which no t quantile rebuilds.
     """
     alpha = round(1.0 - confidence_level, 10)
     analysis_alpha = float(lenth.get("significance_level", lenth.get("alpha", _LENTH_ANALYSIS_ALPHA)))
     pse = lenth.get("PSE")
     m = len(lenth.get("effects", []))
-    if abs(alpha - analysis_alpha) < 1e-12 or pse is None or m == 0:
+    if abs(alpha - analysis_alpha) < 1e-12 or pse is None or m == 0 or lenth.get("margins") == "simulated":
         return lenth.get("ME"), lenth.get("SME"), f" (α={analysis_alpha:g})", False  # noqa: RUF001
     df = m / 3.0
     gamma = (1.0 + (1.0 - alpha) ** (1.0 / m)) / 2.0

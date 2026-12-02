@@ -12,12 +12,24 @@ Lenth (1989), "Quick and easy analysis of unreplicated factorials", Technometric
 The method takes the effects as separate estimates of one variance. That holds when the
 model's columns are orthogonal. When they are not (a Plackett-Burman design fitted with
 interactions, a supersaturated design, a design that lost a run), the columns are first
-rotated to orthogonal contrasts (:func:`_orthogonal_contrasts`).
+rotated to orthogonal contrasts (:func:`_contrasts`).
+
+The order in which the main effects enter the rotation is chosen from the data. When the
+main effects are orthogonal to each other that choice changes none of their contrasts and
+is independent of the later ones, so the contrasts are still independent draws of one
+variance when nothing is active, and Lenth's margins stand. When they are not (a
+supersaturated design), the choice is a forward selection, which makes the largest
+contrasts larger than chance alone would (Westfall, Young and Lin, 1998, "Forward selection
+error control in the analysis of supersaturated designs", Statistica Sinica 8, 101-117).
+The margins are then the quantiles of the same analysis over responses of pure noise on
+the same runs (:func:`_simulated_ratios`), so the false-alarm rates are what they say.
 """
 
 from __future__ import annotations
 
 import re
+import warnings
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -30,6 +42,10 @@ from .aliasing import _chain_label, alias_chains, estimable_effects
 #: A column whose share left after the earlier ones is below this fraction of it adds no contrast.
 _ADDS_NOTHING = 1e-8
 
+#: Responses of pure noise behind the simulated margins, and how many are rotated at once.
+_NULL_DRAWS = 20_000
+_BATCH_CELLS = 2_000_000
+
 
 def _factors_of(term: str) -> list[str]:
     """Return the factors a term multiplies, a squared factor twice (``["A", "B"]`` for ``A:B``)."""
@@ -40,52 +56,36 @@ def _factors_of(term: str) -> list[str]:
     return factors
 
 
-def _entry_order(leaders: list[str], marginal: np.ndarray) -> list[int]:
-    """Order the terms for entry: by effect hierarchy, then by the size of their parents' main effects.
-
-    Main effects enter first, the largest marginal contrast first. A term of higher order
-    follows the terms of lower order, and among its equals the one whose factors' main
-    effects entered earliest goes first (effect heredity: the interactions of the largest
-    main effects are the likeliest to matter). Ties keep the model's order.
-    """
-    factors = [_factors_of(leader) for leader in leaders]
-    mains = sorted((j for j, f in enumerate(factors) if len(f) == 1), key=lambda j: (-marginal[j], j))
-    rank: dict[str, int] = {}
-    for position, j in enumerate(mains):
-        rank.setdefault(factors[j][0], position)
-    later = len(leaders)  # a factor with no main effect in the model ranks after those with one
-    higher = sorted(
-        (j for j, f in enumerate(factors) if len(f) > 1),
-        key=lambda j: (len(factors[j]), sorted((rank.get(f, later) for f in factors[j]), reverse=True), j),
-    )
-    return mains + higher
+def _pseudo_standard_error(sizes: np.ndarray) -> np.ndarray:
+    """Return Lenth's pseudo standard error of each row of absolute effects."""
+    s0 = 1.5 * np.median(sizes, axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a row with nothing below the cut-off: its s0 stands
+        trimmed = 1.5 * np.nanmedian(np.where(sizes < 2.5 * s0[:, None], sizes, np.nan), axis=1)
+    return np.where(np.isnan(trimmed), s0, trimmed)
 
 
-def _orthogonal_contrasts(
-    ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]
-) -> tuple[list[str], np.ndarray, list[bool], list[str]] | None:
-    """Rotate a non-orthogonal model's columns to orthogonal contrasts, or return None when they are orthogonal.
+@dataclass(frozen=True)
+class _Rotation:
+    """What the rotation needs of a design and its model."""
+
+    labels: list[str]  # each term, as its alias chain
+    alone: np.ndarray  # (N, m): each term's column beside the intercept and the blocks
+    lengths: np.ndarray  # (m,): those columns' lengths
+    factors: list[list[int]]  # each term's factors by number, a squared factor twice
+    mains: np.ndarray  # the main effects among the terms
+    higher: np.ndarray  # the terms of higher order
+    most: int  # the most contrasts the runs can give
+    mains_orthogonal: bool  # whether the main effects are orthogonal to each other
+
+
+def _rotation(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]) -> _Rotation | None:
+    """Describe the rotation a fit needs, or return None when its columns are orthogonal.
 
     The columns are judged beside the intercept and the blocks: the squares of a three-level
-    factorial are orthogonal to its other terms once centred, so its coefficients stand.
-
-    The columns enter one at a time, in the order of :func:`_entry_order`, after the
-    intercept and the blocks. Each is made orthogonal to those already entered (Gram-Schmidt)
-    and scaled to unit length, ``q_j``; its contrast is ``q_j' y / sqrt(N)``, which for a
-    -1/+1 column orthogonal to the others is its regression coefficient. Every contrast
-    then has the variance ``sigma^2 / N`` and is uncorrelated with the others, as Lenth's
-    method needs. A column that lies in the span of those already entered adds no contrast
-    and is left out, so at most ``N - 1`` contrasts are made.
-
-    Returns
-    -------
-    tuple or None
-        The labels of the terms entered, in entry order; their effects, twice the
-        contrasts (the scale of a two-level effect); whether each was changed by the terms
-        entered before it; and the labels of the terms left out.
+    factorial are orthogonal to its other terms once centered, so its coefficients stand.
     """
     exog = np.asarray(ols_result.model.exog, dtype=float)
-    y = np.asarray(ols_result.model.endog, dtype=float)
     position = {str(name): k for k, name in enumerate(ols_result.model.exog_names)}
     nuisance, labels, leaders, columns = [], [], [], []
     for chain in alias_chains(ols_result):
@@ -96,39 +96,139 @@ def _orthogonal_contrasts(
             labels.append(label)
             leaders.append(leader)
             columns.append(exog[:, position[leader]])
-    if not columns or any(not column.any() for column in columns):
+    if not columns:
         return None
     terms = np.column_stack(columns)
-    basis = np.linalg.qr(np.column_stack(nuisance))[0] if nuisance else np.empty((len(y), 0))
-
-    def beside(column: np.ndarray, basis: np.ndarray) -> np.ndarray:
-        """Return what is left of a column beside the basis (projected out twice, for accuracy)."""
-        left = column - basis @ (basis.T @ column)
-        return left - basis @ (basis.T @ left)
-
-    alone = np.column_stack([beside(column, basis) for column in terms.T])  # beside the intercept and blocks only
+    basis = np.linalg.qr(np.column_stack(nuisance))[0] if nuisance else np.empty((len(exog), 0))
+    alone = terms - basis @ (basis.T @ terms)
+    alone -= basis @ (basis.T @ alone)  # projected out twice, for accuracy
     lengths = np.linalg.norm(alone, axis=0)
     unit = np.divide(alone, lengths, out=np.zeros_like(alone), where=lengths > 0)
-    gram = unit.T @ unit
-    if lengths.all() and np.abs(gram - np.diag(np.diag(gram))).max() < _ADDS_NOTHING:
+    related = np.abs(unit.T @ unit - np.eye(len(labels))) >= _ADDS_NOTHING
+    if lengths.all() and not related.any():
         return None  # orthogonal to each other beside the intercept and the blocks: the coefficients are separate
 
-    entered: list[str] = []
-    effects: list[float] = []
-    changed: list[bool] = []
-    left_out: list[str] = []
-    for j in _entry_order(leaders, np.abs(unit.T @ y)):
-        left = beside(terms[:, j], basis)
-        length = float(np.linalg.norm(left))
-        if length <= _ADDS_NOTHING * float(np.linalg.norm(terms[:, j])):
-            left_out.append(labels[j])
-            continue
-        direction = left / length
-        basis = np.column_stack([basis, direction])
-        entered.append(labels[j])
-        effects.append(2.0 * float(direction @ y) / np.sqrt(len(y)))
-        changed.append(bool(length < (1 - _ADDS_NOTHING) * lengths[j]))
-    return entered, np.array(effects), changed, left_out
+    names = [_factors_of(leader) for leader in leaders]
+    number = {name: k for k, name in enumerate(dict.fromkeys(name for term in names for name in term))}
+    mains = np.array([j for j, term in enumerate(names) if len(term) == 1], dtype=int)
+    return _Rotation(
+        labels=labels,
+        alone=alone,
+        lengths=lengths,
+        factors=[[number[name] for name in term] for term in names],
+        mains=mains,
+        higher=np.array([j for j, term in enumerate(names) if len(term) > 1], dtype=int),
+        most=min(len(labels), len(exog) - basis.shape[1]),
+        mains_orthogonal=not related[np.ix_(mains, mains)].any(),
+    )
+
+
+def _contrasts(rotation: _Rotation, responses: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Rotate a model's columns to orthogonal contrasts, for each response (one per row).
+
+    The columns enter one at a time, after the intercept and the blocks. Each is made
+    orthogonal to those already entered (Gram-Schmidt) and scaled to unit length, ``q``; its
+    contrast is ``q'y``, which has the variance ``sigma^2`` whatever the design and is
+    uncorrelated with the others, as Lenth's method needs. A column that lies in the span of
+    those already entered adds no contrast and is left out, so at most ``N - 1`` are made.
+
+    The order of entry follows effect hierarchy and heredity:
+
+    - Main effects first. Each time, the one enters whose contrast beside those already
+      entered is the largest (forward selection). With main effects orthogonal to each
+      other that is the largest first, and their contrasts do not depend on the order.
+    - Then the terms of second order, then of third. Among terms of one order, the one whose
+      factors' main effects entered earliest goes first: the interactions of the largest
+      main effects are the likeliest to matter. Ties keep the model's order.
+
+    The effects returned are the contrasts on the scale of a two-level effect: twice ``q'y``
+    over the root mean square of the columns' lengths. In a two-level design, with or
+    without center runs, a term that the earlier ones did not change has its usual effect.
+
+    Returns
+    -------
+    tuple
+        For each response: the terms in their order of entry (their positions among the
+        labels), their effects, and whether each was changed by the terms before it.
+    """
+    count, n_terms = len(responses), len(rotation.labels)
+    rows = np.arange(count)
+    left = np.broadcast_to(rotation.alone, (count, *rotation.alone.shape)).copy()  # what is left of each column
+    order = np.full((count, rotation.most), -1)
+    effects = np.zeros((count, rotation.most))
+    changed = np.zeros((count, rotation.most), dtype=bool)
+    made = np.zeros(count, dtype=int)  # contrasts made so far, per response
+    scale = 2.0 / float(np.sqrt(np.mean(rotation.lengths**2)))
+
+    def enter(which: np.ndarray, terms: np.ndarray) -> None:
+        """Enter one term for each of the responses ``which``, and take it out of the columns still to come."""
+        direction = left[which, :, terms]
+        length = np.linalg.norm(direction, axis=1)
+        direction = direction / length[:, None]
+        left[which] -= direction[:, :, None] * np.einsum("sn,snm->sm", direction, left[which])[:, None, :]
+        at = made[which]
+        order[which, at] = terms
+        effects[which, at] = scale * np.einsum("sn,sn->s", direction, responses[which])
+        changed[which, at] = length < (1 - _ADDS_NOTHING) * rotation.lengths[terms]
+        made[which] += 1
+
+    mains = rotation.mains
+    for _ in range(len(mains)):
+        lengths = np.linalg.norm(left[:, :, mains], axis=1)
+        adds = lengths > _ADDS_NOTHING * rotation.lengths[mains]  # false once entered: nothing of it is left
+        size = np.abs(np.einsum("sn,snm->sm", responses, left[:, :, mains])) / np.where(adds, lengths, 1.0)
+        best = np.where(adds, size, -1.0).argmax(axis=1)  # the first of equals: the model's order
+        which = rows[adds[rows, best]]
+        if not len(which):
+            break
+        enter(which, mains[best[which]])
+
+    higher = rotation.higher
+    if len(higher):
+        later = len(mains)  # a factor with no main effect in the model ranks after those with one
+        entered_at = np.full((count, 1 + max(max(term) for term in rotation.factors)), later)
+        for at in range(made.max(initial=0)):
+            done = rows[made > at]
+            factor = np.array([rotation.factors[term][0] for term in order[done, at]], dtype=int)
+            np.minimum.at(entered_at, (done, factor), at)
+        base, deepest = later + 1, max(len(rotation.factors[term]) for term in higher)
+        keys = np.empty((count, len(higher)), dtype=np.int64)
+        for k, term in enumerate(higher):
+            parents = np.sort(entered_at[:, rotation.factors[term]], axis=1)[:, ::-1]  # the latest parent first
+            packed = np.zeros(count, dtype=np.int64)
+            for parent in parents.T:
+                packed = packed * base + parent
+            keys[:, k] = (len(rotation.factors[term]) * base**deepest + packed) * n_terms + k
+        for terms in higher[np.argsort(keys, axis=1)].T:  # each response's next term
+            adds = np.linalg.norm(left[rows, :, terms], axis=1) > _ADDS_NOTHING * rotation.lengths[terms]
+            if adds.any():
+                enter(rows[adds], terms[adds])
+
+    width = int(made.min())  # the rank of the terms beside the intercept and blocks: the same for every response
+    return order[:, :width], effects[:, :width], changed[:, :width]
+
+
+def _simulated_ratios(rotation: _Rotation, alpha: float) -> tuple[float, float]:
+    """Return the margins of ``|effect| / PSE`` when nothing is active, for this design and this order of entry.
+
+    The same rotation is made of ``_NULL_DRAWS`` responses of pure noise on the same runs.
+    The first value is the ``1 - alpha`` quantile of one ratio, over every contrast; the
+    second that of the largest ratio of an analysis. An effect beyond the first times the
+    PSE is so by chance with probability ``alpha``, averaged over the contrasts; any effect
+    beyond the second, with probability ``alpha`` over the whole analysis.
+
+    The draws are a fixed table for the design's size, so one design always has the same
+    margins: the null distribution is a property of the design, not of the data.
+    """
+    n_runs, n_terms = rotation.alone.shape
+    rng = np.random.default_rng([n_runs, n_terms])
+    batch = max(1, _BATCH_CELLS // (n_runs * n_terms))
+    ratios = []
+    for start in range(0, _NULL_DRAWS, batch):
+        sizes = np.abs(_contrasts(rotation, rng.standard_normal((min(batch, _NULL_DRAWS - start), n_runs)))[1])
+        ratios.append(sizes / _pseudo_standard_error(sizes)[:, None])
+    every = np.concatenate(ratios)
+    return float(np.quantile(every, 1 - alpha)), float(np.quantile(every.max(axis=1), 1 - alpha))
 
 
 def _run_lenth_method(
@@ -147,33 +247,36 @@ def _run_lenth_method(
 
     When the columns are not orthogonal to each other beside the intercept and the blocks,
     the coefficients are correlated and, with more terms than the runs can estimate, not
-    unique. The effects are then the orthogonal contrasts of
-    :func:`_orthogonal_contrasts`, in their order of entry; the result says so with
-    ``contrasts="orthogonal"``, flags each effect that the earlier terms changed, lists the
-    terms ``left_out``, and carries a ``lenth_note``.
+    unique. The effects are then the orthogonal contrasts of :func:`_contrasts`, in their
+    order of entry; the result says so with ``contrasts="orthogonal"``, flags each effect
+    that the earlier terms changed, lists the terms ``left_out``, and carries a
+    ``lenth_note``. Its ``margins`` are ``"lenth"``, the t quantiles above, when the main
+    effects are orthogonal to each other, and ``"simulated"`` when they are not: the
+    quantiles of the same analysis of pure noise (:func:`_simulated_ratios`).
     """
-    rotated = _orthogonal_contrasts(ols_result, blocks)
-    if rotated is None:
+    rotation = _rotation(ols_result, blocks)
+    simulated = rotation is not None and not rotation.mains_orthogonal
+    if rotation is None:
         estimable = estimable_effects(ols_result)
         term_names = [label for label in estimable.coefficients.index if not is_block_term(label, blocks)]
         effects = (estimable.spans[term_names] * estimable.coefficients[term_names]).to_numpy()
+        changed: list[bool] = []
     else:
-        term_names, effects = rotated[0], rotated[1]
+        y = np.asarray(ols_result.model.endog, dtype=float)
+        entered, in_order, was_changed = _contrasts(rotation, y[None, :])
+        term_names = [rotation.labels[j] for j in entered[0]]
+        effects, changed = in_order[0], [bool(flag) for flag in was_changed[0]]
     abs_effects = np.abs(effects)
-
-    # Step 1: initial median
-    s0 = 1.5 * np.median(abs_effects)
-
-    # Step 2: pseudo standard error - median of |effects| strictly below 2.5 * s0
-    trimmed = abs_effects[abs_effects < 2.5 * s0]
-    pse = s0 if len(trimmed) == 0 else 1.5 * np.median(trimmed)
-
-    # Margin of error and simultaneous margin of error (Lenth's gamma, a Sidak quantile)
     m = len(effects)
-    t_val = stats.t.ppf(1 - alpha / 2, df=m / 3)
-    t_val_sim = stats.t.ppf((1 + (1 - alpha) ** (1 / m)) / 2, df=m / 3)
-    me = t_val * pse
-    sme = t_val_sim * pse
+    pse = float(_pseudo_standard_error(abs_effects[None, :])[0])
+
+    if simulated:  # the order of entry was chosen from the data: the margins of the same analysis of pure noise
+        assert rotation is not None
+        ratio, ratio_sim = _simulated_ratios(rotation, alpha)
+        me, sme = ratio * pse, ratio_sim * pse
+    else:  # Lenth's margins: a t quantile, and his gamma (a Sidak quantile) for the simultaneous one
+        me = stats.t.ppf(1 - alpha / 2, df=m / 3) * pse
+        sme = stats.t.ppf((1 + (1 - alpha) ** (1 / m)) / 2, df=m / 3) * pse
 
     effect_list: list[dict[str, Any]] = [
         {
@@ -193,19 +296,28 @@ def _run_lenth_method(
             "effects": effect_list,
         }
     }
-    if rotated is not None:
-        _, _, changed, left_out = rotated
-        for entry, was_changed in zip(effect_list, changed, strict=True):
-            entry["adjusted_for_earlier_terms"] = was_changed
+    if rotation is not None:
+        left_out = [label for label in rotation.labels if label not in term_names]
+        for entry, was in zip(effect_list, changed, strict=True):
+            entry["adjusted_for_earlier_terms"] = was
         result["lenth_method"]["contrasts"] = "orthogonal"
+        result["lenth_method"]["margins"] = "simulated" if simulated else "lenth"
         result["lenth_method"]["left_out"] = left_out
         result["lenth_note"] = (
             "The model's columns are not orthogonal in this design, so its coefficients are not separate "
             "estimates and Lenth's method cannot judge them. The columns were rotated to orthogonal contrasts "
-            "instead, entered in the order listed: main effects first, the largest first, then the interactions "
-            "of the largest main effects. Each effect is what its term adds beside the terms entered before it, "
-            "on the scale of a two-level effect; those marked adjusted_for_earlier_terms differ from the term's "
-            "own contrast."
+            "instead, entered in the order listed: main effects first, each time the one with the largest "
+            "contrast beside those already entered, then the interactions of the main effects that entered "
+            "first. Each effect is what its term adds beside the terms entered before it, on the scale of a "
+            "two-level effect; those marked adjusted_for_earlier_terms differ from the term's own contrast."
+            + (
+                " The main effects are not orthogonal to each other, so their order of entry was chosen from "
+                "the data, which makes the largest contrasts larger than chance alone would. ME and SME allow "
+                f"for that: they are the margins of this same analysis over {_NULL_DRAWS} responses of pure "
+                "noise on these runs."
+                if simulated
+                else ""
+            )
             + (
                 f" Left out, as they add nothing beside the terms entered before them: {', '.join(left_out)}."
                 if left_out
