@@ -1985,26 +1985,53 @@ def _treatment_names(ctx: _EvalContext) -> list[str]:
     return [name for name in ctx.factor_names if name != "Block"]
 
 
-def _lost_to_blocks(column: np.ndarray, labels: np.ndarray | None) -> bool:
-    """Whether a column cannot be told apart from the blocks: the block means explain it all.
+def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
+    """Mark the runs that are not center runs: those with a numeric factor away from zero.
 
-    A word confounded with blocks, and every alias of it, is one value in each block, so
-    its effect is the difference between blocks (``R^2 > 0.99`` on the block indicators,
-    the square of the threshold that calls two columns aliased). The column is judged on
-    the runs where it is not zero, so that center runs do not hide a confounded word.
+    A center run has every numeric factor at zero, so the column of an effect of those
+    factors is zero there. It tells such an effect apart from the blocks only through its
+    difference from the other runs of its block, which is the curvature, so the blocks are
+    judged without it. A design with no numeric factor has no center runs.
     """
-    if labels is None:
+    numeric = [name for name in _treatment_names(ctx) if pd.api.types.is_numeric_dtype(ctx.design_df[name])]
+    if not numeric:
+        return np.ones(len(ctx.design_df), dtype=bool)
+    return (ctx.design_df[numeric].to_numpy(dtype=float) != 0).any(axis=1)
+
+
+def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
+    """Whether a term cannot be told apart from the blocks, in whole or in part.
+
+    A term confounded with the blocks has a direction among its columns that is one value
+    in each block: an effect along it is a difference between blocks. That is so when the
+    largest canonical correlation between the term's columns and the block indicators
+    passes the threshold that calls two columns aliased. It does not depend on how a
+    categorical factor is coded, and for one column it is the correlation of the column
+    with its block means. Center runs are left out (:func:`_runs_off_center`).
+    """
+    if ctx.block_labels is None:
         return False
-    used = column != 0
-    column, labels = column[used], labels[used]
-    if not len(column):
+    used = _runs_off_center(ctx)
+    columns, labels = np.atleast_2d(columns.T).T[used], ctx.block_labels[used]
+    if not len(columns):
         return False
-    centered = column - column.mean()
-    total = float(centered @ centered)
-    if total <= np.finfo(float).eps * len(column):
-        return False
-    within = sum(float(np.var(column[labels == block]) * (labels == block).sum()) for block in pd.unique(labels))
-    return 1.0 - within / total > _FULL_ALIAS_THRESHOLD**2
+    centered = columns - columns.mean(axis=0)
+    u, sizes, _ = np.linalg.svd(centered, full_matrices=False)
+    basis = u[:, sizes > np.sqrt(np.finfo(float).eps) * max(1.0, float(np.abs(columns).max()))]
+    if not basis.shape[1]:
+        return False  # constant columns: no effect to lose
+    block_means = np.zeros_like(basis)
+    for block in pd.unique(labels):
+        block_means[labels == block] = basis[labels == block].mean(axis=0)
+    return bool(np.linalg.norm(block_means, 2) > _FULL_ALIAS_THRESHOLD)
+
+
+def _two_level_signs(values: pd.Series) -> np.ndarray | None:
+    """Return a two-level factor's column: numeric as it is, labels as -1 and +1 in sorted order."""
+    if pd.api.types.is_numeric_dtype(values):
+        return values.to_numpy(dtype=float)
+    codes, levels = pd.factorize(values, sort=True)
+    return 2.0 * codes - 1.0 if len(levels) == 2 else None
 
 
 def _effects_lost_to_blocks(ctx: _EvalContext, effects: list[frozenset[int]]) -> set[frozenset[int]]:
@@ -2014,13 +2041,11 @@ def _effects_lost_to_blocks(ctx: _EvalContext, effects: list[frozenset[int]]) ->
     """
     if ctx.block_labels is None:
         return set()
-    names = _treatment_names(ctx)
+    signs = [_two_level_signs(ctx.design_df[name]) for name in _treatment_names(ctx)]
     lost = set()
     for effect in effects:
-        chosen = [names[i] for i in sorted(effect)]
-        if any(not pd.api.types.is_numeric_dtype(ctx.design_df[name]) for name in chosen):
-            continue
-        if _lost_to_blocks(ctx.design_df[chosen].to_numpy(dtype=float).prod(axis=1), ctx.block_labels):
+        columns = [column for i in sorted(effect) if (column := signs[i]) is not None]
+        if len(columns) == len(effect) and _lost_to_blocks(np.prod(columns, axis=0), ctx):
             lost.add(effect)
     return lost
 
@@ -2104,7 +2129,7 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
             continue
         aliases = _find_correlated_aliases(X_full, col_names, i, nonzero, threshold=_FULL_ALIAS_THRESHOLD)
         alias_parts = [f"{sign}{name}" for sign, name in aliases]
-        if _lost_to_blocks(X_full[:, i], ctx.block_labels) and "Block" not in col_names[i]:
+        if "Block" not in col_names[i] and _lost_to_blocks(X_full[:, i], ctx):
             alias_parts.append("Block")
         if alias_parts:
             alias_chains.append(f"{col_names[i]} = " + " + ".join(alias_parts))
@@ -2140,7 +2165,7 @@ def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[
     contrast-coded by patsy) and calls a term clear when none of its columns is fully
     correlated (``|r| > 0.995``) with a column of another main effect or 2FI. A term
     whose column is constant (aliased with the intercept) is not estimable, so not clear;
-    nor is a term whose every column is confounded with the blocks, which is returned third.
+    nor is a term confounded with the blocks in whole or in part, which is returned third.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
     rhs = f"({' + '.join(names)}) ** 2" if len(names) > 1 else names[0]
@@ -2165,7 +2190,7 @@ def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[
     for factors, cols in terms:
         if not live[cols].all():
             continue
-        if all(_lost_to_blocks(X[:, c], ctx.block_labels) for c in cols):
+        if _lost_to_blocks(X[:, cols], ctx):
             lost.append(":".join(factors))
             continue
         others = [c for other, other_cols in terms if other != factors for c in other_cols if live[c]]
@@ -2188,8 +2213,11 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
     defining relation; otherwise from the correlations of the design's columns.
 
     In a design run in fixed blocks, an effect confounded with the blocks is not clear:
-    it is the difference between blocks. Those effects are listed under
-    ``confounded_with_blocks``, which is present whenever the design has blocks.
+    it is a difference between blocks. Those effects are listed under
+    ``confounded_with_blocks``, which is present whenever the design has blocks. A factor
+    of three or more levels is listed when any part of its effect is confounded. Center
+    runs are left out of that judgment: with center runs in every block, a confounded
+    effect could be estimated only from how the curvature differs between blocks.
     """
 
     def named(effects: list[str]) -> dict[str, Any]:

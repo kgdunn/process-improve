@@ -86,6 +86,61 @@ def test_a_full_factorial_blocked_on_its_highest_interaction_keeps_every_effect_
     assert len(clear["two_factor_interactions"]) == 6
 
 
+def test_two_level_factors_given_as_labels_are_judged_as_numeric_ones_are() -> None:
+    """D and E as labels: D:E is still the difference between the blocks."""
+    factors = [
+        *FACTORS[:3],
+        Factor(name="D", type="categorical", levels=["glass", "steel"]),
+        Factor(name="E", type="categorical", levels=["new", "old"]),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        design = generate_design(factors, design_type="fractional_factorial", budget=16, n_blocks=2, n_center_points=0)
+    found = evaluate_design(design, metric=["clear_effects", "alias_structure"])
+    assert found["clear_effects"]["confounded_with_blocks"] == ["D:E"]
+    assert "D:E" not in found["clear_effects"]["two_factor_interactions"]
+    assert [chain for chain in found["alias_structure"] if "Block" in chain] == ["DE = ABC + Block"]
+
+
+def test_a_generated_fraction_with_center_runs_keeps_its_confounded_interactions() -> None:
+    """Center runs in each block do not make a confounded interaction clear."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        design = generate_design(
+            FACTORS[:4], design_type="full_factorial", n_blocks=2, n_center_points=2, block_generators=["AB"]
+        )
+    assert (pd.DataFrame(design.design)[list("ABCD")] == 0).all(axis=1).sum() >= 2
+    clear = evaluate_design(design, metric="clear_effects")["clear_effects"]
+    assert clear["confounded_with_blocks"] == ["A:B"]
+    assert len(clear["two_factor_interactions"]) == 5
+
+
+@pytest.mark.parametrize("coding", ["orthogonal", "effect", "treatment"])
+def test_a_factor_partly_confounded_with_the_blocks_is_not_clear_in_any_coding(coding: str) -> None:
+    """Levels a and b in one block, c in the other: one of the factor's two contrasts is a block difference.
+
+    No single column of the effect or the treatment coding is constant in each block, so the
+    columns are judged together, by their largest canonical correlation with the blocks.
+    """
+    runs = pd.DataFrame([(a, g) for g in "abc" for a in (-1.0, 1.0) for _ in range(2)], columns=["A", "G"])
+    runs["Block"] = np.where(runs["G"] == "c", 2, 1)
+    clear = evaluate_design(runs, model="A + G", metric="clear_effects", categorical_coding=coding)["clear_effects"]
+    assert clear["confounded_with_blocks"] == ["G"]
+    assert clear["main_effects"] == ["A"]
+    assert clear["two_factor_interactions"] == ["A:G"]
+
+
+def test_a_zero_that_is_a_level_is_not_a_center_run() -> None:
+    """A at -1 and 0 in one block, 0 and +1 in the other: A differs inside each block, so it is clear."""
+    runs = pd.DataFrame(
+        [(-1, -1, 1), (-1, 1, 1), (0, -1, 1), (0, 1, 1), (1, -1, 2), (1, 1, 2), (0, -1, 2), (0, 1, 2)],
+        columns=["A", "B", "Block"],
+    ).astype({"A": float, "B": float})
+    clear = evaluate_design(runs, model="A + B", metric="clear_effects")["clear_effects"]
+    assert clear["confounded_with_blocks"] == []
+    assert clear["main_effects"] == ["A", "B"]
+
+
 def test_random_blocks_confound_nothing() -> None:
     """Blocks named as a random effect are not fixed blocks: their words are estimated between the blocks."""
     clear = evaluate_design(_two_cubed_in_four_blocks(), metric="clear_effects", random_effects={"Block": 1.0})

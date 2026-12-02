@@ -290,6 +290,11 @@ with ``ABC``, has ``DE = ABC + Block``: nine clear interactions, not ten. The
 ``resolution`` is the fraction's own and does not count the blocks. Blocks named in
 ``random_effects`` are not fixed blocks and confound nothing.
 
+A factor of three or more levels is listed when any part of its effect is confounded,
+however it is coded. Center runs are left out of the judgment: with center runs in
+every block, a confounded effect could be estimated only from how the curvature
+differs between the blocks.
+
 Categorical factors
 ~~~~~~~~~~~~~~~~~~~
 

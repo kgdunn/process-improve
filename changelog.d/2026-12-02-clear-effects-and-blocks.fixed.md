@@ -5,5 +5,6 @@
   difference between its blocks. Such an effect is now left out of the clear effects and listed under
   `confounded_with_blocks`, and its alias chain ends with `Block` (`DE = ABC + Block`). The result is the
   same whether or not the model names `Block`, which is no longer read as a factor of the generators' words,
-  and for a design given as runs, with or without center runs. Blocks named in `random_effects` confound
-  nothing.
+  and for a design given as runs, with or without center runs. Two-level factors given as labels are judged
+  as numeric ones are, and a factor of three or more levels is listed when any part of its effect is
+  confounded, in every coding. Blocks named in `random_effects` confound nothing.
