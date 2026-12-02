@@ -119,7 +119,7 @@ class EChartsAdapter(AbstractAdapter):
                     {"type": "value", "name": panel.secondary_y_title, "position": "right"},
                 ]
             else:
-                option["yAxis"] = {"type": "value", "name": panel.y_title, **_y_range(panel)}
+                option["yAxis"] = {"type": "value", "name": panel.y_title}
 
             option["grid"] = {"containLabel": True}
             heatmap = next((layer for layer in panel.layers if layer.mark == MarkType.heatmap), None)
@@ -178,11 +178,15 @@ class EChartsAdapter(AbstractAdapter):
 
             x_axis = self._build_x_axis(panel)
             x_axis["gridIndex"] = idx
-            # Under the middle of its own axis: at the axis's end, the default, it runs into the next panel.
-            x_axis["nameLocation"], x_axis["nameGap"] = "middle", 28
             x_axes.append(x_axis)
 
-            y_axes.append({"type": "value", "name": panel.y_title, "gridIndex": idx, **_y_range(panel)})
+            y_axes.append(
+                {
+                    "type": "value",
+                    "name": panel.y_title,
+                    "gridIndex": idx,
+                }
+            )
 
             # Build this panel's own series first, then attach this panel's
             # annotations to them (never to a previous panel's series).
@@ -315,7 +319,6 @@ class EChartsAdapter(AbstractAdapter):
                 "width": layer.style.get("width", 2),
             },
             "symbol": "none" if not layer.style.get("show_points", False) else "circle",
-            "itemStyle": {"color": layer.color or DOE_PALETTE["primary"]},  # the points in the line's own color
         }
 
     def _scatter_series(self, layer: LayerSpec) -> dict[str, Any]:
@@ -333,8 +336,6 @@ class EChartsAdapter(AbstractAdapter):
             series["data"] = [{"value": d, "itemStyle": {"color": c}} for d, c in zip(data, colors, strict=True)]
         elif layer.color:
             series["itemStyle"] = {"color": layer.color}
-            if layer.opacity < 1:
-                series["itemStyle"]["opacity"] = layer.opacity
         return series
 
     def _heatmap_series(self, layer: LayerSpec) -> dict[str, Any]:
@@ -603,7 +604,7 @@ class EChartsAdapter(AbstractAdapter):
             first = panel.layers[0]
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
-                axis["data"] = list(dict.fromkeys(row[first.x.field] for row in first.data))  # each category once
+                axis["data"] = [row[first.x.field] for row in first.data]
             else:
                 axis["type"] = "value"
         else:
@@ -684,17 +685,6 @@ class EChartsAdapter(AbstractAdapter):
 # ---------------------------------------------------------------------------
 # Module-level helpers
 # ---------------------------------------------------------------------------
-
-
-def _y_range(panel: PanelSpec) -> dict[str, float]:
-    """Return the y axis's ``min`` and ``max`` from the ``domain`` of the panel's first layer, if it has one.
-
-    Panels that carry the same domain share one response scale.
-    """
-    first = panel.layers[0] if panel.layers else None
-    if first is None or first.y is None or first.y.domain is None:
-        return {}
-    return {"min": first.y.domain[0], "max": first.y.domain[1]}
 
 
 def _check_per_point_style(layer: LayerSpec, key: str, values: Any, n_points: int) -> None:  # noqa: ANN401

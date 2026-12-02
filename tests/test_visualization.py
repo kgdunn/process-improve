@@ -42,7 +42,7 @@ from process_improve.visualization.colors import (
     colorscale,
 )
 from process_improve.visualization.spec import ChartSpec, LayerSpec, PanelSpec
-from process_improve.visualization.types import DOEPlotType, MarkType, ScaleType
+from process_improve.visualization.types import DOEPlotType, MarkType
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -408,103 +408,13 @@ class TestMainEffectsPlot:
         plot = create_plot("main_effects", design_data=design_data_2f, response_column="y")
         spec = plot.to_spec()
         assert spec.plot_type == "main_effects"
-        # One panel per factor, each with the runs behind the line of level means
-        assert [panel.x_title for panel in spec.panels] == ["A", "B"]
-        assert [[layer.mark for layer in panel.layers] for panel in spec.panels] == [
-            [MarkType.scatter, MarkType.line]
-        ] * 2
+        # One line per factor
+        assert len(spec.panels[0].layers) == 2
 
     def test_no_data(self) -> None:
         plot = create_plot("main_effects")
         spec = plot.to_spec()
         assert "no data" in spec.title.lower()
-
-    def test_each_factor_has_its_own_axis_and_all_share_the_response_axis(self) -> None:
-        """Actual units and a factor of labels (#1577): 195 to 205 no longer squeezes the others against zero."""
-        rows = [
-            {"T": t, "P": p, "catalyst": c, "y": 50 + 0.8 * (t - 200) + 3 * (p - 2) + (4 if c == "new" else 0)}
-            for t in (195.0, 205.0)
-            for p in (1.0, 3.0)
-            for c in ("old", "new")
-        ]
-        plot = create_plot("main_effects", design_data=rows, response_column="y")
-        spec = plot.to_spec()
-        by_factor = {panel.x_title: panel for panel in spec.panels}
-        assert list(by_factor) == ["T", "P", "catalyst"]
-        assert [row["level"] for row in by_factor["T"].layers[1].data] == [195.0, 205.0]
-        assert by_factor["T"].layers[1].x.scale == ScaleType.linear
-        assert [row["level"] for row in by_factor["catalyst"].layers[1].data] == ["new", "old"]
-        assert by_factor["catalyst"].layers[1].x.scale == ScaleType.category
-        # the level means are the plain averages of the runs at each level
-        assert [row["mean_response"] for row in by_factor["catalyst"].layers[1].data] == pytest.approx([54.0, 50.0])
-        assert [row["mean_response"] for row in by_factor["T"].layers[1].data] == pytest.approx([48.0, 56.0])
-        # the runs, one point each, behind the means
-        assert all(len(panel.layers[0].data) == len(rows) for panel in spec.panels)
-        # one response axis, with round ends, in both backends
-        domains = {layer.y.domain for panel in spec.panels for layer in panel.layers}
-        assert domains == {(42.0, 62.0)}
-        layout = plot.to_plotly()["layout"]
-        assert [layout[axis]["range"] for axis in ("yaxis", "yaxis2", "yaxis3")] == [[42.0, 62.0]] * 3
-        assert layout["xaxis3"]["type"] == "category"
-        assert "type" not in layout["xaxis"]  # a numeric factor keeps a numeric axis
-        option = plot.to_echarts()
-        assert [(axis["min"], axis["max"]) for axis in option["yAxis"]] == [(42.0, 62.0)] * 3
-        assert option["xAxis"][2]["type"] == "category"
-        assert option["xAxis"][2]["data"] == ["new", "old"]  # each level once, though it has four runs
-        assert [axis["nameLocation"] for axis in option["xAxis"]] == ["middle"] * 3
-
-    def test_a_balanced_three_level_design_joins_its_means_with_a_solid_line(self) -> None:
-        """In a full 3^2 the other factor's square averages the same at every level: a bend is the factor's own."""
-        rows = [{"A": a, "B": b, "y": 10 + 2 * a - 3 * b * b} for a in (-1.0, 0.0, 1.0) for b in (-1.0, 0.0, 1.0)]
-        spec = create_plot("main_effects", design_data=rows, response_column="y").to_spec()
-        assert [panel.layers[1].style["dash"] for panel in spec.panels] == ["solid", "solid"]
-        assert spec.title == "Main Effects Plot"
-        assert spec.metadata["notes"] == []
-        assert [row["mean_response"] for row in spec.panels[1].layers[1].data] == pytest.approx([7.0, 10.0, 7.0])
-
-    def test_a_bend_that_is_not_the_factors_own_is_drawn_dashed_and_said(self) -> None:
-        """A definitive screening design in which only B is curved: the joined means bend for A too.
-
-        The middle level of A is run with every other factor at an end, and its ends are not,
-        so the mean at A = 0 holds more of B's square than the means at A = -1 and +1.
-        """
-        factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEF"]
-        design = generate_design(factors, design_type="dsd", random_state=1).design[list("ABCDEF")]
-        rows = design.assign(y=20 + 3 * design["A"] + 8 * design["B"] ** 2).to_dict("records")
-        spec = create_plot("main_effects", design_data=rows, response_column="y").to_spec()
-        low, middle, high = (row["mean_response"] for row in spec.panels[0].layers[1].data)
-        assert high - low == pytest.approx(6.0)  # the main effect of A is right
-        assert abs(middle - (low + high) / 2) > 1.0  # and the middle mean is off the line, with no curvature in A
-        assert [panel.layers[1].style["dash"] for panel in spec.panels] == ["dash"] * 6
-        assert "dashed line's bend is not one factor's curvature alone" in spec.title
-        assert spec.metadata["notes"][0].startswith("The level means of A, B, C, D, E, F are joined by a dashed line")
-        assert spec.columns == 4  # six panels in two rows
-        layout = create_plot("main_effects", design_data=rows, response_column="y").to_plotly()["layout"]
-        assert layout["xaxis7"]["visible"] is False  # the two cells of the second row that hold no panel
-        assert layout["xaxis8"]["visible"] is False
-
-    def test_center_runs_of_a_two_level_design_are_not_one_factors_bend(self, design_data_2f: list) -> None:
-        """A 2^2 with center runs: the middle mean differs by every factor's curvature at once."""
-        centers = [{"A": 0, "B": 0, "y": 60.0}, {"A": 0, "B": 0, "y": 61.0}]
-        with_centers = create_plot("main_effects", design_data=[*design_data_2f, *centers], response_column="y")
-        assert [panel.layers[1].style["dash"] for panel in with_centers.to_spec().panels] == ["dash", "dash"]
-        without = create_plot("main_effects", design_data=design_data_2f, response_column="y")
-        assert [panel.layers[1].style["dash"] for panel in without.to_spec().panels] == ["solid", "solid"]
-
-    def test_a_constant_response_still_has_an_axis(self) -> None:
-        rows = [{"A": a, "y": 5.0} for a in (-1.0, 1.0, -1.0, 1.0)]
-        spec = create_plot("main_effects", design_data=rows, response_column="y").to_spec()
-        assert spec.panels[0].layers[0].y.domain == (4.0, 6.0)
-
-    def test_the_means_are_drawn_with_their_points(self, design_data_2f: list) -> None:
-        """The line of level means carries a marker at each mean, in both backends."""
-        plot = create_plot("main_effects", design_data=design_data_2f, response_column="y")
-        traces = plot.to_plotly()["data"]
-        assert [trace["mode"] for trace in traces] == ["markers", "lines+markers"] * 2
-        assert [trace.get("showlegend") for trace in traces] == [None, None, False, None]  # the runs named once
-        lines = [series for series in plot.to_echarts()["series"] if series["type"] == "line"]
-        assert all(series["symbol"] == "circle" for series in lines)
-        assert all(series["itemStyle"]["color"] == series["lineStyle"]["color"] for series in lines)
 
 
 class TestMainEffectsPlotConvenience:
@@ -2289,8 +2199,7 @@ class TestMainEffectsPlotEdgeCases:
         plot = create_plot("main_effects", design_data=design_data_2f)
         spec = plot.to_spec()
         assert spec.plot_type == "main_effects"
-        assert spec.panels[0].y_title == "y (runs and level means)"
-        assert spec.panels[0].layers[1].y.title == "Mean y"
+        assert "Mean y" in spec.panels[0].y_title
 
     def test_infer_response_falls_back_to_last_column(self) -> None:
         data = [
@@ -2301,8 +2210,7 @@ class TestMainEffectsPlotEdgeCases:
         ]
         plot = create_plot("main_effects", design_data=data, factors_to_plot=["A", "B"])
         spec = plot.to_spec()
-        assert spec.panels[0].y_title == "conversion (runs and level means)"
-        assert spec.panels[1].y_title == ""  # named once, on the first panel of the row
+        assert "Mean conversion" in spec.panels[0].y_title
 
     def test_response_column_not_in_data(self, design_data_2f: list) -> None:
         plot = create_plot("main_effects", design_data=design_data_2f, response_column="missing")
@@ -2317,13 +2225,9 @@ class TestMainEffectsPlotEdgeCases:
             factors_to_plot=["A", "Z"],
         )
         spec = plot.to_spec()
-        # Z is not a data column: only A's panel is produced
-        assert [panel.x_title for panel in spec.panels] == ["A"]
-        assert spec.panels[0].layers[1].name == "A"
-
-    def test_no_factor_among_the_columns(self, design_data_2f: list) -> None:
-        plot = create_plot("main_effects", design_data=design_data_2f, response_column="y", factors_to_plot=["Z"])
-        assert "no factors" in plot.to_spec().title.lower()
+        # Z is not a data column: only the A layer is produced
+        assert len(spec.panels[0].layers) == 1
+        assert spec.panels[0].layers[0].name == "A"
 
     def test_intercept_only_formula_falls_back_to_columns(self, design_data_2f: list) -> None:
         """A 'y ~ 1' formula yields no factor names; columns are used instead."""
@@ -2334,7 +2238,8 @@ class TestMainEffectsPlotEdgeCases:
             analysis_results={"model_summary": {"formula": "y ~ 1"}},
         )
         spec = plot.to_spec()
-        assert sorted(panel.x_title for panel in spec.panels) == ["A", "B"]
+        names = sorted(layer.name for layer in spec.panels[0].layers)
+        assert names == ["A", "B"]
 
 
 class TestInteractionPlotEdgeCases:

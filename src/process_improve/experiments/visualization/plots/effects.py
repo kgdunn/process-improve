@@ -6,12 +6,9 @@ They operate on raw design data or analysis results.
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _evaluate_model
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
@@ -29,64 +26,13 @@ from process_improve.visualization.types import AnnotationType, MarkType, ScaleT
 # ---------------------------------------------------------------------------
 
 
-#: Runs that differ by less than this in the other factors' mean squares are balanced over a factor's levels.
-_BALANCED = 1e-9
-#: Most panels in one row of the main-effects plot.
-_PANELS_PER_ROW = 4
-
-
-def _round_outward(low: float, high: float) -> tuple[float, float]:
-    """Widen a range to round ends: whole multiples of 1, 2 or 5 times a power of ten, about a tenth of the range."""
-    tenth = (high - low) / 10.0
-    power = 10.0 ** math.floor(math.log10(tenth))
-    step = next(multiple * power for multiple in (1, 2, 5, 10) if multiple * power >= tenth)
-    return round(math.floor(low / step) * step, 10), round(math.ceil(high / step) * step, 10)
-
-
-def _bends_with_other_squares(df: pd.DataFrame, factors: list[str], response: str) -> list[str]:
-    """Return the plotted factors whose level means also differ by the other factors' squares.
-
-    The mean response at a level of a factor averages the other factors' quadratic effects
-    over the runs at that level. Where the other factors' squares (each coded -1 to +1 over
-    its own range) average the same at every level, they cancel from the differences between
-    the level means, as in a full three-level factorial. Where they do not, a bend in the
-    joined means is part theirs: in a definitive screening design the middle level of a
-    factor is run with every other factor at an end, and its ends are not; the center runs
-    of a two-level design have every factor at its middle at once. Only a factor of three
-    or more levels can show a bend, so only those are returned.
-    """
-    numeric = [
-        str(name)
-        for name in df.columns
-        if name != response and name not in RESERVED_COLUMN_NAMES and pd.api.types.is_numeric_dtype(df[name])
-    ]
-    values = df[numeric].astype(float)
-    half = (values.max() - values.min()) / 2.0
-    varying = [name for name in numeric if half[name] > 0]
-    squares = ((values[varying] - (values[varying].max() + values[varying].min()) / 2.0) / half[varying]) ** 2
-    affected = []
-    for factor in factors:
-        if factor not in varying or values[factor].nunique() < 3:
-            continue
-        by_level = squares.drop(columns=factor).groupby(values[factor]).mean()
-        if ((by_level.max() - by_level.min()) > _BALANCED).any():
-            affected.append(factor)
-    return affected
-
-
 @register_plot("main_effects")
 class MainEffectsPlot(BasePlot):
-    """Main-effects plot: the runs and the mean response at each level, one panel for each factor.
+    """Main-effects plot: mean response at each factor level.
 
-    Each panel has its own factor axis, in the factor's own units: a numeric axis for a
-    numeric factor, a category axis for a factor given as labels. The panels share one
-    response axis, so a steep line in one panel is a larger effect than a flat line in
-    another. The runs are drawn as points behind the line that joins the level means, and
-    the grand mean is a dotted line across each panel.
-
-    The line is dashed for a factor whose level means also differ by the other factors'
-    squares (:func:`_bends_with_other_squares`): a bend in it is not that factor's curvature
-    alone. The title says so, and ``metadata["notes"]`` names the factors.
+    For each factor, plots the average response at the low (-1) and
+    high (+1) levels.  A flat line indicates no effect; a steep line
+    indicates a large effect.
 
     Data sources
     ------------
@@ -109,75 +55,61 @@ class MainEffectsPlot(BasePlot):
         if response is None or response not in df.columns:
             return ChartSpec(title="Main Effects Plot - no response column")
 
-        factors = self.factors_to_plot or self._get_factor_names() or [c for c in df.columns if c != response]
-        factors = [factor for factor in factors if factor in df.columns]
+        factors = self.factors_to_plot or self._get_factor_names()
         if not factors:
-            return ChartSpec(title="Main Effects Plot - no factors")
+            factor_cols = [c for c in df.columns if c != response]
+            factors = factor_cols
 
-        grand_mean = float(df[response].mean())
-        low, high = float(df[response].min()), float(df[response].max())
-        margin = 0.05 * (high - low) or 1.0
-        shared = _round_outward(low - margin, high + margin)  # one response axis for every panel
-        bent = _bends_with_other_squares(df, factors, response)
-        columns = min(len(factors), _PANELS_PER_ROW)
-
-        panels: list[PanelSpec] = []
+        # Calculate means at each level per factor
+        layers: list[LayerSpec] = []
         for i, factor in enumerate(factors):
-            numeric = pd.api.types.is_numeric_dtype(df[factor])
-            label = self.factor_labels.get(factor, factor)
-            runs = df.sort_values(factor, kind="stable")  # sorted, so that a category axis lists the levels in order
-            setting = runs[factor].astype(float) if numeric else runs[factor].astype(str)
-            means = runs[response].groupby(setting, sort=True).mean()
-            x = Encoding(field="level", title=label, scale=ScaleType.linear if numeric else ScaleType.category)
-            run_layer = LayerSpec(
-                mark=MarkType.scatter,
-                data=[{"level": lv, "response": float(y)} for lv, y in zip(setting, runs[response], strict=True)],
-                x=x,
-                y=Encoding(field="response", title=response, domain=shared),
-                name="Runs",
-                color=DOE_PALETTE["neutral"],
-                opacity=0.5,
-                style={"size": 6, **({} if i == 0 else {"show_legend": False})},  # one legend entry for the runs
-            )
-            mean_layer = LayerSpec(
+            if factor not in df.columns:
+                continue
+            levels = sorted(df[factor].unique())
+            means = [float(df[df[factor] == lv][response].mean()) for lv in levels]
+            level_strs = [str(lv) for lv in levels]
+
+            data = [
+                {"level": ls, "mean_response": m, "factor": factor}
+                for ls, m in zip(level_strs, means)  # noqa: B905
+            ]
+
+            color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
+            layer = LayerSpec(
                 mark=MarkType.line,
-                data=[{"level": lv, "mean_response": float(m), "factor": factor} for lv, m in means.items()],
-                x=x,
-                y=Encoding(field="mean_response", title=f"Mean {response}", domain=shared),
-                name=label,
-                color=FACTOR_COLORS[i % len(FACTOR_COLORS)],
-                style={"show_points": True, "width": 2, "dash": "dash" if factor in bent else "solid"},
+                data=data,
+                x=Encoding(field="level", title="Factor Level", scale=ScaleType.category),
+                y=Encoding(field="mean_response", title=f"Mean {response}"),
+                name=factor,
+                color=color,
+                style={"show_points": True, "width": 2},
             )
-            grand = Annotation(
+            layers.append(layer)
+
+        # Grand mean reference line
+        grand_mean = float(df[response].mean())
+        annotations = [
+            Annotation(
                 annotation_type=AnnotationType.reference_line,
                 axis="y",
                 value=grand_mean,
-                label=f"Grand Mean = {grand_mean:.2f}" if i == 0 else "",
+                label=f"Grand Mean = {grand_mean:.2f}",
                 style={"color": DOE_PALETTE["zero_line"], "dash": "dot", "width": 1},
-            )
-            panels.append(
-                PanelSpec(
-                    layers=[run_layer, mean_layer],
-                    annotations=[grand],
-                    x_title=label,
-                    y_title=f"{response} (runs and level means)" if i % columns == 0 else "",
-                )
-            )
+            ),
+        ]
 
-        notes = []
-        if bent:
-            notes.append(
-                f"The level means of {', '.join(bent)} are joined by a dashed line: the squares of the other factors "
-                "do not average the same at each of its levels in this design, so a bend in the line is not that "
-                "factor's curvature alone. Fit a model with squared terms to tell them apart."
-            )
+        panel = PanelSpec(
+            layers=layers,
+            annotations=annotations,
+            title="Main Effects Plot",
+            x_title="Factor Level",
+            y_title=f"Mean {response}",
+        )
+
         return ChartSpec(
-            panels=panels,
-            title="Main Effects Plot" + (": a dashed line's bend is not one factor's curvature alone" if bent else ""),
+            panels=[panel],
+            title="Main Effects Plot",
             plot_type="main_effects",
-            layout="grid",
-            columns=columns,
-            metadata={"grand_mean": grand_mean, "response_range": list(shared), "notes": notes},
         )
 
     def _get_design_df(self) -> pd.DataFrame | None:

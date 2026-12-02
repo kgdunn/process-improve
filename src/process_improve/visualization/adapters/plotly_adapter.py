@@ -33,7 +33,7 @@ from process_improve.visualization.spec import (
     PanelSpec,
 )
 from process_improve.visualization.themes import DEFAULT_THEME, ensure_themes
-from process_improve.visualization.types import AnnotationType, MarkType, ScaleType
+from process_improve.visualization.types import AnnotationType, MarkType
 
 # ``SURFACE_COLORSCALE`` is a ``list[list[float | str]]`` (e.g. ``[[0.0, "#fff"], ...]``),
 # which plotly accepts at runtime. The plotly stubs type the ``colorscale`` argument more
@@ -42,24 +42,6 @@ _SURFACE_COLORSCALE = cast("list[tuple[float, str]]", SURFACE_COLORSCALE)
 
 #: The marks drawn in three dimensions, whose axes are ``layout.scene``'s.
 _THREE_D = (MarkType.surface, MarkType.wireframe)
-
-
-def _axis_options(panel: PanelSpec) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return what a panel of lines or points asks of its x and y axes, read from its first layer.
-
-    A category scale on x gives a category axis, on which levels such as ``"-1"`` and ``"1"``
-    are labels and not numbers. A ``domain`` on y gives the axis that range, so panels that
-    carry the same domain share one response scale.
-    """
-    x_axis: dict[str, Any] = {}
-    y_axis: dict[str, Any] = {}
-    first = panel.layers[0] if panel.layers else None
-    if first is not None and MarkType(first.mark) in (MarkType.line, MarkType.scatter):
-        if first.x is not None and first.x.scale == ScaleType.category:
-            x_axis["type"] = "category"
-        if first.y is not None and first.y.domain is not None:
-            y_axis["range"] = list(first.y.domain)
-    return x_axis, y_axis
 
 
 class PlotlyAdapter(AbstractAdapter):
@@ -146,11 +128,6 @@ class PlotlyAdapter(AbstractAdapter):
 
         if panel.backend_hints.get("equal_aspect"):
             fig.update_yaxes(scaleanchor="x", scaleratio=1)
-        x_axis, y_axis = _axis_options(panel)
-        if x_axis:
-            fig.update_xaxes(**x_axis)
-        if y_axis:
-            fig.update_yaxes(**y_axis)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -179,16 +156,11 @@ class PlotlyAdapter(AbstractAdapter):
                 trace, _ = self._layer_to_trace(layer)
                 fig.add_trace(trace, row=row, col=col)
 
-            x_axis, y_axis = _axis_options(panel)
-            fig.update_xaxes(title_text=panel.x_title, row=row, col=col, **x_axis)
-            fig.update_yaxes(title_text=panel.y_title, row=row, col=col, **y_axis)
+            fig.update_xaxes(title_text=panel.x_title, row=row, col=col)
+            fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
 
             for ann in panel.annotations:
                 self._add_annotation(fig, ann, row=row, col=col)
-
-        for idx in range(n, rows * cols):  # the cells of the last row that hold no panel
-            fig.update_xaxes(visible=False, row=idx // cols + 1, col=idx % cols + 1)
-            fig.update_yaxes(visible=False, row=idx // cols + 1, col=idx % cols + 1)
 
         fig.update_layout(
             title=dict(text=spec.title),
@@ -283,7 +255,7 @@ class PlotlyAdapter(AbstractAdapter):
         return go.Scatter(
             x=x_vals,
             y=y_vals,
-            mode="lines+markers" if layer.style.get("show_points", False) else "lines",
+            mode="lines",
             name=layer.name,
             line=dict(
                 color=layer.color or DOE_PALETTE["primary"],
@@ -320,7 +292,6 @@ class PlotlyAdapter(AbstractAdapter):
             y=y_vals,
             mode="markers",
             name=layer.name,
-            showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
             marker=marker,
             opacity=layer.opacity,
             text=hover_text,
