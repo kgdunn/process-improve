@@ -2009,12 +2009,11 @@ def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
     categorical factor is coded, and for one column it is the correlation of the column
     with its block means. Center runs are left out (:func:`_runs_off_center`).
     """
-    if ctx.block_labels is None:
-        return False
-    used = _runs_off_center(ctx)
-    columns, labels = np.atleast_2d(columns.T).T[used], ctx.block_labels[used]
-    if not len(columns):
-        return False
+    labels = ctx.block_labels
+    used = np.zeros(0, dtype=bool) if labels is None else _runs_off_center(ctx)
+    if labels is None or not used.any():
+        return False  # no blocks, or no run but center runs
+    columns, labels = np.atleast_2d(columns.T).T[used], labels[used]
     centered = columns - columns.mean(axis=0)
     u, sizes, _ = np.linalg.svd(centered, full_matrices=False)
     basis = u[:, sizes > np.sqrt(np.finfo(float).eps) * max(1.0, float(np.abs(columns).max()))]

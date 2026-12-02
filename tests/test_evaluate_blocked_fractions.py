@@ -141,6 +141,32 @@ def test_a_zero_that_is_a_level_is_not_a_center_run() -> None:
     assert clear["main_effects"] == ["A", "B"]
 
 
+def test_a_design_of_labels_alone_has_no_center_runs_to_leave_out() -> None:
+    """Two factors given as labels, in two blocks on their interaction: every run counts, and A:B is lost."""
+    runs = pd.DataFrame([(a, b) for a in ("low", "high") for b in ("old", "new") for _ in range(2)], columns=["A", "B"])
+    runs["Block"] = np.where((runs["A"] == "low") == (runs["B"] == "old"), 1, 2)
+    clear = evaluate_design(runs, model="A + B", metric="clear_effects")["clear_effects"]
+    assert clear["confounded_with_blocks"] == ["A:B"]
+    assert clear["main_effects"] == ["A", "B"]
+    assert clear["two_factor_interactions"] == []
+
+
+def test_a_word_of_the_defining_relation_is_not_called_a_block_difference() -> None:
+    """A half fraction with C = AB, run twice with a center run each time: ABC is +1 in every run off the center.
+
+    Its column varies only through the center runs, so it has no effect to lose to the blocks,
+    which are the two replicates and confound nothing.
+    """
+    half = pd.DataFrame([(a, b, a * b) for a in (-1.0, 1.0) for b in (-1.0, 1.0)], columns=list("ABC"))
+    center = pd.DataFrame([{"A": 0.0, "B": 0.0, "C": 0.0}])
+    runs = pd.concat([half, center, half, center], ignore_index=True).assign(Block=[1] * 5 + [2] * 5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        found = evaluate_design(runs, model="A + B + C", metric=["alias_structure", "clear_effects"])
+    assert not [chain for chain in found["alias_structure"] if "Block" in chain]
+    assert found["clear_effects"]["confounded_with_blocks"] == []
+
+
 def test_random_blocks_confound_nothing() -> None:
     """Blocks named as a random effect are not fixed blocks: their words are estimated between the blocks."""
     clear = evaluate_design(_two_cubed_in_four_blocks(), metric="clear_effects", random_effects={"Block": 1.0})
