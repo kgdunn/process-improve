@@ -681,7 +681,7 @@ describe("words and numbers", () => {
     assert.doesNotMatch(CAPTIONS.contour(["T", "P"]), /T and P/);
     assert.equal(CAPTIONS.surface_3d, "The same surface, as a shape to turn: drag it.");
     const both = [{ name: "T" }, { name: "P" }];
-    assert.equal(CAPTIONS.contour(["T", "P"], { factors: both }), "Drawn over both factors; the dots are the runs.", "none to hold");
+    assert.equal(CAPTIONS.contour(["T", "P"], { factors: both }), "Drawn over both factors.", "none to hold");
     assert.deepEqual([chartHeight("contour"), chartHeight("cube")], [340, 420]);
     assert.deepEqual([chartHeight("cube", 1200), chartHeight("cube", 360), chartHeight("contour", 1200)], [540, 420, 340], "a scene on a row of its own, on a desk");
     for (const key of MORE_CHARTS) {
@@ -706,12 +706,12 @@ describe("words and numbers", () => {
     assert.equal(
       CAPTIONS.contour(["T", "P"], { shaded: true, held: [], factors }),
       "Drawn over the two factors with the largest main effects, with the others at their center; gray: " +
-        "settings outside your limits; the dots are the runs.",
+        "settings outside your limits.",
     );
     assert.equal(
       CAPTIONS.contour(["T", "P"], { shaded: true, held: [{ name: "F", value: 16.666666667 }], factors }),
       "Drawn over the two factors with the largest main effects, with F at 16.67 L/min, since the center " +
-        "of the ranges cannot be run; gray: settings outside your limits; the dots are the runs.",
+        "of the ranges cannot be run; gray: settings outside your limits.",
     );
   });
 });

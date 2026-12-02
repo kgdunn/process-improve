@@ -448,17 +448,17 @@ export function weighingSentence(best) {
 
 /**
  * The caption of the response surface drawn through the best settings: the factors not drawn are held at their
- * best settings, and a star marks the settings when both factors drawn are in the model.
+ * best settings. The legend, not the caption, names the dots and the star (charts.markBest), as a saved picture
+ * keeps its legend and leaves the caption behind.
  */
-export function bestContourCaption(_, { shaded = false, held = [], factors = [], starred = false, chosen = false } = {}) {
+export function bestContourCaption(_, { shaded = false, held = [], factors = [], chosen = false } = {}) {
   const units = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   const at = (h) => (typeof h.value === "string" ? `${h.name} at ${h.value}` : `${h.name} at ${withUnit(h.value, units[h.name])}`);
   const others = held.length ? `, with ${listed(held.map(at))}, ${held.length === 1 ? "its best setting" : "their best settings"}` : "";
   const grey = shaded ? "; gray: settings outside your limits" : "";
-  const star = starred ? "; the star marks the best settings" : "";
   // The axes and the boxes under the surface name the two factors: the caption does not name them again.
   const which = factors.length === 2 ? "both factors" : chosen ? "the two factors you chose" : "the two factors with the largest main effects"; // logic.pairWords
-  return `Drawn over ${which}${others}${grey}${star}; the dots are the runs.`;
+  return `Drawn over ${which}${others}${grey}.`;
 }
 
 // ---------------------------------------------------------------- the run sheet's confirmation runs

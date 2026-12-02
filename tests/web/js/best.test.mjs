@@ -483,24 +483,19 @@ describe("how tightly to hold each factor", () => {
 });
 
 describe("the response surface drawn through the best settings", () => {
-  test("the factors held at their best settings, and the star", () => {
-    const caption = bestContourCaption(["T", "P"], { held: [{ name: "F", value: 18.0372 }], factors: FACTORS, starred: true });
-    assert.equal(
-      caption,
-      "Drawn over the two factors with the largest main effects, with F at 18.04 L/min, its best setting; " +
-        "the star marks the best settings; the dots are the runs.",
-    );
+  test("the factors held at their best settings; the legend, not the caption, names the star and the dots", () => {
+    const caption = bestContourCaption(["T", "P"], { held: [{ name: "F", value: 18.0372 }], factors: FACTORS });
+    assert.equal(caption, "Drawn over the two factors with the largest main effects, with F at 18.04 L/min, its best setting.");
   });
 
   test("the factors' names are left to the axes and the boxes, and two factors are both of them", () => {
-    assert.match(bestContourCaption(["T", "P"], { factors: FACTORS, chosen: true }), /^Drawn over the two factors you chose;/);
-    const both = bestContourCaption(["T", "P"], { factors: FACTORS.slice(0, 2), starred: true });
-    assert.equal(both, "Drawn over both factors; the star marks the best settings; the dots are the runs.");
+    assert.match(bestContourCaption(["T", "P"], { factors: FACTORS, chosen: true }), /^Drawn over the two factors you chose\.$/);
+    assert.equal(bestContourCaption(["T", "P"], { factors: FACTORS.slice(0, 2) }), "Drawn over both factors.");
   });
 
-  test("a level held, the limits shaded, and no star", () => {
+  test("a level held, and the limits shaded", () => {
     const caption = bestContourCaption(["T", "P"], { held: [{ name: "S", value: "B" }], shaded: true, factors: FACTORS });
-    assert.match(caption, /with S at B, its best setting; gray: settings outside your limits; the dots are the runs\.$/);
+    assert.match(caption, /with S at B, its best setting; gray: settings outside your limits\.$/);
   });
 });
 

@@ -129,9 +129,32 @@ def test_a_star_marks_the_best_settings_on_the_surface_drawn_through_them(page, 
     f = next(s for s in best["settings"] if s["name"] == "Flow")
     assert caption == (
         "Drawn over the two factors with the largest main effects, "
-        f"with Flow at {num(f['value'])} L/min, its best setting; the star marks the best settings; "
-        "the dots are the runs."
+        f"with Flow at {num(f['value'])} L/min, its best setting."
+    ), "the legend names the dots and the star"
+
+
+def surface_legend(page) -> list[tuple[str, float]]:
+    """Return each entry of the fitted surface's legend and the row it is on, once the plot fills its card."""
+    plot = page.locator("#charts figure", has_text="Fitted response surface").locator(".js-plotly-plot")
+    plot.scroll_into_view_if_needed()
+    page.wait_for_function(
+        "(div) => Math.abs(div.querySelector('.main-svg').getBoundingClientRect().width - div.clientWidth) < 2",
+        arg=plot.element_handle(),
     )
+    return plot.evaluate(
+        """(div) => [...div.querySelectorAll('.legend .traces')].map((g) =>
+             [g.querySelector('.legendtext').textContent, g.transform.baseVal.consolidate().matrix.f])"""
+    )
+
+
+@pytest.mark.parametrize("width", [1280, 390, 360], ids=["a laptop", "a phone", "a narrow phone"])
+def test_the_surface_s_legend_names_the_runs_and_the_star_on_one_line(page, width):
+    """A saved picture keeps its legend and leaves its caption behind, so the legend says what the marks are."""
+    page.set_viewport_size({"width": width, "height": 900})
+    reveal(page, "#charts")
+    entries = surface_legend(page)
+    assert [name for name, _ in entries] == ["Runs", "Best settings"]
+    assert len({row for _, row in entries}) == 1, "one line, not two"
 
 
 def test_the_python_shown_finds_the_same_best_settings(page):

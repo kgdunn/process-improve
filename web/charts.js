@@ -1612,7 +1612,8 @@ export const BEST_MARKER = { symbol: "star", size: 18, color: "#ffffff", line: {
 /**
  * Mark the best settings on a response surface drawn over the factors ``pair``: a star at their coded settings,
  * which the surface's axes are in, drawn whole even at the edge of the plot. ``text`` is what hovering over it says.
- * Returns the figure, the star its last trace.
+ * The legend names it beside the runs, so a saved picture says what the star is. Returns the figure, the star its
+ * last trace.
  */
 export function markBest(figure, coded, pair, text) {
   figure.data.push({
@@ -1623,7 +1624,6 @@ export function markBest(figure, coded, pair, text) {
     y: [coded[pair[1]]],
     marker: BEST_MARKER,
     cliponaxis: false,
-    showlegend: false,
     hovertemplate: `${text}<extra></extra>`,
   });
   return figure;

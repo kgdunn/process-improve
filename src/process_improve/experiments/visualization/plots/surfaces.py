@@ -606,7 +606,7 @@ class ContourPlot(BasePlot):
             data=data,
             x=Encoding(field="x"),
             y=Encoding(field="y"),
-            name="Experimental runs",
+            name="Runs",
             # A white face and a dark edge, which read on every color of the surface's ramp (#1242).
             color="#ffffff",
             opacity=1.0,

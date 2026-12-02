@@ -1542,7 +1542,7 @@ export const CHARTS = {
           ? ""
           : ", with the others at their center";
       const grey = shaded ? "; gray: settings outside your limits" : "";
-      return `Drawn over ${pairWords(chosen, factors)}${others}${grey}; the dots are the runs.`;
+      return `Drawn over ${pairWords(chosen, factors)}${others}${grey}.`;
     },
   },
   true_contour: {

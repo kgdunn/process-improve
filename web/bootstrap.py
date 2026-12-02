@@ -7010,6 +7010,9 @@ def _dressed(figure: dict, kind: str, spec: dict, pair: list[str], transform: st
                     z = np.asarray(trace["z"], dtype=float).tolist()
                     trace["z"] = [[_put_back(v, transform) for v in row] for row in z]
         layout.update(LEGEND_ABOVE)
+        # Plotly wraps a legend above the plot at the plot's width, which the color bar leaves narrow, and lets one
+        # that starts left of the plot use the left margin too: the runs and the best settings' star stay on one line.
+        layout["legend"] = {**LEGEND_ABOVE["legend"], "x": -0.001, "xanchor": "left"}
     elif kind == "residuals_vs_fitted":
         title("xaxis", _with_units(f"Fitted {scaled}", scale_units))
         title("yaxis", _with_units("Residual", scale_units))
