@@ -550,7 +550,7 @@ PROBE_FACTORS = 8
 #: listed for marking, and the panel says so.
 MAX_LIMITED_FACTORS = 14
 
-#: The share of a factor's range the limits must take off one end before the page says the range is narrower.
+#: The fraction of a factor's range the limits must take off one end before the page says the range is narrower.
 NARROWED = 0.005
 
 #: Text a spreadsheet reads back as a blank cell (pandas' defaults), so no level's label can be it.
@@ -1740,7 +1740,7 @@ def _example(numeric: list[str]) -> str:
 def _checked_possible(raw: object, factors: list[Factor]) -> dict[str, list[float | None]]:
     """Read each numeric factor's possible range: the lowest and highest settings the process can take, either blank.
 
-    A pressure cannot go below zero, nor a share past 100 %. The path of steepest ascent stops before a run past
+    A pressure cannot go below zero, nor a fraction past 1. The path of steepest ascent stops before a run past
     them, a study's next ranges stay inside them, and Learn adds no run outside them. ``raw`` maps a factor's name
     to its lowest and highest possible settings, in its own units; the study's range lies inside them. None, or no
     bound at all, is no possible range.
@@ -4409,7 +4409,7 @@ def _spread(coded: pd.DataFrame, y: np.ndarray, spec: dict, order: list[int] | N
     factor's ``delta`` of a summary is its largest average less its smallest, ``rank`` orders the
     factors by it (1 the largest), and ``best`` names the level of the smallest spread and of the
     highest ratio. For a target, ``adjustment`` names the factor that moves the mean most for its
-    effect on the spread, each as a share of the largest; Taguchi's second step moves the mean to the
+    effect on the spread, each as a fraction of the largest; Taguchi's second step moves the mean to the
     target with it. A setting read once is left out, and ``left_out`` lists its runs. None unless two
     settings are read twice or more, and None for a study of one factor, whose comparison of its levels
     gives each level's mean and spread. A summary a setting cannot give, such as the ln s of readings
@@ -4492,8 +4492,8 @@ def _level_table(frame: pd.DataFrame, factor: dict, summaries: list[str], zero: 
 def _adjustment(factors: list[dict]) -> str | None:
     """Name the factor that moves the mean most for its effect on the spread, or None when none moves the mean more.
 
-    Each factor's delta of the mean and of ln s is taken as a share of the largest of its kind, so the two
-    compare in no units, and the factor of the largest share of the mean less its share of the spread is
+    Each factor's delta of the mean and of ln s is taken as a fraction of the largest of its kind, so the two
+    compare in no units, and the factor of the largest fraction of the mean less its fraction of the spread is
     the one; none when that is not above 0.
     """
     deltas = pd.DataFrame([f["delta"] for f in factors], index=[f["name"] for f in factors])[["mean", "ln_std_dev"]]
@@ -4754,7 +4754,7 @@ def _cox_effects(out: dict[str, Any], names: list[str]) -> list[dict[str, Any]]:
     """List each component's effect along its Cox direction, with the span of its proportion the effect is over.
 
     On a component's Cox direction the others keep their proportions to each other, so only the
-    blend's share of that component changes. The effect is the fitted response at the end of the
+    blend's fraction of that component changes. The effect is the fitted response at the end of the
     span, less the response at its start, from the reference blend: the centroid of the design's
     blends (``reference``, the same for every component).
     """
@@ -8325,13 +8325,13 @@ def limits(request: dict) -> dict:
     the sentence that says what to change, so a limit that cannot be read leaves the others
     described. What a limit does over the factors' ranges:
 
-    - ``removed``, the share of the ranges it rules out on its own, and ``removes``, the rows of
+    - ``removed``, the fraction of the ranges it rules out on its own, and ``removes``, the rows of
       ``probes`` it rules out;
     - ``redundant``: ``"alone"`` when it rules out nothing within the ranges, ``"others"`` when
       the other limits rule out all it does, else null;
     - ``linear``, its straight form ``low <= lhs <= high`` for a bound box to edit, else null.
 
-    Over every limit that can be read: ``kept``, the share of the ranges left; ``empty``;
+    Over every limit that can be read: ``kept``, the fraction of the ranges left; ``empty``;
     ``center_allowed``, whether the center of the ranges can still be run; ``bounds``, each factor
     whose range they narrow at an end, by more than :data:`NARROWED` of it (null with a curved
     limit, where the narrowing is not exact, or with nothing left); ``refusal``, the sentence
@@ -8853,7 +8853,7 @@ def _trace(runnable: Callable[[np.ndarray, np.ndarray], np.ndarray], numeric: li
     those settings can be run. In the result, ``x`` and ``y`` are :data:`TRACE_POINTS` values from
     each factor's low end to its high end, and ``z[i][j]`` is 1 where ``(x[j], y[i])`` can be run.
     Each crossing is ``[i, j, along, t]``: on the grid line from point ``(i, j)`` to ``(i, j + 1)``
-    (``along`` 0) or to ``(i + 1, j)`` (``along`` 1), the share ``t`` of the way along it where the
+    (``along`` 0) or to ``(i + 1, j)`` (``along`` 1), the fraction ``t`` of the way along it where the
     setting changes between can and cannot be run, found by halving the step
     :data:`TRACE_HALVINGS` times. The page draws a smooth boundary through the crossings, where a
     mask of the settings that can be run would be stepped.
@@ -8866,7 +8866,7 @@ def _trace(runnable: Callable[[np.ndarray, np.ndarray], np.ndarray], numeric: li
     for along, (di, dj) in enumerate([(0, 1), (1, 0)]):
         first = can[: TRACE_POINTS - di, : TRACE_POINTS - dj]
         rows, cols = np.nonzero(first != can[di:, dj:])
-        lo, hi = np.zeros(len(rows)), np.ones(len(rows))  # the share of the step, from the end that can be run
+        lo, hi = np.zeros(len(rows)), np.ones(len(rows))  # the fraction of the step, from the end that can be run
         from_first = first[rows, cols]
         for _ in range(TRACE_HALVINGS):
             middle = (lo + hi) / 2
@@ -8950,14 +8950,14 @@ AIMED = ("maximize", "minimize", "target")
 def predicted_runs() -> int:
     """Return how many runs the page draws a prediction as, each as likely as the next.
 
-    They are the t values at the middle of that many equal shares, so the least and the greatest of them are the
+    They are the t values at the middle of that many equal parts, so the least and the greatest of them are the
     two ends of the prediction interval at :func:`confidence_level`: 20 runs for 95%.
     """
     return round(1 / significance())
 
 
 #: How far each numeric factor moves from the best settings, either way, to show how tightly it must be held: this
-#: share of its range, 0.1 in coded units.
+#: fraction of its range, 0.1 in coded units.
 NUDGE = 0.05
 
 #: How many confirmation runs the page adds at the best settings: enough for their average to vary less than one run.
@@ -8980,11 +8980,11 @@ LEVEL_COMBINATIONS = 4096
 #: The most corners of the numeric factors' ranges each combination of levels is judged at: all of them up to 8 factors.
 LEVEL_CORNERS = 256
 
-#: The best settings are a stationary point when no slope there is above this share of the model's spread: the
+#: The best settings are a stationary point when no slope there is above this fraction of the model's spread: the
 #: optimizer stops far closer to a flat point than this.
 STATIONARY = 1e-4
 
-#: A factor whose slope is below this share of the largest is left out of the way the prediction improves fastest.
+#: A factor whose slope is below this fraction of the largest is left out of the way the prediction improves fastest.
 SHARE = 0.01
 
 #: How far past a limit, in its own units, the optimizer accepts its settings as inside it (the library's
@@ -9664,7 +9664,7 @@ def _stationary(
 
 
 def _ascent(numeric: list[dict], ascent: np.ndarray, tiny: float) -> dict[str, float] | None:
-    """Return the way the prediction improves fastest from the best settings, a share per factor; None when flat.
+    """Return the way the prediction improves fastest from the best settings, a fraction per factor; None when flat.
 
     Each factor's share is its slope over the largest slope, in coded units: a factor with share 1
     moves half its range while another with share -0.5 moves a quarter of its range down.
@@ -9803,7 +9803,7 @@ def _confirmation(runs: pd.DataFrame, spec: dict, fitted: _FittedModel) -> list[
 #: the blend, 1 g in 1 kg.
 BLEND_DECIMALS = 3
 
-#: A Scheffé model whose predictions over the design's blends span less than this share of the results' size predicts
+#: A Scheffé model whose predictions over the design's blends span less than this fraction of the results' size predicts
 #: the same at every blend. Its fit leaves more round-off than a coded fit, as its proportions sum to 1 in every run.
 FLAT_BLEND = 1e-9
 
@@ -10104,7 +10104,7 @@ SHAPE = "even"
 #: How many points each axis of the overlay of the acceptable ranges has.
 OVERLAY_POINTS = 51
 
-#: The share of a response's results' size a range takes when every result is the same, so it is still a range.
+#: The fraction of a response's results' size a range takes when every result is the same, so it is still a range.
 FLAT_RANGE = 0.1
 
 #: What the library's desirability takes of a goal.
@@ -10382,7 +10382,7 @@ def _point_sent(raw: object, spec: dict) -> dict[str, float]:
 
 #: Settings for a target: how many settings are tried, drawn evenly from the factors' ranges (those the limits rule
 #: out are then left out), over every combination of the categorical factors' levels up to this many; the seed they
-#: are drawn with; how near its target a response must be predicted for settings to give it, as a share of the
+#: are drawn with; how near its target a response must be predicted for settings to give it, as a fraction of the
 #: range of its results; and how many settings of one factor a response is followed over to find where it meets a
 #: target.
 TARGET_DRAWN = 20_000
@@ -10391,11 +10391,11 @@ TARGET_SEED = 1
 TARGET_NEAR = 0.02
 SOLVE_POINTS = 401
 
-#: How near its target a prediction counts as on it when one factor is solved for, as a share of the larger of the
+#: How near its target a prediction counts as on it when one factor is solved for, as a fraction of the larger of the
 #: target and the range of the predictions: what rounding leaves.
 SOLVE_ON = 1e-9
 
-#: How many settings are judged against a specification, for the share of the ranges that meets it, and the seed
+#: How many settings are judged against a specification, for the fraction of the ranges that meets it, and the seed
 #: they are drawn with; and the most combinations of the categorical factors' levels it is judged at, a row each.
 SPECIFICATION_DRAWN = 20_000
 SPECIFICATION_SEED = 1
@@ -10748,7 +10748,7 @@ def _targets_sent(raw: object, spec: dict, transforms: dict[str, str]) -> dict[s
 def _target_fits(
     request: dict, spec: dict, design: pd.DataFrame, names: list[str], asked: str = "its target is met"
 ) -> tuple[dict[str, _FittedModel], dict[str, float]]:
-    """Return each named response's fit, and how near its target counts as given: a share of its results' range.
+    """Return each named response's fit, and how near its target counts as given: a fraction of its results' range.
 
     ``asked`` says what a response's model is wanted for, for the refusal of a response with no result.
     """
@@ -10777,7 +10777,7 @@ def _target_fits(
 def _level_combinations(spec: dict) -> list[dict[str, float]]:
     """Return each combination of the categorical factors' levels, coded: the first :data:`TARGET_LEVELS` of them.
 
-    Each combination has its share of the settings tried, which leaves 50 or more of them to each.
+    Each combination has its fraction of the settings tried, which leaves 50 or more of them to each.
 
     shortcut: a study with more combinations than that (five factors of four levels, say) has only the first
     tried; search the levels in two passes once such a study asks for the settings of a target.
@@ -11818,7 +11818,7 @@ def _blend_picture(
     None for none. ``drawn_on`` gives, for a response's name and its predictions over the grid, where it
     accepts a blend and the levels to draw.
 
-    Of four components or more the picture is over three, ``shown`` (else the three with the largest shares of
+    Of four components or more the picture is over three, ``shown`` (else the three with the largest fractions of
     ``x``), the others held at ``x``, as :func:`_sub_triangle` draws the fitted response; ``held`` and ``sum``
     say so. None then without a blend to hold them at, or when the held components leave the three nothing.
     """
@@ -11861,7 +11861,7 @@ def _picture_blends(
     """Return the blends a triangle is drawn over: in full, the three shown, their lattice places, and what is held.
 
     Of three components the blends are :func:`_ternary_grid`'s and nothing is held. Of four or more, the three
-    ``shown`` (else the three with the largest shares of ``x``) share what the others leave at ``x``; None
+    ``shown`` (else the three with the largest fractions of ``x``) share what the others leave at ``x``; None
     without ``x``, or when they leave the three nothing.
     """
     names = [f["name"] for f in spec["factors"]]
@@ -12521,7 +12521,7 @@ def _path_runs(spec: dict, found: dict[str, Any]) -> list[dict[str, Any]] | None
 def _moved(spec: dict, found: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the factors of the new study a step points to: the ranges widened, or moved along the path.
 
-    Moving, each factor the path moves has its range shifted by its share of half the range, to two
+    Moving, each factor the path moves has its range shifted by its fraction of half the range, to two
     significant figures, as the page's own next study moves it (best.js's ``nextRanges``); the
     others, and every categorical factor, keep theirs.
     """
@@ -12557,7 +12557,7 @@ def _inside_possible(spec: dict, name: str, low: float, high: float, *, keep_wid
 SUGGESTED = "suggested"
 MAX_SUGGESTED = 8
 
-#: The share of the best result so far below which the expected improvement says there is little left to gain.
+#: The fraction of the best result so far below which the expected improvement says there is little left to gain.
 LITTLE_TO_GAIN = 0.01
 
 

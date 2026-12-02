@@ -382,7 +382,7 @@ class FunctionalFit:
         }
 
     def _blend(self, searched: dict[str, tuple[float, float]], held: dict[str, Any]) -> tuple[list[int], float] | None:
-        """Return the positions of the searched mixture components and the share left to them, or None."""
+        """Return the positions of the searched mixture components and the fraction left to them, or None."""
         settings = self._settings if self._settings is not None else pd.DataFrame()
         factors = [*searched, *held]
         components = factors if _looks_like_mixture(settings, factors) else _mixture_components(settings, factors)

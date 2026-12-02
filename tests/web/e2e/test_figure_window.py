@@ -577,3 +577,21 @@ def test_a_figure_saved_from_a_dark_page_has_the_light_theme_s_marks(page, tmp_p
     drawing = (tmp_path / "figure.svg").read_text(encoding="utf-8")
     assert light in drawing
     assert dark not in drawing
+
+
+@pytest.mark.parametrize("context_options", [TOUCH])
+def test_a_swipe_on_a_figure_s_window_does_not_scroll_the_page_behind_it(page):
+    """A swipe on the window's text, where it has nothing of its own to scroll, moved the page behind it instead."""
+    open_more(page)
+    page.evaluate("window.scrollTo(0, 400)")
+    expand(page, "perturbation")
+    before = page.evaluate("window.scrollY")
+    box = page.locator("dialog.figure .sheet__head h2").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, 600)
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.scrollY") == before
+    page.keyboard.press("Escape")
+    page.wait_for_selector("dialog.figure", state="hidden")
+    page.mouse.wheel(0, 200)
+    page.wait_for_function(f"window.scrollY > {before}")  # and once it closes, the page scrolls again

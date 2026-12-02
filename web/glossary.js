@@ -102,7 +102,7 @@ export const GLOSSARY = {
     "than doubled.",
   effect: "The change in the response from a factor's low setting to its high one: twice its coefficient.",
   "cox-direction":
-    "The line on which one component's share of a blend changes while the others keep their proportions to each " +
+    "The line on which one component's fraction of a blend changes while the others keep their proportions to each " +
     "other. The component's effect is the change in the fitted response along it.",
   "pooled-t":
     "A t-test of the difference between two averages that estimates one run-to-run variance from both levels' runs " +
@@ -112,7 +112,7 @@ export const GLOSSARY = {
     "level's runs vary more than the other's.",
   "randomization-test":
     "The difference between the levels for every way the random order, or the coin in each pair, could have given " +
-    "the levels to the runs. The p-value is the share at least as far from zero as the one observed.",
+    "the levels to the runs. The p-value is the fraction at least as far from zero as the one observed.",
   "one-way-anova":
     "The test of whether the averages at three levels or more differ at all: it sets how far the levels' averages " +
     "spread against how far the runs at each level spread about their own average, which is the noise.",

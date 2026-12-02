@@ -166,8 +166,8 @@ Also:
     of Temperature, Pressure and Flow that give the highest Yield." With no goal it reads
     "Learn how ... change Yield", and a mixture's settings are a blend.
 - **Say that the factors are the parts of a recipe.** Over the factors, one choice says what
-  they are: settings, each set on its own, or the parts of a recipe, whose shares add up to
-  100%. A recipe gets a mixture design.
+  they are: settings, each set on its own, or a mixture/recipe, whose parts are fractions that add up
+  to 1.0. A recipe gets a mixture design.
   - *Details:* The mixture design is the one that fits what is typed: the simplex lattice with
     no bound typed, extreme vertices with a bound on a part, and the design with process
     variables when a factor's range is no proportion, such as a temperature. The list of design
@@ -214,7 +214,7 @@ Also:
     chart, and a correlation map of each design. A categorical factor of two levels has no
     square, and the predictions are made at its two levels only. With a categorical factor of
     three levels or more, the designs are listed with their runs, spare runs and power only.
-- **What each factor can be set to.** A pressure cannot go below zero, nor a share past 100.
+- **What each factor can be set to.** A pressure cannot go below zero, nor a fraction past 1.
   Type a factor's lowest or highest possible setting under the factors, and the path of
   steepest ascent stops before it, and the next study's ranges stay inside it.
   - *Details:* Optional, for each numeric factor; the study's range lies inside it. A design
@@ -524,7 +524,7 @@ Also:
 #### Recipes (mixtures)
 
 - **How the parts of a recipe act together.** Which parts help each other, which work
-  against each other, and what each part does as its share grows.
+  against each other, and what each part does as its fraction grows.
   - *Details:* Scheffé models: linear, quadratic or special cubic blending, with the
     mixture's analysis of variance and each component's effect along its Cox direction.
 - **The best blend.** It is searched for over the blends the bounds allow.
@@ -593,27 +593,27 @@ Also:
     others held at the blend found. A mixture has no factor to solve for
     alone. Its section shows its Python.
 - **Settings that meet a specification.** Type the window a response must fall in, or the
-  windows of several, either end or both. The app says what share of the settings the models
+  windows of several, either end or both. The app says what fraction of the settings the models
   put inside every window, and how surely one new run there meets them.
   [Show me](https://factori.al/?example=worked&show=window)
   - *Details:* 20,000 settings judged inside the limits, with the library's
-    `feasible_region`. The chance that one new run meets a window is the share of its
+    `feasible_region`. The chance that one new run meets a window is the fraction of its
     predictive distribution inside it, Student's t about the prediction by the standard
     error of a new observation. With several windows the chances are joined with the
     correlation of the fits' residuals, since responses measured on one run often miss
     together, when the runs leave five or more past the largest model's terms, and the
     doubt in that correlation, from so few runs, is averaged over; with fewer
-    they are multiplied, as for independent errors. The app gives the share of
+    they are multiplied, as for independent errors. The app gives the fraction of
     the settings at which that chance is 50% or more and 90% or more, and the settings at
     which it is highest, which go to the what-if panel or get confirmation runs. A chart
     shades the settings that meet the windows over two factors of your choice, the others
     where What if has them, with a line for each chance and the runs. A study with a
     categorical factor is judged at the level What if has, and a table beside it gives the
-    share and the highest chance at each of the other levels: at up to 48 combinations of
+    fraction and the highest chance at each of the other levels: at up to 48 combinations of
     levels, with a note when a study has more. No chance is given
     when the fit leaves no run to estimate the noise. The section and its chart show their
     Python. The windows typed are kept with the study, as the targets are, and the report
-    holds what they gave and the chart. For a mixture the share and the chances are of the
+    holds what they gave and the chart. For a mixture the fraction and the chances are of the
     blends the bounds allow, and the surest blend is given, with confirmation runs at it.
     Three components are drawn over their triangle, four or more over three of them with the
     others held at the surest blend: the blends that meet the windows shaded,
@@ -688,7 +688,7 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   the response most, the others held at the best blend once there is one.
   - *Details:* The three share what the held components leave, so the triangle reads in the
     recipe's own proportions; its caption names what is held. Its runs are not drawn, since a
-    run is on that triangle only if it holds the others at the same shares. For a mixture with
+    run is on that triangle only if it holds the others at the same fractions. For a mixture with
     process variables, a box for each process variable under the picture sets where the blends
     are drawn: at its best setting (the middle of its range until there is one), or at its
     low, middle or high value. The picture names the settings itself, so a saved picture and a
@@ -700,7 +700,7 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **True response over the blends.** For a mixture with simulated results.
   ![](chart-pictures/true_ternary.webp)
 - **Fitted response along each Cox direction.** For a mixture of four components or more:
-  what each part does as its share grows.
+  what each part does as its fraction grows.
   ![](chart-pictures/cox.webp)
 - **Residuals against fitted values.** What the model leaves unexplained, to see whether it
   misses a pattern. Every fit has it.

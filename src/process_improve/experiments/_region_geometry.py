@@ -259,7 +259,7 @@ def simplex_share(vertices: np.ndarray, whole: np.ndarray) -> float:
     """
     total = _blend_volume(whole)
     if total <= 0:
-        raise ValueError("The components' ranges leave the mixtures no volume, so no share of them can be taken.")
+        raise ValueError("The components' ranges leave the mixtures no volume, so no fraction of them can be taken.")
     return min(1.0, _blend_volume(vertices) / total)
 
 

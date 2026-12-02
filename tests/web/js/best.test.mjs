@@ -1336,7 +1336,7 @@ describe("the settings that give a target", async () => {
     assert.match(said, / No line for Cost: no blend drawn brings it to its target\.$/);
   });
 
-  test("the share of the settings tried that give the targets is said when some do", () => {
+  test("the fraction of the settings tried that give the targets is said when some do", () => {
     assert.equal(
       targetShare(found),
       "About 7% of the 20,000 settings tried give the target to within 2% of the range of the response's results: " +
@@ -1395,7 +1395,7 @@ describe("the settings that meet a specification", async () => {
     assert.deepEqual([0.17325, 0.0344, 0.0004, 0, 1].map(shareWords), ["17%", "3.4%", "less than 0.1%", "0%", "100%"]);
   });
 
-  test("the lead says over what share of the settings the predictions are inside the windows", () => {
+  test("the lead says over what fraction of the settings the predictions are inside the windows", () => {
     assert.equal(windowLead(one), "By the models, 17% of the settings inside your ranges give the response inside its window.");
     assert.equal(
       windowLead(two, { limits: true }),

@@ -213,7 +213,7 @@ def test_zooming_in_names_more_terms_never_overlapping_and_a_little_larger(conte
     assert all(b > a or b >= 19 for a, b in pairwise(named)), fonts
 
 
-# One link put in the middle of the map, its two terms `span` apart: a share of the map's shorter side, or, above 1, of
+# One link put in the middle of the map, its terms `span` apart: a fraction of the map's shorter side, or, above 1, of
 # its longer side, which puts both terms out of view.
 VIEW_LINK = """([id, span]) => { const cy = window.conceptMap.cy, e = cy.getElementById(id);
   const s = e.source().position(), t = e.target().position(), side = span > 1 ? Math.max : Math.min;

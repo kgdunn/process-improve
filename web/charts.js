@@ -163,7 +163,7 @@ const SCENE_SMALL = 400;
  */
 const VIEWS = [45, 135, 225, 315].flatMap((diagonal) => [diagonal - 20, diagonal + 20]);
 
-/** Each number of ``values`` as its share of the way from the least of them to the greatest, 0 to 1. */
+/** Each number of ``values`` as its fraction of the way from the least of them to the greatest, 0 to 1. */
 function shares(values) {
   const flat = values.flat();
   const [least, most] = [Math.min(...flat), Math.max(...flat)];
@@ -174,7 +174,7 @@ function shares(values) {
 /**
  * How much of a surface faces an eye that looks down ``towards`` (a unit vector from the scene to the eye): the
  * area of the surface as that eye sees it, with the parts seen from behind left out. The surface is a height over
- * a grid, in a scene drawn as a cube, so each axis is taken as its share of its own range. A cell that rises by
+ * a grid, in a scene drawn as a cube, so each axis is taken as its fraction of its own range. A cell that rises by
  * ``zx`` along x and ``zy`` along y has the normal (-zx, -zy, 1), and its area as the eye sees it is that normal
  * along ``towards``, times the cell's floor.
  */
@@ -444,7 +444,7 @@ const listening = new WeakSet();
 function listenForRuns(div) {
   if (listening.has(div)) return;
   listening.add(div);
-  // A zoom is a new range for an axis (or a new least share, on a triangle); a double press puts every axis back.
+  // A zoom is a new range for an axis (or a new least fraction, on a triangle); a double press puts every axis back.
   div.on("plotly_relayout", (event) => {
     if (Object.keys(event ?? {}).some((key) => /axis\d*\.(range(\[\d\])?|min)$/.test(key))) offerReset(div, true);
   });
@@ -1400,7 +1400,7 @@ export const BEST_BLEND = "Best blend";
 
 /**
  * A mixture of four components or more, along each component's Cox direction (``cox``, as api_plots gives it):
- * the fitted response as the component's share moves from the reference blend, the others keeping their
+ * the fitted response as the component's fraction moves from the reference blend, the others keeping their
  * proportions to each other, a line per component; with the true process, its response dotted in the same color.
  * Drawn through the best blend (``cox.through`` is "best"), the lines cross there, at its prediction ``best``,
  * where a star marks it. ``process`` names the settings of the process variables the lines are drawn at, on the axis.

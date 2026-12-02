@@ -698,7 +698,7 @@ describe("words and numbers", () => {
     assert.match(CAPTIONS.ternary([]), /the white dots are the runs\.$/);
     assert.match(CAPTIONS.ternary([], { starred: true }), /the white dots are the runs, and the star the best blend\.$/);
     assert.match(CAPTIONS.cox([]), /the lines cross at the reference blend\.$/);
-    assert.match(CAPTIONS.cox([], { starred: true }), /^Each line changes one component's share of the best blend .* which the star marks\.$/);
+    assert.match(CAPTIONS.cox([], { starred: true }), /^Each line changes one component's fraction of the best blend .* which the star marks\.$/);
   });
 
   test("with limits, the caption says what is gray, and where the others are held when the center cannot be run", () => {
@@ -1352,7 +1352,7 @@ describe("limits on the settings", () => {
 
   const probes = { center: 8 };
 
-  test("what a limit rules out: its share of the ranges, and the corners", () => {
+  test("what a limit rules out: its fraction of the ranges, and the corners", () => {
     assert.equal(
       limitEffect({ removed: 0.127, removes: [6, 7], redundant: null }, probes),
       "Rules out 13% of your ranges: 2 of the 8 corners.",

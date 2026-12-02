@@ -1,6 +1,6 @@
 """The settings that meet a specification, in Learn: a window for each response, and how surely a new run meets it.
 
-The reader types a window for a response, or for several. The page says over what share of the settings the models
+The reader types a window for a response, or for several. The page says over what fraction of the settings the models
 predict every response inside its window, at what share one new run meets every window with a chance of 50% and of
 90% or more, and where it is surest to. A chart shades the settings that meet the windows over two factors, the
 others where the what-if panel has them, with a line for each chance, the runs made and a star at those settings.
