@@ -56,13 +56,18 @@ For a design run in blocks, keep its ``Block`` column, or pass ``blocks=``. The 
 are fitted as a fixed effect: a difference between blocks is not counted as error and is
 not found as an interaction or a square, and no result changes when every response of
 one block is shifted by a constant. The main effects must be orthogonal to the blocks,
-as a blocked definitive screening design has them.
+as a blocked definitive screening design has them: ``generate_design`` keeps each run
+and its mirror image in one block, with a center run in each block (Jones and
+Nachtsheim, 2016), so the blocks are orthogonal to the main effects and to the fake
+factors that give the error.
 
 .. code-block:: python
 
    from process_improve.experiments import generate_design
 
-   blocked = generate_design(factors, design_type="dsd", n_blocks=2, budget=18, n_center_points=2)
+   blocked = generate_design(
+       factors, design_type="dsd", n_blocks=2, budget=18, n_center_points=2, random_state=1
+   )
    runs = blocked.design[[*blocked.factor_names, "Block"]]
    rng = np.random.default_rng(1)
    y = 3 * runs["A"] - 2 * runs["B"] + 4 * (runs["Block"] == 2) + rng.normal(0, 0.5, len(runs))

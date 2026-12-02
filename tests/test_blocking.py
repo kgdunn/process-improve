@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -57,10 +58,13 @@ def test_runs_are_randomised_within_blocks_and_blocks_run_in_turn() -> None:
     assert blocks.count(1) == blocks.count(2) == 9
 
 
-@pytest.mark.parametrize(("design_type", "k"), [("box_behnken", 4), ("dsd", 6)])
-def test_other_designs_block_by_exchange(design_type: str, k: int) -> None:
-    result = generate_design(_factors(k), design_type, n_blocks=2)
-    assert result.metadata["blocking"]["method"] == "exchange"
+@pytest.mark.parametrize(("design_type", "k", "method"), [("box_behnken", 4, "exchange"), ("dsd", 6, "foldover_pairs")])
+def test_other_designs_keep_their_main_effects_beside_the_blocks(design_type: str, k: int, method: str) -> None:
+    """A Box-Behnken design is blocked by exchange; a definitive screening design by its fold-over pairs."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # the blocked screening design leaves no error for its analysis
+        result = generate_design(_factors(k), design_type, n_blocks=2)
+    assert result.metadata["blocking"]["method"] == method
     x = result.design[[f"x{i}" for i in range(k)]].to_numpy(dtype=float)
     blocks = result.design["Block"].to_numpy()
     # Main effects keep (nearly) all of their information once each block has its own mean.

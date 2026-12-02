@@ -37,9 +37,14 @@ from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import ff2n
 from process_improve.experiments._count_rules import is_count_rule
 from process_improve.experiments._rules import mentions
-from process_improve.experiments.designs_utils import build_design_result, categorical_codes, refuse_reserved_names
+from process_improve.experiments.designs_utils import (
+    build_design_result,
+    categorical_codes,
+    foldover_half,
+    refuse_reserved_names,
+)
 from process_improve.experiments.factor import Constraint, DesignResult, Factor, FactorType, as_constraints
-from process_improve.experiments.omars import _full_second_order, _quadratic_columns
+from process_improve.experiments.omars import _block_columns, _full_second_order, _quadratic_columns
 
 logger = logging.getLogger(__name__)
 
@@ -793,38 +798,49 @@ def _total_runs(n_rows: int, own_center_rows: np.ndarray | None, extra_center_po
 
 
 def _extra_center_points(
-    design_type: str, n_center_points: int | None, coded_matrix: np.ndarray, factors: list[Factor]
+    design_type: str,
+    n_center_points: int | None,
+    coded_matrix: np.ndarray,
+    factors: list[Factor],
+    n_blocks: int | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> int:
-    """Center runs to append to the dispatched design."""
+    """Center runs to append to the dispatched design.
+
+    A definitive screening design blocked by its fold-over pairs takes a center run for each
+    block when their number is not given (Jones and Nachtsheim 2016): with fewer, the squares
+    cannot all be estimated beside the blocks.
+    """
     if design_type in _ADDS_CENTER_POINTS:
         return _default_center_points(factors) if n_center_points is None else n_center_points
+    if n_center_points is None and (n_blocks or 1) > 1 and foldover_half(design_type, metadata or {}, factors):
+        n_center_points = n_blocks
     if design_type in _OWN_CENTER_RUNS and n_center_points is not None:
         return max(n_center_points - _center_runs_built_in(coded_matrix, factors), 0)
     return 0
 
 
-def _warn_if_no_error_df(
-    design_type: str, coded_matrix: np.ndarray, extra_center_points: int, n_replicates: int, factors: list[Factor]
-) -> None:
+def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[Factor]) -> None:
     """Warn when a DSD or OMARS design leaves ``analyze_omars`` no degrees of freedom to estimate error.
 
     The staged analysis estimates the error variance from what the full second-order model in the
-    continuous factors cannot fit. The default design for an even number of factors has none left,
-    so the analysis would fail once the responses are in.
+    continuous factors, and the blocks of a blocked design, cannot fit. The default design for an
+    even number of factors has none left, so the analysis would fail once the responses are in.
     """
-    columns = [j for j, f in enumerate(factors) if f.type != FactorType.categorical]
+    columns = [f.name for f in factors if f.type != FactorType.categorical]
     if design_type not in _OWN_CENTER_RUNS or not columns:
         return
-    runs = coded_matrix[:, columns].astype(float)
-    own = _center_mask(coded_matrix, factors)
-    runs = np.vstack([np.tile(runs[~own], (n_replicates, 1)), runs[own], np.zeros((extra_center_points, len(columns)))])
+    runs = result.design[columns].to_numpy(dtype=float)
+    n_runs = len(runs)
+    blocks = np.empty((n_runs, 0)) if result.blocks is None else _block_columns(result.blocks, n_runs)
     second_order = _full_second_order(runs, _quadratic_columns(runs))
-    if runs.shape[0] > np.linalg.matrix_rank(np.hstack([np.ones((runs.shape[0], 1)), runs, second_order])):
+    if n_runs > np.linalg.matrix_rank(np.hstack([np.ones((n_runs, 1)), blocks, runs, second_order])):
         return
+    fitted, center_runs = ("is", 3) if result.blocks is None else ("and the blocks are", 1 + len(set(result.blocks)))
     warnings.warn(
-        f"This {design_type!r} design leaves no degrees of freedom for error once the full second-order model is "
-        "fitted, so analyze_omars cannot test any effect. Add center runs (for example n_center_points=3) or "
-        "give a larger budget.",
+        f"This {design_type!r} design leaves no degrees of freedom for error once the full second-order model {fitted} "
+        f"fitted, so analyze_omars cannot test any effect. Add center runs (for example n_center_points={center_runs}) "
+        "or give a larger budget.",
         category=UserWarning,
         stacklevel=user_stacklevel(),
     )
@@ -1007,8 +1023,14 @@ def generate_design(  # noqa: PLR0913
         factor effects are estimated as precisely as they can be once block-to-block
         differences are removed (``metadata["blocking"]["method"]`` is
         ``"optimal_exchange"``); with *fixed_runs*, those runs are the first block, and
-        the new runs fill the others. Any other design is split into near-equal blocks
-        after it is built.
+        the new runs fill the others. A definitive screening design of numeric factors,
+        built from a conference matrix, is blocked by its fold-over pairs: each run and
+        its mirror image share a block, so the blocks are orthogonal to every main effect
+        and to every fake factor, and each block has a center run (Jones and Nachtsheim
+        2016; ``metadata["blocking"]["method"]`` is ``"foldover_pairs"``). Without
+        *n_center_points* it has as many center runs as blocks; with fewer, the squares
+        cannot all be estimated beside the blocks. Any other design is split into
+        near-equal blocks after it is built.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.
@@ -1248,20 +1270,20 @@ def generate_design(  # noqa: PLR0913
 
         meta["region"] = DesignRegion(factors, constraints if meta.get("constraints_enforced") else None).to_dict()
 
-    extra_center_points = _extra_center_points(design_type, n_center_points, coded_matrix, factors)
+    extra_center_points = _extra_center_points(design_type, n_center_points, coded_matrix, factors, n_blocks, meta)
     _refuse_traces(design_type, coded_matrix, factors, extra_center_points, int(meta.get("n_fixed_runs", 0)))
-    _warn_if_no_error_df(design_type, coded_matrix, extra_center_points, n_replicates, factors)
     if not all_mixture and design_type != "mixture":
         _note_runs_beyond_ranges(design_type, coded_matrix, factors, meta)
     own_center_rows = _own_center_rows(design_type, coded_matrix, factors)
     if budget is not None and not auto_selected:
-        n_runs = _total_runs(coded_matrix.shape[0], own_center_rows, extra_center_points, n_replicates)
-        _refuse_over_budget(design_type, n_runs, budget)
+        _refuse_over_budget(
+            design_type, _total_runs(coded_matrix.shape[0], own_center_rows, extra_center_points, n_replicates), budget
+        )
 
     # A split-plot optimal design keeps its run order: the whole plots are part of the solution.
     split_plot = design_type in _OPTIMAL_FAMILIES and "whole_plot" in meta
 
-    return build_design_result(
+    result = build_design_result(
         coded_matrix=coded_matrix,
         factors=factors,
         design_type=design_type,
@@ -1281,6 +1303,8 @@ def generate_design(  # noqa: PLR0913
         randomize=not split_plot,
         block_generators=block_generators,
     )
+    _warn_if_no_error_df(design_type, result, factors)
+    return result
 
 
 def _refuse_traces(

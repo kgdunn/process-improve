@@ -16,6 +16,7 @@ from process_improve.experiments._blocking import (
     ccd_blocks,
     confounding_blocks,
     exchange_blocks,
+    foldover_blocks,
     is_regular_two_level,
 )
 from process_improve.experiments.structures import Column, Expt, c, gather
@@ -334,17 +335,34 @@ def _numeric_codes(matrix: np.ndarray, factors: list[Factor]) -> np.ndarray:
     return out
 
 
+def foldover_half(design_type: str, metadata: dict[str, Any], factors: list[Factor]) -> int | None:
+    """Return the conference order of a definitive screening design that is blocked by its fold-over pairs.
+
+    That is the design of numeric factors built from a conference matrix of that order, ``m``: its
+    rows ``i`` and ``i + m`` mirror each other. Any other design gives None, and is blocked otherwise.
+    """
+    if design_type != "dsd" or any(f.type.value == "categorical" for f in factors):
+        return None
+    return metadata.get("conference_order")
+
+
 def _assign_blocks(
     matrix: np.ndarray,
     factors: list[Factor],
     design_type: str,
     n_blocks: int,
     rng: np.random.Generator | None,
+    half: int | None = None,
 ) -> Blocking:
-    """Confound interaction words with blocks in a regular two-level factorial; exchange otherwise."""
+    """Confound words with blocks in a regular two-level factorial, keep fold-over pairs together; exchange otherwise.
+
+    ``half`` is :func:`foldover_half` of the design.
+    """
     numeric = _numeric_codes(matrix, factors)
     if design_type in ("full_factorial", "fractional_factorial") and is_regular_two_level(numeric):
         return confounding_blocks(numeric, n_blocks, [f.name for f in factors])
+    if half:
+        return foldover_blocks(numeric, half, n_blocks, rng)
     return exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
 
 
@@ -570,7 +588,8 @@ def build_design_result(  # noqa: PLR0913
         elif block_generators is not None:
             blocking = _given_blocks(matrix, factors, n_blocks, block_generators)
         else:
-            blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng)
+            half = foldover_half(design_type, metadata, factors)
+            blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half)
     perm = _run_order(n_runs, blocking, rng, n_leading_fixed)
     matrix_randomized = matrix[perm]
     run_order = (perm + 1).tolist()
