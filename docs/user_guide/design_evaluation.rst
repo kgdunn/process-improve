@@ -298,7 +298,7 @@ orthogonally by default: its effect-coding columns are made orthogonal and each 
 scaled so its squares over the :math:`L` levels sum to :math:`L` (terms ``C[O.1]``,
 ``C[O.2]``, ...). A design that runs every level equally often then has
 :math:`X^\top X = N I` in the factor's columns, the ideal design the efficiencies are
-measured against, and so scores 100, as published design software reports it. In
+measured against, and so scores 100. In
 effect coding the same design scores less: a 40-run design orthogonal in its 4- and
 5-level factors has a D-efficiency of 62.2. A two-level factor is coded the same way
 in both. The built-in optimal designs (``generate_design``) are searched for in this

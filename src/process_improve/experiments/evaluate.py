@@ -934,11 +934,11 @@ def _mixture_process_formula(
 def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """G-efficiency: ``100 * p / (N * max d(x))``, the maximum taken over the design region.
 
-    This is the definition of Atkinson, Donev and Tobias and of Montgomery, and the one
-    published design software reports: ``p`` over the maximum scaled prediction variance
-    ``N d(x)``. Some software reports its square root, ``100 * sqrt(p / (N * max d(x)))``,
-    which is larger below 100 (91.0 against 82.8 for a 3^2 factorial under the quadratic
-    model); ``max_prediction_variance`` is returned so either can be formed.
+    This is the definition of Atkinson, Donev and Tobias and of Montgomery: ``p`` over the
+    maximum scaled prediction variance ``N d(x)``. Its square root,
+    ``100 * sqrt(p / (N * max d(x)))``, is sometimes reported instead, and is larger below 100
+    (91.0 against 82.8 for a 3^2 factorial under the quadratic model);
+    ``max_prediction_variance`` is returned so either can be formed.
     """
     if ctx.is_singular:
         return {"g_efficiency": None, "note": "Design is rank-deficient for the specified model."}
@@ -2478,7 +2478,7 @@ def evaluate_design(  # noqa: PLR0913
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
         ``"clear_effects"``, ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
-        Tobias; Montgomery); some software reports its square root instead. The
+        Tobias; Montgomery), not its square root. The
         optimality-criterion metrics also accept the opposite suffix as an alias
         (e.g. ``"d_optimality"`` for ``"d_efficiency"``, ``"i_optimality"`` for
         ``"average_prediction_variance"``, ``"a_efficiency"`` for
@@ -2544,7 +2544,7 @@ def evaluate_design(  # noqa: PLR0913
         coded as under ``"effect"``. ``"treatment"`` is patsy's 0/1 dummy coding against the
         first level (``"C[T.y]"``). ``None`` (default) uses ``"orthogonal"`` for the metrics
         that describe the design and ``"effect"`` for ``power`` and ``vif``, which describe
-        the coefficients of the fitted model, as published design software reports them.
+        the coefficients of the fitted model.
         The D-, A- and E-criteria, VIF, both condition numbers, power, estimation efficiency,
         the correlations and the alias matrix depend on the coding; the prediction-variance
         metrics, G-efficiency, D rankings and the degrees of freedom do not. A ``Block``

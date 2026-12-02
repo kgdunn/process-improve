@@ -1,9 +1,9 @@
-"""``evaluate_design`` against designs printed in full in commercial design software's documentation.
+"""``evaluate_design``'s coding conventions, pinned on designs written out run by run.
 
-Each design below is printed run by run in that documentation, with the numbers its software reports
-for it; the tests pin those numbers. They fix the conventions the documentation states: orthogonal
-coding of a categorical factor with three or more levels for the design's properties, effect coding
-for power, G-efficiency without a square root, and the estimation efficiency of each coefficient.
+Each design below is given in full with the values its evaluation must reproduce. The tests fix the
+conventions: orthogonal coding of a categorical factor with three or more levels for the design's
+properties (so an orthogonal design scores 100), effect coding for power, G-efficiency without a
+square root, and the estimation efficiency of each coefficient.
 """
 
 from __future__ import annotations
@@ -137,12 +137,12 @@ def test_explicit_effect_coding_keeps_its_numbers() -> None:
     assert result["a_efficiency"] == pytest.approx(47.0588, abs=1e-4)
 
 
-def test_alias_matrix_of_multilevel_factors_matches_the_printed_one() -> None:
-    """The alias matrix codes the 4- and 5-level factors orthogonally, as the printed matrix does."""
+def test_alias_matrix_of_multilevel_factors_uses_orthogonal_coding() -> None:
+    """The alias matrix codes the 4- and 5-level factors orthogonally."""
     alias = evaluate_design(_wine(), model=WINE_MODEL, metric="alias_matrix")["alias_matrix"]
     matrix = pd.DataFrame(alias["matrix"], index=alias["model_terms"], columns=alias["alias_terms"])
     two = "Variety[S.Dijon]"
-    printed = {  # magnitudes only: a two-level factor's first level is -1 here and +1 there, which flips signs
+    expected = {  # magnitudes only: the sign depends on which level of a two-level factor is coded +1
         "Field[O.2]": {
             f"{two}:DeStem[S.Yes]": 0.408,
             f"{two}:Yeast[S.Wild]": 0.082,
@@ -151,7 +151,7 @@ def test_alias_matrix_of_multilevel_factors_matches_the_printed_one() -> None:
         "Rater[O.3]": {f"{two}:Field[O.3]": 0.37, f"{two}:Yeast[S.Wild]": 0.52, f"{two}:Press[S.Soft]": 0.19},
         "Filtering[S.Yes]": {f"{two}:Field[O.1]": 0.283, f"{two}:Field[O.2]": 0.327},
     }
-    for row, entries in printed.items():
+    for row, entries in expected.items():
         for column, value in entries.items():
             assert abs(matrix.loc[row, column]) == pytest.approx(value, abs=6e-3), (row, column)
 
@@ -169,7 +169,7 @@ def test_power_keeps_effect_coding_and_tests_a_whole_categorical_factor() -> Non
 
 
 def test_coffee_alias_matrix_codes_the_three_level_factor_orthogonally() -> None:
-    """The three-level factor's rows of the alias matrix are the printed ones (Grind's sign flipped)."""
+    """The three-level factor's rows of the alias matrix, in orthogonal coding (Grind's first level at -1)."""
     alias = evaluate_design(_coffee(), model=COFFEE_MODEL, metric="alias_matrix")["alias_matrix"]
     matrix = pd.DataFrame(alias["matrix"], index=alias["model_terms"], columns=alias["alias_terms"])
     assert matrix.loc["Station[O.1]", "Grind[S.Medium]:Temperature"] == pytest.approx(0.408, abs=1e-3)
@@ -179,7 +179,7 @@ def test_coffee_alias_matrix_codes_the_three_level_factor_orthogonally() -> None
 
 
 def test_box_behnken_efficiencies_and_estimation_efficiency() -> None:
-    """D, G (no square root), A, the I-criterion and each coefficient's estimation efficiency, as printed."""
+    """D, G (no square root), A, the I-criterion and each coefficient's estimation efficiency."""
     result = evaluate_design(
         _box_behnken(),
         model=QUADRATIC,
@@ -191,8 +191,8 @@ def test_box_behnken_efficiencies_and_estimation_efficiency() -> None:
     assert result["g_efficiency"] == pytest.approx(47.76119, abs=1e-5)
     assert result["a_efficiency"] == pytest.approx(29.3578, abs=1e-4)
     assert result["average_prediction_variance"] == pytest.approx(0.384722, abs=1e-6)
-    printed = {"Intercept": (0.577, 1.236), "A": (0.354, 0.369), "A:B": (0.5, 0.936), "I(A ** 2)": (0.52, 1.016)}
-    for term, (relative_se, increase) in printed.items():
+    expected = {"Intercept": (0.577, 1.236), "A": (0.354, 0.369), "A:B": (0.5, 0.936), "I(A ** 2)": (0.52, 1.016)}
+    for term, (relative_se, increase) in expected.items():
         row = result["estimation_efficiency"][term]
         assert row["relative_standard_error"] == pytest.approx(relative_se, abs=5e-4)
         assert row["ci_length_increase"] == pytest.approx(increase, abs=5e-4)
@@ -206,7 +206,7 @@ def test_prediction_variance_is_reported_at_the_points_given_as_the_region() -> 
 
 
 def test_run_order_named_in_the_formula_is_a_linear_trend() -> None:
-    """``RunOrder`` named in the formula stays, coded onto [-1, 1]: the printed estimation efficiency."""
+    """``RunOrder`` named in the formula stays, coded onto [-1, 1], as a linear time trend."""
     runs = [
         (7, -1, -1, 1, 1, -1, 1, 1), (1, -1, 1, -1, -1, 1, 1, -1), (4, 1, 1, 1, -1, -1, -1, 1),
         (12, 1, 1, -1, 1, -1, 1, -1), (15, -1, 1, -1, -1, -1, -1, 1), (8, 1, -1, 1, -1, 1, 1, 1),
