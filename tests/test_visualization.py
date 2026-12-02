@@ -901,7 +901,7 @@ class TestContourOverTheDesign:
         stationary = -0.5 * np.linalg.solve(big_b, b)
         marker = next(layer for layer in panel.layers if layer.name.startswith("Stationary")).data[0]
         assert marker["x"] == pytest.approx(125 + 25 * stationary[0])
-        runs = next(layer for layer in panel.layers if layer.name == "Experimental runs").data
+        runs = next(layer for layer in panel.layers if layer.name == "Runs").data
         assert {(round(p["x"], 6), round(p["y"], 6)) for p in runs} >= {(175.0, 2.0), (125.0, 4.0), (75.0, 2.0)}
         assert [(a.axis, a.value) for a in panel.annotations] == [("x", 125.0), ("y", 2.0)]
         assert panel.backend_hints["equal_aspect"] is False
@@ -1090,7 +1090,7 @@ class TestRegionShading:
             region=region,
         )
         names = [layer.name for layer in plot.to_spec().panels[0].layers]
-        assert names == ["Response", "Cannot be run", "Experimental runs"]
+        assert names == ["Response", "Cannot be run", "Runs"]
         data = plot.to_plotly()["data"]
         runs = data[2]
         # A white face and a dark edge read on every color of the ramp, where a dark dot is lost (#1242).

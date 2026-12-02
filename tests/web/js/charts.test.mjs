@@ -449,7 +449,8 @@ describe("the best settings", () => {
     assert.deepEqual(star.marker, BEST_MARKER);
     assert.equal(star.marker.symbol, "star");
     assert.equal(star.cliponaxis, false);
-    assert.equal(star.showlegend, false, "the caption says what the star is");
+    assert.equal(star.name, "Best settings");
+    assert.notEqual(star.showlegend, false, "the legend names it beside the runs, in a saved picture too");
     assert.equal(star.hovertemplate, "Best settings: T = 200 degC, P = 1 bar<extra></extra>");
   });
 });

@@ -679,7 +679,9 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   - *Details:* Two boxes under the chart choose the two factors. They share one line with
     their words where the card has room, and take a line each where it has not. The caption
     says which two they are (the largest effects, or your choice) and leaves their names to
-    the axes and the boxes.
+    the axes and the boxes. A legend over the plot, on one line down to a phone 360 px wide,
+    names the runs and the star at the best settings, so a saved picture says what they are;
+    the caption leaves them to it.
 - **True response surface.** With simulated results: the true process, on the fitted
   surface's color scale.
   ![](chart-pictures/true_contour.webp)
