@@ -14,8 +14,8 @@ repository-code: "https://github.com/kgdunn/process-improve"
 url: "https://kgdunn.github.io/process-improve/"
 doi: "10.5281/zenodo.24361808"
 license: MIT
-version: 2.7.1
-date-released: "2026-12-01"
+version: 2.7.5
+date-released: "2026-12-02"
 keywords:
   - chemometrics
   - multivariate analysis
