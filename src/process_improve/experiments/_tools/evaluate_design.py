@@ -87,13 +87,15 @@ class EvaluateDesignInput(BaseModel):
         ge=0,
         description="Seed for the region sampler (default: 42).",
     )
-    categorical_coding: Literal["effect", "treatment"] = Field(
-        "effect",
+    categorical_coding: Literal["effect", "treatment", "orthogonal"] | None = Field(
+        None,
         description=(
-            "How a categorical (label) factor is coded. 'effect' (default): sum-to-zero effect coding, the "
-            "usual convention in DoE software and the coding generate_design's optimal designs use. "
-            "'treatment': 0/1 dummy coding against the first level. A-, E-optimality, VIF, condition number, "
-            "power and the alias matrix depend on the coding; prediction variance and D rankings do not."
+            "How a categorical (label) factor is coded. Default (null): orthogonal coding for the metrics "
+            "that describe the design, so a design running every level equally often scores 100, and effect "
+            "coding for power and VIF, the coding the model is fitted in. 'effect': sum-to-zero effect coding "
+            "throughout. 'orthogonal': orthogonal contrasts throughout. 'treatment': 0/1 dummy coding against "
+            "the first level. D-, A-, E-optimality, VIF, condition number, power, estimation efficiency, the "
+            "correlations and the alias matrix depend on the coding; prediction variance and D rankings do not."
         ),
     )
     random_effects: dict[str, float] | None = Field(

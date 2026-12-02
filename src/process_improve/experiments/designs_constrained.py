@@ -978,27 +978,28 @@ def _feasible_and_distinct(region: _Region, coded: np.ndarray, cats: np.ndarray)
 def model_matrix(region: _Region, coded: np.ndarray, cats: np.ndarray, model_type: str) -> np.ndarray:
     """Expand points into model columns: intercept, main effects, interactions, squares.
 
-    A categorical factor with ``L`` levels contributes ``L - 1`` effect-coded (sum-to-zero)
-    columns, the coding ``evaluate_design`` uses (see
-    :func:`~process_improve.experiments.designs_utils.categorical_effect_columns`): a
-    two-level factor is -1 and +1, and with more levels the last one, in sorted order, is
-    -1 in every column. The levels are taken in sorted order, as patsy reads a label
-    column, so the criterion value reported here is the one ``evaluate_design`` gives
-    for the returned design.
+    A categorical factor with ``L`` levels contributes ``L - 1`` sum-to-zero columns, the
+    coding ``evaluate_design`` uses for a design's properties (see
+    :func:`~process_improve.experiments.designs_utils.categorical_design_columns`): a
+    two-level factor is -1 and +1, and with more levels the orthogonal contrasts of
+    :func:`~process_improve.experiments.designs_utils.orthogonal_contrasts`. The levels are
+    taken in sorted order, as patsy reads a label column, so the criterion value reported
+    here is the one ``evaluate_design`` gives for the returned design.
 
     The D-, I- and G-criteria do not depend on which full-rank coding is used, so they
     select the same designs under any coding. The A-, E- and K-criteria do depend on
-    it, and here optimize the effect-coded model, the usual convention in DoE software.
+    it, and here optimize the model in orthogonal coding, in which a design that runs
+    every level equally often is the ideal one.
     """
     from process_improve.experiments.designs_utils import (  # noqa: PLC0415
-        categorical_effect_columns,
+        categorical_design_columns,
         sorted_level_ranks,
     )
 
     blocks = [coded[:, [j]] for j in range(coded.shape[1])]
     for j, f in enumerate(region.categorical):
         levels = list(f.levels or [])
-        blocks.append(categorical_effect_columns(sorted_level_ranks(levels)[cats[:, j]], len(levels)))
+        blocks.append(categorical_design_columns(sorted_level_ranks(levels)[cats[:, j]], len(levels)))
 
     columns = [np.ones((coded.shape[0], 1)), *blocks]
     if model_type in {"interactions", "quadratic"}:

@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._random import check_random_state
-from process_improve.experiments.designs_utils import categorical_effect_columns, sorted_level_ranks
+from process_improve.experiments.designs_utils import categorical_design_columns, sorted_level_ranks
 from process_improve.experiments.factor import FactorType
 
 if TYPE_CHECKING:
@@ -263,14 +263,14 @@ def _build_model(factors: list[Factor], model_type: str) -> _Model:
     """Write the model's columns as products of one part of each factor: 1, x or x**2, or a level contrast.
 
     A continuous factor's parts are 1, x and x**2; a categorical factor's are 1 and its
-    effect-coded (sum-to-zero) contrasts, against the last level in sorted order, as the
-    candidate exchange and ``evaluate_design`` code it.
+    sum-to-zero contrasts (orthogonal ones for three or more levels), the levels in sorted
+    order, as the candidate exchange and ``evaluate_design`` code it.
     """
     tables, moments, settings, mains = [], [], [], []
     for f in factors:
         if f.type == FactorType.categorical:
             labels = list(f.levels or [])
-            contrasts = categorical_effect_columns(sorted_level_ranks(labels), len(labels))
+            contrasts = categorical_design_columns(sorted_level_ranks(labels), len(labels))
             table = np.column_stack([np.ones(len(labels)), contrasts])
             tables.append(table)
             moments.append(table.T @ table / len(labels))  # the levels equally often

@@ -17,7 +17,7 @@ import pytest
 from process_improve.experiments import Factor
 from process_improve.experiments import designs_covariates as covariates_module
 from process_improve.experiments.designs_covariates import CovariateOptions, covariate_design
-from process_improve.experiments.designs_utils import categorical_effect_columns, sorted_level_ranks
+from process_improve.experiments.designs_utils import categorical_design_columns, sorted_level_ranks
 from process_improve.experiments.reference_catalogue import reference_designs, reference_experiments
 
 CODED = [Factor(name=n, low=-1, high=1) for n in ("x1", "x2", "x3")]
@@ -55,7 +55,7 @@ def printed_log_det() -> float:
     """Return log|X'X| of the printed 18 runs, coded as the search codes them."""
     runs = catalogue(reference_experiments("goos-jones-2011"), "goos-jones-polypropylene")
     covariates = coded_covariates(runs)
-    gas = categorical_effect_columns(sorted_level_ranks(GASES), 3)[[GASES.index(g) for g in runs["gas"]]]
+    gas = categorical_design_columns(sorted_level_ranks(GASES), 3)[[GASES.index(g) for g in runs["gas"]]]
     columns = [
         np.ones(len(runs)),
         (runs["flow"] - 1500) / 500,

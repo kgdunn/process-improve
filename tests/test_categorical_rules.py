@@ -318,7 +318,7 @@ class TestRegion:
         design = generate_design(factors, design_type="i_optimal", budget=12, constraints=[rule], random_state=0)
         assert design.metadata["inestimable_columns"] == {"T:catalyst": 1}
         notes = evaluate_design(design, metric="d_efficiency")["notes"]
-        assert "['T:catalyst[S.B]'] inestimable" in notes["inestimable_columns"]
+        assert "leave 1 of the 2 columns of T:catalyst inestimable" in notes["inestimable_columns"]
 
     def test_support_frame_holds_each_combination(self, region: DesignRegion) -> None:
         frame = region.support_frame()
