@@ -213,7 +213,8 @@ def test_margins_are_lenths_own_when_the_main_effects_are_orthogonal(plackett_bu
 
 def _false_alarm_rates(rotation: lenth_module._Rotation, draws: int, seed: int) -> tuple[float, float]:
     """Return the share of contrasts beyond ME, and of analyses with a contrast beyond SME, in pure noise."""
-    ratio, ratio_simultaneous = lenth_module._simulated_ratios(rotation, 0.05)
+    one, largest = lenth_module._sorted_samples(lenth_module._selected_null(rotation))
+    ratio, ratio_simultaneous = np.quantile(one, 0.95), np.quantile(largest, 0.95)
     noise = np.random.default_rng(seed).standard_normal((draws, rotation.alone.shape[0]))
     sizes = np.abs(lenth_module._contrasts(rotation, noise)[1])
     ratios = sizes / lenth_module._pseudo_standard_error(sizes)[:, None]

@@ -22,11 +22,22 @@ supersaturated design), the choice is a forward selection, which makes the large
 contrasts larger than chance alone would (Westfall, Young and Lin, 1998, "Forward selection
 error control in the analysis of supersaturated designs", Statistica Sinica 8, 101-117).
 The margins are then the quantiles of the same analysis over responses of pure noise on
-the same runs (:func:`_simulated_ratios`), so the false-alarm rates are what they say.
+the same runs (:func:`_selected_null`), so the false-alarm rates are what they say.
+
+Each effect also has a t-ratio, its contrast over the pseudo standard error, with an
+individual and a simultaneous p-value: the share of analyses of pure noise in which one
+ratio, or the largest ratio, is at least as large (Ye and Hamada, 2000, "Critical values
+of the Lenth method for unreplicated factorial designs", Journal of Quality Technology
+32(1), 57-66). Lenth's t quantiles on ``m / 3`` degrees of freedom are approximate and too
+wide: with 15 contrasts they are 2.57 and 5.22 where the simulated values are 2.16 and
+4.24. ``ME`` and ``SME`` stay Lenth's, as published; the t-ratios are judged by the
+simulated null. For the t-ratio every contrast is put on one variance, its coefficient
+times the length of its column, which the effects of a design with squares do not have.
 """
 
 from __future__ import annotations
 
+import functools
 import re
 import warnings
 from dataclasses import dataclass
@@ -77,13 +88,15 @@ class _Rotation:
     higher: np.ndarray  # the terms of higher order
     most: int  # the most contrasts the runs can give
     mains_orthogonal: bool  # whether the main effects are orthogonal to each other
+    orthogonal: bool  # whether every column is orthogonal to every other: nothing to rotate
 
 
 def _rotation(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]) -> _Rotation | None:
-    """Describe the rotation a fit needs, or return None when its columns are orthogonal.
+    """Describe a fit's terms beside the intercept and the blocks, and whether they need rotating; None for no terms.
 
     The columns are judged beside the intercept and the blocks: the squares of a three-level
-    factorial are orthogonal to its other terms once centered, so its coefficients stand.
+    factorial are orthogonal to its other terms once centered, so its coefficients stand
+    (``orthogonal``), and the rotation is not made.
     """
     exog = np.asarray(ols_result.model.exog, dtype=float)
     position = {str(name): k for k, name in enumerate(ols_result.model.exog_names)}
@@ -105,8 +118,6 @@ def _rotation(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]) -> 
     lengths = np.linalg.norm(alone, axis=0)
     unit = np.divide(alone, lengths, out=np.zeros_like(alone), where=lengths > 0)
     related = np.abs(unit.T @ unit - np.eye(len(labels))) >= _ADDS_NOTHING
-    if lengths.all() and not related.any():
-        return None  # orthogonal to each other beside the intercept and the blocks: the coefficients are separate
 
     names = [_factors_of(leader) for leader in leaders]
     number = {name: k for k, name in enumerate(dict.fromkeys(name for term in names for name in term))}
@@ -120,6 +131,8 @@ def _rotation(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]) -> 
         higher=np.array([j for j, term in enumerate(names) if len(term) > 1], dtype=int),
         most=min(len(labels), len(exog) - basis.shape[1]),
         mains_orthogonal=not related[np.ix_(mains, mains)].any(),
+        # orthogonal to each other beside the intercept and the blocks: the coefficients are separate estimates
+        orthogonal=bool(lengths.all() and not related.any()),
     )
 
 
@@ -208,14 +221,12 @@ def _contrasts(rotation: _Rotation, responses: np.ndarray) -> tuple[np.ndarray, 
     return order[:, :width], effects[:, :width], changed[:, :width]
 
 
-def _simulated_ratios(rotation: _Rotation, alpha: float) -> tuple[float, float]:
-    """Return the margins of ``|effect| / PSE`` when nothing is active, for this design and this order of entry.
+def _selected_null(rotation: _Rotation) -> np.ndarray:
+    """Return ``|effect| / PSE`` when nothing is active, for this design and this order of entry: ``(draws, m)``.
 
-    The same rotation is made of ``_NULL_DRAWS`` responses of pure noise on the same runs.
-    The first value is the ``1 - alpha`` quantile of one ratio, over every contrast; the
-    second that of the largest ratio of an analysis. An effect beyond the first times the
-    PSE is so by chance with probability ``alpha``, averaged over the contrasts; any effect
-    beyond the second, with probability ``alpha`` over the whole analysis.
+    The same rotation is made of ``_NULL_DRAWS`` responses of pure noise on the same runs. A
+    quantile of every ratio is the margin of one contrast, averaged over the contrasts; a
+    quantile of each row's largest ratio is the margin of a whole analysis.
 
     The draws are a fixed table for the design's size, so one design always has the same
     margins: the null distribution is a property of the design, not of the data. With
@@ -229,8 +240,34 @@ def _simulated_ratios(rotation: _Rotation, alpha: float) -> tuple[float, float]:
     for start in range(0, _NULL_DRAWS, batch):
         sizes = np.abs(_contrasts(rotation, rng.standard_normal((min(batch, _NULL_DRAWS - start), n_runs)))[1])
         ratios.append(sizes / _pseudo_standard_error(sizes)[:, None])
-    every = np.concatenate(ratios)
-    return float(np.quantile(every, 1 - alpha)), float(np.quantile(every.max(axis=1), 1 - alpha))
+    return np.concatenate(ratios)
+
+
+@functools.lru_cache(maxsize=16)
+def independent_null(m: int) -> np.ndarray:
+    """Return ``|contrast| / PSE`` for ``m`` independent contrasts of pure noise: ``(draws, m)``, fixed for ``m``.
+
+    The null distribution of Lenth's t-ratios in an orthogonal design, as Ye and Hamada (2000)
+    tabulate its quantiles. The contrasts are exchangeable, so any column is a sample of one ratio.
+    """
+    sizes = np.abs(np.random.default_rng(m).standard_normal((_NULL_DRAWS, m)))
+    return sizes / _pseudo_standard_error(sizes)[:, None]
+
+
+def beyond(null: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Return the share of a sorted null sample at or beyond each value: its simulated p-value."""
+    return 1 - np.searchsorted(null, values) / len(null)
+
+
+def _sorted_samples(null: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return a null's ratios as two sorted samples: of one ratio (every contrast's), and of an analysis's largest."""
+    return np.sort(null, axis=None), np.sort(null.max(axis=1))
+
+
+@functools.lru_cache(maxsize=16)
+def _independent_samples(m: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return :func:`_sorted_samples` of :func:`independent_null`, kept for the next analysis of ``m`` contrasts."""
+    return _sorted_samples(independent_null(m))
 
 
 def _run_lenth_method(
@@ -254,28 +291,49 @@ def _run_lenth_method(
     that the earlier terms changed, lists the terms ``left_out``, and carries a
     ``lenth_note``. Its ``margins`` are ``"lenth"``, the t quantiles above, when the main
     effects are orthogonal to each other, and ``"simulated"`` when they are not: the
-    quantiles of the same analysis of pure noise (:func:`_simulated_ratios`).
+    quantiles of the same analysis of pure noise (:func:`_selected_null`).
+
+    Each effect carries its ``t_ratio``, the contrast over its pseudo standard error, with
+    the ``p_value`` of one ratio that large and the ``p_value_simultaneous`` of the largest
+    ratio of an analysis that large, both from the simulated null; ``t_ratio_margins`` holds
+    that null's quantiles at ``alpha``. For the t-ratio each contrast is put on one
+    variance (the coefficient times the length of its column). The effects of a design
+    with squares do not have one variance, so one margin does not judge them all alike:
+    the result then says so in ``lenth_note``, and the t-ratios are the ones to read.
     """
     rotation = _rotation(ols_result, blocks)
-    simulated = rotation is not None and not rotation.mains_orthogonal
-    if rotation is None:
+    rotated = rotation is not None and not rotation.orthogonal
+    simulated = rotation is not None and rotated and not rotation.mains_orthogonal
+    one_variance = True
+    if rotation is None or not rotated:
         estimable = estimable_effects(ols_result)
         term_names = [label for label in estimable.coefficients.index if not is_block_term(label, blocks)]
         effects = (estimable.spans[term_names] * estimable.coefficients[term_names]).to_numpy()
         changed: list[bool] = []
+        contrasts = effects
+        if rotation is not None:  # each coefficient times the length of its column: contrasts of one variance
+            length = dict(zip(rotation.labels, rotation.lengths, strict=True))
+            lengths = np.array([length[name] for name in term_names])
+            contrasts = estimable.coefficients[term_names].to_numpy() * lengths
+            spread = estimable.spans[term_names].to_numpy() / lengths  # each effect's standard deviation, per sigma
+            one_variance = bool(np.allclose(spread, spread[0], rtol=1e-8))
     else:
         y = np.asarray(ols_result.model.endog, dtype=float)
         entered, in_order, was_changed = _contrasts(rotation, y[None, :])
         term_names = [rotation.labels[j] for j in entered[0]]
         effects, changed = in_order[0], [bool(flag) for flag in was_changed[0]]
+        contrasts = effects
     abs_effects = np.abs(effects)
     m = len(effects)
     pse = float(_pseudo_standard_error(abs_effects[None, :])[0])
+    t_ratios = contrasts / float(_pseudo_standard_error(np.abs(contrasts)[None, :])[0])
 
-    if simulated:  # the order of entry was chosen from the data: the margins of the same analysis of pure noise
-        assert rotation is not None
-        ratio, ratio_sim = _simulated_ratios(rotation, alpha)
-        me, sme = ratio * pse, ratio_sim * pse
+    # The null of the t-ratios: of this same analysis when its order of entry was chosen from the data, else
+    # of m independent contrasts.
+    one, largest = _sorted_samples(_selected_null(rotation)) if simulated and rotation else _independent_samples(m)
+    t_margin, t_margin_simultaneous = float(np.quantile(one, 1 - alpha)), float(np.quantile(largest, 1 - alpha))
+    if simulated:  # Lenth's t quantiles do not allow for the order of entry: the margins of the same null
+        me, sme = t_margin * pse, t_margin_simultaneous * pse
     else:  # Lenth's margins: a t quantile, and his gamma (a Sidak quantile) for the simultaneous one
         me = stats.t.ppf(1 - alpha / 2, df=m / 3) * pse
         sme = stats.t.ppf((1 + (1 - alpha) ** (1 / m)) / 2, df=m / 3) * pse
@@ -286,6 +344,9 @@ def _run_lenth_method(
             "effect": float(effects[i]),
             "active_ME": bool(abs(effects[i]) > me),
             "active_SME": bool(abs(effects[i]) > sme),
+            "t_ratio": float(t_ratios[i]),
+            "p_value": float(beyond(one, abs(t_ratios[i]))),
+            "p_value_simultaneous": float(beyond(largest, abs(t_ratios[i]))),
         }
         for i, name in enumerate(term_names)
     ]
@@ -296,9 +357,20 @@ def _run_lenth_method(
             "SME": float(sme),
             "significance_level": alpha,
             "effects": effect_list,
+            "t_ratio_margins": {
+                "individual": t_margin,
+                "simultaneous": t_margin_simultaneous,
+                "draws": _NULL_DRAWS,
+            },
         }
     }
-    if rotation is not None:
+    if not one_variance:
+        result["lenth_note"] = (
+            "The effects of this design do not have one variance: its columns differ in length, as a square's does "
+            "from a main effect's. ME and SME compare every effect with one margin, so they do not hold their level "
+            "for all of them alike. Read t_ratio and its p-values, for which each contrast is put on one variance."
+        )
+    if rotation is not None and rotated:
         left_out = [label for label in rotation.labels if label not in term_names]
         for entry, was in zip(effect_list, changed, strict=True):
             entry["adjusted_for_earlier_terms"] = was

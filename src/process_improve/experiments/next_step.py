@@ -73,6 +73,8 @@ from process_improve._random import check_random_state
 from process_improve.experiments._analyses.aliasing import alias_chains_of
 from process_improve.experiments._analyses.curvature import _run_curvature_test
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
+from process_improve.experiments._analyses.lenth import beyond as _beyond
+from process_improve.experiments._analyses.lenth import independent_null
 from process_improve.experiments._analyses.model_selection import _proposed_terms
 from process_improve.experiments._analyses.prediction import _mean_tests
 from process_improve.experiments.augment import augment_design
@@ -471,9 +473,8 @@ def _against_pure_error(study: _Study, judged: dict[str, Any], alpha: float) -> 
     }
 
 
-#: Draws of pure noise behind the critical values of the tests for a signal, and the p-values of Lenth's method.
+#: Draws of pure noise behind the critical values of the tests for a signal.
 _NULL_DRAWS = 4_000
-_LENTH_DRAWS = 20_000
 
 
 def _signal(fit: RegressionResultsWrapper, tested: list[str], alpha: float) -> bool:
@@ -540,17 +541,11 @@ def _lenth_null(m: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
     which sees two moderate ones, with the critical value set so that the false alarm rate of
     the pair is the significance level.
     """
-    z = np.abs(np.random.default_rng(m).standard_normal((_LENTH_DRAWS, m)))
-    ratios = z / _pse(z)[:, None]
+    ratios = independent_null(m)  # the table analyze_experiment's Lenth analysis judges its t-ratios by
     ordered = np.sort(ratios, axis=1)
     largest, second = np.sort(ordered[:, -1]), np.sort(ordered[:, -2])
     both = np.minimum(_beyond(largest, ordered[:, -1]), _beyond(second, ordered[:, -2]))
     return np.sort(ratios[:, 0]), largest, second, np.sort(both)  # the contrasts are exchangeable
-
-
-def _beyond(null: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Return the share of a sorted null sample at or beyond each value: its simulated p-value."""
-    return 1 - np.searchsorted(null, values) / len(null)
 
 
 def _lenth(data: pd.DataFrame, terms: list[str], alpha: float) -> dict[str, Any] | None:
