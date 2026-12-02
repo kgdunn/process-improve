@@ -2377,6 +2377,49 @@ class TestPerturbationPlotEdgeCases:
             create_plot("perturbation", analysis_results=results, hold_values={"B": 1.682})
 
 
+class TestBoxPlotsRefuseABlend:
+    """A Scheffe model's components sum to 1: a plot over the coded box would draw negative proportions (#1576)."""
+
+    SCHEFFE: list[dict[str, Any]] = [  # noqa: RUF012
+        {"term": "x1", "coefficient": 15.0},
+        {"term": "x2", "coefficient": 8.0},
+        {"term": "x3", "coefficient": 6.0},
+        {"term": "x1:x2", "coefficient": 10.0},
+        {"term": "x1:x3", "coefficient": 22.0},
+        {"term": "x2:x3", "coefficient": 4.0},
+    ]
+
+    @pytest.mark.parametrize("plot_type", ["contour", "surface_3d", "perturbation"])
+    def test_a_scheffe_model_is_refused(self, plot_type: str) -> None:
+        plot = create_plot(
+            plot_type, analysis_results={"coefficients": self.SCHEFFE}, factors_to_plot=["x1", "x2", "x3"][:2]
+        )
+        with pytest.raises(ValueError, match=r"Scheffe model of a blend.*ternary plot"):
+            plot.to_spec()
+
+    def test_a_special_cubic_blend_is_refused_too(self) -> None:
+        cubic = [*self.SCHEFFE, {"term": "x1:x2:x3", "coefficient": 30.0}]
+        plot = create_plot("contour", analysis_results={"coefficients": cubic}, factors_to_plot=["x1", "x2"])
+        with pytest.raises(ValueError, match="Scheffe model of a blend"):
+            plot.to_spec()
+
+    def test_visualize_doe_refuses_it(self) -> None:
+        with pytest.raises(ValueError, match="Scheffe model of a blend"):
+            visualize_doe(
+                plot_type="contour", analysis_results={"coefficients": self.SCHEFFE}, factors_to_plot=["x1", "x2"]
+            )
+
+    @pytest.mark.parametrize(
+        "extra", [{"term": "Intercept", "coefficient": 40.0}, {"term": "I(x1 ** 2)", "coefficient": -3.0}]
+    )
+    def test_a_model_with_an_intercept_or_a_square_is_drawn(self, extra: dict[str, Any]) -> None:
+        """Interactions without squares, or squares without an intercept: not the form of a blend."""
+        plot = create_plot(
+            "contour", analysis_results={"coefficients": [extra, *self.SCHEFFE]}, factors_to_plot=["x1", "x2"]
+        )
+        assert plot.to_spec().panels
+
+
 # ---------------------------------------------------------------------------
 # Significance plot edge cases
 # ---------------------------------------------------------------------------
