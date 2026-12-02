@@ -85,9 +85,33 @@ def _evaluate_model(
     return y_hat
 
 
+#: A power of a factor as a model term: ``I(A ** 2)`` or ``np.power(A, 2)``.
+_POWER_TERM = re.compile(r"I\(\w+\s*\*\*\s*\d+\)|(?:np\.)?power\(\w+\s*,\s*\d+\)")
+
+
 def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
-    """Extract a term → coefficient dict from analysis results."""
-    return {c["term"]: c["coefficient"] for c in coefficients}
+    """Extract a term → coefficient dict from analysis results, for a plot that draws the model over a box.
+
+    Raises
+    ------
+    ValueError
+        If the model is a Scheffe model of a blend: no intercept, no power of a factor, and
+        cross-products of its components. Its components sum to 1, so a plot over the coded
+        box of the factors would hold a component at 0 and draw negative proportions.
+    """
+    coef_map = {c["term"]: c["coefficient"] for c in coefficients}
+    crossed = any(":" in term for term in coef_map)
+    powered = any(_POWER_TERM.search(term) for term in coef_map)
+    if crossed and not powered and "Intercept" not in coef_map:
+        msg = (
+            "The model is a Scheffe model of a blend (no intercept and no squared terms): its components sum to 1. "
+            "This plot draws a model over the coded box of its factors, from -1 to +1 each, where a component "
+            "would be held at 0 and drawn at negative proportions. A blend is drawn on a ternary plot, which the "
+            "library does not have yet; optimize_responses finds its stationary blend (method='stationary_point') "
+            "and its best blend (method='desirability' with the mixture region)."
+        )
+        raise ValueError(msg)
+    return coef_map
 
 
 def _extent(plot: BasePlot, factor: str) -> float:

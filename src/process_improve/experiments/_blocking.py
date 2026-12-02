@@ -17,6 +17,11 @@ Two methods, chosen by the design:
   linear and interaction term; they are orthogonal to the squares too when each block
   holds the share of each factor's sum of squares that it holds of the runs, which
   :func:`process_improve.experiments.designs_response_surface.blocking_alpha` arranges.
+- **Fold-over pairs** (definitive screening designs of numeric factors, built from a
+  conference matrix). Each run and its mirror image go to one block, and the center
+  runs are shared out, one to a block when there are as many (Jones and Nachtsheim
+  2016). A pair sums to zero in every factor's column and in every fake factor's, so
+  the blocks are orthogonal to all of them.
 - **Exchange** (every other design). Runs are assigned to blocks of equal size (or
   sizes differing by one) by swapping the blocks of two runs while that raises
   ``det(Xc'Xc)``, with ``Xc`` the model columns centered within each block: the
@@ -30,6 +35,9 @@ References
 ----------
 Box, G. E. P. and Hunter, J. S. (1957). Multi-factor experimental designs for exploring
 response surfaces. *Annals of Mathematical Statistics*, 28(1), 195-241.
+
+Jones, B. and Nachtsheim, C. J. (2016). Blocking schemes for definitive screening
+designs. *Technometrics*, 58(1), 74-83.
 
 Sun, D. X., Wu, C. F. J. and Chen, Y. (1997). Optimal blocking schemes for 2^n and
 2^(n-p) designs. *Technometrics*, 39(3), 298-307.
@@ -334,6 +342,42 @@ def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: fl
         if not np.allclose(squares[inside].sum(axis=0), share * totals, rtol=tol, atol=tol):
             return False
     return True
+
+
+def foldover_blocks(design: np.ndarray, half: int, n_blocks: int, rng: np.random.Generator | None) -> Blocking:
+    """Block a fold-over design by whole fold-over pairs, and share out its center runs.
+
+    ``design`` is one or more copies of ``2 * half`` rows, row ``i`` of a copy the mirror
+    image of its row ``i + half``, and then the center runs. A pair sums to zero in every
+    column that changes sign with the run: each factor's, and each fake factor's (a column
+    of the conference matrix left out of the design). Blocks of whole pairs are therefore
+    orthogonal to every main effect and to every fake factor, so the fake factors' estimate
+    of the error holds no difference between blocks (Jones and Nachtsheim 2016).
+
+    The pairs are dealt to the blocks in random order (in their own order without ``rng``),
+    so the blocks hold the same number of pairs or differ by one. The center runs are then
+    dealt in turn, the smallest block first: each block has one when there are as many
+    center runs as blocks, which the squares need to be estimable beside the blocks.
+
+    Raises
+    ------
+    ValueError
+        If ``n_blocks`` is below 2 or above the number of pairs.
+    """
+    is_center = ~design.any(axis=1)
+    pairs = np.flatnonzero(~is_center).reshape(-1, 2, half)
+    first, second = pairs[:, 0, :].ravel(), pairs[:, 1, :].ravel()
+    assert np.array_equal(design[first], -design[second]), "the rows of a fold-over design mirror each other"
+    if not 2 <= n_blocks <= len(first):
+        raise ValueError(
+            f"n_blocks must be between 2 and the {len(first)} fold-over pairs of the design; got {n_blocks}."
+        )
+    order = np.arange(len(first)) if rng is None else rng.permutation(len(first))
+    labels = np.empty(len(design), dtype=int)
+    labels[first[order]] = labels[second[order]] = np.arange(len(first)) % n_blocks
+    smallest_first = np.argsort(np.bincount(labels[~is_center], minlength=n_blocks), kind="stable")
+    labels[is_center] = smallest_first[np.arange(int(is_center.sum())) % n_blocks]
+    return Blocking(labels=labels + 1, method="foldover_pairs", model="main_effects")
 
 
 def _n_choose(n: int, r: int) -> int:

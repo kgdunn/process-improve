@@ -93,6 +93,7 @@ class _EvalRequest:
     # each random effect's group labels, one array per run, and its variance over the run variance (GLS)
     random_effects: dict[str, tuple[np.ndarray, float]] | None = None
     alias_terms: str = "interactions"  # the terms outside the model the alias matrix is worked against
+    block_labels: np.ndarray | None = None  # each run's fixed block, when the design has two or more
 
 
 @dataclass
@@ -133,6 +134,7 @@ class _EvalContext:
     # the model columns kept when the region's rules leave some inestimable (None keeps all), and those lost
     kept_columns: np.ndarray | None = None
     lost_columns: list[str] | None = None
+    block_labels: np.ndarray | None = None  # each run's fixed block, when the design has two or more
 
     def information(self, X: np.ndarray) -> np.ndarray:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
@@ -460,6 +462,7 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         random_effects=req.random_effects,
         kept_columns=kept,
         lost_columns=lost,
+        block_labels=req.block_labels,
     )
 
 
@@ -1977,10 +1980,79 @@ def _compute_alias_structure(ctx: _EvalContext) -> dict[str, Any]:
     return result
 
 
+def _treatment_names(ctx: _EvalContext) -> list[str]:
+    """Return the factors the generators speak of: a ``Block`` column named in the model is not one of them."""
+    return [name for name in ctx.factor_names if name != "Block"]
+
+
+def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
+    """Mark the runs that are not center runs: those with a numeric factor away from zero.
+
+    A center run has every numeric factor at zero, so the column of an effect of those
+    factors is zero there. It tells such an effect apart from the blocks only through its
+    difference from the other runs of its block, which is the curvature, so the blocks are
+    judged without it. A design with no numeric factor has no center runs.
+    """
+    numeric = [name for name in _treatment_names(ctx) if pd.api.types.is_numeric_dtype(ctx.design_df[name])]
+    if not numeric:
+        return np.ones(len(ctx.design_df), dtype=bool)
+    return (ctx.design_df[numeric].to_numpy(dtype=float) != 0).any(axis=1)
+
+
+def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
+    """Whether a term cannot be told apart from the blocks, in whole or in part.
+
+    A term confounded with the blocks has a direction among its columns that is one value
+    in each block: an effect along it is a difference between blocks. That is so when the
+    largest canonical correlation between the term's columns and the block indicators
+    passes the threshold that calls two columns aliased. It does not depend on how a
+    categorical factor is coded, and for one column it is the correlation of the column
+    with its block means. Center runs are left out (:func:`_runs_off_center`).
+    """
+    labels = ctx.block_labels
+    used = np.zeros(0, dtype=bool) if labels is None else _runs_off_center(ctx)
+    if labels is None or not used.any():
+        return False  # no blocks, or no run but center runs
+    columns, labels = np.atleast_2d(columns.T).T[used], labels[used]
+    centered = columns - columns.mean(axis=0)
+    u, sizes, _ = np.linalg.svd(centered, full_matrices=False)
+    basis = u[:, sizes > np.sqrt(np.finfo(float).eps) * max(1.0, float(np.abs(columns).max()))]
+    if not basis.shape[1]:
+        return False  # constant columns: no effect to lose
+    block_means = np.zeros_like(basis)
+    for block in pd.unique(labels):
+        block_means[labels == block] = basis[labels == block].mean(axis=0)
+    return bool(np.linalg.norm(block_means, 2) > _FULL_ALIAS_THRESHOLD)
+
+
+def _two_level_signs(values: pd.Series) -> np.ndarray | None:
+    """Return a two-level factor's column: numeric as it is, labels as -1 and +1 in sorted order."""
+    if pd.api.types.is_numeric_dtype(values):
+        return values.to_numpy(dtype=float)
+    codes, levels = pd.factorize(values, sort=True)
+    return 2.0 * codes - 1.0 if len(levels) == 2 else None
+
+
+def _effects_lost_to_blocks(ctx: _EvalContext, effects: list[frozenset[int]]) -> set[frozenset[int]]:
+    """Return the effects of a two-level design that are confounded with its blocks.
+
+    Each effect's column is the product of its factors' columns.
+    """
+    if ctx.block_labels is None:
+        return set()
+    signs = [_two_level_signs(ctx.design_df[name]) for name in _treatment_names(ctx)]
+    lost = set()
+    for effect in effects:
+        columns = [column for i in sorted(effect) if (column := signs[i]) is not None]
+        if len(columns) == len(effect) and _lost_to_blocks(np.prod(columns, axis=0), ctx):
+            lost.add(effect)
+    return lost
+
+
 def _generator_alias_chains(ctx: _EvalContext) -> list[tuple[frozenset[int], list[_SignedWord]]]:
     """Alias chain (signed aliases) of every main effect and two-factor interaction."""
     assert ctx.generators is not None  # callers check ``_generator_chains_apply``
-    names = ctx.factor_names
+    names = _treatment_names(ctx)
     words = _signed_defining_relation(ctx.generators, names)
     effects = [frozenset([i]) for i in range(len(names))]
     effects += [frozenset(pair) for pair in itertools.combinations(range(len(names)), 2)]
@@ -1997,10 +2069,13 @@ def _alias_structure_from_generators(ctx: _EvalContext) -> dict[str, Any]:
     assert ctx.generators is not None  # only reached when the generators apply
     if not _defining_relation_from_generators(ctx.generators, ctx.factor_names):
         return {"alias_structure": []}
-    names = ctx.factor_names
+    names = _treatment_names(ctx)
+    chains = _generator_alias_chains(ctx)
+    lost = _effects_lost_to_blocks(ctx, [effect for effect, _ in chains])
     alias_chains = [
-        f"{_word_to_str(effect, names)} = " + " + ".join(_signed_word_str(w, s, names) for w, s in aliases)
-        for effect, aliases in _generator_alias_chains(ctx)
+        f"{_word_to_str(effect, names)} = "
+        + " + ".join([*(_signed_word_str(w, s, names) for w, s in aliases), *(["Block"] if effect in lost else [])])
+        for effect, aliases in chains
     ]
     return {"alias_structure": alias_chains}
 
@@ -2052,8 +2127,10 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
         if _is_intercept_col(col_names[i]) or not nonzero[i]:
             continue
         aliases = _find_correlated_aliases(X_full, col_names, i, nonzero, threshold=_FULL_ALIAS_THRESHOLD)
-        if aliases:
-            alias_parts = [f"{sign}{name}" for sign, name in aliases]
+        alias_parts = [f"{sign}{name}" for sign, name in aliases]
+        if "Block" not in col_names[i] and _lost_to_blocks(X_full[:, i], ctx):
+            alias_parts.append("Block")
+        if alias_parts:
             alias_chains.append(f"{col_names[i]} = " + " + ".join(alias_parts))
 
     return {"alias_structure": alias_chains}
@@ -2080,15 +2157,16 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
     return {"confounding": confounding_list}
 
 
-def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str]]:
-    """Clear main effects and 2FIs, read from the correlations of the design's own columns.
+def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str]]:
+    """Clear main effects and 2FIs, and those lost to the blocks, read from the design's own columns.
 
     Builds every main-effect and two-factor-interaction column (categorical factors
     contrast-coded by patsy) and calls a term clear when none of its columns is fully
     correlated (``|r| > 0.995``) with a column of another main effect or 2FI. A term
-    whose column is constant (aliased with the intercept) is not estimable, so not clear.
+    whose column is constant (aliased with the intercept) is not estimable, so not clear;
+    nor is a term confounded with the blocks in whole or in part, which is returned third.
     """
-    names = ctx.factor_names
+    names = [name for name in ctx.factor_names if name != "Block"]
     rhs = f"({' + '.join(names)}) ** 2" if len(names) > 1 else names[0]
     dm = dmatrix(
         rhs, _patsy_data(ctx.design_df[names], ctx.categorical_coding, ctx.reduced_rank), return_type="dataframe"
@@ -2107,14 +2185,18 @@ def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[
 
     clear_main: list[str] = []
     clear_2fi: list[str] = []
+    lost: list[str] = []
     for factors, cols in terms:
         if not live[cols].all():
+            continue
+        if _lost_to_blocks(X[:, cols], ctx):
+            lost.append(":".join(factors))
             continue
         others = [c for other, other_cols in terms if other != factors for c in other_cols if live[c]]
         if aliased[np.ix_(cols, others)].any():
             continue
         (clear_main if len(factors) == 1 else clear_2fi).append(":".join(factors))
-    return clear_main, clear_2fi
+    return clear_main, clear_2fi, lost
 
 
 def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
@@ -2128,16 +2210,34 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
 
     With generators that describe the whole design, the aliases come from the
     defining relation; otherwise from the correlations of the design's columns.
+
+    In a design run in fixed blocks, an effect confounded with the blocks is not clear:
+    it is a difference between blocks. Those effects are listed under
+    ``confounded_with_blocks``, which is present whenever the design has blocks. A factor
+    of three or more levels is listed when any part of its effect is confounded. Center
+    runs are left out of that judgment: with center runs in every block, a confounded
+    effect could be estimated only from how the curvature differs between blocks.
     """
+
+    def named(effects: list[str]) -> dict[str, Any]:
+        return {} if ctx.block_labels is None else {"confounded_with_blocks": effects}
+
     if _generator_chains_apply(ctx):
-        names = ctx.factor_names
-        clear = [effect for effect, aliases in _generator_alias_chains(ctx) if all(len(w) >= 3 for w, _ in aliases)]
+        names = _treatment_names(ctx)
+        chains = _generator_alias_chains(ctx)
+        lost = _effects_lost_to_blocks(ctx, [effect for effect, _ in chains])
+        clear = [e for e, aliases in chains if all(len(w) >= 3 for w, _ in aliases) and e not in lost]
         clear_main = [names[next(iter(e))] for e in clear if len(e) == 1]
         clear_2fi = [":".join(names[i] for i in sorted(e)) for e in clear if len(e) == 2]
-        return {"clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi}}
+        lost_names = [":".join(names[i] for i in sorted(e)) for e, _ in chains if e in lost]
+        return {
+            "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
+        }
 
-    clear_main, clear_2fi = _clear_effects_from_correlation(ctx)
-    result: dict[str, Any] = {"clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi}}
+    clear_main, clear_2fi, lost_names = _clear_effects_from_correlation(ctx)
+    result: dict[str, Any] = {
+        "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
+    }
     if ctx.generators:
         result["note"] = _cube_only_note(ctx)
     return result
@@ -2319,6 +2419,18 @@ def _blocks_as_factor(blocks: pd.Series, model: str) -> pd.Categorical:
         stacklevel=user_stacklevel(),
     )
     return factor.rename_categories(str)
+
+
+def _fixed_block_labels(design_df: pd.DataFrame) -> np.ndarray | None:
+    """Return each run's block from the ``Block`` column, or None for a design in one block or none.
+
+    Blocks named as a random effect have been taken out of the design by then: a word
+    confounded with random blocks is still estimated, between the blocks.
+    """
+    if "Block" not in design_df.columns:
+        return None
+    labels = design_df["Block"].to_numpy()
+    return labels if len(pd.unique(labels)) > 1 else None
 
 
 def _separate_run_columns(
@@ -2634,6 +2746,7 @@ def evaluate_design(  # noqa: PLR0913
         factor_names = list(design_df.columns)
 
     design_df, factor_names, groups, groups_note = _random_effect_groups(design_df, factor_names, random_effects)
+    block_labels = _fixed_block_labels(design_df)
     design_df, factor_names, block_note = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
     _check_options(integration=integration, max_search=max_search, alias_terms=alias_terms)
@@ -2673,6 +2786,7 @@ def evaluate_design(  # noqa: PLR0913
         max_search=max_search,
         random_effects=groups,
         alias_terms=alias_terms,
+        block_labels=block_labels,
     )
     ctx = _build_context(request)
     # By default the coefficients of the fitted model (power, VIF) keep the coding the model is fitted in.

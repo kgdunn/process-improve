@@ -38,6 +38,8 @@ RULES = ("C901", "PLR0912", "PLR0913", "PLR0915")
 #: never raise them. A pull request that pushes a count over its budget has made
 #: the code worse in the specific way #307 is about, and CI says so.
 BUDGET: dict[str, int] = {
+    # 29: #1574 gave the perturbation plot the model evaluation the contour plots use,
+    # taking `PerturbationPlot.to_spec` under C901 and PLR0912.
     # 30: #1144 read PCA.select_n_components' X through the helper PLS's reads it with,
     # and #1114 checked `n_repeats` with the shared count check: each alone took it under C901.
     # 31: #1128 moved PLS NIPALS's two "no variance left" refusals into a helper MBPLS
@@ -65,7 +67,7 @@ BUDGET: dict[str, int] = {
     # breach C901. The ratchet fails on a count *below* budget precisely so the
     # saving is banked here rather than left as headroom for the next change to
     # spend silently.
-    "C901": 30,
+    "C901": 29,
     # 16: #1149 cut the component count of every member of the family through one shared
     # helper, `components_to_fit`, taking `PLS.fit` under PLR0912.
     # 17: #1028 merged with #981 scored every Z group of `TPLS.diagnose`, none or
@@ -80,7 +82,8 @@ BUDGET: dict[str, int] = {
     # `find_aliases` under PLR0912 (see C901). 24 before that: #604 moved
     # `PCA.fit`'s settings resolution and tolerance checks into the shared
     # `resolve_loop_settings`, taking `fit` under PLR0912.
-    "PLR0912": 16,
+    # 15: #1574, with C901 above.
+    "PLR0912": 15,
     # 51: #978 gives the standalone `ellipse_coordinates` its `judged_rows`, the rows the
     # ellipse judges, which picks the law of its T2 limit. Every function and method that
     # makes that choice takes the same keyword, so the warning of the coming default can be

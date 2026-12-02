@@ -39,12 +39,22 @@ The procedure, summarized:
    sequential replacement, so a design with many factors finishes in seconds
    rather than hours.
 
+A design run in blocks carries a difference between its blocks, which is neither
+error nor a second-order effect. The blocks are fitted as a fixed effect: they
+are part of the full model of step 2, so a block difference is not counted as
+error, and the second-order space of steps 5 and 6 is what the second-order terms
+add beside the blocks, so a block difference is not found as an interaction or a
+square. That needs main effects orthogonal to the blocks, as a blocked definitive
+screening design has (Jones and Nachtsheim, 2016).
+
 References
 ----------
 The staged analysis generalizes the design-based model-selection approach for
 definitive screening designs to the wider OMARS family.  This is an independent
 implementation of that published methodology.
 
+* Jones, B. and Nachtsheim, C. J. (2016). "Blocking Schemes for Definitive
+  Screening Designs." Technometrics 58(1), 74-83.
 * Jones, B. and Nachtsheim, C. J. (2017). "Effective Design-Based Model
   Selection for Definitive Screening Designs." Technometrics 59(3), 319-329.
 * Ismail Hameed, M. S., Nunez Ares, J. and Goos, P. (2023). "Analysis of data
@@ -76,6 +86,8 @@ if TYPE_CHECKING:
 _Q_HEREDITY = ("none", "strong")
 # Interaction-heredity options.
 _I_HEREDITY = ("none", "weak", "strong")
+#: The column of a design that holds each run's block, as the rest of the package names it.
+_BLOCK = "Block"
 #: Most subsets of one size the search fits one by one (a few seconds of least squares). A 10-factor
 #: design with no heredity has 55 candidates and C(55, 6) = 29 million subsets of six, which is hours.
 _EXHAUSTIVE_SUBSETS = 200_000
@@ -168,22 +180,47 @@ def _code_design(matrix: np.ndarray) -> np.ndarray:
     return coded
 
 
-def _orthogonality(coded: np.ndarray, full_so: np.ndarray, tol: float = 1e-8) -> dict[str, bool]:
+def _orthogonality(
+    coded: np.ndarray, full_so: np.ndarray, block_columns: np.ndarray | None = None, tol: float = 1e-8
+) -> dict[str, bool]:
     """Check the structure the staged analysis relies on, for the coded design.
 
     Returns whether the main effects are balanced (each column sums to zero), mutually
-    orthogonal, and orthogonal to every (centered) second-order column.
+    orthogonal, and orthogonal to every (centered) second-order column; and, for a design
+    in blocks, whether they are orthogonal to the (centered) block columns.
     """
     n_runs = coded.shape[0]
     scale = tol * n_runs
     cross = coded.T @ coded
-    return {
+    structure = {
         "main_effects_balanced": bool(np.all(np.abs(coded.sum(axis=0)) <= scale)),
         "main_effects_orthogonal": bool(np.all(np.abs(cross - np.diag(np.diag(cross))) <= scale)),
         "main_effects_clear_of_second_order": bool(np.all(np.abs(coded.T @ full_so) <= scale))
         if full_so.shape[1]
         else True,
     }
+    if block_columns is not None and block_columns.shape[1]:
+        structure["main_effects_clear_of_blocks"] = bool(np.all(np.abs(coded.T @ block_columns) <= scale))
+    return structure
+
+
+def _block_columns(blocks: object, n_runs: int) -> np.ndarray:
+    """Return the centered indicator columns of the blocks, all but the first block's.
+
+    One block, like no blocks, gives no column.
+    """
+    labels = np.asarray(blocks).reshape(-1)
+    if labels.shape[0] != n_runs:
+        msg = f"blocks has {labels.shape[0]} values but the design has {n_runs} runs."
+        raise ValueError(msg)
+    if pd.isna(labels).any():
+        msg = "blocks must not contain missing values."
+        raise ValueError(msg)
+    levels = pd.unique(labels)
+    if len(levels) < 2:
+        return np.empty((n_runs, 0))
+    columns = np.column_stack([labels == level for level in levels[1:]]).astype(float)
+    return columns - columns.mean(axis=0)
 
 
 def _validate_options(
@@ -433,6 +470,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     force_main_effects: list[str] | None = None,
     second_order: bool = True,
     max_subset_terms: int | None = None,
+    blocks: pd.Series | np.ndarray | list | None = None,
 ) -> OmarsResult:
     """Analyze data from an OMARS design with the staged main-then-second-order protocol.
 
@@ -442,6 +480,8 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         One column per factor, one row per run.  Factors must be quantitative
         with two or three levels; they are coded internally to ``[-1, +1]``.
         Do not include second-order columns; they are constructed internally.
+        A column named ``Block`` is not a factor: it is read as the ``blocks``,
+        as :func:`analyze_experiment` reads it.
     response : Series, DataFrame, or ndarray
         The (single) response, one value per run.
     alpha_main : float, optional
@@ -474,6 +514,16 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         Hard cap on the number of second-order terms the subset search may
         consider, zero or more.  ``None`` (default) lets the routine choose a
         cap from the design's estimability.
+    blocks : Series, ndarray or list, optional
+        The block of each run, for a design run in blocks; default: the
+        ``Block`` column of ``design_matrix``, when it has one. The blocks are
+        fitted as a fixed effect, so the difference between blocks is neither
+        counted as error nor found as a second-order effect, and no result
+        changes when every response of one block is shifted by a constant.
+        The main effects must be orthogonal to the blocks, which is checked
+        with the rest of the structure. A design whose only repeated runs are
+        one center run in each block then has no degrees of freedom for
+        error: ``success`` is ``False``.
 
     Returns
     -------
@@ -485,14 +535,15 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     ValueError
         If inputs are malformed (non-numeric, contain missing values,
         mismatched lengths, unknown heredity option, unknown effect label, a
-        significance level outside (0, 1), or a negative ``max_subset_terms``).
+        significance level outside (0, 1), or a negative ``max_subset_terms``),
+        or if ``blocks`` is given for a design that has a ``Block`` column.
 
     Warns
     -----
     RuntimeWarning
         When the design's main effects are not balanced, mutually orthogonal
-        and orthogonal to the second-order terms, which the staged protocol
-        needs. ``details["design_structure"]`` records each of the three checks.
+        and orthogonal to the second-order terms and to the blocks, which the
+        staged protocol needs. ``details["design_structure"]`` records each check.
 
     Examples
     --------
@@ -519,6 +570,12 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     effects_to_drop = list(effects_to_drop or [])
     force_main_effects = list(force_main_effects or [])
 
+    if _BLOCK in design_matrix.columns:
+        if blocks is not None:
+            msg = f"Give the blocks once: as the {_BLOCK!r} column of design_matrix, or as blocks."
+            raise ValueError(msg)
+        blocks = design_matrix[_BLOCK]
+        design_matrix = design_matrix.drop(columns=_BLOCK)
     names = [str(c) for c in design_matrix.columns]
     raw = np.asarray(design_matrix.to_numpy(), dtype=float)
     y = np.asarray(response).reshape(-1)
@@ -528,6 +585,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     if not np.isfinite(raw).all() or not np.isfinite(y).all():
         msg = "design_matrix and response must not contain missing or infinite values."
         raise ValueError(msg)
+    block_columns = np.empty((raw.shape[0], 0)) if blocks is None else _block_columns(blocks, raw.shape[0])
 
     drop_labels = _canonical_drop_labels(effects_to_drop, names)
     coded = _code_design(raw)
@@ -536,7 +594,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
 
     quad_cols = _quadratic_columns(coded)
     full_so = _full_second_order(coded, quad_cols)
-    structure = _orthogonality(coded, full_so)
+    structure = _orthogonality(coded, full_so, block_columns)
     if not all(structure.values()):
         failed = ", ".join(key.replace("_", " ") for key, ok in structure.items() if not ok)
         warnings.warn(
@@ -547,16 +605,20 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
             stacklevel=user_stacklevel(),
         )
     intercept = np.ones((n_runs, 1))
-    total = np.hstack((intercept, coded, full_so))
+    # The blocks are fitted with the full model, so a difference between blocks is not error.
+    total = np.hstack((intercept, block_columns, coded, full_so))
 
     error_projection = np.identity(n_runs) - _hat(total)
     error_df = n_runs - np.linalg.matrix_rank(total)
 
     result = OmarsResult()
     result.details["design_structure"] = structure
+    result.details["n_blocks"] = block_columns.shape[1] + 1
     if error_df <= 0:
         result.success = False
-        result.details["reason"] = "full second-order model leaves no error degrees of freedom"
+        result.details["reason"] = "full second-order model leaves no error degrees of freedom" + (
+            ", with the blocks fitted" if block_columns.shape[1] else ""
+        )
         return result
 
     variance = float((cy.T @ error_projection @ cy).item()) / error_df
@@ -613,10 +675,13 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     result.updated_rmse = round(float(np.sqrt(pooled_variance)), 6)
 
     # --- Step 5: overall second-order F-gate -----------------------------
-    second_projection = np.identity(n_runs) - _hat(coded) - error_projection
+    # The second-order space is what the second-order terms add beside the blocks: the response is
+    # cleared of the blocks with the main effects, and the terms' degrees of freedom are counted after them.
+    second_projection = np.identity(n_runs) - _hat(np.hstack((block_columns, coded))) - error_projection
     cy_second = (second_projection @ cy).reshape(n_runs, 1)
     tss = float((cy_second.T @ cy_second).item())
-    full_so_rank = int(np.linalg.matrix_rank(full_so)) if full_so.shape[1] else 0
+    beside_blocks = np.hstack((block_columns, full_so))
+    full_so_rank = int(np.linalg.matrix_rank(beside_blocks)) - block_columns.shape[1] if full_so.shape[1] else 0
     result.details["full_second_order_rank"] = full_so_rank
     result.details["full_second_order_terms"] = int(full_so.shape[1])
 
@@ -640,6 +705,13 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         keep = [i for i, lbl in enumerate(labels) if lbl not in drop_labels]
         candidate = candidate[:, keep]
         labels = [labels[i] for i in keep]
+
+    if block_columns.shape[1] and candidate.shape[1]:
+        # Each candidate beside the blocks, as the response above is. A term the blocks take whole
+        # (one value in each block) has nothing left to be found by, so it is not searched for.
+        candidate = candidate - _hat(block_columns) @ candidate
+        left = np.linalg.norm(candidate, axis=0) > 1e-8 * math.sqrt(n_runs)
+        candidate, labels = candidate[:, left], [label for label, keep in zip(labels, left, strict=True) if keep]
 
     if candidate.shape[1] == 0:
         return result

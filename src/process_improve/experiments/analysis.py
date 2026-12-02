@@ -1271,8 +1271,26 @@ def analyze_experiment(  # noqa: PLR0913
         interaction, the coefficient itself for a square such as ``I(A**2)``. A model with
         an ``I()`` term that is not a product of whole powers of the factors has no coded
         scale, so its effects and Lenth's method raise ``ValueError`` unless its numeric
-        factors are already coded. The curvature test uses
-        pure error from the replicated runs.
+        factors are already coded. Lenth's method takes the effects as separate estimates
+        of one variance. When the model's columns are not orthogonal in the design (a
+        Plackett-Burman design fitted with interactions, a supersaturated design, a
+        factorial that lost a run), its coefficients are not, so the columns are first
+        rotated to orthogonal contrasts: they enter one at a time, main effects first,
+        each time the one with the largest contrast beside those already entered (forward
+        selection), then the interactions of the main effects that entered first, each
+        made orthogonal to those before it, and a term that adds nothing beside them is
+        left out. ``lenth_method`` then has ``contrasts="orthogonal"``, its ``effects``
+        are in the order of entry with ``adjusted_for_earlier_terms`` on each,
+        ``left_out`` names the terms not entered, and ``lenth_note`` explains. When the
+        main effects are orthogonal to each other, the order changes none of their
+        contrasts and ``ME`` and ``SME`` are Lenth's (``margins="lenth"``). When they are
+        not (a supersaturated design, a lost run), forward selection makes the largest
+        contrasts larger than chance alone would, so ``ME`` and ``SME`` are the quantiles
+        of the same analysis over 20,000 responses of pure noise on the same runs
+        (``margins="simulated"``; Westfall, Young and Lin, 1998): the false-alarm rates
+        are the significance level, for one contrast and for a whole analysis. The
+        simulated responses are a fixed table, so one design always has the same margins.
+        The curvature test uses pure error from the replicated runs.
 
         Each of the ``"coefficients"`` carries its ``std_error``, ``t_value``, ``p_value``, its
         interval ``ci_low`` to ``ci_high`` at the ``confidence_level`` of 1 - ``significance_level``,

@@ -22,7 +22,12 @@ import pandas as pd
 from patsy import ModelDesc
 
 from process_improve.experiments._formula import real_names
-from process_improve.experiments.compare import _correlations, _largest_second_order_r
+from process_improve.experiments.compare import (
+    _categorical_levels,
+    _coded_runs,
+    _correlations,
+    _largest_second_order_r,
+)
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 from process_improve.experiments.evaluate import (
     _build_context,
@@ -443,6 +448,10 @@ class CorrelationMapPlot(BasePlot):
     largest size among the squares and interactions is the "max |r|" of
     :func:`~process_improve.experiments.compare.compare_designs`.
 
+    A categorical factor of two levels is one column, its levels in sorted order
+    coded -1 and +1, and has no square, as
+    :func:`~process_improve.experiments.compare.compare_designs` takes it.
+
     Data sources
     ------------
     Requires ``design_data`` with factor columns in coded units; pass
@@ -455,6 +464,12 @@ class CorrelationMapPlot(BasePlot):
         Returns
         -------
         ChartSpec
+
+        Raises
+        ------
+        ValueError
+            If a categorical factor has more than two levels: it is several columns of a
+            model, and the map has one row for a factor.
         """
         if not self.design_data:
             return ChartSpec(title="Correlation Map - no design data")
@@ -462,10 +477,21 @@ class CorrelationMapPlot(BasePlot):
         if not factors:
             return ChartSpec(title="Correlation Map - no factor columns")
 
-        frame = _correlations(df.to_numpy(dtype=float), factors)
+        labelled = [name for name in factors if not pd.api.types.is_numeric_dtype(df[name])]
+        many = [f"{name} has {df[name].nunique()}" for name in labelled if df[name].nunique() > 2]
+        if many:
+            msg = (
+                "The correlation map takes a categorical factor of two levels, one column of the model, coded -1 "
+                f"and +1; {', '.join(many)}."
+            )
+            raise ValueError(msg)
+        runs, _ = _coded_runs(df, _categorical_levels([df]))
+        categorical = np.array([name in labelled for name in factors])
+        frame = _correlations(runs, factors, categorical)
         labels = [_pretty_term(term) for term in frame.columns]
         matrix = [[None if math.isnan(v) else float(v) for v in row] for row in frame.to_numpy()]
         k, n = len(factors), len(labels)
+        squares = k - len(labelled)
 
         # Categories run up the y axis, so the terms are listed bottom-up to read top-down, as a matrix does.
         layer = LayerSpec(
@@ -482,7 +508,7 @@ class CorrelationMapPlot(BasePlot):
             },
         )
         line = {"color": DOE_PALETTE["neutral"], "dash": "solid", "width": 1}
-        dividers = [b - 0.5 for b in (k, 2 * k) if b < n]
+        dividers = [b - 0.5 for b in dict.fromkeys((k, k + squares)) if b < n]
         annotations = [
             Annotation(annotation_type=AnnotationType.reference_line, axis=axis, value=value, label="", style=line)
             for b in dividers

@@ -327,6 +327,29 @@ def test_the_correlation_map_renders_in_both_backends():
     assert (option["visualMap"]["min"], option["visualMap"]["max"]) == (-1.0, 1.0)
 
 
+def test_the_correlation_map_takes_a_two_level_categorical_factor():
+    """A column of labels is coded -1 and +1 and has no square (#1579): the map crashed on it before."""
+    rows = [
+        {"A": a, "B": b, "catalyst": "old" if c < 0 else "new"} for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 1)
+    ]
+    spec = create_plot("correlation_map", design_data=rows).to_spec()
+    terms = spec.metadata["terms"]
+    assert terms == ["A", "B", "catalyst", "I(A ** 2)", "I(B ** 2)", "A:B", "A:catalyst", "B:catalyst"]
+    matrix = np.array(spec.panels[0].layers[0].style["z_matrix"], dtype=float)[::-1]
+    assert matrix == pytest.approx(np.eye(len(terms)))  # a full factorial: every pair of terms is orthogonal
+    numeric = [{**row, "catalyst": 1.0 if row["catalyst"] == "old" else -1.0} for row in rows]  # "new" sorts first
+    as_numbers = create_plot("correlation_map", design_data=numeric).to_spec().panels[0].layers[0].style["z_matrix"]
+    assert np.array(as_numbers, dtype=float)[::-1][:3, :3] == pytest.approx(matrix[:3, :3])
+    # two dividers: after the three main effects, and after the two squares
+    assert sorted({a.value for a in spec.panels[0].annotations if a.axis == "x"}) == [2.5, 4.5]
+
+
+def test_the_correlation_map_refuses_a_categorical_factor_of_three_levels():
+    rows = [{"A": a, "grade": g} for a in (-1, 1) for g in ("low", "mid", "high")]
+    with pytest.raises(ValueError, match=r"categorical factor of two levels.*grade has 3"):
+        create_plot("correlation_map", design_data=rows).to_spec()
+
+
 def test_the_correlation_map_without_data_says_so():
     assert "no design data" in create_plot("correlation_map").to_spec().title
     only_response = create_plot("correlation_map", design_data=[{"y": 1.0}, {"y": 2.0}], response_column="y")
