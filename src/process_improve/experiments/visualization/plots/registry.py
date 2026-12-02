@@ -8,9 +8,11 @@ to dispatch by ``plot_type`` string.
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
+from process_improve._warnings import user_stacklevel
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -127,6 +129,28 @@ def _ensure_discovery() -> None:
 # ---------------------------------------------------------------------------
 
 
+#: A hold value beyond this many coded units is taken as a sign of actual (uncoded) units; a rotatable or
+#: orthogonal central composite design's axial runs stay inside it for any usual size.
+_CODED_HOLD_LIMIT = 3.0
+
+
+def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
+    """Warn of numeric hold values far outside the coded range: they read as values in actual units."""
+    beyond = {
+        name: value
+        for name, value in hold_values.items()
+        if isinstance(value, int | float) and abs(value) > _CODED_HOLD_LIMIT
+    }
+    if beyond:
+        warnings.warn(
+            f"hold_values are in coded units (-1 to +1 over a factor's range), and {beyond} lie beyond "
+            f"{_CODED_HOLD_LIMIT:g} coded units: the plot extrapolates the model that far. If they are in actual "
+            "units, give (value - center) / half the range instead.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 class BasePlot(ABC):
     """Abstract base for all DOE plot classes.
 
@@ -144,7 +168,9 @@ class BasePlot(ABC):
     factors_to_plot : list[str] or None
         Factor subset to display.
     hold_values : dict or None
-        Fixed values for non-plotted factors.
+        Fixed values for non-plotted factors, in coded units (-1 to +1 over a factor's
+        range). A value beyond :data:`_CODED_HOLD_LIMIT` coded units warns: it reads as a
+        value in actual units, which the plot would extrapolate to.
     highlight_significant : bool
         Whether to highlight significant effects.
     confidence_level : float
@@ -194,6 +220,7 @@ class BasePlot(ABC):
         self.response_column = response_column
         self.factors_to_plot = factors_to_plot
         self.hold_values = hold_values or {}
+        _warn_of_uncoded_hold_values(self.hold_values)
         self.highlight_significant = highlight_significant
         self.confidence_level = confidence_level
         self.factor_labels = factor_labels or {}

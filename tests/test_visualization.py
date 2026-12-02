@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -2304,13 +2305,12 @@ class TestPerturbationPlotEdgeCases:
         assert "no factors" in spec.title.lower()
 
     def test_quadratic_term_with_hold_values(self, quadratic_coefficients: list) -> None:
-        """Quadratic I(A ** 2) terms curve the sweep; other factors sit at hold values.
+        """Quadratic I(A ** 2) terms curve the sweep; the other factor sits at its hold value, square included.
 
         For factor A at the sweep endpoints, with B held at 0.5:
-        y(-1) = 80 - 5 - 3*0.5 - 4 + 1.5*(-1)*0.5 = 68.75
-        y(+1) = 80 + 5 - 3*0.5 - 4 + 1.5*(+1)*0.5 = 80.25
-        (the I(B ** 2) term contributes 0 because hold values are keyed by
-        factor name, not by transformed term name).
+        y(-1) = 80 - 5 - 3*0.5 - 4 - 2.5*0.25 + 1.5*(-1)*0.5 = 68.125
+        y(+1) = 80 + 5 - 3*0.5 - 4 - 2.5*0.25 + 1.5*(+1)*0.5 = 79.625
+        The held factor's own square, I(B ** 2), is part of the model at the hold point (#1574).
         """
         plot = create_plot(
             "perturbation",
@@ -2320,8 +2320,61 @@ class TestPerturbationPlotEdgeCases:
         )
         spec = plot.to_spec()
         layer_a = next(layer for layer in spec.panels[0].layers if layer.name == "A")
-        assert layer_a.data[0]["predicted"] == pytest.approx(68.75)
-        assert layer_a.data[-1]["predicted"] == pytest.approx(80.25)
+        assert layer_a.data[0]["predicted"] == pytest.approx(68.125)
+        assert layer_a.data[-1]["predicted"] == pytest.approx(79.625)
+
+    def test_every_trace_passes_through_the_prediction_at_the_hold_point(self) -> None:
+        """Three factors held away from the center: each trace, at its own hold value, reads the same response."""
+        levels = np.linspace(-1, 1, 50)
+        hold = {"A": float(levels[40]), "B": float(levels[8]), "C": float(levels[30])}
+        coefficients = [
+            {"term": "Intercept", "coefficient": 400.0},
+            {"term": "A", "coefficient": 20.0},
+            {"term": "B", "coefficient": -12.0},
+            {"term": "C", "coefficient": 8.0},
+            {"term": "I(A ** 2)", "coefficient": -15.0},
+            {"term": "I(B ** 2)", "coefficient": 9.0},
+            {"term": "I(C ** 2)", "coefficient": -30.0},
+            {"term": "A:B", "coefficient": 6.0},
+            {"term": "A:C", "coefficient": -4.0},
+            {"term": "B:C", "coefficient": 11.0},
+        ]
+        a, b, c = hold.values()
+        at_hold = 400 + 20 * a - 12 * b + 8 * c - 15 * a**2 + 9 * b**2 - 30 * c**2 + 6 * a * b - 4 * a * c + 11 * b * c
+        spec = create_plot(
+            "perturbation",
+            analysis_results={"coefficients": coefficients},
+            factors_to_plot=["A", "B", "C"],
+            hold_values=hold,
+        ).to_spec()
+        for layer, position in zip(spec.panels[0].layers, (40, 8, 30), strict=True):
+            assert layer.data[position]["coded_level"] == pytest.approx(hold[layer.name])
+            assert layer.data[position]["predicted"] == pytest.approx(at_hold)
+        assert "Deviation from Center" not in spec.panels[0].x_title
+
+    def test_a_term_belongs_to_the_factor_it_names_not_to_one_whose_name_it_contains(self) -> None:
+        """Factors A and AB: the square of AB is not A's, so A's trace is a straight line."""
+        coefficients = [
+            {"term": "Intercept", "coefficient": 2.0},
+            {"term": "A", "coefficient": 1.0},
+            {"term": "AB", "coefficient": 0.5},
+            {"term": "I(AB ** 2)", "coefficient": 10.0},
+        ]
+        spec = create_plot(
+            "perturbation", analysis_results={"coefficients": coefficients}, factors_to_plot=["A", "AB"]
+        ).to_spec()
+        trace = next(layer for layer in spec.panels[0].layers if layer.name == "A")
+        assert all(point["predicted"] == pytest.approx(2.0 + point["coded_level"]) for point in trace.data)
+        assert "Deviation from Center" in spec.panels[0].x_title  # nothing held away from the center
+
+    def test_hold_values_that_read_as_actual_units_warn(self, quadratic_coefficients: list) -> None:
+        """A hold value of 180 is not a coded level: the plot would extrapolate the model 180 half-ranges out."""
+        results = {"coefficients": quadratic_coefficients}
+        with pytest.warns(UserWarning, match=r"hold_values are in coded units.*'B': 180"):
+            create_plot("perturbation", analysis_results=results, hold_values={"B": 180})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # an axial distance is a coded level
+            create_plot("perturbation", analysis_results=results, hold_values={"B": 1.682})
 
 
 # ---------------------------------------------------------------------------

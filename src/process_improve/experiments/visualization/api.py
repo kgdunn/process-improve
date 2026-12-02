@@ -66,7 +66,9 @@ def visualize_doe(  # noqa: PLR0913
     factors_to_plot : list[str] or None
         Subset of factors to display (2 for contour/interaction).
     hold_values : dict or None
-        Fixed values for factors not being plotted.
+        Fixed values for factors not being plotted, in coded units (-1 to +1 over a
+        factor's range; 0, the center, for a factor not named). A value beyond 3 coded
+        units warns: it reads as a value in actual units.
     highlight_significant : bool
         Auto-highlight significant effects (Pareto / half-normal).
     confidence_level : float

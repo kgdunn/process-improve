@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _evaluate_model
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
 from process_improve.visualization.spec import (
     Annotation,
@@ -229,18 +230,20 @@ class InteractionPlot(BasePlot):
 
 @register_plot("perturbation")
 class PerturbationPlot(BasePlot):
-    """Perturbation plot: one factor at a time, others held at center.
+    """Perturbation plot: one factor at a time, the others held.
 
-    Sweeps each factor from -1 to +1 while holding all others at their
-    center (0 in coded units, or at ``hold_values``).  Requires a fitted
-    model (coefficients from analysis results).
+    Sweeps each factor from -1 to +1 in coded units while every other factor stays at its
+    ``hold_values`` entry, or at the center (0) without one. Each trace is the fitted model
+    along that line, so every trace passes through the model's prediction at the hold point,
+    where the swept factor is at its own hold value. Requires a fitted model (coefficients
+    from analysis results).
 
     Data sources
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` key.
     """
 
-    def to_spec(self) -> ChartSpec:  # noqa: C901, PLR0912
+    def to_spec(self) -> ChartSpec:
         """Build a perturbation ChartSpec.
 
         Returns
@@ -255,43 +258,19 @@ class PerturbationPlot(BasePlot):
         if not factors:
             return ChartSpec(title="Perturbation Plot - no factors")
 
-        # Build a simple model evaluator from coefficients
-        coef_map = {c["term"]: c["coefficient"] for c in coefficients}
-        intercept = coef_map.get("Intercept", 0.0)
-
+        # The model is evaluated at each point's full setting, as the contour and surface plots do it:
+        # a held factor then keeps its own square and its interactions with the other held factors.
+        coef_map = _build_coef_map(coefficients)
         sweep = np.linspace(-1, 1, 50)
         layers: list[LayerSpec] = []
 
         for i, factor in enumerate(factors):
-            predictions = []
-            for x_val in sweep:
-                y_hat = intercept
-                for term, coef in coef_map.items():
-                    if term == "Intercept":
-                        continue
-                    if term == factor:
-                        y_hat += coef * x_val
-                    elif ":" in term:
-                        # Interaction: use hold_values (default 0)
-                        parts = term.split(":")
-                        val = 1.0
-                        for p in parts:
-                            if p == factor:
-                                val *= x_val
-                            else:
-                                val *= self.hold_values.get(p, 0.0)
-                        y_hat += coef * val
-                    elif term.startswith("I(") and factor in term:
-                        # Quadratic term for this factor
-                        y_hat += coef * x_val**2
-                    else:
-                        # Other main effects at hold value
-                        y_hat += coef * self.hold_values.get(term, 0.0)
-                predictions.append(float(y_hat))
-
             data = [
-                {"coded_level": float(x), "predicted": p}
-                for x, p in zip(sweep, predictions)  # noqa: B905
+                {
+                    "coded_level": float(x),
+                    "predicted": float(_evaluate_model(coef_map, {**self.hold_values, factor: x})),
+                }
+                for x in sweep
             ]
             color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
             layer = LayerSpec(
@@ -308,7 +287,7 @@ class PerturbationPlot(BasePlot):
         panel = PanelSpec(
             layers=layers,
             title="Perturbation Plot",
-            x_title="Coded Factor Level (Deviation from Center)",
+            x_title="Coded Factor Level" + ("" if self.hold_values else " (Deviation from Center)"),
             y_title="Predicted Response",
         )
 
