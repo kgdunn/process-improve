@@ -52,6 +52,23 @@ Quick start
    analysis = analyze_omars(design, y)
    print(analysis.success, analysis.active_main_effects)  # True ['A', 'B']
 
+For a design run in blocks, keep its ``Block`` column, or pass ``blocks=``. The blocks
+are fitted as a fixed effect: a difference between blocks is not counted as error and is
+not found as an interaction or a square, and no result changes when every response of
+one block is shifted by a constant. The main effects must be orthogonal to the blocks,
+as a blocked definitive screening design has them.
+
+.. code-block:: python
+
+   from process_improve.experiments import generate_design
+
+   blocked = generate_design(factors, design_type="dsd", n_blocks=2, budget=18, n_center_points=2)
+   runs = blocked.design[[*blocked.factor_names, "Block"]]
+   rng = np.random.default_rng(1)
+   y = 3 * runs["A"] - 2 * runs["B"] + 4 * (runs["Block"] == 2) + rng.normal(0, 0.5, len(runs))
+   analysis = analyze_omars(runs, y)
+   print(analysis.details["n_blocks"], analysis.active_main_effects)  # 2 ['A', 'B']
+
 You can pin an exact run size or search a window:
 
 .. code-block:: python

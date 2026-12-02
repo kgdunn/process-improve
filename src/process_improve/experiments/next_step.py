@@ -632,7 +632,7 @@ def _omars(data: pd.DataFrame, names: list[str], alpha: float) -> dict[str, Any]
     from process_improve.experiments.omars import _has_omars_structure, analyze_omars  # noqa: PLC0415 - one caller
 
     if _nuisance(data):
-        return None  # the staged analysis has no place for blocks
+        return None  # the block contrasts of these runs are not handed to the staged analysis
     if not _has_omars_structure(data[names].to_numpy(dtype=float)):
         return None  # its tests hold only for that structure; checked first, as its search can take long elsewhere
 

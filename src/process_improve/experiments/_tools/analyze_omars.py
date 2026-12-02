@@ -26,7 +26,8 @@ class AnalyzeOmarsInput(BaseModel):
         min_length=3,
         description=(
             "One dict per run with the factor settings, coded or in actual units (each factor is coded from its "
-            "own lowest and highest value), and the response. Example: [{'A': -1, 'B': 0, 'C': 1, 'y': 12.1}, ...]"
+            "own lowest and highest value), and the response. Example: [{'A': -1, 'B': 0, 'C': 1, 'y': 12.1}, ...]. "
+            "For a design run in blocks, keep each run's 'Block': the blocks are fitted as a fixed effect."
         ),
     )
     response_column: str = Field(..., description="Name of the response column in design_matrix.")
@@ -90,7 +91,9 @@ def _model_formula(response: str, result: Any) -> str | None:  # noqa: ANN401
         "interactions and squares, and 'model_formula', the selected model with its factors' main effects, to "
         "pass to analyze_experiment (analysis_type='coefficients', coding='coded') and then optimize_responses. "
         "success is False when the design leaves no degrees of freedom for error (a DSD of an even number of "
-        "factors with one center run): add center runs."
+        "factors with one center run, or a blocked DSD with one center run in each block): add center runs. "
+        "A 'Block' column is fitted as a fixed effect, so a difference between blocks is neither counted as "
+        "error nor found as an interaction or a square."
     ),
     input_model=AnalyzeOmarsInput,
     examples="""
@@ -127,6 +130,7 @@ def analyze_omars_tool(spec: AnalyzeOmarsInput) -> dict[str, Any]:
             force_main_effects=spec.force_main_effects,
             second_order=spec.second_order,
             max_subset_terms=spec.max_subset_terms,
+            blocks=df.get("Block"),
         )
         output = {"factor_names": names, "response_name": spec.response_column, **dataclasses.asdict(result)}
         output["model_formula"] = _model_formula(spec.response_column, result) if result.success else None
