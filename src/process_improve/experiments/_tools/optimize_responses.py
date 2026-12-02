@@ -121,7 +121,8 @@ class OptimizeResponsesInput(BaseModel):
         description=(
             "Region the optimum must lie in, for 'desirability' and 'pareto_front': pass metadata['region'] "
             "from generate_design, so the recommended settings satisfy the design's constraints (and sum "
-            "to 1 for a mixture). The result then reports 'within_region'."
+            "to 1 for a mixture). The result then reports 'within_region'. For a Scheffe mixture model, "
+            "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'."
         ),
     )
     flat_tolerance: float = Field(
@@ -172,7 +173,8 @@ def _as_bounds(
         "Find optimal factor settings for one or multiple responses from fitted experimental models. "
         "Supports several methods: 'desirability' (Derringer-Suich desirability functions for single or "
         "multi-response optimization), 'steepest_ascent' / 'steepest_descent' (move along the gradient "
-        "of a first-order model), 'stationary_point' (locate the optimum of a second-order model), "
+        "of a first-order model), 'stationary_point' (locate the optimum of a second-order model; for a "
+        "Scheffe mixture model, the stationary blend on the simplex, its components summing to 1), "
         "'canonical_analysis' (eigenvalue decomposition to classify the response surface shape), "
         "'ridge_analysis' (trace the best point on spheres of increasing radius from the center, which is "
         "what to use when the stationary point falls outside the region the experiment covered, or is a "

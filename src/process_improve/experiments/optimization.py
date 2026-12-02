@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 import pandas as pd
 from patsy import PatsyError
-from scipy import optimize, special, stats
+from scipy import linalg, optimize, special, stats
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
@@ -289,6 +289,113 @@ def _extract_b_and_B(  # noqa: N802
 
 
 # ---------------------------------------------------------------------------
+# A Scheffe model: its components sum to 1
+# ---------------------------------------------------------------------------
+
+#: What a result says when it was worked on the simplex.
+_SUM_TO_ONE = "the components sum to 1"
+#: How far below zero a component of a stationary blend may be, by rounding, and still be on the simplex.
+_SIMPLEX_EDGE = 1e-9
+
+
+def _is_blend_model(
+    coefficients: list[dict[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+) -> bool:
+    """Whether a second-order model is a Scheffe model of a blend, whose components sum to 1.
+
+    A Scheffe quadratic model has no intercept and no squares: a term for each component and
+    for each pair. Its components are not free to move one at a time, so its surface has no
+    meaning off the simplex, and neither has a stationary point, a gradient or a sphere
+    worked there. A mixture *region* says which factors are the components. Without one, a
+    model of that form in which every factor has its own term is read as a blend of all its
+    factors, which is how :func:`~process_improve.experiments.analyze_experiment` fits one.
+
+    Raises
+    ------
+    ValueError
+        If the model has that form and cannot be read as a blend of all its factors: a
+        factor with no term of its own (the form of a mixture model crossed with process
+        factors), or a region that is not a mixture of these factors.
+    """
+    terms = [parts for parts, _ in _parsed_terms(coefficients, factor_names, max_order=2)]
+    pairs = [parts for parts in terms if len(parts) == 2]
+    crossed = any(first != second for first, second in pairs)
+    if not crossed or () in terms or any(first == second for first, second in pairs):
+        return False  # no cross-product, or an intercept or a square: not a Scheffe quadratic model
+    alone = {parts[0] for parts in terms if len(parts) == 1}
+    is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
+    if alone == set(factor_names) and (region is None or is_mixture):
+        return True
+    msg = (
+        f"The model has no intercept and no squared terms, the form of a Scheffe model of a blend, but {method!r} "
+        "cannot read it as a blend of all its factors"
+        + (f": {sorted(set(factor_names) - alone)} have no term of their own" if alone != set(factor_names) else "")
+        + ". For a mixture with process factors, or a mixture region with other factors, use method='desirability' "
+        "with the region."
+    )
+    raise ValueError(msg)
+
+
+#: What 'canonical_analysis' says of a blend, in place of forms written for factors that move one at a time.
+_NO_CANONICAL_FORM_OF_A_BLEND = (
+    "The model is a Scheffe model of a blend: its components sum to 1, so the canonical forms, which are written "
+    "for factors that move one at a time, do not describe it. 'stationary_point' gives the stationary blend, "
+    "its kind and the eigenvalues in the free directions of the simplex."
+)
+
+
+def _blend_for_method(
+    coefficients: list[dict[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+) -> DesignRegion | bool:
+    """Return whether *method* is to work on the simplex: False, True, or the mixture region to work in.
+
+    The stationary point of a blend is found on the simplex. A path of steepest ascent and a
+    ridge analysis step off it, so they refuse a blend.
+
+    Raises
+    ------
+    ValueError
+        If the model is a Scheffe model and *method* is ``"steepest_ascent"``,
+        ``"steepest_descent"`` or ``"ridge_analysis"``, or the model cannot be read as a blend
+        of all its factors (:func:`_is_blend_model`).
+    """
+    if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
+        return False
+    if method not in {"stationary_point", "canonical_analysis"}:
+        msg = (
+            f"The model is a Scheffe model of a blend, whose components sum to 1; {method!r} moves each factor "
+            "on its own and would leave the simplex. Use method='stationary_point' for the stationary blend, or "
+            "method='desirability' with the mixture region to optimize."
+        )
+        raise ValueError(msg)
+    return True if region is None else region
+
+
+def _on_the_simplex(b0: float, b: np.ndarray, B: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
+    """Write a blend's surface ``b0 + b'x + x'Bx`` in the ``q - 1`` free directions of the simplex.
+
+    With ``x = c + Z t``, where ``c`` is the centroid and the columns of ``Z`` are an
+    orthonormal basis of the directions whose components sum to zero, the surface is
+    ``b0* + b*'t + t'B*t`` with ``B* = Z'BZ``, ``b* = Z'(b + 2Bc)`` and
+    ``b0* = b0 + b'c + c'Bc``. A step ``t`` is as long as the change in the blend it makes,
+    and the eigenvalues of ``B*`` do not depend on the basis chosen.
+
+    Returns
+    -------
+    tuple
+        ``b0*``, ``b*``, ``B*`` and ``Z``.
+    """
+    centroid = np.full(len(b), 1.0 / len(b))
+    basis = linalg.null_space(np.ones((1, len(b))))
+    return (
+        float(b0 + b @ centroid + centroid @ B @ centroid),
+        basis.T @ (b + 2.0 * B @ centroid),
+        basis.T @ B @ basis,
+        basis,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Stationary point
 # ---------------------------------------------------------------------------
 
@@ -394,10 +501,13 @@ def _find_stationary_point(
     factor_ranges: dict[str, dict[str, float]] | None = None,
     search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None = None,
     flat_tolerance: float = _FLAT_EIGENVALUE_TOL,
+    blend: DesignRegion | bool = False,
 ) -> dict[str, Any]:
     """Find the stationary point of a second-order response surface model.
 
-    Solves ``2*B*x_s + b = 0`` for ``x_s``.
+    Solves ``2*B*x_s + b = 0`` for ``x_s``. For a Scheffe model of a *blend* it is solved in
+    the free directions of the simplex (:func:`_on_the_simplex`), so the stationary point
+    is a blend: its components sum to 1.
 
     Parameters
     ----------
@@ -418,6 +528,13 @@ def _find_stationary_point(
     flat_tolerance : float
         An eigenvalue of ``B`` at most this share of the largest in size is
         read as zero, a direction along which the surface is flat.
+    blend : DesignRegion or bool
+        ``True`` for a Scheffe model of a blend (:func:`_is_blend_model`), or its mixture
+        region, whose limits then decide ``inside_design_space``; without a region a blend
+        is inside when no component is negative. The point is in proportions, the
+        ``eigenvalues`` are the ``q - 1`` of ``B`` in the free directions of the simplex,
+        a ridge's point is the one nearest the centroid, and ``constraint`` says that the
+        components sum to 1. *search_bounds* and *factor_ranges* are not used.
 
     Returns
     -------
@@ -447,14 +564,22 @@ def _find_stationary_point(
     if np.allclose(B, 0):
         return {"error": "Model has no quadratic or interaction terms - cannot find stationary point."}
     _refuse_unused_factors(coefficients, factor_names)
+    basis = None
+    if blend is not False:
+        b0, b, B, basis = _on_the_simplex(b0, b, B)
 
     eigenvalues, eigenvectors = _eigen_by_size(B)
     shape = _surface_shape(b, eigenvalues, eigenvectors, flat_tolerance)
     if shape.drifts:
+        follow = (
+            "method='desirability' with the region"
+            if basis is not None
+            else "'ridge_analysis' or steepest ascent/descent"
+        )
         return {
             "error": (
                 "No stationary point: B has a zero eigenvalue and the linear terms keep the response changing along "
-                "its eigenvector (a rising ridge). Use 'ridge_analysis' or steepest ascent/descent to follow it."
+                f"its eigenvector (a rising ridge). Use {follow} to follow it."
             ),
             "classification": shape.classification,
             "eigenvalues": [float(e) for e in eigenvalues],
@@ -471,9 +596,18 @@ def _find_stationary_point(
 
     # Is the stationary point inside the region the experiment covered? The
     # default region is the factorial cube; a central composite design reaches
-    # further, so its axial distance can be supplied via search_bounds.
-    region = _resolve_search_bounds(search_bounds, factor_names)
-    inside_design_space = bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
+    # further, so its axial distance can be supplied via search_bounds. A blend
+    # is inside its mixture region, or inside the simplex: no component negative.
+    if basis is not None:
+        x_s = 1.0 / len(factor_names) + basis @ x_s
+        if blend is True:
+            inside_design_space = bool(np.all(x_s >= -_SIMPLEX_EDGE))
+        else:
+            columns = [factor_names.index(name) for name in blend.names]  # type: ignore[union-attr]
+            inside_design_space = bool(blend.feasible(x_s[None, columns])[0])  # type: ignore[union-attr]
+    else:
+        region = _resolve_search_bounds(search_bounds, factor_names)
+        inside_design_space = bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
 
     result: dict[str, Any] = {
         "stationary_point_coded": {n: float(x_s[i]) for i, n in enumerate(factor_names)},
@@ -486,8 +620,9 @@ def _find_stationary_point(
         result["ridge_of"] = shape.ridge_of
     if note := _nearly_flat_note(eigenvalues, shape):
         result["classification_note"] = note
-
-    if factor_ranges:
+    if basis is not None:
+        result["constraint"] = _SUM_TO_ONE  # the point is in proportions already: no other units to give
+    elif factor_ranges:
         result["stationary_point_actual"] = _coded_to_actual(result["stationary_point_coded"], factor_ranges)
 
     return result
@@ -2740,8 +2875,19 @@ def optimize_responses(  # noqa: PLR0913
         constraints apply on top of *search_bounds*. For a mixture region the
         factors are the proportions the Scheffé model was fitted on, their bounds
         replace *search_bounds*, and the optimum sums to 1. The desirability
-        result then carries ``within_region``. Other methods ignore it, with a
-        warning.
+        result then carries ``within_region``. For a Scheffé model,
+        ``"stationary_point"`` and ``"canonical_analysis"`` take the mixture
+        region too: its limits decide ``inside_design_space``. Other methods
+        ignore it, with a warning.
+
+        A Scheffé quadratic model (no intercept, no squares, a term for each
+        component and for each pair) is the model of a blend, whose components
+        sum to 1. ``"stationary_point"`` solves it on the simplex: the point is a
+        blend, classified by the curvature in the directions that keep the
+        total, with ``constraint`` saying so; without a region, the blend is
+        inside when no component is negative. ``"canonical_analysis"`` gives
+        that stationary point and no canonical forms, which are written for
+        factors that move one at a time.
 
         The desirability result also carries ``proven_optimal``: whether no
         setting of the region scores higher than the one reported, to one
@@ -2808,7 +2954,10 @@ def optimize_responses(  # noqa: PLR0913
     ValueError
         If *method* is unknown, if *flat_tolerance* is not in [0, 1), if
         *fitted_models* is empty or a model lacks ``"coefficients"`` or
-        ``"factor_names"``, if ``"stationary_point"`` or ``"canonical_analysis"``
+        ``"factor_names"``, if ``"steepest_ascent"``, ``"steepest_descent"`` or
+        ``"ridge_analysis"`` gets a Scheffé model of a blend (they would leave the
+        simplex), if a model of that form cannot be read as a blend of all its
+        factors, if ``"stationary_point"`` or ``"canonical_analysis"``
         gets a factor name that no model term uses, if a single-response method
         (``"stationary_point"``, ``"canonical_analysis"``, ``"steepest_ascent"``,
         ``"steepest_descent"``, ``"ridge_analysis"``) gets more than one model, if
@@ -2856,18 +3005,23 @@ def optimize_responses(  # noqa: PLR0913
     coefficients = fitted_models[0]["coefficients"]
 
     result: dict[str, Any] = {"method": method, "factor_names": factor_names}
-    region = _region_for_method(region, method)
+    blend = _blend_for_method(coefficients, factor_names, region, method)
+    region = None if blend is not False else _region_for_method(region, method)
 
     if method == "stationary_point":
         result["stationary_point"] = _find_stationary_point(
-            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance
+            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance, blend
         )
 
     elif method == "canonical_analysis":
-        result["canonical_analysis"] = _canonical_analysis(coefficients, factor_names, flat_tolerance)
+        result["canonical_analysis"] = (
+            {"error": _NO_CANONICAL_FORM_OF_A_BLEND}
+            if blend is not False
+            else _canonical_analysis(coefficients, factor_names, flat_tolerance)
+        )
         # Also include the stationary point for context
         result["stationary_point"] = _find_stationary_point(
-            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance
+            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance, blend
         )
 
     elif method in ("steepest_ascent", "steepest_descent"):
