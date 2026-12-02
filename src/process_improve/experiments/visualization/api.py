@@ -154,10 +154,16 @@ def main_effects_plot(
 ) -> go.Figure:
     """Generate a main-effects plot from a fitted model or a design DataFrame.
 
-    For each factor, the mean response at every observed level is drawn
-    as a line.  A flat line indicates no main effect; a steep line
-    indicates a strong one.  The grand mean is shown as a horizontal
-    dotted reference line.
+    Each factor has a panel of its own, on its own axis and in its own units
+    (a category axis for a factor given as labels), and the panels share one
+    response axis.  In each, the runs are points and a line joins the mean
+    response at every level: a flat line indicates no main effect, a steep
+    line a strong one.  The grand mean is a dotted line across each panel.
+
+    The line is dashed where the level means also differ by the other
+    factors' squares, as in a definitive screening design or a two-level
+    design with center runs: a bend in it is then not that factor's
+    curvature alone, and the figure's title says so.
 
     Parameters
     ----------
@@ -175,8 +181,8 @@ def main_effects_plot(
         factors from the formula; for a DataFrame they are all columns
         other than *response_column*.
     factor_labels : dict, optional
-        Mapping ``{factor_symbol: full_name}`` used for legend entries
-        (e.g. ``{"A": "Temperature [°C]"}``).
+        Mapping ``{factor_symbol: full_name}`` used for the panels' axis
+        titles and legend entries (e.g. ``{"A": "Temperature [°C]"}``).
 
     Returns
     -------
