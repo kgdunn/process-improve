@@ -272,8 +272,13 @@ class BasePlot(ABC):
         Returns
         -------
         dict[str, float]
-            Term name → effect value.
+            Term name → effect value. Where Lenth's method rotated a non-orthogonal model's
+            columns to orthogonal contrasts, those are the effects: its margins judge them,
+            not the fitted coefficients, which are not separate estimates there.
         """
+        lenth = self.analysis_results.get("lenth_method") or {}
+        if lenth.get("contrasts") == "orthogonal":
+            return {entry["term"]: entry["effect"] for entry in lenth["effects"]}
         return dict(self.analysis_results.get("effects", {}))
 
     def _get_coefficients(self) -> list[dict[str, Any]]:

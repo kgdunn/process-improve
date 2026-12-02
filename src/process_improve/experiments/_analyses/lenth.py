@@ -66,6 +66,9 @@ def _orthogonal_contrasts(
 ) -> tuple[list[str], np.ndarray, list[bool], list[str]] | None:
     """Rotate a non-orthogonal model's columns to orthogonal contrasts, or return None when they are orthogonal.
 
+    The columns are judged beside the intercept and the blocks: the squares of a three-level
+    factorial are orthogonal to its other terms once centred, so its coefficients stand.
+
     The columns enter one at a time, in the order of :func:`_entry_order`, after the
     intercept and the blocks. Each is made orthogonal to those already entered (Gram-Schmidt)
     and scaled to unit length, ``q_j``; its contrast is ``q_j' y / sqrt(N)``, which for a
@@ -107,9 +110,8 @@ def _orthogonal_contrasts(
     lengths = np.linalg.norm(alone, axis=0)
     unit = np.divide(alone, lengths, out=np.zeros_like(alone), where=lengths > 0)
     gram = unit.T @ unit
-    changed_by_nuisance = lengths < (1 - _ADDS_NOTHING) * np.linalg.norm(terms, axis=0)
-    if not changed_by_nuisance.any() and np.abs(gram - np.diag(np.diag(gram))).max() < _ADDS_NOTHING:
-        return None  # orthogonal to each other, to the intercept and to the blocks: nothing to rotate
+    if lengths.all() and np.abs(gram - np.diag(np.diag(gram))).max() < _ADDS_NOTHING:
+        return None  # orthogonal to each other beside the intercept and the blocks: the coefficients are separate
 
     entered: list[str] = []
     effects: list[float] = []
@@ -143,9 +145,9 @@ def _run_lenth_method(
     chain's effect shared out between them. The ``blocks`` contrasts are not factor
     effects and are left out.
 
-    When the columns are not orthogonal (to each other, to the intercept or to the blocks),
-    the coefficients are correlated, of unequal variance and, with more terms than the runs
-    can estimate, not unique. The effects are then the orthogonal contrasts of
+    When the columns are not orthogonal to each other beside the intercept and the blocks,
+    the coefficients are correlated and, with more terms than the runs can estimate, not
+    unique. The effects are then the orthogonal contrasts of
     :func:`_orthogonal_contrasts`, in their order of entry; the result says so with
     ``contrasts="orthogonal"``, flags each effect that the earlier terms changed, lists the
     terms ``left_out``, and carries a ``lenth_note``.

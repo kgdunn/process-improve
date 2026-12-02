@@ -2727,6 +2727,7 @@ class TestLenthDefinition:
             coefficients=effects / 2, spans=pd.Series(2.0, index=effects.index)
         )  # -1/+1 columns
         monkeypatch.setattr(lenth_module, "estimable_effects", lambda _fit: estimable)
+        monkeypatch.setattr(lenth_module, "_orthogonal_contrasts", lambda _fit, _blocks: None)  # orthogonal columns
         out = lenth_module._run_lenth_method(None)["lenth_method"]
         # s0 = 1.5 * 2 = 3, and 7.5 = 2.5 s0 exactly: not strictly below, so it is trimmed.
         assert out["PSE"] == 2.25
