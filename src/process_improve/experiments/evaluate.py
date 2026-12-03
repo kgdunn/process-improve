@@ -1329,8 +1329,8 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     Returns ``terms`` (the ``model_terms``, then the ``alias_terms``), the ``matrix`` of
     correlations from -1 to +1 (nested lists), and the largest size between two different
     terms: over every pair (``max_abs_r``), between two main-effect columns
-    (``max_abs_r_main_effects``), and between a term of the model and a term outside it
-    (``max_abs_r_model_and_alias``).
+    (``max_abs_r_main_effects``; a covariate's column and a block's count as such), and between
+    a term of the model and a term outside it (``max_abs_r_model_and_alias``).
     """
     kept = [i for i, name in enumerate(ctx.column_names) if _term_order(name) != 0]
     X2, alias_terms = _alias_columns(ctx)

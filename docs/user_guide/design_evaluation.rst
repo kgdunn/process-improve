@@ -169,11 +169,11 @@ interactions of the other factors. The result has:
 - ``constant_terms``: the terms that do not vary over the runs, such as each square of a
   two-level design. They have no correlation: their entries of the matrix are ``None``.
 
-A covariate, a block or a time trend named in the model is a column like any other, and a
-categorical factor of three or more levels is coded in orthogonal contrasts, as for the alias
-matrix, so a design that runs every level equally often has uncorrelated columns for it. The
-metric needs no inverse of :math:`X^\top X`: it is there for a design of fewer runs than terms,
-where the alias matrix is not.
+A covariate, a block or a time trend named in the model is a column like any other, counted
+with the main effects. A categorical factor of three or more levels is coded in orthogonal
+contrasts, as for the alias matrix, so a design that runs every level equally often has
+uncorrelated columns for it. The metric needs no inverse of :math:`X^\top X`: it is there for a
+design of fewer runs than terms, where the alias matrix is not.
 
 Term correlation
 ~~~~~~~~~~~~~~~~~
