@@ -157,6 +157,9 @@ below are the ones most often got wrong in an agent session.
 - **No em-dashes** (U+2014) anywhere: docs, docstrings, comments, commit messages,
   PR descriptions, Markdown, reStructuredText or YAML prose. Use a hyphen, a
   semicolon, or split the sentence.
+- **Never use "share" or "shares" to mean a fraction**, in code, docs, the app or
+  messages: say "fraction" (a recipe's parts are fractions that add up to 1.0).
+  "Share" as a verb is fine.
 
 ## Making a change
 

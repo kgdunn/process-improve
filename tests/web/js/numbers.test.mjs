@@ -116,7 +116,7 @@ describe("the significance level", () => {
 describe("the triangle of three of four components or more", () => {
   afterEach(() => setDecimalMark("period"));
 
-  test("its caption names the components held and their shares, short and in the reader's mark", () => {
+  test("its caption names the components held and their fractions, short and in the reader's mark", () => {
     assert.equal(heldWords({ Wax: 0.25 }), "Wax held at 0.25");
     assert.equal(heldWords({ Wax: 0.2, Salt: 0.0333333 }), "Wax at 0.2 and Salt at 0.0333 held");
     assert.equal(heldWords({ A: 0.1, B: 0.2, C: 0.3 }), "A at 0.1, B at 0.2 and C at 0.3 held");

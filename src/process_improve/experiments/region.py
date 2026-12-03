@@ -988,11 +988,11 @@ class DesignRegion:
         the default ``2**14`` points it is within about 0.005 of the exact share for the
         regions of a few factors that limits describe.
 
-        For a mixture region the share is of the blends the components' ranges allow (the
+        For a mixture region the fraction is of the blends the components' ranges allow (the
         whole simplex when every range is 0 to 1), and it is exact: a mixture's constraints
         are straight, so it is the volume of the polytope they leave over that of the
         polytope the ranges leave, each the hull of its extreme vertices (#810). A
-        mixture-process region is the product of its two parts, so its share is the product
+        mixture-process region is the product of its two parts, so its fraction is the product
         of theirs.
 
         Parameters
@@ -1004,7 +1004,7 @@ class DesignRegion:
         Returns
         -------
         float
-            The share of the box, or of the mixtures, between 0 and 1.
+            The fraction of the box, or of the mixtures, between 0 and 1.
 
         Raises
         ------
@@ -1060,7 +1060,7 @@ class DesignRegion:
         return None if points is None else float(np.mean(self.feasible(points)))
 
     def _mixture_share(self, n_samples: int) -> float:
-        """Return the share of the blends the components' ranges allow that the constraints leave, exactly (#810).
+        """Return the fraction of the blends the components' ranges allow that the constraints leave, exactly (#810).
 
         A mixture's constraints are straight, so both are polytopes, each the hull of its extreme vertices.
         A mixture-process region's share is the product of its parts' shares.

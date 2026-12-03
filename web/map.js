@@ -333,7 +333,7 @@ function ringRules(z, px, overview, dot) {
   const inks = [css("--accent"), ...BOOKS.map((_, k) => css(`--map-book${k + 2}`))], track = css("--line");
   const disc = ink => asImage(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${ink}"/></svg>`);
   const discs = [disc(css("--panel")), disc(css("--map-bubble"))];
-  // A topic's sector is filled as far as the share of the topic's terms, of those drawn, that the book has.
+  // A topic's sector is filled as far as the fraction of the topic's terms, of those drawn, that the book has.
   const share = id => { const all = DATA.nodes.filter(n => n.cluster === id && onMap.has(n.id));
     return BOOKS.map(b => (all.length ? all.filter(n => termBooks.get(n.id).includes(b)).length / all.length : 0)); };
   const taken = [];
@@ -1089,7 +1089,7 @@ function renderHow() {
       read against the map, named ${inBooks(BOOKS)} here. Switch "Compare books" on above the map ("Compare", on a phone): the lines go, the kinds of term
       keep their shapes and give up their colours, and a ring around each topic and each term says which books have it.
       A ring has one part for each book, clockwise from the top: ${RING_NAMES.map(n => n.replace("This", "this")).join(", ")}. A term's part is in the book's colour when
-      that book has the term. A topic's part is in the book's colour as far round as the share of the topic's terms
+      that book has the term. A topic's part is in the book's colour as far round as the fraction of the topic's terms
       that book has. Tap a term to see its own lines again.</p>` : ""}
 
     <h3>3. How the topics are found</h3>

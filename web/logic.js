@@ -1112,7 +1112,7 @@ export const STANDOUTS = [
   ["power_quadratic", "power for curvature"],
 ];
 
-/** How close to the best value a design's must be, as a share of the best, to share the lead on a measure. */
+/** How close to the best value a design's must be, as a fraction of the best, to share the lead on a measure. */
 export const STANDOUT_TIE = 0.01;
 
 /**
@@ -1390,7 +1390,7 @@ export function runSheetCsv(design, results) {
 /** A number to three figures, as a finding says one: 7.9, 12.6, 1230. */
 const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrecision(digits))));
 
-/** A share as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
+/** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
 export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 99%" : `${Math.round(share * 100)}%`);
 
 /** A quantity with its units after it, or alone. */
@@ -1554,7 +1554,7 @@ export const CHARTS = {
     title: "Fitted response over the blends",
     /**
      * With the best blend found, a star marks it (``starred``). Of four components or more, the triangle is of three,
-     * the others held (``blendHeld``, each name with its share): its corners are where one of the three takes all they share.
+     * the others held (``blendHeld``, each name with its fraction): its corners are where one of the three takes all they share.
      */
     caption: (_, { starred = false, blendHeld = null, process = false } = {}) =>
       (blendHeld
@@ -1573,9 +1573,9 @@ export const CHARTS = {
     /** With the best blend found, the lines go through it and a star marks it (``starred``); else through the reference blend. */
     caption: (_, { starred = false } = {}) =>
       starred
-        ? "Each line changes one component's share of the best blend while the others keep their proportions to each " +
+        ? "Each line changes one component's fraction of the best blend while the others keep their proportions to each " +
           "other; the lines cross at the best blend, which the star marks."
-        : "Each line changes one component's share of the reference blend, the centroid of the design's blends, while " +
+        : "Each line changes one component's fraction of the reference blend, the centroid of the design's blends, while " +
           "the others keep their proportions to each other; the lines cross at the reference blend.",
   },
   residuals: {
@@ -2234,7 +2234,7 @@ export function insertAt(text, start, end, piece) {
 
 /**
  * A percent to ``digits`` decimals, a half to the even neighbor. Rounding a half up writes an eighth and
- * the seven eighths it leaves as 13% and 88%; to the even neighbor they are 12% and 88%, so a share and
+ * the seven eighths it leaves as 13% and 88%; to the even neighbor they are 12% and 88%, so a fraction and
  * what it leaves always sum to 100%.
  */
 function evenPercent(percent, digits) {
@@ -2245,8 +2245,8 @@ function evenPercent(percent, digits) {
 }
 
 /**
- * A share of the factors' ranges as the page writes it: a whole percent, a tenth within 1% of none or of
- * all, and never a false 0% or 100%. A share and what it leaves sum to 100%, so a lone limit's "rules out"
+ * A fraction of the factors' ranges as the page writes it: a whole percent, a tenth within 1% of none or of
+ * all, and never a false 0% or 100%. A fraction and what it leaves sum to 100%, so a lone limit's "rules out"
  * agrees with the "leave" written beside it.
  */
 export function shareText(share) {
@@ -2258,7 +2258,7 @@ export function shareText(share) {
 }
 
 /**
- * What one limit does over the factors' ranges, as the panel says it under the limit: the share it rules
+ * What one limit does over the factors' ranges, as the panel says it under the limit: the fraction it rules
  * out and how many corners of the ranges, from api_limits' description of it. "" for a limit that cannot be
  * read, which says its problem instead.
  */
@@ -2293,7 +2293,7 @@ export function limitEffect(entry, probes) {
 const inUnits = (value, units) => `${marked(String(Number(Number(value).toPrecision(4))))}${units ? ` ${units}` : ""}`;
 
 /**
- * What all the limits leave of the factors' ranges, a sentence each, from api_limits' reply: the share
+ * What all the limits leave of the factors' ranges, a sentence each, from api_limits' reply: the fraction
  * kept, whether the center of the ranges can still be run, and each range they narrow, in the factors'
  * units. Each is ``{text, error}``. A refusal that holds the brief back comes first, unless it is a
  * limit's own problem, which is said under that limit.
@@ -2517,7 +2517,7 @@ export function printedLike(value, printed) {
   return value.toFixed(Math.min(8, decimals.length + 1));
 }
 
-/** A plan above this share of a field's experiments is larger than most, below its complement smaller than most. */
+/** A plan above this fraction of a field's experiments is larger than most, below its complement smaller than most. */
 const MOST = 0.75;
 
 /**

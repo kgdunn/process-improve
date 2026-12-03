@@ -579,7 +579,7 @@ export function settingColour(value) {
 /** Whether a factor is categorical with more than two labels: its coded settings are places in its list of labels. */
 export const manyLabels = (factor) => factor?.type === "categorical" && (factor.levels?.length ?? 0) > 2;
 
-/** How near a coded setting must sit to a label's place, as a share of the step between two labels. */
+/** How near a coded setting must sit to a label's place, as a fraction of the step between two labels. */
 const LABEL_NEAR = 0.25;
 
 /**

@@ -300,9 +300,9 @@
         <fieldset id="factors-are" class="factors-are">
           <legend class="sr">What the factors are</legend>
           <label><input type="radio" name="factors-are" value="settings" checked><span>Settings, each set on its own</span></label>
-          <label><input type="radio" name="factors-are" value="recipe"><span>Parts of a recipe: their shares add up to 100%</span></label>
+          <label><input type="radio" name="factors-are" value="recipe"><span>Mixture/recipe: specify fractions that add up to 1.0</span></label>
         </fieldset>
-        <p id="recipe-hint" class="hint" hidden>A share is a proportion: type 0.2 for 20%. A blank Lower is none of the
+        <p id="recipe-hint" class="hint" hidden>Type each part as a fraction: 0.2 for 20%. A blank Lower is none of the
           recipe, and a blank Upper all of it.</p>
         <table class="factors" id="factors">
           <thead><tr><th>Factor name</th><th>Type</th><th id="h-low">Low</th><th id="h-high">High</th><th>Units</th><th><span class="sr">Remove</span></th></tr></thead>
@@ -318,7 +318,7 @@
         <!-- Each numeric factor's possible range (#1322): closed until a study has one, as the limits below are. -->
         <details id="possible" class="known possible">
           <summary>What each factor can be set to <span class="hint">(optional)</span> <span id="possible-count" class="badge" hidden></span></summary>
-          <p class="hint">A pressure cannot go below zero, nor a share past 100. The path of steepest ascent stops
+          <p class="hint">A pressure cannot go below zero, nor a fraction past 1. The path of steepest ascent stops
             before a setting past these, the next study's ranges stay inside them, and
             <button type="button" class="link stage-link stage-learn" data-go="learn">Learn</button> adds no run outside them.</p>
           <div class="scroll"><table class="data possible-table">

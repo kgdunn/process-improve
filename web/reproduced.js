@@ -189,7 +189,7 @@ function drawReasons() {
 
 // ---------------------------------------------------------------- a row for each source
 /**
- * A source's row: its name, its numbers recomputed, a bar of them by state and the share that match. It opens
+ * A source's row: its name, its numbers recomputed, a bar of them by state and the fraction that match. It opens
  * onto its counts by reason, how many of its cases match in every number, and the way to its own page.
  */
 function shelfRow(row) {
