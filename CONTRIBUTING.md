@@ -743,6 +743,9 @@ number is.
 so a release that skips step 2 fails loudly rather than shipping a wrong
 version.
 
+If a step after the upload to PyPI fails, re-run the failed job. The upload skips the files PyPI
+already has, and the release step makes or updates the GitHub release.
+
 ### What counts as a breaking change
 
 A change is breaking if any of these are true:

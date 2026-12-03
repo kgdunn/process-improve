@@ -157,6 +157,11 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           attestations: true
+          # A re-run after a later step fails (v2.7.1's release page did), and the
+          # workflow_dispatch republish path, find the files on PyPI already: skip
+          # them rather than stop before the release step. PyPI never takes a
+          # changed file under an existing name, so nothing can be replaced.
+          skip-existing: true
 
       - name: Extract release notes from CHANGELOG.md
         # ENG-21 (#303) sub-item 4: the GitHub release page mirrors the
