@@ -97,7 +97,7 @@ def _axes_with_inertia(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.n
     """Return the singular values and the signed left and right singular vectors of every axis with inertia.
 
     An axis whose inertia, its squared singular value, is at most :data:`_NULL_INERTIA`
-    is dropped, because every relative quantity on it (its share, the contributions to
+    is dropped, because every relative quantity on it (its fraction, the contributions to
     it) would be noise divided by noise. So no vector past the rank is ever read.
     """
     left, singular, right_t = np.linalg.svd(matrix, full_matrices=False)  # pragma: no mutate - see the docstring
@@ -141,17 +141,17 @@ class CA(TransformerMixin, BaseEstimator):
     total_inertia_ : float
         Total inertia of the table, over every axis, kept or not: :math:`\chi^2 / n`.
     explained_inertia_ : np.ndarray of shape (n_components,)
-        Share of the total inertia on each kept axis.
+        Fraction of the total inertia on each kept axis.
     row_masses_, column_masses_ : pd.Series
         Marginal proportions of the table.
     row_coordinates_, column_coordinates_ : pd.DataFrame
         Principal coordinates, one row per category, one column per axis.
     row_contributions_, column_contributions_ : pd.DataFrame
-        Share of each axis's inertia contributed by each category; each column sums
+        Fraction of each axis's inertia contributed by each category; each column sums
         to 1. A category that contributes little to an axis is not what defines it,
         however far out it plots.
     row_cos2_, column_cos2_ : pd.DataFrame
-        Squared cosine of each category with each axis: the share of that category's
+        Squared cosine of each category with each axis: the fraction of that category's
         own inertia the axis represents. A category that plots near the origin with
         a low cos2 is not "average", it is poorly represented on these axes.
 
@@ -476,7 +476,7 @@ class MCA(CA):
 
     The raw eigenvalues of an indicator matrix are notoriously pessimistic: with
     :math:`Q` variables, much of the inertia is an artifact of the coding, and the
-    first axes look as if they explain a small share when they explain nearly all of
+    first axes look as if they explain a small fraction when they explain nearly all of
     the real association. ``correction`` reports that share honestly.
 
     Parameters
@@ -485,22 +485,22 @@ class MCA(CA):
         Number of axes to keep, default 2. At most :math:`J - Q` axes carry inertia,
         with :math:`J` the total number of levels.
     correction : {None, "benzecri", "greenacre"}, optional
-        How to express each axis's share of the inertia:
+        How to express each axis's fraction of the inertia:
 
-        - ``None`` (default): the raw shares of the indicator matrix's inertia.
+        - ``None`` (default): the raw fractions of the indicator matrix's inertia.
         - ``"benzecri"``: each eigenvalue above :math:`1/Q` becomes
-          :math:`(Q/(Q-1))^2 (\lambda - 1/Q)^2`, the rest zero, and shares are taken of
+          :math:`(Q/(Q-1))^2 (\lambda - 1/Q)^2`, the rest zero, and fractions are taken of
           their sum. Known to be optimistic.
-        - ``"greenacre"``: the same adjusted eigenvalues as a share of the adjusted
+        - ``"greenacre"``: the same adjusted eigenvalues as a fraction of the adjusted
           total inertia :math:`\frac{Q}{Q-1}(\sum \lambda^2 - (J-Q)/Q^2)`, the sum taken
-          over *every* axis. More conservative; the shares need not sum to 100%.
+          over *every* axis. More conservative; the fractions need not sum to 100%.
 
     Attributes
     ----------
     corrected_eigenvalues_ : np.ndarray of shape (n_components,)
         The eigenvalues after ``correction``; the raw ones when it is None.
     corrected_explained_inertia_ : np.ndarray of shape (n_components,)
-        Share of the (corrected) inertia on each kept axis.
+        Fraction of the (corrected) inertia on each kept axis.
     variables_ : list[str]
         The categorical variables, in the order they were encoded.
 
@@ -579,7 +579,7 @@ class MCA(CA):
         # coding forces: every corrected eigenvalue is zero, and so is its total. That is
         # a finding, reported as zero shares. Rounding leaves an eigenvalue of exactly 1/Q
         # a few 1e-16 either side of it, so the total is then noise near 1e-32 (or 1e-16
-        # for Greenacre's difference), never above an axis's null inertia: its shares would
+        # for Greenacre's difference), never above an axis's null inertia: its fractions would
         # be noise over noise, 100% on one axis.
         unassociated = total <= _NULL_INERTIA  # pragma: no mutate - < differs only at a total of exactly 1e-12
         self.corrected_explained_inertia_ = (
@@ -671,7 +671,7 @@ class FAMD(TransformerMixin, BaseEstimator):
     total_inertia_ : float
         Numeric columns plus, for each categorical column, its levels minus one.
     explained_inertia_ : np.ndarray of shape (n_components,)
-        Share of the total inertia on each kept axis.
+        Fraction of the total inertia on each kept axis.
     numeric_, categorical_ : list[str]
         How each column was treated.
     row_coordinates_ : pd.DataFrame
@@ -680,10 +680,10 @@ class FAMD(TransformerMixin, BaseEstimator):
         One row per numeric column and per categorical level (``"variable=level"``):
         for a numeric column, its correlation with the axis.
     row_contributions_, column_contributions_ : pd.DataFrame
-        Share of each axis's inertia from each observation, and from each numeric
+        Fraction of each axis's inertia from each observation, and from each numeric
         column or level; each column sums to 1.
     row_cos2_ : pd.DataFrame
-        Share of each observation's own inertia each axis represents.
+        Fraction of each observation's own inertia each axis represents.
 
     References
     ----------
@@ -898,7 +898,7 @@ class MFA(TransformerMixin, BaseEstimator):
     :class:`~process_improve.multivariate.methods.MBPCA` answers a related question
     with a different weighting: it gives each block the same *total* inertia, where MFA
     gives each block's *leading direction* the same inertia. The two agree exactly when
-    every block's first eigenvalue is the same share of its total, as it is for
+    every block's first eigenvalue is the same fraction of its total, as it is for
     one-dimensional blocks.
 
     Parameters
@@ -924,7 +924,7 @@ class MFA(TransformerMixin, BaseEstimator):
     total_inertia_ : float
         Sum over every axis.
     explained_inertia_ : np.ndarray of shape (n_components,)
-        Share of the total inertia on each kept axis.
+        Fraction of the total inertia on each kept axis.
     groups_ : dict[str, list[str]]
         The groups used: ``groups``, or the blocks' names and columns.
     group_weights_ : pd.Series
@@ -942,7 +942,7 @@ class MFA(TransformerMixin, BaseEstimator):
         0 and 1, and a group near 1 on an axis has that axis as its own leading
         direction.
     column_contributions_, group_contributions_ : pd.DataFrame
-        Share of each axis's inertia from each column, and from each group; each
+        Fraction of each axis's inertia from each column, and from each group; each
         column sums to 1.
 
     References

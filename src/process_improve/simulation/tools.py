@@ -586,9 +586,9 @@ class DecomposeBatchQualityVarianceInput(BaseModel):
         "sources: measured initial conditions, an unmeasured within-batch disturbance, and control plus "
         "measurement noise, with the interaction residual reported separately. This answers the question "
         "'we replicate our best batch's recipe exactly, why do the outcomes still differ?'. The "
-        "initial-condition share is the part that adapting the schedule before the batch could address; "
-        "the within-batch share is observable only while the batch runs, so it is the part a mid-course "
-        "correction at decision points could address; the noise share is the floor."
+        "initial-condition fraction is the part that adapting the schedule before the batch could address; "
+        "the within-batch fraction is observable only while the batch runs, so it is the part a mid-course "
+        "correction at decision points could address; the noise fraction is the floor."
     ),
     input_model=DecomposeBatchQualityVarianceInput,
     examples="""

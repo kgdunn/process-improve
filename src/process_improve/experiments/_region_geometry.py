@@ -8,7 +8,7 @@ so one tolerance (a distance) serves every row. They are kept free of other
 they run unchanged under Pyodide.
 
 - :func:`box_vertices`: every vertex of the cut box, by the double-description method;
-- :func:`box_share`: the share of the box the rows leave, exactly, when it can be had fast;
+- :func:`box_share`: the fraction of the box the rows leave, exactly, when it can be had fast;
 - :func:`clip_square`: the square ``[-1, 1]^2`` clipped by half-planes (Sutherland-Hodgman);
 - :func:`convex_polygon`: the counter-clockwise hull of points in the plane, or the one
   or two points a degenerate hull reduces to;
@@ -192,27 +192,27 @@ def _no_third_vertex(weights: np.ndarray, common: np.ndarray) -> np.ndarray:
     return holders.sum(axis=0) == 2
 
 
-#: Up to this many factors, a group of factors that several rows tie together has its share from the
+#: Up to this many factors, a group of factors that several rows tie together has its fraction from the
 #: volume of the convex hull of its vertices; from six, the hull takes from tenths of a second to many.
 HULL_FACTORS = 5
 
-#: Up to this many factors, a group under one row (or two parallel ones) has its share in closed form,
+#: Up to this many factors, a group under one row (or two parallel ones) has its fraction in closed form,
 #: a sum of ``2**k`` terms.
 CLOSED_FORM_FACTORS = 12
 
 
 def box_share(a: np.ndarray, b: np.ndarray) -> float | None:
-    """Return the share of the box ``[-1, 1]^k`` where ``a @ x <= b``, exactly, or None when it is not had fast.
+    """Return the fraction of the box ``[-1, 1]^k`` where ``a @ x <= b``, exactly, or None when it is not had fast.
 
     The factors are split into the groups the rows tie together: a factor no row names
-    keeps its whole range, and the share is the product of the groups' shares. A group
+    keeps its whole range, and the fraction is the product of the groups' shares. A group
     under one row, or two parallel ones (a chained limit such as ``400 <= 3*T + 5*D <=
-    600``), has its share in closed form: the volume of a box cut by a half-space (Barrow
+    600``), has its fraction in closed form: the volume of a box cut by a half-space (Barrow
     and Smith 1979), summed in exact rational arithmetic so that no term cancels another's
     digits. A group of at most :data:`HULL_FACTORS` factors under several rows has the
     volume of the convex hull of its vertices (see :func:`box_vertices`). Any other group
     (more factors under several rows, or more than :data:`CLOSED_FORM_FACTORS` under one)
-    has no share here, and the caller samples the box instead.
+    has no fraction here, and the caller samples the box instead.
 
     Parameters
     ----------
@@ -225,9 +225,9 @@ def box_share(a: np.ndarray, b: np.ndarray) -> float | None:
     Returns
     -------
     float or None
-        The share of the box's volume, between 0 and 1, rounded to 12 significant figures
+        The fraction of the box's volume, between 0 and 1, rounded to 12 significant figures
         so that the floating-point residue of the rows does not show (0.875, not
-        0.8749999999999998); None when no exact share is had.
+        0.8749999999999998); None when no exact fraction is had.
     """
     a = np.atleast_2d(np.asarray(a, dtype=float))
     b = np.asarray(b, dtype=float).reshape(-1)
@@ -250,12 +250,12 @@ def simplex_share(vertices: np.ndarray, whole: np.ndarray) -> float:
     Each is a convex polytope of mixtures, given by its vertices (one blend a row). Dropping the
     last proportion maps the plane onto the first ``q - 1`` proportions, which scales every volume
     alike, so the ratio is that of the hulls there. A polytope with no volume (empty, or flat)
-    has a share of 0.
+    has a fraction of 0.
 
     Raises
     ------
     ValueError
-        If ``whole`` has no volume, so no share of it can be taken.
+        If ``whole`` has no volume, so no fraction of it can be taken.
     """
     total = _blend_volume(whole)
     if total <= 0:
@@ -297,7 +297,7 @@ def _groups(a: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
 
 
 def _group_share(a: np.ndarray, b: np.ndarray) -> float | None:
-    """Return the share of ``[-1, 1]^d`` where one group's rows hold, over its ``d`` columns; None when not had fast."""
+    """Return the fraction of ``[-1, 1]^d`` where one group's rows hold over its ``d`` columns; None if not had fast."""
     d = a.shape[1]
     normal = a[0]
     sides = [
@@ -325,7 +325,7 @@ def _group_share(a: np.ndarray, b: np.ndarray) -> float | None:
 
 
 def _band_share(normal: np.ndarray, b: np.ndarray, sides: list[int]) -> float:
-    """Return the share of ``[-1, 1]^d`` between parallel rows, each along ``normal`` (side 1) or against it (-1)."""
+    """Return the fraction of ``[-1, 1]^d`` between parallel rows, each along ``normal`` (side 1) or against it (-1)."""
     # The first row is the normal, so there is always a high side; a low one only from an opposite row.
     high = min(bi for bi, side in zip(b, sides, strict=True) if side > 0)
     lows = [-bi for bi, side in zip(b, sides, strict=True) if side < 0]
@@ -335,7 +335,7 @@ def _band_share(normal: np.ndarray, b: np.ndarray, sides: list[int]) -> float:
 
 
 def _below(normal: np.ndarray, level: float) -> float:
-    """Return the share of ``[-1, 1]^d`` where ``normal @ x <= level``: the box cut by one half-space.
+    """Return the fraction of ``[-1, 1]^d`` where ``normal @ x <= level``: the box cut by one half-space.
 
     With ``x = 2u - 1``, and ``u_i`` turned into ``1 - u_i`` where the normal is negative,
     the half-space is ``w @ u <= t`` with ``w = |normal| > 0`` over the unit cube, whose
@@ -452,7 +452,7 @@ def uniform_points_inside(vertices: np.ndarray, n_points: int) -> np.ndarray | N
     point picks a simplex in proportion to its volume, and lies in it with weights that are the
     gaps between sorted coordinates, which is uniform on a simplex. Every number is read off the
     unscrambled Sobol sequence, so the points are the same from run to run. Unlike
-    :func:`points_inside`, they are uniform on the hull, so a share can be counted over them.
+    :func:`points_inside`, they are uniform on the hull, so a fraction can be counted over them.
 
     Parameters
     ----------

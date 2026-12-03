@@ -630,8 +630,8 @@ expect, and judges every simulated study the way
    2^(8-4) + 3 centre [n=19]    1.00 0.48 0.00
    DSD + 5 centre [n=21]        0.99 0.55 0.00
 
-The columns are the share of studies that find every true term, the mean number of terms
-found that are not true, and the share in which nothing stood out from the noise. A share
+The columns are the fraction of studies that find every true term, the mean number of terms
+found that are not true, and the fraction in which nothing stood out from the noise. A fraction
 from 200 studies is within about 0.07 of its limit (95%). The 12-run Plackett-Burman design
 finds the process in half of the studies: the ``A:C`` interaction biases every main effect
 outside it, and with no runs to spare for error, nothing stands out in two studies of five.
@@ -645,7 +645,7 @@ With ``goal="maximize"`` (or ``"minimize"``, or ``"target"`` with a ``target``),
 also predicts its best settings, and the report says how far the true response there falls
 short of the true best inside the ranges, in the response's units and in noise standard
 deviations. ``report["true_optimum"]`` holds the true best. Each design's ``summary`` says the
-main numbers in a sentence, and ``found`` gives each true term's share.
+main numbers in a sentence, and ``found`` gives each true term's fraction.
 
 The simulation is also an MCP tool, ``simulate_design_performance``, which takes each
 design's coded runs as ``generate_design`` returns them; ``compare_designs`` is one too.

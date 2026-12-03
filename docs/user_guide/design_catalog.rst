@@ -205,7 +205,7 @@ printed numbers, not the cases. One bar holds every recomputed number, and says 
 others are drawn as a cascade of reasons: the causes above, by the names the page gives them, and after
 them the numbers the library has no function for yet. Each reason shows one number as an example, with
 what its source prints beside the library's value, and *See another* shows the next. Under them is a
-row for each source, with the share of its numbers that match and its counts by reason, in the order
+row for each source, with the fraction of its numbers that match and its counts by reason, in the order
 the reader chooses: by year, by name or by how many numbers it has, never by how much of it
 reproduces. The counts describe how far the library reproduces a source, not the quality of the
 source.

@@ -37,7 +37,7 @@ from typing import Any
 #: How far each input moves for the linearity check, in its own standard deviations.
 CHECK_SDS = 3.0
 
-#: The step of the central difference that gives each slope, as a share of the input's standard deviation.
+#: The step of the central difference that gives each slope, as a fraction of the input's standard deviation.
 STEP = 1e-4
 
 

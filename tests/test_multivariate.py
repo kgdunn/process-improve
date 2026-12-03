@@ -8884,7 +8884,7 @@ def test_sacv_tracks_the_element_wise_scheme_it_approximates() -> None:
 def test_sacv_degrades_as_the_components_approach_the_variables() -> None:
     """The trap in the leverage correction, pinned so nobody meets it unawares.
 
-    A column's leverage is the share of its variance inside the retained
+    A column's leverage is the fraction of its variance inside the retained
     subspace, and it reaches one when the components reach the variables. The
     divisor goes to zero with it, so the corrected residual blows up. On a
     12-variable block the approximation is faithful to about half that many
@@ -8998,7 +8998,7 @@ def test_sacv_reports_nothing_rather_than_a_perfect_score_at_the_top() -> None:
 def test_leverage_criterion_scores_the_same_cells_it_divides_by() -> None:
     """A dropped cell leaves both totals, not just the error.
 
-    A cell whose leverage reaches one is not scored, so its share of the block's
+    A cell whose leverage reaches one is not scored, so its fraction of the block's
     variance must leave the reference too. Otherwise the criterion is an error
     over part of the block against a null over all of it, which flatters the
     model in proportion to how many cells were dropped.
@@ -12452,7 +12452,7 @@ def test_pls_select_n_components_by_hand_with_repeated_folds() -> None:
     """Every curve of a repeated 3-fold cross-validation, by hand; the "min" rule overall and in each repeat.
 
     The out-of-fold predictions are the first repeat's at the count recommended, and each
-    repeat votes for its own argmin; the vote shares, their mode, and whether the mode
+    repeat votes for its own argmin; the fractions of votes, their mode, and whether the mode
     reaches ``stability_threshold`` are reported.
     """
     X, Y = _pls_block(n=12)

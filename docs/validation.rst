@@ -62,7 +62,7 @@ a number that is not recomputed; the tests fail without it.
 
    * - Printed numbers
      - Count
-     - Share
+     - Fraction
    * - In the catalog
      - 42,897
      -

@@ -1596,7 +1596,7 @@ def variance_decomposition(
         "control and measurement noise", "interaction residual", "total"]``
         with columns ``variance`` [g^2/L^2], ``sd`` [g/L], ``cv_pct`` (sd as
         a percentage of the all-channels mean titer) and ``pct_of_total``
-        (share of the total variance; the residual's share can be negative).
+        (fraction of the total variance; the residual's fraction can be negative).
     """
     if not isinstance(simulator, BioreactorSimulator):
         raise TypeError(f"simulator must be a BioreactorSimulator; got {type(simulator).__name__}.")

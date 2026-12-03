@@ -131,7 +131,7 @@ class OptimizeResponsesInput(BaseModel):
         lt=1.0,
         description=(
             "For 'stationary_point' and 'canonical_analysis': an eigenvalue of the pure-quadratic matrix at most "
-            "this share of the largest in size is read as zero, so the surface is classified as a ridge along it "
+            "this fraction of the largest in size is read as zero, so the surface is classified as a ridge along it "
             "(default 1e-8, rounding only). 0.05 reads a small estimated eigenvalue as flat, as the textbooks do; "
             "the result's 'classification_note' says when one is below 5% of the largest."
         ),

@@ -319,7 +319,7 @@ def blocking_alpha(
     runs in the cube blocks, ``k`` factors whose ``2k`` axial points are each run ``s``
     times, and ``c_a`` center runs in the axial block (Box and Hunter 1957; Montgomery,
     *Design and Analysis of Experiments*, section 11.4). Each block then holds the same
-    share of every factor's sum of squares as of the runs. With two factors, a 2^2 cube
+    fraction of every factor's sum of squares as of the runs. With two factors, a 2^2 cube
     and three center runs in each block it is ``sqrt(2)``, rotatable too.
 
     Parameters
@@ -543,9 +543,9 @@ def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> floa
 
     with :math:`c = (\mu_4 - \mu_2^2) / \mu_2^2`, 4/5 for a uniform weight and 2 for a normal one, and
     :math:`\alpha` the quadratic coefficient in units of :math:`\sigma / N^{1/2}`. The :math:`t` that
-    minimizes :math:`V + B` satisfies :math:`2 \alpha^2 \mu_2^2 = 1 / \{t^2 (t - 1)\}`, so each share
-    of variance in the total, :math:`V / (V + B)`, has one optimum spread. A share of 0, all bias, gives
-    the all-bias spread 1; a share of 1, all variance, spreads the runs without limit.
+    minimizes :math:`V + B` satisfies :math:`2 \alpha^2 \mu_2^2 = 1 / \{t^2 (t - 1)\}`, so each fraction
+    of variance in the total, :math:`V / (V + B)`, has one optimum spread. A fraction of 0, all bias, gives
+    the all-bias spread 1; a fraction of 1, all variance, spreads the runs without limit.
 
     Parameters
     ----------

@@ -405,7 +405,7 @@ def _on_the_simplex(b0: float, b: np.ndarray, B: np.ndarray) -> tuple[float, np.
 #: default of the ``flat_tolerance`` argument.
 _FLAT_EIGENVALUE_TOL = 1e-8
 
-#: An eigenvalue below this share of the largest in size, though above the flat
+#: An eigenvalue below this fraction of the largest in size, though above the flat
 #: tolerance, gets a note: the surface is nearly flat along its eigenvector, and
 #: the data may not tell it from a ridge (#789 B3).
 _NEARLY_FLAT = 0.05
@@ -526,7 +526,7 @@ def _find_stationary_point(
         ``None``; supply a wider region for e.g. a central composite
         design's axial distance.
     flat_tolerance : float
-        An eigenvalue of ``B`` at most this share of the largest in size is
+        An eigenvalue of ``B`` at most this fraction of the largest in size is
         read as zero, a direction along which the surface is flat.
     blend : DesignRegion or bool
         ``True`` for a Scheffe model of a blend (:func:`_is_blend_model`), or its mixture
@@ -1575,7 +1575,7 @@ def _no_optimum(region: DesignRegion | None, limits: list[dict[str, Any]]) -> Ex
     return RuntimeError("no start converged inside the region")
 
 
-#: An alternative's composite desirability is at least this share of the best's.
+#: An alternative's composite desirability is at least this fraction of the best's.
 _ALTERNATIVE_SHARE = 0.95
 
 #: An alternative lies at least this far, in coded units, from the best and from every other alternative.
@@ -1774,7 +1774,7 @@ def _first_start(
     return _closest_to_specification(evaluators, goals, space, accept)
 
 
-#: A searched setting whose composite desirability is within this share of the exact one's is as good.
+#: A searched setting whose composite desirability is within this fraction of the exact one's is as good.
 _AS_GOOD = 1e-6
 
 
@@ -2915,10 +2915,10 @@ def optimize_responses(  # noqa: PLR0913
         each. The default of 0 reports none and leaves the search as it was.
     flat_tolerance : float
         For ``"stationary_point"`` and ``"canonical_analysis"``: an eigenvalue of
-        the pure-quadratic matrix ``B`` at most this share of the largest in size
+        the pure-quadratic matrix ``B`` at most this fraction of the largest in size
         is read as zero, so the surface is classified as a ridge along its
         eigenvector, and so is the slope along that eigenvector: a ridge rises
-        only when its slope is above this share of the largest eigenvalue. The
+        only when its slope is above this fraction of the largest eigenvalue. The
         default, 1e-8, reads only rounding as zero. An estimated eigenvalue is
         rarely exactly zero, and the sources read a small one as flat: Box,
         Hunter and Hunter's stationary ridge has eigenvalues -9.02 and 0.0017 and
@@ -2993,7 +2993,10 @@ def optimize_responses(  # noqa: PLR0913
         msg = f"Unknown method {method!r}. Available: {available}"
         raise ValueError(msg)
     if not 0 <= flat_tolerance < 1:
-        msg = f"flat_tolerance must be at least 0 and below 1, a share of the largest eigenvalue; got {flat_tolerance}."
+        msg = (
+            "flat_tolerance must be at least 0 and below 1, a fraction of the largest eigenvalue; "
+            f"got {flat_tolerance}."
+        )
         raise ValueError(msg)
 
     _check_fitted_models(fitted_models, method)
@@ -3265,7 +3268,7 @@ def feasible_region(
         The settings to judge, a row each, in a column for each factor of the models,
         on the scale the models were fitted on (coded, for a model from
         ``analyze_experiment(..., coding="coded")``). A grid over two factors gives a
-        picture of the region; settings drawn evenly from the ranges give its share of
+        picture of the region; settings drawn evenly from the ranges give its fraction of
         them, as the mean of ``feasible``.
     residual_correlation : array-like of shape (n_responses, n_responses), optional
         The correlation of the responses' errors on one run, in the order of
@@ -3307,7 +3310,7 @@ def feasible_region(
     residual degrees of freedom of its model, scaled by the standard error of a new
     observation, ``sqrt(mse_residual * (1 + x' C x))``, where ``x`` is the settings'
     row of the model matrix and ``C`` the unscaled covariance. The probability for
-    one response is the share of that distribution inside its window. A model with a
+    one response is the fraction of that distribution inside its window. A model with a
     ``"prior_sigma"`` takes ``prior_sigma ** 2`` for the mean square and the normal
     distribution for the t, since its error is not estimated from these runs. Without a
     *residual_correlation* the responses' errors are taken as independent, so the

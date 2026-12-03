@@ -57,7 +57,7 @@ SERIES = 1e-6
 #: The most times a step is halved in search of a lower residual sum of squares.
 HALVINGS = 40
 
-#: A regressor whose straight-line part of the fit is below this share of the spread of y has no
+#: A regressor whose straight-line part of the fit is below this fraction of the spread of y has no
 #: slope at its trial power: its power cannot be moved, whatever rounding leaves in its coefficient.
 FLAT = float(np.sqrt(np.finfo(float).eps))
 

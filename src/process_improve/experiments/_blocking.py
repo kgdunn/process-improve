@@ -15,7 +15,7 @@ Two methods, chosen by the design:
   and the cube runs fill the others, split by confounding as above, each portion with
   its own center runs (Box and Hunter 1957). The blocks are then orthogonal to every
   linear and interaction term; they are orthogonal to the squares too when each block
-  holds the share of each factor's sum of squares that it holds of the runs, which
+  holds the fraction of each factor's sum of squares that it holds of the runs, which
   :func:`process_improve.experiments.designs_response_surface.blocking_alpha` arranges.
 - **Fold-over pairs** (definitive screening designs of numeric factors, built from a
   conference matrix). Each run and its mirror image go to one block, and the center
@@ -331,7 +331,7 @@ def _warn_on_lost_interactions(cube: np.ndarray, labels: np.ndarray, names: list
 def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: float = 1e-9) -> bool:
     """Whether the blocks are orthogonal to every factor's square.
 
-    They are when each block holds the same share of each squared column's sum as of
+    They are when each block holds the same fraction of each squared column's sum as of
     the runs, so the centered squares sum to zero within every block.
     """
     squares = design.astype(float) ** 2

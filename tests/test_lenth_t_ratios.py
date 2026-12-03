@@ -129,7 +129,7 @@ def test_a_rotated_analysis_judges_by_the_null_of_its_own_order_of_entry() -> No
 
 
 def _rates(runs: pd.DataFrame, formula: str, analyses: int, seed: int) -> dict[str, np.ndarray]:
-    """Analyse responses of pure noise; return each term's share of p-values below 0.05, and the analyses' share.
+    """Analyse responses of pure noise; return each term's fraction of p-values below 0.05, and the analyses' fraction.
 
     The fits are made on the design's model matrix, built once, and handed to the routine
     that ``analyze_experiment`` calls: the same analysis, five times as fast.

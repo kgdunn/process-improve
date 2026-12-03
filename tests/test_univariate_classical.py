@@ -73,7 +73,7 @@ def test_dunnett_for_treatments_of_unequal_runs_takes_each_one_s_correlation():
     """Box, Hunter and Hunter's diets, 6, 6 and 8 animals against a control of 4: c_i = n_i / (n_i + 4).
 
     Comparisons i and j correlate by the root of c_i c_j; the value holds the multivariate t of those
-    correlations at 95%, and equal shares give the value of one correlation.
+    correlations at 95%, and equal parts give the value of one correlation.
     """
     shares = [6 / 10, 6 / 10, 8 / 12]
     d = dunnett_value(0.95, 3, 20, correlation=shares)

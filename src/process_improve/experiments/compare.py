@@ -386,8 +386,8 @@ class DesignComparison:
               the reference's;
             - ``fds_crossings``: the fractions of the design space, to the nearest
               0.001, at which the two FDS curves cross (empty when one lies below the
-              other everywhere), and ``fds_lower_share``, the share of the fractions at
-              which the design's curve is the lower;
+              other everywhere), and ``fds_lower_share``, the fraction of those design-space
+              fractions at which the design's curve is the lower;
             - ``design``, ``reference`` and ``n_points``.
 
         Raises

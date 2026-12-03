@@ -462,7 +462,7 @@ class TestPRMApi:
     def test_vip_of_a_contaminated_fit_is_finite_and_quiet(self, seed: int, kind: str) -> None:
         """Its R² was measured on every row, outliers too, so a component could lower it; VIP took sqrt of < 0 (#1114).
 
-        Measured in the weights of its own fit, each component explains a share of Y that is not negative.
+        Measured in the weights of its own fit, each component explains a fraction of Y that is not negative.
         """
         X, y = _dataset(seed=seed, n_bad=N_BAD, kind=kind)
         with warnings.catch_warnings():

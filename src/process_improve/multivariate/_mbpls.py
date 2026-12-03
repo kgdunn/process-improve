@@ -106,7 +106,7 @@ def _pooled_super_score(
     complete row the two give the same number, but they part company as soon as a row has missing
     cells: a block observed in one variable out of twenty still hands a score built on that one
     variable into the sum, weighted as though it were as well determined as the others. Regressing
-    the whole row at once instead lets every cell the row does have carry its share, wherever in
+    the whole row at once instead lets every cell the row does have carry its fraction, wherever in
     the blocks that cell sits.
 
     The ratio is rescaled by :math:`\mathbf{g}'\mathbf{g}` so a complete row reproduces the
@@ -492,7 +492,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         With missing data the super score of each row is estimated by one masked regression of
         the whole row onto the stacked block weights, rather than by adding up a score per block.
         The two are the same number on a complete row, so no fitted model changes; on an
-        incomplete row the pooled form lets every observed cell carry its share, wherever in the
+        incomplete row the pooled form lets every observed cell carry its fraction, wherever in the
         blocks it sits, instead of letting a block seen in one variable speak as loudly as a block
         seen in twenty. A row with nothing observed in one block is therefore still scored, from
         the blocks it does have. A row observed in no block at all has a super score of 0 and no
@@ -544,7 +544,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
     super_vip_ : pd.Series
         Variable-importance in projection for each X-block, indexed by
         block name. Computed from ``super_weights_``, each component weighted
-        by its share of the **Y** variance (``r2_y_per_component_``), as a PLS
+        by its fraction of the **Y** variance (``r2_y_per_component_``), as a PLS
         VIP is: it ranks the blocks by their part in predicting Y.
     block_scores_ : dict[str, pd.DataFrame]
         Per-block X-scores ``t_b``, each shape ``(n_samples, n_components)``. NaN for a row with
@@ -566,7 +566,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
     block_vip_ : dict[str, pd.Series]
         Per-block variable-importance in projection, indexed by variable
         name inside each block. Computed from ``block_weights_``, each component
-        weighted by its share of **that block's X** variance
+        weighted by its fraction of **that block's X** variance
         (``r2_x_per_block_per_component_``), not of Y as ``super_vip_`` is: it
         ranks a block's variables by their part in the components that describe
         the block.

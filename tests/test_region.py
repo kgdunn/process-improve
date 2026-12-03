@@ -376,13 +376,13 @@ def irwin_hall(m: int, t: float) -> float:
 
 
 def hull_share(region: DesignRegion) -> float:
-    """Return the share of the box a region of straight limits leaves, from the hull of its vertices."""
+    """Return the fraction of the box a region of straight limits leaves, from the hull of its vertices."""
     coded = (region.vertices() - region._centre) / region._half
     return ConvexHull(coded).volume / 2 ** len(region.names)
 
 
 class TestExactShare:
-    """With straight limits only, the share of the box is exact: in closed form, or from the polytope's hull."""
+    """With straight limits only, the fraction of the box is exact: in closed form, or from the polytope's hull."""
 
     def test_a_corner_cut_off_is_exact_where_a_sample_is_not(self):
         factors = [
@@ -438,7 +438,7 @@ class TestExactShare:
         ],
     )
     def test_beside_a_straight_limit_a_curved_one_is_integrated_over_their_shared_factor(self, ceiling, exact):
-        """Both limits name ``T``, so the share is integrated over it, to 10 figures (#810 item 1).
+        """Both limits name ``T``, so the fraction is integrated over it, to 10 figures (#810 item 1).
 
         Counted over a fixed sample, it was within 1e-4 only once the straight 7/8 was exact,
         and the sliver ``T*F <= 3990`` takes 1.3e-5, which the sample missed altogether.
@@ -455,7 +455,7 @@ class TestExactShare:
     def test_beside_a_straight_limit_a_curved_one_on_three_factors_is_sampled(self):
         """``T*F*P`` names three factors, so there is no factor to integrate over: the points count what it takes.
 
-        They count it from the heat limit's exact 7/8, so the share is within 1e-3 of the
+        They count it from the heat limit's exact 7/8, so the fraction is within 1e-3 of the
         integral in closed form over ``T`` and ``P``.
         """
         factors = [
@@ -481,7 +481,7 @@ class TestExactShare:
     def test_a_straight_part_too_thin_for_the_sample_gets_points_of_its_own(self, ceiling, fraction):
         """T within 0.0001 of its top is 2e-6 of the box, and no point of the box's sample lies in it (#810 item 2).
 
-        The curved limit names three factors, so the share is not integrated (see the
+        The curved limit names three factors, so the fraction is not integrated (see the
         ``TestCurvedShareByQuadrature`` cases). Points uniform on that slab count what the
         curved limit takes from it. Counted over the box's points, every share here read 0.
         """
@@ -494,9 +494,9 @@ class TestExactShare:
         assert region.volume_fraction() / straight == pytest.approx(fraction, abs=2e-3)
 
     def test_a_thin_part_the_sampler_cannot_cover_keeps_the_share_of_all_the_points(self):
-        """The sampler stops at five factors: with six, the share stays the fraction of the box's points.
+        """The sampler stops at five factors: with six, it stays the fraction of the box's points.
 
-        ``A*B*C`` names three factors, so the share is not integrated either; beside ``A*C``,
+        ``A*B*C`` names three factors, so the fraction is not integrated either; beside ``A*C``,
         it is (see ``TestCurvedShareByQuadrature``).
         """
         factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEF"]
@@ -548,7 +548,7 @@ class TestBoxShare:
             raise failure
 
         monkeypatch.setattr(geometry, name, fail)
-        # Two rows that share the middle factor: the share would come from the polytope's volume.
+        # Two rows that share the middle factor: the fraction would come from the polytope's volume.
         a = np.array([[1.0, 1.0, 0.0], [0.0, 1.0, 1.0]]) / np.sqrt(2)
         assert box_share(a, np.array([0.5, 0.5])) is None
 
@@ -609,7 +609,7 @@ class TestUniformPointsInside:
 class TestCurvedShareByQuadrature:
     """A curved limit's share is integrated over a factor every limit of its group names, the hub (#810 item 1).
 
-    Each case has its share in closed form, and a fixed sample of 16384 points was within
+    Each case has its fraction in closed form, and a fixed sample of 16384 points was within
     about 0.005 of it.
     """
 

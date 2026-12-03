@@ -1,15 +1,15 @@
 # (c) Kevin Dunn, 2010-2026. MIT License.
 
-"""The share of the coded box ``[-1, 1]^k`` that curved limits leave, by quadrature (#810 item 1).
+"""The fraction of the coded box ``[-1, 1]^k`` that curved limits leave, by quadrature (#810 item 1).
 
 The factors are split into the groups the limits tie together. A group with no curved limit
 has its exact share (see :func:`~process_improve.experiments._region_geometry.box_share`).
-A group with one has its share as an integral over one of its factors, the hub, when every
+A group with one has its fraction as an integral over one of its factors, the hub, when every
 limit of the group that names two factors names the hub, and none names three:
 
 - the limits on the hub alone leave it a set of intervals (:func:`_intervals`);
 - at each value of the hub, every other factor of the group is limited on its own, so the
-  share at that value is the product of each one's allowed length along a line across the
+  fraction at that value is the product of each one's allowed length along a line across the
   box (:func:`_lengths`): its straight limits leave an interval, found exactly
   (:func:`_bounds`), and its curved limits are searched for across that interval;
 - that product bends where a limit meets an end of such an interval. Those values of the
@@ -18,7 +18,7 @@ limit of the group that names two factors names the hub, and none names three:
   quadrature, on panels halved only where it still bends (:func:`_integral`).
 
 A group of one or two factors always has a hub, and so does ``T + 25*P <= 250`` beside
-``T*F <= 3600``, with ``T``. The share is then good to about 1e-10, where a fixed sample of
+``T*F <= 3600``, with ``T``. The fraction is then good to about 1e-10, where a fixed sample of
 16384 points is within about 0.005. Like the rest of the region's geometry, it uses only
 numpy, so it runs unchanged under Pyodide.
 """
@@ -55,7 +55,7 @@ _SETTLED, _MOST_HALVINGS = 1e-12, 48
 #: Open panels past which every panel is settled as it is, so a limit that bends the integrand everywhere costs a
 #: few passes, not one panel more each time.
 _MOST_PANELS = 512
-#: Significant figures the share is given to.
+#: Significant figures the fraction is given to.
 _DIGITS = 10
 
 
@@ -77,7 +77,7 @@ def columns_named(g: Inequality, points: np.ndarray) -> np.ndarray:
 
 
 def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | None:
-    """Return the share of the box where ``a @ x <= b`` and every curved ``g(x) <= 0``, or None when not had here.
+    """Return the fraction of the box where ``a @ x <= b`` and every curved ``g(x) <= 0``, or None when not had here.
 
     Parameters
     ----------
@@ -90,7 +90,7 @@ def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | 
     -------
     float or None
         The share, to 10 significant figures. None when a group of factors with a curved limit
-        has no hub, a curved limit names no column, or the other groups have no exact share.
+        has no hub, a curved limit names no column, or the other groups have no exact fraction.
     """
     named = a.any(axis=1)
     if np.any(~named & (b < 0)):  # a limit no point meets
@@ -114,7 +114,7 @@ def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | 
 
 
 def _hub_share(a: np.ndarray, b: np.ndarray, curved: list[Curved], columns: np.ndarray) -> float | None:
-    """Return one group's share of its columns' box, as an integral over its hub; None when it has none."""
+    """Return one group's fraction of its columns' box, as an integral over its hub; None when it has none."""
     row_names = [np.flatnonzero(row) for row in a]
     names = row_names + [named for _, named in curved]
     if any(named.size > 2 for named in names):  # a hub and one other factor at most

@@ -4708,6 +4708,7 @@ const comparedOf = (analysis) => ({
   compared: Boolean(analysis?.comparison?.difference || analysis?.comparison?.several),
   control: analysis?.comparison?.several?.control ?? null,
   spread: Boolean(analysis?.spread),
+  yates: Boolean(analysis?.yates),
 });
 
 /** The control the reader picked for Dunnett's intervals, while it is a level of the study's one categorical factor. */
@@ -4858,6 +4859,7 @@ function renderAnalysis(reply) {
       ),
     );
   }
+  parts.push(...yatesParts(r.yates));
   if (mixture && r.effects?.length) {
     // A component's effect: the change in the fitted response as its fraction moves along its Cox direction.
     const heading = el("h3", "", "");
@@ -4923,6 +4925,49 @@ function renderAnalysis(reply) {
   out.replaceChildren(...shown, fold);
   if (pressed?.isConnected) pressed.focus();
   renderAnswer();
+}
+
+/** A number of Yates's table as a reader adds it up: a whole number whole, any other to six significant figures. */
+const yatesNumber = (x) => inMark(Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6))));
+
+/**
+ * Yates's algorithm on the corner runs of a two-level full factorial (bootstrap._yates), to check the effects by hand:
+ * the runs in standard order, each pass's column, and each effect with its estimate and sum of squares. The rows
+ * keep that order, so the table is not sorted. None for a design whose corners are not a full factorial.
+ */
+function yatesParts(yates) {
+  if (!yates) return [];
+  const n = yates.rows.length;
+  const passes = yates.factors.map((_, j) => `(${j + 1})`);
+  const averaged = yates.replicates.some((count) => count > 1);
+  const left = yates.left_out;
+  const which =
+    (averaged ? "The corner runs in standard order, each corner's runs averaged." : "The runs in standard order.") +
+    (left ? ` The ${left} run${left === 1 ? "" : "s"} not at a corner ${left === 1 ? "is" : "are"} not in it.` : "");
+  const rows = yates.rows.map((row) => [
+    ...row.signs.map((sign) => (sign > 0 ? "+" : "−")),
+    yatesNumber(row.response),
+    ...row.columns.map(yatesNumber),
+    row.effect,
+    yatesNumber(row.estimate),
+    yatesNumber(row.sum_sq),
+  ]);
+  const heading = el("h3", "", "Yates's algorithm, to check the effects by hand");
+  heading.id = "yates";
+  return [
+    heading,
+    said(
+      "hint",
+      `${which} Each column holds the sums of successive pairs in the column before it, then their differences, the ` +
+        `second less the first. An estimate is the last column over ${n / 2} (the mean's, over ${n}); a sum of ` +
+        `squares, the last column squared over ${n}.`,
+    ),
+    builtTable([...yates.factors, yates.response, ...passes, "Effect", "Estimate", "Sum of squares"], rows),
+    said(
+      "hint",
+      `The check: each column's sum of squares is twice the one before, ${yates.sums_of_squares.map(yatesNumber).join(", ")}.`,
+    ),
+  ];
 }
 
 /**

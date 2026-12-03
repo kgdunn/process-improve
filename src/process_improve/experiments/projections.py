@@ -135,7 +135,7 @@ def evaluate_projections(
 
     Each projection keeps every run and only the chosen factors' columns, and is evaluated under
     the model in its own factors (see :func:`projection_formula`). A projection estimates the
-    model when its model matrix has full column rank. The share of projections that do is the
+    model when its model matrix has full column rank. The fraction of projections that do is the
     projection estimation capacity; each metric is then averaged over those projections.
 
     Parameters

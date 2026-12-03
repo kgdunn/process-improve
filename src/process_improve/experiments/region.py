@@ -33,7 +33,7 @@ into account.
 as a plain dict, which :meth:`DesignRegion.from_dict` turns back into a region.
 
 A box region also describes itself, in actual units, for someone writing limits on
-the settings: the share of the box it keeps (:meth:`~DesignRegion.volume_fraction`,
+the settings: the fraction of the box it keeps (:meth:`~DesignRegion.volume_fraction`,
 exact for straight limits), whether anything is left (:meth:`~DesignRegion.is_empty`),
 the range each factor can still reach (:meth:`~DesignRegion.implied_bounds`), a central
 setting to hold other factors at (:meth:`~DesignRegion.centroid`), the limits that remove
@@ -96,7 +96,7 @@ _SLICE_POINTS = 61
 #: coefficient or a coordinate is taken to be zero.
 _DIGITS = 12
 _SNAP = 1e-9
-#: A setting reported in actual units is rounded no coarser than this share of its factor's range, which
+#: A setting reported in actual units is rounded no coarser than this fraction of its factor's range, which
 #: takes more than 12 figures for a range narrow next to its values, up to 16 figures (see ``_actual``).
 _RESOLUTION = 1e-10
 _MOST_DIGITS = 16
@@ -955,17 +955,17 @@ class DesignRegion:
         return point
 
     def volume_fraction(self, n_samples: int = 2**14) -> float:
-        """Return the share of the factor box that the constraints leave: 1 without constraints, 0 when empty.
+        """Return the fraction of the factor box that the constraints leave: 1 without constraints, 0 when empty.
 
-        With straight constraints only, the share is exact, to rounding. The factors are
+        With straight constraints only, the fraction is exact, to rounding. The factors are
         split into the groups the constraints tie together (a factor no constraint names
-        keeps its whole range), and the share is the product of the groups' shares: in
+        keeps its whole range), and the fraction is the product of the groups' fractions: in
         closed form for a group under one constraint, a chained one such as ``"400 <= 3*T +
         5*D <= 600"`` included, and from the volume of the polytope's convex hull for a group
         of up to five factors under several (see
         :func:`~process_improve.experiments._region_geometry.box_share`).
 
-        With a curved constraint, the share is integrated when, in each group of factors a
+        With a curved constraint, the fraction is integrated when, in each group of factors a
         curved constraint ties, one factor is named by every constraint that names two, and
         none names three: a constraint on one or two factors, or one beside a straight one that
         shares a factor with it, as ``"T*F <= 3600"`` beside ``"T + 25*P <= 250"``. At each
@@ -976,16 +976,16 @@ class DesignRegion:
 
         Otherwise (a curved constraint on three factors, a chain of them that no one factor
         runs through, or six factors or more that several straight constraints tie together),
-        the share is counted over ``n_samples`` points of the unscrambled Sobol sequence
+        the fraction is counted over ``n_samples`` points of the unscrambled Sobol sequence
         (moved to the midpoints of their cells). Beside a curved constraint, the
-        share the straight ones leave is still exact, and the points count only what the
-        curved ones take from it: the share is that exact share times the fraction of the
+        fraction the straight ones leave is still exact, and the points count only what the
+        curved ones take from it: the fraction is that exact fraction times the fraction of the
         points inside the straight constraints that meet every constraint. When the straight
         constraints leave too thin a region for any of the points to lie in it, ``n_samples``
         points uniform on that region take their place, for up to five factors. In every other
-        case the share is the fraction of all the points that meet every constraint. The
+        case it is the fraction of all the points that meet every constraint. The
         points are fixed, so the result is the same on every run and on every platform; with
-        the default ``2**14`` points it is within about 0.005 of the exact share for the
+        the default ``2**14`` points it is within about 0.005 of the exact fraction for the
         regions of a few factors that limits describe.
 
         For a mixture region the fraction is of the blends the components' ranges allow (the
@@ -998,7 +998,7 @@ class DesignRegion:
         Parameters
         ----------
         n_samples : int
-            Number of points, when the share is sampled; a power of two keeps the sequence
+            Number of points, when the fraction is sampled; a power of two keeps the sequence
             balanced.
 
         Returns
@@ -1051,7 +1051,7 @@ class DesignRegion:
         It is for a polytope too thin for any point of the box's sample. Its own ``n_samples``
         points are uniform on it (see
         :func:`~process_improve.experiments._region_geometry.uniform_points_inside`), so the
-        fraction of them that meet every constraint estimates the share. None when its
+        fraction of them that meet every constraint estimates the fraction. None when its
         vertices are too many to list, it has no volume, or the region has more than five
         factors.
         """
@@ -1077,14 +1077,14 @@ class DesignRegion:
         )
 
     def _exact_share(self) -> float | None:
-        """Return the exact share of the box with straight constraints only, or None when it is sampled."""
+        """Return the exact fraction of the box with straight constraints only, or None when it is sampled."""
         return None if self._linear().nonlinear else self._straight_share()
 
     def _integrated_share(self) -> float | None:
-        """Return the share by quadrature, when each curved limit's group of factors has a hub (#810 item 1; cached).
+        """Return the fraction by quadrature, when each curved limit's group of factors has a hub (#810 item 1; cached).
 
         See :func:`~process_improve.experiments._region_quadrature.curved_share`. None when a
-        group has none, and the share is sampled.
+        group has none, and the fraction is sampled.
         """
         if "integrated_share" not in self._cache:
             rows, probe = self._linear(), self._unit_sample(_PROBE_POINTS)
@@ -1093,7 +1093,7 @@ class DesignRegion:
         return self._cache["integrated_share"]
 
     def _straight_share(self) -> float | None:
-        """Return the exact share of the box its straight constraints leave, or None when not had fast (cached)."""
+        """Return the exact fraction of the box its straight constraints leave, or None when not had fast (cached)."""
         if "straight_share" not in self._cache:
             rows = self._linear()
             self._cache["straight_share"] = box_share(rows.a, rows.b)

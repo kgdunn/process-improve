@@ -862,7 +862,7 @@ def test_plsda_scores_and_rates_on_held_out_rows_by_hand() -> None:
 
 
 def test_plsda_roc_auc_by_hand() -> None:
-    """The AUC is the share of (positive, negative) pairs the indicator ranks the right way round."""
+    """The AUC is the fraction of (positive, negative) pairs the indicator ranks the right way round."""
     X, y = _separable(n_per_class=15, separation=0.5, seed=17)
     model = PLSDA(n_components=2).fit(X, y)
     column = _sklearn_indicators(X, y, X, 2)[:, 1]  # classes_[1], "low", is the default positive class

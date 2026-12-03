@@ -24,7 +24,7 @@ from process_improve.experiments.factor import as_constraints
 
 
 def _buckets(per_bucket: int, cap: float, minimum: float | None = None) -> tuple[list[Factor], list[str], list[str]]:
-    """Return components in 5 buckets, each bucket's share of the blend between 0.05 and ``cap``."""
+    """Return components in 5 buckets, each bucket's fraction of the blend between 0.05 and ``cap``."""
     names = [[f"B{b + 1}_{i + 1}" for i in range(per_bucket)] for b in range(5)]
     flat = [name for bucket in names for name in bucket]
     factors = [Factor(name=name, type="mixture", low=0, high=cap, min_when_used=minimum) for name in flat]

@@ -194,7 +194,7 @@ evidence to separate these:
   products, so its attribute often fails this gate.
 - a **selectivity ratio** per descriptor, computed on the *target-projected*
   predictive direction (the single PLS component aligned with the attribute).
-  The selectivity ratio is the share of a descriptor's variance that the
+  The selectivity ratio is the fraction of a descriptor's variance that the
   predictive direction explains; unlike the marginal correlation it is judged
   *given the other descriptors*, so a descriptor that adds nothing beyond the
   real drivers scores low. Significance is assessed with a permutation test that

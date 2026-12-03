@@ -131,7 +131,7 @@ def test_the_optimum_spread_gives_box_and_drapers_table_13_1(weight, spreads):
 @pytest.mark.parametrize(("weight", "excess"), [("uniform", 0.8), ("normal", 2.0)])
 @pytest.mark.parametrize("share", [0.1, 0.5, 0.9])
 def test_the_optimum_spread_minimizes_variance_plus_bias(weight, excess, share):
-    """At the bias it implies, no other spread gives a smaller V + B, and V is that share of the total."""
+    """At the bias it implies, no other spread gives a smaller V + B, and V is that fraction of the total."""
     t_best = optimum_spread(weight, share) ** 2
     scale = 1 / (2 * t_best**2 * (t_best - 1))  # alpha^2 mu2^2 at which t_best is the optimum
 

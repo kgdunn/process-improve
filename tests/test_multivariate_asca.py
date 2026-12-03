@@ -149,7 +149,7 @@ def test_asca_permutation_test_flags_real_terms_and_clears_null_ones() -> None:
 
     B is the test that matters. It carries about 11 percent of the variation against A's
     84, and permuting the rows of the *whole* response leaves A's variation in the data,
-    so B inherits a share of it and its null is far too high: that null put B at p = 0.13
+    so B inherits a fraction of it and its null is far too high: that null put B at p = 0.13
     and hid a real effect. Permuting the reduced response instead, this term's effect plus
     the residual and nothing else, puts B where it belongs.
     """
@@ -326,7 +326,7 @@ def test_asca_reads_a_design_given_as_a_dict_of_columns_as_that_frame() -> None:
 
 
 def test_asca_effect_summary_plot() -> None:
-    """The bar chart carries the shares, and the p-values once they exist."""
+    """The bar chart carries the fractions, and the p-values once they exist."""
     X, design, _ = _two_factor_design()
     model = ASCA(n_components=2).fit(X, design)
 
@@ -506,7 +506,7 @@ def _unbalanced_message(parts: float, total: float) -> str:
     return re.escape(
         "The design is unbalanced, so the terms are not orthogonal and the sums of squares do not partition the "
         f"total exactly: the parts add to {parts:.6g} against a total of {total:.6g}. Every term is still fitted "
-        "simultaneously by least squares, which is the usual ASCA treatment, but a term's share depends on how the "
+        "simultaneously by least squares, which is the usual ASCA treatment, but a term's fraction depends on how the "
         "shared variation is attributed (the Type I / II / III question). Read the percentages as indicative rather "
         "than as a partition."
     )

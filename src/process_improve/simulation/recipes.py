@@ -34,8 +34,8 @@ _GOLDEN_BATCH_BASELINE = AnalysisRecipe(
     summary=(
         "Quantify what happens when a batch process replays its best (golden) batch schedule open-loop. "
         "Simulate a replay campaign to measure the outcome spread, hold the measured initial conditions "
-        "identical to show the spread that remains, then decompose the variance into the share addressable "
-        "before the batch (feedforward adaptation), the share observable only while the batch runs "
+        "identical to show the spread that remains, then decompose the variance into the fraction addressable "
+        "before the batch (feedforward adaptation), the fraction observable only while the batch runs "
         "(mid-course correction), and the noise floor. Use this to ground a discussion of batch trajectory "
         "adaptation in numbers rather than assertion."
     ),
@@ -83,7 +83,7 @@ _GOLDEN_BATCH_BASELINE = AnalysisRecipe(
             directive=(
                 "Decompose the variance: decompose_batch_quality_variance(random_state=0). Present the four "
                 "sources (measured initial conditions, within-batch disturbance, noise, interaction "
-                "residual) with their shares, and state which intervention reaches which share: schedule "
+                "residual) with their fractions, and state which intervention reaches which share: schedule "
                 "adaptation before the batch for the first, mid-course correction at decision points for "
                 "the second, neither for the floor."
             ),

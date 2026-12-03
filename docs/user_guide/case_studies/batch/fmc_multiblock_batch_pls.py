@@ -215,7 +215,7 @@ def unfold_trajectories(trajectories: dict) -> tuple[pd.DataFrame, pd.DataFrame]
 def batch_pca_on_trajectories(x_scaled: pd.DataFrame) -> tuple[PCA, pd.DataFrame]:
     """Two-component batch PCA on the trajectories alone.
 
-    Returns the model and the share of every cell in each batch's SPE. A batch
+    Returns the model and the fraction of every cell in each batch's SPE. A batch
     with missing cells has its scores estimated from the observed cells, so its
     contributions are defined everywhere except at the cells it lacks.
     """
@@ -225,7 +225,7 @@ def batch_pca_on_trajectories(x_scaled: pd.DataFrame) -> tuple[PCA, pd.DataFrame
     spe_share = squared.div(squared.sum(axis=1), axis=0) * 100
     by_tag = spe_share.loc[OPERATING_OUTLIER].groupby(level="tag", sort=False).sum()
     print(
-        f"batch {OPERATING_OUTLIER}, above both limits: share of the SPE per tag = "
+        f"batch {OPERATING_OUTLIER}, above both limits: fraction of the SPE per tag = "
         + ", ".join(f"{tag} {share:.0f}%" for tag, share in by_tag.items())
     )
     return model, spe_share

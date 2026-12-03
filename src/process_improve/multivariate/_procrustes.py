@@ -36,7 +36,7 @@ except ImportError:  # pragma: no cover - exercised via env-without-plotly
     go = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
 
 
-#: Centered spread, as a share of a configuration's uncentered size, below which every
+#: Centered spread, as a fraction of a configuration's uncentered size, below which every
 #: object is taken to sit at the same point.
 _NULL_SPREAD = 1e-12
 
@@ -72,7 +72,7 @@ def _residual_ss(aligned: np.ndarray) -> float:
 
 
 def _consensus_share(aligned: np.ndarray) -> float:
-    """Return the share of the aligned configurations' total sum of squares that their mean accounts for."""
+    """Return the fraction of the aligned configurations' total sum of squares that their mean accounts for."""
     consensus = sum(aligned) / len(aligned)
     return float(len(aligned) * np.sum(consensus**2) / sum(np.sum(config**2) for config in aligned))
 
@@ -154,7 +154,7 @@ class GPA(BaseEstimator):
         the configurations share units and a difference in size is itself a finding.
     tol : float, optional
         Stop when a round of rotations and scalings lowers the residual sum of squares
-        by less than this share of the total, default 1e-10.
+        by less than this fraction of the total, default 1e-10.
     max_iter : int, optional
         Most rounds to run, default 100. Convergence usually takes under twenty.
 
@@ -178,10 +178,10 @@ class GPA(BaseEstimator):
         Summed down a column, how far a configuration disagrees; along a row, how
         contested an object is.
     consensus_share_ : float
-        The share of the aligned configurations' total sum of squares that the
+        The fraction of the aligned configurations' total sum of squares that the
         consensus accounts for: one when all agree exactly.
     explained_variance_ratio_ : np.ndarray of shape (n_dimensions,)
-        The share of the consensus's own variation on each of its axes.
+        The fraction of the consensus's own variation on each of its axes.
     n_dimensions_ : int
         Columns in the widest configuration.
     n_iter_ : int
@@ -334,7 +334,7 @@ class GPA(BaseEstimator):
         objects = next(iter(frames.values())).index
         dimensions = list(range(1, self.n_dimensions_ + 1))
         # The sum of the aligned configurations: the consensus times their count, which
-        # changes neither its axes nor the shares of its singular values.
+        # changes neither its axes nor the fractions of its singular values.
         combined = sum(factors[:, np.newaxis, np.newaxis] * centred @ rotations)
         _, singular, axes_t = np.linalg.svd(combined)
         axes = axes_t.T
@@ -400,7 +400,7 @@ class GPA(BaseEstimator):
 
         The objects are shuffled independently within every configuration but the
         first, which destroys any agreement about which object is which while keeping
-        each configuration's own shape, and GPA is refitted. The p-value is the share
+        each configuration's own shape, and GPA is refitted. The p-value is the fraction
         of shuffles whose consensus accounts for at least as much of the total as the
         real one (Wakeling, Raats and MacFie, 1992).
 

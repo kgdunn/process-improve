@@ -219,7 +219,7 @@ def test_a_categorical_factor_is_held_at_the_level_the_reader_has_it_at(api):
         assert [row["levels"] for row in reply["levels"]] == [[{"name": "S", "value": level}] for level in "AB"]
         assert {level: row["here"] for level, row in rows.items()} == {"A": here == "A", "B": here == "B"}
         assert rows["A"]["share"] == 0
-        assert rows["B"]["share"] == with_b["share"], "the share where What if has the level is the reply's own"
+        assert rows["B"]["share"] == with_b["share"], "the fraction where What if has the level is the reply's own"
         assert rows["B"]["surest"] == with_b["surest"]["probability"]
         assert rows["A"]["surest"] < rows["B"]["surest"]
 

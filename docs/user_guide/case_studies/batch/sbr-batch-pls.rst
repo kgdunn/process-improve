@@ -110,7 +110,7 @@ Batch 37: the fault from the start
 
    batch 37: t1 contributions per tag = Conversion -33.4, CoolingTemp -4.2, EnergyReleased -5.2,
                                        JacketTemp -4.3, LatexDensity -25.5, ReactorTemp -1.3
-   batch 37: share of the t1 contribution per fifth of the batch = 15%, 18%, 19%, 26%, 22%
+   batch 37: fraction of the t1 contribution per fifth of the batch = 15%, 18%, 19%, 26%, 22%
    batch 37: first sustained departure from the other batches: {'ReactorTemp': None,
              'CoolingTemp': None, 'JacketTemp': None, 'LatexDensity': 13, 'Conversion': 9, 'EnergyReleased': None}
 
@@ -139,7 +139,7 @@ Batch 34: the same fault, from the middle of the batch
 
    batch 34: t2 contributions per tag = Conversion +8.1, CoolingTemp +12.2, EnergyReleased +14.3,
                                        JacketTemp +12.3, LatexDensity +7.2, ReactorTemp +4.0
-   batch 34: share of the t2 contribution per fifth of the batch = 6%, 9%, 17%, 39%, 29%
+   batch 34: fraction of the t2 contribution per fifth of the batch = 6%, 9%, 17%, 39%, 29%
    batch 34: first sustained departure from the other batches: {'ReactorTemp': None,
              'CoolingTemp': 103, 'JacketTemp': 104, 'LatexDensity': 129, 'Conversion': 123, 'EnergyReleased': 105}
 
@@ -302,9 +302,9 @@ and here it reacts to batch 34 after 112 samples instead of 105.
    batch 37: first 3 consecutive samples above the limit: T2 after 23 samples,
              SPE after 145 samples
    normal batches: 0.17% of the T2 values and 1.24% of the SPE values above their limits
-   batch 34: share of the SPE after 105 samples per tag = ReactorTemp 40%, CoolingTemp 30%,
+   batch 34: fraction of the SPE after 105 samples per tag = ReactorTemp 40%, CoolingTemp 30%,
              JacketTemp 16%, EnergyReleased 11%, Conversion 2%, LatexDensity 1%
-   batch 34: share of the SPE after 109 samples per tag = CoolingTemp 36%, JacketTemp 29%,
+   batch 34: fraction of the SPE after 109 samples per tag = CoolingTemp 36%, JacketTemp 29%,
              EnergyReleased 19%, ReactorTemp 12%, Conversion 2%, LatexDensity 1%
    batch 37 Conversion, mean of the samples after 30: forecast 0.6472, actual 0.6420,
                         average of the normal batches 0.6609

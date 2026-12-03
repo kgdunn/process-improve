@@ -60,7 +60,7 @@ def setting(page: Any, factor: str) -> float:  # noqa: ANN401
 
 
 def press_at(page: Any, factor: str, share: float, to: float | None = None) -> None:  # noqa: ANN401
-    """Press on a factor's profile at a share of its plot's width, and drag to another share when ``to`` is given."""
+    """Press on a factor's profile at a fraction of its plot's width, and drag to another when ``to`` is given."""
     box = page.locator(f'#what-if-settings [data-factor="{factor}"] svg.profile').bounding_box()
     across = lambda at: box["x"] + PAD + at * (box["width"] - 2 * PAD)  # noqa: E731
     middle = box["y"] + box["height"] / 2

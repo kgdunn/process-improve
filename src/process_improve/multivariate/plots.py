@@ -1678,14 +1678,14 @@ def effect_summary_plot(
 ) -> go.Figure:
     """Generate the per-term effect summary for a fitted :class:`ASCA` model.
 
-    One bar per design term, showing the share of the total sum of squares it carries,
+    One bar per design term, showing the fraction of the total sum of squares it carries,
     with the residual alongside for scale. This is the plot to read first: it says which
     factor the variation actually belongs to, before any score plot is opened.
 
     Permutation p-values are annotated on the bars when
     :meth:`~process_improve.multivariate.ASCA.permutation_test` has been run, because a
-    term's share and its significance answer different questions: a term can hold a large
-    share simply by having many degrees of freedom.
+    term's fraction and its significance answer different questions: a term can hold a large
+    fraction simply by having many degrees of freedom.
 
     Parameters
     ----------
@@ -1762,7 +1762,7 @@ def effect_summary_plot(
         template=setdict["template"],
         title_text=setdict["title"],
         xaxis=dict(title_text="Design term", type="category"),
-        yaxis=dict(title_text="Share of total sum of squares (%)", rangemode="tozero"),
+        yaxis=dict(title_text="Percent of the total sum of squares", rangemode="tozero"),
         width=setdict["html_aspect_ratio_w_over_h"] * setdict["html_image_height"],
         height=setdict["html_image_height"],
     )

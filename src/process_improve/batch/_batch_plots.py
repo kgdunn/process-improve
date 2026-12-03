@@ -193,7 +193,7 @@ def unfolded_contribution_plot(
     which is the compact summary used to rank the variables. The sum is
     signed: for score contributions it is the tag's contribution to the
     score; for SPE contributions (signed residuals) pass ``contributions ** 2``
-    to get each tag's share of the SPE.
+    to get each tag's fraction of the SPE.
 
     Parameters
     ----------

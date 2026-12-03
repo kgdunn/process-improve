@@ -417,11 +417,11 @@ class GroupExplanation:
     ----------
     group, reference : list of row ids
     contributions : pd.DataFrame
-        One row per variable, one column per component: each variable's share of the
+        One row per variable, one column per component: each variable's fraction of the
         difference between the group's average score and the reference's. A column
-        sums to that difference. Rows are ordered by their largest absolute share.
+        sums to that difference. Rows are ordered by their largest absolute contribution.
     top : list of str
-        The variables with the largest shares, the ones to look at first.
+        The variables with the largest fractions, the ones to look at first.
     summary : pd.DataFrame
         Per variable, in the same order, the group's and the reference's means in the
         table's own units, their difference, and the difference in units of the

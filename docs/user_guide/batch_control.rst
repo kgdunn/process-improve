@@ -116,7 +116,7 @@ stopped by the SPE validity gate. Reading the table:
   its minimum (4.57 g/L) is *worse* than the corrected policy's (5.65 g/L):
   a schedule fixed at time zero cannot answer a disturbance that develops
   while the batch runs. Feedforward adaptation and mid-course correction
-  address the two different variance shares that
+  address the two different variance fractions that
   :func:`~process_improve.simulation.variance_decomposition` separates.
 
 The corrector's predictions were conservative: for each of the eight

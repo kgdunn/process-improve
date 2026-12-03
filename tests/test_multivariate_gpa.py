@@ -152,7 +152,7 @@ class TestInvariance:
         )
         after = GPA(tol=1e-13).fit(moved)
         assert after.consensus_share_ == pytest.approx(before.consensus_share_, rel=1e-12)
-        # The residuals are in data units, which moved["P2"] changed; their shares are not.
+        # The residuals are in data units, which moved["P2"] changed; their fractions are not.
         np.testing.assert_allclose(
             after.residuals_ / after.residuals_.to_numpy().sum(),
             before.residuals_ / before.residuals_.to_numpy().sum(),

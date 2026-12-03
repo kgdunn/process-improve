@@ -314,6 +314,27 @@ def test_the_spread_code_reproduces_the_page_s_settings_and_response_table(api, 
             assert table.loc[level["level"], key] == pytest.approx(level[key]), (key, level["level"])
 
 
+@pytest.mark.slow
+def test_the_yates_code_reproduces_the_page_s_table(api, node):
+    """The pilot plant's 2^3, a corner run twice, a center run and a run still to do: the code's table is the page's."""
+    cube = [[t, c, k] for k in (-1, 1) for c in (-1, 1) for t in (-1, 1)]
+    request_ = {"design_type": "given", "factors": factors_named(*"TCK"), "runs": [*cube, cube[0], [0, 0, 0], cube[1]]}
+    held = held_of(api.ok("api_make_design", request_))
+    responses = [60.0, 72.0, 54.0, 68.0, 52.0, 83.0, 45.0, 80.0, 62.0, 64.0, None]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": responses})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, responses]),
+        ("analyseCode", [analysis["formula"], False, held["spec"], None, {"yates": True}]),
+    )
+    table = run(code)["yates"]
+    rows = analysis["yates"]["rows"]
+    assert table["estimate"].tolist() == pytest.approx([r["estimate"] for r in rows])
+    assert table["sum_sq"].tolist() == pytest.approx([r["sum_sq"] for r in rows])
+    assert rows[0]["response"] == pytest.approx(61.0), "the corner run twice enters as its average"
+
+
 #: Limits on the worked example's settings: a straight one, and a curved one.
 LIMITS = [{"expression": "T + 25 * P <= 250", "note": "the product chars"}, {"expression": "T * F <= 3600"}]
 
@@ -2293,7 +2314,7 @@ def test_the_trade_off_chart_s_code_tries_the_page_s_settings_and_draws_its_line
 
 
 def assert_same_target_settings(namespace: dict, found: dict, spec: dict) -> None:
-    """Assert that the code finds the page's settings for the targets, its predictions there, and its share."""
+    """Assert that the code finds the page's settings for the targets, its predictions there, and its fraction."""
     ranges = {f["name"]: f["high"] - f["low"] for f in spec["factors"] if isinstance(f.get("low"), (int, float))}
     for setting in found["settings"]:
         if setting["kind"] == "numeric":
@@ -2469,7 +2490,7 @@ def test_the_specification_code_judges_the_page_s_blends(api, node, windowed):
 
 
 def assert_same_specification(namespace: dict, found: dict) -> None:
-    """Assert that the code judges the page's settings: the same share, the same chances, the same surest settings."""
+    """Assert that the code judges the page's settings: the same fraction, chances and surest settings."""
     judged = namespace["judged"]
     assert len(judged) == found["tried"]
     assert float(judged["feasible"].mean()) == pytest.approx(found["share"], abs=1e-12)

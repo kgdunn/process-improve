@@ -466,7 +466,13 @@ function splitPlotLines(spec, model, fitted) {
   ];
 }
 
-export function analyseCode(model, complete = true, spec = null, vifModel = null, { compared = false, control = null, spread = false } = {}) {
+export function analyseCode(
+  model,
+  complete = true,
+  spec = null,
+  vifModel = null,
+  { compared = false, control = null, spread = false, yates = false } = {},
+) {
   const transform = transformOf(spec);
   const fitted = complete ? `X, ${onScale("y", transform)}` : `X[done], ${onScale("y[done]", transform)}`;
   const own = Boolean(spec?.response) && spec.response !== responseNames(spec)[0];
@@ -496,6 +502,7 @@ export function analyseCode(model, complete = true, spec = null, vifModel = null
     ...vif,
     ...(compared ? comparedCode(spec, complete, control) : []),
     ...(spread ? spreadCode(spec) : []),
+    ...(yates ? yatesCode(spec, transform) : []),
   ].join("\n");
 }
 
@@ -1735,6 +1742,27 @@ function spreadCode(spec) {
     "for factor in factors:  # each summary's average at each of the factor's levels, and its delta",
     `    table = settings.groupby(level=factor)[${repr(summaries)}].mean()`,
     '    print(table, (table.max() - table.min()).rename("delta"), sep="\\n")',
+  ];
+}
+
+/**
+ * Yates's algorithm on the corner runs of a two-level full factorial, as the page's table has it (bootstrap._yates):
+ * each factor at -1 or +1, a corner run more than once averaged, the other runs left out.
+ */
+function yatesCode(spec, transform) {
+  return [
+    "",
+    "# Yates's algorithm, to check the effects by hand: the runs at the corners, each factor at -1 or +1, in standard",
+    "# order; a corner run more than once enters as the average of its runs, and the other runs are left out.",
+    "import numpy as np",
+    "from process_improve.experiments import yates_table",
+    "",
+    `factors = ${repr(spec.factors.map((f) => f.name))}`,
+    "corners = np.isclose(X[factors].abs(), 1).all(axis=1) & y.notna()",
+    `averaged = X.loc[corners, factors].round().assign(y=${onScale("y[corners]", transform)}).groupby(factors, as_index=False)["y"].mean()`,
+    'yates = yates_table(averaged, "y", factors)',
+    "print(yates)",
+    'print(yates.attrs["sum_of_squares"])  # the check: each column\'s, twice the one before',
   ];
 }
 

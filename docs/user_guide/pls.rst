@@ -112,7 +112,7 @@ These diagnostics work identically to PCA (see :doc:`pca`):
   robust ESD detection.
 - ``model.squared_cosine()`` - quality of representation of each observation,
   computed on the X-scores.
-- ``model.observation_contributions()`` - each observation's share of a
+- ``model.observation_contributions()`` - each observation's fraction of a
   component, computed on the X-scores.
 - ``model.eigenvalue_summary()`` - per-component variance table; for PLS the
   ``percent_variance`` and ``cumulative_percent`` columns refer to Y-variance.

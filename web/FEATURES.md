@@ -452,6 +452,14 @@ Also:
 - **From the model to the runs it was fitted on.** Under the equation, a link goes to the run
   sheet in standard order (Yates's order), with each run's settings and results, to check a
   number by hand.
+- **Yates's algorithm, to check the effects by hand.** For a two-level full factorial, "For the
+  statistician" holds Yates's table: the runs at the corners in standard order, each pass's
+  column of sums and differences, and each effect with its estimate and sum of squares.
+  - *Details:* A corner run more than once enters as the average of its runs; center runs and
+    other runs not at a corner are left out, and the table says how many. The last line is the
+    check: each column's sum of squares is twice the one before. A fraction, a design with a
+    factor at three levels or more, or a study with a corner still to run has no table. The
+    Python shown for the analysis ends with `yates_table` on the same runs.
 - **The model as terms to press.** Under "For the statistician", every term the model may
   hold is there, with the model's own ticked. One press takes a term out or puts it in, and
   the answer, its checks and the findings follow.

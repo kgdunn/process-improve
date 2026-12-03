@@ -460,7 +460,7 @@ def test_page21_within_batch_scaling_is_the_exact_proportion_when_signs_agree() 
 
     Page 21 qualifies method 2 with that parenthesis. Constructed so the
     qualification is met: with every ``x_ij p_j1`` of one sign, each scaled bar
-    is exactly that variable's share of the score.
+    is exactly that variable's fraction of the score.
     """
     rng = np.random.default_rng(3)
     frame = pd.DataFrame(rng.uniform(1.0, 2.0, size=(40, 4)) + np.arange(4), columns=list("abcd"))

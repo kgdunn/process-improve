@@ -1,7 +1,7 @@
 """The settings that meet a specification, in Learn: a window for each response, and how surely a new run meets it.
 
 The reader types a window for a response, or for several. The page says over what fraction of the settings the models
-predict every response inside its window, at what share one new run meets every window with a chance of 50% and of
+predict every response inside its window, at what fraction one new run meets every window with a chance of 50% and of
 90% or more, and where it is surest to. A chart shades the settings that meet the windows over two factors, the
 others where the what-if panel has them, with a line for each chance, the runs made and a star at those settings.
 """
@@ -98,7 +98,7 @@ def test_the_chart_is_drawn_through_the_what_if_settings_and_follows_them(studie
     reveal(page, "#window-chart")
     moved = last_reply(page, "api_specification")["result"]
     assert moved["overlay"]["held"] == [{"name": "F", "value": 12}]
-    assert moved["share"] == pytest.approx(found["share"]), "the share is over every setting, wherever What if is"
+    assert moved["share"] == pytest.approx(found["share"]), "the fraction is over every setting, wherever What if is"
     page.wait_for_function("document.querySelector('#window-chart figcaption').textContent.includes('F at 12 L/min')")
     page.select_option("#window-up", "F")
     page.wait_for_function(f"{PLOT}.layout.yaxis.title.text.startsWith('F')")
@@ -141,7 +141,7 @@ def test_a_window_refused_and_then_emptied_leaves_nothing_behind(studied):
 
 
 def test_a_study_with_a_categorical_factor_says_what_the_window_gives_at_each_level(fresh_page):
-    """A level is chosen, not moved to: beside the level What if has, each other level has its share and its chance."""
+    """A level is chosen, not moved to: beside What if's level, each other level has its fraction and its chance."""
     page = fresh_page
     set_factors(page, [*FACTORS[:2], {"name": "Supplier", "low": "A", "high": "B"}])
     generate(page, design_type="full_factorial", n_center_points=0, n_replicates=2)

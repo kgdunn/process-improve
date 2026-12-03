@@ -76,7 +76,7 @@ def _dunnett_probability(d: float, shares: np.ndarray, df: float, two_sided: boo
     r"""Return the probability that every comparison with the control lies within ``d`` (or below it).
 
     Comparison i is :math:`\sqrt{c_i} W + \sqrt{1 - c_i} E_i` over the estimated standard deviation, with
-    ``shares`` :math:`c_i` and W, the control's part, common to all of them; given W and the standard
+    the fractions :math:`c_i` and W, the control's part, common to all of them; given W and the standard
     deviation the comparisons are independent, so the probability is a product, integrated over both.
     """
     nodes, weights = np.polynomial.hermite_e.hermegauss(48)
@@ -286,7 +286,7 @@ def randomization_test(
     dict[str, Any]
         ``statistic``, the observed difference; ``n_arrangements``; ``n_greater``, ``n_equal`` and
         ``n_less``, the arrangements whose statistic is above, equal to and below the observed one;
-        ``n_at_least``, the first two together; the one-sided ``p_value`` (the share at least as large
+        ``n_at_least``, the first two together; the one-sided ``p_value`` (the fraction at least as large
         as the observed statistic, itself included), ``p_value_mid`` (the ties counted as half, as
         Box, Hunter and Hunter count them), ``p_value_less`` and ``p_value_two_sided`` (at least as
         far from zero); and ``exact``, false when the arrangements were sampled.
@@ -430,7 +430,7 @@ def rank_sum_test(
         ``rank_sum_x`` and ``rank_sum_y``; ``u_statistic``, :math:`W_x - n_x (n_x + 1) / 2`;
         ``z_value``, :math:`(W_x - E W_x) / \sqrt{\operatorname{Var} W_x}`, and its two-sided
         ``p_value`` and one-sided ``p_value_greater`` and ``p_value_less``; and, when the groups are
-        small enough, ``exact_p_value_less`` and ``exact_p_value_greater``, the shares of splits
+        small enough, ``exact_p_value_less`` and ``exact_p_value_greater``, the fractions of splits
         whose rank sum for the first group is at most, or at least, the observed one.
     """
     first, second = np.asarray(x, dtype=float), np.asarray(y, dtype=float)

@@ -182,14 +182,14 @@ calling, rather than guessing at field names.
 | `create_factorial_design` | Quick 2^k full factorial |
 | `evaluate_design` | Resolution, aliasing, moment aberration, D/I/G-efficiency, VIF, power |
 | `compare_designs` | Several designs side by side for one model: A, D, E, G, I, max correlation, power |
-| `simulate_design_performance` | "Would this design find what I expect?" Designs run many times on the process you expect and analyzed as the next step analyzes them: the share that finds each term, false alarms, distance from the best settings |
+| `simulate_design_performance` | "Would this design find what I expect?" Designs run many times on the process you expect and analyzed as the next step analyzes them: the fraction that finds each term, false alarms, distance from the best settings |
 | `analyze_experiment` | ANOVA, effects, diagnostics, Lenth, Box-Cox, confirmation |
 | `analyze_omars` | The staged analysis of a definitive screening (DSD) or OMARS design; returns a model formula to fit and optimize |
 | `yates_table` | The working a textbook prints for a full 2^k or 3^k factorial: Yates's columns, effects and sums of squares; with `keep`, a 2^k model's fitted values by the reverse algorithm |
 | `interaction_components` | The two-degree-of-freedom components of interactions of three-level factors: AB and AB^2 (Yates's J and I), ABC to AB^2C^2 (Z, Y, X, W) |
 | `recommend_next_step` | "What do I run next?" After every round: confirm, axial runs, fold-over, the path of steepest ascent, or stop, with the runs in real units |
 | `suggest_next_runs` | "Where do I run next?" when no quadratic fits, for a computer experiment, or for runs made one at a time: the runs (1 to 50) where a Gaussian process of every run expects the most improvement, inside the limits, to raise or lower a response or to bring it to a `target`; `little_to_gain` says when to confirm instead |
-| `fit_gaussian_process` | A model of a computer experiment (passes through every run), or with `noise` of runs no quadratic fits: each input's correlation parameter and its share of the variance (`sensitivity`), and predictions with standard errors |
+| `fit_gaussian_process` | A model of a computer experiment (passes through every run), or with `noise` of runs no quadratic fits: each input's correlation parameter and its fraction of the variance (`sensitivity`), and predictions with standard errors |
 | `variance_components` | "How much of the spread comes from the batch, the operator, the test?" REML variance components of random factors, crossed or nested, with intervals and each fixed term's test |
 | `multistratum_anova` | Runs made in groups of several sizes (split-plot, strip-plot, blocks): each term tested against its own stratum's error; without a response, the skeleton's degrees of freedom, to judge a design before it is run |
 | `fit_linear_model` | Explicit model formula when you need control |

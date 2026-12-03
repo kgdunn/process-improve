@@ -61,6 +61,7 @@ from process_improve.experiments import (
     rename_factors,
     separating_constraint,
     signal_to_noise,
+    yates_table,
 )
 from process_improve.experiments._desirability import composite_desirability, individual_desirability
 from process_improve.experiments._formula import suggest_identifier
@@ -3552,7 +3553,51 @@ def _analysis(
         "spread": _spread(_coded(runs, factors)[done].reset_index(drop=True), raw[done].to_numpy(float), spec, order),
         "diagnostics": diagnostics,
         "findings": _findings(spec, coefficients, out["model_summary"], lenth, out.get("lack_of_fit"), diagnostics),
+        "yates": _yates(_coded(runs, factors)[done].reset_index(drop=True), y_done, spec, transform),
         **split,
+    }
+
+
+def _yates(settings: pd.DataFrame, y: pd.Series, spec: dict, transform: str | None) -> dict | None:
+    """Return Yates's algorithm on the corner runs of a two-level full factorial, for a check by hand (#803).
+
+    The corners are the runs with every factor at -1 or +1; a corner run more than once enters as the average of its
+    runs, and the other runs (center runs, runs made at other settings) are left out. ``None`` when the corners are
+    not every run of the full factorial in all the factors, as in a fraction, a design at three levels or more, or a
+    study with a corner still to run. The response is on the scale its model is fitted on, and named so.
+    """
+    names = list(settings.columns)
+    response = _scale_words(_response_words(spec)[0], transform)
+    corner = (settings.abs() - 1).abs().le(1e-9).all(axis=1)
+    if not names or not corner.any():
+        return None
+    at = settings[corner].round().astype(int)
+    averaged = y[corner].groupby([at[name] for name in names]).agg(["mean", "size"])
+    if len(averaged) != 2 ** len(names):
+        return None
+    runs = averaged.index.to_frame(index=False).assign(**{response: averaged["mean"].to_numpy()})
+    try:
+        table = yates_table(runs, response, names)
+    except ValueError:  # a factor named as a column the table adds, such as "effect"
+        return None
+    columns = [f"({j})" for j in range(1, len(names) + 1)]
+    return {
+        "factors": names,
+        "response": response,
+        "rows": [
+            {
+                "signs": [int(row[name]) for name in names],
+                "response": float(row[response]),
+                "columns": [float(row[c]) for c in columns],
+                "effect": "Mean" if row["effect"] == "mean" else _pretty(row["effect"]),
+                "estimate": float(row["estimate"]),
+                "sum_sq": float(row["sum_sq"]),
+            }
+            for _, row in table.iterrows()
+        ],
+        "sums_of_squares": list(table.attrs["sum_of_squares"].values()),
+        "replicates": sorted({int(n) for n in averaged["size"]}),
+        "left_out": int((~corner).sum()),
     }
 
 

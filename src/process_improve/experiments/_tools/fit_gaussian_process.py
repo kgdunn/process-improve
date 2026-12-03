@@ -53,7 +53,7 @@ class FitGaussianProcessInput(BaseModel):
         "noise=true, smooths a physical experiment's runs. Use it where no quadratic fits the response. "
         "Returns each input's correlation parameter 'theta' (large: the response changes quickly along it), "
         "the mean 'mu', the process variance 'sigma2', the 'noise_ratio' (noise variance over process "
-        "variance), 'sensitivity' (each input's main-effect and total share of the prediction's variance over "
+        "variance), 'sensitivity' (each input's main-effect and total fraction of the prediction's variance over "
         "the runs' box), and, for predict_at, each prediction with its standard error. To choose the next runs "
         "from such a model, call suggest_next_runs."
     ),
