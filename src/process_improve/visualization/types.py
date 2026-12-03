@@ -85,6 +85,7 @@ class DOEPlotType(str, Enum):
     fds_plot = "fds_plot"
     power_curve = "power_curve"
     correlation_map = "correlation_map"
+    design_points = "design_points"
 
     # Mixture plots
     ternary = "ternary"

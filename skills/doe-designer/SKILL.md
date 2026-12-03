@@ -195,7 +195,7 @@ calling, rather than guessing at field names.
 | `fit_linear_model` | Explicit model formula when you need control |
 | `augment_design` | Add runs: fold-over, axial points, replicates, de-aliasing |
 | `optimize_responses` | Multi-response desirability optimization |
-| `visualize_doe` | 25 plot types, returns Plotly and ECharts specs |
+| `visualize_doe` | 26 plot types, returns Plotly and ECharts specs |
 | `trade_off_table` | Two-level runs-against-factors table: what each budget buys, and its aliasing |
 
 `doe_knowledge` is the right first call whenever the user asks a conceptual

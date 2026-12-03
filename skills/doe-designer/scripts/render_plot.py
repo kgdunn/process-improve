@@ -32,7 +32,7 @@ Diagnostics:   actual_vs_predicted, residuals_vs_fitted, normal_probability, res
 Response surface: contour, surface_3d, prediction_variance
 Mixtures:      ternary, cox_trace
 Optimization:  desirability_contour, overlay, ridge_trace, steepest_ascent_path
-Design quality: fds_plot, power_curve
+Design quality: fds_plot, power_curve, correlation_map, design_points
 
 Exit codes
 ----------
