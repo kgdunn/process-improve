@@ -16,6 +16,11 @@ Two more plan a test that demonstrates a reliability, and solve in the same way:
 failures or none, and :func:`mtbf_demonstration` the time on test for a mean time between failures.
 Each carries the probability of passing against the true reliability.
 
+Two plan a confidence interval instead of a test: :func:`mean_interval_precision` the sample size
+at which the interval of a mean is as narrow as asked, with a stated probability, and
+:func:`variance_interval_precision` the sample size at which the limits of a variance are within a
+stated ratio of each other.
+
 The power of the one-way analysis of variance is :func:`~process_improve.univariate.classical.one_way_power`.
 
 Examples
@@ -52,6 +57,8 @@ _CURVE_POINTS = 40
 _FAR = 10.0
 #: A probability too small to count: a chi-square variable is taken to lie between its two quantiles of it.
 _NEGLIGIBLE = 1e-16
+#: The least assurance a sample size is solved for: from it up, an interval's assurance rises with the sample size.
+_LEAST_ASSURANCE = 0.5
 #: The curve of a demonstration test runs to the reliability at which the test is passed this often.
 _NEARLY_ALWAYS = 0.99
 _ROOT_2_PI = math.sqrt(2 * math.pi)
@@ -294,12 +301,18 @@ def _check_choices(samples: str, allowed: tuple[str, ...], alternative: str, alp
     _check_probability("alpha", alpha)
 
 
+def _check_positive(**values: float | None) -> None:
+    """Refuse a value that is not positive and finite; one left as ``None`` passes."""
+    for name, value in values.items():
+        if value is not None and not (value > 0 and math.isfinite(value)):
+            raise ValueError(f"{name} must be positive; got {value!r}.")
+
+
 def _check_difference_and_sigma(difference: float | None, sigma: float) -> None:
     """Refuse a difference that is not a finite number, and a standard deviation that is not positive."""
     if difference is not None and not math.isfinite(difference):
         raise ValueError(f"difference must be a finite number; got {difference!r}.")
-    if not (sigma > 0 and math.isfinite(sigma)):
-        raise ValueError(f"sigma must be positive; got {sigma!r}.")
+    _check_positive(sigma=sigma)
 
 
 def mean_test_power(
@@ -661,22 +674,304 @@ def equivalence_test_power(
     }
 
 
+def _none_or_all(**values: object) -> ValueError:
+    """Return the refusal of arguments of which not exactly one was left to solve for."""
+    *first, last = values
+    given = ", ".join(f"{name}={value!r}" for name, value in values.items())
+    return ValueError(f"Leave exactly one of {', '.join(first)} and {last} as None, to be solved for; got {given}.")
+
+
+def mean_interval_precision(
+    n: int | None = None,
+    assurance: float | None = None,
+    half_width: float | None = None,
+    *,
+    sigma: float = 1.0,
+    samples: str = "two",
+    conflevel: float = 0.95,
+) -> dict[str, Any]:
+    r"""Solve the confidence interval of a mean for its sample size, its half-width, or the assurance of that width.
+
+    Leave one of ``n``, ``assurance`` and ``half_width`` as ``None``; it is found from the other two.
+
+    The interval is the estimate plus and minus :math:`t_{1 - \alpha/2, \nu} \, s \sqrt{k / n}`, with
+    :math:`k = 1` for one sample or pairs and :math:`k = 2` for the difference of two samples of
+    :math:`n` each. The standard deviation :math:`s` is estimated from the same data, so the
+    half-width is not known until they are in: :math:`\nu s^2 / \sigma^2` follows the chi-square
+    distribution with :math:`\nu` degrees of freedom, and the half-width is at most :math:`h` with
+    the probability that this variable is at most :math:`\nu n h^2 / (k \, t^2 \sigma^2)`. That
+    probability is the assurance.
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples, or the number of pairs.
+    assurance : float, optional
+        The probability that the interval comes out no wider than ``half_width`` on each side.
+    half_width : float, optional
+        The distance from the estimate to each limit of the interval, in the units of ``sigma``:
+        the margin of error.
+    sigma : float, default 1.0
+        The standard deviation of an observation; for pairs, of the difference in a pair. With
+        the default of 1, ``half_width`` is in units of the standard deviation.
+    samples : {"two", "one", "paired"}
+        What the interval is of: the difference between the means of two independent samples of
+        ``n`` each, the mean of one sample, or the mean difference of ``n`` pairs.
+    conflevel : float, default 0.95
+        The confidence level of the two-sided interval.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``assurance`` and ``half_width``, one of them solved for (``solved_for`` names it)
+        and the others as given; ``n_total``, the observations (or pairs) in all; ``df`` and
+        ``critical_t``; ``half_width_at_sigma``, the half-width of a sample whose standard
+        deviation comes out at ``sigma``; ``n_if_sigma_known``, the sample size of the normal
+        formula; ``sigma``, ``samples`` and ``conflevel`` as given; and ``curve``, the half-width
+        that a range of sample sizes stay within with that assurance, as a list of
+        ``{"n": ..., "half_width": ...}``.
+
+        A solved ``n`` is the smallest whose assurance is at least the one asked for, and
+        ``assurance`` is then the one it reaches.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``assurance`` and ``half_width`` is ``None``; if a value is
+        out of its range; if a sample size is asked of an assurance below 0.5; or if no sample
+        size up to :data:`MOST_OBSERVATIONS` reaches the assurance.
+
+    Notes
+    -----
+    The normal formula of the textbooks, :math:`n = k (z_{1 - \alpha/2} \, \sigma / h)^2`, is for
+    an interval made with a known standard deviation. With the standard deviation estimated, an
+    interval from that many observations is wider than :math:`h` more often than not; the result
+    gives the formula's sample size as ``n_if_sigma_known``, to compare. An assurance of 0.5 asks
+    for the median half-width.
+
+    For a half-width that is small against ``sigma``, the assurance can fall with the sample size
+    before it rises: two observations underestimate the standard deviation enough more often
+    than five do. On a grid of confidence levels from 0.01 to 0.9999 it falls only from an
+    assurance below 0.4, and at a confidence of 0.95 only from one below 0.05. A sample size is
+    therefore solved for at an assurance of 0.5 or more, where the one found is the smallest and
+    every larger sample reaches the assurance too.
+
+    One-sided limits and samples of unequal size are not offered.
+
+    References
+    ----------
+    Kupper, L. L. and Hafner, K. B. (1989), "How appropriate are popular sample size formulas?",
+    The American Statistician 43(2), 101-105.
+
+    Meeker, W. Q., Hahn, G. J. and Escobar, L. A. (2017), Statistical Intervals: A Guide for
+    Practitioners and Researchers, 2nd edition, Wiley, chapter 8.
+
+    Examples
+    --------
+    How many samples, for a 95% interval of a mean that is within 1 mg/L on each side, when the
+    standard deviation is about 4 mg/L? The normal formula gives 62; to be within 1 mg/L in nine
+    studies of ten takes 77.
+
+    >>> found = mean_interval_precision(assurance=0.90, half_width=1.0, sigma=4.0, samples="one")
+    >>> found["n"], found["n_if_sigma_known"], round(found["assurance"], 4)
+    (77, 62, 0.9005)
+
+    The assurance of 62 samples:
+
+    >>> round(mean_interval_precision(n=62, half_width=1.0, sigma=4.0, samples="one")["assurance"], 4)
+    0.4555
+
+    The half-width that the difference of two samples of 20 stays within, in standard deviations,
+    in nine studies of ten:
+
+    >>> round(mean_interval_precision(n=20, assurance=0.90)["half_width"], 4)
+    0.7307
+    """
+    _check_n_and_power(n, None)
+    if assurance is not None:
+        _check_probability("assurance", assurance)
+    _check_positive(half_width=half_width, sigma=sigma)
+    if samples not in SAMPLES:
+        raise ValueError(f"samples must be one of {SAMPLES}; got {samples!r}.")
+    _check_probability("conflevel", conflevel)
+    n_samples = 2 if samples == "two" else 1
+
+    def parts(size: Any) -> tuple[Any, Any]:  # noqa: ANN401 - a size, or an array of them
+        """Return the degrees of freedom, and the half-width of a sample whose standard deviation is ``sigma``."""
+        df = n_samples * (np.asarray(size, dtype=float) - 1)
+        return df, stats.t.isf((1 - conflevel) / 2, df) * sigma * np.sqrt(n_samples / size)
+
+    def reached(size: int, half_width: float) -> float:
+        """Return the probability that the half-width of ``size`` observations is at most ``half_width``."""
+        df, at_sigma = parts(size)
+        return float(stats.chi2.cdf(df * (half_width / at_sigma) ** 2, df))
+
+    def kept_within(size: Any, assurance: float) -> Any:  # noqa: ANN401 - as ``parts``
+        """Return the half-width that ``size`` observations stay within with probability ``assurance``."""
+        df, at_sigma = parts(size)
+        return at_sigma * np.sqrt(stats.chi2.ppf(assurance, df) / df)
+
+    if n is not None and half_width is not None and assurance is None:
+        solved_for = "assurance"
+    elif n is not None and assurance is not None and half_width is None:
+        solved_for = "half_width"
+        half_width = float(kept_within(n, assurance))
+    elif assurance is not None and half_width is not None and n is None:
+        if assurance < _LEAST_ASSURANCE:
+            raise ValueError(
+                f"assurance must be at least {_LEAST_ASSURANCE} to solve for n; got {assurance!r}. Below it the "
+                "interval is wider than half_width more often than not, and more observations can lower the assurance."
+            )
+        solved_for = "n"
+        wanted, width = assurance, half_width
+        n = _smallest_n(lambda size: reached(size, width) >= wanted, 2, f"an assurance of {assurance}")
+    else:
+        raise _none_or_all(n=n, assurance=assurance, half_width=half_width)
+    assurance = reached(n, half_width)
+    df, at_sigma = parts(n)
+    sizes = _curve_sizes(n, 2)
+    return {
+        "n": int(n),
+        "n_total": int(n) * n_samples,
+        "assurance": assurance,
+        "half_width": float(half_width),
+        "solved_for": solved_for,
+        "df": int(df),
+        "critical_t": float(stats.t.isf((1 - conflevel) / 2, df)),
+        "half_width_at_sigma": float(at_sigma),
+        "n_if_sigma_known": math.ceil(n_samples * (stats.norm.isf((1 - conflevel) / 2) * sigma / half_width) ** 2),
+        "sigma": sigma,
+        "samples": samples,
+        "conflevel": conflevel,
+        "curve": [
+            {"n": int(size), "half_width": float(h)}
+            for size, h in zip(sizes, kept_within(sizes, assurance), strict=True)
+        ],
+    }
+
+
+def variance_interval_precision(
+    n: int | None = None,
+    limit_ratio: float | None = None,
+    *,
+    samples: str = "two",
+    conflevel: float = 0.95,
+) -> dict[str, Any]:
+    r"""Solve the confidence interval of a variance for its sample size, or for the ratio of its limits.
+
+    Leave one of ``n`` and ``limit_ratio`` as ``None``; it is found from the other.
+
+    The limits of a variance are multiples of its estimate, so their ratio is known before the
+    data are in, whatever the variance: with :math:`\nu = n - 1` degrees of freedom the interval
+    runs from :math:`\nu s^2 / \chi^2_{1 - \alpha/2, \nu}` to :math:`\nu s^2 / \chi^2_{\alpha/2, \nu}`,
+    and the upper limit is :math:`\chi^2_{1 - \alpha/2, \nu} / \chi^2_{\alpha/2, \nu}` times the
+    lower. For the ratio of the variances of two samples of :math:`n` each, the limits are the
+    ratio of the estimates divided by the upper and the lower points of the :math:`F`
+    distribution with :math:`\nu` and :math:`\nu` degrees of freedom.
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples.
+    limit_ratio : float, optional
+        The upper confidence limit divided by the lower, above 1. Its square root is the ratio of
+        the limits of the standard deviation.
+    samples : {"two", "one"}
+        What the interval is of: the ratio of the variances of two independent samples of ``n``
+        each, or the variance of one sample.
+    conflevel : float, default 0.95
+        The confidence level of the two-sided interval, with equal probability beyond each limit.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n`` and ``limit_ratio``, one of them solved for (``solved_for`` names it); ``n_total``,
+        the observations in all; ``df``, of each sample; ``lower_factor`` and ``upper_factor``,
+        the limits as multiples of the estimate; ``std_dev_limit_ratio``, the square root of
+        ``limit_ratio``; ``samples`` and ``conflevel`` as given; and ``curve``, the ratio at a
+        range of sample sizes, as a list of ``{"n": ..., "limit_ratio": ...}``.
+
+        A solved ``n`` is the smallest whose limits are within the ratio asked for, and
+        ``limit_ratio`` is then the one it reaches.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n`` and ``limit_ratio`` is ``None``; if a value is out of its
+        range; or if no sample size up to :data:`MOST_OBSERVATIONS` brings the limits within the
+        ratio.
+
+    See Also
+    --------
+    process_improve.univariate.classical.variance_interval : The interval, once the data are in.
+
+    Examples
+    --------
+    How many observations, for the upper 95% limit of a standard deviation to be at most 1.5
+    times the lower, which is 2.25 times for the variance?
+
+    >>> found = variance_interval_precision(limit_ratio=2.25, samples="one")
+    >>> found["n"], round(found["std_dev_limit_ratio"], 4)
+    (49, 1.4981)
+
+    The limits of the variance of 20 observations, as multiples of its estimate:
+
+    >>> found = variance_interval_precision(n=20, samples="one")
+    >>> round(found["lower_factor"], 4), round(found["upper_factor"], 4)
+    (0.5783, 2.1333)
+    """
+    _check_n_and_power(n, None)
+    if limit_ratio is not None and not (limit_ratio > 1 and math.isfinite(limit_ratio)):
+        raise ValueError(f"limit_ratio must be above 1; got {limit_ratio!r}.")
+    if samples not in VARIANCE_SAMPLES:
+        raise ValueError(f"samples must be one of {VARIANCE_SAMPLES}; got {samples!r}.")
+    _check_probability("conflevel", conflevel)
+    tail = (1 - conflevel) / 2
+
+    def factors(size: Any) -> tuple[Any, Any]:  # noqa: ANN401 - a size, or an array of them
+        """Return the lower and the upper limit of ``size`` observations, as multiples of the estimate."""
+        df = np.asarray(size, dtype=float) - 1
+        if samples == "two":
+            return 1 / stats.f.isf(tail, df, df), 1 / stats.f.ppf(tail, df, df)
+        return df / stats.chi2.isf(tail, df), df / stats.chi2.ppf(tail, df)
+
+    def ratio(size: Any) -> Any:  # noqa: ANN401 - as ``factors``
+        """Return the upper limit of ``size`` observations divided by the lower."""
+        lower, upper = factors(size)
+        return upper / lower
+
+    if n is not None and limit_ratio is None:
+        solved_for = "limit_ratio"
+    elif limit_ratio is not None and n is None:
+        solved_for = "n"
+        wanted = limit_ratio
+        n = _smallest_n(lambda size: bool(ratio(size) <= wanted), 2, f"a ratio of limits of {limit_ratio}")
+    else:
+        raise _none_or_all(n=n, limit_ratio=limit_ratio)
+    lower, upper = factors(n)
+    sizes = _curve_sizes(n, 2)
+    return {
+        "n": int(n),
+        "n_total": int(n) * (2 if samples == "two" else 1),
+        "limit_ratio": float(upper / lower),
+        "solved_for": solved_for,
+        "df": int(n) - 1,
+        "lower_factor": float(lower),
+        "upper_factor": float(upper),
+        "std_dev_limit_ratio": float(np.sqrt(upper / lower)),
+        "samples": samples,
+        "conflevel": conflevel,
+        "curve": [{"n": int(size), "limit_ratio": float(r)} for size, r in zip(sizes, ratio(sizes), strict=True)],
+    }
+
+
 def _check_demonstration(failures: int, conflevel: float | None, **positive: float | None) -> None:
     """Refuse failures that are not a whole number from 0, a level outside (0, 1), and a value that is not positive."""
     if not (isinstance(failures, numbers.Integral) and failures >= 0):
         raise ValueError(f"failures must be a whole number of at least 0; got {failures!r}.")
     if conflevel is not None:
         _check_probability("conflevel", conflevel)
-    for name, value in positive.items():
-        if value is not None and not (value > 0 and math.isfinite(value)):
-            raise ValueError(f"{name} must be positive; got {value!r}.")
-
-
-def _none_or_all(**values: object) -> ValueError:
-    """Return the refusal of arguments of which not exactly one was left to solve for."""
-    *first, last = values
-    given = ", ".join(f"{name}={value!r}" for name, value in values.items())
-    return ValueError(f"Leave exactly one of {', '.join(first)} and {last} as None, to be solved for; got {given}.")
+    _check_positive(**positive)
 
 
 def reliability_demonstration(
