@@ -289,15 +289,20 @@ section {
 .status[data-state="ok"] .status__icon::before { content: "✓"; color: var(--ok); }
 .status[data-state="error"] { color: var(--error); }
 .status[data-state="error"] .status__icon::before { content: "!"; color: var(--error); }
+.status[data-state="todo"] { color: var(--warn); }
+.status[data-state="todo"] .status__icon::before {
+  content: ""; width: 0.5em; height: 0.5em; background: var(--warn); transform: rotate(45deg);
+}
 @media (prefers-reduced-motion: reduce) {
   .status__icon circle { animation: none; opacity: 1; }
 }
 .error { color: var(--error); }
 .hint { color: var(--muted); font-size: 0.92rem; }
 .hint.error { color: var(--error); }
-/* Red says something failed. A setting the page waits for, to be changed before it can go on, is said in ordinary
-   text with the ochre diamond: nothing has gone wrong, and the sentence says what to do next. */
-.hint.todo { color: var(--fg); }
+/* Red says something failed. A setting the page waits for, to be changed before it can go on, is said in ochre with
+   the ochre diamond: nothing has gone wrong, and the sentence says what to do next. The rule is in CONTRIBUTING.md;
+   tests/web/test_red_is_for_failures.py holds the page to it. */
+.hint.todo { color: var(--warn); }
 /* What the generated design is (resolution, aliasing, a raised run count), and what an
    analysis could not estimate. Warnings from the library are set apart by a rule. */
 .facts, .warnings, .fit { margin: 4px 0 12px; padding-left: 1.2em; font-size: 0.92rem; }

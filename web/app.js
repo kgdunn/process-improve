@@ -595,7 +595,8 @@ let pythonSaid = 0;
 
 /**
  * Say what Python is doing on the status line; state is "busy" (the mark's runs light up), "ok"
- * (a tick) or "error". The line hangs under the study's bar, over room the page leaves for it, so
+ * (a tick), "todo" (an ochre diamond: a step the reader takes before the page goes on) or "error" (red:
+ * something failed). The line hangs under the study's bar, over room the page leaves for it, so
  * nothing moves as it comes and goes. A success fades after five seconds; an error comes back at
  * once, and a busy spell once it has lasted long enough to be worth showing, so a quick analysis
  * does not flash a line.
@@ -617,7 +618,7 @@ function setStatus(text, state = "ok") {
       box.classList.add("fading");
       statusTimer = setTimeout(() => (box.hidden = true), STATUS_FADE);
     }, STATUS_SHOWN);
-  } else if (state === "error" || !box.hidden) {
+  } else if (state === "error" || state === "todo" || !box.hidden) {
     show();
   } else {
     statusTimer = setTimeout(show, STATUS_WAIT);
@@ -3716,7 +3717,7 @@ async function addOwnRun() {
   const boxes = [...$("#own-run-settings").querySelectorAll("[data-factor]")];
   const blank = boxes.find((box) => box.tagName === "INPUT" && (box.value.trim() === "" || !Number.isFinite(Number(box.value))));
   if (blank) {
-    setStatus(`Type the setting of ${blank.dataset.factor} the run was made at, as a number.`, "error");
+    setStatus(`Type the setting of ${blank.dataset.factor} the run was made at, as a number.`, "todo");
     blank.focus();
     return;
   }
@@ -3963,7 +3964,7 @@ function pasteResults(e) {
   const at = { index: Number(input.dataset.index), name: input.dataset.response };
   const placed = placePasted(pastedCells(e.clipboardData?.getData("text/plain") ?? ""), pasteSheet(), at);
   if (placed.problem) {
-    setStatus(placed.problem, "error");
+    setStatus(placed.problem, "todo");
     return;
   }
   for (const { index, name, value } of placed.values) {

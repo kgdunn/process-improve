@@ -151,7 +151,7 @@ def calls(page: Any, fn: str | None = None) -> list[dict]:  # noqa: ANN401
 
 
 def status(page: Any) -> tuple[str, str]:  # noqa: ANN401
-    """Return the status line's text and its state: ``busy``, ``ok`` or ``error``."""
+    """Return the status line's text and its state: ``busy``, ``ok``, ``todo`` or ``error``."""
     return page.text_content("#status .status__text"), page.get_attribute("#status", "data-state")
 
 
@@ -423,13 +423,12 @@ def more_charts(page: Any) -> list[str]:  # noqa: ANN401
 
 
 def said_as_a_step(page: Any, selector: str) -> bool:  # noqa: ANN401 - a Playwright Page
-    """Whether a line is in ordinary text with the ochre diamond: red is kept for what failed."""
+    """Whether a line is said in ochre, the color of the diamond beside it: red is kept for what failed."""
     return page.eval_on_selector(
         selector,
         """(e) => {
-          const ink = getComputedStyle(document.body).color;
           const mark = getComputedStyle(e, "::before");
-          return e.classList.contains("todo") && !e.classList.contains("error") && getComputedStyle(e).color === ink
-            && mark.content !== "none" && mark.backgroundColor !== "rgba(0, 0, 0, 0)";
+          return e.classList.contains("todo") && !e.classList.contains("error") && mark.content !== "none"
+            && getComputedStyle(e).color === mark.backgroundColor;
         }""",
     )

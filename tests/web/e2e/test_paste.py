@@ -78,7 +78,7 @@ def test_a_block_that_does_not_fit_is_not_pasted_and_the_status_says_why(blank_p
     paste(page, "\n".join(["61"] * 16))
     assert status(page) == (
         "You pasted 16 lines, and the run sheet shows 15 runs from the one pasted into down. Nothing was pasted.",
-        "error",
+        "todo",
     )
     assert column(page, "y") == [""] * 15
 

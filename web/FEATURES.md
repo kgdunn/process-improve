@@ -987,8 +987,8 @@ Also:
   - *Details:* A chosen point is also drawn when the system forces its own colors. A note
     that asks for a look is marked with an ochre diamond.
 - **Red only when something failed.** A setting the page waits for you to change, such as a
-  design type that does not take your factors, is said in ordinary text with an ochre diamond,
-  and the sentence says what to do next. Red is kept for what went wrong: an analysis that
+  design type that does not take your factors, is said in ochre beside an ochre diamond, and
+  the sentence says what to do next. Red is kept for what went wrong: an analysis that
   could not run, a report that did not go.
   - *Details:* A box whose value the page waits for has an ochre edge. A box that cannot be
     ticked now, such as sending your study before there is a run sheet, is gray, and the line

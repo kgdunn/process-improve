@@ -59,7 +59,7 @@ def test_a_setting_left_blank_is_asked_for_and_nothing_is_added(blank_page):
     generate(page)
     before = len(run_sheet(page))
     own_run(page, T=163, P=1.4)
-    assert status(page) == ("Type the setting of F the run was made at, as a number.", "error")
+    assert status(page) == ("Type the setting of F the run was made at, as a number.", "todo")
     assert page.evaluate("document.activeElement.dataset.factor") == "F"
     assert len(run_sheet(page)) == before
 

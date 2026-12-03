@@ -380,6 +380,13 @@ The page is read on a phone first, so each screen carries one idea that a reader
 - **Use the names the reader knows:** a book, a field, an example. Do not use the catalog's own
   terms (tier, cause, check).
 - **Claim no more than the data hold.** Where a difference has no known cause, say so.
+- **Red says something failed; ochre says what to do next.** A setting the page waits for the reader to
+  change (a design type that does not take the factors, a value not typed yet) is a step to take: give the
+  line the class `todo`, or the status line the state `"todo"`, which says it in ochre beside the ochre
+  diamond, and give its box `aria-invalid`, which has an ochre edge. Keep red (the class `error`) for what
+  went wrong: an analysis that could not run, Python that could not start, a report that did not go.
+  `tests/web/page/test_red_is_for_failures.py` counts each line that sets red, so a new one fails until its
+  author has chosen.
 
 ## Linting and formatting
 
