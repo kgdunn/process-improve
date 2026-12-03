@@ -61,7 +61,7 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
 
 
 def test_the_pictures_share_one_scale_so_a_steeper_line_is_a_larger_effect(page):
-    """Temperature, Pressure and Flow: each line's rise is its coefficient's share of the largest drawn."""
+    """Temperature, Pressure and Flow: each line's rise is its coefficient's fraction of the largest drawn."""
     slopes = page.locator(
         f"{FINDINGS} svg.spark[aria-label^='A line that r'], {FINDINGS} svg.spark[aria-label$='falls.']"
     )

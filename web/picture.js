@@ -411,7 +411,7 @@ const piecesOf = (points) => points.slice(1).map((point, k) => [points[k], point
 /** The length of a line. */
 const lengthOf = (points) => piecesOf(points).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
 
-/** The point a share ``t`` of the way along a line. */
+/** The point a fraction ``t`` of the way along a line. */
 function along(points, t) {
   let left = t * lengthOf(points);
   for (const [a, b] of piecesOf(points)) {

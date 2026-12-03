@@ -122,7 +122,7 @@ export function tallyWords(states) {
 
 /**
  * The reasons a tally has numbers for, as a cascade: each with its count (``n``), where its bar starts
- * (``from``) and how long it is (``share``), as shares of all of them (``whole``), so a bar starts where
+ * (``from``) and how long it is (``share``), as fractions of all of them (``whole``), so a bar starts where
  * the one before it ended. ``differ`` counts those that differ, which leaves out those not in the library yet.
  */
 export function cascade(counts) {
@@ -187,7 +187,7 @@ export function tierOf(error, limits) {
   return TIER_KEYS.slice(1).find((key) => limits[key] === null || error <= limits[key]);
 }
 
-/** The share ``part`` is of ``whole``, as a percentage with one decimal; "0%" of nothing. */
+/** The fraction ``part`` is of ``whole``, as a percentage with one decimal; "0%" of nothing. */
 export function percent(part, whole) {
   if (!whole) return "0%";
   const value = (100 * part) / whole;

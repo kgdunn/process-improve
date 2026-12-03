@@ -777,13 +777,13 @@ const OWN_FIGURES = {
       ...(held
         ? [
             `held = ${repr(held)}  # the other components, held at the blend found`,
-            "share = 1 - sum(held.values())  # what the three on the triangle share",
+            "fraction = 1 - sum(held.values())  # what the held components leave to the three on the triangle",
           ]
-        : ["share = 1"]),
+        : ["fraction = 1"]),
       `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
       "steps = 40",
       "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-      `grid = pd.DataFrame(low + (share - low.sum()) * lattice, columns=${repr(names)})`,
+      `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
       "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
       ...(held ? ["grid = grid.assign(**held)"] : []),
       ...(set
@@ -832,7 +832,7 @@ const OWN_FIGURES = {
       "    ]",
       ")",
       "axes = {axis: {\"title\": {\"text\": name}} for axis, name in zip((\"aaxis\", \"baxis\", \"caxis\"), " + `${repr(names)})}`,
-      "figure.update_layout(ternary={**axes, \"sum\": share})  # each point in the recipe's own proportions",
+      "figure.update_layout(ternary={**axes, \"sum\": fraction})  # each point in the recipe's own proportions",
       "figure.show()",
     ];
   },
@@ -858,12 +858,12 @@ const OWN_FIGURES = {
       best
         ? "    change = np.unique(np.append(np.linspace(start, stop, 41), 0.0))  # and the best blend itself, at 0"
         : "    change = np.linspace(start, stop, 41)",
-      "    share = through[name] + change",
+      "    fraction = through[name] + change",
       "    others, rest = through.drop(name), 1 - through[name]",
       "    # The others keep their proportions to each other; with none of them in the blend, they share the change equally.",
       "    kept = others / rest if rest > 1e-9 else pd.Series(1 / len(others), index=others.index)",
-      "    blends = pd.DataFrame(np.outer(1 - share, kept), columns=others.index)",
-      "    blends[name] = share",
+      "    blends = pd.DataFrame(np.outer(1 - fraction, kept), columns=others.index)",
+      "    blends[name] = fraction",
       ...(set ? ["    blends = blends.assign(**at_process)"] : []),
       "    # A Scheffé model's response at a blend: each term's coefficient times the product of its components.",
       `    figure.add_scatter(x=change, y=${blended("blends", "fitted")}, mode="lines", name=name)`,
@@ -1060,12 +1060,12 @@ function blendOverlayCode(overlay, spec) {
     "# above, over a grid of blends the components' lower and upper proportions allow, 40 steps a side. A response to",
     "# maximize is acceptable above its low end, one to minimize below its high end, one with a target between them.",
     ...(held
-      ? [`held = ${repr(held)}  # the other components, held at the balanced blend`, "share = 1 - sum(held.values())  # what the three on the triangle share"]
-      : ["share = 1"]),
+      ? [`held = ${repr(held)}  # the other components, held at the balanced blend`, "fraction = 1 - sum(held.values())  # what the held components leave to the three on the triangle"]
+      : ["fraction = 1"]),
     `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
     "steps = 40",
     "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-    `grid = pd.DataFrame(low + (share - low.sum()) * lattice, columns=${repr(names)})`,
+    `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
     "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
     ...(held ? ["grid = grid.assign(**held)"] : []),
     "acceptable = pd.Series(True, index=grid.index)  # where every response is acceptable",
@@ -1084,7 +1084,7 @@ function blendOverlayCode(overlay, spec) {
     `figure.add_scatterternary(a=[best[${a}]], b=[best[${b}]], c=[best[${c}]], mode="markers", name="Balanced blend",`,
     '                          marker={"symbol": "star", "size": 18, "color": "white", "line": {"color": "#1a1a1a", "width": 1.5}})',
     "axes = {axis: {\"title\": {\"text\": name}} for axis, name in zip((\"aaxis\", \"baxis\", \"caxis\"), " + `${repr(names)})}`,
-    'figure.update_layout(ternary={**axes, "sum": share})  # each point in the recipe\'s own proportions',
+    'figure.update_layout(ternary={**axes, "sum": fraction})  # each point in the recipe\'s own proportions',
     "figure.show()",
   ].join("\n");
 }
@@ -1310,7 +1310,7 @@ export function targetCode(found, spec) {
       : []),
     "miss = missed(tried)",
     "giving = miss.abs().max(axis=1) <= 1  # the settings that give every target",
-    "print(giving.mean())  # the share of the settings tried that do",
+    "print(giving.mean())  # the fraction of the settings tried that do",
     "# Of those, the settings nearest the center of the ranges; with none, the settings that miss by least.",
     "start = tried.loc[(tried[giving] ** 2).sum(axis=1).idxmin() if giving.any() else (miss**2).sum(axis=1).idxmin()]",
     "# From there, a least-squares step meets the targets where the models can; a small pull keeps it by that setting.",
@@ -1374,7 +1374,7 @@ function targetBlendCode(found, spec) {
     `tried = pd.DataFrame(DesignRegion(factors).sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     "miss = missed(tried)",
     "giving = miss.abs().max(axis=1) <= 1  # the blends that give every target",
-    "print(giving.mean())  # the share of the blends tried that do",
+    "print(giving.mean())  # the fraction of the blends tried that do",
     "# Of those, the blend nearest the center of the region, the average of the blends drawn; with none, the blend that",
     "# misses by least.",
     "centre = tried.mean()",
@@ -1497,11 +1497,11 @@ function windowBlendCode(found, spec) {
         ]
       : []),
     `judged = feasible_region(models, windows, tried${correlatedArgs(correlated && found.search.seed)})`,
-    'print(judged["feasible"].mean())  # the share of the blends at which every prediction is inside its window',
+    'print(judged["feasible"].mean())  # the fraction of the blends at which every prediction is inside its window',
     ...(found.likely
       ? [
           `likely = {chance: (judged["probability"] >= chance).mean() for chance in ${repr(Object.keys(found.likely).map(Number))}}`,
-          "print(likely)  # the share at which one new run meets every window with each chance or more",
+          "print(likely)  # the fraction at which one new run meets every window with each chance or more",
           'surest = judged["probability"].idxmax()',
           "settings = tried.loc[surest].to_dict()",
           'print(settings, judged["probability"][surest])  # the blend at which a new run is surest to meet them, and how sure',
@@ -1513,7 +1513,7 @@ function windowBlendCode(found, spec) {
 /**
  * The settings that meet a specification, after step 2's ``runs`` and ``X``: each response with a window fitted with
  * its own model, with what the scatter of a new run about its prediction is worked from; the settings the page tried,
- * every other column where the what-if panel has it; and the library's ``feasible_region`` over them, for the share
+ * every other column where the what-if panel has it; and the library's ``feasible_region`` over them, for the fraction
  * at which every prediction is inside its window, how surely a new run is, and where it is surest. ``found`` is what
  * bootstrap.specification answered: its ``search`` holds each response's fitted formula, its window on its model's
  * scale, the settings held as the models' columns, and how the settings tried were drawn. Null for a mixture.
@@ -1601,11 +1601,11 @@ export function windowCode(found, spec) {
         ]
       : []),
     `judged = feasible_region(models, windows, tried.assign(**{name: value for name, value in at.items() if name not in names})${correlatedArgs(correlated && found.search.seed)})`,
-    'print(judged["feasible"].mean())  # the share of the settings at which every prediction is inside its window',
+    'print(judged["feasible"].mean())  # the fraction of the settings at which every prediction is inside its window',
     ...(found.likely
       ? [
           `likely = {chance: (judged["probability"] >= chance).mean() for chance in ${repr(Object.keys(found.likely).map(Number))}}`,
-          "print(likely)  # the share at which one new run meets every window with each chance or more",
+          "print(likely)  # the fraction at which one new run meets every window with each chance or more",
           'surest = judged["probability"].idxmax()',
           `ranges = ${repr(Object.fromEntries(numeric.map((f) => [f.name, [f.low, f.high]])))}`,
           "settings = {name: low + (tried[name][surest] + 1) / 2 * (high - low) for name, (low, high) in ranges.items()}",

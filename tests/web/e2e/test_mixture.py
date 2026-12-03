@@ -118,7 +118,7 @@ def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(f
     page = fresh_page
     page.click("#welcome-start")
     choices = page.locator("#factors-are label").all_text_contents()
-    assert choices == ["Settings, each set on its own", "Parts of a recipe: their shares add up to 100%"]
+    assert choices == ["Settings, each set on its own", "Mixture/recipe: specify fractions that add up to 1.0"]
     assert page.is_hidden("#recipe-hint")
     set_factors(page, [{"name": name, "low": low, "high": high} for name, low, high in PARTS])
     name_response(page, "Gloss", "GU")
@@ -128,7 +128,7 @@ def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(f
     assert design not in MIXTURE_TYPES, "designs for factors with ranges, until the reader says otherwise"
     page.check("#factors-are input[value=recipe]")
     assert page.evaluate(PLANNED) == ["extreme_vertices", "· 3 components", "recipe"], "bounds are typed"
-    assert page.text_content("#recipe-hint").startswith("A share is a proportion: type 0.2 for 20%.")
+    assert page.text_content("#recipe-hint").startswith("Type each part as a fraction: 0.2 for 20%.")
     assert [page.text_content(h) for h in ("#h-low", "#h-high")] == ["Lower", "Upper"]
     assert page.is_hidden("#factor-problems")
     assert page.is_enabled("#generate")
@@ -487,7 +487,7 @@ WHAT_IF_BOXES = """() => Object.fromEntries([...document.querySelectorAll('#what
 
 
 def test_what_if_moves_one_component_and_the_others_share_the_rest(fresh_page):
-    """A blend's proportions sum to 1: one moved, the others keep their shares of what is left (its Cox direction)."""
+    """A blend's proportions sum to 1: one moved, the others keep their fractions of the rest (its Cox direction)."""
     page = fresh_page
     made_mixture(page)
     reveal(page, "#what-if")
@@ -506,7 +506,7 @@ def test_what_if_moves_one_component_and_the_others_share_the_rest(fresh_page):
     assert moved[first] == pytest.approx(0.6)
     assert sum(moved.values()) == pytest.approx(1, abs=2e-4), "the blend still sums to 1"
     ratio = start[others[0]] / start[others[1]]
-    assert moved[others[0]] / moved[others[1]] == pytest.approx(ratio, rel=1e-3), "the others keep their shares"
+    assert moved[others[0]] / moved[others[1]] == pytest.approx(ratio, rel=1e-3), "the others keep their fractions"
     assert page.locator("#what-if-out tbody tr").first.locator("td").first.text_content() == before, "its name"
     assert 'coding="actual"' in page.text_content("#py-what-if code"), "the code predicts the blend as it was fitted"
     assert page.locator("#what-if-settings .what-if-pictures svg, #what-if-settings svg").count() >= len(names)

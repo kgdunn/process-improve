@@ -1209,6 +1209,10 @@ dialog.sheet {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
 dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* The page behind a modal dialog holds still: a swipe on a dialog with nothing of its own to scroll, or past its end,
+   went on to scroll the page behind it. */
+html:has(dialog:modal) { overflow: hidden; }
+dialog.sheet { overscroll-behavior: contain; }
 /* The head stays at the top of the sheet however far it is scrolled, so its close button is always in reach. */
 .sheet__head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

@@ -1,6 +1,6 @@
 """The settings that meet a specification: ``api_specification``, which Learn calls for the windows typed.
 
-The reader types a window for a response, or for several, and the page says over what share of the ranges every
+The reader types a window for a response, or for several, and the page says over what fraction of the ranges every
 prediction is inside its window, how surely one new run meets every window, and draws both over two factors.
 These tests hold the region to surfaces known here, the chances to the predictive distribution worked out
 independently, and the settings judged to the limits and to the level a categorical factor is held at.

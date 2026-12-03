@@ -168,7 +168,7 @@ const STRIP = 28;
 
 /**
  * Draw the published designs by the year their source appeared, as a strip for the filter panel: a bar per
- * span of years, as tall as its share of the fullest span, with the years chosen in full color. A bar is
+ * span of years, as tall as its fraction of the fullest span, with the years chosen in full color. A bar is
  * a button; the page also lets a reader drag across the years. The strip is stretched to the panel's width,
  * so it holds no words: the page writes the first and last year under it.
  */

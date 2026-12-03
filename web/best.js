@@ -14,7 +14,7 @@ export const ON_PATH = "path";
 /** How many confirmation runs the page adds at the best settings; mirrors bootstrap.CONFIRMATION_RUNS. */
 export const CONFIRMATION_RUNS = 3;
 
-/** How far each factor moves for the chart of how tightly to hold it: this share of its range; mirrors bootstrap.NUDGE. */
+/** How far each factor moves for the chart of how tightly to hold it: this fraction of its range; mirrors bootstrap.NUDGE. */
 export const NUDGE = 0.05;
 
 /** A number as a sentence gives it: four significant figures, with no trailing zeros. */
@@ -139,7 +139,7 @@ const lev = (h) => marked(String(Number(Number(h).toPrecision(2))));
  *
  * This module stands alone, so the page's other words come in as ``tell``: ``said(kind)``, the sentence Learn's
  * findings give for a kind of finding, or ""; ``number(x)`` and ``p(x)``, a statistic and a p-value as the tables
- * write them; and ``share(x)``, a share as a whole percentage (logic.js findingWords, fmt, pval and shareWords).
+ * write them; and ``share(x)``, a fraction as a whole percentage (logic.js findingWords, fmt, pval and shareWords).
  */
 export function learnChecks(analysis, best, tell, { blend = false } = {}) {
   const found = (kind) => (analysis.findings ?? []).filter((finding) => finding.kind === kind);
@@ -231,7 +231,7 @@ export const extrapolationSentence = (best) =>
 
 /**
  * The way a next study could move its ranges, along the steepest ascent (or descent): each factor that moves, up or
- * down, by its share of half its range, to two significant figures, as a direction is, not a setting. ``factors``
+ * down, by its fraction of half its range, to two significant figures, as a direction is, not a setting. ``factors``
  * are the spec's, for their ranges and units.
  */
 export function ascentSentence(best, factors) {
@@ -266,7 +266,7 @@ export function movesOn(best) {
 
 /**
  * The factors of the next study the best settings point to: each factor the steepest ascent (or descent) moves has its
- * range shifted by its share of half the range, to two significant figures, as ascentSentence says it; the others, and
+ * range shifted by its fraction of half the range, to two significant figures, as ascentSentence says it; the others, and
  * every categorical factor, keep theirs. ``factors`` are the spec's.
  */
 export function nextRanges(best, factors) {
@@ -717,7 +717,7 @@ export function blendOverlayCaption(overlay, responses = []) {
 
 /**
  * What a mixture's triangle is, as the caption of each chart drawn over it starts. Of four components or more it is of
- * three, the others held (``overlay.held``, each name with its share) at the blend the chart is drawn through.
+ * three, the others held (``overlay.held``, each name with its fraction) at the blend the chart is drawn through.
  */
 const triangleWords = (overlay) =>
   overlay.held && !Array.isArray(overlay.held)
@@ -996,7 +996,7 @@ const rounded = (value) => Number(value.toPrecision(12)); // 0.3, not 0.30000000
 
 /**
  * The blend the what-if panel starts at with no best blend to start from: each component at its lower bound, and
- * what that leaves of the whole shared by the room each has above it. With no bounds, each takes an equal share.
+ * what that leaves of the whole shared by the room each has above it. With no bounds, each takes an equal part.
  */
 export function middleBlend(factors) {
   const parts = blendParts(factors);
@@ -1352,7 +1352,7 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
 
 /**
  * How many of the settings tried give the targets, and which of them the answer is; nothing when none does.
- * ``found`` is bootstrap.target_settings' reply: its ``share`` of the ``tried`` settings, each response within
+ * ``found`` is bootstrap.target_settings' reply: the fraction (``share``) of the ``tried`` settings, each response within
  * ``near`` of the range of its results from its target.
  */
 export function targetShare(found, { blend = false } = {}) {
@@ -1428,7 +1428,7 @@ export function targetCaption(overlay, factors = [], responses = []) {
 }
 
 // ---------------------------------------------------------------- the settings that meet a specification
-/** A share as the page writes it: "17%", "3.4%", "less than 0.1%". */
+/** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%". */
 export function shareWords(share) {
   const percent = 100 * share;
   if (percent > 0 && percent < 0.1) return `less than ${marked("0.1")}%`;
@@ -1442,7 +1442,7 @@ const theWindows = (found) => (found.responses.length === 1 ? "its window" : "ev
 const heldClause = (found) => (found.held.length ? `, with ${listed(found.held.map((h) => `${h.name} at ${h.value}`))}` : "");
 
 /**
- * Over what share of the settings the models predict every response inside its window, as the sentence that leads the
+ * Over what fraction of the settings the models predict every response inside its window, as the sentence that leads the
  * section. ``found`` is bootstrap.specification's reply; ``limits`` says the study has limits on its settings.
  */
 export function windowLead(found, { limits = false, blend = false } = {}) {
@@ -1455,7 +1455,7 @@ export function windowLead(found, { limits = false, blend = false } = {}) {
 
 /**
  * What the windows give at each combination of the categorical factors' levels, as a table's columns and rows: the
- * share of the settings predicted inside every window there, the highest chance that one new run meets them ("none
+ * fraction of the settings predicted inside every window there, the highest chance that one new run meets them ("none
  * given" without runs to estimate the noise), and which combination What if has, since the sentences and the chart
  * are of that one. ``found`` is bootstrap.specification's reply. Null for a study with no categorical factor.
  */
@@ -1475,7 +1475,7 @@ export function windowLevels(found) {
 }
 
 /**
- * How surely one new run meets the windows: the share of the settings at which it does with each chance drawn, and
+ * How surely one new run meets the windows: the fraction of the settings at which it does with each chance drawn, and
  * that the responses' errors were taken as correlated when they were (``found.search.correlation``), or why
  * no chance can be given. Nothing when no setting is predicted inside the windows.
  */

@@ -709,7 +709,7 @@ const state = {
   analysis: null,
   triangles: {}, // for a response's column, the three components of four or more its triangle is drawn over
   processAt: {}, // for a response's column, the setting of each process variable its blends are drawn at, where chosen
-  overlayTriangle: null, // the three the balance, a target and a specification are drawn over: else the largest shares
+  overlayTriangle: null, // the three the balance, a target and a specification are drawn over: else the three largest fractions
   contourPairs: {}, // for a response's column, the two factors the reader chose to draw its surface over: else the largest two
   moreCharts: false, // whether "More charts" is open
   setAside: {}, // for a response's column, the places on the run sheet of the runs its fit goes without
@@ -4833,9 +4833,9 @@ function renderAnalysis(reply) {
     said(
       "hint",
       withProcess(r.spec?.design_type)
-        ? "Each component in proportions, its share of the blend, and each process variable coded: -1 at its low value, +1 at its high."
+        ? "Each component as its fraction of the blend, and each process variable coded: -1 at its low value, +1 at its high."
         : mixture
-          ? "In proportions: each component's share of the blend."
+          ? "Each component as its fraction of the blend."
           : scale,
     ),
     standardOrderLink(),
@@ -4858,7 +4858,7 @@ function renderAnalysis(reply) {
     );
   }
   if (mixture && r.effects?.length) {
-    // A component's effect: the change in the fitted response as its share moves along its Cox direction.
+    // A component's effect: the change in the fitted response as its fraction moves along its Cox direction.
     const heading = el("h3", "", "");
     heading.append("Effects along each ", term("Cox direction", { key: "cox-direction", alone: true }));
     parts.push(
@@ -6561,7 +6561,7 @@ function knownTable(rows) {
 
 /**
  * Say what the confirmation runs on the run sheet show, and offer to add them at the best settings. A mixture's are at
- * its best blend, each proportion as it is weighed out, with no units: a proportion is a share of the blend.
+ * its best blend, each proportion as it is weighed out, with no units: a proportion is a fraction of the blend.
  */
 function renderConfirmation(best, words) {
   const groups = best.confirmation ?? [];
@@ -6593,7 +6593,7 @@ async function drawBestChart() {
     card.hidden = true;
     return;
   }
-  const blend = blendStudy(); // a component's step is a share of the blend, with no units; a process variable's has its own
+  const blend = blendStudy(); // a component's step is a fraction of the blend, with no units; a process variable's has its own
   const units = Object.fromEntries(state.design.spec.factors.map((f) => [f.name, blend && !f.process ? "" : (f.units ?? "")]));
   const items = best.sensitivity.map((s) => ({ ...s, units: units[s.name] }));
   const figure = () => sensitivityFigure(items, wordsOf(state.shown));
@@ -7585,7 +7585,7 @@ function profileParts(f, points, range, value, { width, height }) {
   const [low, high] = numeric ? [points[0].value, points.at(-1).value] : [0, points.length - 1];
   const across = (v) => pad + (high > low ? ((width - 2 * pad) * (v - low)) / (high - low) : (width - 2 * pad) / 2);
   const up = (v) => height - pad - ((height - 2 * pad) * (v - range[0])) / (range[1] - range[0]);
-  // A level sits at the middle of its share of the drawing's width, where a press (dragProfile) reads it.
+  // A level sits at the middle of its fraction of the drawing's width, where a press (dragProfile) reads it.
   const x = (point) => (numeric ? across(point.value) : (width * (points.indexOf(point) + 0.5)) / points.length);
   const at = (point, v = point.predicted) => `${x(point).toFixed(1)},${up(v).toFixed(1)}`;
   const parts = [];
@@ -7775,7 +7775,7 @@ function dragProfile(e, f) {
   const drawing = e.currentTarget; // the plot is PROFILE.pad in from each side of the drawing
   const edge = drawing.getBoundingClientRect().left + drawing.clientLeft;
   if (f.kind === "categorical") {
-    // Each level has an equal share of the drawing's width (profileParts): the press is in one of them.
+    // Each level has an equal part of the drawing's width (profileParts): the press is in one of them.
     const share = (e.clientX - edge) / drawing.clientWidth;
     setWhatIf({ [f.name]: f.levels[Math.min(f.levels.length - 1, Math.max(0, Math.floor(share * f.levels.length)))] });
     return;
@@ -8615,7 +8615,7 @@ async function solveFactor() {
 
 // ---------------------------------------------------------------- the settings that meet a specification
 // The reader types a window for a response, or for several; Python judges settings against them with the library's
-// feasible_region (bootstrap.specification) and answers with the share of the ranges that meets them, how surely a
+// feasible_region (bootstrap.specification) and answers with the fraction of the ranges that meets them, how surely a
 // new run does, and the picture over two factors, the others where the what-if panel has them.
 let windowTicket = 0;
 let windowTimer = null;
@@ -8736,7 +8736,7 @@ async function findWindow() {
   renderWindow();
 }
 
-/** Show what the windows give: the share of the settings, how surely a new run meets them, where it is surest, the chart. */
+/** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
   const found = state.window.found;
   $("#window-actions").hidden = !found?.surest;
