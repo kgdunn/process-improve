@@ -197,6 +197,17 @@ def _cox_blend(reference: np.ndarray, i: int, x_i: float) -> np.ndarray:
     return blend
 
 
+def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the reference blend of some runs, and the least and the most of each component in them.
+
+    The reference blend is the centroid of the distinct blends, each scaled to sum to 1.
+    """
+    blends = blends.astype(float)
+    distinct = blends.round(10).drop_duplicates().to_numpy()
+    reference = (distinct / distinct.sum(axis=1, keepdims=True)).mean(axis=0)
+    return reference, blends.min().to_numpy(), blends.max().to_numpy()
+
+
 def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[str]) -> dict[str, Any]:
     """Cox-direction effects of the components, from the full fitted model.
 
@@ -208,12 +219,7 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
     """
     # The components themselves, so that a formula of pseudo-components is moved along them too.
     linear = list(components)
-    blends = ols_result.model.data.frame[linear].astype(float)
-    distinct = blends.round(10).drop_duplicates().to_numpy()
-    total = distinct.sum(axis=1, keepdims=True)
-    reference = (distinct / total).mean(axis=0)
-    low = blends.min().to_numpy()
-    high = blends.max().to_numpy()
+    reference, low, high = cox_reference(ols_result.model.data.frame[linear])
 
     effects: dict[str, float] = {}
     spans: dict[str, list[float]] = {}
