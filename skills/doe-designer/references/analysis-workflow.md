@@ -127,6 +127,24 @@ than raw R-squared, since raw R-squared rises whenever a term is added.
 R-squared predicted, when available, is the honest one: a large gap between
 adjusted and predicted means the model is fitting noise.
 
+## Mixtures
+
+Fit a blend with a Scheffe model (`model: "scheffe_quadratic"`, with
+`"effects"` in `analysis_type`). The plots over a box do not apply to
+proportions that sum to 1. Two plots do:
+
+- `plot_type: "cox_trace"`: the fitted response as each component rises and
+  the others make room in proportion. A steep line is a component the response
+  depends on, and a curved line is one that blends non-linearly. An effect is
+  the difference between a line's two ends, so a curved line can move by more
+  than its effect: read the line.
+- `plot_type: "ternary"`: contours of the fitted response over three
+  components, with the runs. Of four components or more, name three in
+  `factors_to_plot` and hold the others at proportions in `hold_values`.
+  `data.metadata` gives the lowest and the highest fitted response on the
+  triangle with their blends, which say where to look; `optimize_responses`
+  finds the best blend.
+
 ## Transformations
 
 If `box_cox` suggests a transformation, apply it, refit and re-check the
