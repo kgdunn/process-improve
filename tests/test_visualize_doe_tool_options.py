@@ -60,6 +60,14 @@ _NOT_FOR_THE_TOOL = {
 }
 
 
+# Effects with a standard error each, which the Pareto chart ranks by t ratio unless asked to rank by effect.
+_EFFECTS = {
+    "effects": {"A": 4.0, "B": -1.0, "A:B": 0.5},
+    "effect_std_errors": {"A": 2.0, "B": 0.2, "A:B": 0.25},
+    "model_summary": {"df_residual": 4},
+}
+
+
 @pytest.fixture(scope="module")
 def fit() -> dict[str, Any]:
     """Return the quadratic fit of the composite design, with its factors' ranges."""
@@ -121,6 +129,7 @@ def _asked(plot_type: str, fit: dict[str, Any], blend: dict[str, Any]) -> dict[s
         "prediction_variance": {"design_data": _RUNS[["A", "B"]].to_dict("records"), "model": "quadratic"},
         "fds_plot": {"design_data": _RUNS[["A", "B"]].to_dict("records")},
         "design_points": {"design_data": _RUNS[["A", "B", "Day"]].to_dict("records")},
+        "pareto": {"analysis_results": _EFFECTS},
         "ternary": blend,
     }[plot_type] | {"plot_type": plot_type, "backend": "plotly"}
 
@@ -138,6 +147,7 @@ _CASES = {
     "units": ("contour", {"units": "actual"}),
     "overlays": ("contour", {"overlays": ["stationary_point", "canonical_axes"]}),
     "color_by": ("design_points", {"color_by": "Day"}),
+    "rank_by": ("pareto", {"rank_by": "effect"}),
 }
 
 
