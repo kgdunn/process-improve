@@ -196,8 +196,8 @@ class TestTheSampleSize:
         with pytest.raises(ValueError, match="No sample size up to 10,000,000 reaches it"):
             sample_size._smallest_n(lambda n: n > sample_size.MOST_OBSERVATIONS, 2, "it")
 
-    def test_a_power_below_the_level_needs_the_fewest_observations(self) -> None:
-        assert mean_test_power(power=0.01, difference=0.1)["n"] == 2
+    def test_a_power_just_above_the_level_needs_the_fewest_observations(self) -> None:
+        assert mean_test_power(power=0.0504, difference=0.1)["n"] == 2
 
 
 class TestTheDifference:
@@ -299,6 +299,8 @@ def test_the_fraction_of_studies_that_reject_is_the_power(samples: str, alternat
         ({"n": 5, "difference": 1.0, "alpha": 0.0}, r"alpha must lie in \(0, 1\)"),
         ({"n": 5, "power": 0.05}, r"power must be above alpha \(0.05\)"),
         ({"n": 5, "power": 0.04}, "power must be above alpha"),
+        ({"power": 0.05, "difference": 1.0}, r"power must be above alpha \(0.05\), which the test reaches with no"),
+        ({"power": 0.01, "difference": 0.1, "alpha": 0.01}, r"power must be above alpha \(0.01\)"),
         ({"power": 0.8, "difference": 0.0}, "No sample size detects difference=0.0 .* it must differ from 0,"),
         ({"power": 0.8, "difference": -1.0, "alternative": "greater"}, "on the side the test looks at"),
         ({"power": 0.8, "difference": 1.0, "alternative": "less"}, "on the side the test looks at"),
@@ -392,6 +394,23 @@ class TestVarianceSampleSize:
         found = variance_test_power(power=0.06, **kwargs)
         assert found["n"] == sizes[powers >= 0.06][0] > 20
 
+    @pytest.mark.parametrize("samples", VARIANCE_SAMPLES)
+    @pytest.mark.parametrize("alpha", [0.01, 0.05, 0.20])
+    def test_the_power_falls_only_from_below_the_level(self, samples: str, alpha: float) -> None:
+        """What the search relies on: above the level, a sample that has the power keeps it as it grows.
+
+        The two-sided test of one variance falls from nearly the level itself; that of two samples never falls.
+        """
+        sizes = np.arange(2, 600)
+        from_which_it_falls: list[float] = []
+        for ratio in np.exp(np.concatenate([-np.geomspace(0.002, 3.0, 40), np.geomspace(0.002, 3.0, 40)])):
+            kwargs = {"variance_ratio": float(ratio), "samples": samples, "alternative": "two-sided", "alpha": alpha}
+            powers = _powers(variance_test_power, sizes, kwargs)
+            from_which_it_falls.extend(powers[:-1][np.diff(powers) < 0])
+        highest = max(from_which_it_falls, default=0.0)
+        assert highest < alpha
+        assert (highest > 0.99 * alpha) if samples == "one" else (highest == 0.0)
+
     def test_the_ratios_nearest_to_one_need_more_than_the_most_observations(self) -> None:
         with pytest.raises(ValueError, match=r"No sample size up to 10,000,000 reaches a power of 0\.9"):
             variance_test_power(power=0.9, variance_ratio=1.001, samples="one")
@@ -467,6 +486,7 @@ def test_the_fraction_of_studies_that_reject_equal_variances_is_the_power(sample
         ({"n": 5, "variance_ratio": 2.0, "alternative": "both"}, "alternative must be one of"),
         ({"n": 5, "variance_ratio": 2.0, "alpha": 1.0}, r"alpha must lie in \(0, 1\)"),
         ({"n": 5, "power": 0.05}, r"power must be above alpha \(0.05\)"),
+        ({"power": 0.05, "variance_ratio": 2.0}, r"power must be above alpha \(0.05\)"),
         ({"power": 0.8, "variance_ratio": 1.0}, "No sample size detects variance_ratio=1.0 .* it must differ from 1,"),
         ({"power": 0.8, "variance_ratio": 0.5, "alternative": "greater"}, "on the side the test looks at"),
         ({"power": 0.8, "variance_ratio": 2.0, "alternative": "less"}, "on the side the test looks at"),
@@ -661,7 +681,7 @@ class TestEquivalenceSampleSize:
             assert found["power"] == powers[-1] >= power
             assert (powers[:-1] < power).all()
 
-    def test_the_power_falls_once_before_it_rises(self) -> None:
+    def test_the_power_falls_before_it_rises_where_it_is_below_the_level(self) -> None:
         """A narrow margin: two observations underestimate the standard deviation enough more often than ten."""
         sizes = np.arange(2, 150)
         powers = _equivalence(difference=0.1).power(sizes, 0.5)
@@ -669,11 +689,19 @@ class TestEquivalenceSampleSize:
         assert 2 < sizes[turn] < 30
         assert (np.diff(powers[: turn + 1]) < 0).all()
         assert (np.diff(powers[turn:]) > 0).all()
-        # A power that two observations have is theirs; one just above it waits for the rise.
-        assert equivalence_test_power(power=powers[0] * 0.99, margin=0.5, difference=0.1)["n"] == 2
-        late = equivalence_test_power(power=powers[0] * 1.01, margin=0.5, difference=0.1)["n"]
-        assert late > sizes[turn]
-        assert powers[late - 2] >= powers[0] * 1.01 > powers[late - 3]
+        assert powers[0] < 0.05
+        found = equivalence_test_power(power=0.06, margin=0.5, difference=0.1)
+        assert found["n"] == sizes[powers >= 0.06][0] > sizes[turn]
+
+    @pytest.mark.parametrize("alpha", [0.05, 0.20])
+    def test_the_power_falls_only_from_below_the_level(self, alpha: float) -> None:
+        """What the search relies on: above the level, a sample that has the power keeps it as it grows."""
+        sizes = np.arange(2, 31)
+        from_which_it_falls: list[float] = []
+        for samples, margin, inside in itertools.product(("one", "two"), np.geomspace(0.05, 3.0, 8), (0.0, 0.6, 0.95)):
+            powers = _equivalence(samples, inside * margin, alpha).power(sizes, margin)
+            from_which_it_falls.extend(powers[:-1][np.diff(powers) < 0])
+        assert 0.1 * alpha < max(from_which_it_falls) < alpha
 
     def test_a_large_sample_is_found(self) -> None:
         kwargs = {"margin": 0.003, "difference": 0.001}
@@ -764,6 +792,7 @@ def test_the_fraction_of_studies_that_show_equivalence_is_the_power(samples: str
         ({"n": 5, "margin": 1.0, "alpha": 0.5}, r"alpha must be below 0\.5 for a test of equivalence; got 0\.5"),
         ({"n": 5, "margin": 1.0, "alpha": 0.7}, "alpha must be below 0.5"),
         ({"n": 5, "power": 0.05}, r"power must be above alpha \(0\.05\), the most the tests reach"),
+        ({"power": 0.04, "margin": 1.0}, r"power must be above alpha \(0\.05\), the most the tests reach"),
         ({"power": 0.8, "margin": 1.0, "difference": 1.0}, "the difference must be inside the margins"),
         ({"power": 0.8, "margin": 1.0, "difference": -1.5}, r"within margin=1\.0 when difference=-1\.5"),
     ],

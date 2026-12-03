@@ -85,7 +85,7 @@ class _Test:
     effect: ClassVar[str]
     #: The effect at which the null hypothesis holds.
     no_effect: ClassVar[float]
-    #: Why no effect is found with a power of ``alpha`` or less.
+    #: Why nothing is solved for at a power of ``alpha`` or less.
     at_alpha: ClassVar[str] = "which the test reaches with no effect"
 
     @property
@@ -119,9 +119,10 @@ class _Test:
         """Return the sample size and the effect, one of them found if it was ``None``, and what was solved for."""
         if n is not None and effect is not None and power is None:
             return n, effect, "power"
+        if power is not None and not power > self.alpha and (n is None) != (effect is None):
+            # Above ``alpha`` a sample that has the power keeps it as it grows; below, the power can fall.
+            raise ValueError(f"power must be above alpha ({self.alpha}), {self.at_alpha}.")
         if n is not None and power is not None and effect is None:
-            if not power > self.alpha:
-                raise ValueError(f"power must be above alpha ({self.alpha}), {self.at_alpha}.")
             return n, self.smallest_effect(n, power), self.effect
         if power is not None and effect is not None and n is None:
             self.check_reachable(effect)
@@ -355,8 +356,8 @@ def mean_test_power(
         If not exactly one of ``n``, ``power`` and ``difference`` is ``None``; if a value is out of
         its range; if the difference is zero, or on the side a one-sided test does not look at,
         so that no sample size detects it; if no sample size up to :data:`MOST_OBSERVATIONS`
-        reaches the power; or if the power asked of a difference is not above ``alpha``, which
-        the test reaches with no difference at all.
+        reaches the power; or if the power asked for is not above ``alpha``, which the test
+        reaches with no difference at all.
 
     Notes
     -----
@@ -465,12 +466,17 @@ def variance_test_power(
         If not exactly one of ``n``, ``power`` and ``variance_ratio`` is ``None``; if a value is
         out of its range; if the ratio is 1, or on the side a one-sided test does not look at, so
         that no sample size detects it; if no sample size up to :data:`MOST_OBSERVATIONS` reaches
-        the power; or if the power asked of a ratio is not above ``alpha``.
+        the power; or if the power asked for is not above ``alpha``.
 
     Notes
     -----
     Both tests rest on normal observations, far more than a t-test of means does: with heavier
     tails they reject more often than ``alpha`` however large the sample.
+
+    A two-sided test with equal probability in each tail has, for a ratio a little to one side of
+    1, a power below ``alpha`` in small samples, which falls with the sample size before it rises.
+    It falls only from a power below ``alpha``, so the sample size found is the smallest, and
+    every larger sample has the power too.
 
     Examples
     --------
@@ -573,7 +579,7 @@ def equivalence_test_power(
         If not exactly one of ``n``, ``power`` and ``margin`` is ``None``; if a value is out of its
         range; if the difference is not inside the margins, so that no sample size shows
         equivalence; if no sample size up to :data:`MOST_OBSERVATIONS` reaches the power; or if the
-        power asked of a margin is not above ``alpha``.
+        power asked for is not above ``alpha``.
 
     Notes
     -----
@@ -581,8 +587,9 @@ def equivalence_test_power(
 
     When the margin is small against the standard error, the tests reject only if the standard
     deviation happens to be estimated far too low, which two or three observations do more often
-    than ten. The power then falls with the sample size before it rises, as ``curve`` shows; it
-    falls only once, so the sample size found is the smallest with the power asked for.
+    than ten. The power then falls with the sample size before it rises, as ``curve`` shows. It
+    falls only from a power below ``alpha``, so the sample size found is the smallest, and every
+    larger sample has the power too.
 
     The sum of the powers of the two tests, less one, is a lower bound of the power, and so a
     sample size worked from it is at times one more than the one found here.
