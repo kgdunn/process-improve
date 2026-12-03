@@ -2020,6 +2020,10 @@ def proportion_interval_precision(
 
     One-sided limits are not offered.
 
+    See Also
+    --------
+    process_improve.univariate.classical.proportion_interval : The interval, once the data are in.
+
     References
     ----------
     Clopper, C. J. and Pearson, E. S. (1934), "The use of confidence or fiducial limits
@@ -2131,6 +2135,10 @@ def rate_interval_precision(
 
     Counts that are more variable than Poisson, as when defects come in clusters, have a wider
     interval than this one. One-sided limits are not offered.
+
+    See Also
+    --------
+    process_improve.univariate.classical.rate_interval : The interval, once the data are in.
 
     References
     ----------

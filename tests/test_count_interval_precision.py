@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from process_improve.univariate import proportion_interval_precision, rate_interval_precision
+from process_improve.univariate import (
+    proportion_interval,
+    proportion_interval_precision,
+    rate_interval,
+    rate_interval_precision,
+)
 from process_improve.univariate.sample_size import (
     _TIE,
     MOST_OBSERVATIONS,
@@ -404,6 +409,20 @@ def test_the_limits_miss_as_often_as_the_confidence_allows_at_most() -> None:
     counts = rng.poisson(137 * 2.0, 200_000)
     lower, upper = _rate_limits(counts, 137, 0.025)
     assert np.mean((lower > 2.0) | (upper < 2.0)) <= 0.05
+
+
+@pytest.mark.parametrize("conflevel", [0.5, 0.95, 0.999])
+def test_the_interval_planned_is_the_one_computed_once_the_data_are_in(conflevel: float) -> None:
+    """The widths the planners work with are those of ``proportion_interval`` and ``rate_interval``."""
+    counts = np.arange(41.0)
+    of_a_proportion = [proportion_interval(int(count), 40, conflevel) for count in counts]
+    of_a_rate = [rate_interval(int(count), 7.5, conflevel) for count in counts]
+    assert _ProportionInterval(0.2, conflevel).widths(counts, 40.0) == pytest.approx(
+        [found["ci_high"] - found["ci_low"] for found in of_a_proportion], rel=1e-10
+    )
+    assert _RateInterval(1.5, conflevel).widths(counts, 7.5) == pytest.approx(
+        [found["ci_high"] - found["ci_low"] for found in of_a_rate], rel=1e-10
+    )
 
 
 def test_numpy_numbers_are_taken() -> None:

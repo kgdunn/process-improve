@@ -8,5 +8,6 @@
   - The sample size found is the smallest from which every larger one has the assurance too. For a proportion
     of 0.10 within 0.05 on each side, in nine studies of ten, that is 193 units. The normal formula gives
     139, whose interval is that narrow in one study of four.
+  - `proportion_interval` and `rate_interval` give those two intervals once the data are in.
 
   Part of #1558.

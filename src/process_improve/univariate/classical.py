@@ -11,8 +11,9 @@ a mean against a stated value, by :math:`t` or with :math:`\sigma` known by :mat
 Wilcoxon's rank sum; and two groups, or pairs, by a randomization test that enumerates every way
 the labels could have fallen, which is what Fisher's argument for randomization rests on. Several
 groups are compared by the Kruskal-Wallis test, and their variances by Bartlett's test; a variance
-has its chi-square interval. The power of the one-way analysis of variance, and the smallest
-number of runs a group needs to reach a stated power, are worked from the noncentral :math:`F`.
+has its chi-square interval, and a proportion and a rate their exact ones. The power of the
+one-way analysis of variance, and the smallest number of runs a group needs to reach a stated
+power, are worked from the noncentral :math:`F`.
 The autocorrelation of a record in time order says whether its observations can be treated as
 independent.
 
@@ -589,6 +590,107 @@ def variance_interval(variance: float, df: float, conflevel: float = 0.95) -> di
         "ci_high": high,
         "std_dev_ci_low": math.sqrt(low),
         "std_dev_ci_high": math.sqrt(high),
+    }
+
+
+def _is_whole(value: float) -> bool:
+    return math.isfinite(value) and value == math.floor(value)
+
+
+def _check_count(count: float, most: float = math.inf) -> None:
+    """Refuse a count that is not a whole number from 0 to ``most``."""
+    if not (0 <= count <= most and _is_whole(count)):
+        allowed = "of at least 0" if most == math.inf else f"from 0 to {most:g}"
+        raise ValueError(f"count must be a whole number {allowed}; got {count!r}.")
+
+
+def proportion_interval(count: int, n: int, conflevel: float = 0.95) -> dict[str, float]:
+    r"""Return the exact confidence interval of a proportion (Clopper and Pearson's).
+
+    ``count`` of the ``n`` units count (are defective, pass, respond). The limits are the proportions
+    at which a count that low, or that high, has a probability of :math:`\alpha / 2`. For a count
+    of :math:`x` they are points of beta distributions: the lower :math:`\alpha / 2` point of
+    :math:`B(x, n - x + 1)` and the upper :math:`\alpha / 2` point of :math:`B(x + 1, n - x)`. A
+    count of 0 has a lower limit of 0, and a count of ``n`` an upper limit of 1.
+
+    The interval holds the proportion at least as often as the confidence says, whatever the
+    proportion and the sample size. The interval of the normal approximation does not.
+
+    Returns
+    -------
+    dict[str, float]
+        ``proportion`` (``count / n``), ``count``, ``n``, ``ci_low`` and ``ci_high``.
+
+    See Also
+    --------
+    process_improve.univariate.sample_size.proportion_interval_precision : The sample size for a width.
+
+    References
+    ----------
+    Clopper, C. J. and Pearson, E. S. (1934), "The use of confidence or fiducial limits
+    illustrated in the case of the binomial", Biometrika 26(4), 404-413.
+
+    Examples
+    --------
+    >>> found = proportion_interval(4, 20)  # 4 of 20 units are defective
+    >>> round(found["ci_low"], 4), round(found["ci_high"], 4)
+    (0.0573, 0.4366)
+    """
+    if not (n >= 1 and _is_whole(n)):
+        raise ValueError(f"n must be a whole number of at least 1; got {n!r}.")
+    _check_count(count, n)
+    _check_probability("conflevel", conflevel)
+    tail = (1 - conflevel) / 2
+    return {
+        "proportion": count / n,
+        "count": float(count),
+        "n": float(n),
+        "ci_low": float(stats.beta.ppf(tail, count, n - count + 1)) if count > 0 else 0.0,
+        "ci_high": float(stats.beta.isf(tail, count + 1, n - count)) if count < n else 1.0,
+    }
+
+
+def rate_interval(count: int, n: float = 1.0, conflevel: float = 0.95) -> dict[str, float]:
+    r"""Return the exact confidence interval of the rate of a count (Garwood's).
+
+    ``count`` events were seen in ``n`` units (metres, hours, parts), and they come at a steady
+    rate, one independently of another: a Poisson count. The limits are the rates at which a count
+    that low, or that high, has a probability of :math:`\alpha / 2`. For a count of :math:`x` they
+    are chi-square points over twice the units: the lower :math:`\alpha / 2` point on :math:`2x`
+    degrees of freedom and the upper :math:`\alpha / 2` point on :math:`2x + 2`. A count of 0 has
+    a lower limit of 0.
+
+    Returns
+    -------
+    dict[str, float]
+        ``rate`` (``count / n``, events per unit), ``count``, ``n``, ``ci_low`` and ``ci_high``.
+
+    See Also
+    --------
+    process_improve.univariate.sample_size.rate_interval_precision : The sample size for a width.
+
+    References
+    ----------
+    Garwood, F. (1936), "Fiducial limits for the Poisson distribution", Biometrika 28(3-4),
+    437-442.
+
+    Examples
+    --------
+    >>> found = rate_interval(11, n=5)  # 11 defects in 5 metres of film
+    >>> round(found["ci_low"], 4), round(found["ci_high"], 4)
+    (1.0982, 3.9364)
+    """
+    if not n > 0 or not math.isfinite(n):
+        raise ValueError(f"n must be a finite number above 0; got {n!r}.")
+    _check_count(count)
+    _check_probability("conflevel", conflevel)
+    tail = (1 - conflevel) / 2
+    return {
+        "rate": count / n,
+        "count": float(count),
+        "n": float(n),
+        "ci_low": float(stats.chi2.ppf(tail, 2 * count)) / (2 * n) if count > 0 else 0.0,
+        "ci_high": float(stats.chi2.isf(tail, 2 * count + 2)) / (2 * n),
     }
 
 
