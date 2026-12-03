@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web.e2e._page import first_paint_done, open_statistician, settled
+from tests.web.e2e._page import first_paint_done, generate, last_reply, open_statistician, practise, settled
 
 FOLD = "#statistician"
 
@@ -107,3 +107,18 @@ def test_with_the_fold_closed_learn_is_shorter_than_with_it_open(page):
     open_statistician(page)
     opened = page.evaluate("document.documentElement.scrollHeight")
     assert opened - closed > 900, f"the tables are more than a screen of their own: {closed} px closed, {opened} open"
+
+
+def test_a_two_level_full_factorial_s_fold_holds_yates_s_table_to_check_the_effects_by_hand(page):
+    open_statistician(page)
+    assert page.locator("#yates").count() == 0, "a Box-Behnken design has no full factorial at its corners"
+    generate(page, design_type="full_factorial")
+    practise(page)
+    open_statistician(page)
+    yates = last_reply(page, "api_analyze_runs")["result"]["yates"]
+    table = page.locator("#yates + .hint + .scroll table")
+    heads = table.locator("thead th").all_text_contents()
+    assert heads == [*yates["factors"], yates["response"], "(1)", "(2)", "(3)", "Effect", "Estimate", "Sum of squares"]
+    assert table.locator("tbody tr").count() == 8, "the eight corners; the center runs are left out"
+    first = table.locator("tbody tr").first.locator("td").first.text_content()
+    assert first == "\N{MINUS SIGN}", "standard order: all low first"
