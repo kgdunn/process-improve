@@ -65,11 +65,14 @@ def visualize_doe(  # noqa: PLR0913
     response_column : str or None
         Name of the response column in *design_data*.
     factors_to_plot : list[str] or None
-        Subset of factors to display (2 for contour/interaction).
+        Subset of factors to display (2 for contour/interaction, 3 for ``"cube_plot"`` and
+        ``"ternary"``).
     hold_values : dict or None
         Fixed values for factors not being plotted, in coded units (-1 to +1 over a
         factor's range; 0, the center, for a factor not named). A value beyond 3 coded
-        units warns: it reads as a value in actual units.
+        units warns: it reads as a value in actual units. For ``"ternary"`` they are the
+        proportions of the components not drawn; one not named is held at the reference
+        blend's.
     highlight_significant : bool
         Auto-highlight significant effects (Pareto / half-normal).
     confidence_level : float
@@ -92,8 +95,10 @@ def visualize_doe(  # noqa: PLR0913
         form; its factor ranges define the coded units. The ``"contour"`` and
         ``"prediction_variance"`` plots shade the settings it rules out (with the
         factors not plotted held at *hold_values*), and ``"surface_3d"`` leaves
-        them out; the other plot types ignore it. With *None* the figures are
-        those of the whole cube.
+        them out. ``"ternary"`` takes the region of a blend (mixture components with
+        their bounds and any constraints): it draws the triangle from the lower bounds
+        and marks the blends that cannot be run. The other plot types ignore it. With
+        *None* the figures are those of the whole cube, or of the blends the runs span.
     studentized : bool
         With *True*, ``"residuals_vs_fitted"`` and ``"residuals_vs_order"`` draw each run's
         externally studentized residual in place of its residual: the residual over its own

@@ -106,9 +106,10 @@ def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
         msg = (
             "The model is a Scheffe model of a blend (no intercept and no squared terms): its components sum to 1. "
             "This plot draws a model over the coded box of its factors, from -1 to +1 each, where a component "
-            "would be held at 0 and drawn at negative proportions. A blend is drawn on a ternary plot, which the "
-            "library does not have yet; optimize_responses finds its stationary blend (method='stationary_point') "
-            "and its best blend (method='desirability' with the mixture region)."
+            "would be held at 0 and drawn at negative proportions. A blend is drawn on a ternary plot "
+            "(plot_type='ternary') or along its Cox directions (plot_type='cox_trace'); optimize_responses finds "
+            "its stationary blend (method='stationary_point') and its best blend (method='desirability' with the "
+            "mixture region)."
         )
         raise ValueError(msg)
     return coef_map
