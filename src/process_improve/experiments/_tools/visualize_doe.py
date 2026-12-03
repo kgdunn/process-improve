@@ -3,12 +3,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
+
+# How far an axis reaches from the center, in coded units.
+_Extent = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+# The options that only some plot types take. One is passed on only when given, as the others refuse it.
+_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays")
 
 
 class VisualizeDoeInput(BaseModel):
@@ -108,6 +114,52 @@ class VisualizeDoeInput(BaseModel):
             "Without it the runs are grouped as original and added (of an augment_design result), or by Block."
         ),
     )
+    factor_labels: dict[str, str] | None = Field(
+        None,
+        description=(
+            "A title for each factor, by its column name, for the axes, legends and tooltips. "
+            "E.g. {'A': 'Temperature [degC]'}. A factor not named keeps its column name."
+        ),
+    )
+    model: str | None = Field(
+        None,
+        description=(
+            "For fds_plot, power_curve and prediction_variance: the model the plot is computed for, as "
+            "'main_effects', 'interactions', 'quadratic' or the right-hand side of a formula ('A + B + A:B'). "
+            "Default: the formula of analysis_results, else the richest of the three that the design can estimate."
+        ),
+    )
+    region: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "The settings that can be run: pass metadata['region'] from generate_design. contour and "
+            "prediction_variance shade the settings its limits rule out and surface_3d leaves them out, with the "
+            "factors not plotted held at hold_values. For ternary, the region of the blend: the triangle is drawn "
+            "from the components' lower bounds, and the blends that cannot be run are marked."
+        ),
+    )
+    extent: _Extent | dict[str, _Extent] | None = Field(
+        None,
+        description=(
+            "For contour, surface_3d, prediction_variance, desirability_contour and overlay: how far the axes "
+            "reach from the center, in coded units; one number for both axes, or one for each factor. "
+            "Default: far enough to cover every run in design_data, and at least 1."
+        ),
+    )
+    units: Literal["coded", "actual"] | None = Field(
+        None,
+        description=(
+            "For contour: the units its axes are drawn in (default 'coded'). 'actual' takes the factors' ranges "
+            "from analysis_results['factor_coding'], or else from region. hold_values and design_data stay coded."
+        ),
+    )
+    overlays: list[Literal["stationary_point", "canonical_axes"]] | None = Field(
+        None,
+        description=(
+            "For contour, of a second-order model: mark the stationary point with its classification "
+            "('stationary_point') and draw each canonical axis through it with its eigenvalue ('canonical_axes')."
+        ),
+    )
     backend: Literal["both", "plotly", "echarts"] = Field(
         "both",
         description="Which rendering backend(s) to include in output.",
@@ -133,7 +185,9 @@ class VisualizeDoeInput(BaseModel):
         "Returns both Plotly and ECharts configurations for dual-backend rendering. "
         "Pass analysis_results from fit_linear_model or analyze_experiment, or raw design_data. "
         "overlay and desirability_contour take the result of optimize_responses: they shade the settings where "
-        "every response is within its limits and mark the best settings."
+        "every response is within its limits and mark the best settings. "
+        "factor_labels titles the factors, and region (metadata['region'] of generate_design) marks the settings "
+        "that cannot be run."
     ),
     input_model=VisualizeDoeInput,
     examples="""
@@ -145,16 +199,23 @@ class VisualizeDoeInput(BaseModel):
         -> ``visualize_doe(plot_type="contour",
                 analysis_results={"coefficients": [...]},
                 factors_to_plot=["Temperature", "Pressure"])``
+
+    # "Shade the settings the pressure limit rules out, and label the axes in full"
+        -> ``visualize_doe(plot_type="contour",
+                analysis_results={"coefficients": [...]},
+                region=<metadata["region"] returned by generate_design>,
+                factor_labels={"T": "Temperature [degC]", "P": "Pressure [bar]"})``
     """,
     category="experiments",
 )
 def visualize_doe_tool(spec: VisualizeDoeInput) -> dict[str, Any]:
     """Generate a DOE visualization."""
     try:
+        from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
         from process_improve.experiments.visualization import visualize_doe  # noqa: PLC0415
 
-        # An option of one plot type is passed on only when given, as the others refuse it.
-        options: dict[str, Any] = {} if spec.color_by is None else {"color_by": spec.color_by}
+        given = {name: getattr(spec, name) for name in _OPTIONS_OF_ONE_PLOT_TYPE}
+        options: dict[str, Any] = {name: value for name, value in given.items() if value is not None}
         result = visualize_doe(
             plot_type=spec.plot_type,
             analysis_results=spec.analysis_results,
@@ -165,6 +226,11 @@ def visualize_doe_tool(spec: VisualizeDoeInput) -> dict[str, Any]:
             highlight_significant=spec.highlight_significant,
             confidence_level=spec.confidence_level,
             studentized=spec.studentized,
+            factor_labels=spec.factor_labels,
+            model=spec.model,
+            # Built here, so that a region is checked whichever plot is asked for.
+            region=None if spec.region is None else DesignRegion.from_dict(spec.region),
+            extent=spec.extent,
             backend=spec.backend,
             **options,
         )
