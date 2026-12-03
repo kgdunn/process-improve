@@ -408,6 +408,7 @@ running the experiments, fit each response with
 ``coding="coded"``, and pass the results to
 :func:`~process_improve.experiments.optimize_responses` with desirability
 functions to find the best trade-off across responses.
+:ref:`reading-an-optimum` draws the result.
 
 The optimizer evaluates the models at coded settings, from -1 to +1, so it
 needs coefficients on that scale. Fitted in actual units (degrees, minutes,

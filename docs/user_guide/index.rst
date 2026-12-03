@@ -23,6 +23,7 @@ User Guide
    model_selection
    checking_a_fit
    reading_a_blend
+   reading_an_optimum
    glm_analysis
    sensory_panel
    sensory_diagnostics
