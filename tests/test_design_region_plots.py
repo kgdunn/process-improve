@@ -570,6 +570,20 @@ class TestTheCube:
         assert "mean" not in spec.metadata["design_points"][0]
         assert "mean response" not in _layer(spec, "Runs").data[0]["hover"]
 
+    def test_the_axes_and_the_tooltips_take_the_factor_labels(self, study: dict[str, Any]) -> None:
+        """The labels were asked for and not drawn: the axes read A, B and C."""
+        spec = create_plot(
+            "cube_plot",
+            design_data=study["runs"][["A", "B", "C", "strength"]].to_dict("records"),
+            response_column="strength",
+            factors_to_plot=["A", "B", "C"],
+            factor_labels={"A": "Enzyme [%]", "C": "Mixer"},
+        ).to_spec()
+        panel = spec.panels[0]
+        assert (panel.x_title, panel.y_title, panel.z_title) == ("Enzyme [%]", "B", "Mixer")
+        assert _layer(spec, "Runs").data[0]["hover"].startswith("Enzyme [%]: -1<br>B: -1<br>Mixer: 0<br>runs: 1")
+        assert spec.metadata["factors"] == ["A", "B", "C"], "the metadata keeps the factors' own names"
+
     def test_the_cube_is_seen_from_where_its_eight_corners_are_eight_places(self, study: dict[str, Any]) -> None:
         """From Plotly's own place, on the cube's diagonal, the near and the far corner are one point.
 

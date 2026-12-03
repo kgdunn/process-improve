@@ -78,6 +78,7 @@ class CubePlot(BasePlot):
             return ChartSpec(title="Cube Plot - need exactly 3 factors")
 
         trio = (factors[0], factors[1], factors[2])
+        shown = [self.factor_labels.get(name) or name for name in trio]  # on the axes and in the tooltips
         corners = list(itertools.product([-1, 1], repeat=3))
         coefficients = self._get_coefficients()
         runs = self._design_points(trio)
@@ -96,7 +97,7 @@ class CubePlot(BasePlot):
 
         def layer(name: str, data: list[dict[str, Any]], color: str, style: dict[str, Any]) -> LayerSpec:
             """Return a layer of the cube, on the three factors' axes."""
-            x, y, z = (Encoding(field=axis, title=factor) for axis, factor in zip("xyz", trio, strict=True))
+            x, y, z = (Encoding(field=axis, title=title) for axis, title in zip("xyz", shown, strict=True))
             return LayerSpec(mark=MarkType.wireframe, data=data, x=x, y=y, z=z, name=name, color=color, style=style)
 
         edge_data: list[dict[str, Any]] = []
@@ -114,15 +115,16 @@ class CubePlot(BasePlot):
         if runs is not None:
             # A white face and a dark edge, as on the contour plot. Without a model, each has its mean response.
             style = {"size": 5, "width": 0, "hover_field": "hover", "edge_color": "#1a1a1a", "edge_width": 1.5}
-            layers.append(layer("Runs", self._runs_data(runs, trio, labelled=not coefficients), "#ffffff", style))
+            run_data = self._runs_data(runs, dict(zip(trio, shown, strict=True)), labelled=not coefficients)
+            layers.append(layer("Runs", run_data, "#ffffff", style))
 
         title = f"Cube Plot: {trio[0]} x {trio[1]} x {trio[2]}"
         panel = PanelSpec(
             layers=layers,
             title=title,
-            x_title=trio[0],
-            y_title=trio[1],
-            z_title=trio[2],
+            x_title=shown[0],
+            y_title=shown[1],
+            z_title=shown[2],
             backend_hints={"camera_eye": _CAMERA_EYE},
         )
         return ChartSpec(
@@ -156,17 +158,20 @@ class CubePlot(BasePlot):
         return points
 
     @staticmethod
-    def _runs_data(runs: pd.DataFrame, trio: tuple[str, str, str], *, labelled: bool) -> list[dict[str, Any]]:
-        """Return a point for each setting that was run; with ``labelled``, its mean response is written beside it."""
+    def _runs_data(runs: pd.DataFrame, shown: dict[str, str], *, labelled: bool) -> list[dict[str, Any]]:
+        """Return a point for each setting that was run; with ``labelled``, its mean response is written beside it.
+
+        ``shown`` maps each of the three factors to the name its tooltip gives it.
+        """
         data = []
         for row in runs.to_dict("records"):
             mean = float(row.get("mean", np.nan))
             written = _four_figures(mean) if np.isfinite(mean) else ""  # nothing for a setting with no result yet
-            lines = [f"{name}: {row[name]:g}" for name in trio] + [f"runs: {row['n_runs']}"]
+            lines = [f"{title}: {row[name]:g}" for name, title in shown.items()] + [f"runs: {row['n_runs']}"]
             if written:
                 lines.append(f"mean response: {written}")
             point = {
-                **_at([row[name] for name in trio]),
+                **_at([row[name] for name in shown]),
                 "text": written if labelled else "",
                 "hover": "<br>".join(lines),
             }

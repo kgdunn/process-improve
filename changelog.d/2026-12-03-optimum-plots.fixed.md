@@ -14,4 +14,5 @@
 - **The cube plot** of raw data labeled every corner without a run "nan", and drew no run of a design without
   corner runs (a Box-Behnken design). It now draws each setting that was run, with the mean of its responses. The
   cube is first seen from where its eight corners are apart: from Plotly's own viewpoint the nearest and the
-  farthest corner, and their two values, were on top of each other.
+  farthest corner, and their two values, were on top of each other. Its axes now take `factor_labels`, which they
+  ignored.
