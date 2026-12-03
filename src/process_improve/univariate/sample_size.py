@@ -21,10 +21,12 @@ Exact tests of counts are planned by :func:`rate_test_power`, for the rate of ev
 value, or two samples against each other. Their power does not rise steadily with the sample size,
 so the sample size found is the one from which every larger one has the power.
 
-Two plan a confidence interval instead of a test: :func:`mean_interval_precision` the sample size
-at which the interval of a mean is as narrow as asked, with a stated probability, and
+Four plan a confidence interval instead of a test: :func:`mean_interval_precision` the sample size
+at which the interval of a mean is as narrow as asked, with a stated probability;
 :func:`variance_interval_precision` the sample size at which the limits of a variance are within a
-stated ratio of each other.
+stated ratio of each other; and :func:`proportion_interval_precision` and
+:func:`rate_interval_precision` the sample size from which the exact interval of a proportion, or of
+a rate, is as narrow as asked with a stated probability.
 
 The power of the one-way analysis of variance is :func:`~process_improve.univariate.classical.one_way_power`.
 
@@ -737,6 +739,212 @@ class _ProportionTest(_CountTest):
                 of_any_size, step = False, 1
             else:
                 return top + 1
+
+
+@dataclass(frozen=True)
+class _CountInterval:
+    """The exact two-sided interval of a proportion, or of a rate, planned by its half-width.
+
+    ``value`` is the proportion or the rate that the count is planned at, and the half-width is
+    half of the distance between the two limits. A subclass gives the distribution of the count,
+    the width of its interval, and the search for a sample size.
+    """
+
+    value: float
+    conflevel: float
+
+    @property
+    def tail(self) -> float:
+        """The probability that is left beyond each limit."""
+        return (1 - self.conflevel) / 2
+
+    def spread(self, value: float) -> float:
+        """Return the largest variance that one unit has at a proportion, or a rate, up to ``value``."""
+        raise NotImplementedError
+
+    def total(self, sizes: Any) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the distribution of the count of each of ``sizes``."""
+        raise NotImplementedError
+
+    def likely(self, n: int) -> np.ndarray:
+        """Return the counts that ``n`` units give, but for 1e-17 of the time."""
+        raise NotImplementedError
+
+    def widths(self, counts: Any, sizes: Any) -> Any:  # noqa: ANN401 - counts and sizes, and a width for each
+        """Return the distance between the two limits of the interval of ``counts`` in ``sizes`` units."""
+        raise NotImplementedError
+
+    def reached(self, sizes: np.ndarray, half_width: float) -> np.ndarray:
+        """Return the probability, for each of ``sizes``, that the interval is within ``half_width``."""
+        raise NotImplementedError
+
+    def smallest_n(self, half_width: float, assurance: float) -> int:
+        """Return the smallest sample size from which every larger one has ``assurance`` of ``half_width``."""
+        raise NotImplementedError
+
+    def kept_by(self, half_width: float, assurance: float) -> int:
+        r"""Return a sample size from which every one has ``assurance`` that the interval is within ``half_width``.
+
+        Write :math:`v(t)` for the largest variance of one unit at a value up to :math:`t`. A count
+        at :math:`a n` lies as far as it does from a value :math:`b` with a probability of
+        :math:`e^{-n (a - b)^2 / (2 v)}` at most, with :math:`v` at the larger of the two (the
+        Chernoff bound, in Bernstein's form). So each limit of its interval is within :math:`h` of
+        :math:`a` once :math:`n h^2 \ge 2 v(a + h) \log(1 / \text{tail})`. Take :math:`\tau` with
+        :math:`v(\tau) = n h^2 / (2 \log(1 / \text{tail}))`: every count up to
+        :math:`(\tau - h) n` has an interval within :math:`h` on each side, and the count is past
+        that with a probability of :math:`e^{-n (\tau - h - \text{value})^2 / (2 v(\tau))}` at
+        most. That is :math:`1 - \text{assurance}` at
+        :math:`\tau = \text{value} + h (1 + \kappa)`, with
+        :math:`\kappa^2 = \log(1 - \text{assurance}) / \log(\text{tail})`, and :math:`\tau` grows
+        with :math:`n`. Where the variance has a largest value, every count is within from the
+        :math:`n` of that value.
+        """
+        log_tail = -math.log(self.tail)
+        reach = self.value + half_width * (1 + math.sqrt(-math.log1p(-assurance) / log_tail))
+        return math.ceil(2 * log_tail * self.spread(reach) / half_width**2)
+
+    def kept_within(self, n: int, assurance: float) -> float:
+        """Return the half-width that the interval of ``n`` units stays within with probability ``assurance``."""
+        counts = self.likely(n)
+        widths = self.widths(counts, float(n))
+        order = np.argsort(widths)
+        reached = np.cumsum(self.total(float(n)).pmf(counts)[order])
+        return float(widths[order][min(int(np.searchsorted(reached, assurance - _ROUNDING)), counts.size - 1)]) / 2
+
+
+@dataclass(frozen=True)
+class _ProportionInterval(_CountInterval):
+    """The Clopper-Pearson interval of a proportion; ``value`` is that of the rarer outcome, a half at most.
+
+    The interval of a count and that of the units that do not count mirror each other, so they
+    are as wide as each other, and a proportion is planned as the one it leaves.
+    """
+
+    def spread(self, value: float) -> float:
+        """Return the largest variance that one unit has at a proportion up to ``value``."""
+        return value * (1 - value) if value < 0.5 else 0.25  # a half: the proportion with the largest variance
+
+    def total(self, sizes: Any) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the distribution of the count of each of ``sizes``."""
+        return stats.binom(sizes, self.value)
+
+    def likely(self, n: int) -> np.ndarray:
+        """Return the counts that ``n`` units give, but for 1e-17 of the time."""
+        least, most = _binomial_counts(n, self.value)
+        return np.arange(least, most + 1.0)
+
+    def widths(self, counts: Any, sizes: Any) -> Any:  # noqa: ANN401 - counts and sizes, and a width for each
+        """Return the distance between the two limits of the interval of ``counts`` in ``sizes`` units."""
+        lower = np.where(counts > 0, special.betaincinv(np.maximum(counts, 1), sizes - counts + 1, self.tail), 0.0)
+        rest = np.maximum(sizes - counts, 1)
+        return np.where(counts < sizes, special.betainccinv(counts + 1, rest, self.tail), 1.0) - lower
+
+    def last_within(self, sizes: np.ndarray, half_width: float) -> np.ndarray:
+        """Return the largest count up to half of each of ``sizes`` whose interval is within ``half_width``, or -1.
+
+        The interval widens as the count moves to half of the units, so the counts that are
+        within are those up to this one, from either end.
+        """
+        limit = 2 * half_width * (1 + _TIE)  # a width this near to the one asked for is at it
+        low, high = np.full(sizes.shape, -1.0), sizes // 2 + 1  # within at ``low``; too wide at ``high``, or past half
+        # First where the normal approximation puts it, with one unit for a count being whole: a count away, as a rule.
+        root = np.maximum(limit - 1 / sizes, 0) * np.sqrt(sizes) / (2 * stats.norm.isf(self.tail))
+        near = np.floor(sizes * (1 - np.sqrt(np.maximum(1 - 4 * root**2, 0))) / 2)
+        first = [near - 1, near + 1]
+        while (unsure := np.flatnonzero(high - low > 1)).size:
+            counts = first.pop()[unsure] if first else (low[unsure] + high[unsure]) // 2
+            counts = np.clip(counts, low[unsure] + 1, high[unsure] - 1)
+            within = self.widths(counts, sizes[unsure]) <= limit
+            low[unsure[within]], high[unsure[~within]] = counts[within], counts[~within]
+        return low
+
+    def reached(self, sizes: np.ndarray, half_width: float) -> np.ndarray:
+        """Return the probability, for each of ``sizes``, that the interval is within ``half_width``."""
+        count, total = self.last_within(sizes, half_width), self.total(sizes)
+        return np.minimum(total.cdf(count) + total.sf(sizes - count - 1), 1.0)  # 1: the two ends meet in the middle
+
+    def smallest_n(self, half_width: float, assurance: float) -> int:
+        """Return the smallest sample size from which every larger one has ``assurance`` of ``half_width``.
+
+        Every size from the bound down is worked, to the last one that lacks the assurance.
+        """
+        top = self.kept_by(half_width, assurance)
+        if top > MOST_OBSERVATIONS:
+            raise ValueError(
+                f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep an assurance of {assurance}: "
+                f"a bound on the size needed is {top:,}."
+            )
+        return _kept_from(
+            lambda sizes: self.reached(sizes.astype(float), half_width) >= assurance, top, 1, _AT_ONCE // 10
+        )
+
+
+@dataclass(frozen=True)
+class _RateInterval(_CountInterval):
+    """The exact interval of the rate of a Poisson count (Garwood's), from the limits of its mean.
+
+    The interval of the mean widens with the count. One more event raises each limit as a
+    quantile of a gamma variable rises when its shape goes up by one. That variable is spread
+    wider at the larger shape (Lewis and Thompson, 1981), so the upper limit rises by the rise
+    of the median at least, and the lower limit by it at most. The lower limit is of a shape one
+    less, and the median rises faster at a larger shape: it is convex in the shape (Berg and
+    Pedersen, 2008). From no events to one, the lower limit rises by log 2 at most, which is
+    less than the upper limit does.
+    """
+
+    def spread(self, value: float) -> float:
+        """Return the largest variance that one unit has at a rate up to ``value``."""
+        return value
+
+    def total(self, sizes: Any) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the distribution of the count of each of ``sizes``."""
+        return stats.poisson(sizes * self.value)
+
+    def likely(self, n: int) -> np.ndarray:
+        """Return the counts that ``n`` units give, but for 1e-17 of the time."""
+        return _likely_counts(n * self.value, n * self.value)
+
+    def widths(self, counts: Any, sizes: Any) -> Any:  # noqa: ANN401 - counts and sizes, and a width for each
+        """Return the distance between the two limits of the interval of ``counts`` in ``sizes`` units."""
+        lower = np.where(counts > 0, special.gammaincinv(np.maximum(counts, 1), self.tail), 0.0)
+        return (special.gammainccinv(counts + 1, self.tail) - lower) / sizes
+
+    def of_counts(self, widths: np.ndarray, sizes: np.ndarray, half_width: float) -> np.ndarray:
+        """Return the assurance of each of ``sizes``; ``widths`` are of the interval of each count, in one unit."""
+        last = np.searchsorted(widths, 2 * half_width * (1 + _TIE) * sizes, side="right") - 1  # the last count within
+        return stats.poisson.cdf(last, sizes * self.value)
+
+    def reached(self, sizes: np.ndarray, half_width: float) -> np.ndarray:
+        """Return the probability, for each of ``sizes``, that the interval is within ``half_width``."""
+        widths = self.widths(_likely_counts(0.0, float(np.max(sizes)) * self.value), 1.0)
+        return self.of_counts(widths, sizes, half_width)
+
+    def smallest_n(self, half_width: float, assurance: float) -> int:
+        """Return the smallest sample size from which every larger one has ``assurance`` of ``half_width``.
+
+        The counts that are within are those up to a last one, which does not fall as the sample
+        grows. While it stays, the assurance falls with each unit, so the last size that lacks the
+        assurance is one just before another count comes within. Those sizes are worked, up to the
+        bound: one for each count, however many units it takes.
+        """
+        top = self.kept_by(half_width, assurance)
+        events = math.ceil(top * self.value)
+        if events > _MOST_EVENTS:
+            raise ValueError(
+                f"No sample size was found to keep an assurance of {assurance}: the search works with "
+                f"{_MOST_EVENTS:,} events at most, and a bound on those needed is {events:,}."
+            )
+        widths = self.widths(_likely_counts(0.0, float(events)), 1.0)
+        before = np.ceil(widths / (2 * half_width * (1 + _TIE))) - 1
+        before = np.unique(np.concatenate([before - 1, before]))  # and one below, should rounding move a size
+        before = before[(before >= 1) & (before < top)]
+        short = before[self.of_counts(widths, before, half_width) < assurance]
+        n = int(short[-1]) + 1 if short.size else 1
+        if n > MOST_OBSERVATIONS:
+            raise ValueError(
+                f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep an assurance of {assurance}."
+            )
+        return n
 
 
 def _check_n_and_power(n: int | None, power: float | None, least: int = 2) -> None:
@@ -1702,6 +1910,266 @@ def variance_interval_precision(
         "conflevel": conflevel,
         "curve": [{"n": int(size), "limit_ratio": float(r)} for size, r in zip(sizes, ratio(sizes), strict=True)],
     }
+
+
+def _count_interval_plan(
+    interval: _CountInterval, n: int | None, assurance: float | None, half_width: float | None, **planned_at: float
+) -> dict[str, Any]:
+    """Solve the interval of a count for the one of ``n``, ``assurance`` and ``half_width`` that is ``None``."""
+    if n is not None and half_width is not None and assurance is None:
+        solved_for = "assurance"
+    elif n is not None and assurance is not None and half_width is None:
+        solved_for, half_width = "half_width", interval.kept_within(n, assurance)
+    elif assurance is not None and half_width is not None and n is None:
+        solved_for, n = "n", interval.smallest_n(half_width, assurance)
+    else:
+        raise _none_or_all(n=n, assurance=assurance, half_width=half_width)
+    assurance = float(interval.reached(np.array([float(n)]), half_width)[0])
+    return {
+        "n": int(n),
+        "assurance": assurance,
+        "half_width": float(half_width),
+        "solved_for": solved_for,
+        "n_normal_approximation": math.ceil(
+            stats.norm.isf(interval.tail) ** 2 * interval.spread(interval.value) / half_width**2
+        ),
+        **planned_at,
+        "conflevel": interval.conflevel,
+        "curve": [
+            {"n": int(size), "half_width": interval.kept_within(int(size), assurance)} for size in _curve_sizes(n, 1)
+        ],
+    }
+
+
+def proportion_interval_precision(
+    n: int | None = None,
+    assurance: float | None = None,
+    half_width: float | None = None,
+    *,
+    proportion: float,
+    conflevel: float = 0.95,
+) -> dict[str, Any]:
+    r"""Solve the exact interval of a proportion for its sample size, its half-width, or the assurance of that width.
+
+    Leave one of ``n``, ``assurance`` and ``half_width`` as ``None``; it is found from the other two.
+
+    Each unit either counts or does not, and the interval is the exact one of the count of
+    :math:`n` units (Clopper and Pearson's): its limits are the proportions at which a count that
+    low, or that high, has a probability of :math:`\alpha / 2`. How wide it is depends on the
+    count the sample will give, so a width is planned for with an assurance: the probability,
+    when the proportion is ``proportion``, of a count whose interval is no wider than asked.
+
+    Parameters
+    ----------
+    n : int, optional
+        The units in the sample.
+    assurance : float, optional
+        The probability that the interval comes out within ``half_width``.
+    half_width : float, optional
+        Half of the distance between the two limits of the interval, as a proportion: the margin
+        of error. The limits are not the same distance from the estimate.
+    proportion : float
+        The proportion of units that count, which the sample is planned at. A proportion and the
+        one it leaves, ``1 - proportion``, plan the same sample.
+    conflevel : float, default 0.95
+        The confidence level of the two-sided interval.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``assurance`` and ``half_width``, one of them solved for (``solved_for`` names it)
+        and the others as given; ``n_normal_approximation``, the sample size of the normal
+        formula; ``proportion`` and ``conflevel`` as given; and ``curve``, the half-width that a
+        range of sample sizes stay within with that assurance, as a list of
+        ``{"n": ..., "half_width": ...}``.
+
+        A solved ``n`` is the smallest from which every larger sample size has the assurance too,
+        and ``assurance`` is then the one it reaches. A solved ``half_width`` is the smallest
+        that the interval stays within with the assurance: the half-width of one of the counts.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``assurance`` and ``half_width`` is ``None``; if a value is
+        out of its range; or if no sample size up to :data:`MOST_OBSERVATIONS` is found to keep
+        the assurance.
+
+    Notes
+    -----
+    The normal formula of the textbooks, :math:`n = z_{1 - \alpha/2}^2 \, p (1 - p) / h^2`, gives
+    the sample at which the interval of the normal approximation has a half-width of :math:`h`
+    when the estimate comes out at :math:`p`. The exact interval is wider than that one, and the
+    estimate comes out above :math:`p` as often as below, so the interval of that sample is wider
+    than :math:`h` more often than not. The result gives the formula's sample size as
+    ``n_normal_approximation``, to compare.
+
+    The assurance does not rise steadily with the sample size. It falls with each unit until one
+    more count comes within the half-width, so a sample size that has the assurance can be
+    followed by one that lacks it. The sample size found here is past the last of those. That
+    every larger one has the assurance is shown by a bound (Chernoff's), and every smaller one,
+    down to the last that lacks it, is worked.
+
+    The counts whose interval is within the half-width are taken to be those up to a largest
+    one, from either end: the interval widens as the count moves to half of the units. That
+    holds at each of the sample sizes and confidence levels it was tried at (every sample size
+    to 400, and tails from 0.499 down to 1e-15); it is not proved here.
+
+    At a proportion of one half the interval is at its widest at the counts most likely, so the
+    assurance rises to 1 within a few units, and the assurance asked for changes the sample
+    size little.
+
+    One-sided limits are not offered.
+
+    See Also
+    --------
+    process_improve.univariate.classical.proportion_interval : The interval, once the data are in.
+
+    References
+    ----------
+    Clopper, C. J. and Pearson, E. S. (1934), "The use of confidence or fiducial limits
+    illustrated in the case of the binomial", Biometrika 26(4), 404-413.
+
+    Examples
+    --------
+    About one part in ten is defective. How many parts, for a 95% interval of that proportion
+    that is within 0.05 on each side in nine studies of ten? The normal formula gives 139.
+
+    >>> found = proportion_interval_precision(assurance=0.90, half_width=0.05, proportion=0.10)
+    >>> found["n"], found["n_normal_approximation"], round(found["assurance"], 4)
+    (193, 139, 0.9272)
+
+    The assurance of 139 parts:
+
+    >>> round(proportion_interval_precision(n=139, half_width=0.05, proportion=0.10)["assurance"], 4)
+    0.2554
+
+    The half-width that the interval of 500 parts stays within, in nine studies of ten:
+
+    >>> round(proportion_interval_precision(n=500, assurance=0.90, proportion=0.10)["half_width"], 4)
+    0.0293
+    """
+    _check_n_and_power(n, None, least=1)
+    if assurance is not None:
+        _check_probability("assurance", assurance)
+    _check_positive(half_width=half_width)
+    if half_width is not None and not half_width < 0.5:  # a half: no interval of a proportion is wider on a side
+        raise ValueError(f"half_width must be below 0.5, as a proportion; got {half_width!r}.")
+    _check_probability("proportion", proportion)
+    _check_probability("conflevel", conflevel)
+    interval = _ProportionInterval(min(proportion, 1 - proportion), conflevel)
+    return _count_interval_plan(interval, n, assurance, half_width, proportion=proportion)
+
+
+def rate_interval_precision(
+    n: int | None = None,
+    assurance: float | None = None,
+    half_width: float | None = None,
+    *,
+    rate: float,
+    conflevel: float = 0.95,
+) -> dict[str, Any]:
+    r"""Solve the exact interval of the rate of a count for its sample size, its half-width, or the assurance of it.
+
+    Leave one of ``n``, ``assurance`` and ``half_width`` as ``None``; it is found from the other two.
+
+    The count is of events that come at a steady rate, one independently of another, so the
+    total of :math:`n` units is a Poisson count. The interval is the exact one of that total
+    (Garwood's), divided by :math:`n`: its limits are the rates at which a total that low, or
+    that high, has a probability of :math:`\alpha / 2`. How wide it is depends on the total the
+    sample will give, so a width is planned for with an assurance: the probability, when the
+    rate is ``rate``, of a total whose interval is no wider than asked.
+
+    Parameters
+    ----------
+    n : int, optional
+        The units in the sample: lengths, volumes, weeks.
+    assurance : float, optional
+        The probability that the interval comes out within ``half_width``.
+    half_width : float, optional
+        Half of the distance between the two limits of the interval, in the units of ``rate``:
+        the margin of error. The limits are not the same distance from the estimate.
+    rate : float
+        The events in each unit, on average, which the sample is planned at.
+    conflevel : float, default 0.95
+        The confidence level of the two-sided interval.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``assurance`` and ``half_width``, one of them solved for (``solved_for`` names it)
+        and the others as given; ``n_normal_approximation``, the sample size of the normal
+        formula; ``rate`` and ``conflevel`` as given; and ``curve``, the half-width that a range
+        of sample sizes stay within with that assurance, as a list of
+        ``{"n": ..., "half_width": ...}``.
+
+        A solved ``n`` is the smallest from which every larger sample size has the assurance too,
+        and ``assurance`` is then the one it reaches. A solved ``half_width`` is the smallest
+        that the interval stays within with the assurance: the half-width of one of the totals.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``assurance`` and ``half_width`` is ``None``; if a value is
+        out of its range; or if no sample size up to :data:`MOST_OBSERVATIONS` is found to keep
+        the assurance.
+
+    Notes
+    -----
+    The normal formula, :math:`n = z_{1 - \alpha/2}^2 \, \lambda / h^2`, gives the sample at
+    which the interval of the normal approximation has a half-width of :math:`h` when the
+    estimate comes out at :math:`\lambda`. The exact interval is wider than that one, and the
+    interval of that sample is wider than :math:`h` more often than not. The result gives the
+    formula's sample size as ``n_normal_approximation``, to compare.
+
+    The assurance does not rise steadily with the sample size. The interval is within the
+    half-width for a total up to a largest one; the assurance falls with each unit until one
+    more total comes within, so a sample size that has the assurance can be followed by one
+    that lacks it. The sample size found here is past the last of those. That every larger one
+    has the assurance is shown by a bound (Chernoff's), and each smaller one that can be the
+    last to lack it is worked.
+
+    The plan depends on the units only through the events expected: a rate for each metre with
+    ``n`` in metres plans the same interval as a rate for each kilometre with ``n`` in
+    kilometres, and its half-width is in the same units as the rate. ``n`` is a whole number,
+    so choose a unit small enough.
+
+    Counts that are more variable than Poisson, as when defects come in clusters, have a wider
+    interval than this one. One-sided limits are not offered.
+
+    See Also
+    --------
+    process_improve.univariate.classical.rate_interval : The interval, once the data are in.
+
+    References
+    ----------
+    Garwood, F. (1936), "Fiducial limits for the Poisson distribution", Biometrika 28(3-4),
+    437-442.
+
+    Examples
+    --------
+    A film has about 2 defects in each metre. How many metres, for a 95% interval of that rate
+    that is within 0.25 on each side in nine studies of ten? The normal formula gives 123.
+
+    >>> found = rate_interval_precision(assurance=0.90, half_width=0.25, rate=2)
+    >>> found["n"], found["n_normal_approximation"], round(found["assurance"], 4)
+    (137, 123, 0.9117)
+
+    The assurance of 123 metres:
+
+    >>> round(rate_interval_precision(n=123, half_width=0.25, rate=2)["assurance"], 4)
+    0.2965
+
+    The half-width that the interval of 50 metres stays within, in nine studies of ten:
+
+    >>> round(rate_interval_precision(n=50, assurance=0.90, rate=2)["half_width"], 4)
+    0.4273
+    """
+    _check_n_and_power(n, None, least=1)
+    if assurance is not None:
+        _check_probability("assurance", assurance)
+    _check_positive(half_width=half_width, rate=rate)
+    _check_probability("conflevel", conflevel)
+    return _count_interval_plan(_RateInterval(float(rate), conflevel), n, assurance, half_width, rate=rate)
 
 
 def _check_demonstration(failures: int, conflevel: float | None, **positive: float | None) -> None:

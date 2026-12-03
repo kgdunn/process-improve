@@ -23,7 +23,12 @@ from process_improve.regression.nonlinear import nonlinear_regression
 from process_improve.sensory.analysis import product_means
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
-from process_improve.univariate.classical import ttest_one_sample, variance_interval
+from process_improve.univariate.classical import (
+    proportion_interval,
+    rate_interval,
+    ttest_one_sample,
+    variance_interval,
+)
 from process_improve.univariate.metrics import (
     confidence_interval,
     ttest_independent,
@@ -83,6 +88,8 @@ CALLS: dict[str, tuple[str, Callable[[float], Any]]] = {
     "ttest_paired_from_df": ("conflevel", lambda c: ttest_paired_from_df(ONE_GROUP, "g", "y", conflevel=c)),
     "confidence_interval": ("conflevel", lambda c: confidence_interval(pd.DataFrame({"y": Y}), "y", conflevel=c)),
     "variance_interval": ("conflevel", lambda c: variance_interval(2.0, 7, conflevel=c)),
+    "proportion_interval": ("conflevel", lambda c: proportion_interval(4, 20, conflevel=c)),
+    "rate_interval": ("conflevel", lambda c: rate_interval(11, 5, conflevel=c)),
     "product_means": (
         "conf_level",
         lambda c: product_means(

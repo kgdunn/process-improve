@@ -21,8 +21,10 @@ from process_improve.univariate import (
     least_favorable_means,
     one_way_power,
     one_way_sample_size,
+    proportion_interval,
     randomization_test,
     rank_sum_test,
+    rate_interval,
     studentized_range_value,
     ttest_one_sample,
     variance_interval,
@@ -238,6 +240,123 @@ class TestVarianceInterval:
     def test_refusals(self, arguments: tuple, message: str) -> None:
         with pytest.raises(ValueError, match=message):
             variance_interval(*arguments)
+
+
+class TestProportionInterval:
+    """The exact interval of a proportion: each limit puts a tail area of half of alpha at the count seen."""
+
+    @pytest.mark.parametrize(("count", "n"), [(4, 20), (1, 7), (37, 50), (250, 1000), (0, 12), (12, 12)])
+    @pytest.mark.parametrize("conflevel", [0.5, 0.95, 0.999])
+    def test_each_limit_puts_the_tail_area_at_the_count(self, count: int, n: int, conflevel: float) -> None:
+        found = proportion_interval(count, n, conflevel)
+        tail = (1 - conflevel) / 2
+        if count > 0:
+            assert stats.binom.sf(count - 1, n, found["ci_low"]) == pytest.approx(tail, rel=1e-9)
+        if count < n:
+            assert stats.binom.cdf(count, n, found["ci_high"]) == pytest.approx(tail, rel=1e-9)
+        assert found["ci_low"] <= found["proportion"] == count / n <= found["ci_high"]
+
+    def test_a_case_worked_by_hand(self) -> None:
+        """One of two units: 1 - (1 - p)^2 = 0.025 at the lower limit, and 1 - p^2 = 0.025 at the upper."""
+        found = proportion_interval(1, 2)
+        assert found["ci_low"] == pytest.approx(1 - math.sqrt(0.975))
+        assert found["ci_high"] == pytest.approx(math.sqrt(0.975))
+
+    def test_it_is_scipys_exact_interval(self) -> None:
+        theirs = stats.binomtest(37, 50).proportion_ci(0.9, method="exact")
+        found = proportion_interval(37, 50, conflevel=0.9)
+        assert (found["ci_low"], found["ci_high"]) == pytest.approx((theirs.low, theirs.high), rel=1e-12)
+
+    def test_no_units_that_count_and_all_of_them(self) -> None:
+        """The limit on the open side is the rule of three's exact form: 1 - (alpha / 2)^(1/n)."""
+        none, every = proportion_interval(0, 30), proportion_interval(30, 30)
+        assert (none["ci_low"], every["ci_high"]) == (0.0, 1.0)
+        assert none["ci_high"] == pytest.approx(1 - 0.025 ** (1 / 30))
+        assert every["ci_low"] == pytest.approx(1 - none["ci_high"])
+
+    def test_units_that_count_and_those_that_do_not_mirror_each_other(self) -> None:
+        one, other = proportion_interval(7, 40), proportion_interval(33, 40)
+        assert (one["ci_low"], one["ci_high"]) == pytest.approx((1 - other["ci_high"], 1 - other["ci_low"]))
+
+    @pytest.mark.parametrize("proportion", [0.02, 0.3, 0.5])
+    def test_it_holds_the_proportion_at_least_as_often_as_the_confidence(self, proportion: float) -> None:
+        """Every count of 60 units, weighted by its probability: the coverage is exact, not simulated."""
+        counts = np.arange(61)
+        limits = [proportion_interval(int(count), 60, conflevel=0.9) for count in counts]
+        holds = np.array([found["ci_low"] <= proportion <= found["ci_high"] for found in limits])
+        assert stats.binom.pmf(counts, 60, proportion)[holds].sum() >= 0.9
+
+    @pytest.mark.parametrize(
+        ("arguments", "message"),
+        [
+            ((21, 20), "count must be a whole number from 0 to 20"),
+            ((-1, 20), "count must be"),
+            ((2.5, 20), "count must be"),
+            ((math.nan, 20), "count must be"),
+            ((3, 0), "n must be a whole number of at least 1"),
+            ((3, 20.5), "n must be"),
+            ((3, math.inf), "n must be"),
+            ((3, 20, 1.0), "conflevel must"),
+        ],
+    )
+    def test_refusals(self, arguments: tuple, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            proportion_interval(*arguments)
+
+
+class TestRateInterval:
+    """The exact interval of a rate: each limit puts a tail area of half of alpha at the count seen."""
+
+    @pytest.mark.parametrize(("count", "n"), [(11, 5.0), (1, 1.0), (3, 0.25), (400, 12.5), (0, 3.0)])
+    @pytest.mark.parametrize("conflevel", [0.5, 0.95, 0.999])
+    def test_each_limit_puts_the_tail_area_at_the_count(self, count: int, n: float, conflevel: float) -> None:
+        found = rate_interval(count, n, conflevel)
+        tail = (1 - conflevel) / 2
+        if count > 0:
+            assert stats.poisson.sf(count - 1, n * found["ci_low"]) == pytest.approx(tail, rel=1e-9)
+        assert stats.poisson.cdf(count, n * found["ci_high"]) == pytest.approx(tail, rel=1e-9)
+        assert found["ci_low"] <= found["rate"] == count / n <= found["ci_high"]
+
+    def test_a_count_of_ten_from_the_chi_square_table(self) -> None:
+        """Half of the table's points: 9.591 (the lower 2.5% point on 20 df) and 36.781 (the upper, on 22)."""
+        found = rate_interval(10)
+        assert found["ci_low"] == pytest.approx(9.591 / 2, abs=5e-4)
+        assert found["ci_high"] == pytest.approx(36.781 / 2, abs=5e-4)
+
+    def test_no_events(self) -> None:
+        """The upper limit of no events is -log(alpha / 2) over the units: 3.69 for one unit at 95%."""
+        found = rate_interval(0, n=4.0)
+        assert found["ci_low"] == 0.0
+        assert found["ci_high"] == pytest.approx(-math.log(0.025) / 4.0)
+
+    def test_the_units_only_scale_the_limits(self) -> None:
+        metres, kilometres = rate_interval(11, n=5000.0), rate_interval(11, n=5.0)
+        assert metres["ci_low"] * 1000 == pytest.approx(kilometres["ci_low"])
+        assert metres["ci_high"] * 1000 == pytest.approx(kilometres["ci_high"])
+
+    @pytest.mark.parametrize("rate", [0.05, 1.3, 9.0])
+    def test_it_holds_the_rate_at_least_as_often_as_the_confidence(self, rate: float) -> None:
+        """Every count that has a probability to speak of in 4 units, weighted by it."""
+        counts = np.arange(200)
+        limits = [rate_interval(int(count), n=4.0, conflevel=0.9) for count in counts]
+        holds = np.array([found["ci_low"] <= rate <= found["ci_high"] for found in limits])
+        assert stats.poisson.pmf(counts, 4.0 * rate)[holds].sum() >= 0.9
+
+    @pytest.mark.parametrize(
+        ("arguments", "message"),
+        [
+            ((-1,), "count must be a whole number of at least 0"),
+            ((1.5,), "count must be"),
+            ((math.inf,), "count must be"),
+            ((3, 0.0), "n must be a finite number above 0"),
+            ((3, math.inf), "n must be"),
+            ((3, math.nan), "n must be"),
+            ((3, 1.0, 0.0), "conflevel must"),
+        ],
+    )
+    def test_refusals(self, arguments: tuple, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            rate_interval(*arguments)
 
 
 class TestOneWayPower:
