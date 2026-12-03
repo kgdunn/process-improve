@@ -84,9 +84,9 @@ BUDGET: dict[str, int] = {
     # `resolve_loop_settings`, taking `fit` under PLR0912.
     # 15: #1574, with C901 above.
     "PLR0912": 15,
-    # 51: #1598 hands the staged analysis's subset search its second-order test as one function,
+    # 51 (from 52): #1598 hands the staged analysis's subset search its second-order test as one function,
     # in place of the error variance and its degrees of freedom, which takes it under PLR0913.
-    # 51 (before 52): #978 gives the standalone `ellipse_coordinates` its `judged_rows`, the rows the
+    # 51: #978 gives the standalone `ellipse_coordinates` its `judged_rows`, the rows the
     # ellipse judges, which picks the law of its T2 limit. Every function and method that
     # makes that choice takes the same keyword, so the warning of the coming default can be
     # silenced at any call; the function's other seven arguments are its public signature.
