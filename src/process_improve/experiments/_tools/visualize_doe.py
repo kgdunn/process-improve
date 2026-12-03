@@ -23,6 +23,7 @@ class VisualizeDoeInput(BaseModel):
         "main_effects",
         "interaction",
         "perturbation",
+        "actual_vs_predicted",
         "residuals_vs_fitted",
         "normal_probability",
         "residuals_vs_order",
@@ -79,6 +80,14 @@ class VisualizeDoeInput(BaseModel):
         lt=1,
         description="Confidence level for thresholds (default 0.95).",
     )
+    studentized: bool = Field(
+        False,
+        description=(
+            "For residuals_vs_fitted and residuals_vs_order: draw each run's externally studentized residual "
+            "in place of its residual, with an individual and a simultaneous (Bonferroni) limit at "
+            "1 - confidence_level. A run beyond the simultaneous limit is an outlier at that level."
+        ),
+    )
     backend: Literal["both", "plotly", "echarts"] = Field(
         "both",
         description="Which rendering backend(s) to include in output.",
@@ -89,9 +98,10 @@ class VisualizeDoeInput(BaseModel):
     name="visualize_doe",
     description=(
         "Generate DOE visualizations from analysis results or design data. "
-        "Supports 22 plot types: significance plots (pareto, half_normal, daniel), "
+        "Supports 23 plot types: significance plots (pareto, half_normal, daniel), "
         "factor-effect plots (main_effects, interaction, perturbation), "
-        "diagnostic plots (residuals_vs_fitted, normal_probability, residuals_vs_order, box_cox), "
+        "diagnostic plots (actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order, "
+        "box_cox), "
         "response-surface plots (contour, surface_3d, prediction_variance), "
         "cube plot (cube_plot), square plot (square_plot), "
         "optimization plots (desirability_contour, overlay, ridge_trace, steepest_ascent_path), "
@@ -126,6 +136,7 @@ def visualize_doe_tool(spec: VisualizeDoeInput) -> dict[str, Any]:
             hold_values=spec.hold_values,
             highlight_significant=spec.highlight_significant,
             confidence_level=spec.confidence_level,
+            studentized=spec.studentized,
             backend=spec.backend,
         )
         return clean(result)

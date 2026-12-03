@@ -107,8 +107,19 @@ Run `residual_diagnostics` every time and actually read it.
 - **Outliers**: investigate before deleting. A point that is genuinely a
   transcription error can go. A point that is merely inconvenient stays. If
   one is dropped, say so in the report and show the analysis both ways.
+  To find one, call `visualize_doe` with `plot_type: "residuals_vs_order"` (or
+  `"residuals_vs_fitted"`) and `studentized: true`: each run's externally
+  studentized residual, with two limits. `data.metadata` lists the rows beyond
+  each. Judge a run that was suspect before the analysis by the individual
+  limit, and the largest residual of the experiment by the simultaneous one.
+  Do not use a fixed limit of 3: with fewer than ten residual degrees of
+  freedom the internally studentized residual cannot reach it.
 - **Fat tails on the normal probability plot**: usually a transformation
   problem rather than a broken model.
+
+`plot_type: "actual_vs_predicted"` is the first look at a fit: the responses
+against the fitted values, with the RMSE, R-squared and the whole-model
+p-value in the title and in `data.metadata`.
 
 A high R-squared with patterned residuals is worse than a low R-squared with
 clean ones, because it is confidently wrong. Report R-squared adjusted rather

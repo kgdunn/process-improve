@@ -318,7 +318,8 @@ class ChartSpec:
 
         Returns a lightweight dict containing just the raw data from each
         panel's layers - useful when the consumer wants to render with a
-        custom frontend.
+        custom frontend - and the chart's ``metadata``: the numbers a plot
+        computed that are not a point of a layer.
         """
         panels_data: list[dict[str, Any]] = []
         for panel in self.panels:
@@ -341,6 +342,7 @@ class ChartSpec:
             "plot_type": self.plot_type,
             "title": self.title,
             "panels": panels_data,
+            "metadata": self.metadata,
         }
 
 

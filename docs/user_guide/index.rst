@@ -21,6 +21,7 @@ User Guide
    split_plot_analysis
    blocked_models
    model_selection
+   checking_a_fit
    glm_analysis
    sensory_panel
    sensory_diagnostics

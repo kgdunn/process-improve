@@ -1,17 +1,22 @@
 """Residual diagnostic plots and Box-Cox transformation plot.
 
-The four diagnostic plots assess model adequacy:
+The diagnostic plots assess model adequacy:
 
+- Actual by predicted: the first look at a fit (the points should lie along the line)
 - Residuals vs fitted: check for patterns (should be random scatter)
 - Normal probability: check normality of residuals
 - Residuals vs order: check for time-dependent patterns
 - Box-Cox: find the optimal power transformation
 
 All consume the ``residual_diagnostics`` or ``box_cox`` keys from
-:func:`~process_improve.experiments.analysis.analyze_experiment`.
+:func:`~process_improve.experiments.analysis.analyze_experiment`. With ``studentized=True`` the
+two residual plots draw each run's externally studentized residual, with limits (see
+:func:`_studentized`).
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy import stats
@@ -28,6 +33,279 @@ from process_improve.visualization.spec import (
 )
 from process_improve.visualization.types import AnnotationType, MarkType
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+# ---------------------------------------------------------------------------
+# Studentized residuals and their limits
+# ---------------------------------------------------------------------------
+
+
+def _studentized(plot: BasePlot) -> tuple[np.ndarray, dict[str, float]] | None:
+    """Return each run's externally studentized residual and the limits to judge them by, or None without them.
+
+    A run's externally studentized residual is its residual over its own standard error, with the
+    error standard deviation taken from the fit without that run. Under the model, with normal
+    errors, it follows a t distribution exactly, on one degree of freedom fewer than the fit's
+    residual. Two limits follow, at ``alpha = 1 - confidence_level``:
+
+    - ``individual``, the ``1 - alpha/2`` quantile: a run named before the data were seen is beyond
+      it with probability alpha;
+    - ``simultaneous``, the ``1 - alpha/(2n)`` quantile for the ``n`` runs drawn (Bonferroni's
+      limit): one run or more is beyond it with probability alpha at most.
+
+    A fixed limit such as 3 has neither property: on 3 degrees of freedom a run is beyond 3 with
+    probability 0.058. The internally studentized residual is no better served by one: it cannot
+    be larger than the square root of the residual degrees of freedom.
+
+    None when the fit has fewer than two residual degrees of freedom, so that none is left once a
+    run is taken out, or when ``analysis_results`` does not hold the residuals and the
+    ``model_summary`` with its ``df_residual``. A run with a leverage of 1 is fitted exactly
+    whatever its response, so it has no studentized residual: it is ``nan`` and is not counted in
+    ``n``.
+    """
+    diagnostics = plot._get_residual_diagnostics()
+    found = diagnostics.get("externally_studentized_residuals") or []
+    values = np.array([np.nan if value is None else value for value in found], dtype=float)
+    # The residual of a run with a leverage of 1 is 0 over 0, which rounding can turn into any number.
+    leverage = np.array(diagnostics.get("leverage") or [0.0] * len(values), dtype=float)
+    values[1 - leverage < _LEVERAGE_OF_ONE] = np.nan
+    df_residual = (plot.analysis_results.get("model_summary") or {}).get("df_residual")
+    n = int(np.isfinite(values).sum())
+    if df_residual is None or df_residual < 2 or n == 0:
+        return None
+    alpha, df = 1 - plot.confidence_level, float(df_residual) - 1
+    return values, {
+        "degrees_of_freedom": df,
+        "individual": float(stats.t.isf(alpha / 2, df)),
+        "simultaneous": float(stats.t.isf(alpha / (2 * n), df)),
+    }
+
+
+_NOT_STUDENTIZED = "needs a fit with two or more residual degrees of freedom"
+
+#: A leverage this close to 1 is 1 but for rounding. A leverage that is only near 1 (0.999) is kept:
+#: the t distribution holds for it exactly.
+_LEVERAGE_OF_ONE = 1e-10
+
+
+def _studentized_chart(
+    plot: BasePlot,
+    x: Sequence[float],
+    *,
+    x_field: str,
+    x_title: str,
+    title: str,
+    plot_type: str,
+    connect: bool = False,
+) -> ChartSpec:
+    """Return the chart of each run's externally studentized residual against ``x``, with the two limits.
+
+    The individual limits are dashed and the simultaneous ones solid. A run beyond a limit takes
+    that limit's color, and ``metadata`` lists those runs by their row number, from 1. The limits
+    are drawn as lines of the data, not as annotations, so that both stay in view when every run
+    is well within them. ``connect`` joins the points in the order of ``x``.
+    """
+    found = _studentized(plot)
+    if found is None:
+        return ChartSpec(title=f"{title} - {_NOT_STUDENTIZED}", plot_type=plot_type)
+    values, limits = found
+    individual, simultaneous = limits["individual"], limits["simultaneous"]
+    amber, red = DOE_PALETTE["threshold_me"], DOE_PALETTE["threshold_sme"]
+    y_title = "Externally studentized residual"
+    # (x, value, row) of each run that has a value, in the order of x.
+    drawn = sorted(
+        (float(at), float(value), row)
+        for row, (at, value) in enumerate(zip(x, values, strict=True), start=1)
+        if np.isfinite(value)
+    )
+    points = [{x_field: at, "residual": value} for at, value, _ in drawn]
+    low, high = drawn[0][0], drawn[-1][0]
+
+    def limit_lines(name: str, limit: float, color: str, dash: str) -> LayerSpec:
+        # One line above zero and one below: the point without a value breaks the line between them.
+        ends = [(low, limit), (high, limit), (high, None), (low, -limit), (high, -limit)]
+        return LayerSpec(
+            mark=MarkType.line,
+            data=[{x_field: at, "residual": value} for at, value in ends],
+            x=Encoding(field=x_field),
+            y=Encoding(field="residual"),
+            name=f"{name} limit ({100 * plot.confidence_level:g}%)",
+            color=color,
+            style={"dash": dash, "width": 1},
+        )
+
+    layers = [
+        limit_lines("Individual", individual, amber, "dash"),
+        limit_lines("Simultaneous", simultaneous, red, "solid"),
+    ]
+    if connect:
+        layers.append(
+            LayerSpec(
+                mark=MarkType.line,
+                data=points,
+                x=Encoding(field=x_field),
+                y=Encoding(field="residual"),
+                name="Trend",
+                color=DIAGNOSTIC_COLORS["residual"],
+                opacity=0.4,
+                style={"width": 1},
+            )
+        )
+    layers.append(
+        LayerSpec(
+            mark=MarkType.scatter,
+            data=points,
+            x=Encoding(field=x_field, title=x_title),
+            y=Encoding(field="residual", title=y_title),
+            name="Residuals",
+            style={
+                "size": 8,
+                "colors": [
+                    red
+                    if abs(value) > simultaneous
+                    else amber
+                    if abs(value) > individual
+                    else DIAGNOSTIC_COLORS["residual"]
+                    for _, value, _ in drawn
+                ],
+            },
+        )
+    )
+    zero = Annotation(
+        annotation_type=AnnotationType.reference_line,
+        axis="y",
+        value=0.0,
+        label="",
+        style={"color": DIAGNOSTIC_COLORS["reference_line"], "dash": "dash", "width": 1},
+    )
+    panel = PanelSpec(layers=layers, annotations=[zero], title=title, x_title=x_title, y_title=y_title)
+    return ChartSpec(
+        panels=[panel],
+        title=title,
+        plot_type=plot_type,
+        metadata={
+            "studentized": True,
+            "confidence_level": plot.confidence_level,
+            "n_residuals": len(drawn),
+            "degrees_of_freedom": limits["degrees_of_freedom"],
+            "individual_limit": individual,
+            "simultaneous_limit": simultaneous,
+            "rows_beyond_individual": sorted(row for _, value, row in drawn if abs(value) > individual),
+            "rows_beyond_simultaneous": sorted(row for _, value, row in drawn if abs(value) > simultaneous),
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Actual by Predicted
+# ---------------------------------------------------------------------------
+
+
+#: How the title of the actual-by-predicted plot writes each number.
+_SHOWN = {
+    "rmse": lambda value: f"{value:.4g}",
+    "r_squared": lambda value: f"{value:.4f}",
+    "p_value": lambda value: "< 0.0001" if value < 1e-4 else f"{value:.4f}",
+}
+
+
+@register_plot("actual_vs_predicted")
+class ActualVsPredictedPlot(BasePlot):
+    """Actual by predicted: each run's observed response against the response the model fits to it.
+
+    The points of a model that fits lie along the solid line, where the two are equal; their
+    vertical distances from it are the residuals. The dashed horizontal line is the mean
+    response, which is what a model of no term at all predicts for every run: the whole-model F
+    test asks whether the points follow the solid line more closely than the dashed one. The
+    title carries the root mean square error, R-squared and that test's p-value.
+
+    With a transformation of the response, both axes are on the transformed scale, the scale
+    the model is fitted on, and the axis titles name it.
+
+    Data sources
+    ------------
+    Requires ``analysis_results`` with ``"residual_diagnostics"`` (``residuals`` and
+    ``fitted_values``); the title's numbers come from ``"model_summary"`` when it is there.
+    """
+
+    def to_spec(self) -> ChartSpec:
+        """Build an actual-by-predicted ChartSpec.
+
+        Returns
+        -------
+        ChartSpec
+        """
+        diag = self._get_residual_diagnostics()
+        residuals, fitted = diag.get("residuals", []), diag.get("fitted_values", [])
+        if not residuals or not fitted:
+            return ChartSpec(title="Actual by Predicted - no data")
+
+        predicted = np.asarray(fitted, dtype=float)
+        actual = predicted + np.asarray(residuals, dtype=float)
+        summary = self.analysis_results.get("model_summary") or {}
+        name = self.response_column or self.analysis_results.get("response_name") or "response"
+        if summary.get("transform"):
+            name = f"{summary['transform']}({name})"
+        points = [
+            {"predicted": float(p), "actual": float(a), "hover": f"row {i}: actual {a:.4g}, predicted {p:.4g}"}
+            for i, (p, a) in enumerate(zip(predicted, actual, strict=True), start=1)
+        ]
+        low, high = float(min(predicted.min(), actual.min())), float(max(predicted.max(), actual.max()))
+        layers = [
+            LayerSpec(
+                mark=MarkType.line,
+                data=[{"predicted": low, "actual": low}, {"predicted": high, "actual": high}],
+                x=Encoding(field="predicted", title=f"Predicted {name}"),
+                y=Encoding(field="actual", title=f"Actual {name}"),
+                name="Actual = predicted",
+                color=DIAGNOSTIC_COLORS["fitted_line"],
+                style={"width": 1},
+            ),
+            LayerSpec(
+                mark=MarkType.scatter,
+                data=points,
+                x=Encoding(field="predicted", title=f"Predicted {name}"),
+                y=Encoding(field="actual", title=f"Actual {name}"),
+                name="Runs",
+                color=DIAGNOSTIC_COLORS["residual"],
+                style={"size": 8, "hover_field": "hover"},
+            ),
+        ]
+        mean = float(actual.mean())
+        mean_line = Annotation(
+            annotation_type=AnnotationType.reference_line,
+            axis="y",
+            value=mean,
+            label="mean",
+            style={"color": DIAGNOSTIC_COLORS["reference_line"], "dash": "dash", "width": 1},
+        )
+        numbers = {
+            "rmse": None if summary.get("mse_residual") is None else float(summary["mse_residual"]) ** 0.5,
+            "r_squared": summary.get("r_squared"),
+            "p_value": summary.get("f_p_value"),
+        }
+        shown = [
+            f"{label} {_SHOWN[key](value)}"
+            for key, label in (("rmse", "RMSE"), ("r_squared", "R\u00b2"), ("p_value", "p"))
+            if (value := numbers[key]) is not None and np.isfinite(value)
+        ]
+        title = "Actual by Predicted" + (f": {', '.join(shown)}" if shown else "")
+        panel = PanelSpec(
+            layers=layers,
+            annotations=[mean_line],
+            title=title,
+            x_title=f"Predicted {name}",
+            y_title=f"Actual {name}",
+        )
+        return ChartSpec(
+            panels=[panel],
+            title=title,
+            plot_type="actual_vs_predicted",
+            metadata={"n_points": len(points), "mean": mean, **numbers},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Residuals vs Fitted
 # ---------------------------------------------------------------------------
@@ -40,10 +318,16 @@ class ResidualsVsFittedPlot(BasePlot):
     A random scatter with no pattern indicates a good model.  Funneling
     suggests heteroscedasticity; curvature suggests a missing term.
 
+    With ``studentized=True`` each run's externally studentized residual is drawn in place of
+    its residual, with the individual and the simultaneous limit (see :func:`_studentized`):
+    the residuals of runs of high leverage are smaller than the others for the same error, and
+    studentizing puts every run on one scale.
+
     Data sources
     ------------
     Requires ``analysis_results`` with ``"residual_diagnostics"`` key
-    containing ``residuals`` and ``fitted_values`` arrays.
+    containing ``residuals`` and ``fitted_values`` arrays; with ``studentized=True``, also its
+    ``externally_studentized_residuals`` and ``model_summary["df_residual"]``.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -62,6 +346,15 @@ class ResidualsVsFittedPlot(BasePlot):
 
         # Name the response on the axis when it is known: "Fitted Conversion" reads at a glance.
         x_title = f"Fitted {self.response_column}" if self.response_column else "Fitted Values"
+        if self.studentized:
+            return _studentized_chart(
+                self,
+                fitted,
+                x_field="fitted",
+                x_title=x_title,
+                title="Studentized Residuals vs Fitted Values",
+                plot_type="residuals_vs_fitted",
+            )
         scatter_data = [
             {"fitted": f, "residual": r}
             for f, r in zip(fitted, residuals)  # noqa: B905
@@ -199,6 +492,10 @@ class ResidualsVsOrderPlot(BasePlot):
     design's ``RunOrder`` column, from ``design_data`` in the residuals'
     order, when it gives each residual a distinct number; otherwise in the
     rows' order, which hides a drift when the rows are in standard order.
+
+    With ``studentized=True`` each run's externally studentized residual is drawn in place of
+    its residual, with the individual and the simultaneous limit (see :func:`_studentized`); it
+    then also needs ``externally_studentized_residuals`` and ``model_summary["df_residual"]``.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -216,6 +513,16 @@ class ResidualsVsOrderPlot(BasePlot):
 
         order = run_order_positions([row.get("RunOrder") for row in self.design_data], len(residuals))
         positions = range(1, len(residuals) + 1) if order is None else order.tolist()
+        if self.studentized:
+            return _studentized_chart(
+                self,
+                list(positions),
+                x_field="run_order",
+                x_title="Run Order",
+                title="Studentized Residuals vs Run Order",
+                plot_type="residuals_vs_order",
+                connect=True,
+            )
         scatter_data = sorted(
             ({"run_order": p, "residual": float(r)} for p, r in zip(positions, residuals, strict=True)),
             key=lambda point: point["run_order"],

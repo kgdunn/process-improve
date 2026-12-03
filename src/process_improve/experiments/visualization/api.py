@@ -44,6 +44,7 @@ def visualize_doe(  # noqa: PLR0913
     backend: str = "both",
     model: str | None = None,
     region: DesignRegion | dict[str, Any] | None = None,
+    studentized: bool = False,
 ) -> dict[str, Any]:
     """Generate a DOE visualization.
 
@@ -93,6 +94,15 @@ def visualize_doe(  # noqa: PLR0913
         factors not plotted held at *hold_values*), and ``"surface_3d"`` leaves
         them out; the other plot types ignore it. With *None* the figures are
         those of the whole cube.
+    studentized : bool
+        With *True*, ``"residuals_vs_fitted"`` and ``"residuals_vs_order"`` draw each run's
+        externally studentized residual in place of its residual: the residual over its own
+        standard error, with the error standard deviation taken from the fit without that
+        run. Two limits are drawn at ``1 - confidence_level``: the individual one, which a
+        run named before the data were seen is beyond with that probability, and the
+        simultaneous one (Bonferroni's), which one run or more is beyond with that
+        probability at most. A run beyond a limit takes its color, and ``data["metadata"]``
+        lists those runs. The other plot types ignore it.
 
     Returns
     -------
@@ -122,6 +132,7 @@ def visualize_doe(  # noqa: PLR0913
         factor_labels=factor_labels,
         model=model,
         region=region,
+        studentized=studentized,
     )
 
     spec = plot.to_spec()

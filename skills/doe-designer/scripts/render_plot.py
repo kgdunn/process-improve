@@ -27,7 +27,8 @@ Plot types
 ----------
 Significance:  pareto, half_normal, daniel
 Factor effects: main_effects, interaction, perturbation, cube_plot, square_plot
-Diagnostics:   residuals_vs_fitted, normal_probability, residuals_vs_order, box_cox
+Diagnostics:   actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order,
+               box_cox
 Response surface: contour, surface_3d, prediction_variance
 Optimization:  desirability_contour, overlay, ridge_trace, steepest_ascent_path
 Design quality: fds_plot, power_curve
