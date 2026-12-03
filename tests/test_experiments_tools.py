@@ -272,6 +272,17 @@ class TestEvaluateDesign:
         flat = str(result)
         assert "d_efficiency" in flat or "D-efficiency" in flat
 
+    def test_column_correlation_with_the_squares_as_alias_terms(self) -> None:
+        """The tool passes ``alias_terms`` on, and the matrix comes back as JSON: ``None`` where a term is constant."""
+        runs = [{"A": a, "B": b} for a in (-1, 1) for b in (-1, 1)]
+        asked = {"design_matrix": runs, "model": "main_effects", "metric": "column_correlation"}
+        found = execute_tool_call("evaluate_design", asked | {"alias_terms": "quadratic"})["column_correlation"]
+        assert found["alias_terms"] == ["A:B", "I(A ** 2)", "I(B ** 2)"]
+        assert found["constant_terms"] == ["I(A ** 2)", "I(B ** 2)"]
+        assert found["matrix"][0] == [1.0, 0.0, 0.0, None, None]
+        with pytest.raises(ToolInputInvalidError, match="alias_terms"):
+            execute_tool_call("evaluate_design", {"design_matrix": runs, "alias_terms": "cubic"})
+
     def test_invalid_metric_returns_error(self) -> None:
         """An unknown metric name should be reported as an error."""
         result = execute_tool_call(

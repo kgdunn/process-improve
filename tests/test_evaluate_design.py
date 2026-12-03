@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+import math
 import warnings
 from typing import ClassVar
 
@@ -1013,6 +1015,153 @@ class TestAliasMatrixWithTheSquares:
     def test_an_unknown_alias_set_is_refused(self) -> None:
         with pytest.raises(ValueError, match=r"alias_terms must be one of \('interactions', 'quadratic'\)"):
             evaluate_design(_DAVIES, model="x1 + x2", metric="alias_matrix", alias_terms="cubic")
+
+
+#: The 12-run Plackett-Burman design in 11 factors: its first run moved along one place at a time, and a run of -1.
+_PB_FIRST = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]
+_PB_12 = pd.DataFrame([_PB_FIRST[-i:] + _PB_FIRST[:-i] for i in range(11)] + [[-1] * 11], columns=list("ABCDEFGHJKL"))
+#: The 15-run Box-Behnken design in three factors: the 2^2 of each pair with the third at 0, and three center runs.
+_BOX_BEHNKEN_15 = pd.DataFrame(
+    [
+        [a if k == i else b if k == j else 0 for k in range(3)]
+        for i, j in itertools.combinations(range(3), 2)
+        for a, b in itertools.product([-1, 1], repeat=2)
+    ]
+    + [[0, 0, 0]] * 3,
+    columns=["A", "B", "C"],
+)
+#: A 2^3 in standard order (A changes fastest), and the number of each run.
+_STANDARD_ORDER = pd.DataFrame(itertools.product([-1, 1], repeat=3), columns=["C", "B", "A"]).assign(time=range(1, 9))
+
+
+def _columns(design: pd.DataFrame, **options: object) -> tuple[pd.DataFrame, dict]:
+    """Return the column correlations as a labelled frame (NaN where there is none), and the whole result."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # a saturated or small design warns about its residual degrees of freedom
+        found = evaluate_design(design, metric="column_correlation", **options)["column_correlation"]
+    return pd.DataFrame(found["matrix"], index=found["terms"], columns=found["terms"], dtype=float), found
+
+
+class TestColumnCorrelation:
+    """The correlation between every pair of columns: the model's terms and the terms left out of it."""
+
+    def test_box_behnken_squares_correlate_at_one_in_fourteen(self) -> None:
+        """Each square is 1 in 8 runs of 15 and two are 1 together in 4: r = (4/15 - (8/15)^2) / (8/15 - (8/15)^2)."""
+        r, found = _columns(_BOX_BEHNKEN_15, model="quadratic")
+        expected = (4 / 15 - (8 / 15) ** 2) / (8 / 15 - (8 / 15) ** 2)
+        assert expected == pytest.approx(-1 / 14)
+        assert r.loc["I(A ** 2)", "I(B ** 2)"] == pytest.approx(-1 / 14)
+        assert found["max_abs_r"] == pytest.approx(1 / 14)
+        assert found["max_abs_r_main_effects"] == 0.0
+        assert found["alias_terms"] == []
+        assert found["max_abs_r_model_and_alias"] == 0.0
+
+    def test_the_squares_left_out_of_the_model_are_listed_after_it(self) -> None:
+        r, found = _columns(_BOX_BEHNKEN_15, model="main_effects", alias_terms="quadratic")
+        assert found["model_terms"] == ["A", "B", "C"]
+        assert found["alias_terms"] == ["A:B", "A:C", "B:C", "I(A ** 2)", "I(B ** 2)", "I(C ** 2)"]
+        assert found["terms"] == found["model_terms"] + found["alias_terms"]
+        assert r.loc["I(A ** 2)", "I(C ** 2)"] == pytest.approx(-1 / 14)
+        assert "Intercept" not in found["terms"]
+
+    def test_plackett_burman_main_effects_are_clear_of_each_other_and_not_of_the_interactions(self) -> None:
+        """Each main effect is at 1/3 with the 45 interactions of the other ten factors, and at 0 with its own ten."""
+        r, found = _columns(_PB_12, model="main_effects")
+        assert found["max_abs_r_main_effects"] == 0.0
+        assert found["max_abs_r_model_and_alias"] == pytest.approx(1 / 3)
+        assert len(found["alias_terms"]) == 55
+        for factor in _PB_12.columns:
+            own = [term for term in found["alias_terms"] if factor in term.split(":")]
+            others = [term for term in found["alias_terms"] if factor not in term.split(":")]
+            assert (len(own), len(others)) == (10, 45)
+            assert r.loc[factor, own].abs().max() == 0.0
+            assert r.loc[factor, others].abs().to_numpy() == pytest.approx(1 / 3)
+
+    def test_a_half_fraction_aliases_each_main_effect_with_one_interaction(self) -> None:
+        """A 2^(3-1) with C = AB: A is the column of B:C, sign and all."""
+        half = pd.DataFrame([(a, b, a * b) for a, b in itertools.product([-1, 1], repeat=2)], columns=["A", "B", "C"])
+        r, found = _columns(half, model="main_effects")
+        assert [r.loc["A", "B:C"], r.loc["B", "A:C"], r.loc["C", "A:B"]] == pytest.approx([1.0] * 3)
+        assert found["max_abs_r_model_and_alias"] == pytest.approx(1.0)
+        opposite = half.assign(C=-half["C"])
+        assert _columns(opposite, model="main_effects")[0].loc["A", "B:C"] == pytest.approx(-1.0)
+
+    def test_it_is_the_correlation_numpy_gives_for_each_pair_of_columns(self) -> None:
+        """Runs at unequal settings, a covariate among them: every entry against ``numpy.corrcoef``."""
+        rng = np.random.default_rng(1567)
+        design = pd.DataFrame(rng.uniform(-1, 1, size=(11, 3)).round(2), columns=["A", "B", "z"])
+        r, found = _columns(design, model="A + B + z + A:B", alias_terms="quadratic")
+        a, b, z = (design[name].to_numpy() for name in design)
+        by_hand = {
+            "A": a, "B": b, "z": z, "A:B": a * b, "A:z": a * z, "B:z": b * z,
+            "I(A ** 2)": a**2, "I(B ** 2)": b**2, "I(z ** 2)": z**2,
+        }  # fmt: skip
+        assert set(found["terms"]) == set(by_hand)
+        assert found["model_terms"] == ["A", "B", "z", "A:B"]
+        for first, second in itertools.combinations(by_hand, 2):
+            assert r.loc[first, second] == pytest.approx(np.corrcoef(by_hand[first], by_hand[second])[0, 1], abs=1e-12)
+        assert np.allclose(r, r.T)
+        assert (np.diag(r) == 1.0).all()
+        sizes = r.abs().where(~np.eye(len(r), dtype=bool))
+        assert found["max_abs_r"] == pytest.approx(np.nanmax(sizes.to_numpy()))
+        model, alias = found["model_terms"], found["alias_terms"]
+        assert found["max_abs_r_model_and_alias"] == pytest.approx(sizes.loc[model, alias].max().max())
+        assert found["max_abs_r_main_effects"] == pytest.approx(sizes.loc[["A", "B", "z"], ["A", "B", "z"]].max().max())
+
+    def test_a_time_trend_in_the_model_is_a_column_like_any_other(self) -> None:
+        """A 2^3 in standard order: the run number is at 4, 8 and 16 over sqrt(336) with A, B and C."""
+        r, _ = _columns(_STANDARD_ORDER[["A", "B", "C", "time"]], model="A + B + C + time")
+        assert r.loc["time", ["A", "B", "C"]].tolist() == pytest.approx([n / math.sqrt(336) for n in (4, 8, 16)])
+
+    def test_a_square_of_a_two_level_design_has_no_correlation(self) -> None:
+        r, found = _columns(_full_factorial_df(3), model="main_effects", alias_terms="quadratic")
+        squares = ["I(A ** 2)", "I(B ** 2)", "I(C ** 2)"]
+        assert found["constant_terms"] == squares
+        assert r.loc[squares].isna().all().all()
+        assert r.loc[:, squares].isna().all().all()
+        assert found["matrix"][found["terms"].index("I(A ** 2)")] == [None] * len(found["terms"])
+        assert found["max_abs_r"] == 0.0  # the other terms of a full factorial are orthogonal
+
+    def test_three_levels_run_equally_often_are_uncorrelated_in_orthogonal_contrasts(self) -> None:
+        """The default coding. In effect coding, (1, 0, -1) and (0, 1, -1), the same two columns are at one half."""
+        design = pd.DataFrame(itertools.product([-1, 1], ["low", "mid", "high"], [-1, 1]), columns=["A", "Grade", "B"])
+        _, found = _columns(design, model="main_effects")
+        assert found["model_terms"] == ["Grade[O.1]", "Grade[O.2]", "A", "B"]
+        assert found["max_abs_r_main_effects"] == 0.0
+        r, effect = _columns(design, model="main_effects", categorical_coding="effect")
+        assert r.loc["Grade[S.high]", "Grade[S.low]"] == pytest.approx(0.5)
+        assert effect["max_abs_r_main_effects"] == pytest.approx(0.5)
+
+    def test_it_is_there_for_fewer_runs_than_terms_where_the_alias_matrix_is_not(self) -> None:
+        design = _PB_12.iloc[:6, :8]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = evaluate_design(design, model="main_effects", metric=["alias_matrix", "column_correlation"])
+        assert found["alias_matrix"] is None
+        columns = found["column_correlation"]
+        assert len(columns["model_terms"]) == 8
+        expected = max(
+            abs(np.corrcoef(design[a], design[b])[0, 1]) for a, b in itertools.combinations(design.columns, 2)
+        )
+        assert columns["max_abs_r_main_effects"] == pytest.approx(expected)
+
+    def test_a_mixture_model_has_no_intercept_to_leave_out(self) -> None:
+        """A {3, 2} simplex lattice: two components are at -1/2."""
+        blends = pd.DataFrame(
+            [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)], columns=["x1", "x2", "x3"]
+        )
+        r, found = _columns(blends, model="scheffe_linear")
+        assert found["model_terms"] == ["x1", "x2", "x3"]
+        assert r.loc["x1", "x2"] == pytest.approx(-0.5)
+
+    def test_one_factor_has_one_term_and_no_pair(self) -> None:
+        _, found = _columns(pd.DataFrame({"A": [-1, 0, 1]}), model="main_effects")
+        assert found["terms"] == ["A"]
+        assert found["matrix"] == [[1.0]]
+        assert (found["max_abs_r"], found["max_abs_r_main_effects"], found["max_abs_r_model_and_alias"]) == (0, 0, 0)
+
+    def test_all_the_metrics_include_it(self) -> None:
+        assert "column_correlation" in evaluate_design(_full_factorial_df(3), model="main_effects", metric="all")
 
 
 class TestFDS:

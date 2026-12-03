@@ -135,6 +135,46 @@ variance, as JMP reports them.
    evaluate_design(strip_plot, model="x1 * x2", metric="information_matrix",
                    random_effects={"Row": 1.0, "Column": 1.0})
 
+Correlation between columns
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``column_correlation`` is the Pearson correlation between every pair of columns: the terms of
+the model, then the terms outside it that ``alias_terms`` names (the two-factor interactions
+the model leaves out, and with ``alias_terms="quadratic"`` the squares too). It is the matrix
+that a colour map of correlations draws, and it answers the two questions asked first of a
+screening design: is one main effect correlated with another, and is a main effect correlated
+with an interaction that the model leaves out?
+
+.. code-block:: python
+
+   # The 12-run Plackett-Burman design in 11 factors: its first run, moved along by one
+   # place for each of the next ten, and a last run with every factor low.
+   first = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]
+   screening = pd.DataFrame(
+       [first[-i:] + first[:-i] for i in range(11)] + [[-1] * 11], columns=list("ABCDEFGHJKL")
+   )
+   found = evaluate_design(screening, model="main_effects", metric="column_correlation")
+   found = found["column_correlation"]
+   print(found["max_abs_r_main_effects"])                 # 0.0
+   print(round(found["max_abs_r_model_and_alias"], 3))    # 0.333
+
+The 11 main effects are orthogonal to each other, and each is correlated at 1/3 with the 45
+interactions of the other factors. The result has:
+
+- ``terms``: the ``model_terms`` (without the intercept), then the ``alias_terms``;
+- ``matrix``: the correlations, from -1 to +1, in that order;
+- ``max_abs_r``: the largest size between two different terms, with
+  ``max_abs_r_main_effects`` between two main effects and ``max_abs_r_model_and_alias``
+  between a term of the model and a term outside it;
+- ``constant_terms``: the terms that do not vary over the runs, such as each square of a
+  two-level design. They have no correlation: their entries of the matrix are ``None``.
+
+A covariate, a block or a time trend named in the model is a column like any other, counted
+with the main effects. A categorical factor of three or more levels is coded in orthogonal
+contrasts, as for the alias matrix, so a design that runs every level equally often has
+uncorrelated columns for it. The metric needs no inverse of :math:`X^\top X`: it is there for a
+design of fewer runs than terms, where the alias matrix is not.
+
 Term correlation
 ~~~~~~~~~~~~~~~~~
 

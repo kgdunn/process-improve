@@ -1292,6 +1292,79 @@ def _omitted_squares(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
     return np.asarray(dm, dtype=float)[:, columns], [dm.columns[i] for i in columns]
 
 
+def _alias_columns(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
+    """Build the columns of the terms outside the model that ``alias_terms`` names, and their names.
+
+    The two-factor interactions the model leaves out, and with ``alias_terms="quadratic"`` the
+    squares of the numeric factors it leaves out too.
+    """
+    X2, names = _omitted_two_factor_interactions(ctx)
+    if ctx.alias_terms == "quadratic":
+        squares, square_names = _omitted_squares(ctx)
+        X2, names = np.hstack([X2, squares]), [*names, *square_names]
+    return X2, names
+
+
+def _largest_abs(r: np.ndarray) -> float:
+    """Return the largest size among the correlations ``r`` that exist, or 0.0 when there is none."""
+    sizes = np.abs(r[~np.isnan(r)])
+    return float(sizes.max()) if sizes.size else 0.0
+
+
+def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
+    """Pearson correlation between every pair of columns: the model's terms, and the terms left out of it.
+
+    The columns are those of the model matrix without the intercept, then those of the terms
+    outside the model that ``alias_terms`` names (the two-factor interactions the model leaves
+    out, and with ``"quadratic"`` the squares too): the rows and columns of a colour map of
+    correlations. Where ``correlation`` first takes the main effects out of the second-order
+    columns, this is the plain correlation of two columns over the runs, so it also covers two
+    main effects, a main effect and an interaction left out of the model, a covariate and a
+    block. It needs no inverse of ``X'X``, so it is there for a design with fewer runs than
+    terms, where the alias matrix is not.
+
+    A column that does not vary over the runs has no correlation: each square of a two-level
+    design. Its row and column of the matrix are ``None``, and ``constant_terms`` names it.
+
+    Returns ``terms`` (the ``model_terms``, then the ``alias_terms``), the ``matrix`` of
+    correlations from -1 to +1 (nested lists), and the largest size between two different
+    terms: over every pair (``max_abs_r``), between two main-effect columns
+    (``max_abs_r_main_effects``; a covariate's column and a block's count as such), and between
+    a term of the model and a term outside it (``max_abs_r_model_and_alias``).
+    """
+    kept = [i for i, name in enumerate(ctx.column_names) if _term_order(name) != 0]
+    X2, alias_terms = _alias_columns(ctx)
+    model_terms = [ctx.column_names[i] for i in kept]
+    terms = [*model_terms, *alias_terms]
+    columns = np.hstack([ctx.X[:, kept], X2])
+    centred = columns - columns.mean(axis=0)
+    norms = np.linalg.norm(centred, axis=0)
+    # A column varies when its spread is more than rounding error beside its own size.
+    varies = norms > _CORRELATION_TOLERANCE * np.maximum(np.linalg.norm(columns, axis=0), 1.0)
+    unit = np.divide(centred, norms, out=np.zeros_like(centred), where=varies)
+    r = np.clip(unit.T @ unit, -1.0, 1.0)
+    r[np.abs(r) < _CORRELATION_TOLERANCE] = 0.0  # rounding error on orthogonal columns
+    np.fill_diagonal(r, 1.0)  # and on a column with itself
+    r[~varies, :] = np.nan
+    r[:, ~varies] = np.nan
+
+    pairs = np.where(np.triu(np.ones(r.shape, dtype=bool), 1), r, np.nan)  # each pair of different terms, once
+    main = [i for i, name in enumerate(model_terms) if _term_order(name) == 1]
+    n_model = len(model_terms)
+    return {
+        "column_correlation": {
+            "terms": terms,
+            "model_terms": model_terms,
+            "alias_terms": alias_terms,
+            "matrix": [[None if np.isnan(value) else float(value) for value in row] for row in r],
+            "max_abs_r": _largest_abs(pairs),
+            "max_abs_r_main_effects": _largest_abs(pairs[np.ix_(main, main)]),
+            "max_abs_r_model_and_alias": _largest_abs(r[:n_model, n_model:]),
+            "constant_terms": [name for name, varying in zip(terms, varies, strict=True) if not varying],
+        }
+    }
+
+
 def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
     """General alias (bias) matrix ``A = (X1'X1)^-1 X1' X2``.
 
@@ -1311,10 +1384,7 @@ def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
         return {"alias_matrix": None, "note": "Design is rank-deficient for the specified model."}
 
     assert ctx.XtX_inv is not None
-    X2, alias_terms = _omitted_two_factor_interactions(ctx)
-    if ctx.alias_terms == "quadratic":
-        squares, square_names = _omitted_squares(ctx)
-        X2, alias_terms = np.hstack([X2, squares]), [*alias_terms, *square_names]
+    X2, alias_terms = _alias_columns(ctx)
     if X2.shape[1] == 0:
         outside = "second-order terms" if ctx.alias_terms == "quadratic" else "two-factor interactions"
         return {
@@ -2318,6 +2388,7 @@ _METRIC_REGISTRY: dict[str, Callable[[_EvalContext], Any]] = {
     "information_matrix": _compute_information_matrix,
     "estimable_interactions": _compute_estimable_interactions,
     "correlation": _compute_correlation,
+    "column_correlation": _compute_column_correlation,
     "estimate_correlation": _compute_estimate_correlation,
     "alias_matrix": _compute_alias_matrix,
     "fds": _compute_fds,
@@ -2576,7 +2647,9 @@ def evaluate_design(  # noqa: PLR0913
         One or more metric names to compute, or the special value ``"all"`` to
         compute every metric.  Valid names: ``"d_efficiency"``,
         ``"average_prediction_variance"`` (the I-criterion), ``"g_efficiency"``, ``"a_optimality"``,
-        ``"e_optimality"``, ``"correlation"``, ``"estimate_correlation"`` (the
+        ``"e_optimality"``, ``"correlation"``, ``"column_correlation"`` (the correlation
+        between every pair of columns, of the model's terms and of the terms that
+        *alias_terms* names outside it), ``"estimate_correlation"`` (the
         correlations between the estimated second-order effects, by kind of pair),
         ``"alias_matrix"``, ``"fds"``,
         ``"prediction_variance"`` (at each run, or at each point of a ``region`` given as
@@ -2690,7 +2763,8 @@ def evaluate_design(  # noqa: PLR0913
         the power keep the run-level residual degrees of freedom ``N - p``. ``None`` (default)
         treats the runs as independent.
     alias_terms : {"interactions", "quadratic"}
-        The terms outside the model that ``alias_matrix`` works out the biases of.
+        The terms outside the model that ``alias_matrix`` works out the biases of, and that
+        ``column_correlation`` lists after the model's own.
         ``"interactions"`` (default): the two-factor interactions the model leaves out.
         ``"quadratic"``: those and the squares of the numeric factors, the terms of the full
         second-order model, so the matrix shows how curvature biases a first-order design's
