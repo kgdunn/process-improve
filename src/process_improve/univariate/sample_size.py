@@ -1,9 +1,10 @@
 # (c) Kevin Dunn, 2010-2026. MIT License.
 r"""Sample size and power: how many observations a test needs, worked before the data exist.
 
-A function here describes one family of tests: :func:`mean_test_power` the t-tests of means, and
-:func:`variance_test_power` the chi-square and F tests of variances. It takes the sample size, the
-power and the size of the effect, and solves for the one left as ``None``. The power is that of the
+A function here describes one family of tests: :func:`mean_test_power` the t-tests of means,
+:func:`variance_test_power` the chi-square and F tests of variances, and
+:func:`equivalence_test_power` the two one-sided t-tests that show means to be equivalent. It takes
+the sample size, the power and the size of the effect, and solves for the one left as ``None``. The power is that of the
 test itself, from the distribution of its statistic when the effect is there, not from a normal
 approximation, so it is the fraction of studies of that size in which the test will reject. Each
 result carries the power against the sample size as well, for a plot.
@@ -29,7 +30,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import numpy as np
-from scipy import optimize, stats
+from scipy import integrate, optimize, special, stats
 
 from process_improve.univariate.classical import ALTERNATIVES
 from process_improve.univariate.metrics import _check_probability
@@ -42,6 +43,11 @@ SAMPLES = (*VARIANCE_SAMPLES, "paired")
 MOST_OBSERVATIONS = 10_000_000
 #: Sample sizes in the curve of power against sample size.
 _CURVE_POINTS = 40
+#: The standard errors beyond which a normal peak is left out of an integral: its density there is under 1e-22.
+_FAR = 10.0
+#: A probability too small to count: a chi-square variable is taken to lie between its two quantiles of it.
+_NEGLIGIBLE = 1e-16
+_ROOT_2_PI = math.sqrt(2 * math.pi)
 
 
 def _smallest_n(reaches: Callable[[int], bool], least: int, wanted: str) -> int:
@@ -79,6 +85,8 @@ class _Test:
     effect: ClassVar[str]
     #: The effect at which the null hypothesis holds.
     no_effect: ClassVar[float]
+    #: Why no effect is found with a power of ``alpha`` or less.
+    at_alpha: ClassVar[str] = "which the test reaches with no effect"
 
     @property
     def tail(self) -> float:
@@ -98,21 +106,25 @@ class _Test:
         """Return the effect, nearest to none, that ``n`` observations in each sample detect with ``power``."""
         raise NotImplementedError
 
+    def check_reachable(self, effect: float) -> None:
+        """Refuse an effect that no sample size detects: none at all, or one on the side the test does not look at."""
+        beyond = (effect - self.no_effect) * self.side
+        if beyond == 0 or (self.alternative != "two-sided" and beyond < 0):
+            raise ValueError(
+                f"No sample size detects {self.effect}={effect!r} with alternative={self.alternative!r}: "
+                f"it must differ from {self.no_effect:g}, on the side the test looks at."
+            )
+
     def solve(self, n: int | None, power: float | None, effect: float | None) -> tuple[int, float, str]:
         """Return the sample size and the effect, one of them found if it was ``None``, and what was solved for."""
         if n is not None and effect is not None and power is None:
             return n, effect, "power"
         if n is not None and power is not None and effect is None:
             if not power > self.alpha:
-                raise ValueError(f"power must be above alpha ({self.alpha}), which the test reaches with no effect.")
+                raise ValueError(f"power must be above alpha ({self.alpha}), {self.at_alpha}.")
             return n, self.smallest_effect(n, power), self.effect
         if power is not None and effect is not None and n is None:
-            beyond = (effect - self.no_effect) * self.side
-            if beyond == 0 or (self.alternative != "two-sided" and beyond < 0):
-                raise ValueError(
-                    f"No sample size detects {self.effect}={effect!r} with alternative={self.alternative!r}: "
-                    f"it must differ from {self.no_effect:g}, on the side the test looks at."
-                )
+            self.check_reachable(effect)
             return (
                 _smallest_n(lambda size: bool(self.power(size, effect) >= power), 2, f"a power of {power}"),
                 effect,
@@ -183,6 +195,80 @@ class _VarianceTest(_Test):
         return math.exp(self.side * float(log_ratio))
 
 
+@dataclass(frozen=True)
+class _Equivalence(_Test):
+    """Two one-sided t-tests that a difference lies inside plus and minus a margin; its effect is the margin.
+
+    Each test is one-sided at ``alpha``, so its ``alternative`` is ``"greater"``.
+    """
+
+    sigma: float
+    difference: float
+    effect: ClassVar[str] = "margin"
+    at_alpha: ClassVar[str] = "the most the tests reach with the difference on a margin"
+
+    def parts(self, n: float) -> tuple[float, float, float]:
+        """Return the degrees of freedom, the standard error of the difference and the critical value."""
+        df = self.n_samples * (n - 1)
+        return df, self.sigma * math.sqrt(self.n_samples / n), float(stats.t.ppf(1 - self.tail, df))
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        r"""Return the probability that both tests reject.
+
+        They do when the estimate is further inside its nearer margin than the reach of a test:
+        the critical value times the estimated standard error. In units of the true standard
+        error, the room to the nearer margin has the density of two normal peaks, and the reach is
+        below :math:`r` with the chi-square probability of :math:`\nu r^2 / t^2`; the power is the
+        integral of their product over the reaches from 0 to the margin.
+
+        That probability goes from 0 to 1 between two reaches, at times in a far smaller span than
+        the margin. The integral is taken between them, where the integrand has no narrower
+        feature than its own span; beyond the upper one the probability is 1, and what is left of
+        a peak is a normal probability.
+        """
+        if np.ndim(n):
+            return np.array([self.power(size, effect) for size in n])
+        df, standard_error, critical = self.parts(float(n))
+        margin, centre = effect / standard_error, self.difference / standard_error
+        least, most = critical * np.sqrt(
+            np.array([stats.chi2.ppf(_NEGLIGIBLE, df), stats.chi2.isf(_NEGLIGIBLE, df)]) / df
+        )
+        total = 0.0
+        for peak in (margin - centre, margin + centre):
+            low, high = max(least, peak - _FAR), min(most, margin, peak + _FAR)
+            if low < high:
+                total += integrate.quad(
+                    lambda r, peak=peak: (
+                        math.exp(-0.5 * (r - peak) ** 2) / _ROOT_2_PI * special.chdtr(df, df * (r / critical) ** 2)
+                    ),
+                    low,
+                    high,
+                    points=[point for point in (peak, critical) if low < point < high] or None,
+                    limit=200,
+                    epsabs=1e-14,
+                    epsrel=1e-13,
+                )[0]
+            if most < margin:
+                total += special.ndtr(margin - peak) - special.ndtr(most - peak)
+        return float(min(total, 1.0))
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the narrowest margin inside which samples of ``n`` show equivalence with ``power``."""
+        low = abs(self.difference)  # where the power is ``alpha`` at most
+        high = low + self.sigma
+        while self.power(n, high) < power:
+            high = low + 2 * (high - low)
+        return float(optimize.brentq(lambda margin: self.power(n, margin) - power, low, high, xtol=1e-13 * self.sigma))
+
+    def check_reachable(self, effect: float) -> None:
+        """Refuse a margin that the difference is not inside: no sample size then shows equivalence."""
+        if not abs(self.difference) < effect:
+            raise ValueError(
+                f"No sample size shows equivalence within margin={effect!r} when difference={self.difference!r}: "
+                "the difference must be inside the margins."
+            )
+
+
 def _check_n_and_power(n: int | None, power: float | None) -> None:
     """Refuse a sample size that is not a whole number of two or more, and a power outside (0, 1)."""
     if n is not None and not (isinstance(n, numbers.Integral) and n >= 2):
@@ -198,6 +284,14 @@ def _check_choices(samples: str, allowed: tuple[str, ...], alternative: str, alp
     if alternative not in ALTERNATIVES:
         raise ValueError(f"alternative must be one of {ALTERNATIVES}; got {alternative!r}.")
     _check_probability("alpha", alpha)
+
+
+def _check_difference_and_sigma(difference: float | None, sigma: float) -> None:
+    """Refuse a difference that is not a finite number, and a standard deviation that is not positive."""
+    if difference is not None and not math.isfinite(difference):
+        raise ValueError(f"difference must be a finite number; got {difference!r}.")
+    if not (sigma > 0 and math.isfinite(sigma)):
+        raise ValueError(f"sigma must be positive; got {sigma!r}.")
 
 
 def mean_test_power(
@@ -292,10 +386,7 @@ def mean_test_power(
     0.9496
     """
     _check_n_and_power(n, power)
-    if difference is not None and not math.isfinite(difference):
-        raise ValueError(f"difference must be a finite number; got {difference!r}.")
-    if not (sigma > 0 and math.isfinite(sigma)):
-        raise ValueError(f"sigma must be positive; got {sigma!r}.")
+    _check_difference_and_sigma(difference, sigma)
     _check_choices(samples, SAMPLES, alternative, alpha)
     test = _TTest(alternative, alpha, 2 if samples == "two" else 1, sigma)
     n, difference, solved_for = test.solve(n, power, difference)
@@ -419,4 +510,138 @@ def variance_test_power(
         "alternative": alternative,
         "alpha": alpha,
         "curve": test.curve(n, variance_ratio),
+    }
+
+
+def equivalence_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    margin: float | None = None,
+    *,
+    difference: float = 0.0,
+    sigma: float = 1.0,
+    samples: str = "two",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve a test of the equivalence of means for its sample size, its power, or the margin it can show.
+
+    Leave one of ``n``, ``power`` and ``margin`` as ``None``; it is found from the other two.
+
+    Means are shown to be equivalent when their difference is shown to lie between ``-margin`` and
+    ``margin``, by two one-sided t-tests (Schuirmann, 1987): one that it is above ``-margin``, and
+    one that it is below ``margin``, each at ``alpha``. Both reject exactly when the
+    :math:`1 - 2\alpha` confidence interval of the difference lies inside the margins. The power is
+    the probability of that, from the joint distribution of the estimated difference and its
+    estimated standard error (Shieh, 2016).
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples, or the number of pairs.
+    power : float, optional
+        The probability that the tests show equivalence when the means differ by ``difference``.
+    margin : float, optional
+        The size of the largest difference that still counts as equivalent.
+    difference : float, default 0.0
+        The true difference: of the mean from its stated value, between the means of the two
+        samples, or the mean of the differences in the pairs. Its sign does not matter.
+    sigma : float, default 1.0
+        The standard deviation of an observation; for pairs, of the difference in a pair.
+    samples : {"two", "one", "paired"}
+        What is compared: two independent samples of ``n`` each, one sample with a stated value,
+        or ``n`` pairs.
+    alpha : float, default 0.05
+        The significance level of each one-sided test, which is that of the two together. It is
+        below 0.5.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``margin``, one of them solved for (``solved_for`` names it) and the
+        others as given; ``n_total``, the observations (or pairs) in all; ``df``,
+        ``standard_error`` (of the estimated difference) and ``critical_t``; ``difference``,
+        ``sigma``, ``samples`` and ``alpha`` as given; and ``curve``, the power at a range of
+        sample sizes, as a list of ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest whose power is at least the one asked for, and ``power``
+        is then the power it reaches. A solved ``margin`` is the narrowest within which the tests
+        show equivalence with that power.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``margin`` is ``None``; if a value is out of its
+        range; if the difference is not inside the margins, so that no sample size shows
+        equivalence; if no sample size up to :data:`MOST_OBSERVATIONS` reaches the power; or if the
+        power asked of a margin is not above ``alpha``.
+
+    Notes
+    -----
+    The two samples are of one size and have one standard deviation, as the pooled t-test assumes.
+
+    When the margin is small against the standard error, the tests reject only if the standard
+    deviation happens to be estimated far too low, which two or three observations do more often
+    than ten. The power then falls with the sample size before it rises, as ``curve`` shows; it
+    falls only once, so the sample size found is the smallest with the power asked for.
+
+    The sum of the powers of the two tests, less one, is a lower bound of the power, and so a
+    sample size worked from it is at times one more than the one found here.
+
+    For a ratio of means with limits of 0.80 and 1.25, work with logarithms: the margin is
+    :math:`\log 1.25`, and ``sigma`` the standard deviation of the logarithm of an observation.
+
+    References
+    ----------
+    Schuirmann, D. J. (1987), "A comparison of the two one-sided tests procedure and the power
+    approach for assessing the equivalence of average bioavailability", Journal of
+    Pharmacokinetics and Biopharmaceutics 15(6), 657-680.
+
+    Shieh, G. (2016), "Exact power and sample size calculations for the two one-sided tests of
+    equivalence", PLoS ONE 11(9), e0162093.
+
+    Examples
+    --------
+    Two formulations are equivalent when their means, on a logarithmic scale, are within 0.2231
+    (the logarithm of 1.25). With a standard deviation of 0.10 and no true difference, how many of
+    each show it with a probability of 0.80 (Shieh, 2016, table 1)?
+
+    >>> found = equivalence_test_power(power=0.80, margin=0.2231, sigma=0.10)
+    >>> found["n"], round(found["power"], 4)
+    (5, 0.8823)
+
+    A true difference of 0.1, and twice the standard deviation, take many more:
+
+    >>> found = equivalence_test_power(power=0.80, margin=0.2231, difference=0.1, sigma=0.20)
+    >>> found["n"], round(found["power"], 4)
+    (34, 0.807)
+
+    The narrowest margin, in standard deviations, that twenty pairs show with a power of 0.90:
+
+    >>> round(equivalence_test_power(n=20, power=0.90, samples="paired")["margin"], 4)
+    0.7636
+    """
+    _check_n_and_power(n, power)
+    _check_difference_and_sigma(difference, sigma)
+    if margin is not None and not (margin > 0 and math.isfinite(margin)):
+        raise ValueError(f"margin must be positive; got {margin!r}.")
+    _check_choices(samples, SAMPLES, "greater", alpha)
+    if not alpha < 0.5:  # at 0.5 and above the critical value is not positive, and the tests are none
+        raise ValueError(f"alpha must be below 0.5 for a test of equivalence; got {alpha!r}.")
+    test = _Equivalence("greater", alpha, 2 if samples == "two" else 1, sigma, difference)
+    n, margin, solved_for = test.solve(n, power, margin)
+    df, standard_error, critical = test.parts(n)
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, margin)),
+        "margin": float(margin),
+        "solved_for": solved_for,
+        "df": int(df),
+        "standard_error": standard_error,
+        "critical_t": critical,
+        "difference": difference,
+        "sigma": sigma,
+        "samples": samples,
+        "alpha": alpha,
+        "curve": test.curve(n, margin),
     }
