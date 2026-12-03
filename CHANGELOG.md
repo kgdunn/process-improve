@@ -11,6 +11,185 @@ those changes.
 
 ## [Unreleased]
 
+## [2.7.5] - 2026-12-02
+
+### Added
+
+- **Factorial opens two more of the book's exercises by name.** `?book=product-stability` opens the eight runs of
+  the product-stability exercise, in their run order, and `?book=ccd-stirrer-question` the twelve runs of the
+  rotatable central composite design in stirrer speed and stirring time, each with the book's results.
+- **Factorial opens the book's wood polish exercise, one link per attribute.** `?book=polish-milky`,
+  `?book=polish-viscous` and `?book=polish-yellow` open the eight runs of the 2^3 with the book's Yes/No answers
+  entered as 1 and 0 (Slightly and No for the yellow colour), as the note on opening says.
+- **A result can be left out of the fit from Factorial's run sheet.** A button beside each result leaves it out of
+  its response's fit, or puts it back, as Learn's "Set aside" does: the model is fitted without it, and the result
+  stays on the run sheet, struck through. A result set aside in Learn is marked on the run sheet the same way. The
+  button shows under the pointer or the keyboard, and always on a touch screen and while it is pressed.
+- **What if in Factorial predicts a blend.** A mixture's run sheet has the What-if row: a box and a slider for each
+  component, and each response's prediction with its intervals. Moving one component shares what is left among the
+  others as they shared it before (its Cox direction), so the proportions still sum to 1 and each stays inside its
+  bounds. Each component's picture is the response along that direction. A process variable beside the blend moves
+  alone, as a factor with a range does. The Python shown predicts the blend as its model was fitted.
+- **A study in Factorial can say how each run is made.** Run has an optional box over the run sheet, "How each run
+  is made", for the procedure in the reader's own words. It is kept with the study, goes with its file and its
+  link, and is printed over the run sheet in the report. A study that has one opens with the box open, for
+  whoever makes the runs. A study with a procedure is saved in a format of its own, 16, so a copy of Factorial
+  from before it refuses the study where it would have dropped the text.
+- **The power of a whole categorical factor.** `evaluate_design(metric="power")` also returns
+  `effect_power` (or `effect_power_curves`): for a term with several columns, such as a factor of three or more
+  levels, the power of the F test that all its columns are zero.
+- **`evaluate_design(metric="estimation_efficiency")`**: each coefficient's standard error in units of sigma,
+  and how much longer its confidence interval is than in an ideal design with as many runs. Unlike the VIF, it
+  also counts a factor that is not always at its low or high setting: each main effect of the 15-run
+  Box-Behnken design has a VIF of 1, yet a confidence interval 37% longer than the ideal.
+
+### Changed
+
+- **A chart's Expand and Save in Factorial are icons alone.** The words "Expand" and "Save" beside their icons are
+  gone, as the zoom's reset already was; each is named for a pointer that rests on it and for a screen reader. A
+  window that cannot be opened with no network still says so, in words, for a moment.
+- **The screenshot that goes with Feedback in Factorial can be read before it is sent.** It was shown small, and
+  the picture of a long page is a narrow strip: a reader could not see what it held, and had reason not to send it.
+  "Look at it closely", or a press on the picture, shows it at the form's full width in a frame that scrolls.
+- **The topics of Feedback in Factorial are in the form's own words.** They were "Algorithm or model", "Interface
+  suggestion" and "General". They are now "A result", "The page" and "Anything else", the three things the form's
+  first sentence already names. A report's email and its issue on GitHub are headed the same way; the relay on a
+  server that is not reinstalled heads its emails with the old names until it is.
+- **Factorial says up front that it has no account.** The user guide opens with it, "No account": nothing to
+  install and nothing to sign up for, and the app wants to know as little about its reader as it can, only as much
+  as makes it a useful tool. A first visit's welcome says "Free. No install, no account.", and the page for an IT
+  or security review says the same.
+- **`evaluate_design` codes a categorical factor of three or more levels orthogonally for the design's
+  properties.** Its effect-coding columns are made orthogonal and each scaled so its squares over the levels sum
+  to the number of levels, so a design that runs every level equally often is the ideal design the
+  efficiencies are measured against. D- and A-efficiency, the E-criterion, the condition numbers, the
+  correlations and the alias matrix change for such designs: a 40-run design orthogonal in its 4- and 5-level
+  factors scored D 62.2 and A 47.1, and now scores 100 for both.
+  Power and VIF keep effect coding, the coding the model is fitted in. Two-level factors, the
+  prediction-variance metrics and G-efficiency are unchanged. `categorical_coding="effect"` gives the earlier
+  numbers; the new `"orthogonal"` codes every metric orthogonally.
+- **`generate_design` searches in the same orthogonal coding**, in the candidate exchange, the split-plot,
+  covariate and mixture-process searches and pyoptex, so the criterion a design reports equals
+  `evaluate_design`'s. D-, I- and G-optimal designs are as good as before (the criteria do not depend on the
+  coding, though a tie can now break the other way). A-, E- and K-optimal designs with a factor of three or
+  more levels change, and are better measured against the ideal design: over five seeds (16 runs, a
+  three-level factor) the mean A-criterion goes from 0.6843 to 0.6836 and the condition number from 1.95 to
+  1.50. When a region's rules leave columns inestimable, the note now names the term and how many of its
+  columns are lost ("1 of the 2 columns of T:catalyst"), since an orthogonal contrast stands for no single
+  level.
+- **The legend of Factorial's fitted response surface names the star at the best settings beside the runs, on one
+  line.** A saved picture then says what both marks are, and the caption no longer repeats them. The legend stays on
+  one line on a phone 360 px wide.
+- **A response surface's runs are named "Runs" in its legend**, where they were "Experimental runs", so the legend
+  fits a narrow plot.
+
+### Fixed
+
+- **Every tool's input schema is written out in full, with no `$ref`.** The five tools of the multivariate
+  workbench (`mva_open`, `mva_fit`, `mva_explain`, `mva_predict`, `mva_script`) described their nested inputs
+  once, under `$defs`, and pointed to them. Microsoft Copilot Studio leaves out a tool whose input uses such a
+  reference, so an agent there would not have seen them. The schema written in place says the same thing, and
+  each tool refuses the same inputs as before.
+- **`evaluate_design` keeps a `RunOrder` column the model formula names**, as a linear time trend coded onto
+  [-1, 1], so a design with a trend term can be evaluated. It raised `UnsafeFormulaError` before. A
+  `RunOrder` column the formula does not name is still left out.
+- **`evaluate_design(metric="prediction_variance")` reports the variance at the points given as `region`.**
+  It returned the variance at the design's runs and ignored the points.
+- **The plots of a model over a box refuse a Scheffé mixture model.** `contour`, `surface_3d`,
+  `perturbation` and the other plots that draw a fitted model over the coded box of its factors accepted a
+  Scheffé model and drew it from -1 to +1 in each component, holding the others at 0: negative proportions,
+  and blends that do not sum to 1, with no warning. They now raise a `ValueError` that says why and names
+  what does work for a blend: `optimize_responses` for its stationary and its best blend. A model with an
+  intercept or a squared term is drawn as before.
+- **`evaluate_design` counts the blocks in `clear_effects`, `alias_structure` and `confounding`.** In a
+  two-level design run in fixed blocks, a main effect or two-factor interaction confounded with the blocks was
+  listed as clear, although `generate_design` warned of it: the half fraction of five factors in two blocks
+  (`E = ABCD`, blocks on `ABC`) reported ten clear interactions, `D:E` among them, while `DE = ABC` is the
+  difference between its blocks. Such an effect is now left out of the clear effects and listed under
+  `confounded_with_blocks`, and its alias chain ends with `Block` (`DE = ABC + Block`). The result is the
+  same whether or not the model names `Block`, which is no longer read as a factor of the generators' words,
+  and for a design given as runs, with or without center runs. Two-level factors given as labels are judged
+  as numeric ones are, and a factor of three or more levels is listed when any part of its effect is
+  confounded, in every coding. Blocks named in `random_effects` confound nothing.
+- **The correlation map takes a categorical factor.** `visualize_doe(plot_type="correlation_map")` raised
+  `could not convert string to float` for a design with a column of labels. A categorical factor of two
+  levels is now one row and column of the map, its levels in sorted order coded -1 and +1, with no square,
+  as `compare_designs` takes it. A factor of more levels is refused with a message that says why.
+- **A blocked definitive screening design keeps its fold-over pairs together.**
+  `generate_design(..., design_type="dsd", n_blocks=...)` split the finished design by a general exchange that
+  saw only the factors' columns. For some seeds it put both center runs in one block and split fold-over
+  pairs across blocks, which left the block correlated with a fake factor (|r| = 0.88 for six factors in 18
+  runs, `random_state` 3 or 10): a difference between blocks then entered the error estimate that the fake
+  factors exist to give. A design of numeric factors built from a conference matrix is now blocked as Jones
+  and Nachtsheim (2016) block it: each run and its mirror image share a block, and the center runs are
+  shared out, one to a block. The blocks are then orthogonal to every main effect and every fake factor, for
+  every seed (`metadata["blocking"]["method"]` is `"foldover_pairs"`). Without `n_center_points` such a
+  design takes a center run for each block, 14 runs for six factors in two blocks where it had 13: with
+  fewer, the squares cannot all be estimated beside the blocks. More blocks than fold-over pairs are refused.
+  The warning that a design leaves `analyze_omars` no degrees of freedom for error now counts the blocks,
+  which that analysis fits. A design with a categorical factor, and the 2011 designs for an odd number of
+  factors, are blocked by exchange as before.
+- **Lenth's method on a design whose model columns are not orthogonal.**
+  `analyze_experiment(..., analysis_type="lenth_method")` handed the method the fitted coefficients, which
+  are correlated in such a design and, with more terms than the runs can estimate, not unique: a 12-run
+  Plackett-Burman design fitted with all two-factor interactions, a supersaturated design, a factorial that
+  lost a run. The columns are now rotated to orthogonal contrasts of equal variance first. They enter one at a
+  time: main effects first, each time the one with the largest contrast beside those already entered, then
+  the interactions of the main effects that entered first; each is made orthogonal to those before it, and a
+  term that adds nothing beside them is left out. The result says so with `contrasts="orthogonal"`, marks
+  each effect that the earlier terms changed, names the terms `left_out`, and carries a `lenth_note`. On
+  twelve runs of Box, Hunter and Hunter's reactor experiment with interactions, that is 11 contrasts with a
+  pseudo standard error of 5.79 on the effect scale.
+  When the main effects are not orthogonal to each other (a supersaturated design, a lost run), choosing
+  their order from the data makes the largest contrasts larger than chance alone would: with Lenth's own
+  margins, 18 factors in 12 runs gave a false alarm in 10% of analyses of pure noise instead of 5%. `ME` and
+  `SME` are then the quantiles of the same analysis over 20,000 responses of pure noise on the same runs
+  (`margins="simulated"`), which holds both rates at the significance level. Otherwise they are Lenth's
+  (`margins="lenth"`).
+  The half-normal, Pareto and Daniel plots draw those contrasts and keep the simulated margins. An
+  orthogonal design gives the same result as before.
+- **`analyze_omars` fits the blocks of a blocked design.** The staged analysis had no notion of blocks, so a
+  difference between blocks went where the design put it: into the error, which hid the main effects, or
+  into the second-order space, where it was found as an interaction. On an 18-run definitive screening
+  design of six factors in two blocks, with a block difference of 25 times sigma, it found no main effect
+  and one interaction that was not there. A `Block` column of the design, or the new `blocks=` argument, is
+  now fitted as a fixed effect: the blocks are part of the full model that gives the error, and the
+  second-order tests and search work on what the second-order terms add beside the blocks. No result changes
+  when every response of one block is shifted by a constant. The structure check and its warning now also
+  cover main effects that are not orthogonal to the blocks. A design whose only repeated runs are one center
+  run in each block has no degrees of freedom for error once the blocks are fitted, and returns
+  `success=False` with that reason. The `analyze_omars` tool reads the `Block` column the same way.
+- **The perturbation plot keeps every term of the model at the hold point.** With `hold_values` away from
+  the center, a held factor's own square was dropped, and a term was tied to the swept factor by a substring
+  test (`"A"` is in `"I(AB ** 2)"`), so the traces did not pass through the model's prediction there: for a
+  three-factor quadratic model that predicts 450.00 at a fitted optimum, the three traces read 465.03, 447.90
+  and 463.45 at their own hold values. The plot now evaluates the model as the contour and surface plots do,
+  at each point's full setting, and its axis title says "Deviation from Center" only when nothing is held
+  away from it. `hold_values` are in coded units, which the docstrings now say; a value beyond 3 coded units
+  warns, as it reads as a value in actual units that the plot would extrapolate to.
+- **`optimize_responses`: the stationary point of a Scheffé mixture model is a blend.**
+  `method="stationary_point"` solved a Scheffé quadratic model as if its components could move one at a
+  time. For a three-component formulation it returned (0.656, -0.027, 0.040), which sums to 0.67, called it
+  a saddle point and reported `inside_design_space: true`. A model of that form (no intercept, no squares, a
+  term for each component and each pair) is now solved on the simplex: the stationary point is the blend
+  where the response stops changing in every direction that keeps the total, classified by the curvature
+  in those directions. The same model gives (0.635, 0.156, 0.209), a maximum of 19.57, which a search over
+  the simplex confirms. The result carries `constraint`, the `q - 1` eigenvalues on the simplex, and
+  `inside_design_space`: whether no component is negative, or, with a mixture `region`, whether the blend
+  is inside its limits. `method="canonical_analysis"` gives that stationary point and says that the
+  canonical forms do not describe a blend. `"steepest_ascent"`, `"steepest_descent"` and `"ridge_analysis"`
+  refuse a Scheffé model, as their paths leave the simplex; `method="desirability"` with the region
+  optimizes one. An ordinary second-order model is solved as before.
+
+### Documentation
+
+- **A page for an IT or security review.** `docs/security.rst` says where your data goes in Factorial, how a
+  release of process-improve is built, signed and listed (trusted publishing, a sigstore attestation, a CycloneDX
+  bill of materials), how the code is scanned and tested, and what is not offered: a support contract, a
+  penetration test by a third party, a certificate. It ends with a vendor questionnaire of 30 questions, already
+  answered, each with the file that shows the answer, to read on the page or to download as a CSV file. A test
+  holds each number and name on the page to the workflow, the server's configuration or the policy it comes from.
+
 ## [2.7.1] - 2026-12-01
 
 ### Added
@@ -14298,7 +14477,8 @@ this entry records them together.
 - Reworked the README with a sharper value proposition and a
   "Why not scikit-learn?" comparison table.
 
-[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.7.1...HEAD
+[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.7.5...HEAD
+[2.7.5]: https://github.com/kgdunn/process-improve/compare/v2.7.1...v2.7.5
 [2.7.1]: https://github.com/kgdunn/process-improve/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/kgdunn/process-improve/compare/v2.6.5...v2.7.0
 [2.6.5]: https://github.com/kgdunn/process-improve/compare/v2.6.0...v2.6.5
