@@ -69,6 +69,21 @@ Two principles that should shape which models you are willing to fit:
 
 `model_selection` respects these. Hand-built formulas may not, so check.
 
+## Selecting terms: by AICc or by p-value
+
+`model_selection` searches for the terms the data support, one term at a time.
+By default it goes by AICc. With `"criterion": "p_value"` it is stepwise
+regression: `direction` is `forward`, `backward` or `mixed` (the default), and
+`p_enter` and `p_leave` are the significance level unless given.
+
+A search by p-value takes the best of several tests at each step, so from pure
+noise it selects a term more often than `p_enter` says. The result says how
+often on these runs, as `familywise_error_rate`: on a 2^5 factorial with the 15
+main effects and two-factor interactions as candidates, 0.23 at thresholds of
+0.05 and 0.79 at 0.25. Report that number with the model. To hold it at the
+significance level, run the search again with `p_enter` set to the result's
+`p_enter_for_significance_level`.
+
 ## Residual diagnostics: the traps
 
 Run `residual_diagnostics` every time and actually read it.
