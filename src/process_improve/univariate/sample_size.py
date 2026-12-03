@@ -16,6 +16,10 @@ Two more plan a test that demonstrates a reliability, and solve in the same way:
 failures or none, and :func:`mtbf_demonstration` the time on test for a mean time between failures.
 Each carries the probability of passing against the true reliability.
 
+An exact test of counts is planned by :func:`rate_test_power`: the rate of events in one sample
+against a stated rate, or in two samples against each other. Its power does not rise steadily with
+the sample size, so the sample size it finds is the one from which every larger one has the power.
+
 Two plan a confidence interval instead of a test: :func:`mean_interval_precision` the sample size
 at which the interval of a mean is as narrow as asked, with a stated probability, and
 :func:`variance_interval_precision` the sample size at which the limits of a variance are within a
@@ -59,6 +63,14 @@ _FAR = 10.0
 _NEGLIGIBLE = 1e-16
 #: The least assurance a sample size is solved for: from it up, an interval's assurance rises with the sample size.
 _LEAST_ASSURANCE = 0.5
+#: The sample sizes whose power is worked at once, in the search for the last one that lacks it.
+_AT_ONCE = 100_000
+#: The products of a count's probability and a power that are held at once.
+_MOST_CELLS = 2_000_000
+#: The most events, in two samples of counts, that the search for a sample size works with.
+_MOST_EVENTS = 2_000_000
+#: A margin for rounding, on a bound that has to be on the safe side of a power.
+_ROUNDING = 1e-12
 #: The curve of a demonstration test runs to the reliability at which the test is passed this often.
 _NEARLY_ALWAYS = 0.99
 _ROOT_2_PI = math.sqrt(2 * math.pi)
@@ -97,8 +109,8 @@ class _Test:
 
     #: The name of the effect, in the arguments and in the result.
     effect: ClassVar[str]
-    #: The effect at which the null hypothesis holds.
-    no_effect: ClassVar[float]
+    #: The fewest observations a sample can have.
+    least_n: ClassVar[int] = 2
     #: Why nothing is solved for at a power of ``alpha`` or less.
     at_alpha: ClassVar[str] = "which the test reaches with no effect"
 
@@ -112,6 +124,11 @@ class _Test:
         """Minus one for a test that looks below the null value, and one for the others."""
         return -1.0 if self.alternative == "less" else 1.0
 
+    @property
+    def no_effect(self) -> float:
+        """The effect at which the null hypothesis holds."""
+        raise NotImplementedError
+
     def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
         """Return the probability that the test rejects, with ``n`` observations in each sample."""
         raise NotImplementedError
@@ -119,6 +136,10 @@ class _Test:
     def smallest_effect(self, n: int, power: float) -> float:
         """Return the effect, nearest to none, that ``n`` observations in each sample detect with ``power``."""
         raise NotImplementedError
+
+    def smallest_n(self, effect: float, power: float) -> int:
+        """Return the smallest sample size that has ``power``; every larger one has it too."""
+        return _smallest_n(lambda size: bool(self.power(size, effect) >= power), self.least_n, f"a power of {power}")
 
     def check_reachable(self, effect: float) -> None:
         """Refuse an effect that no sample size detects: none at all, or one on the side the test does not look at."""
@@ -140,11 +161,7 @@ class _Test:
             return n, self.smallest_effect(n, power), self.effect
         if power is not None and effect is not None and n is None:
             self.check_reachable(effect)
-            return (
-                _smallest_n(lambda size: bool(self.power(size, effect) >= power), 2, f"a power of {power}"),
-                effect,
-                "n",
-            )
+            return self.smallest_n(effect, power), effect, "n"
         raise ValueError(
             f"Leave exactly one of n, power and {self.effect} as None, to be solved for; "
             f"got n={n!r}, power={power!r}, {self.effect}={effect!r}."
@@ -152,7 +169,7 @@ class _Test:
 
     def curve(self, n: int, effect: float) -> list[dict[str, float]]:
         """Return the power at a range of sample sizes, ``n`` among them."""
-        sizes = _curve_sizes(n, 2)
+        sizes = _curve_sizes(n, self.least_n)
         return [{"n": int(size), "power": float(p)} for size, p in zip(sizes, self.power(sizes, effect), strict=True)]
 
 
@@ -162,7 +179,11 @@ class _TTest(_Test):
 
     sigma: float
     effect: ClassVar[str] = "difference"
-    no_effect: ClassVar[float] = 0.0
+
+    @property
+    def no_effect(self) -> float:
+        """No difference."""
+        return 0.0
 
     def parts(self, n: Any, difference: float) -> tuple[Any, Any, Any]:  # noqa: ANN401 - a size, or an array of them
         """Return the degrees of freedom, the noncentrality and the critical value at ``n`` in each sample."""
@@ -191,7 +212,11 @@ class _VarianceTest(_Test):
     """A chi-square test of one variance, or an F-test of two; its effect is a ratio of variances."""
 
     effect: ClassVar[str] = "variance_ratio"
-    no_effect: ClassVar[float] = 1.0
+
+    @property
+    def no_effect(self) -> float:
+        """Equal variances."""
+        return 1.0
 
     def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
         """Return the probability that the null distribution, times the ratio, is beyond a critical value."""
@@ -284,10 +309,185 @@ class _Equivalence(_Test):
             )
 
 
-def _check_n_and_power(n: int | None, power: float | None) -> None:
-    """Refuse a sample size that is not a whole number of two or more, and a power outside (0, 1)."""
-    if n is not None and not (isinstance(n, numbers.Integral) and n >= 2):
-        raise ValueError(f"n must be a whole number of at least 2; got {n!r}.")
+def _reject_from(null: Any, tail: float) -> Any:  # noqa: ANN401 - a frozen distribution of counts, and counts
+    """Return the smallest count that is significant in the upper tail: ``tail`` at most lies at it or above."""
+    # From the normal quantile, a count or two away: scipy's own quantile is slower, and loses a very small tail.
+    count = np.ceil(null.mean() + stats.norm.isf(tail) * null.std())
+    while np.any(short := null.sf(count - 1) > tail):
+        count = np.where(short, count + 1, count)
+    while np.any(spare := null.sf(count - 2) <= tail):
+        count = np.where(spare, count - 1, count)
+    return count
+
+
+def _reject_to(null: Any, tail: float) -> Any:  # noqa: ANN401 - as ``_reject_from``
+    """Return the largest count that is significant in the lower tail, or -1: ``tail`` at most lies at it or below."""
+    count = np.maximum(np.floor(null.mean() - stats.norm.isf(tail) * null.std()), -1)
+    while np.any(over := null.cdf(count) > tail):
+        count = np.where(over, count - 1, count)
+    while np.any(spare := null.cdf(count + 1) <= tail):
+        count = np.where(spare, count + 1, count)
+    return count
+
+
+def _poisson_divergence(cut: Any, rate: float) -> Any:  # noqa: ANN401 - cuts, and a divergence for each
+    """Return the divergence of a Poisson count at the rate ``cut`` from one at ``rate``, for each unit."""
+    excess = (cut - rate) / rate
+    return rate * (special.xlog1py(1 + excess, excess) - excess)
+
+
+def _binomial_divergence(cut: Any, proportion: float) -> Any:  # noqa: ANN401 - as ``_poisson_divergence``
+    """Return the divergence of a trial at the proportion ``cut`` from one at ``proportion``."""
+    excess = cut - proportion
+    return special.xlog1py(cut, excess / proportion) + special.xlog1py(1 - cut, -excess / (1 - proportion))
+
+
+def _kept_by(divergence: Callable[[Any, float], Any], null: float, true: float, tail: float, power: float) -> int:
+    r"""Return a sample size from which every exact test of counts has ``power``.
+
+    Take a cut :math:`a` between the null value and the true one. A count as far from the null
+    value as :math:`a n` has a probability of :math:`e^{-n D(a, \text{null})}` at most (the
+    Chernoff bound), so from :math:`n = \log(1 / \text{tail}) / D(a, \text{null})` the test rejects
+    at it; and the count falls short of it with :math:`e^{-n D(a, \text{true})}` at most, which is
+    :math:`1 - \text{power}` from :math:`n = \log(1 / (1 - \text{power})) / D(a, \text{true})`. Each
+    divergence grows as the count moves away, so the rounding of :math:`a n` to a whole count is on
+    the safe side. The larger of the two sample sizes serves, at the cut where it is smallest.
+    """
+    cuts = null + (true - null) * np.linspace(0, 1, 101)[1:-1]
+    need = np.maximum(-math.log(tail) / divergence(cuts, null), -math.log1p(-power) / divergence(cuts, true))
+    return math.ceil(float(need.min()))
+
+
+def _kept_from(has_power: Callable[[np.ndarray], np.ndarray], top: int, least: int, at_once: int) -> int:
+    """Return the smallest sample size from which every one up to ``top`` has the power; ``top`` has it."""
+    while top > least:
+        sizes = np.arange(max(least, top - at_once), top)
+        short = np.flatnonzero(~has_power(sizes))
+        if short.size:
+            return int(sizes[short[-1]]) + 1
+        top = int(sizes[0])
+    return least
+
+
+def _likely_counts(low: float, high: float) -> np.ndarray:
+    """Return the counts a Poisson variable takes, with a mean from ``low`` to ``high``, but for 1e-17 of the time."""
+    return np.arange(max(0, math.floor(low - 9 * math.sqrt(low) - 9)), math.ceil(high + 9 * math.sqrt(high) + 30) + 1.0)
+
+
+@dataclass(frozen=True)
+class _RateTest(_Test):
+    """An exact test of the rate of a Poisson count; its effect is the rate, which the null hypothesis puts at another.
+
+    One sample is tested by its count, which is Poisson. Two are tested by the count of the second
+    among the events of both, which is binomial with a proportion of one half when the rates are equal.
+    """
+
+    reference_rate: float
+    effect: ClassVar[str] = "rate"
+    least_n: ClassVar[int] = 1
+    at_alpha: ClassVar[str] = "the most the test reaches when the rate is the reference rate"
+
+    @property
+    def no_effect(self) -> float:
+        """The rate of the null hypothesis."""
+        return self.reference_rate
+
+    def rejected(self, true: Any, from_count: Any, to_count: Any) -> Any:  # noqa: ANN401 - a distribution, counts
+        """Return the probability, under ``true``, of ``from_count`` or more, or of ``to_count`` or fewer."""
+        above = true.sf(from_count - 1) if self.alternative != "less" else 0.0
+        return above + (true.cdf(to_count) if self.alternative != "greater" else 0.0)
+
+    def at_events(self, events: Any, effect: float) -> Any:  # noqa: ANN401 - counts, and a power for each
+        """Return the power of the test of two samples, given the number of events in both.
+
+        The null distribution is symmetric, so the counts that are significant below mirror those above.
+        """
+        from_count = _reject_from(stats.binom(events, 0.5), self.tail)
+        true = stats.binom(events, effect / (self.reference_rate + effect))
+        return self.rejected(true, from_count, events - from_count)
+
+    def of_two(self, sizes: np.ndarray, effect: float) -> np.ndarray:
+        """Return the power with two samples of each of ``sizes``, which are near each other.
+
+        The events in both are Poisson, so the power is the mean of :meth:`at_events` over their number.
+        """
+        means = sizes * (self.reference_rate + effect)
+        events = _likely_counts(float(means.min()), float(means.max()))
+        return stats.poisson.pmf(events, means[:, None]) @ self.at_events(events, effect)
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        """Return the probability that the count, or the pair of counts, is significant."""
+        sizes = np.asarray(n, dtype=float)
+        if self.n_samples == 1:
+            null = stats.poisson(sizes * self.reference_rate)
+            from_count = _reject_from(null, self.tail) if self.alternative != "less" else None
+            to_count = _reject_to(null, self.tail) if self.alternative != "greater" else None
+            return self.rejected(stats.poisson(sizes * effect), from_count, to_count)
+        if sizes.ndim:
+            return np.array([self.power(size, effect) for size in sizes])
+        return float(self.of_two(sizes.reshape(1), effect)[0])
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the rate, nearest to the reference rate, that ``n`` units in each sample detect with ``power``."""
+        low, high = (0.0, self.reference_rate) if self.side < 0 else (self.reference_rate, 2 * self.reference_rate)
+        if self.side < 0 and self.power(n, 0.0) < power:
+            raise ValueError(
+                f"No rate below reference_rate={self.reference_rate!r} is detected with a power of {power} "
+                f"by n={n!r}: a count of zero is significant too seldom, or never."
+            )
+        while self.side > 0 and self.power(n, high) < power:
+            high *= 2
+        return float(
+            optimize.brentq(lambda rate: self.power(n, rate) - power, low, high, xtol=1e-13 * self.reference_rate)
+        )
+
+    def smallest_n(self, effect: float, power: float) -> int:
+        """Return the smallest number of units from which every larger number has ``power``.
+
+        The power of a test of counts falls each time the count it takes to reject moves up by
+        one, so a number that has the power can be followed by one that lacks it. A number from
+        which all have it is found first, by a bound; the search then runs down from it to the
+        last number that lacks the power.
+        """
+        wanted = f"a power of {power}"
+        if self.n_samples == 1:
+            top = _kept_by(_poisson_divergence, self.reference_rate, effect, self.tail, power)
+            if top > 3 * MOST_OBSERVATIONS:  # the search would be longer than it is worth
+                raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep {wanted}.")
+            at_once = _AT_ONCE
+        else:
+            # A power above the one asked for, which the test has given any number of events from a bound on.
+            surely = 1 - (1 - power) / 2
+            proportion, both = effect / (self.reference_rate + effect), self.reference_rate + effect
+            bound = _kept_by(_binomial_divergence, 0.5, proportion, self.tail, surely)
+            if bound > _MOST_EVENTS:
+                raise ValueError(
+                    f"No sample size was found to keep {wanted}: the search works with {_MOST_EVENTS:,} events "
+                    f"at most, and a bound on those needed is {bound:,}."
+                )
+            # The least power given that number of events or more: it does not fall as the events grow.
+            least = np.minimum(np.minimum.accumulate(self.at_events(np.arange(bound), effect)[::-1])[::-1], surely)
+
+            def at_least(size: int) -> float:
+                """Return a lower bound of the power, which does not fall as the samples grow."""
+                events = _likely_counts(size * both, size * both)
+                events = events[events < bound].astype(int)
+                seldom = stats.poisson.sf(bound - 1, size * both)
+                return float(stats.poisson.pmf(events, size * both) @ least[events] + surely * seldom)
+
+            top = _smallest_n(lambda size: at_least(size) >= power + _ROUNDING, 1, wanted)
+            at_once = max(1, _MOST_CELLS // _likely_counts(top * both, top * both).size)
+        reached = self.power if self.n_samples == 1 else self.of_two
+        n = _kept_from(lambda sizes: reached(sizes.astype(float), effect) >= power, top, 1, at_once)
+        if n > MOST_OBSERVATIONS:
+            raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep {wanted}.")
+        return n
+
+
+def _check_n_and_power(n: int | None, power: float | None, least: int = 2) -> None:
+    """Refuse a sample size that is not a whole number of ``least`` or more, and a power outside (0, 1)."""
+    if n is not None and not (isinstance(n, numbers.Integral) and n >= least):
+        raise ValueError(f"n must be a whole number of at least {least}; got {n!r}.")
     if power is not None:
         _check_probability("power", power)
 
@@ -671,6 +871,144 @@ def equivalence_test_power(
         "samples": samples,
         "alpha": alpha,
         "curve": test.curve(n, margin),
+    }
+
+
+def rate_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    rate: float | None = None,
+    *,
+    reference_rate: float,
+    samples: str = "two",
+    alternative: str = "two-sided",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve an exact test of the rate of a count for its sample size, its power, or the rate it can detect.
+
+    Leave one of ``n``, ``power`` and ``rate`` as ``None``; it is found from the other two.
+
+    The count is of events that come at a steady rate, one independently of another: defects in a
+    length of film, particles in a volume, stoppages in a week. It then follows the Poisson
+    distribution, and so does the total of :math:`n` units, with mean :math:`n \lambda`.
+
+    One sample is tested against a stated rate by that total: it is significant when its
+    probability in the tail, at the stated rate, is ``alpha`` at most. Two samples are compared
+    by the events of the second among those of both. With equal rates each event is as likely to
+    be in either, so that count is binomial with a proportion of one half, whatever the common
+    rate; it is tested exactly against one half. A two-sided test puts half of ``alpha`` in each
+    tail. The power is the probability of the counts that are significant, at the true rates.
+
+    Parameters
+    ----------
+    n : int, optional
+        The units in the sample, or in each of the two samples: lengths, volumes, weeks.
+    power : float, optional
+        The probability that the test rejects when the rate is ``rate``.
+    rate : float, optional
+        The true rate to detect, in events for each unit: of the one sample, or of the second of
+        two. ``"greater"`` looks for a rate above ``reference_rate``, ``"less"`` for one below.
+    reference_rate : float
+        The rate the null hypothesis gives it: the stated rate, or the true rate of the first sample.
+    samples : {"two", "one"}
+        What is compared: two independent samples of ``n`` units each, or one sample with a stated rate.
+    alternative : {"two-sided", "greater", "less"}
+        The alternative hypothesis of the test.
+    alpha : float, default 0.05
+        The significance level of the test.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``rate``, one of them solved for (``solved_for`` names it) and the
+        others as given; ``n_total``, the units in all; ``alpha_reached``, the probability that
+        the test rejects when the rate is the reference rate, which is ``alpha`` at most because
+        counts are whole; ``reject_at_least`` and ``reject_at_most``, the totals of one sample at
+        which the test rejects, each ``None`` on a side it does not look at, where no total
+        rejects, and for two samples; ``reference_rate``, ``samples``, ``alternative`` and
+        ``alpha`` as given; and ``curve``, the power at a range of sample sizes, as a list of
+        ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest from which the test has the power at every larger sample
+        size too, and ``power`` is then the power it reaches. A solved ``rate`` is the one
+        nearest to the reference rate that the test detects with that power: below it for
+        ``alternative="less"``, and above it for the others.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``rate`` is ``None``; if a value is out of its
+        range; if the rate is the reference rate, or on the side a one-sided test does not look
+        at, so that no sample size detects it; if no sample size up to :data:`MOST_OBSERVATIONS`
+        is found to keep the power; if the power asked for is not above ``alpha``; or if ``n``
+        units detect no rate below the reference rate with the power, a count of zero being
+        significant too seldom.
+
+    Notes
+    -----
+    The power of a test of counts does not rise steadily with the sample size. The total at which
+    the test rejects moves up one event at a time, and each move takes some power away, as
+    ``curve`` shows; a sample size that has the power can be followed by one that lacks it. The
+    sample size found here is past the last of those. That every larger one has the power is
+    shown by a bound on the two error rates (Chernoff's), and each smaller one down to the last
+    that lacks it is worked exactly.
+
+    The power depends on the units only through the events expected, ``n * rate``: a rate for
+    each metre with ``n`` in metres plans the same test as a rate for each kilometre with ``n``
+    in kilometres. ``n`` is a whole number, so choose a unit small enough.
+
+    Counts that are more variable than Poisson, as when defects come in clusters, reject more
+    often than ``alpha`` however large the sample.
+
+    Samples of unequal size are not offered.
+
+    References
+    ----------
+    Przyborowski, J. and Wilenski, H. (1940), "Homogeneity of results in testing samples from
+    Poisson series", Biometrika 31(3-4), 313-323.
+
+    Examples
+    --------
+    A film has 2 defects in each metre. How many metres show a rise to 3, with a probability of
+    0.90 and a one-sided test at 0.05?
+
+    >>> found = rate_test_power(power=0.90, rate=3, reference_rate=2, samples="one", alternative="greater")
+    >>> found["n"], found["reject_at_least"], round(found["power"], 4), round(found["alpha_reached"], 4)
+    (22, 56, 0.9046, 0.0456)
+
+    Two films, one at each rate, with a two-sided test: the metres of each.
+
+    >>> found = rate_test_power(power=0.90, rate=3, reference_rate=2)
+    >>> found["n"], round(found["power"], 4)
+    (54, 0.9002)
+
+    The power of 30 metres of each:
+
+    >>> round(rate_test_power(n=30, rate=3, reference_rate=2)["power"], 4)
+    0.6623
+    """
+    _check_n_and_power(n, power, least=1)
+    _check_positive(rate=rate, reference_rate=reference_rate)
+    _check_choices(samples, VARIANCE_SAMPLES, alternative, alpha)
+    test = _RateTest(alternative, alpha, 2 if samples == "two" else 1, reference_rate)
+    n, rate, solved_for = test.solve(n, power, rate)
+    null = stats.poisson(n * reference_rate)
+    above = int(_reject_from(null, test.tail)) if samples == "one" and alternative != "less" else None
+    below = int(_reject_to(null, test.tail)) if samples == "one" and alternative != "greater" else None
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, rate)),
+        "rate": float(rate),
+        "solved_for": solved_for,
+        "alpha_reached": float(test.power(n, reference_rate)),
+        "reject_at_least": above,
+        "reject_at_most": None if below is None or below < 0 else below,
+        "reference_rate": reference_rate,
+        "samples": samples,
+        "alternative": alternative,
+        "alpha": alpha,
+        "curve": test.curve(n, rate),
     }
 
 
