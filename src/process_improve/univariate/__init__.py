@@ -44,9 +44,11 @@ from process_improve.univariate.metrics import (
 from process_improve.univariate.reference_distribution import reference_distribution
 from process_improve.univariate.sample_size import (
     equivalence_test_power,
+    mean_interval_precision,
     mean_test_power,
     mtbf_demonstration,
     reliability_demonstration,
+    variance_interval_precision,
     variance_test_power,
 )
 from process_improve.univariate.serial_correlation import difference_variance, fit_ma1
@@ -90,6 +92,7 @@ __all__ = [
     "kruskal_wallis_test",
     "least_favorable_means",
     "least_favourable_means",
+    "mean_interval_precision",
     "mean_test_power",
     "median_absolute_deviation",
     "median_absolute_deviation_tool",
@@ -121,6 +124,7 @@ __all__ = [
     "variance_about",
     "variance_decomposition",
     "variance_interval",
+    "variance_interval_precision",
     "variance_test_power",
     "within_between_variance",
     "z_value",
