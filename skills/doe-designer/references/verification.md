@@ -89,6 +89,13 @@ Pull these from `evaluate_design` when they are relevant:
   Worth showing whenever the resolution is III or IV, because it tells the
   user which specific interpretations are ambiguous rather than leaving it
   abstract.
+- **`column_correlation`** - the correlation between every pair of columns:
+  the model's terms, and the two-factor interactions left out of it. For a
+  screening design that is not a regular fraction (Plackett-Burman, definitive
+  screening, optimal), `alias_structure` has nothing to say, and this is what
+  shows the partial aliasing: `max_abs_r_main_effects` should be 0 or near it,
+  and `max_abs_r_model_and_alias` says how far an active interaction can pass
+  for a main effect.
 - **`power`** - the probability of detecting an effect of a given size. If the
   user can state the smallest effect worth finding and a noise estimate, this
   is the metric that says whether the run budget is adequate. A design with
