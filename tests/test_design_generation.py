@@ -6,6 +6,7 @@ import itertools
 import warnings
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from process_improve.experiments.designs import _DESIGN_REGISTRY, _OPTIMAL_FAMILIES, _auto_select, generate_design
@@ -1227,3 +1228,19 @@ class TestToolSpec:
 
         result = execute_tool_call("generate_design", {"factors": [{"name": "T"}]})
         assert "error" in result
+
+
+def test_a_generator_word_may_join_its_factors_with_a_star() -> None:
+    """``"D=A*B*C"`` is ``"D=ABC"`` (#1595), and long names are joined the same way, as block generators are."""
+    letters = [Factor(name=name, low=-1, high=1) for name in "ABCD"]
+    options = {"design_type": "fractional_factorial", "n_center_points": 0, "random_state": 1}
+    plain = generate_design(letters, generators=["D=ABC"], **options)
+    starred = generate_design(letters, generators=["D=A*B*C"], **options)
+    pd.testing.assert_frame_equal(pd.DataFrame(plain.design), pd.DataFrame(starred.design))
+    negated = generate_design(letters, generators=["D=-A:B:C"], **options)
+    assert (negated.design["D"] == -plain.design["D"]).all()
+    named = [Factor(name=name, low=-1, high=1) for name in ("Temp", "Feed", "Speed", "Time")]
+    design = generate_design(named, generators=["Time=Temp*Feed*Speed"], **options).design
+    assert (design["Time"] == design["Temp"] * design["Feed"] * design["Speed"]).all()
+    with pytest.raises(ValueError, match="refers to 'Z', which is not a factor name"):
+        generate_design(letters, generators=["D=A*B*Z"], **options)

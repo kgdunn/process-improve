@@ -3517,3 +3517,14 @@ def test_a_response_too_large_for_its_squares_is_refused_and_a_rescaled_one_fits
     assert big["f_p_value"] == pytest.approx(base["f_p_value"])
     with pytest.raises(ValueError, match=r"too large in its units to analyze.*largest value is 3e\+300"):
         analyze_experiment(df.assign(y=df["y"] * 1e300), response_column="y", model="y ~ A + B")
+
+
+@pytest.mark.parametrize("kinds", [["effects", "lenth_method"], ["coefficients"], ["anova"]])
+def test_a_fit_of_every_run_raises_no_arithmetic_warning(kinds: list[str]) -> None:
+    """A saturated fit has no residual degrees of freedom (#1595): what is undefined is said without a warning."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+    runs["y"] = 20 + 6 * runs["A"] + np.random.default_rng(2).normal(0, 1, 8)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        out = analyze_experiment(runs, response_column="y", model="A*B*C", analysis_type=kinds)
+    assert out["model_summary"]["df_residual"] == 0

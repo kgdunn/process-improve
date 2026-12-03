@@ -1891,13 +1891,15 @@ def _model_summary(
     transform_info: dict[str, Any],
 ) -> dict[str, Any]:
     """Fit statistics of the fitted model."""
+    with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no residual degrees of freedom
+        r_squared_adj = float(ols_result.rsquared_adj)
     return {
         # Report the formula under the caller's response name, not the fitted alias.
         "formula": f"{reported_response} ~{formula.split('~', 1)[1]}",
         "model": model if model in _NAMED_MODELS else "formula",
         **transform_info,
         "r_squared": float(ols_result.rsquared),
-        "r_squared_adj": float(ols_result.rsquared_adj),
+        "r_squared_adj": r_squared_adj,
         "r_squared_pred": _compute_pred_r_squared(ols_result),
         "adequate_precision": _compute_adequate_precision(ols_result),
         "n_obs": int(ols_result.nobs),

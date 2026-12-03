@@ -597,8 +597,17 @@ def _parse_generator_word(word: str, factor_names: list[str]) -> list[int]:
     matching otherwise. Unlike that helper, unparseable content raises instead
     of being silently skipped: a generator that does not resolve to real
     factors would otherwise produce a design for the wrong fraction.
+
+    The names may also be joined with ``*`` or ``:`` (``"A*B*C"``, ``"Temp*Feed"``), as a
+    block generator is written; each part is then one factor's whole name.
     """
     name_to_idx = {name: i for i, name in enumerate(factor_names)}
+    if "*" in word or ":" in word:
+        parts = [part.strip() for part in word.replace(":", "*").split("*")]
+        unknown = [part for part in parts if part not in name_to_idx]
+        if unknown:
+            raise ValueError(f"Generator word {word!r} refers to {unknown[0]!r}, which is not a factor name.")
+        return [name_to_idx[part] for part in parts]
     indices: list[int] = []
     if all(len(n) == 1 for n in factor_names):
         for ch in word:
