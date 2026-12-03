@@ -135,6 +135,41 @@ class AnalyzeExperimentInput(BaseModel):
             "scales the F tests, as JMP and SAS do; with information='observed' it is JMP's analysis."
         ),
     )
+    criterion: Literal["aicc", "aic", "bic", "p_value"] = Field(
+        "aicc",
+        description=(
+            "For analysis_type='model_selection': what the stepwise search goes by. An information criterion keeps "
+            "the model that scores lowest. 'p_value' enters and removes terms by the p-value of each term's partial "
+            "F test, and reports familywise_error_rate: how often the same search selects a term from pure noise on "
+            "these runs."
+        ),
+    )
+    direction: Literal["forward", "backward", "mixed"] | None = Field(
+        None,
+        description=(
+            "For criterion='p_value': 'forward' enters terms from none, 'backward' removes them from all, and "
+            "'mixed' (the default) goes forward and removes a term whose p-value rises above p_leave."
+        ),
+    )
+    p_enter: float | None = Field(
+        None,
+        gt=0,
+        lt=1,
+        description=(
+            "For criterion='p_value', forward or mixed: a term enters while its p-value is below this. Default: "
+            "significance_level. The result's p_enter_for_significance_level is the value that holds the "
+            "familywise error rate at significance_level."
+        ),
+    )
+    p_leave: float | None = Field(
+        None,
+        gt=0,
+        lt=1,
+        description=(
+            "For criterion='p_value', backward or mixed: a term leaves while its p-value is above this. Default: "
+            "significance_level. A mixed search needs p_enter <= p_leave."
+        ),
+    )
 
 
 @tool_spec(
@@ -146,7 +181,8 @@ class AnalyzeExperimentInput(BaseModel):
         "has a RunOrder column, the residuals' lag-1 autocorrelation in run order with a note when successive runs "
         "look serially dependent), "
         "lack-of-fit test, curvature test (center points vs factorial points), "
-        "stepwise model selection with effect heredity (AICc by default, or AIC/BIC), Box-Cox transformation, "
+        "stepwise model selection with effect heredity (AICc by default, AIC or BIC, or by p-value: forward, "
+        "backward or mixed, with the search's own error rate on pure noise), Box-Cox transformation, "
         "Lenth's method (PSE for unreplicated factorials), confidence intervals, "
         "prediction with prediction intervals, confirmation run testing, and the REML analysis of "
         "split-plot designs (hard-to-change factors) with Satterthwaite degrees of freedom, and "
@@ -181,6 +217,10 @@ class AnalyzeExperimentInput(BaseModel):
         -> ``analyze_experiment(design_matrix=[...], response_column="y",
                 analysis_type="split_plot")``
 
+    # "Stepwise regression at the 5% level: which terms matter?"
+        -> ``analyze_experiment(design_matrix=[...], response_column="y",
+                analysis_type="model_selection", criterion="p_value")``
+
     # "Each run made 1000 coupons; model how many were redeemed"
         -> ``analyze_experiment(design_matrix=[...], response_column="redeemed",
                 analysis_type="glm", family="binomial", trials=1000)``
@@ -212,6 +252,10 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             dispersion=spec.dispersion,
             information=spec.information,
             df_method=spec.df_method,
+            criterion=spec.criterion,
+            direction=spec.direction,
+            p_enter=spec.p_enter,
+            p_leave=spec.p_leave,
         )
         # The inverse of X'X is for feasible_region, which no tool calls: a term's worth of numbers squared that
         # an agent would only have to read past.
