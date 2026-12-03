@@ -14,7 +14,8 @@ from process_improve.experiments.designs_utils import BLOCK_COL
 
 def _press(ols_result: RegressionResultsWrapper) -> float:
     """Return the prediction sum of squares: each run's residual when the fit leaves it out, squared and summed."""
-    return float(np.sum(ols_result.get_influence().resid_press ** 2))
+    with np.errstate(divide="ignore", invalid="ignore"):  # a run the fit reproduces has a leverage of 1
+        return float(np.sum(ols_result.get_influence().resid_press ** 2))
 
 
 def _compute_pred_r_squared(ols_result: RegressionResultsWrapper) -> float:

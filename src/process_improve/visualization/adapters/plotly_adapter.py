@@ -379,6 +379,9 @@ class PlotlyAdapter(AbstractAdapter):
             text=text_vals,
             name=layer.name,
             textfont=dict(size=layer.style.get("size", 12)),
+            # Beside a marker the text names, not on it: one position, or one for each text.
+            textposition=layer.style.get("position", "middle center"),
+            showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
         )
 
     def _boxplot_trace(self, layer: LayerSpec) -> go.Box:

@@ -266,18 +266,19 @@ def _standardised(ols_result: RegressionResultsWrapper) -> np.ndarray:
 
 def _run_coefficients(ols_result: RegressionResultsWrapper, alpha: float = 0.05) -> dict[str, Any]:
     """Coefficients with standard errors, t-values, p-values, CIs at level 1 - alpha and standardized coefficients."""
-    ci = ols_result.conf_int(alpha=alpha)
-    summary_df = pd.DataFrame(
-        {
-            "coefficient": ols_result.params,
-            "std_error": ols_result.bse,
-            "t_value": ols_result.tvalues,
-            "p_value": ols_result.pvalues,
-            "ci_low": ci[0],
-            "ci_high": ci[1],
-            "standardised_coefficient": _standardised(ols_result),
-        }
-    )
+    with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no error to give a standard error
+        ci = ols_result.conf_int(alpha=alpha)
+        summary_df = pd.DataFrame(
+            {
+                "coefficient": ols_result.params,
+                "std_error": ols_result.bse,
+                "t_value": ols_result.tvalues,
+                "p_value": ols_result.pvalues,
+                "ci_low": ci[0],
+                "ci_high": ci[1],
+                "standardised_coefficient": _standardised(ols_result),
+            }
+        )
     records = []
     for name, row in summary_df.iterrows():
         records.append(

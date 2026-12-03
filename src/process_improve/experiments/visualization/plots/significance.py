@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 from scipy import stats
 
+from process_improve.experiments._analyses.lenth import _pseudo_standard_error
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -201,12 +203,28 @@ class ParetoPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
+def _noise_slope(lenth: dict[str, Any] | None, effects: list[float]) -> float:
+    """Return the slope of the line that inactive effects fall along: Lenth's pseudo standard error.
+
+    An effect that is noise alone is a normal draw with the effects' standard error. Against
+    normal quantiles, or its size against half-normal ones, such effects lie along a line
+    through the origin with that standard error as its slope. The analysis's PSE is used when
+    the plot has it, else the PSE of the effects drawn.
+    """
+    if lenth and lenth.get("PSE"):
+        return float(lenth["PSE"])
+    sizes = np.abs(np.asarray(effects, dtype=float))
+    return float(_pseudo_standard_error(sizes[None, :])[0]) if len(sizes) else 0.0
+
+
 @register_plot("half_normal")
 class HalfNormalPlot(BasePlot):
     """Half-normal probability plot of absolute effects.
 
     Plots ordered absolute effects against half-normal quantiles.
-    Significant effects deviate from the reference line.
+    The reference line leaves the origin with Lenth's pseudo standard error as
+    its slope: the line that effects of noise alone fall along. Significant
+    effects lie far above it, and are named beside their markers.
 
     Data sources
     ------------
@@ -264,25 +282,9 @@ class HalfNormalPlot(BasePlot):
             style={"colors": point_colors, "size": 10},
         )
 
-        # Reference line through the non-significant effects
-        if len(abs_vals) > 1:
-            non_sig_q = [q for q, n in zip(quantiles, names) if n not in significant_set]  # noqa: B905
-            non_sig_v = [v for v, n in zip(abs_vals, names) if n not in significant_set]  # noqa: B905
-            if len(non_sig_q) >= 2:
-                slope = (
-                    (non_sig_v[-1] - non_sig_v[0]) / (non_sig_q[-1] - non_sig_q[0])
-                    if non_sig_q[-1] != non_sig_q[0]
-                    else 0
-                )
-                intercept = non_sig_v[0] - slope * non_sig_q[0]
-                line_q = [0, quantiles[-1] * 1.1]
-                line_v = [intercept, intercept + slope * line_q[1]]
-            else:
-                line_q = [0, quantiles[-1] * 1.1]
-                line_v = [0, abs_vals[-1]]
-        else:
-            line_q = [0, 1]
-            line_v = [0, abs_vals[0] if abs_vals else 1]
+        # The line the inactive effects fall along: through the origin, with the effects' standard error as its slope.
+        line_q = [0.0, quantiles[-1] * 1.1]
+        line_v = [0.0, _noise_slope(lenth, abs_vals) * line_q[1]]
 
         ref_data = [
             {"quantile": q, "abs_effect": v}
@@ -300,7 +302,7 @@ class HalfNormalPlot(BasePlot):
 
         # Label layer for effect names
         label_data = [
-            {"quantile": q, "abs_effect": v, "text": name}
+            {"quantile": q, "abs_effect": v, "text": f"{name}  "}
             for q, v, name in zip(quantiles, abs_vals, names)  # noqa: B905
             if name in significant_set
         ]
@@ -310,7 +312,7 @@ class HalfNormalPlot(BasePlot):
             x=Encoding(field="quantile"),
             y=Encoding(field="abs_effect"),
             name="Labels",
-            style={"size": 11},
+            style={"size": 11, "position": "middle left", "show_legend": False},  # beside its marker, not on it
         )
 
         # --- Annotations ---
@@ -344,8 +346,8 @@ class DanielPlot(BasePlot):
     """Daniel plot: normal Q-Q plot of effects.
 
     Non-zero (significant) effects deviate from the straight line
-    through the origin.  This is the full-normal variant of the
-    half-normal plot.
+    through the origin, whose slope is Lenth's pseudo standard error.
+    This is the full-normal variant of the half-normal plot.
 
     Data sources
     ------------
@@ -398,14 +400,12 @@ class DanielPlot(BasePlot):
             style={"colors": point_colors, "size": 10},
         )
 
-        # Reference line (fit through all points)
-        if len(vals) >= 2:
-            slope, intercept, *_ = stats.linregress(quantiles, vals)
-            line_q = [quantiles[0] * 1.1, quantiles[-1] * 1.1]
-            line_v = [intercept + slope * q for q in line_q]
-        else:
-            line_q = [-2, 2]
-            line_v = [vals[0], vals[0]] if vals else [0, 0]
+        # The line the inactive effects fall along: through the origin, with the effects' standard error as its
+        # slope. A least-squares line through every point is pulled toward the active effects it should set apart.
+        reach = 1.1 * max(abs(quantiles[0]), abs(quantiles[-1]), 1.0)
+        slope = _noise_slope(lenth, vals)
+        line_q = [-reach, reach]
+        line_v = [-slope * reach, slope * reach]
 
         ref_data = [{"quantile": q, "effect": v} for q, v in zip(line_q, line_v)]  # noqa: B905
         ref_layer = LayerSpec(
@@ -418,19 +418,22 @@ class DanielPlot(BasePlot):
             style={"dash": "dash"},
         )
 
-        # Labels for significant effects
-        label_data = [
-            {"quantile": q, "effect": v, "text": name}
-            for q, v, name in zip(quantiles, vals, names)  # noqa: B905
-            if name in significant_set
-        ]
+        # Labels for significant effects, each beside its marker and toward the middle of the plot: left of a
+        # positive effect, right of a negative one.
+        labelled = [(q, v, name) for q, v, name in zip(quantiles, vals, names, strict=True) if name in significant_set]
         label_layer = LayerSpec(
             mark=MarkType.text,
-            data=label_data,
+            data=[
+                {"quantile": q, "effect": v, "text": f"{name}  " if v > 0 else f"  {name}"} for q, v, name in labelled
+            ],
             x=Encoding(field="quantile"),
             y=Encoding(field="effect"),
             name="Labels",
-            style={"size": 11},
+            style={
+                "size": 11,
+                "position": ["middle left" if v > 0 else "middle right" for _, v, _ in labelled],
+                "show_legend": False,
+            },
         )
 
         panel = PanelSpec(

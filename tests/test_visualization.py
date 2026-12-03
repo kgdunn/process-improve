@@ -351,6 +351,32 @@ class TestHalfNormalPlot:
         # Should have scatter + reference + label layers
         assert len(spec.panels[0].layers) >= 2
 
+    def test_the_reference_line_is_the_noise_s_and_misses_a_large_effect(self) -> None:
+        """An 8-run design with one large effect (#1595): the line leaves the origin with the PSE as its slope.
+
+        Joined through the first and last inactive points it ran through, or toward, the largest
+        effect in a small design. Inactive effects are normal draws with the effects' standard
+        error, so their sizes lie along the line of that slope through the origin.
+        """
+        runs = pd.DataFrame(
+            [(a, b, c) for a in (-1.0, 1.0) for b in (-1.0, 1.0) for c in (-1.0, 1.0)], columns=list("ABC")
+        )
+        runs["y"] = 20 + 6 * runs["A"] + np.random.default_rng(2).normal(0, 1, 8)
+        fit = analyze_experiment(runs, response_column="y", model="A*B*C", analysis_type=["effects", "lenth_method"])
+        plot = create_plot("half_normal", analysis_results=fit)
+        points, line, labels = plot.to_spec().panels[0].layers
+        start, end = line.data
+        assert start == {"quantile": 0.0, "abs_effect": 0.0}
+        assert end["abs_effect"] / end["quantile"] == pytest.approx(fit["lenth_method"]["PSE"])
+        largest = points.data[-1]
+        assert largest["name"] == "A"
+        assert largest["abs_effect"] > 5 * fit["lenth_method"]["PSE"] * largest["quantile"]  # far above the line
+        # the label names its marker from beside it, and is no entry of the legend
+        assert [row["text"].strip() for row in labels.data] == ["A"]
+        named = next(trace for trace in plot.to_plotly()["data"] if trace["mode"] == "text")
+        assert named["textposition"] == "middle left"
+        assert named["showlegend"] is False
+
 
 class TestDanielPlot:
     def test_spec_structure(self, three_factor_effects: dict) -> None:
@@ -358,6 +384,18 @@ class TestDanielPlot:
         spec = plot.to_spec()
         assert spec.plot_type == "daniel"
         assert len(spec.panels) == 1
+
+    def test_the_reference_line_passes_through_the_origin_with_the_pse_as_slope(self, lenth_data: dict) -> None:
+        """A least-squares line through every point is pulled toward the active effects it should set apart."""
+        effects = {entry["term"]: entry["effect"] for entry in lenth_data["effects"]}
+        plot = create_plot("daniel", analysis_results={"effects": effects, "lenth_method": lenth_data})
+        _, line, labels = plot.to_spec().panels[0].layers
+        low, high = line.data
+        assert (low["quantile"], low["effect"]) == pytest.approx((-high["quantile"], -high["effect"]))
+        assert high["effect"] / high["quantile"] == pytest.approx(lenth_data["PSE"])
+        # each active effect is named from the side toward the middle of the plot
+        positions = dict(zip([row["text"].strip() for row in labels.data], labels.style["position"], strict=True))
+        assert positions == {"A": "middle left", "B": "middle right"}
 
 
 class TestReferenceDistributionPlot:
@@ -2436,12 +2474,12 @@ class TestHalfNormalPlotEdgeCases:
         spec = plot.to_spec()
         assert spec.plot_type == "half_normal"
         ref_layer = spec.panels[0].layers[1]
-        # Degenerate reference line from (0, 0) to (1, |effect|)
+        # From the origin, with the pseudo standard error of the one effect as its slope: 1.5 times its size
         assert ref_layer.data[0] == {"quantile": 0, "abs_effect": 0}
-        assert ref_layer.data[1]["abs_effect"] == pytest.approx(5.0)
+        assert ref_layer.data[1]["abs_effect"] / ref_layer.data[1]["quantile"] == pytest.approx(7.5)
 
     def test_all_but_one_significant(self, lenth_data: dict) -> None:
-        """With only one non-significant effect, the fallback line is used."""
+        """However few effects are inactive, the line is the analysis's: from the origin, with its PSE as slope."""
         lenth = dict(lenth_data)
         lenth["effects"] = [{"term": "A", "effect": 8.0, "active_ME": True}]
         plot = create_plot(
@@ -2450,9 +2488,8 @@ class TestHalfNormalPlotEdgeCases:
         )
         spec = plot.to_spec()
         ref_layer = spec.panels[0].layers[1]
-        # Fallback: line through origin up to the largest absolute effect
         assert ref_layer.data[0]["abs_effect"] == 0
-        assert ref_layer.data[1]["abs_effect"] == pytest.approx(8.0)
+        assert ref_layer.data[1]["abs_effect"] / ref_layer.data[1]["quantile"] == pytest.approx(lenth["PSE"])
 
     def test_lenth_without_me_key(self) -> None:
         """A lenth dict without ME produces no threshold annotation."""
@@ -2478,9 +2515,9 @@ class TestDanielPlotEdgeCases:
         spec = plot.to_spec()
         assert spec.plot_type == "daniel"
         ref_layer = spec.panels[0].layers[1]
-        # Degenerate horizontal reference line at the single effect value
-        assert [row["quantile"] for row in ref_layer.data] == [-2, 2]
-        assert all(row["effect"] == pytest.approx(5.0) for row in ref_layer.data)
+        # Through the origin, with the pseudo standard error of the one effect as its slope
+        assert [row["quantile"] for row in ref_layer.data] == pytest.approx([-1.1, 1.1])
+        assert [row["effect"] for row in ref_layer.data] == pytest.approx([-8.25, 8.25])
 
 
 class TestParetoPlotEdgeCases:
