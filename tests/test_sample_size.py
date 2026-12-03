@@ -805,5 +805,5 @@ def test_equivalence_refusals(kwargs: dict, message: str) -> None:
 def test_the_examples_in_the_documentation() -> None:
     """No CI step runs doctests, so an example whose output drifted would go unnoticed."""
     result = doctest.testmod(sample_size, report=False)
-    assert result.attempted >= 16
+    assert result.attempted >= 25
     assert result.failed == 0

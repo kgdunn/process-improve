@@ -42,7 +42,13 @@ from process_improve.univariate.metrics import (
     variance_decomposition,
 )
 from process_improve.univariate.reference_distribution import reference_distribution
-from process_improve.univariate.sample_size import equivalence_test_power, mean_test_power, variance_test_power
+from process_improve.univariate.sample_size import (
+    equivalence_test_power,
+    mean_test_power,
+    mtbf_demonstration,
+    reliability_demonstration,
+    variance_test_power,
+)
 from process_improve.univariate.serial_correlation import difference_variance, fit_ma1
 from process_improve.univariate.stated_values import grand_mean_test, ttest_new_observation, variance_about
 from process_improve.univariate.tools import (
@@ -87,6 +93,7 @@ __all__ = [
     "mean_test_power",
     "median_absolute_deviation",
     "median_absolute_deviation_tool",
+    "mtbf_demonstration",
     "normality_test",
     "one_way_power",
     "one_way_sample_size",
@@ -94,6 +101,7 @@ __all__ = [
     "randomization_test",
     "rank_sum_test",
     "reference_distribution",
+    "reliability_demonstration",
     "robust_scale_sn",
     "robust_summary_stats",
     "studentized_range_value",
