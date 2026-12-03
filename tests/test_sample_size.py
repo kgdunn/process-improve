@@ -21,6 +21,9 @@ from process_improve.univariate.classical import ALTERNATIVES
 
 SAMPLES = sample_size.SAMPLES
 VARIANCE_SAMPLES = sample_size.VARIANCE_SAMPLES
+#: How closely two routes through scipy's distributions agree. The oldest scipy that is allowed gives the
+#: quantile of t on one degree of freedom to 2 parts in 10^11; the newest gives it to 16 digits.
+AGREE = 1e-10
 
 
 def _powers(solve: Callable[..., dict], sizes: np.ndarray, kwargs: dict) -> np.ndarray:
@@ -100,7 +103,7 @@ class TestTheSources:
         """F on 1 and 2n - 2 degrees of freedom is the square of t, and both tails of t are counted."""
         f_test = one_way_power(n, 1.0, [0.0, difference], alpha=alpha)
         found = mean_test_power(n=n, difference=difference, alpha=alpha)
-        assert found["power"] == pytest.approx(f_test["power"], abs=1e-12)
+        assert found["power"] == pytest.approx(f_test["power"], abs=AGREE)
         assert found["noncentrality"] ** 2 == pytest.approx(f_test["noncentrality"])
         assert found["critical_t"] ** 2 == pytest.approx(f_test["critical_f"])
 
@@ -121,7 +124,7 @@ class TestThePower:
     def test_no_difference_is_rejected_at_the_level(self, alternative: str) -> None:
         for n, alpha in itertools.product((2, 9, 200), (0.01, 0.05, 0.20)):
             found = mean_test_power(n=n, difference=0.0, alternative=alternative, alpha=alpha)
-            assert found["power"] == pytest.approx(alpha, abs=1e-12)
+            assert found["power"] == pytest.approx(alpha, abs=AGREE)
 
     def test_a_difference_on_the_other_side_is_found_less_often_than_the_level(self) -> None:
         assert mean_test_power(n=10, difference=-0.5, alternative="greater")["power"] < 0.05
@@ -535,7 +538,8 @@ class TestEquivalenceSources:
                 mean_test_power(n=n, difference=0.2231 + sign * difference, sigma=sigma, alternative="greater")["power"]
                 for sign in (1, -1)
             ]
-            assert 0 <= exact - (sum(one_sided) - 1) < 0.02
+            # The bound is the power itself, to the last digit, when one of the two tests always rejects.
+            assert -AGREE <= exact - (sum(one_sided) - 1) < 0.02
 
 
 class TestEquivalencePower:
@@ -580,7 +584,7 @@ class TestEquivalencePower:
             equivalence_test_power(n=n, margin=0.8, difference=0.8, samples=samples, alpha=alpha)["power"]
             for n in (2, 3, 5, 10, 30, 100, 1_000, 100_000)
         ]
-        assert max(on_a_margin) <= alpha + 1e-12
+        assert max(on_a_margin) <= alpha + AGREE
         assert on_a_margin[0] < 0.8 * alpha
         assert on_a_margin[-1] == pytest.approx(alpha, abs=1e-5)  # the other margin is then out of reach
         beyond = equivalence_test_power(n=30, margin=0.8, difference=1.0, samples=samples, alpha=alpha)["power"]
