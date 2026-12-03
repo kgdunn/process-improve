@@ -4,15 +4,37 @@ from __future__ import annotations
 
 import doctest
 import itertools
+from collections.abc import Callable
 
 import numpy as np
 import pytest
 from scipy import integrate, stats
 
-from process_improve.univariate import mean_test_power, one_way_power, sample_size
+from process_improve.univariate import mean_test_power, one_way_power, sample_size, variance_test_power
 from process_improve.univariate.classical import ALTERNATIVES
 
 SAMPLES = sample_size.SAMPLES
+VARIANCE_SAMPLES = sample_size.VARIANCE_SAMPLES
+
+
+def _powers(solve: Callable[..., dict], sizes: np.ndarray, kwargs: dict) -> np.ndarray:
+    """Return the power of the test of ``kwargs`` at each of ``sizes``, which no search has touched.
+
+    The powers come from the test's own record, all sample sizes at once; the public function gives the
+    same number at the sample size in the middle.
+    """
+    n_samples = 2 if kwargs["samples"] == "two" else 1
+    if solve is mean_test_power:
+        powers = sample_size._TTest(kwargs["alternative"], kwargs["alpha"], n_samples, 1.0).power(
+            sizes, kwargs["difference"]
+        )
+    else:
+        powers = sample_size._VarianceTest(kwargs["alternative"], kwargs["alpha"], n_samples).power(
+            sizes, kwargs["variance_ratio"]
+        )
+    middle = len(sizes) // 2
+    assert solve(n=int(sizes[middle]), **kwargs)["power"] == powers[middle]
+    return powers
 
 
 def _integrated_power(found: dict) -> float:
@@ -140,12 +162,10 @@ class TestTheSampleSize:
         for size, power, alpha in itertools.product((0.5, 0.8, 1.5, 4.0), (0.5, 0.8, 0.95, 0.999), (0.01, 0.05)):
             kwargs = {"difference": side * size, "samples": samples, "alternative": alternative, "alpha": alpha}
             found = mean_test_power(power=power, **kwargs)
-            n = 2  # the plain search: one more observation until the power is reached
-            while mean_test_power(n=n, **kwargs)["power"] < power:
-                n += 1
-            assert found["n"] == n
-            assert found["power"] >= power
-            assert found["power"] == mean_test_power(n=n, **kwargs)["power"]
+            sizes = np.arange(2, found["n"] + 2)  # every sample size up to the one found, and one more
+            powers = _powers(mean_test_power, sizes, kwargs)
+            assert found["n"] == sizes[powers >= power][0]
+            assert found["power"] == powers[found["n"] - 2] >= power
 
     def test_the_power_rises_with_the_sample_size(self) -> None:
         """The search halves an interval, which is right only if more observations never lose power."""
@@ -270,7 +290,7 @@ def test_the_fraction_of_studies_that_reject_is_the_power(samples: str, alternat
         ({"n": 5, "difference": 1.0, "alpha": 0.0}, r"alpha must lie in \(0, 1\)"),
         ({"n": 5, "power": 0.05}, r"power must be above alpha \(0.05\)"),
         ({"n": 5, "power": 0.04}, "power must be above alpha"),
-        ({"power": 0.8, "difference": 0.0}, "No sample size detects a difference of 0.0"),
+        ({"power": 0.8, "difference": 0.0}, "No sample size detects difference=0.0 .* it must differ from 0,"),
         ({"power": 0.8, "difference": -1.0, "alternative": "greater"}, "on the side the test looks at"),
         ({"power": 0.8, "difference": 1.0, "alternative": "less"}, "on the side the test looks at"),
         ({"power": 0.999, "difference": 0.001}, "No sample size up to 10,000,000 reaches a power of 0.999"),
@@ -285,8 +305,171 @@ def test_numpy_whole_numbers_are_sample_sizes() -> None:
     assert mean_test_power(n=np.int64(8), difference=2.0)["n"] == 8
 
 
+class TestVarianceSources:
+    def test_nist_resistivity_of_wafers(self) -> None:
+        """NIST e-Handbook 7.2.3.2: a variance of 100, an increase of 55, alpha 0.05, beta 0.01, one-sided.
+
+        The page's table of the risk of missing the increase, at 165 to 175 degrees of freedom, reproduces.
+        The page takes 169, whose risk is the closest to 0.01, so 170 wafers. That risk is 0.0101; the
+        first at or under 0.01 is at 170 degrees of freedom, so the sample that holds the risk is 171.
+        """
+        risks = [0.0114, 0.0110, 0.0107, 0.0104, 0.0101, 0.0098, 0.0095, 0.0092, 0.0090, 0.0087, 0.0085]
+        for df, risk in zip(range(165, 176), risks, strict=True):
+            found = variance_test_power(n=df + 1, variance_ratio=1.55, samples="one", alternative="greater")
+            assert found["df"] == df
+            assert round(1 - found["power"], 4) == risk
+        found = variance_test_power(power=0.99, variance_ratio=1.55, samples="one", alternative="greater")
+        assert (found["n"], found["df"], found["n_total"], found["solved_for"]) == (171, 170, 171, "n")
+        assert found["power"] == pytest.approx(0.9902, abs=5e-5)
+
+
+class TestVariancePower:
+    @pytest.mark.parametrize("samples", VARIANCE_SAMPLES)
+    @pytest.mark.parametrize("alternative", ALTERNATIVES)
+    def test_equal_variances_are_rejected_at_the_level(self, samples: str, alternative: str) -> None:
+        for n, alpha in itertools.product((2, 9, 200), (0.01, 0.05, 0.20)):
+            found = variance_test_power(n=n, variance_ratio=1.0, samples=samples, alternative=alternative, alpha=alpha)
+            assert found["power"] == pytest.approx(alpha, abs=1e-12)
+            assert (found["df"], found["n_total"]) == (n - 1, n * (2 if samples == "two" else 1))
+
+    def test_two_samples_treat_a_ratio_and_its_reciprocal_alike(self) -> None:
+        """Which sample is called the first does not matter to the F-test of two samples of one size."""
+        for n, ratio in itertools.product((3, 12, 80), (1.3, 2.0, 7.0)):
+            power = {
+                (alternative, r): variance_test_power(n=n, variance_ratio=r, alternative=alternative)["power"]
+                for alternative in ALTERNATIVES
+                for r in (ratio, 1 / ratio)
+            }
+            assert power["two-sided", ratio] == pytest.approx(power["two-sided", 1 / ratio], abs=1e-13)
+            assert power["greater", ratio] == pytest.approx(power["less", 1 / ratio], abs=1e-13)
+            assert power["greater", 1 / ratio] < 0.05 < power["greater", ratio]
+
+    def test_one_variance_is_not_treated_alike_above_and_below_its_stated_value(self) -> None:
+        """Chi-square is not symmetric, and with half of alpha in each tail the test is biased just below one."""
+        kwargs = {"samples": "one", "alternative": "two-sided"}
+        assert variance_test_power(n=10, variance_ratio=0.95, **kwargs)["power"] < 0.05
+        assert variance_test_power(n=10, variance_ratio=1 / 0.95, **kwargs)["power"] > 0.05
+        doubled = variance_test_power(n=10, variance_ratio=2.0, **kwargs)["power"]
+        halved = variance_test_power(n=10, variance_ratio=0.5, **kwargs)["power"]
+        assert abs(doubled - halved) > 0.05
+
+    def test_a_ratio_of_standard_deviations_is_squared(self) -> None:
+        found = variance_test_power(n=20, power=0.80)
+        assert found["variance_ratio"] ** 0.5 == pytest.approx(1.934, abs=5e-4)
+
+
+class TestVarianceSampleSize:
+    @pytest.mark.parametrize("samples", VARIANCE_SAMPLES)
+    @pytest.mark.parametrize("alternative", ALTERNATIVES)
+    def test_it_is_the_smallest_that_reaches_the_power(self, samples: str, alternative: str) -> None:
+        for above, power, alpha in itertools.product((1.6, 2.0, 5.0, 30.0), (0.5, 0.8, 0.95, 0.999), (0.01, 0.05)):
+            ratio = 1 / above if alternative == "less" else above
+            kwargs = {"variance_ratio": ratio, "samples": samples, "alternative": alternative, "alpha": alpha}
+            found = variance_test_power(power=power, **kwargs)
+            sizes = np.arange(2, found["n"] + 2)
+            powers = _powers(variance_test_power, sizes, kwargs)
+            assert found["n"] == sizes[powers >= power][0]
+            assert found["power"] == powers[found["n"] - 2] >= power
+
+    def test_it_is_found_past_the_sample_sizes_where_the_power_falls(self) -> None:
+        """One variance, two-sided, a ratio just below one: the power falls for the first few sample sizes.
+
+        It is then below alpha, so below any power that can be asked of a ratio, and the search is not misled.
+        """
+        kwargs = {"variance_ratio": 0.9, "samples": "one", "alternative": "two-sided", "alpha": 0.05}
+        sizes = np.arange(2, 400)
+        powers = _powers(variance_test_power, sizes, kwargs)
+        assert powers[1] < powers[0] < 0.05
+        found = variance_test_power(power=0.06, **kwargs)
+        assert found["n"] == sizes[powers >= 0.06][0] > 20
+
+    def test_the_ratios_nearest_to_one_need_more_than_the_most_observations(self) -> None:
+        with pytest.raises(ValueError, match=r"No sample size up to 10,000,000 reaches a power of 0\.9"):
+            variance_test_power(power=0.9, variance_ratio=1.001, samples="one")
+
+
+class TestVarianceRatio:
+    @pytest.mark.parametrize("samples", VARIANCE_SAMPLES)
+    @pytest.mark.parametrize("alternative", ALTERNATIVES)
+    @pytest.mark.parametrize(("n", "power"), [(2, 0.999), (5, 0.50), (16, 0.80), (300, 0.999)])
+    def test_the_test_has_the_power_asked_for_at_the_ratio_found(
+        self, samples: str, alternative: str, n: int, power: float
+    ) -> None:
+        found = variance_test_power(n=n, power=power, samples=samples, alternative=alternative)
+        assert found["solved_for"] == "variance_ratio"
+        assert found["power"] == pytest.approx(power, abs=1e-10)
+        assert (found["variance_ratio"] < 1) == (alternative == "less")
+        again = variance_test_power(
+            n=n, variance_ratio=found["variance_ratio"], samples=samples, alternative=alternative
+        )
+        assert again["power"] == found["power"]
+
+    def test_two_samples_one_sided_find_reciprocal_ratios(self) -> None:
+        greater = variance_test_power(n=20, power=0.80, alternative="greater")["variance_ratio"]
+        less = variance_test_power(n=20, power=0.80, alternative="less")["variance_ratio"]
+        assert greater == pytest.approx(3.2105, abs=5e-5)
+        assert less == pytest.approx(1 / greater, rel=1e-12)
+
+
+@pytest.mark.parametrize("samples", VARIANCE_SAMPLES)
+@pytest.mark.parametrize("alternative", ALTERNATIVES)
+def test_the_fraction_of_studies_that_reject_equal_variances_is_the_power(samples: str, alternative: str) -> None:
+    """Studies of the size found, drawn with the ratio planned for and with equal variances.
+
+    The stated variance, and the second sample's, is 9. A two-sided test puts half of alpha in each tail.
+    """
+    alpha, n_studies = 0.05, 40_000
+    ratio = 0.4 if alternative == "less" else 2.5
+    found = variance_test_power(power=0.80, variance_ratio=ratio, samples=samples, alternative=alternative, alpha=alpha)
+    n = found["n"]
+    null = stats.chi2(n - 1) if samples == "one" else stats.f(n - 1, n - 1)
+    rng = np.random.default_rng([15582, VARIANCE_SAMPLES.index(samples), ALTERNATIVES.index(alternative)])
+
+    def fraction_rejecting(true_ratio: float) -> float:
+        variance = rng.normal(0.0, 3.0 * np.sqrt(true_ratio), (n_studies, n)).var(axis=1, ddof=1)
+        if samples == "one":
+            statistic = (n - 1) * variance / 9.0
+        else:
+            statistic = variance / rng.normal(0.0, 3.0, (n_studies, n)).var(axis=1, ddof=1)
+        upper, lower = null.sf(statistic), null.cdf(statistic)
+        p_values = {"two-sided": 2 * np.minimum(upper, lower), "greater": upper, "less": lower}[alternative]
+        return float(np.mean(p_values <= alpha))
+
+    def within(fraction: float, probability: float) -> bool:
+        return abs(fraction - probability) <= 3.5 * np.sqrt(probability * (1 - probability) / n_studies)
+
+    assert 0.80 <= found["power"] < 0.90
+    assert within(fraction_rejecting(ratio), found["power"])
+    assert within(fraction_rejecting(1.0), alpha)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({}, "Leave exactly one of n, power and variance_ratio as None"),
+        ({"n": 5, "power": 0.8, "variance_ratio": 2.0}, "Leave exactly one"),
+        ({"n": 1, "variance_ratio": 2.0}, "n must be a whole number of at least 2; got 1"),
+        ({"n": 5, "power": 1.5}, r"power must lie in \(0, 1\)"),
+        ({"n": 5, "variance_ratio": 0.0}, "variance_ratio must be positive; got 0.0"),
+        ({"n": 5, "variance_ratio": -2.0}, "variance_ratio must be positive"),
+        ({"n": 5, "variance_ratio": float("nan")}, "variance_ratio must be positive"),
+        ({"n": 5, "variance_ratio": float("inf")}, "variance_ratio must be positive"),
+        ({"n": 5, "variance_ratio": 2.0, "samples": "paired"}, r"samples must be one of \('one', 'two'\)"),
+        ({"n": 5, "variance_ratio": 2.0, "alternative": "both"}, "alternative must be one of"),
+        ({"n": 5, "variance_ratio": 2.0, "alpha": 1.0}, r"alpha must lie in \(0, 1\)"),
+        ({"n": 5, "power": 0.05}, r"power must be above alpha \(0.05\)"),
+        ({"power": 0.8, "variance_ratio": 1.0}, "No sample size detects variance_ratio=1.0 .* it must differ from 1,"),
+        ({"power": 0.8, "variance_ratio": 0.5, "alternative": "greater"}, "on the side the test looks at"),
+        ({"power": 0.8, "variance_ratio": 2.0, "alternative": "less"}, "on the side the test looks at"),
+    ],
+)
+def test_variance_refusals(kwargs: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        variance_test_power(**kwargs)
+
+
 def test_the_examples_in_the_documentation() -> None:
     """No CI step runs doctests, so an example whose output drifted would go unnoticed."""
     result = doctest.testmod(sample_size, report=False)
-    assert result.attempted >= 8
+    assert result.attempted >= 13
     assert result.failed == 0

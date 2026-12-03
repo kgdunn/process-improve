@@ -42,7 +42,7 @@ from process_improve.univariate.metrics import (
     variance_decomposition,
 )
 from process_improve.univariate.reference_distribution import reference_distribution
-from process_improve.univariate.sample_size import mean_test_power
+from process_improve.univariate.sample_size import mean_test_power, variance_test_power
 from process_improve.univariate.serial_correlation import difference_variance, fit_ma1
 from process_improve.univariate.stated_values import grand_mean_test, ttest_new_observation, variance_about
 from process_improve.univariate.tools import (
@@ -112,6 +112,7 @@ __all__ = [
     "variance_about",
     "variance_decomposition",
     "variance_interval",
+    "variance_test_power",
     "within_between_variance",
     "z_value",
     "ztest",
