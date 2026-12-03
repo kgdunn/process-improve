@@ -648,20 +648,28 @@ class _ProportionTest(_CountTest):
             sides.append((true[less], true[more], firsts, least, spans[more]))
         return sides
 
-    def of_two(self, sizes: np.ndarray, effect: float, sides: list[_Side] | None = None) -> np.ndarray:
+    def of_two(self, sizes: np.ndarray, effect: float) -> np.ndarray:
         """Return the power of two samples of the largest of ``sizes``, and a floor under the power of smaller ones.
 
-        The floor at one of ``sizes`` holds for every size from it up to the next of ``sizes``.
-        It is the probability of the counts that are significant in the largest samples, which
-        are significant in smaller ones too (:meth:`kept_two`), with the first count as in
-        samples of the last of those sizes and the second as in samples of the first of them. A
-        sample of a size between has no more in its first count, and no fewer in its second;
-        and fewer in the first, or more in the second, keeps a pair of counts significant.
+        The floors are those of the counts that are significant in the largest samples (:meth:`floors`).
+        """
+        sizes = sizes.astype(int)
+        return self.floors(sizes, self.significant(sizes, effect, int(sizes[-1])))
+
+    def floors(self, sizes: np.ndarray, sides: list[_Side]) -> np.ndarray:
+        """Return a floor under the probability of the counts of ``sides``, in two samples of each of ``sizes``.
+
+        The floor at one of ``sizes`` holds for every size from it up to the next of ``sizes``,
+        and at the largest it is the probability itself. The counts are ones that are significant
+        in the largest samples, and so in smaller ones too (:meth:`kept_two`). The first count is
+        taken as in samples of the last of those sizes and the second as in samples of the first
+        of them. A sample of a size between has no more in its first count, and no fewer in its
+        second; and fewer in the first, or more in the second, keeps a pair of counts significant.
         """
         sizes = sizes.astype(int)
         last = np.append(sizes[1:] - 1, sizes[-1])  # the last size that each of ``sizes`` stands for
         reached = np.zeros(sizes.size)
-        for p_less, p_more, firsts, least, (low, high) in sides or self.significant(sizes, effect, int(sizes[-1])):
+        for p_less, p_more, firsts, least, (low, high) in sides:
             above = np.zeros((sizes.size, high - low + 2))  # the probability of a count or more: none past the last
             likely = stats.binom.pmf(np.arange(low, high + 1), sizes[:, None], p_more)
             above[:, :-1] = np.cumsum(likely[:, ::-1], axis=1)[:, ::-1]
@@ -717,9 +725,9 @@ class _ProportionTest(_CountTest):
             sizes = sizes[sizes >= 1]
             sides = self.significant(sizes, effect, math.inf if of_any_size else top)
             # The floors are those of the side the proportion is on; the power at the stop is of every side.
-            reached = self.of_two(sizes, effect, [max(sides, key=lambda side: side[1] - side[0])])
+            reached = self.floors(sizes, [max(sides, key=lambda side: side[1] - side[0])])
             if not of_any_size:
-                reached[-1] = self.of_two(sizes[-1:], effect, sides)[0]
+                reached[-1] = self.floors(sizes[-1:], sides)[0]
             short = np.flatnonzero(reached < power + _ROUNDING * (of_any_size | (sizes < top)))  # a floor has a margin
             if short.size == 0:  # every size from the lowest has the power: look further, in longer steps
                 top, step = int(sizes[0]) - 1, 2 * step

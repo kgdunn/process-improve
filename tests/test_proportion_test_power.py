@@ -506,7 +506,7 @@ def test_the_counts_of_one_size_give_a_floor_under_the_power_of_smaller_sizes(al
         assert floor <= min(exact) + 1e-13
     assert floors[-2] > 0.9 * floors[-1]  # and a floor near the size worked is near its power
     # With the counts that are significant in samples of any size, the floors are lower still.
-    of_any = test.of_two(sizes, proportion, test.significant(sizes, proportion, math.inf))
+    of_any = test.floors(sizes, test.significant(sizes, proportion, math.inf))
     assert np.all(of_any <= floors + 1e-13)
     assert of_any[-1] > 0.5 * floors[-1]
 
