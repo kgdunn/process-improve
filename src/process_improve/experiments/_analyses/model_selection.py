@@ -55,11 +55,25 @@ every term of the formula that it contains is in: ``A:B`` after ``A`` and ``B``,
 after ``A``. A categorical factor enters and leaves whole, all its contrasts at once,
 and has no square. The blocks of a blocked design are in every model the search
 scores: left out, their differences would go to the residual and hide real effects.
+
+**By p-value** (``criterion="p_value"``, #1588) the same candidates are searched under the
+same heredity, one term at a time, by the partial F test of each term: the test of what
+the term adds to the model that holds the others. Going forward, the term with the
+smallest p-value enters while that p-value is below ``p_enter``; going backward, the term
+with the largest leaves while it is above ``p_leave``; ``"mixed"`` is Efroymson's stepwise
+regression (1960), which enters a term and then lets any term leave that the entry has
+made redundant. A test of one term named beforehand holds its level. A search does not:
+it takes the best of many tests at each step, so it finds a term in pure noise more often
+than ``p_enter`` says. How often is a property of the runs and the thresholds, not of the
+response, since the F tests do not depend on the response's location or scale. So the
+search is run on responses of pure noise on the same runs, and the result says how often
+it selected a term (``familywise_error_rate``).
 """
 
 from __future__ import annotations
 
 import itertools
+import numbers
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -69,6 +83,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.formula.api as smf
 from patsy import dmatrix
+from scipy import special
 
 from process_improve.experiments._analyses._shared import with_block_contrasts
 from process_improve.experiments._analyses.mixture import _mixture_components, spans_constant
@@ -84,13 +99,31 @@ from process_improve.experiments.designs_mixture_process import (
 )
 from process_improve.experiments.designs_utils import BLOCK_COL
 
-_CRITERIA = ("aicc", "aic", "bic")
+_INFORMATION_CRITERIA = ("aicc", "aic", "bic")
+_CRITERIA = (*_INFORMATION_CRITERIA, "p_value")
+_DIRECTIONS = ("forward", "backward", "mixed")
+
+#: Responses of pure noise the search by p-value is run on. A rate found from them has a standard
+#: error of 0.011 at most, and of 0.005 near 0.05.
+_NOISE_DRAWS = 2000
+
+#: A residual sum of squares below this fraction of the response's is none: the model fits exactly.
+_NO_RESIDUAL = 1e-24
+
+#: The numbers held in the bases a scorer keeps, before it drops them and starts again (64 MB).
+_MOST_KEPT = 8_000_000
+
+#: The searches on noise that go backward together, at a time: each holds a matrix of the terms' size.
+_AT_ONCE = 250
 
 #: A whole power of one column, as a formula writes it: ``I(A ** 2)``.
 _POWER = re.compile(r"I\((\w+) \*\* \d+\)")
 
 #: Two scores closer than this are the same score: the difference is rounding, not the data.
 _SAME_SCORE = 1e-9
+
+#: Two p-values are the same when they differ by less than this fraction of themselves.
+_SAME_P = 1e-9
 
 
 @dataclass(frozen=True)
@@ -99,6 +132,56 @@ class _Term:
 
     name: str
     parents: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _PValues:
+    """A search by p-value: its direction, its two thresholds, and the level its error rate is solved at."""
+
+    direction: str
+    p_enter: float
+    p_leave: float
+    alpha: float
+
+
+def selection_rule(
+    criterion: str, direction: str | None, p_enter: float | None, p_leave: float | None, alpha: float
+) -> str | _PValues:
+    """Check how the terms are to be chosen; return the criterion as :func:`_run_model_selection` takes it.
+
+    An information criterion is its name. ``"p_value"`` is the direction of the search, ``"mixed"``
+    unless given, and its thresholds, each ``alpha`` unless given. An option the search would not
+    use is refused: left to pass, it would look as if it had been applied. A mixed search needs
+    ``p_enter <= p_leave``: a term with a p-value between the two would enter and leave without end.
+    """
+    if criterion not in _CRITERIA:
+        raise ValueError(f"criterion must be one of {', '.join(_CRITERIA)}; got {criterion!r}.")
+    options = {"direction": direction, "p_enter": p_enter, "p_leave": p_leave}
+    search = f"criterion={criterion!r}"
+    if criterion != "p_value":
+        unused = list(options)
+    else:
+        direction = "mixed" if direction is None else direction
+        if direction not in _DIRECTIONS:
+            raise ValueError(f"direction must be one of {', '.join(_DIRECTIONS)}; got {direction!r}.")
+        unused = {"forward": ["p_leave"], "backward": ["p_enter"], "mixed": []}[direction]
+        search += f" and direction={direction!r}"
+    if given := [f"{name}={options[name]!r}" for name in unused if options[name] is not None]:
+        raise ValueError(
+            f"{', '.join(given)}: a search with {search} does not use {'it' if len(given) == 1 else 'them'}."
+        )
+    if not isinstance(direction, str):
+        return criterion
+    enter, leave = (alpha if p is None else p for p in (p_enter, p_leave))
+    for name, value in (("p_enter", enter), ("p_leave", leave)):
+        if not (isinstance(value, numbers.Real) and 0 < value < 1):
+            raise ValueError(f"{name} must be a number in (0, 1); got {value!r}.")
+    if direction == "mixed" and enter > leave:
+        raise ValueError(
+            f"direction='mixed' needs p_enter <= p_leave; got p_enter={enter!r} and p_leave={leave!r}. A term "
+            "with a p-value between the two would enter and leave without end."
+        )
+    return _PValues(direction, enter, leave, alpha)
 
 
 @dataclass(frozen=True)
@@ -241,6 +324,8 @@ class _Scorer:
         together = dmatrix(_coded(" + ".join(kept if intercept else ["-1", *kept]) or "1", categorical), design_df)
         every = [*self._fixed, *itertools.chain.from_iterable(self._columns.values())]
         self.in_full = self._rank(every) == together.shape[1]
+        self._bases: dict[frozenset[str], np.ndarray] = {}
+        self._kept = 0
 
     def _rank(self, columns: Sequence[int]) -> int:
         """Rank of some columns of the model matrix: how many coefficients the runs can estimate of them."""
@@ -270,6 +355,39 @@ class _Scorer:
                     taken.add(term.name)
             waiting = late
         return frozenset(taken) if self._n - rank >= 2 else None
+
+    def columns(self, terms: Sequence[str]) -> np.ndarray:
+        """Return the columns of ``terms``, side by side: one a term, unless a categorical factor is in it."""
+        return self._x[:, [*itertools.chain.from_iterable(self._columns[term] for term in terms)]]
+
+    def basis(self, included: frozenset[str]) -> np.ndarray:
+        """Return an orthonormal basis of the model of the ``included`` terms: its columns number the model's rank.
+
+        The search by p-value fits the same few models to every response of pure noise, so each
+        model's basis is kept. A search that goes through more models than memory should hold
+        starts the store again.
+        """
+        basis = self._bases.get(included)
+        if basis is None:
+            cols = [*self._fixed, *itertools.chain.from_iterable(self._columns[t] for t in sorted(included))]
+            u, s, _ = np.linalg.svd(self._x[:, cols], full_matrices=False)
+            # The rank numpy's least squares finds: singular values above eps times the larger dimension.
+            basis = u[:, s > s.max(initial=0.0) * max(self._n, len(cols)) * np.finfo(float).eps]
+            if self._kept > _MOST_KEPT:
+                self._bases.clear()
+                self._kept = 0
+            self._bases[included] = basis
+            self._kept += basis.size
+        return basis
+
+    def residual(self, included: frozenset[str], y: np.ndarray) -> tuple[np.ndarray, int]:
+        """Return the residual sum of squares of ``y`` on the model of the ``included`` terms, and the model's rank.
+
+        ``y`` is one response, or a row for each of several.
+        """
+        basis = self.basis(included)
+        left = y - (y @ basis) @ basis.T
+        return np.sum(left * left, axis=-1), basis.shape[1]
 
     def __call__(self, included: frozenset[str]) -> float:
         """Score the model with the fixed columns and the ``included`` terms (lower is better)."""
@@ -335,6 +453,172 @@ def _search(score: _Scorer) -> tuple[frozenset[str], float, str]:
     return min((result for result in found if result[1] <= lowest + _SAME_SCORE), key=lambda result: len(result[0]))
 
 
+def _partial_p(
+    smaller: tuple[np.ndarray, np.ndarray | int],
+    larger: tuple[np.ndarray, np.ndarray | int],
+    n: int,
+    total: np.ndarray | float,
+) -> np.ndarray:
+    """Return the p-value of the partial F test of what each ``larger`` model adds to its ``smaller`` one.
+
+    A model is its residual sum of squares and its rank; ``total`` is the response's own sum of squares.
+    Either side may be one model against several, or several responses on one model. The p-value is 1
+    where the runs cannot make the test: the larger model has no coefficient more than the smaller, it
+    leaves no residual degrees of freedom, or the smaller one fits exactly.
+    """
+    (rss_0, rank_0), (rss_1, rank_1) = smaller, larger
+    added, left = np.asarray(rank_1 - rank_0), np.asarray(n - rank_1)
+    tested = (added > 0) & (left > 0) & (rss_0 > _NO_RESIDUAL * total)
+    added, left = np.maximum(added, 1), np.maximum(left, 1)
+    ratio = (np.maximum(rss_0 - rss_1, 0.0) / added) / np.maximum(rss_1 / left, 1e-300)
+    return np.where(tested, special.fdtrc(added, left, ratio), 1.0)
+
+
+def _fits(score: _Scorer, models: list[frozenset[str]], y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the residual sum of squares and the rank of each of ``models``, as two arrays."""
+    fits = [score.residual(model, y) for model in models]
+    return np.array([rss for rss, _ in fits]), np.array([rank for _, rank in fits])
+
+
+def _by_p_value(
+    score: _Scorer, y: np.ndarray, start: frozenset[str], rule: _PValues
+) -> tuple[frozenset[str], list[dict[str, Any]]]:
+    """Search from ``start`` by the p-value of each term's partial F test; return the terms kept and the steps taken.
+
+    A term leaves when its p-value is above ``p_leave``, the largest first, unless the direction is
+    ``"forward"``; then a term enters when its p-value is below ``p_enter``, the smallest first, unless it
+    is ``"backward"``. Heredity holds as in :func:`_moves`, and of two terms with the same p-value the one
+    named first in the model is the one kept, whatever the rounding of the two. A move back to a model
+    already held ends the search.
+    """
+    n, total = len(y), float(y @ y)
+    current, seen = start, {start}
+    steps: list[dict[str, Any]] = []
+    while True:
+        here = score.residual(current, y)
+        held = [t for t in score.terms if t.name in current]
+        needed = frozenset().union(*(t.parents for t in held))
+        move = None
+        leaving = [t.name for t in reversed(held) if t.name not in needed] if rule.direction != "forward" else []
+        if leaving:
+            p_values = _partial_p(_fits(score, [current - {name} for name in leaving], y), here, n, total)
+            worst = int(np.argmax(p_values >= p_values.max() * (1 - _SAME_P)))  # of equals, the term named last
+            if p_values[worst] > rule.p_leave:
+                move = ("leave", leaving[worst], float(p_values[worst]))
+        entering = [t.name for t in score.terms if t.name not in current and t.parents <= current]
+        if move is None and entering and rule.direction != "backward":
+            p_values = _partial_p(here, _fits(score, [current | {name} for name in entering], y), n, total)
+            best = int(np.argmax(p_values <= p_values.min() * (1 + _SAME_P)))  # of equals, the term named first
+            if p_values[best] < rule.p_enter:
+                move = ("enter", entering[best], float(p_values[best]))
+        if move is None or (after := current ^ {move[1]}) in seen:
+            return current, steps
+        current = after
+        seen.add(current)
+        steps.append({"step": len(steps) + 1, "action": move[0], "term": move[1], "p_value": move[2]})
+
+
+def _first_p(score: _Scorer, responses: np.ndarray) -> np.ndarray:
+    """Return, for each row of ``responses``, the smallest p-value among the terms that may enter first."""
+    n = responses.shape[1]
+    total = np.sum(responses * responses, axis=1)
+    none = score.residual(frozenset(), responses)
+    first = [t.name for t in score.terms if not t.parents]
+    p_values = [_partial_p(none, score.residual(frozenset({name}), responses), n, total) for name in first]
+    return np.min(p_values, axis=0) if first else np.ones(len(responses))
+
+
+def _kept_backward(score: _Scorer, responses: np.ndarray, start: frozenset[str], p_leave: float) -> np.ndarray:
+    r"""Return whether the search backward from ``start`` keeps a term, for each row of ``responses``.
+
+    The same search as :func:`_by_p_value`, for terms of one column each, with every response's search
+    taking its step at the same time. Each search holds the coefficients :math:`b` of its model, the
+    inverse :math:`C` of the model's :math:`X^\top X`, and its residual sum of squares. The partial F
+    test of term :math:`j` is the square of its t statistic, :math:`b_j^2 / C_{jj}` over the residual
+    mean square. When the term leaves, that :math:`b_j^2 / C_{jj}` goes back to the residual, and what
+    is left of the model follows without a new fit:
+    :math:`b \leftarrow b - C_{\cdot j} b_j / C_{jj}` and
+    :math:`C \leftarrow C - C_{\cdot j} C_{j \cdot} / C_{jj}`.
+    """
+    names = [t.name for t in score.terms if t.name in start]
+    always = score.basis(frozenset())
+    x = score.columns(names)
+    x = x - always @ (always.T @ x)  # what every model holds is taken out of the terms, and of the responses
+    responses = responses - (responses @ always) @ always.T
+    # needed[i, j]: term i is held in the model by term j, which is built on it
+    needed = np.array([[upper in t.parents for t in score.terms if t.name in start] for upper in names], dtype=float)
+    inverse = np.linalg.inv(x.T @ x)
+    kept = []
+    for part in np.array_split(responses, max(1, len(responses) // _AT_ONCE)):
+        c = np.tile(inverse, (len(part), 1, 1))
+        b = part @ x @ inverse
+        rss = np.sum(part * part, axis=1) - np.sum((part @ x) * b, axis=1)
+        held = np.ones(b.shape, dtype=bool)
+        going = np.arange(len(part))  # the searches that have not ended
+        while going.size:
+            free = held[going] & ~(held[going] @ needed.T > 0)
+            left = len(x) - always.shape[1] - held[going].sum(axis=1)
+            given_back = np.divide(
+                b[going] ** 2, np.diagonal(c[going], axis1=1, axis2=2), where=free, out=np.zeros(free.shape)
+            )
+            p_values = np.where(free, special.fdtrc(1, left[:, None], given_back / (rss[going] / left)[:, None]), -1.0)
+            # The largest p-value leaves, and of equals the term named last, as in the search of one response.
+            largest = p_values.max(axis=1, keepdims=True) * (1 - _SAME_P)
+            last = p_values.shape[1] - 1 - np.argmax(p_values[:, ::-1] >= largest, axis=1)
+            leaves = p_values[np.arange(going.size), last] > p_leave
+            going, last = going[leaves], last[leaves]
+            column = c[going, :, last]
+            pivot, b_last = column[np.arange(going.size), last], b[going, last]
+            rss[going] += b_last**2 / pivot
+            b[going] -= column * (b_last / pivot)[:, None]
+            c[going] -= column[:, :, None] * column[:, None, :] / pivot[:, None, None]
+            held[going, last] = False
+        kept.append(held.any(axis=1))
+    return np.concatenate(kept)
+
+
+def _select_by_p_value(score: _Scorer, y: np.ndarray, rule: _PValues) -> tuple[frozenset[str], dict[str, Any]]:
+    """Search by p-value; return the terms kept, and the steps with the search's error rate on these runs.
+
+    The error rate is found on ``_NOISE_DRAWS`` responses of pure noise: the fraction of them from which
+    the same search, with the same thresholds, selects at least one term. The draws are a fixed table for
+    the runs and the candidates, as a design's margins are in :mod:`~process_improve.experiments._analyses.lenth`:
+    the rate is a property of the design, so the same call gives the same rate.
+
+    Going forward or mixed, the search starts from no term, and it ends with none only if none enters at
+    the first step: a term that has entered leaves only for a model the search has not held, and it has
+    held the model of no term. So the smallest p-value of the first step decides it, and its ``alpha``
+    quantile over the draws is the ``p_enter`` at which noise brings a first term in with probability
+    ``alpha``. Going backward there is no such step, and each response of noise is searched to its end:
+    all of them together where every term is one column, and one after another otherwise.
+    """
+    direction, p_enter, p_leave = rule.direction, rule.p_enter, rule.p_leave
+    start = score.together() if direction == "backward" else frozenset()
+    if start is None:
+        raise ValueError(
+            f"direction='backward' starts from every candidate term, which {len(y)} run(s) cannot fit with two "
+            "residual degrees of freedom left over. Use direction='forward' or 'mixed'."
+        )
+    selected, steps = _by_p_value(score, y, start, rule)
+    noise = np.random.default_rng([len(y), len(score.terms)]).standard_normal((_NOISE_DRAWS, len(y)))
+    first = None
+    if direction != "backward":
+        first = _first_p(score, noise)
+        found = first < p_enter
+    elif start and score.columns(sorted(start)).shape[1] == len(start):  # every term is one column
+        found = _kept_backward(score, noise, start, p_leave)
+    else:
+        found = np.array([bool(_by_p_value(score, draw, start, rule)[0]) for draw in noise])
+    return selected, {
+        "direction": direction,
+        "p_enter": None if direction == "backward" else p_enter,
+        "p_leave": None if direction == "forward" else p_leave,
+        "steps": steps,
+        "familywise_error_rate": float(np.mean(found)),
+        "p_enter_for_significance_level": None if first is None else float(np.quantile(first, rule.alpha)),
+    }
+
+
 def _proposed_terms(design_df: pd.DataFrame, response_col: str, factor_cols: list[str], model: str) -> list[str]:
     """Return the terms of a standard ``model`` that the stepwise search (AICc) selects, squares free of heredity.
 
@@ -393,7 +677,7 @@ def _run_model_selection(
     response_col: str,
     factor_cols: list[str],
     model: str | None = None,
-    criterion: str = "aicc",
+    criterion: str | _PValues = "aicc",
     formula: _Formula | None = None,
     blocks: Sequence[str] = (),
 ) -> dict[str, Any]:
@@ -416,8 +700,9 @@ def _run_model_selection(
         ``"main_effects"``, ``"interactions"`` (also for ``None``), ``"quadratic"`` or a
         Scheffé model: the largest model the search may reach. An explicit formula is
         searched over its own terms, which ``formula`` holds.
-    criterion : str
-        ``"aicc"`` (default), ``"aic"`` or ``"bic"``.
+    criterion : str or _PValues
+        ``"aicc"`` (default), ``"aic"`` or ``"bic"``; or the rule of a search by p-value, which
+        :func:`selection_rule` makes.
     formula : _Formula or None
         The terms of ``model``, an explicit formula, and how it was fitted; None for a
         named model. A formula analyzed as a mixture model, or one without an intercept
@@ -433,15 +718,21 @@ def _run_model_selection(
     dict[str, Any]
         ``{"model_selection": {...}}`` with the selected formula and terms, the
         criterion and its value, the direction the search started in, and the fit
-        statistics of the selected model. ``selected_terms`` holds the terms chosen, and
+        statistics of the selected model. A search by p-value has no criterion value: it
+        gives its direction and thresholds, the ``steps`` it took (the term that entered
+        or left at each, with its p-value), the ``familywise_error_rate`` (how often the
+        same search selects a term from pure noise on these runs) and
+        ``p_enter_for_significance_level`` (the ``p_enter`` that holds that rate at the
+        level, forward or mixed). ``selected_terms`` holds the terms chosen, and
         the linear blending terms of a mixture model; the blocks are not among them, and
         ``selected_formula`` names them as a formula given to ``analyze_experiment``
         does, by the ``Block`` column. ``n_terms`` counts the coefficients the selected
         model estimates, intercept and blocks included, as ``model_summary`` does: its
         rank.
     """
-    if criterion not in _CRITERIA:
-        raise ValueError(f"criterion must be one of {', '.join(_CRITERIA)}; got {criterion!r}.")
+    name = "p_value" if isinstance(criterion, _PValues) else criterion
+    if name != "p_value" and name not in _INFORMATION_CRITERIA:
+        raise ValueError(f"criterion must be one of {', '.join(_INFORMATION_CRITERIA)}; got {criterion!r}.")
     components = _mixture_components(design_df, factor_cols)
     searched, linear, terms, intercept = _candidates(design_df, factor_cols, model, formula, components)
     categorical = [f for f in factor_cols if not _numeric(design_df[f])] if components else []
@@ -450,14 +741,20 @@ def _run_model_selection(
     fixed = [*linear, *(with_block_contrasts(block, contrasts) for block in blocks)]
     data = design_df[design_df[[response_col, *factor_cols]].notna().all(axis=1)]
     y = data[response_col].to_numpy(dtype=float)
-    selected, value, direction = _search(
-        _Scorer(data, y, terms, criterion, fixed, intercept=intercept, categorical=categorical)
+    score = _Scorer(
+        data, y, terms, "aicc" if name == "p_value" else name, fixed, intercept=intercept, categorical=categorical
     )
+    if isinstance(criterion, _PValues):
+        selected, found = _select_by_p_value(score, y, criterion)
+    else:
+        selected, value, direction = _search(score)
+        found = {"criterion_value": float(value), "direction": direction}
 
     chosen = [t.name for t in terms if t.name in selected]  # in candidate order: mains, 2FIs, squares
     if not (intercept or fixed or chosen):
+        why = "is selected by its p-value" if name == "p_value" else f"can be scored by {name.upper()}"
         raise ValueError(
-            f"No term of the model can be scored by {criterion.upper()} with {len(y)} run(s) and no intercept: "
+            f"No term of the model {why} with {len(y)} run(s) and no intercept: "
             "model selection has nothing to choose between."
         )
     rhs = " + ".join([*([] if intercept else ["-1"]), *fixed, *chosen]) or "1"
@@ -475,9 +772,8 @@ def _run_model_selection(
         "selected_formula": f"{response_col} ~ {' + '.join([*([] if intercept else ['-1']), *shown]) or '1'}",
         "selected_terms": [*linear, *chosen],
         "candidate_model": searched,
-        "criterion": criterion,
-        "criterion_value": float(value),
-        "direction": direction,
+        "criterion": name,
+        **found,
         "r_squared": float(fit.rsquared),
         "r_squared_adj": float(fit.rsquared_adj),
         "n_terms": int(np.linalg.matrix_rank(fit.model.exog)),

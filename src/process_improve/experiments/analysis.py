@@ -62,7 +62,12 @@ from process_improve.experiments._analyses.mixture import (
     run_mixture_significance,
     spans_constant,
 )
-from process_improve.experiments._analyses.model_selection import _Formula, _run_model_selection
+from process_improve.experiments._analyses.model_selection import (
+    _Formula,
+    _PValues,
+    _run_model_selection,
+    selection_rule,
+)
 from process_improve.experiments._analyses.ols_extractors import (
     _joint_inference,
     _run_anova,
@@ -812,6 +817,8 @@ class _Fit:
     #: The largest model model_selection may reach: the model asked for, which is ``model`` unless the
     #: default interactions model was not estimable and main effects were fitted instead.
     searched_model: str | None = None
+    #: What model_selection goes by: an information criterion, or the rule of a search by p-value.
+    selection: str | _PValues = "aicc"
     #: The response's name as the caller gave it; ``response_col`` can be a stand-in for a keyword.
     response_name: str = ""
     #: The error standard deviation known before the runs, which the standard errors use instead of the
@@ -1141,6 +1148,7 @@ def _handlers(
             fit.response_col,
             fit.factor_cols,
             model=fit.searched_model or fit.model,
+            criterion=fit.selection,
             formula=_searched_formula(fit),
             blocks=_block_terms(fit),
         ),
@@ -1196,6 +1204,10 @@ def analyze_experiment(  # noqa: PLR0913
     information: str = "expected",
     df_method: str = "satterthwaite",
     sigma: float | None = None,
+    criterion: str = "aicc",
+    direction: str | None = None,
+    p_enter: float | None = None,
+    p_leave: float | None = None,
 ) -> dict[str, Any]:
     """Fit models, run ANOVA, compute effects, diagnose residuals.
 
@@ -1372,6 +1384,22 @@ def analyze_experiment(  # noqa: PLR0913
         ``goodness_of_fit`` tests (Hosmer and Lemeshow's for the binomial family), and the
         ``fitted`` mean of each run with its interval; with ``new_points``, ``predictions``
         there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
+        ``"model_selection"`` searches the terms of the model for those the data support, one
+        term entering or leaving at a time under effect heredity: an interaction is in the
+        model only with its main effects, and a square only with its main effect. The blocks
+        stay in. The search goes by AICc unless ``criterion`` says otherwise. The result, under
+        ``"model_selection"``, has the ``selected_terms`` and the ``selected_formula``, the
+        ``candidate_model`` searched, the ``criterion``, and the ``r_squared``,
+        ``r_squared_adj`` and ``n_terms`` of the model selected; an information criterion adds
+        its ``criterion_value`` and the ``direction`` the search started in. With
+        ``criterion="p_value"`` the result has the ``direction`` and the thresholds used
+        (``p_enter``, ``p_leave``), the ``steps`` taken (the ``term`` that entered or left at
+        each, its ``action`` and its ``p_value``), and two numbers about the search itself.
+        ``familywise_error_rate`` is the fraction of responses of pure noise, on these runs,
+        from which the same search selects at least one term: it is found from 2,000 seeded
+        responses, so its standard error is 0.011 at most. ``p_enter_for_significance_level``
+        is the ``p_enter`` at which that fraction is ``significance_level`` (None going
+        backward). See :mod:`~process_improve.experiments._analyses.model_selection`.
     significance_level : float
         Default 0.05. Used by every test's ``significant`` flag and every interval.
     transform : str or None
@@ -1471,6 +1499,23 @@ def analyze_experiment(  # noqa: PLR0913
         way too. The ANOVA, the lack-of-fit test, Lenth's method and a mixture model's
         ``"significance"`` and ``"effects"`` keep the residual. Give sigma in the units of the
         response as it is fitted, after ``transform``. None (the default) uses the residual.
+    criterion : {"aicc", "aic", "bic", "p_value"}
+        For ``"model_selection"``: what the search goes by. An information criterion
+        (``"aicc"``, the default) keeps the model that scores lowest. ``"p_value"`` enters and
+        removes terms by the p-value of each term's partial F test: the test of what the term
+        adds to the model that holds the others.
+    direction : {"forward", "backward", "mixed"} or None
+        For ``criterion="p_value"``. ``"forward"`` starts from no term and enters the term with
+        the smallest p-value while that is below ``p_enter``. ``"backward"`` starts from every
+        term the runs estimate and removes the term with the largest p-value while that is
+        above ``p_leave``. ``"mixed"``, which None means, goes forward and after each entry
+        removes any term whose p-value has risen above ``p_leave``.
+    p_enter, p_leave : float or None
+        For ``criterion="p_value"``: the two thresholds, each ``significance_level`` when None.
+        ``"forward"`` uses ``p_enter`` alone and ``"backward"`` ``p_leave`` alone; ``"mixed"``
+        needs ``p_enter <= p_leave``. A search takes the best of many tests at each step, so
+        from pure noise it selects a term more often than ``p_enter`` says: the result's
+        ``familywise_error_rate`` is how often on these runs.
 
     Returns
     -------
@@ -1672,6 +1717,7 @@ def analyze_experiment(  # noqa: PLR0913
         coding=coding,
         glm=glm,
         searched_model=searched_model,
+        selection=selection_rule(criterion, direction, p_enter, p_leave, significance_level),
         response_name=reported_response,
         sigma=sigma,
         mixture=mixture,

@@ -20,6 +20,7 @@ User Guide
    factorial_tables
    split_plot_analysis
    blocked_models
+   model_selection
    glm_analysis
    sensory_panel
    sensory_diagnostics
