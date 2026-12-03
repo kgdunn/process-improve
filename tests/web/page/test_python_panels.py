@@ -1581,8 +1581,10 @@ def figure_drawn(node, monkeypatch, steps: tuple, options: dict, model: str, com
 def assert_same_figure(drawn, shown: dict, key: str, values: tuple[str, ...] = ("y", "z")) -> None:
     """Assert that the library's figure holds the numbers of the page's: trace for trace, what each one draws."""
     theirs_drawn = [trace for trace in shown["data"] if trace.get("meta") != "interval"]  # the page's own bands
-    assert len(drawn.data) == len(theirs_drawn), key
-    for mine, theirs in zip(drawn.data, theirs_drawn, strict=True):
+    # The page leaves the library's runs off a figure in three dimensions (bootstrap._without_runs).
+    mine_drawn = [trace for trace in drawn.data if not (trace.type == "scatter3d" and trace.name == "Runs")]
+    assert len(mine_drawn) == len(theirs_drawn), key
+    for mine, theirs in zip(mine_drawn, theirs_drawn, strict=True):
         assert mine.type == theirs["type"], key
         for name in values:
             if theirs.get(name) is not None and mine.type != "scatter3d":

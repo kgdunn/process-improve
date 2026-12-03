@@ -7099,8 +7099,18 @@ def _factor_axis(factor: dict) -> dict[str, Any]:
     return {"title": {"text": _with_units(factor["name"], factor["units"])}, **_ticks(factor)}
 
 
+def _without_runs(figure: dict) -> None:
+    """Leave the library's markers of the runs out of a figure in three dimensions.
+
+    shortcut: the page's surface and cube draw no runs, as the library's markers name each run in coded units
+    and on the model's scale; draw them once their tooltips are in the factors' units and the response's (#1358).
+    """
+    figure["data"] = [trace for trace in figure["data"] if trace.get("name") != "Runs"]
+
+
 def _dress_surface_3d(figure: dict, w: dict) -> None:
     """Name a surface's axes, in the response's units. It has no color bar: its upright axis has the same numbers."""
+    _without_runs(figure)
     response = {"title": {"text": _with_units(w["label"], w["units"])}}
     for trace in figure["data"]:
         if w["transform"] is not None:
@@ -7112,6 +7122,7 @@ def _dress_surface_3d(figure: dict, w: dict) -> None:
 
 
 def _dress_cube(figure: dict, w: dict) -> None:
+    _without_runs(figure)
     x, y, z = (_factor_axis(f) for f in w["drawn"])
     figure["layout"].update(scene={"xaxis": x, "yaxis": y, "zaxis": z}, showlegend=False)
 
