@@ -506,7 +506,7 @@ def _unbalanced_message(parts: float, total: float) -> str:
     return re.escape(
         "The design is unbalanced, so the terms are not orthogonal and the sums of squares do not partition the "
         f"total exactly: the parts add to {parts:.6g} against a total of {total:.6g}. Every term is still fitted "
-        "simultaneously by least squares, which is the usual ASCA treatment, but a term's share depends on how the "
+        "simultaneously by least squares, which is the usual ASCA treatment, but a term's fraction depends on how the "
         "shared variation is attributed (the Type I / II / III question). Read the percentages as indicative rather "
         "than as a partition."
     )
