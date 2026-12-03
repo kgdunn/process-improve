@@ -207,7 +207,7 @@ function addLimit({ expression = "", note = "" } = {}) {
     changed();
   };
   const effect = el("p", "hint limit-effect");
-  const problem = el("p", "hint error limit-problem");
+  const problem = el("p", "hint todo limit-problem");
   problem.setAttribute("role", "status");
   problem.hidden = true;
   row.append(number, text, bounds, why, remove, effect, problem);

@@ -21,6 +21,7 @@ from tests.web.e2e._page import (
     practise,
     reveal,
     run_sheet,
+    said_as_a_step,
     set_factors,
     settled,
     status,
@@ -211,6 +212,7 @@ def test_bounds_choose_extreme_vertices_and_a_process_variable_is_refused(fresh_
     choose(page, design_type="simplex_lattice")
     reveal(page, "#factors")
     assert "Water and Oil have bounds: choose extreme vertices" in page.text_content("#factor-problems")
+    assert said_as_a_step(page, "#factor-problems"), "the page waits for a choice: nothing has failed"
     assert page.is_disabled("#generate")
     choose(page, design_type="extreme_vertices")
     assert page.is_hidden("#factor-problems")
