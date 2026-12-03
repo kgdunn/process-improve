@@ -752,6 +752,8 @@ Without ``region`` the same call returns (150 degC, 60 min), with a heat load of
 ``method="pareto_front"`` accepts ``region`` too; the other methods ignore it and log
 a warning.
 
+.. _constrained-mixtures:
+
 Constrained mixtures
 --------------------
 
@@ -843,8 +845,9 @@ A blending coefficient tested against zero asks whether a pure component gives a
 response of zero, which is rarely the question. So for a Scheffé model the ANOVA tests
 the linear blending terms jointly (do the components blend differently at all?) and
 each non-linear blending term, such as ``polymer:solvent``, on its own. Effects are
-reported in the Cox direction (each linear coefficient minus the mean of the others),
-and Lenth's method is not applied.
+reported in the Cox direction: the change in the fitted response as a component rises
+over the design's range and the others make room in proportion. Lenth's method is not
+applied. :ref:`reading-a-blend` draws the fitted model.
 
 ``evaluate_design`` defaults to the Scheffé quadratic model for a mixture
 design and samples its constrained simplex. ``optimize_responses`` with the mixture

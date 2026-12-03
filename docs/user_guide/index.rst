@@ -22,6 +22,7 @@ User Guide
    blocked_models
    model_selection
    checking_a_fit
+   reading_a_blend
    glm_analysis
    sensory_panel
    sensory_diagnostics
