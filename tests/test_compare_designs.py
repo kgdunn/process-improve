@@ -320,11 +320,37 @@ def test_the_correlation_map_renders_in_both_backends():
     shown = [[at, colour] for at, colour in trace["colorscale"]]
     assert shown == diverging_colorscale(), "blue for -1, near white for terms that do not move together, red for +1"
     assert shown[4] == [0.5, "#ece5e0"]
-    assert trace["z"][-4][3] is None, "the square of a two-level factor does not vary"
+    assert list(trace["x"]) == ["A", "B", "C", "A·B", "A·C", "B·C"]
+    assert np.array(trace["z"])[::-1] == pytest.approx(np.eye(6))
     option = plot.to_echarts()
     json.dumps(option, allow_nan=False)
     assert option["xAxis"]["type"] == option["yAxis"]["type"] == "category"
     assert (option["visualMap"]["min"], option["visualMap"]["max"]) == (-1.0, 1.0)
+
+
+def test_the_correlation_map_skips_only_the_nonvarying_square_in_a_mixed_design():
+    rows = [{"A": a, "B": b} for a in (-1, 1) for b in (-1, 0, 1)]
+    spec = create_plot("correlation_map", design_data=rows).to_spec()
+    layer = spec.panels[0].layers[0]
+    assert spec.metadata["terms"] == ["A", "B", "I(B ** 2)", "A:B"]
+    assert layer.style["x_grid"] == ["A", "B", "B²", "A·B"]
+    assert layer.style["y_grid"] == layer.style["x_grid"][::-1]
+    assert np.array(layer.style["z_matrix"])[::-1] == pytest.approx(np.eye(4))
+    assert sorted((a.axis, a.value) for a in spec.panels[0].annotations) == [
+        ("x", 1.5),
+        ("x", 2.5),
+        ("y", 0.5),
+        ("y", 1.5),
+    ]
+
+
+def test_the_correlation_map_labels_negative_values_as_signed_correlations():
+    rows = [{"A": a, "B": -a} for a in (-1, 0, 1)]
+    spec = create_plot("correlation_map", design_data=rows).to_spec()
+    layer = spec.panels[0].layers[0]
+    assert np.array(layer.style["z_matrix"])[::-1][0, 1] == pytest.approx(-1)
+    assert "|r|" not in spec.title
+    assert layer.name == "r"
 
 
 def test_the_correlation_map_takes_a_two_level_categorical_factor():
