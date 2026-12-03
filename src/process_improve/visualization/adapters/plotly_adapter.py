@@ -138,6 +138,11 @@ class PlotlyAdapter(AbstractAdapter):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
             titles = {"xaxis": panel.x_title, "yaxis": panel.y_title, "zaxis": panel.z_title}
             fig.update_layout(scene={axis: dict(title=dict(text=text)) for axis, text in titles.items()})
+            eye = panel.backend_hints.get("camera_eye")
+            if eye is not None:
+                # Where the scene is seen from. Plotly's own place is on the body diagonal of the scene's box,
+                # from where the near and the far corner of a cube are one point.
+                fig.update_layout(scene_camera_eye=dict(zip("xyz", eye, strict=True)))
 
         return fig
 
@@ -340,11 +345,17 @@ class PlotlyAdapter(AbstractAdapter):
             if value is not None:
                 trace_kwargs[key] = value
 
-        # With line-drawn contours the layer color selects the line color, so
-        # several responses overlaid on one panel stay distinguishable.
+        # With line-drawn contours the layer color is the line color, and the layer is named in the legend, so
+        # several responses overlaid on one panel can be told apart. Plotly reads ``line.color`` only when the
+        # coloring is "none", which draws the lines alone; under "lines" it takes each line's color from the
+        # colorscale by its level, whatever ``line.color`` says.
         if layer.color and contours.get("coloring") == "lines":
-            trace_kwargs["line"] = dict(color=layer.color)
+            contours["coloring"] = "none"
+            trace_kwargs["line"] = dict(color=layer.color, width=2)
             trace_kwargs["showscale"] = False
+            trace_kwargs["showlegend"] = True
+        if "line_width" in layer.style:
+            trace_kwargs["line"] = {**trace_kwargs.get("line", {}), "width": layer.style["line_width"]}
 
         return go.Contour(**trace_kwargs)
 
@@ -423,7 +434,8 @@ class PlotlyAdapter(AbstractAdapter):
 
         The layer's style says which: lines of its ``width``, markers of its ``size``, and neither where that is
         zero. A layer that gives neither is drawn as both, joined in the order of its rows. The rows' ``text``,
-        where any has some, is written beside the points.
+        where any has some, is written beside the points. A ``hover_field`` names the rows' own tooltip, and an
+        ``edge_color`` outlines the points, as for a scatter layer.
         """
         x_vals = [row[layer.x.field] for row in layer.data] if layer.x else []
         y_vals = [row[layer.y.field] for row in layer.data] if layer.y else []
@@ -433,6 +445,10 @@ class PlotlyAdapter(AbstractAdapter):
         width = layer.style.get("width", 3 if unsaid else 0)
         size = layer.style.get("size", 5 if unsaid else 0)
         drawn = {"lines": width > 0, "markers": size > 0, "text": any(text)}
+        marker: dict[str, Any] = dict(size=size or 5, color=layer.color or DOE_PALETTE["primary"])
+        if layer.style.get("edge_color") is not None:
+            marker["line"] = dict(color=layer.style["edge_color"], width=layer.style.get("edge_width", 1))
+        hover_field = layer.style.get("hover_field")
         return go.Scatter3d(
             x=x_vals,
             y=y_vals,
@@ -440,9 +456,11 @@ class PlotlyAdapter(AbstractAdapter):
             mode="+".join(part for part, on in drawn.items() if on) or "none",  # Plotly's word for none of them
             name=layer.name,
             line=dict(color=layer.color or DOE_PALETTE["primary"], width=width or 3),
-            marker=dict(size=size or 5, color=layer.color or DOE_PALETTE["primary"]),
+            marker=marker,
             text=text,
             textposition="top center",
+            hovertext=[row.get(hover_field, "") for row in layer.data] if hover_field else None,
+            hoverinfo="text" if hover_field else None,
         )
 
     # ------------------------------------------------------------------

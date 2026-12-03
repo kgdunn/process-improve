@@ -45,6 +45,7 @@ def visualize_doe(  # noqa: PLR0913
     model: str | None = None,
     region: DesignRegion | dict[str, Any] | None = None,
     studentized: bool = False,
+    **plot_options: Any,  # noqa: ANN401
 ) -> dict[str, Any]:
     """Generate a DOE visualization.
 
@@ -108,6 +109,17 @@ def visualize_doe(  # noqa: PLR0913
         simultaneous one (Bonferroni's), which one run or more is beyond with that
         probability at most. A run beyond a limit takes its color, and ``data["metadata"]``
         lists those runs. The other plot types ignore it.
+    **plot_options
+        The options that only some plot types take:
+
+        - ``extent`` (float, or dict of one per factor): how far the grid of ``"contour"``,
+          ``"surface_3d"``, ``"prediction_variance"``, ``"desirability_contour"`` and
+          ``"overlay"`` reaches from the center, in coded units. By default each axis
+          covers every run in *design_data*, and at least -1 to 1.
+        - ``units`` (``"coded"`` or ``"actual"``), for ``"contour"``: the units its axes are
+          drawn in. *hold_values* and *design_data* stay in coded units.
+        - ``overlays``, for ``"contour"``: any of ``"stationary_point"`` and
+          ``"canonical_axes"``, from the canonical analysis of a second-order model.
 
     Returns
     -------
@@ -119,6 +131,8 @@ def visualize_doe(  # noqa: PLR0913
     ------
     ValueError
         If *backend* is not one of ``"both"``, ``"plotly"`` or ``"echarts"``.
+    TypeError
+        If *plot_options* holds an option the plot type does not take.
     """
     from process_improve.experiments.visualization.plots.registry import create_plot  # noqa: PLC0415
 
@@ -138,6 +152,7 @@ def visualize_doe(  # noqa: PLR0913
         model=model,
         region=region,
         studentized=studentized,
+        **plot_options,
     )
 
     spec = plot.to_spec()
