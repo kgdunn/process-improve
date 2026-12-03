@@ -39,6 +39,21 @@ The procedure, summarized:
    sequential replacement, so a design with many factors finishes in seconds
    rather than hours.
 
+The F-tests of steps 5 and 6 hold their level in the analyses where every main
+effect kept out of the pooled error is real: given that every other main effect
+was pooled, the pooled sum of squares is independent of what was pooled (Basu's
+theorem), so it is the error estimate it is taken for. A main effect found
+active by chance is different. It is found when the error estimate of step 2
+happens to be too small, and then the second-order tests, which divide by that
+estimate, reject several times more often than their level. Over all analyses
+of pure noise the tests therefore reject more often than their level: in 11%,
+17% and 27% at levels of 0.05, 0.10 and 0.20, for a 17-run definitive screening
+design of six factors with ``alpha_main=0.05``, and in 22%, 31% and 44% with
+``alpha_main=0.20``. ``second_order_p_values="simulated"`` replaces each
+p-value by the fraction of analyses of pure noise, run in the same stages, whose
+p-value is at most the one found. Those tests reject pure noise at their level,
+and reject less often than their level when main effects are active.
+
 A design run in blocks carries a difference between its blocks, which is neither
 error nor a second-order effect. The blocks are fitted as a fixed effect: they
 are part of the full model of step 2, so a block difference is not counted as
@@ -67,6 +82,7 @@ implementation of that published methodology.
 
 from __future__ import annotations
 
+import functools
 import heapq
 import itertools
 import math
@@ -93,6 +109,10 @@ _BLOCK = "Block"
 _EXHAUSTIVE_SUBSETS = 200_000
 #: How many of the best subsets of one size the search extends to the next, once it is past exhaustive.
 _BEAM = 100
+#: Where the p-values of the second-order tests come from: the F distribution, or analyses of noise.
+_SECOND_ORDER_P_VALUES = ("f", "simulated")
+#: Analyses of noise behind a simulated p-value.
+_NULL_DRAWS = 100_000
 
 
 @dataclass
@@ -122,15 +142,17 @@ class OmarsResult:
     updated_rmse : float
         Square root of the pooled error-variance estimate (step 4).
     second_order_overall_p_value : float
-        p-value of the overall second-order F-gate (step 5).  ``nan`` when the
-        analysis was main-effects only.
+        p-value of the overall second-order F-gate (step 5), from the F
+        distribution or simulated, as ``details["second_order_p_values"]``
+        says.  ``nan`` when the analysis was main-effects only.
     active_interactions : list[str]
         Two-factor interaction terms declared active, labeled ``"A:B"``.
     active_quadratics : list[str]
         Quadratic terms declared active, labeled ``"A^2"``.
     final_p_value : float
-        p-value of the final (failed) F-test that terminated the subset search.
-        ``nan`` when the second-order gate did not open.
+        p-value of the final (failed) F-test that terminated the subset search,
+        of the same kind as ``second_order_overall_p_value``.  ``nan`` when the
+        second-order gate did not open.
     subset_limit : int
         Maximum number of second-order terms the subset search was allowed to
         consider.
@@ -228,6 +250,7 @@ def _validate_options(
     max_subset_terms: int | None,
     quadratic_heredity: str,
     interaction_heredity: str,
+    second_order_p_values: str,
 ) -> None:
     """Raise ``ValueError`` for an option outside its range."""
     for name, value in alphas.items():
@@ -242,6 +265,9 @@ def _validate_options(
         raise ValueError(msg)
     if interaction_heredity not in _I_HEREDITY:
         msg = f"interaction_heredity must be one of {_I_HEREDITY}, got {interaction_heredity!r}."
+        raise ValueError(msg)
+    if second_order_p_values not in _SECOND_ORDER_P_VALUES:
+        msg = f"second_order_p_values must be one of {_SECOND_ORDER_P_VALUES}, got {second_order_p_values!r}."
         raise ValueError(msg)
 
 
@@ -374,6 +400,30 @@ def _subset_limit(
     return n_by_4, "run size divided by four"
 
 
+@functools.lru_cache(maxsize=64)
+def _noise_p_values(error_df: int, n_tested: int, alpha_main: float, numerator_df: int) -> np.ndarray:
+    """Return, sorted, the F-test p-value of a second-order test in each of many analyses of pure noise.
+
+    In a design with the OMARS structure the pieces of an analysis are independent: the error sum
+    of squares, the contrast of each main effect, and the sum of squares of the second-order
+    space. So each analysis is run on its pieces, not on responses: the ``n_tested`` main effects
+    are tested at ``alpha_main`` against the error, the ones found inactive are pooled into it,
+    and ``numerator_df`` degrees of freedom of noise are compared with the pooled variance.
+    """
+    from scipy.stats import f as f_dist  # noqa: PLC0415 - local import keeps scipy optional
+    from scipy.stats import t as t_dist  # noqa: PLC0415
+
+    rng = np.random.default_rng([error_df, n_tested, numerator_df])
+    error_ss = rng.chisquare(error_df, _NULL_DRAWS)
+    contrasts = rng.standard_normal((_NULL_DRAWS, n_tested))
+    t_crit = t_dist.ppf(1 - alpha_main / 2, error_df)
+    pooled = np.abs(contrasts) < t_crit * np.sqrt(error_ss / error_df)[:, None]
+    pooled_df = error_df + pooled.sum(axis=1)
+    pooled_variance = (error_ss + (contrasts**2 * pooled).sum(axis=1)) / pooled_df
+    f_stat = rng.chisquare(numerator_df, _NULL_DRAWS) / numerator_df / pooled_variance
+    return np.sort(f_dist.sf(f_stat, numerator_df, pooled_df))
+
+
 def _residual_ss(design: np.ndarray, response: np.ndarray) -> float:
     """Residual sum of squares of ``response`` regressed on ``design``."""
     beta, _, _, _ = np.linalg.lstsq(design, response, rcond=None)
@@ -381,12 +431,11 @@ def _residual_ss(design: np.ndarray, response: np.ndarray) -> float:
     return float((residual.T @ residual).item())
 
 
-def _best_subset_search(  # noqa: PLR0913
+def _best_subset_search(
     candidate: np.ndarray,
     labels: list[str],
     cy_second: np.ndarray,
-    error_variance: float,
-    error_df: int,
+    p_value: Callable[[float, int], float],
     full_so_rank: int,
     limit: int,
     alpha: float,
@@ -395,15 +444,14 @@ def _best_subset_search(  # noqa: PLR0913
 
     Grows the subset one term at a time, keeping the lowest-RSS subset of the
     current size, and stops once the residual second-order variation is no
-    longer significant at ``alpha`` (or the candidates are exhausted). A size
+    longer significant at ``alpha`` (or the candidates are exhausted);
+    ``p_value`` tests a residual sum of squares on its degrees of freedom. A size
     with at most :data:`_EXHAUSTIVE_SUBSETS` subsets is searched exhaustively.
     A larger size is searched by a beam: every one-term extension of the
     :data:`_BEAM` best subsets of the size before, the best of which is then
     refined by :func:`_swap_terms`. Returns the active labels, the p-value of
     the terminating F-test, and the largest size searched exhaustively.
     """
-    from scipy.stats import f as f_dist  # noqa: PLC0415 - local import keeps scipy optional
-
     n_runs, n_candidates = candidate.shape
     intercept = np.ones((n_runs, 1))
 
@@ -431,10 +479,8 @@ def _best_subset_search(  # noqa: PLR0913
         df_left = full_so_rank - size
         if df_left <= 0:
             break
-        f_stat = (best_rss / df_left) / error_variance
-        f_crit = f_dist.ppf(1 - alpha, dfn=df_left, dfd=error_df)
-        final_p_value = float(1 - f_dist.cdf(f_stat, df_left, error_df))
-        if size == n_candidates or f_stat < f_crit:
+        final_p_value = p_value(best_rss, df_left)
+        if size == n_candidates or final_p_value > alpha:
             break
 
     active = [labels[i] for i in best_combo]
@@ -471,6 +517,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     second_order: bool = True,
     max_subset_terms: int | None = None,
     blocks: pd.Series | np.ndarray | list | None = None,
+    second_order_p_values: str = "f",
 ) -> OmarsResult:
     """Analyze data from an OMARS design with the staged main-then-second-order protocol.
 
@@ -524,6 +571,19 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         with the rest of the structure. A design whose only repeated runs are
         one center run in each block then has no degrees of freedom for
         error: ``success`` is ``False``.
+    second_order_p_values : {"f", "simulated"}, optional
+        Where the p-values of the second-order tests (steps 5 and 6) come
+        from.  ``"f"`` (default) reads them from the F distribution, as the
+        published analysis does.  Such a test holds its level when every main
+        effect found active is real; a main effect found active by chance
+        comes with an error estimate that is too small, so over all analyses
+        of pure noise the test rejects more often than its level (27% for
+        20%, for a 17-run definitive screening design of six factors).
+        ``"simulated"`` gives each test the fraction of 100,000 analyses of pure
+        noise, run in the same stages with the same degrees of freedom, whose
+        F-test p-value is at most the one found.  It rejects pure noise at
+        its level, and rejects less often than its level when main effects
+        are active.  The main-effect tests are exact and do not change.
 
     Returns
     -------
@@ -535,8 +595,9 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     ValueError
         If inputs are malformed (non-numeric, contain missing values,
         mismatched lengths, unknown heredity option, unknown effect label, a
-        significance level outside (0, 1), or a negative ``max_subset_terms``),
-        or if ``blocks`` is given for a design that has a ``Block`` column.
+        significance level outside (0, 1), a negative ``max_subset_terms``, or
+        an unknown ``second_order_p_values``), or if ``blocks`` is given for a
+        design that has a ``Block`` column.
 
     Warns
     -----
@@ -562,6 +623,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         max_subset_terms,
         quadratic_heredity,
         interaction_heredity,
+        second_order_p_values,
     )
 
     from scipy.stats import f as f_dist  # noqa: PLC0415
@@ -673,6 +735,16 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
     pooled_variance = float((cy.T @ pooled_projection @ cy).item()) / pooled_df
     result.updated_error_df = int(pooled_df)
     result.updated_rmse = round(float(np.sqrt(pooled_variance)), 6)
+    result.details["second_order_p_values"] = second_order_p_values
+    n_tested = n_factors - len(set(force_main_effects))  # a forced main effect is never pooled
+
+    def p_value(sum_of_squares: float, df: int) -> float:
+        """Test ``df`` degrees of freedom of the second-order space against the pooled variance."""
+        from_f = float(1 - f_dist.cdf(sum_of_squares / df / pooled_variance, df, pooled_df))
+        if second_order_p_values == "f":
+            return from_f
+        null = _noise_p_values(int(error_df), n_tested, alpha_main, df)
+        return float(np.searchsorted(null, from_f, side="right") / null.size)
 
     # --- Step 5: overall second-order F-gate -----------------------------
     # The second-order space is what the second-order terms add beside the blocks: the response is
@@ -689,11 +761,10 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         result.second_order_overall_p_value = float("nan")
         return result
 
-    f_stat = (tss / full_so_rank) / pooled_variance
-    f_crit = f_dist.ppf(1 - alpha_second_overall, dfn=full_so_rank, dfd=pooled_df)
-    result.second_order_overall_p_value = round(float(1 - f_dist.cdf(f_stat, full_so_rank, pooled_df)), 6)
+    overall_p_value = p_value(tss, full_so_rank)
+    result.second_order_overall_p_value = round(overall_p_value, 6)
 
-    if f_stat < f_crit:
+    if overall_p_value > alpha_second_overall:
         # Gate stays shut: no active second-order effects.
         return result
 
@@ -730,8 +801,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         candidate,
         labels,
         cy_second,
-        pooled_variance,
-        pooled_df,
+        p_value,
         full_so_rank,
         limit,
         alpha_second_subset,

@@ -310,6 +310,67 @@ the budget: if it stops a solve, the result depends on the machine's speed, and
 seven factors the half-pool triples with each factor; pin ``n_runs`` or use
 ``model="main_quadratic"``, whose frontier is only :math:`2k + 1`.
 
+The level of the second-order tests
+-----------------------------------
+
+:func:`~process_improve.experiments.analyze_omars` tests the main effects against the
+error of the full second-order model, pools the main effects it finds inactive into
+that error, and tests the second-order terms against the pooled variance. The
+main-effect tests are exact. A second-order test holds its level in the analyses where
+every main effect found active is real: given that every other main effect was pooled,
+the pooled sum of squares does not depend on what was pooled.
+
+A main effect found active by chance is the exception. It is found when the error
+estimate happens to be too small, and the second-order tests divide by that estimate,
+so they then reject several times more often than their level (in 48% of such analyses
+at a level of 5%, for the first design below). Over all analyses of pure noise the
+second-order tests reject more often than their level:
+
+.. list-table:: Fraction of analyses of pure noise in which the overall second-order test rejects
+   :header-rows: 1
+   :widths: 40 15 15 15 15
+
+   * - Design
+     - ``alpha_main``
+     - At 0.05
+     - At 0.10
+     - At 0.20
+   * - Definitive screening design, 6 factors, 17 runs
+     - 0.05
+     - 0.11
+     - 0.17
+     - 0.27
+   * - Definitive screening design, 6 factors, 17 runs
+     - 0.20
+     - 0.22
+     - 0.31
+     - 0.44
+   * - OMARS design, 5 factors, 31 runs
+     - 0.05
+     - 0.08
+     - 0.14
+     - 0.26
+
+The excess grows with ``alpha_main``, because a looser main-effect test finds more main
+effects by chance, and it is larger with few degrees of freedom for error.
+
+``second_order_p_values="simulated"`` gives each second-order test the fraction of 100,000
+analyses of pure noise, run in the same stages with the same degrees of freedom, whose
+F-test p-value is at most the one found. These tests reject pure noise at their level.
+They reject less often than their level when main effects are active, as fewer main
+effects are then pooled than in the analyses of noise: the simulated p-value is the
+cautious one of the two, and is never below the F-test's.
+
+.. code-block:: python
+
+   # The blocked runs and their response, from the quick start.
+   by_f = analyze_omars(runs, y)
+   simulated = analyze_omars(runs, y, second_order_p_values="simulated")
+   print(by_f.second_order_overall_p_value, simulated.second_order_overall_p_value)  # 0.03282 0.07781
+
+A main effect whose p-value is close to ``alpha_main`` is the sign to look for: if it is
+not real, the second-order terms found beside it may not be either.
+
 Limitations
 -----------
 
