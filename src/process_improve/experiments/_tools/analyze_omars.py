@@ -62,6 +62,14 @@ class AnalyzeOmarsInput(BaseModel):
     max_subset_terms: int | None = Field(
         None, ge=0, description="Most second-order terms the subset search may hold. Default: chosen from the design."
     )
+    second_order_p_values: Literal["f", "simulated"] = Field(
+        "f",
+        description=(
+            "'f' reads the p-values of the second-order tests from the F distribution. Those tests reject pure "
+            "noise more often than their level when a main effect was found active by chance. 'simulated' takes "
+            "them from analyses of pure noise run in the same stages: they reject pure noise at their level."
+        ),
+    )
 
 
 def _model_formula(response: str, result: Any) -> str | None:  # noqa: ANN401
@@ -131,6 +139,7 @@ def analyze_omars_tool(spec: AnalyzeOmarsInput) -> dict[str, Any]:
             second_order=spec.second_order,
             max_subset_terms=spec.max_subset_terms,
             blocks=df.get("Block"),
+            second_order_p_values=spec.second_order_p_values,
         )
         output = {"factor_names": names, "response_name": spec.response_column, **dataclasses.asdict(result)}
         output["model_formula"] = _model_formula(spec.response_column, result) if result.success else None
