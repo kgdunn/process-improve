@@ -197,6 +197,10 @@ class BasePlot(ABC):
         reaches from the center, in coded units: one number for both axes, or one per
         factor. By default each axis covers every run in ``design_data``, the axial runs
         of a composite design included, and at least -1 to 1. The other plots ignore it.
+    studentized : bool
+        Whether the two residual plots (against the fitted values and against run order) draw
+        each run's externally studentized residual, with the limits to judge it by, in place of
+        its residual. The other plots ignore it.
     """
 
     def __init__(  # noqa: PLR0913
@@ -213,6 +217,7 @@ class BasePlot(ABC):
         model: str | None = None,
         region: DesignRegion | dict[str, Any] | None = None,
         extent: float | dict[str, float] | None = None,
+        studentized: bool = False,
     ) -> None:
         _check_probability("confidence_level", confidence_level)
         self.analysis_results = analysis_results or {}
@@ -227,6 +232,7 @@ class BasePlot(ABC):
         self.model = model
         self.region = region
         self.extent = extent
+        self.studentized = studentized
 
     @abstractmethod
     def to_spec(self) -> ChartSpec:

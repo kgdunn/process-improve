@@ -60,6 +60,7 @@ class DOEPlotType(str, Enum):
     perturbation = "perturbation"
 
     # Diagnostic plots
+    actual_vs_predicted = "actual_vs_predicted"
     residuals_vs_fitted = "residuals_vs_fitted"
     normal_probability = "normal_probability"
     residuals_vs_order = "residuals_vs_order"
