@@ -11,6 +11,11 @@ result carries the power against the sample size as well, for a plot.
 
 Unless ``samples`` says otherwise, a function compares two samples of ``n`` observations each.
 
+Two more plan a test that demonstrates a reliability, and solve in the same way:
+:func:`reliability_demonstration` the number of units that must come through a test with few
+failures or none, and :func:`mtbf_demonstration` the time on test for a mean time between failures.
+Each carries the probability of passing against the true reliability.
+
 The power of the one-way analysis of variance is :func:`~process_improve.univariate.classical.one_way_power`.
 
 Examples
@@ -47,6 +52,8 @@ _CURVE_POINTS = 40
 _FAR = 10.0
 #: A probability too small to count: a chi-square variable is taken to lie between its two quantiles of it.
 _NEGLIGIBLE = 1e-16
+#: The curve of a demonstration test runs to the reliability at which the test is passed this often.
+_NEARLY_ALWAYS = 0.99
 _ROOT_2_PI = math.sqrt(2 * math.pi)
 
 
@@ -651,4 +658,268 @@ def equivalence_test_power(
         "samples": samples,
         "alpha": alpha,
         "curve": test.curve(n, margin),
+    }
+
+
+def _check_demonstration(failures: int, conflevel: float | None, **positive: float | None) -> None:
+    """Refuse failures that are not a whole number from 0, a level outside (0, 1), and a value that is not positive."""
+    if not (isinstance(failures, numbers.Integral) and failures >= 0):
+        raise ValueError(f"failures must be a whole number of at least 0; got {failures!r}.")
+    if conflevel is not None:
+        _check_probability("conflevel", conflevel)
+    for name, value in positive.items():
+        if value is not None and not (value > 0 and math.isfinite(value)):
+            raise ValueError(f"{name} must be positive; got {value!r}.")
+
+
+def _none_or_all(**values: object) -> ValueError:
+    """Return the refusal of arguments of which not exactly one was left to solve for."""
+    *first, last = values
+    given = ", ".join(f"{name}={value!r}" for name, value in values.items())
+    return ValueError(f"Leave exactly one of {', '.join(first)} and {last} as None, to be solved for; got {given}.")
+
+
+def reliability_demonstration(
+    n: int | None = None,
+    conflevel: float | None = None,
+    reliability: float | None = None,
+    *,
+    failures: int = 0,
+    lives: float | None = 1.0,
+    shape: float = 1.0,
+) -> dict[str, Any]:
+    r"""Solve a reliability demonstration test for its units, its confidence, the reliability it shows, or its length.
+
+    Leave one of ``n``, ``conflevel`` and ``reliability`` as ``None``; it is found from the other two.
+    Or give all three and ``lives=None``: the length of each unit's test is found.
+
+    ``n`` units go on test, and the test is passed when at most ``failures`` of them fail. A
+    passed test shows, with confidence :math:`C` (``conflevel``), that the reliability is at
+    least :math:`R` (``reliability``): were it any lower, the test would be passed with a
+    probability below :math:`1 - C`. The number that fail is binomial, so with no failures allowed
+    :math:`n = \ln(1 - C) / \ln R`, rounded up: the success-run plan.
+
+    Parameters
+    ----------
+    n : int, optional
+        The units on test; more than ``failures``.
+    conflevel : float, optional
+        The confidence with which a passed test shows the reliability.
+    reliability : float, optional
+        The reliability to show: the probability that a unit survives one life.
+    failures : int, default 0
+        The failures a passed test may have.
+    lives : float, optional, default 1.0
+        The length of each unit's test, in lives: multiples of the time at which the reliability
+        is stated. Any value but 1 takes the times to failure to follow a Weibull distribution.
+        Pass ``None``, with ``n``, ``conflevel`` and ``reliability`` given, to have it solved for.
+    shape : float, default 1.0
+        The shape of that Weibull distribution, known from past tests; 1 is the exponential
+        distribution. A unit survives its test with probability
+        :math:`R^{\text{lives}^{\text{shape}}}`. It has no effect when ``lives`` is 1, and the
+        plan then assumes no distribution.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``conflevel``, ``reliability`` and ``lives``, one of them solved for
+        (``solved_for`` names it) and the others as given; ``failures`` and ``shape`` as given;
+        ``survival_on_test``, the probability that a unit of that reliability survives its test;
+        and ``curve``, the probability of passing at a range of true reliabilities, as a list of
+        ``{"reliability": ..., "pass_probability": ...}``, from the reliability shown to the one
+        at which the test is passed 99 times in 100.
+
+        A solved ``n`` is the smallest that reaches the confidence asked for, and ``conflevel``
+        is then the confidence it reaches. A solved ``reliability`` is the highest that the test
+        shows with that confidence: the lower confidence limit of Clopper and Pearson, when the
+        test is just passed. A solved ``lives`` is the shortest test of that many units that
+        shows the reliability, and it reaches the confidence exactly.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``conflevel``, ``reliability`` and ``lives`` is ``None``; if
+        a value is out of its range; or if no number of units up to :data:`MOST_OBSERVATIONS`
+        reaches the confidence.
+
+    Notes
+    -----
+    ``curve`` shows what the test asks of the units. A test with no failures allowed is the
+    shortest, and units that just have the reliability to show pass it with a probability of
+    only :math:`1 - C`; units must be far better than that to pass it often. Allowing
+    failures takes more units and passes good ones more often.
+
+    A longer test of fewer units rests on the shape: with a shape above 1, units wear out, and
+    ``lives`` above 1 counts for more than its length.
+
+    Examples
+    --------
+    How many units, with none failing, show a reliability of 0.95 with a confidence of 0.90?
+
+    >>> found = reliability_demonstration(conflevel=0.90, reliability=0.95)
+    >>> found["n"], round(found["conflevel"], 4)
+    (45, 0.9006)
+
+    With one failure allowed:
+
+    >>> reliability_demonstration(conflevel=0.90, reliability=0.95, failures=1)["n"]
+    77
+
+    Twelve units, each tested for two lives, with times to failure known to follow a Weibull
+    distribution of shape 2: no failure shows the same.
+
+    >>> found = reliability_demonstration(n=12, conflevel=0.90, lives=2.0, shape=2.0)
+    >>> round(found["reliability"], 4)
+    0.9532
+
+    Only ten units are at hand. How long must each run, with none failing, to show 0.95?
+
+    >>> found = reliability_demonstration(n=10, conflevel=0.90, reliability=0.95, lives=None, shape=2.0)
+    >>> round(found["lives"], 3)
+    2.119
+    """
+    _check_demonstration(failures, conflevel, lives=lives, shape=shape)
+    if n is not None and not (isinstance(n, numbers.Integral) and n > failures):
+        raise ValueError(f"n must be a whole number above failures ({failures}); got {n!r}.")
+    if reliability is not None:
+        _check_probability("reliability", reliability)
+
+    def confidence(size: Any, reliability: Any, exponent: float) -> Any:  # noqa: ANN401 - numbers, or arrays of them
+        """Return the probability that more than ``failures`` of ``size`` units fail on test."""
+        return stats.binom.sf(failures, size, -np.expm1(exponent * np.log(reliability)))
+
+    if n is not None and conflevel is not None and reliability is not None and lives is None:
+        solved_for = "lives"
+        # The units that fail on test are at most this fraction, with that confidence; the test is as long as
+        # it takes units of the reliability to show to fail that often. ``log1p`` keeps a small fraction exact.
+        fail_on_test = stats.beta.ppf(conflevel, failures + 1, n - failures)
+        lives = float((math.log1p(-fail_on_test) / math.log(reliability)) ** (1 / shape))
+    elif lives is None:
+        raise _none_or_all(n=n, conflevel=conflevel, reliability=reliability, lives=lives)
+    elif n is not None and reliability is not None and conflevel is None:
+        solved_for = "conflevel"
+        conflevel = float(confidence(n, reliability, lives**shape))
+    elif n is not None and conflevel is not None and reliability is None:
+        solved_for = "reliability"
+        reliability = float(stats.beta.ppf(1 - conflevel, n - failures, failures + 1) ** (lives**-shape))
+    elif conflevel is not None and reliability is not None and n is None:
+        solved_for = "n"
+        wanted, shown, on_test = conflevel, reliability, lives**shape
+        n = _smallest_n(
+            lambda size: bool(confidence(size, shown, on_test) >= wanted), failures + 1, f"a confidence of {conflevel}"
+        )
+        conflevel = float(confidence(n, shown, on_test))
+    else:
+        raise _none_or_all(n=n, conflevel=conflevel, reliability=reliability, lives=lives)
+    exponent = lives**shape
+    passed_nearly_always = stats.beta.ppf(_NEARLY_ALWAYS, n - failures, failures + 1) ** (1 / exponent)
+    # Evenly spaced in the logarithm of the unreliability, which is where the curve bends.
+    true = 1 - np.geomspace(1 - reliability, min(1 - reliability, 1 - passed_nearly_always), _CURVE_POINTS)
+    return {
+        "n": int(n),
+        "conflevel": conflevel,
+        "reliability": float(reliability),
+        "solved_for": solved_for,
+        "failures": int(failures),
+        "lives": lives,
+        "shape": shape,
+        "survival_on_test": float(reliability**exponent),
+        "curve": [
+            {"reliability": float(r), "pass_probability": float(p)}
+            for r, p in zip(true, 1 - confidence(n, true, exponent), strict=True)
+        ],
+    }
+
+
+def mtbf_demonstration(
+    test_time: float | None = None,
+    conflevel: float | None = None,
+    mtbf: float | None = None,
+    *,
+    failures: int = 0,
+) -> dict[str, Any]:
+    r"""Solve a test of a mean time between failures for its length, its confidence, or the mean it shows.
+
+    Leave one of ``test_time``, ``conflevel`` and ``mtbf`` as ``None``; it is found from the other two.
+
+    Equipment runs for ``test_time`` in all, each failure repaired, and the test is passed when at
+    most ``failures`` occur. With a constant failure rate their number is Poisson, with a mean of
+    the test time over the mean time between failures. A passed test then shows, with confidence
+    ``conflevel``, a mean time between failures of at least ``mtbf``, and the three are tied by
+    :math:`T = M \chi^2_{C;\,2(r + 1)} / 2`, with the chi-square quantile at the confidence.
+
+    Parameters
+    ----------
+    test_time : float, optional
+        The time on test, of all the equipment together: ten machines for 100 hours are 1000 hours.
+    conflevel : float, optional
+        The confidence with which a passed test shows the mean time between failures.
+    mtbf : float, optional
+        The mean time between failures to show, in the units of ``test_time``.
+    failures : int, default 0
+        The failures a passed test may have.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``test_time``, ``conflevel`` and ``mtbf``, one of them solved for (``solved_for`` names
+        it) and the others as given; ``failures`` as given; ``factor``, the test time over the
+        mean time between failures; and ``curve``, the probability of passing at a range of true
+        means, as a list of ``{"mtbf": ..., "pass_probability": ...}``, from the mean shown to
+        the one at which the test is passed 99 times in 100.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``test_time``, ``conflevel`` and ``mtbf`` is ``None``, or if a value
+        is out of its range.
+
+    Notes
+    -----
+    A test with no failures allowed is the shortest, and ``curve`` shows its price: equipment
+    whose mean is several times the one to show still fails it often. A constant failure rate
+    is the assumption that lets ten machines for 100 hours stand for one machine for 1000.
+
+    Examples
+    --------
+    A mean time between failures of 200 hours, at a confidence of 0.90, with up to four failures
+    allowed, takes 1598 hours; with none allowed, 460 (NIST e-Handbook, section 8.3.1.1).
+
+    >>> round(mtbf_demonstration(conflevel=0.90, mtbf=200, failures=4)["test_time"], 1)
+    1598.7
+    >>> found = mtbf_demonstration(conflevel=0.90, mtbf=200)
+    >>> round(found["test_time"], 1), round(found["factor"], 2)
+    (460.5, 2.3)
+
+    What 1300 hours with one failure allowed show, at a confidence of 0.80:
+
+    >>> round(mtbf_demonstration(test_time=1300, conflevel=0.80, failures=1)["mtbf"], 1)
+    434.2
+    """
+    _check_demonstration(failures, conflevel, test_time=test_time, mtbf=mtbf)
+    df = 2 * (failures + 1)
+    if test_time is not None and mtbf is not None and conflevel is None:
+        solved_for = "conflevel"
+        conflevel = float(stats.chi2.cdf(2 * test_time / mtbf, df))
+    elif test_time is not None and conflevel is not None and mtbf is None:
+        solved_for = "mtbf"
+        mtbf = float(2 * test_time / stats.chi2.ppf(conflevel, df))
+    elif conflevel is not None and mtbf is not None and test_time is None:
+        solved_for = "test_time"
+        test_time = float(mtbf * stats.chi2.ppf(conflevel, df) / 2)
+    else:
+        raise _none_or_all(test_time=test_time, conflevel=conflevel, mtbf=mtbf)
+    passed_nearly_always = 2 * test_time / stats.chi2.ppf(1 - _NEARLY_ALWAYS, df)
+    true = np.geomspace(mtbf, max(mtbf, passed_nearly_always), _CURVE_POINTS)
+    return {
+        "test_time": float(test_time),
+        "conflevel": conflevel,
+        "mtbf": float(mtbf),
+        "solved_for": solved_for,
+        "failures": int(failures),
+        "factor": float(test_time / mtbf),
+        "curve": [
+            {"mtbf": float(m), "pass_probability": float(p)}
+            for m, p in zip(true, stats.chi2.sf(2 * test_time / true, df), strict=True)
+        ],
     }
