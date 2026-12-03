@@ -25,6 +25,22 @@ from process_improve.visualization.spec import (
 from process_improve.visualization.types import AnnotationType, MarkType
 
 
+def _every_category(n_categories: int, *, slant: bool) -> dict[str, Any]:
+    """Return an axis label that names every category: ECharts leaves out those it finds no room for.
+
+    On an axis across the page (``slant``), many names are written at a slant so that they fit.
+    """
+    return {"interval": 0, "rotate": 45 if slant and n_categories > 8 else 0}
+
+
+def _on_a_category(item: object) -> bool:
+    """Report whether a mark line's item is placed on a whole category, where ECharts draws it."""
+    if not isinstance(item, dict):
+        return True
+    place = item.get("xAxis", item.get("yAxis"))
+    return not isinstance(place, float) or place.is_integer()
+
+
 class EChartsAdapter(AbstractAdapter):
     """Translate a :class:`ChartSpec` to an ECharts option dict."""
 
@@ -128,7 +144,7 @@ class EChartsAdapter(AbstractAdapter):
             option["grid"] = {"containLabel": True}
             heatmap = next((layer for layer in panel.layers if layer.mark == MarkType.heatmap), None)
             if heatmap is not None:
-                self._heatmap_axes(option, heatmap)
+                self._heatmap_axes(option, heatmap, panel.backend_hints.get("label_every_category", ""))
             if panel.backend_hints.get("own_frame"):
                 self._own_frame(option, panel)
 
@@ -163,15 +179,18 @@ class EChartsAdapter(AbstractAdapter):
         option["grid"] = {"left": (panel.width - width) / 2, "top": top, "width": width, "height": height}
         option["tooltip"] = {"trigger": "item"}
 
-    def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec) -> None:
+    def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec, every: str) -> None:
         """Give a heatmap's panel category axes from its grid, and the color scale ECharts needs to draw it.
 
-        ``zmin`` and ``zmax`` in the layer's style fix the scale; otherwise it spans the values.
+        ``zmin`` and ``zmax`` in the layer's style fix the scale; otherwise it spans the values. ``colorscale``
+        gives its colors, as it does in Plotly. ``every`` names the axes that label each category.
         """
         style = layer.style
         values = [v for row in style.get("z_matrix", []) for v in row if v is not None and math.isfinite(v)]
-        option["xAxis"] = {"type": "category", "data": list(style.get("x_grid", [])), "name": option["xAxis"]["name"]}
-        option["yAxis"] = {"type": "category", "data": list(style.get("y_grid", [])), "name": option["yAxis"]["name"]}
+        for key, grid in (("xAxis", "x_grid"), ("yAxis", "y_grid")):
+            option[key] = {"type": "category", "data": list(style.get(grid, [])), "name": option[key]["name"]}
+            if key[0] in every:
+                option[key]["axisLabel"] = _every_category(len(option[key]["data"]), slant=key == "xAxis")
         option["tooltip"] = {"trigger": "item"}
         option["visualMap"] = {
             "min": style.get("zmin", min(values, default=0.0)),
@@ -181,6 +200,15 @@ class EChartsAdapter(AbstractAdapter):
             "left": "center",
             "bottom": 0,
         }
+        if "colorscale" in style:  # stops at even steps, as the library's scales are
+            option["visualMap"]["inRange"] = {"color": [colour for _, colour in style["colorscale"]]}
+        # ECharts rounds a place on a category axis to a whole category, so a line between two categories would be
+        # drawn through the middle of one. shortcut: such a line is left out; draw it as a graphic element, placed
+        # in pixels, when a chart needs it in ECharts.
+        for series in option["series"]:
+            if "markLine" in series:
+                kept = [item for item in series["markLine"]["data"] if _on_a_category(item)]
+                series["markLine"]["data"] = kept
 
     # ------------------------------------------------------------------
     # Multi-panel rendering
@@ -684,10 +712,8 @@ class EChartsAdapter(AbstractAdapter):
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
                 axis["data"] = [row[first.x.field] for row in first.data]
-                if panel.backend_hints.get("label_every_category"):
-                    # ECharts leaves out the labels it finds no room for: name every category, at a slant when
-                    # there are many.
-                    axis["axisLabel"] = {"interval": 0, "rotate": 45 if len(axis["data"]) > 8 else 0}
+                if "x" in panel.backend_hints.get("label_every_category", ""):
+                    axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
             else:
                 axis["type"] = "value"
         else:
