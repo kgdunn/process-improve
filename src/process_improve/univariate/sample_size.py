@@ -16,9 +16,10 @@ Two more plan a test that demonstrates a reliability, and solve in the same way:
 failures or none, and :func:`mtbf_demonstration` the time on test for a mean time between failures.
 Each carries the probability of passing against the true reliability.
 
-An exact test of counts is planned by :func:`rate_test_power`: the rate of events in one sample
-against a stated rate, or in two samples against each other. Its power does not rise steadily with
-the sample size, so the sample size it finds is the one from which every larger one has the power.
+Exact tests of counts are planned by :func:`rate_test_power`, for the rate of events, and by
+:func:`proportion_test_power`, for the proportion of units that count: one sample against a stated
+value, or two samples against each other. Their power does not rise steadily with the sample size,
+so the sample size found is the one from which every larger one has the power.
 
 Two plan a confidence interval instead of a test: :func:`mean_interval_precision` the sample size
 at which the interval of a mean is as narrow as asked, with a stated probability, and
@@ -71,6 +72,10 @@ _MOST_CELLS = 2_000_000
 _MOST_EVENTS = 2_000_000
 #: A margin for rounding, on a bound that has to be on the safe side of a power.
 _ROUNDING = 1e-12
+#: A tail this near to the level, as a fraction of it, is at the level: a sum of a tail is good to about 1e-13.
+_TIE = 1e-9
+#: The sizes below a stop, in the search for a size of two samples of a proportion, whose power is bounded there.
+_AT_A_STOP = 64
 #: The curve of a demonstration test runs to the reliability at which the test is passed this often.
 _NEARLY_ALWAYS = 0.99
 _ROOT_2_PI = math.sqrt(2 * math.pi)
@@ -375,27 +380,101 @@ def _likely_counts(low: float, high: float) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class _RateTest(_Test):
+class _CountTest(_Test):
+    """An exact test of a count; the null hypothesis puts its effect, a rate or a proportion, at ``reference``.
+
+    The test of one sample, by its total, is here, with the two ways to a sample size. A subclass
+    gives the distribution of that total, the divergence that bounds a sample size, and the test
+    of two samples.
+    """
+
+    reference: float
+    least_n: ClassVar[int] = 1
+
+    @property
+    def no_effect(self) -> float:
+        """The value the null hypothesis gives the effect."""
+        return self.reference
+
+    def total(self, sizes: Any, value: float) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the distribution of the total of one sample of each of ``sizes``, at ``value`` of the effect."""
+        raise NotImplementedError
+
+    def divergence(self, cut: Any, value: float) -> Any:  # noqa: ANN401 - cuts, and a divergence for each
+        """Return the divergence of one unit at the value ``cut`` of the effect from one at ``value``."""
+        raise NotImplementedError
+
+    def of_two(self, sizes: np.ndarray, effect: float) -> np.ndarray:
+        """Return the power with two samples of each of ``sizes``, which are near each other."""
+        raise NotImplementedError
+
+    def kept_two(self, effect: float, power: float) -> int:
+        """Return the smallest size of two samples from which every larger one has ``power``."""
+        raise NotImplementedError
+
+    def critical(self, sizes: Any) -> tuple[Any, Any]:  # noqa: ANN401 - a size, or an array of them
+        """Return the least total of one sample that is significant above, and the most that is below.
+
+        Each is ``None`` on a side the test does not look at.
+        """
+        null, tail = self.total(sizes, self.reference), self.tail * (1 + _TIE)
+        return (
+            _reject_from(null, tail) if self.alternative != "less" else None,
+            _reject_to(null, tail) if self.alternative != "greater" else None,
+        )
+
+    def rejected(self, true: Any, from_count: Any, to_count: Any) -> Any:  # noqa: ANN401 - a distribution, counts
+        """Return the probability, under ``true``, of ``from_count`` or more, or of ``to_count`` or fewer."""
+        above = true.sf(from_count - 1) if self.alternative != "less" else 0.0
+        return above + (true.cdf(to_count) if self.alternative != "greater" else 0.0)
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        """Return the probability that the count, or the pair of counts, is significant."""
+        sizes = np.asarray(n, dtype=float)
+        if self.n_samples == 1:
+            return self.rejected(self.total(sizes, effect), *self.critical(sizes))
+        if sizes.ndim:
+            return np.array([self.power(size, effect) for size in sizes])
+        return float(self.of_two(sizes.reshape(1), effect)[0])
+
+    def smallest_n(self, effect: float, power: float) -> int:
+        """Return the smallest sample size from which every larger one has ``power``.
+
+        The power of a test of counts falls each time the count it takes to reject moves up by
+        one, so a size that has the power can be followed by one that lacks it. A size from
+        which all have it is found first, by a bound; the search then runs down from it to the
+        last size that lacks the power.
+        """
+        if self.n_samples == 1:
+            top = _kept_by(self.divergence, self.reference, effect, self.tail, power)
+            if top > 3 * MOST_OBSERVATIONS:  # the search would be longer than it is worth
+                raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep a power of {power}.")
+            n = _kept_from(lambda sizes: self.power(sizes.astype(float), effect) >= power, top, 1, _AT_ONCE)
+        else:
+            n = self.kept_two(effect, power)
+        if n > MOST_OBSERVATIONS:
+            raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep a power of {power}.")
+        return n
+
+
+@dataclass(frozen=True)
+class _RateTest(_CountTest):
     """An exact test of the rate of a Poisson count; its effect is the rate, which the null hypothesis puts at another.
 
     One sample is tested by its count, which is Poisson. Two are tested by the count of the second
     among the events of both, which is binomial with a proportion of one half when the rates are equal.
     """
 
-    reference_rate: float
     effect: ClassVar[str] = "rate"
-    least_n: ClassVar[int] = 1
     at_alpha: ClassVar[str] = "the most the test reaches when the rate is the reference rate"
 
-    @property
-    def no_effect(self) -> float:
-        """The rate of the null hypothesis."""
-        return self.reference_rate
+    def total(self, sizes: Any, value: float) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the Poisson distribution of the events in ``sizes`` units, at the rate ``value``."""
+        return stats.poisson(sizes * value)
 
-    def rejected(self, true: Any, from_count: Any, to_count: Any) -> Any:  # noqa: ANN401 - a distribution, counts
-        """Return the probability, under ``true``, of ``from_count`` or more, or of ``to_count`` or fewer."""
-        above = true.sf(from_count - 1) if self.alternative != "less" else 0.0
-        return above + (true.cdf(to_count) if self.alternative != "greater" else 0.0)
+    def divergence(self, cut: Any, value: float) -> Any:  # noqa: ANN401 - cuts, and a divergence for each
+        """Return the divergence of a unit at the rate ``cut`` from one at the rate ``value``."""
+        return _poisson_divergence(cut, value)
 
     def at_events(self, events: Any, effect: float) -> Any:  # noqa: ANN401 - counts, and a power for each
         """Return the power of the test of two samples, given the number of events in both.
@@ -403,7 +482,7 @@ class _RateTest(_Test):
         The null distribution is symmetric, so the counts that are significant below mirror those above.
         """
         from_count = _reject_from(stats.binom(events, 0.5), self.tail)
-        true = stats.binom(events, effect / (self.reference_rate + effect))
+        true = stats.binom(events, effect / (self.reference + effect))
         return self.rejected(true, from_count, events - from_count)
 
     def of_two(self, sizes: np.ndarray, effect: float) -> np.ndarray:
@@ -411,77 +490,253 @@ class _RateTest(_Test):
 
         The events in both are Poisson, so the power is the mean of :meth:`at_events` over their number.
         """
-        means = sizes * (self.reference_rate + effect)
+        means = sizes * (self.reference + effect)
         events = _likely_counts(float(means.min()), float(means.max()))
         return stats.poisson.pmf(events, means[:, None]) @ self.at_events(events, effect)
 
-    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
-        """Return the probability that the count, or the pair of counts, is significant."""
-        sizes = np.asarray(n, dtype=float)
-        if self.n_samples == 1:
-            null = stats.poisson(sizes * self.reference_rate)
-            from_count = _reject_from(null, self.tail) if self.alternative != "less" else None
-            to_count = _reject_to(null, self.tail) if self.alternative != "greater" else None
-            return self.rejected(stats.poisson(sizes * effect), from_count, to_count)
-        if sizes.ndim:
-            return np.array([self.power(size, effect) for size in sizes])
-        return float(self.of_two(sizes.reshape(1), effect)[0])
-
     def smallest_effect(self, n: int, power: float) -> float:
         """Return the rate, nearest to the reference rate, that ``n`` units in each sample detect with ``power``."""
-        low, high = (0.0, self.reference_rate) if self.side < 0 else (self.reference_rate, 2 * self.reference_rate)
+        low, high = (0.0, self.reference) if self.side < 0 else (self.reference, 2 * self.reference)
         if self.side < 0 and self.power(n, 0.0) < power:
             raise ValueError(
-                f"No rate below reference_rate={self.reference_rate!r} is detected with a power of {power} "
+                f"No rate below reference_rate={self.reference!r} is detected with a power of {power} "
                 f"by n={n!r}: a count of zero is significant too seldom, or never."
             )
         while self.side > 0 and self.power(n, high) < power:
             high *= 2
-        return float(
-            optimize.brentq(lambda rate: self.power(n, rate) - power, low, high, xtol=1e-13 * self.reference_rate)
-        )
+        return float(optimize.brentq(lambda rate: self.power(n, rate) - power, low, high, xtol=1e-13 * self.reference))
 
-    def smallest_n(self, effect: float, power: float) -> int:
-        """Return the smallest number of units from which every larger number has ``power``.
+    def kept_two(self, effect: float, power: float) -> int:
+        """Return the smallest number of units in two samples from which every larger number has ``power``.
 
-        The power of a test of counts falls each time the count it takes to reject moves up by
-        one, so a number that has the power can be followed by one that lacks it. A number from
-        which all have it is found first, by a bound; the search then runs down from it to the
-        last number that lacks the power.
+        Given the events in both samples the test is one of a binomial count, whatever the number
+        of units. So a floor under the power that does not fall as the samples grow comes from the
+        least power given that number of events or more.
         """
         wanted = f"a power of {power}"
-        if self.n_samples == 1:
-            top = _kept_by(_poisson_divergence, self.reference_rate, effect, self.tail, power)
-            if top > 3 * MOST_OBSERVATIONS:  # the search would be longer than it is worth
-                raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep {wanted}.")
-            at_once = _AT_ONCE
-        else:
-            # A power above the one asked for, which the test has given any number of events from a bound on.
-            surely = 1 - (1 - power) / 2
-            proportion, both = effect / (self.reference_rate + effect), self.reference_rate + effect
-            bound = _kept_by(_binomial_divergence, 0.5, proportion, self.tail, surely)
-            if bound > _MOST_EVENTS:
-                raise ValueError(
-                    f"No sample size was found to keep {wanted}: the search works with {_MOST_EVENTS:,} events "
-                    f"at most, and a bound on those needed is {bound:,}."
-                )
-            # The least power given that number of events or more: it does not fall as the events grow.
-            least = np.minimum(np.minimum.accumulate(self.at_events(np.arange(bound), effect)[::-1])[::-1], surely)
+        # A power above the one asked for, which the test has given any number of events from a bound on.
+        surely = 1 - (1 - power) / 2
+        proportion, both = effect / (self.reference + effect), self.reference + effect
+        bound = _kept_by(_binomial_divergence, 0.5, proportion, self.tail, surely)
+        if bound > _MOST_EVENTS:
+            raise ValueError(
+                f"No sample size was found to keep {wanted}: the search works with {_MOST_EVENTS:,} events "
+                f"at most, and a bound on those needed is {bound:,}."
+            )
+        # The least power given that number of events or more: it does not fall as the events grow.
+        least = np.minimum(np.minimum.accumulate(self.at_events(np.arange(bound), effect)[::-1])[::-1], surely)
 
-            def at_least(size: int) -> float:
-                """Return a lower bound of the power, which does not fall as the samples grow."""
-                events = _likely_counts(size * both, size * both)
-                events = events[events < bound].astype(int)
-                seldom = stats.poisson.sf(bound - 1, size * both)
-                return float(stats.poisson.pmf(events, size * both) @ least[events] + surely * seldom)
+        def at_least(size: int) -> float:
+            """Return a lower bound of the power, which does not fall as the samples grow."""
+            events = _likely_counts(size * both, size * both)
+            events = events[events < bound].astype(int)
+            seldom = stats.poisson.sf(bound - 1, size * both)
+            return float(stats.poisson.pmf(events, size * both) @ least[events] + surely * seldom)
 
-            top = _smallest_n(lambda size: at_least(size) >= power + _ROUNDING, 1, wanted)
-            at_once = max(1, _MOST_CELLS // _likely_counts(top * both, top * both).size)
-        reached = self.power if self.n_samples == 1 else self.of_two
-        n = _kept_from(lambda sizes: reached(sizes.astype(float), effect) >= power, top, 1, at_once)
-        if n > MOST_OBSERVATIONS:
-            raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} was found to keep {wanted}.")
-        return n
+        top = _smallest_n(lambda size: at_least(size) >= power + _ROUNDING, 1, wanted)
+        at_once = max(1, _MOST_CELLS // _likely_counts(top * both, top * both).size)
+        return _kept_from(lambda sizes: self.of_two(sizes.astype(float), effect) >= power, top, 1, at_once)
+
+
+def _binomial_counts(n: int, proportion: float) -> tuple[int, int]:
+    """Return the least and the most that a binomial count of ``n`` takes, but for 1e-17 of the time."""
+    reach = 9 * math.sqrt(n * proportion * (1 - proportion)) + 9
+    return max(0, math.floor(n * proportion - reach)), min(n, math.ceil(n * proportion + reach))
+
+
+def _fisher_most_first(n: float, tail: float, low: int, high: int) -> np.ndarray:
+    r"""Return the most of the first of two samples of ``n`` that is significant, for each total of the two counts.
+
+    The totals run from ``low`` to ``high``, and the test is Fisher's exact test of a second
+    proportion above the first. Given the total :math:`t` of the two counts, the second is
+    hypergeometric when the proportions are equal, and symmetric about :math:`t / 2`. A pair of
+    counts is significant when ``tail`` at most, which is under one half, lies at its second count
+    or above. So the pairs of a total that are significant are those with a first count up to the
+    one returned, which is negative when none is.
+
+    One more unit drawn into the total adds one to the second count or nothing. So a pair stays
+    significant with one more in the second count, and with one fewer in the first; and what is
+    returned does not fall as the total grows.
+
+    ``n`` may be infinite: the second count is then binomial with a proportion of one half, which
+    is what the hypergeometric distribution tends to as the samples grow.
+    """
+    totals = np.arange(low, high + 1)
+    if math.isinf(n):
+        return np.minimum.accumulate((totals - _reject_from(stats.binom(totals, 0.5), tail).astype(int))[::-1])[::-1]
+    # A count this far above half of the total has a probability under 1e-22 of ``tail`` (Serfling's bound).
+    widest = min(max(low, n), high)
+    columns = math.ceil((stats.norm.isf(tail) + _FAR) * math.sqrt(widest / 4 * (1 - (widest - 1) / (2 * n))) + _FAR) + 1
+    critical = []
+    for part in np.array_split(totals, math.ceil(totals.size * columns / _MOST_CELLS)):
+        total = part[:, None]
+        second = (total + 1) // 2 + np.arange(columns)  # from half of the total, up
+        # Each probability over the one before it, as the second count goes up by one and the first down by one.
+        ratio = (total - second) / (n - total + second + 1.0) * (n - second) / (second + 1.0)
+        terms = np.cumprod(np.column_stack([np.ones(part.size), np.clip(ratio[:, :-1], 0, None)]), axis=1)
+        whole = 2 * terms.sum(axis=1) - (part % 2 == 0)  # by the symmetry; an even total has a middle count
+        tails = np.cumsum(terms[:, ::-1], axis=1)[:, ::-1]
+        critical.append((part + 1) // 2 + np.sum(tails > tail * (1 + _TIE) * whole[:, None], axis=1))
+    return np.minimum.accumulate((totals - np.concatenate(critical))[::-1])[::-1]
+
+
+def _fisher_kept_by(low: float, high: float, tail: float, power: float) -> int:
+    r"""Return a size of two samples from which Fisher's exact test has ``power`` to tell ``low`` from ``high``.
+
+    ``high`` is the proportion of the second sample, and the test looks for it above the first.
+
+    Take cuts :math:`b_1 < b_2` between the proportions. With :math:`n b_1` at most in the first
+    sample and :math:`n b_2` at least in the second, the second count is a fraction
+    :math:`f = b_2 / (b_1 + b_2)` or more of a total :math:`t` of :math:`n b_2` or more. Given the
+    total, a second count that large has a probability of :math:`e^{-t D(f, 1/2)}` at most
+    (Hoeffding's bound, which holds for a sample drawn without replacement), so the pair is
+    significant from :math:`n = \log(1 / \text{tail}) / (b_2 D(f, 1/2))`. And a sample misses its
+    cut with :math:`e^{-n D(b, p)}` at most, so one of the two does with :math:`1 - \text{power}`
+    at most from :math:`n = \log(2 / (1 - \text{power})) / \min(D(b_1, p_1), D(b_2, p_2))`. The
+    larger of the two sample sizes serves, at the cuts where it is smallest.
+    """
+    cuts = low + (high - low) * np.linspace(0, 1, 42)[1:-1]
+    first, second = cuts[:, None], cuts[None, :]
+    apart = second > first
+    fraction = np.where(apart, second / (first + second), 0.75)
+    significant = -math.log(tail) / (second * _binomial_divergence(fraction, 0.5))
+    seen = -math.log((1 - power) / 2) / np.minimum(_binomial_divergence(first, low), _binomial_divergence(second, high))
+    return math.ceil(float(np.where(apart, np.maximum(significant, seen), np.inf).min()))
+
+
+#: One side of a test of two proportions: the true proportions of the sample it looks for less in and of the other,
+#: the likely counts of the first, the least count of the other that is significant with each, and the least and the
+#: most of the other's likely counts.
+_Side = tuple[float, float, np.ndarray, np.ndarray, tuple[int, int]]
+
+
+@dataclass(frozen=True)
+class _ProportionTest(_CountTest):
+    """An exact test of a proportion; its effect is the proportion, which the null hypothesis puts at another.
+
+    One sample is tested by its count, which is binomial. Two are tested by Fisher's exact test:
+    by the count of the second given the total of both, which is hypergeometric when the
+    proportions are equal.
+    """
+
+    effect: ClassVar[str] = "proportion"
+    at_alpha: ClassVar[str] = "the most the test reaches when the proportion is the reference proportion"
+
+    def total(self, sizes: Any, value: float) -> Any:  # noqa: ANN401 - sizes, and a frozen distribution
+        """Return the binomial distribution of the count in a sample of ``sizes``, at the proportion ``value``."""
+        return stats.binom(sizes, value)
+
+    def divergence(self, cut: Any, value: float) -> Any:  # noqa: ANN401 - cuts, and a divergence for each
+        """Return the divergence of a unit at the proportion ``cut`` from one at the proportion ``value``."""
+        return _binomial_divergence(cut, value)
+
+    def significant(self, sizes: np.ndarray, effect: float, of: float) -> list[_Side]:
+        """Return the counts that are significant in two samples of ``of``, for each side the test looks at.
+
+        ``of`` is the largest of ``sizes``, or infinite. The likely counts are those of all of
+        ``sizes``, which rise to the largest.
+        """
+        top, true = int(sizes[-1]), (self.reference, effect)
+        spans = [(_binomial_counts(int(sizes[0]), p)[0], _binomial_counts(top, p)[1]) for p in true]
+        low = spans[0][0] + spans[1][0]
+        most_first = _fisher_most_first(of, self.tail, low, spans[0][1] + spans[1][1])
+        sides = []
+        for less, more in {"greater": [(0, 1)], "less": [(1, 0)], "two-sided": [(0, 1), (1, 0)]}[self.alternative]:
+            firsts = np.arange(spans[less][0], spans[less][1] + 1)
+            # The first total from which every one is significant, as a count of the sample looked for more in.
+            least = low + np.searchsorted(most_first, firsts) - firsts
+            sides.append((true[less], true[more], firsts, least, spans[more]))
+        return sides
+
+    def of_two(self, sizes: np.ndarray, effect: float) -> np.ndarray:
+        """Return the power of two samples of the largest of ``sizes``, and a floor under the power of smaller ones.
+
+        The floors are those of the counts that are significant in the largest samples (:meth:`floors`).
+        """
+        sizes = sizes.astype(int)
+        return self.floors(sizes, self.significant(sizes, effect, int(sizes[-1])))
+
+    def floors(self, sizes: np.ndarray, sides: list[_Side]) -> np.ndarray:
+        """Return a floor under the probability of the counts of ``sides``, in two samples of each of ``sizes``.
+
+        The floor at one of ``sizes`` holds for every size from it up to the next of ``sizes``,
+        and at the largest it is the probability itself. The counts are ones that are significant
+        in the largest samples, and so in smaller ones too (:meth:`kept_two`). The first count is
+        taken as in samples of the last of those sizes and the second as in samples of the first
+        of them. A sample of a size between has no more in its first count, and no fewer in its
+        second; and fewer in the first, or more in the second, keeps a pair of counts significant.
+        """
+        sizes = sizes.astype(int)
+        last = np.append(sizes[1:] - 1, sizes[-1])  # the last size that each of ``sizes`` stands for
+        reached = np.zeros(sizes.size)
+        for p_less, p_more, firsts, least, (low, high) in sides:
+            above = np.zeros((sizes.size, high - low + 2))  # the probability of a count or more: none past the last
+            likely = stats.binom.pmf(np.arange(low, high + 1), sizes[:, None], p_more)
+            above[:, :-1] = np.cumsum(likely[:, ::-1], axis=1)[:, ::-1]
+            at = np.clip(least, low, high + 1) - low
+            reached += np.sum(stats.binom.pmf(firsts, last[:, None], p_less) * above[:, at], axis=1)
+        return reached
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the proportion, nearest to the reference, that ``n`` in each sample detect with ``power``."""
+        low, high = (0.0, self.reference) if self.side < 0 else (self.reference, 1.0)
+        end = low if self.side < 0 else high
+        if self.power(n, end) < power:
+            raise ValueError(
+                f"No proportion {'below' if self.side < 0 else 'above'} reference_proportion={self.reference!r} is "
+                f"detected with a power of {power} by n={n!r}: even a proportion of {end:g} is significant too seldom."
+            )
+        return float(optimize.brentq(lambda proportion: self.power(n, proportion) - power, low, high, xtol=1e-13))
+
+    def kept_two(self, effect: float, power: float) -> int:
+        r"""Return the smallest size of two samples from which every larger one has ``power``.
+
+        A bound gives a size from which all have it (:func:`_fisher_kept_by`), and the search runs
+        down from there in stops. What makes a stop cheap is that **a pair of counts that is
+        significant in two samples of** :math:`n` **is significant in smaller samples too**. So
+        the counts that are significant at a stop give a floor under the power of each smaller
+        size, which is the power itself at the stop: where the floor has the power the size has
+        it, and the highest size where it does not is the next stop. The search ends at a stop
+        that lacks the power.
+
+        Why the counts stay significant: given the total :math:`t`, the probability of a second
+        count :math:`k` is :math:`h_n(k) = \binom{n}{k} \binom{n}{t - k} / \binom{2n}{t}`, and
+        :math:`h_{n+1}(k) / h_n(k)` is a multiple of :math:`1 / ((n + 1 - k)(n + 1 - t + k))`,
+        which is symmetric about :math:`t / 2` and grows away from it. Larger samples therefore
+        move probability from the middle to both tails alike, and the tail at :math:`k > t / 2`
+        or above does not shrink as :math:`n` grows. Its limit is the tail of a binomial count
+        with a proportion of one half, so the counts that are significant by that are significant
+        in samples of any size: they serve at the first stops, where they cost least.
+        """
+        low, high = sorted((self.reference, effect))
+        top = min(_fisher_kept_by(low, high, self.tail, power), _fisher_kept_by(1 - high, 1 - low, self.tail, power))
+        counted = math.ceil(top * min(low + high, 2 - low - high))  # or not counted, if those are fewer
+        if counted > _MOST_EVENTS:
+            raise ValueError(
+                f"No sample size was found to keep a power of {power}: the search works with a count of "
+                f"{_MOST_EVENTS:,} at most in the two samples, and a bound on the size needed expects {counted:,}."
+            )
+        step, of_any_size = 1, True
+        while True:  # two samples of one unit are never significant, so a stop lacks the power in the end
+            fewest, most = _binomial_counts(top, high)
+            # Sizes no further apart than keeps the counts that are likely in any of them within double those in one.
+            step = max(1, min(step, int((most - fewest + 1) / (high * _AT_A_STOP))))
+            sizes = top - step * np.arange(_AT_A_STOP, -1, -1)
+            sizes = sizes[sizes >= 1]
+            sides = self.significant(sizes, effect, math.inf if of_any_size else top)
+            # The floors are those of the side the proportion is on; the power at the stop is of every side.
+            reached = self.floors(sizes, [max(sides, key=lambda side: side[1] - side[0])])
+            if not of_any_size:
+                reached[-1] = self.floors(sizes[-1:], sides)[0]
+            short = np.flatnonzero(reached < power + _ROUNDING * (of_any_size | (sizes < top)))  # a floor has a margin
+            if short.size == 0:  # every size from the lowest has the power: look further, in longer steps
+                top, step = int(sizes[0]) - 1, 2 * step
+            elif short[-1] < sizes.size - 1:  # sizes that may lack it: stop at the last of them, and look closely
+                top, step = int(sizes[short[-1] + 1]) - 1, max(1, step // 4)
+            elif of_any_size:  # the counts that are significant in samples of any size are spent
+                of_any_size, step = False, 1
+            else:
+                return top + 1
 
 
 def _check_n_and_power(n: int | None, power: float | None, least: int = 2) -> None:
@@ -874,6 +1129,26 @@ def equivalence_test_power(
     }
 
 
+def _count_plan(test: _CountTest, n: int, effect: float, solved_for: str, samples: str, most: float) -> dict[str, Any]:
+    """Return the result of a test of counts; ``most`` is the largest total that a sample of ``n`` can have."""
+    above, below = test.critical(float(n)) if samples == "one" else (None, None)
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, effect)),
+        test.effect: float(effect),
+        "solved_for": solved_for,
+        "alpha_reached": float(test.power(n, test.reference)),
+        "reject_at_least": None if above is None or above > most else int(above),
+        "reject_at_most": None if below is None or below < 0 else int(below),
+        f"reference_{test.effect}": test.reference,
+        "samples": samples,
+        "alternative": test.alternative,
+        "alpha": test.alpha,
+        "curve": test.curve(n, effect),
+    }
+
+
 def rate_test_power(
     n: int | None = None,
     power: float | None = None,
@@ -991,25 +1266,151 @@ def rate_test_power(
     _check_positive(rate=rate, reference_rate=reference_rate)
     _check_choices(samples, VARIANCE_SAMPLES, alternative, alpha)
     test = _RateTest(alternative, alpha, 2 if samples == "two" else 1, reference_rate)
-    n, rate, solved_for = test.solve(n, power, rate)
-    null = stats.poisson(n * reference_rate)
-    above = int(_reject_from(null, test.tail)) if samples == "one" and alternative != "less" else None
-    below = int(_reject_to(null, test.tail)) if samples == "one" and alternative != "greater" else None
-    return {
-        "n": int(n),
-        "n_total": int(n) * test.n_samples,
-        "power": float(test.power(n, rate)),
-        "rate": float(rate),
-        "solved_for": solved_for,
-        "alpha_reached": float(test.power(n, reference_rate)),
-        "reject_at_least": above,
-        "reject_at_most": None if below is None or below < 0 else below,
-        "reference_rate": reference_rate,
-        "samples": samples,
-        "alternative": alternative,
-        "alpha": alpha,
-        "curve": test.curve(n, rate),
-    }
+    return _count_plan(test, *test.solve(n, power, rate), samples, math.inf)
+
+
+def proportion_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    proportion: float | None = None,
+    *,
+    reference_proportion: float,
+    samples: str = "two",
+    alternative: str = "two-sided",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve an exact test of a proportion for its sample size, its power, or the proportion it can detect.
+
+    Leave one of ``n``, ``power`` and ``proportion`` as ``None``; it is found from the other two.
+
+    Each unit either counts or does not: a part that is defective, a batch that is in
+    specification, a customer who buys. The count of :math:`n` independent units is binomial.
+
+    One sample is tested against a stated proportion by its count: it is significant when its
+    probability in the tail, at the stated proportion, is ``alpha`` at most. Two samples are
+    compared by Fisher's exact test. With equal proportions, and the total of the two counts
+    given, each unit that counts is as likely to be in either sample, so the count of the second
+    is hypergeometric, whatever the common proportion; it is significant when its probability in
+    the tail is ``alpha`` at most. A two-sided test puts half of ``alpha`` in each tail. The power
+    is the probability of the counts that are significant, at the true proportions.
+
+    Parameters
+    ----------
+    n : int, optional
+        The units in the sample, or in each of the two samples.
+    power : float, optional
+        The probability that the test rejects when the proportion is ``proportion``.
+    proportion : float, optional
+        The true proportion to detect: of the one sample, or of the second of two. ``"greater"``
+        looks for a proportion above ``reference_proportion``, ``"less"`` for one below.
+    reference_proportion : float
+        The proportion the null hypothesis gives it: the stated one, or the true proportion of
+        the first sample.
+    samples : {"two", "one"}
+        What is compared: two independent samples of ``n`` units each, or one sample with a
+        stated proportion.
+    alternative : {"two-sided", "greater", "less"}
+        The alternative hypothesis of the test.
+    alpha : float, default 0.05
+        The significance level of the test.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``proportion``, one of them solved for (``solved_for`` names it) and
+        the others as given; ``n_total``, the units in all; ``alpha_reached``, the probability
+        that the test rejects when the proportion is the reference proportion, which is ``alpha``
+        at most because counts are whole; ``reject_at_least`` and ``reject_at_most``, the counts
+        of one sample at which the test rejects, each ``None`` on a side it does not look at,
+        where no count rejects, and for two samples; ``reference_proportion``, ``samples``,
+        ``alternative`` and ``alpha`` as given; and ``curve``, the power at a range of sample
+        sizes, as a list of ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest from which the test has the power at every larger sample
+        size too, and ``power`` is then the power it reaches. A solved ``proportion`` is the one
+        nearest to the reference proportion that the test detects with that power: below it for
+        ``alternative="less"``, and above it for the others.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``proportion`` is ``None``; if a value is out
+        of its range; if the proportion is the reference proportion, or on the side a one-sided
+        test does not look at, so that no sample size detects it; if no sample size is found to
+        keep the power, within the reach of the search; if the power asked for is not above
+        ``alpha``; if ``n`` units detect no proportion on that side with the power; or if a
+        one-sided test of two samples has an ``alpha`` of one half or more.
+
+    Notes
+    -----
+    The power of a test of counts does not rise steadily with the sample size. The count at which
+    the test rejects moves up one unit at a time, and each move takes some power away, as
+    ``curve`` shows; a sample size that has the power can be followed by one that lacks it. The
+    sample size found here is past the last of those: a study that grows beyond it keeps the power
+    it was planned with.
+
+    That every larger size has the power is shown, not searched for. A bound on the two error
+    rates (Chernoff's, and Hoeffding's for the test of two samples) gives a size from which all
+    have it, and each smaller size down to the last that lacks the power is then accounted for.
+    For two samples this rests on one fact: a pair of counts that is significant in two samples of
+    :math:`n` is significant in smaller samples too. The counts that are significant at one size
+    therefore give a floor under the power of every smaller size, and few sizes need the test
+    worked in full.
+
+    The sample size that the normal approximation gives is not a safe stand-in for the exact
+    test's, in either direction, and neither is its continuity-corrected form. For proportions of
+    0.10 and 0.20, a two-sided test at 0.05 and a power of 0.90, the first gives 266 in each
+    sample and the second 286; the exact test has the power from 281, and reaches 0.8824 with 266.
+
+    The two-sided test of two samples is the usual one: with samples of equal size the null
+    distribution is symmetric, so twice the smaller tail is the probability of the tables that
+    are no more likely than the one seen.
+
+    Samples of unequal size are not offered.
+
+    References
+    ----------
+    Fisher, R. A. (1935), "The logic of inductive inference", Journal of the Royal Statistical
+    Society 98(1), 39-82.
+
+    Clopper, C. J. and Pearson, E. S. (1934), "The use of confidence or fiducial limits
+    illustrated in the case of the binomial", Biometrika 26(4), 404-413.
+
+    Hoeffding, W. (1963), "Probability inequalities for sums of bounded random variables",
+    Journal of the American Statistical Association 58(301), 13-30.
+
+    Examples
+    --------
+    One part in ten is defective. How many parts show a rise to one in five, with a probability
+    of 0.90 and a one-sided test at 0.05?
+
+    >>> found = proportion_test_power(
+    ...     power=0.90, proportion=0.20, reference_proportion=0.10, samples="one", alternative="greater"
+    ... )
+    >>> found["n"], found["reject_at_least"], round(found["power"], 4), round(found["alpha_reached"], 4)
+    (121, 19, 0.9056, 0.0321)
+
+    Two lines, one at each proportion, with a two-sided test: the parts from each.
+
+    >>> found = proportion_test_power(power=0.90, proportion=0.20, reference_proportion=0.10)
+    >>> found["n"], round(found["power"], 4)
+    (281, 0.9005)
+
+    The power of 100 parts from each:
+
+    >>> round(proportion_test_power(n=100, proportion=0.20, reference_proportion=0.10)["power"], 4)
+    0.4442
+    """
+    _check_n_and_power(n, power, least=1)
+    _check_probability("reference_proportion", reference_proportion)
+    if proportion is not None:
+        _check_probability("proportion", proportion)
+    _check_choices(samples, VARIANCE_SAMPLES, alternative, alpha)
+    test = _ProportionTest(alternative, alpha, 2 if samples == "two" else 1, reference_proportion)
+    if samples == "two" and not test.tail < 0.5:  # half: the middle of a distribution that is symmetric
+        raise ValueError(f"alpha must be below 0.5 for a one-sided test of two samples; got {alpha!r}.")
+    n, proportion, solved_for = test.solve(n, power, proportion)
+    return _count_plan(test, n, proportion, solved_for, samples, n)
 
 
 def _none_or_all(**values: object) -> ValueError:
