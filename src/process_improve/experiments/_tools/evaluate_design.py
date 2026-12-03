@@ -52,7 +52,9 @@ class EvaluateDesignInput(BaseModel):
             "Options: d_efficiency, average_prediction_variance, g_efficiency, a_optimality, "
             "e_optimality, information_matrix, estimable_interactions, fds, prediction_variance, vif, "
             "condition_number, scaled_condition_number, "
-            "correlation, estimate_correlation (correlations between estimated second-order effects, by kind "
+            "correlation, column_correlation (the correlation between every pair of columns: the model's terms "
+            "and the terms alias_terms names outside it; what a colour map of correlations draws), "
+            "estimate_correlation (correlations between estimated second-order effects, by kind "
             "of pair), power, screening_power (average power of each kind of screening test; ignores the model), "
             "degrees_of_freedom, alias_structure, alias_matrix, "
             "confounding, resolution, defining_relation, clear_effects, "
@@ -98,6 +100,14 @@ class EvaluateDesignInput(BaseModel):
             "correlations and the alias matrix depend on the coding; prediction variance and D rankings do not."
         ),
     )
+    alias_terms: Literal["interactions", "quadratic"] = Field(
+        "interactions",
+        description=(
+            "The terms outside the model that alias_matrix and column_correlation are worked against. "
+            "'interactions': the two-factor interactions the model leaves out. 'quadratic': those and the "
+            "squares of the numeric factors."
+        ),
+    )
     random_effects: dict[str, float] | None = Field(
         None,
         description=(
@@ -141,6 +151,10 @@ class EvaluateDesignInput(BaseModel):
                 metric=["average_prediction_variance", "g_efficiency"],
                 region=<metadata["region"] returned by generate_design>)``
 
+    # "Are my main effects correlated with each other, or with the two-factor interactions?"
+        -> ``evaluate_design(design_matrix=[...],
+                metric="column_correlation", model="main_effects")``
+
     # "What is the power to detect an effect of size 2 with noise SD of 1?"
         -> ``evaluate_design(design_matrix=[...],
                 metric="power", effect_size=2.0, sigma=1.0)``
@@ -166,6 +180,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             random_state=spec.random_state,
             categorical_coding=spec.categorical_coding,
             random_effects=spec.random_effects,
+            alias_terms=spec.alias_terms,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:
