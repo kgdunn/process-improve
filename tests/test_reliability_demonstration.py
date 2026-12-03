@@ -37,6 +37,10 @@ NIST_CELLS_NOT_ROUNDED = {
 }  # fmt: skip
 
 
+#: The simulated tests of each plan.
+N_TESTS = 40_000
+
+
 def _within(fraction: float, probability: float, n: int) -> bool:
     """Say whether a fraction of ``n`` tests is within 3.5 standard errors of ``probability``."""
     return abs(fraction - probability) <= 3.5 * math.sqrt(probability * (1 - probability) / n)
@@ -128,19 +132,18 @@ class TestMtbf:
 @pytest.mark.parametrize("failures", [0, 2, 6])
 def test_the_fraction_of_mtbf_tests_passed_is_the_probability_of_passing(failures: int) -> None:
     """Equipment that fails at a constant rate, run for the time found, at the mean shown and at a better one."""
-    n_tests = 40_000
     found = mtbf_demonstration(conflevel=0.90, mtbf=200.0, failures=failures)
     rng = np.random.default_rng([15584, failures])
 
     def fraction_passed(true_mtbf: float) -> float:
-        times_of_failure = np.cumsum(rng.exponential(true_mtbf, (n_tests, 60)), axis=1)
+        times_of_failure = np.cumsum(rng.exponential(true_mtbf, (N_TESTS, 60)), axis=1)
         assert (times_of_failure[:, -1] > found["test_time"]).all()  # no test runs out of failures
         return float(np.mean((times_of_failure <= found["test_time"]).sum(axis=1) <= failures))
 
     better = found["curve"][12]
     assert 0.3 < better["pass_probability"] < 0.9
-    assert _within(fraction_passed(200.0), 0.10, n_tests)
-    assert _within(fraction_passed(better["mtbf"]), better["pass_probability"], n_tests)
+    assert _within(fraction_passed(200.0), 0.10, N_TESTS)
+    assert _within(fraction_passed(better["mtbf"]), better["pass_probability"], N_TESTS)
 
 
 class TestUnitsWithNoFailures:
@@ -250,33 +253,113 @@ class TestUnitsWithFailuresAllowed:
         assert isinstance(found["failures"], int)
 
 
+class TestLengthOfTheTest:
+    """``lives=None``: how long each of the units at hand runs."""
+
+    def test_with_no_failures_it_is_the_success_run_plan_solved_for_its_length(self) -> None:
+        for n, shape in itertools.product((1, 10, 44, 45, 300), (0.7, 1.0, 2.0, 3.5)):
+            found = reliability_demonstration(n=n, conflevel=0.90, reliability=0.95, lives=None, shape=shape)
+            assert found["solved_for"] == "lives"
+            assert found["lives"] == pytest.approx((math.log(0.10) / (n * math.log(0.95))) ** (1 / shape), rel=1e-12)
+            assert found["conflevel"] == 0.90
+            assert found["survival_on_test"] == pytest.approx(0.10 ** (1 / n), rel=1e-12)
+        # Units of one life: 45 are the plan, so 45 run a little under a life each, and 44 a little over.
+        by_units = {
+            n: reliability_demonstration(n=n, conflevel=0.90, reliability=0.95, lives=None)["lives"] for n in (44, 45)
+        }
+        assert 0.99 < by_units[45] < 1 < by_units[44] < 1.03
+
+    @pytest.mark.parametrize("failures", [0, 1, 4])
+    @pytest.mark.parametrize("shape", [0.8, 1.0, 2.5])
+    def test_it_is_the_shortest_test_that_reaches_the_confidence(self, failures: int, shape: float) -> None:
+        found = reliability_demonstration(
+            n=20, conflevel=0.90, reliability=0.95, failures=failures, lives=None, shape=shape
+        )
+        fails_on_test = 1 - 0.95 ** (found["lives"] ** shape)
+        assert 1 - _binomial_at_most(failures, 20, fails_on_test) == pytest.approx(0.90, abs=1e-12)
+        a_little_shorter = 1 - 0.95 ** ((0.999 * found["lives"]) ** shape)
+        assert 1 - _binomial_at_most(failures, 20, a_little_shorter) < 0.90 - 1e-5
+
+    def test_the_four_solutions_agree(self) -> None:
+        given = {"failures": 2, "shape": 1.5}
+        length = reliability_demonstration(n=20, conflevel=0.90, reliability=0.95, lives=None, **given)["lives"]
+        assert reliability_demonstration(n=20, reliability=0.95, lives=length, **given)["conflevel"] == pytest.approx(
+            0.90, abs=1e-12
+        )
+        assert reliability_demonstration(n=20, conflevel=0.90, lives=length, **given)["reliability"] == pytest.approx(
+            0.95, abs=1e-12
+        )
+        # The twenty units reach 0.90 to the last digit or so, so the number of units is asked a hair to each side.
+        for conflevel, n in ((0.90 - 1e-9, 20), (0.90 + 1e-9, 21)):
+            assert reliability_demonstration(conflevel=conflevel, reliability=0.95, lives=length, **given)["n"] == n
+
+    def test_more_units_run_for_less_and_more_failures_allowed_for_longer(self) -> None:
+        def length(n: int, failures: int) -> float:
+            found = reliability_demonstration(
+                n=n, conflevel=0.90, reliability=0.95, failures=failures, lives=None, shape=2.0
+            )
+            return found["lives"]
+
+        by_units = [length(n, 1) for n in (2, 5, 20, 100, 5000)]
+        by_failures = [length(40, failures) for failures in range(6)]
+        assert by_units == sorted(by_units, reverse=True)
+        assert by_failures == sorted(by_failures)
+
+    def test_a_great_many_units_run_for_a_very_short_time(self) -> None:
+        """Two units in ten million fail on test: the length keeps its digits where one less that fraction has few."""
+        found = reliability_demonstration(n=10**7, conflevel=0.90, reliability=0.95, lives=None)
+        assert found["lives"] == pytest.approx(math.log(0.10) / (1e7 * math.log(0.95)), rel=1e-12)
+
+    def test_the_curve_starts_at_the_reliability_shown(self) -> None:
+        found = reliability_demonstration(n=10, conflevel=0.90, reliability=0.95, failures=1, lives=None, shape=2.0)
+        first, last = found["curve"][0], found["curve"][-1]
+        assert (first["reliability"], first["pass_probability"]) == pytest.approx((0.95, 0.10))
+        assert last["pass_probability"] == pytest.approx(0.99)
+
+
+def _fraction_passed(
+    rng: np.random.Generator, reliability: float, n: int, failures: int, lives: float, shape: float
+) -> float:
+    """Return the fraction of 40,000 tests passed, with Weibull times to failure of that reliability at one life."""
+    scale = (-math.log(reliability)) ** (-1 / shape)  # the unit of time is one life
+    times_to_failure = scale * rng.weibull(shape, (N_TESTS, n))
+    return float(np.mean((times_to_failure < lives).sum(axis=1) <= failures))
+
+
 @pytest.mark.parametrize(("failures", "lives", "shape"), [(0, 1.0, 1.0), (2, 1.0, 1.0), (0, 2.0, 2.0), (3, 0.5, 0.8)])
 def test_the_fraction_of_reliability_tests_passed_is_the_probability_of_passing(
     failures: int, lives: float, shape: float
 ) -> None:
     """Weibull times to failure of the units on test, at the reliability shown and at a better one."""
-    n_tests = 40_000
     found = reliability_demonstration(conflevel=0.90, reliability=0.92, failures=failures, lives=lives, shape=shape)
     rng = np.random.default_rng([15585, failures, round(10 * lives), round(10 * shape)])
-
-    def fraction_passed(reliability: float) -> float:
-        scale = (-math.log(reliability)) ** (-1 / shape)  # the unit of time is one life
-        times_to_failure = scale * rng.weibull(shape, (n_tests, found["n"]))
-        return float(np.mean((times_to_failure < lives).sum(axis=1) <= failures))
-
+    plan = (found["n"], failures, lives, shape)
     better = found["curve"][15]
     assert 0.3 < better["pass_probability"] < 0.95
     assert 0.90 <= found["conflevel"] < 0.92
-    assert _within(fraction_passed(0.92), 1 - found["conflevel"], n_tests)
-    assert _within(fraction_passed(better["reliability"]), better["pass_probability"], n_tests)
+    assert _within(_fraction_passed(rng, 0.92, *plan), 1 - found["conflevel"], N_TESTS)
+    assert _within(_fraction_passed(rng, better["reliability"], *plan), better["pass_probability"], N_TESTS)
+
+
+@pytest.mark.parametrize(("failures", "shape"), [(0, 1.0), (1, 2.0), (3, 0.8)])
+def test_units_that_just_have_the_reliability_pass_a_test_of_the_solved_length_one_time_in_ten(
+    failures: int, shape: float
+) -> None:
+    found = reliability_demonstration(
+        n=15, conflevel=0.90, reliability=0.92, failures=failures, lives=None, shape=shape
+    )
+    rng = np.random.default_rng([15586, failures, round(10 * shape)])
+    assert _within(_fraction_passed(rng, 0.92, 15, failures, found["lives"], shape), 0.10, N_TESTS)
 
 
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({}, "Leave exactly one of n, conflevel and reliability as None"),
+        ({}, "Leave exactly one of n, conflevel, reliability and lives as None"),
         ({"n": 5}, "Leave exactly one"),
-        ({"n": 5, "conflevel": 0.9, "reliability": 0.9}, r"got n=5, conflevel=0\.9, reliability=0\.9"),
+        ({"n": 5, "conflevel": 0.9, "reliability": 0.9}, r"got n=5, conflevel=0\.9, reliability=0\.9, lives=1\.0"),
+        ({"n": 5, "conflevel": 0.9, "lives": None}, r"got n=5, conflevel=0\.9, reliability=None, lives=None"),
+        ({"lives": None}, "Leave exactly one"),
         ({"n": 0, "conflevel": 0.9}, r"n must be a whole number above failures \(0\); got 0"),
         ({"n": 2, "conflevel": 0.9, "failures": 2}, r"n must be a whole number above failures \(2\); got 2"),
         ({"n": 7.5, "conflevel": 0.9}, "n must be a whole number above failures"),

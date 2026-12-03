@@ -685,12 +685,13 @@ def reliability_demonstration(
     reliability: float | None = None,
     *,
     failures: int = 0,
-    lives: float = 1.0,
+    lives: float | None = 1.0,
     shape: float = 1.0,
 ) -> dict[str, Any]:
-    r"""Solve a reliability demonstration test for its units, its confidence, or the reliability it shows.
+    r"""Solve a reliability demonstration test for its units, its confidence, the reliability it shows, or its length.
 
     Leave one of ``n``, ``conflevel`` and ``reliability`` as ``None``; it is found from the other two.
+    Or give all three and ``lives=None``: the length of each unit's test is found.
 
     ``n`` units go on test, and the test is passed when at most ``failures`` of them fail. A
     passed test shows, with confidence :math:`C` (``conflevel``), that the reliability is at
@@ -708,9 +709,10 @@ def reliability_demonstration(
         The reliability to show: the probability that a unit survives one life.
     failures : int, default 0
         The failures a passed test may have.
-    lives : float, default 1.0
+    lives : float, optional, default 1.0
         The length of each unit's test, in lives: multiples of the time at which the reliability
         is stated. Any value but 1 takes the times to failure to follow a Weibull distribution.
+        Pass ``None``, with ``n``, ``conflevel`` and ``reliability`` given, to have it solved for.
     shape : float, default 1.0
         The shape of that Weibull distribution, known from past tests; 1 is the exponential
         distribution. A unit survives its test with probability
@@ -720,8 +722,8 @@ def reliability_demonstration(
     Returns
     -------
     dict[str, Any]
-        ``n``, ``conflevel`` and ``reliability``, one of them solved for (``solved_for`` names
-        it) and the others as given; ``failures``, ``lives`` and ``shape`` as given;
+        ``n``, ``conflevel``, ``reliability`` and ``lives``, one of them solved for
+        (``solved_for`` names it) and the others as given; ``failures`` and ``shape`` as given;
         ``survival_on_test``, the probability that a unit of that reliability survives its test;
         and ``curve``, the probability of passing at a range of true reliabilities, as a list of
         ``{"reliability": ..., "pass_probability": ...}``, from the reliability shown to the one
@@ -730,14 +732,15 @@ def reliability_demonstration(
         A solved ``n`` is the smallest that reaches the confidence asked for, and ``conflevel``
         is then the confidence it reaches. A solved ``reliability`` is the highest that the test
         shows with that confidence: the lower confidence limit of Clopper and Pearson, when the
-        test is just passed.
+        test is just passed. A solved ``lives`` is the shortest test of that many units that
+        shows the reliability, and it reaches the confidence exactly.
 
     Raises
     ------
     ValueError
-        If not exactly one of ``n``, ``conflevel`` and ``reliability`` is ``None``; if a value is
-        out of its range; or if no number of units up to :data:`MOST_OBSERVATIONS` reaches the
-        confidence.
+        If not exactly one of ``n``, ``conflevel``, ``reliability`` and ``lives`` is ``None``; if
+        a value is out of its range; or if no number of units up to :data:`MOST_OBSERVATIONS`
+        reaches the confidence.
 
     Notes
     -----
@@ -768,37 +771,53 @@ def reliability_demonstration(
     >>> found = reliability_demonstration(n=12, conflevel=0.90, lives=2.0, shape=2.0)
     >>> round(found["reliability"], 4)
     0.9532
+
+    Only ten units are at hand. How long must each run, with none failing, to show 0.95?
+
+    >>> found = reliability_demonstration(n=10, conflevel=0.90, reliability=0.95, lives=None, shape=2.0)
+    >>> round(found["lives"], 3)
+    2.119
     """
     _check_demonstration(failures, conflevel, lives=lives, shape=shape)
     if n is not None and not (isinstance(n, numbers.Integral) and n > failures):
         raise ValueError(f"n must be a whole number above failures ({failures}); got {n!r}.")
     if reliability is not None:
         _check_probability("reliability", reliability)
-    exponent = lives**shape
 
-    def confidence(size: Any, reliability: Any) -> Any:  # noqa: ANN401 - a number, or an array of them
+    def confidence(size: Any, reliability: Any, exponent: float) -> Any:  # noqa: ANN401 - numbers, or arrays of them
         """Return the probability that more than ``failures`` of ``size`` units fail on test."""
         return stats.binom.sf(failures, size, -np.expm1(exponent * np.log(reliability)))
 
-    if n is not None and reliability is not None and conflevel is None:
+    if n is not None and conflevel is not None and reliability is not None and lives is None:
+        solved_for = "lives"
+        # The units that fail on test are at most this fraction, with that confidence; the test is as long as
+        # it takes units of the reliability to show to fail that often. ``log1p`` keeps a small fraction exact.
+        fail_on_test = stats.beta.ppf(conflevel, failures + 1, n - failures)
+        lives = float((math.log1p(-fail_on_test) / math.log(reliability)) ** (1 / shape))
+    elif lives is None:
+        raise _none_or_all(n=n, conflevel=conflevel, reliability=reliability, lives=lives)
+    elif n is not None and reliability is not None and conflevel is None:
         solved_for = "conflevel"
+        conflevel = float(confidence(n, reliability, lives**shape))
     elif n is not None and conflevel is not None and reliability is None:
         solved_for = "reliability"
-        reliability = float(stats.beta.ppf(1 - conflevel, n - failures, failures + 1) ** (1 / exponent))
+        reliability = float(stats.beta.ppf(1 - conflevel, n - failures, failures + 1) ** (lives**-shape))
     elif conflevel is not None and reliability is not None and n is None:
         solved_for = "n"
-        wanted, shown = conflevel, reliability
+        wanted, shown, on_test = conflevel, reliability, lives**shape
         n = _smallest_n(
-            lambda size: bool(confidence(size, shown) >= wanted), failures + 1, f"a confidence of {conflevel}"
+            lambda size: bool(confidence(size, shown, on_test) >= wanted), failures + 1, f"a confidence of {conflevel}"
         )
+        conflevel = float(confidence(n, shown, on_test))
     else:
-        raise _none_or_all(n=n, conflevel=conflevel, reliability=reliability)
+        raise _none_or_all(n=n, conflevel=conflevel, reliability=reliability, lives=lives)
+    exponent = lives**shape
     passed_nearly_always = stats.beta.ppf(_NEARLY_ALWAYS, n - failures, failures + 1) ** (1 / exponent)
     # Evenly spaced in the logarithm of the unreliability, which is where the curve bends.
     true = 1 - np.geomspace(1 - reliability, min(1 - reliability, 1 - passed_nearly_always), _CURVE_POINTS)
     return {
         "n": int(n),
-        "conflevel": float(confidence(n, reliability)),
+        "conflevel": conflevel,
         "reliability": float(reliability),
         "solved_for": solved_for,
         "failures": int(failures),
@@ -807,7 +826,7 @@ def reliability_demonstration(
         "survival_on_test": float(reliability**exponent),
         "curve": [
             {"reliability": float(r), "pass_probability": float(p)}
-            for r, p in zip(true, 1 - confidence(n, true), strict=True)
+            for r, p in zip(true, 1 - confidence(n, true, exponent), strict=True)
         ],
     }
 
