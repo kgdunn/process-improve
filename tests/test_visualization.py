@@ -2024,7 +2024,7 @@ class TestOverlayPlotEdgeCases:
         assert response_layer.style["contours"] == {"start": 30.0, "end": 50.0, "size": 20.0}
         assert spec.metadata["specification_limits"] == {"Yield": [30.0, 50.0]}
 
-    def test_sweet_spot_matches_a_hand_computed_mask(self) -> None:
+    def test_sweet_spot_matches_a_hand_computed_region(self) -> None:
         """The shaded region is exactly where both responses are in range.
 
         Two planes are used so the feasible set can be worked out by hand:
@@ -2048,18 +2048,19 @@ class TestOverlayPlotEdgeCases:
             factors_to_plot=["A", "B"],
         )
         spec = plot.to_spec()
-        mask_layer = spec.panels[0].layers[0]
-        assert mask_layer.name == "Sweet spot"
+        margin_layer = spec.panels[0].layers[0]
+        assert margin_layer.name == "Sweet spot"
 
-        # The 50-point grid spans [-1, 1] inclusive, so 25 of the 50 values are
-        # <= 0 and 25 are >= 0: a quarter of the cells, plus the shared axes.
-        mask = mask_layer.style["z_matrix"]
-        x_grid = mask_layer.style["x_grid"]
-        y_grid = mask_layer.style["y_grid"]
+        # The layer holds the margin: how far inside its limits the nearest response is, which is
+        # zero or more in the sweet spot. The 50-point grid spans [-1, 1] inclusive, so 25 of the
+        # 50 values are <= 0 and 25 are >= 0: a quarter of the cells, plus the shared axes.
+        margin = margin_layer.style["z_matrix"]
+        x_grid = margin_layer.style["x_grid"]
+        y_grid = margin_layer.style["y_grid"]
         for j, y_val in enumerate(y_grid):
             for i, x_val in enumerate(x_grid):
                 expected_inside = x_val >= 0.0 and y_val <= 0.0
-                is_inside = mask[j][i] == 1.0
+                is_inside = margin[j][i] >= 0.0
                 assert is_inside == expected_inside, f"cell ({x_val:.3f}, {y_val:.3f})"
 
         assert spec.metadata["n_bounded_responses"] == 2
