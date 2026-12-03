@@ -26,6 +26,18 @@ Serial correlation
    :members:
    :undoc-members:
 
+Classical tests
+---------------
+
+.. automodule:: process_improve.univariate.classical
+   :members:
+
+Sample size and power
+---------------------
+
+.. automodule:: process_improve.univariate.sample_size
+   :members:
+
 Results against a stated value
 ------------------------------
 

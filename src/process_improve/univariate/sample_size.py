@@ -1,0 +1,654 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+r"""Sample size and power: how many observations a test needs, worked before the data exist.
+
+A function here describes one family of tests: :func:`mean_test_power` the t-tests of means,
+:func:`variance_test_power` the chi-square and F tests of variances, and
+:func:`equivalence_test_power` the two one-sided t-tests that show means to be equivalent. It takes
+the sample size, the power and the size of the effect, and solves for the one left as ``None``. The power is that of the
+test itself, from the distribution of its statistic when the effect is there, not from a normal
+approximation, so it is the fraction of studies of that size in which the test will reject. Each
+result carries the power against the sample size as well, for a plot.
+
+Unless ``samples`` says otherwise, a function compares two samples of ``n`` observations each.
+
+The power of the one-way analysis of variance is :func:`~process_improve.univariate.classical.one_way_power`.
+
+Examples
+--------
+>>> from process_improve.univariate.sample_size import mean_test_power
+>>> found = mean_test_power(power=0.95, difference=0.5, sigma=0.25)  # Montgomery, section 2.4.2
+>>> found["n"], found["n_total"], round(found["power"], 6)
+(8, 16, 0.960221)
+"""
+
+from __future__ import annotations
+
+import math
+import numbers
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+import numpy as np
+from scipy import integrate, optimize, special, stats
+
+from process_improve.univariate.classical import ALTERNATIVES
+from process_improve.univariate.metrics import _check_probability
+
+#: What a test of variances compares: one sample with a stated value, or two independent samples.
+VARIANCE_SAMPLES = ("one", "two")
+#: What a test of means compares: those, or pairs.
+SAMPLES = (*VARIANCE_SAMPLES, "paired")
+#: The largest sample size the search for one tries.
+MOST_OBSERVATIONS = 10_000_000
+#: Sample sizes in the curve of power against sample size.
+_CURVE_POINTS = 40
+#: The standard errors beyond which a normal peak is left out of an integral: its density there is under 1e-22.
+_FAR = 10.0
+#: A probability too small to count: a chi-square variable is taken to lie between its two quantiles of it.
+_NEGLIGIBLE = 1e-16
+_ROOT_2_PI = math.sqrt(2 * math.pi)
+
+
+def _smallest_n(reaches: Callable[[int], bool], least: int, wanted: str) -> int:
+    """Return the smallest sample size from ``least`` for which ``reaches`` holds; it holds from there on."""
+    low = high = least
+    while not reaches(high):
+        if high >= MOST_OBSERVATIONS:
+            raise ValueError(f"No sample size up to {MOST_OBSERVATIONS:,} reaches {wanted}.")
+        low, high = high, min(2 * high, MOST_OBSERVATIONS)
+    while high - low > 1:  # ``reaches`` fails at ``low`` and holds at ``high``
+        middle = (low + high) // 2
+        low, high = (low, middle) if reaches(middle) else (middle, high)
+    return high
+
+
+def _curve_sizes(n: int, least: int) -> np.ndarray:
+    """Return the sample sizes of a curve: from the least a test can use to about twice ``n``, with ``n``."""
+    spread = np.linspace(least, max(2 * n, n + 8), _CURVE_POINTS).round().astype(int)
+    return np.unique(np.append(spread, n))
+
+
+@dataclass(frozen=True)
+class _Test:
+    """What the tests here share: the three ways to solve one, the search for a sample size, and the curve.
+
+    A test has an alternative, a level and one or two samples. A subclass names its effect, gives the
+    power at a sample size and an effect, and finds the smallest effect that a sample size detects.
+    """
+
+    alternative: str
+    alpha: float
+    n_samples: int
+
+    #: The name of the effect, in the arguments and in the result.
+    effect: ClassVar[str]
+    #: The effect at which the null hypothesis holds.
+    no_effect: ClassVar[float]
+    #: Why nothing is solved for at a power of ``alpha`` or less.
+    at_alpha: ClassVar[str] = "which the test reaches with no effect"
+
+    @property
+    def tail(self) -> float:
+        """The probability beyond each critical value when there is no effect."""
+        return self.alpha / 2 if self.alternative == "two-sided" else self.alpha
+
+    @property
+    def side(self) -> float:
+        """Minus one for a test that looks below the null value, and one for the others."""
+        return -1.0 if self.alternative == "less" else 1.0
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        """Return the probability that the test rejects, with ``n`` observations in each sample."""
+        raise NotImplementedError
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the effect, nearest to none, that ``n`` observations in each sample detect with ``power``."""
+        raise NotImplementedError
+
+    def check_reachable(self, effect: float) -> None:
+        """Refuse an effect that no sample size detects: none at all, or one on the side the test does not look at."""
+        beyond = (effect - self.no_effect) * self.side
+        if beyond == 0 or (self.alternative != "two-sided" and beyond < 0):
+            raise ValueError(
+                f"No sample size detects {self.effect}={effect!r} with alternative={self.alternative!r}: "
+                f"it must differ from {self.no_effect:g}, on the side the test looks at."
+            )
+
+    def solve(self, n: int | None, power: float | None, effect: float | None) -> tuple[int, float, str]:
+        """Return the sample size and the effect, one of them found if it was ``None``, and what was solved for."""
+        if n is not None and effect is not None and power is None:
+            return n, effect, "power"
+        if power is not None and not power > self.alpha and (n is None) != (effect is None):
+            # Above ``alpha`` a sample that has the power keeps it as it grows; below, the power can fall.
+            raise ValueError(f"power must be above alpha ({self.alpha}), {self.at_alpha}.")
+        if n is not None and power is not None and effect is None:
+            return n, self.smallest_effect(n, power), self.effect
+        if power is not None and effect is not None and n is None:
+            self.check_reachable(effect)
+            return (
+                _smallest_n(lambda size: bool(self.power(size, effect) >= power), 2, f"a power of {power}"),
+                effect,
+                "n",
+            )
+        raise ValueError(
+            f"Leave exactly one of n, power and {self.effect} as None, to be solved for; "
+            f"got n={n!r}, power={power!r}, {self.effect}={effect!r}."
+        )
+
+    def curve(self, n: int, effect: float) -> list[dict[str, float]]:
+        """Return the power at a range of sample sizes, ``n`` among them."""
+        sizes = _curve_sizes(n, 2)
+        return [{"n": int(size), "power": float(p)} for size, p in zip(sizes, self.power(sizes, effect), strict=True)]
+
+
+@dataclass(frozen=True)
+class _TTest(_Test):
+    """A t-test of means, of observations with standard deviation ``sigma``; its effect is a difference."""
+
+    sigma: float
+    effect: ClassVar[str] = "difference"
+    no_effect: ClassVar[float] = 0.0
+
+    def parts(self, n: Any, difference: float) -> tuple[Any, Any, Any]:  # noqa: ANN401 - a size, or an array of them
+        """Return the degrees of freedom, the noncentrality and the critical value at ``n`` in each sample."""
+        df = self.n_samples * (n - 1)
+        return df, difference / self.sigma * np.sqrt(n / self.n_samples), stats.t.ppf(1 - self.tail, df)
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - as ``parts``
+        """Return the probability that the statistic falls beyond the critical value."""
+        df, noncentrality, critical = self.parts(np.asarray(n, dtype=float), effect)
+        upper = stats.nct.sf(critical, df, noncentrality)
+        # The lower tail by symmetry: scipy's own is NaN far below the noncentrality.
+        lower = stats.nct.sf(critical, df, -noncentrality)
+        return {"two-sided": upper + lower, "greater": upper, "less": lower}[self.alternative]
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the difference, smallest in size, that ``n`` observations in each sample detect with ``power``."""
+        high = self.sigma
+        while self.power(n, self.side * high) < power:
+            high *= 2
+        size = optimize.brentq(lambda d: self.power(n, self.side * d) - power, 0.0, high, xtol=1e-13 * self.sigma)
+        return self.side * float(size)
+
+
+@dataclass(frozen=True)
+class _VarianceTest(_Test):
+    """A chi-square test of one variance, or an F-test of two; its effect is a ratio of variances."""
+
+    effect: ClassVar[str] = "variance_ratio"
+    no_effect: ClassVar[float] = 1.0
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        """Return the probability that the null distribution, times the ratio, is beyond a critical value."""
+        df = np.asarray(n, dtype=float) - 1
+        null = stats.chi2(df) if self.n_samples == 1 else stats.f(df, df)
+        upper = null.sf(null.ppf(1 - self.tail) / effect)
+        lower = null.cdf(null.ppf(self.tail) / effect)
+        return {"two-sided": upper + lower, "greater": upper, "less": lower}[self.alternative]
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the ratio, nearest to one, that ``n`` observations in each sample detect with ``power``."""
+        high = 1.0  # of the logarithm of the ratio, away from zero
+        while self.power(n, math.exp(self.side * high)) < power:
+            high *= 2
+        log_ratio = optimize.brentq(lambda x: self.power(n, math.exp(self.side * x)) - power, 0.0, high, xtol=1e-13)
+        return math.exp(self.side * float(log_ratio))
+
+
+@dataclass(frozen=True)
+class _Equivalence(_Test):
+    """Two one-sided t-tests that a difference lies inside plus and minus a margin; its effect is the margin.
+
+    Each test is one-sided at ``alpha``, so its ``alternative`` is ``"greater"``.
+    """
+
+    sigma: float
+    difference: float
+    effect: ClassVar[str] = "margin"
+    at_alpha: ClassVar[str] = "the most the tests reach with the difference on a margin"
+
+    def parts(self, n: float) -> tuple[float, float, float]:
+        """Return the degrees of freedom, the standard error of the difference and the critical value."""
+        df = self.n_samples * (n - 1)
+        return df, self.sigma * math.sqrt(self.n_samples / n), float(stats.t.ppf(1 - self.tail, df))
+
+    def power(self, n: Any, effect: float) -> Any:  # noqa: ANN401 - a size, or an array of them
+        r"""Return the probability that both tests reject.
+
+        They do when the estimate is further inside its nearer margin than the reach of a test:
+        the critical value times the estimated standard error. In units of the true standard
+        error, the room to the nearer margin has the density of two normal peaks, and the reach is
+        below :math:`r` with the chi-square probability of :math:`\nu r^2 / t^2`; the power is the
+        integral of their product over the reaches from 0 to the margin.
+
+        That probability goes from 0 to 1 between two reaches, at times in a far smaller span than
+        the margin. The integral is taken between them, where the integrand has no narrower
+        feature than its own span; beyond the upper one the probability is 1, and what is left of
+        a peak is a normal probability.
+        """
+        if np.ndim(n):
+            return np.array([self.power(size, effect) for size in n])
+        df, standard_error, critical = self.parts(float(n))
+        margin, centre = effect / standard_error, self.difference / standard_error
+        least, most = critical * np.sqrt(
+            np.array([stats.chi2.ppf(_NEGLIGIBLE, df), stats.chi2.isf(_NEGLIGIBLE, df)]) / df
+        )
+        total = 0.0
+        for peak in (margin - centre, margin + centre):
+            low, high = max(least, peak - _FAR), min(most, margin, peak + _FAR)
+            if low < high:
+                total += integrate.quad(
+                    lambda r, peak=peak: (
+                        math.exp(-0.5 * (r - peak) ** 2) / _ROOT_2_PI * special.chdtr(df, df * (r / critical) ** 2)
+                    ),
+                    low,
+                    high,
+                    points=[point for point in (peak, critical) if low < point < high] or None,
+                    limit=200,
+                    epsabs=1e-14,
+                    epsrel=1e-13,
+                )[0]
+            if most < margin:
+                total += special.ndtr(margin - peak) - special.ndtr(most - peak)
+        return float(min(total, 1.0))
+
+    def smallest_effect(self, n: int, power: float) -> float:
+        """Return the narrowest margin inside which samples of ``n`` show equivalence with ``power``."""
+        low = abs(self.difference)  # where the power is ``alpha`` at most
+        high = low + self.sigma
+        while self.power(n, high) < power:
+            high = low + 2 * (high - low)
+        return float(optimize.brentq(lambda margin: self.power(n, margin) - power, low, high, xtol=1e-13 * self.sigma))
+
+    def check_reachable(self, effect: float) -> None:
+        """Refuse a margin that the difference is not inside: no sample size then shows equivalence."""
+        if not abs(self.difference) < effect:
+            raise ValueError(
+                f"No sample size shows equivalence within margin={effect!r} when difference={self.difference!r}: "
+                "the difference must be inside the margins."
+            )
+
+
+def _check_n_and_power(n: int | None, power: float | None) -> None:
+    """Refuse a sample size that is not a whole number of two or more, and a power outside (0, 1)."""
+    if n is not None and not (isinstance(n, numbers.Integral) and n >= 2):
+        raise ValueError(f"n must be a whole number of at least 2; got {n!r}.")
+    if power is not None:
+        _check_probability("power", power)
+
+
+def _check_choices(samples: str, allowed: tuple[str, ...], alternative: str, alpha: float) -> None:
+    """Refuse a kind of sample or an alternative that is not offered, and a level outside (0, 1)."""
+    if samples not in allowed:
+        raise ValueError(f"samples must be one of {allowed}; got {samples!r}.")
+    if alternative not in ALTERNATIVES:
+        raise ValueError(f"alternative must be one of {ALTERNATIVES}; got {alternative!r}.")
+    _check_probability("alpha", alpha)
+
+
+def _check_difference_and_sigma(difference: float | None, sigma: float) -> None:
+    """Refuse a difference that is not a finite number, and a standard deviation that is not positive."""
+    if difference is not None and not math.isfinite(difference):
+        raise ValueError(f"difference must be a finite number; got {difference!r}.")
+    if not (sigma > 0 and math.isfinite(sigma)):
+        raise ValueError(f"sigma must be positive; got {sigma!r}.")
+
+
+def mean_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    difference: float | None = None,
+    *,
+    sigma: float = 1.0,
+    samples: str = "two",
+    alternative: str = "two-sided",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve a t-test of means for its sample size, its power, or the difference it can detect.
+
+    Leave one of ``n``, ``power`` and ``difference`` as ``None``; it is found from the other two.
+
+    The statistic of a t-test follows the noncentral :math:`t` distribution when the means differ
+    by :math:`\delta`. For one sample, or pairs, it has :math:`n - 1` degrees of freedom and
+    noncentrality :math:`\delta \sqrt{n} / \sigma`; for two samples of :math:`n` each, with one
+    standard deviation, :math:`2n - 2` and :math:`\delta \sqrt{n / 2} / \sigma`. The power is the
+    probability that it falls beyond the critical value, in both tails for a two-sided test.
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples, or the number of pairs.
+    power : float, optional
+        The probability that the test rejects when the means differ by ``difference``.
+    difference : float, optional
+        The true difference to detect: of the mean from its stated value, between the means of the
+        two samples (the first less the second), or the mean of the differences in the pairs. Its
+        sign matters to a one-sided test: ``"greater"`` looks for a positive difference, ``"less"``
+        for a negative one.
+    sigma : float, default 1.0
+        The standard deviation of an observation; for pairs, of the difference in a pair. With
+        the default of 1, ``difference`` is in units of the standard deviation.
+    samples : {"two", "one", "paired"}
+        What is compared: two independent samples of ``n`` each, one sample with a stated value,
+        or ``n`` pairs.
+    alternative : {"two-sided", "greater", "less"}
+        The alternative hypothesis of the test.
+    alpha : float, default 0.05
+        The significance level of the test.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``difference``, one of them solved for (``solved_for`` names it) and
+        the others as given; ``n_total``, the observations (or pairs) in all; ``df``,
+        ``noncentrality`` and ``critical_t``; ``sigma``, ``samples``, ``alternative`` and
+        ``alpha`` as given; and ``curve``, the power at a range of sample sizes, as a list of
+        ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest whose power is at least the one asked for, and ``power``
+        is then the power it reaches. A solved ``difference`` is the smallest in size that the
+        test detects with that power; it is negative for ``alternative="less"``.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``difference`` is ``None``; if a value is out of
+        its range; if the difference is zero, or on the side a one-sided test does not look at,
+        so that no sample size detects it; if no sample size up to :data:`MOST_OBSERVATIONS`
+        reaches the power; or if the power asked for is not above ``alpha``, which the test
+        reaches with no difference at all.
+
+    Notes
+    -----
+    The two samples are of one size and have one standard deviation, as the pooled t-test
+    assumes. A known standard deviation (the z-test) is not offered: it asks for fewer
+    observations than the t-test that will be run.
+
+    Examples
+    --------
+    How many of each of two mortars, to find a difference of 0.5 with a probability of 0.95 when
+    the standard deviation is 0.25 (Montgomery, section 2.4.2)?
+
+    >>> found = mean_test_power(power=0.95, difference=0.5, sigma=0.25)
+    >>> found["n"], round(found["power"], 6)
+    (8, 0.960221)
+
+    The power of ten of each for a difference of 0.25:
+
+    >>> round(mean_test_power(n=10, difference=0.25, sigma=0.25)["power"], 6)
+    0.562007
+
+    The smallest difference, in standard deviations, that eleven observations detect with a power
+    of 0.90, in a one-sided test of one mean:
+
+    >>> found = mean_test_power(n=11, power=0.90, samples="one", alternative="greater")
+    >>> round(found["difference"], 4)
+    0.9496
+    """
+    _check_n_and_power(n, power)
+    _check_difference_and_sigma(difference, sigma)
+    _check_choices(samples, SAMPLES, alternative, alpha)
+    test = _TTest(alternative, alpha, 2 if samples == "two" else 1, sigma)
+    n, difference, solved_for = test.solve(n, power, difference)
+    df, noncentrality, critical = test.parts(n, difference)
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, difference)),
+        "difference": float(difference),
+        "solved_for": solved_for,
+        "df": int(df),
+        "noncentrality": float(noncentrality),
+        "critical_t": float(critical),
+        "sigma": sigma,
+        "samples": samples,
+        "alternative": alternative,
+        "alpha": alpha,
+        "curve": test.curve(n, difference),
+    }
+
+
+def variance_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    variance_ratio: float | None = None,
+    *,
+    samples: str = "two",
+    alternative: str = "two-sided",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve a test of variances for its sample size, its power, or the ratio of variances it can detect.
+
+    Leave one of ``n``, ``power`` and ``variance_ratio`` as ``None``; it is found from the other two.
+
+    One variance is tested against a stated value by :math:`(n - 1) s^2 / \sigma_0^2`, which is
+    chi-square on :math:`n - 1` degrees of freedom when the variance is the stated one; two are
+    compared by :math:`s_1^2 / s_2^2`, which is :math:`F` on :math:`n - 1` and :math:`n - 1` when
+    they are equal. When they are not, the statistic is that distribution times the ratio of the
+    variances, so the power needs no noncentral distribution. A two-sided test puts half of
+    ``alpha`` in each tail.
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples.
+    power : float, optional
+        The probability that the test rejects when the variances are in the ratio ``variance_ratio``.
+    variance_ratio : float, optional
+        The true ratio to detect: of the variance to its stated value, or of the first sample's
+        variance to the second's. A ratio of standard deviations is squared first. ``"greater"``
+        looks for a ratio above 1, ``"less"`` for one below 1.
+    samples : {"two", "one"}
+        What is compared: two independent samples of ``n`` each, or one sample with a stated value.
+    alternative : {"two-sided", "greater", "less"}
+        The alternative hypothesis of the test.
+    alpha : float, default 0.05
+        The significance level of the test.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``variance_ratio``, one of them solved for (``solved_for`` names it)
+        and the others as given; ``n_total``, the observations in all; ``df``, the degrees of
+        freedom of each variance; ``samples``, ``alternative`` and ``alpha`` as given; and
+        ``curve``, the power at a range of sample sizes, as a list of ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest whose power is at least the one asked for, and ``power``
+        is then the power it reaches. A solved ``variance_ratio`` is the one nearest to 1 that the
+        test detects with that power: below 1 for ``alternative="less"``, and above 1 for the
+        others. A two-sided test of one variance has another power at the reciprocal of a ratio,
+        so the ratio found says nothing about decreases.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``variance_ratio`` is ``None``; if a value is
+        out of its range; if the ratio is 1, or on the side a one-sided test does not look at, so
+        that no sample size detects it; if no sample size up to :data:`MOST_OBSERVATIONS` reaches
+        the power; or if the power asked for is not above ``alpha``.
+
+    Notes
+    -----
+    Both tests rest on normal observations, far more than a t-test of means does: with heavier
+    tails they reject more often than ``alpha`` however large the sample.
+
+    A two-sided test with equal probability in each tail has, for a ratio a little to one side of
+    1, a power below ``alpha`` in small samples, which falls with the sample size before it rises.
+    It falls only from a power below ``alpha``, so the sample size found is the smallest, and
+    every larger sample has the power too.
+
+    Examples
+    --------
+    The variance of the resistivity of a lot is claimed to be 100. How many wafers show, with a
+    probability of 0.99 and a one-sided test at 0.05, that it is 155 or more (NIST e-Handbook,
+    section 7.2.3.2)?
+
+    >>> found = variance_test_power(power=0.99, variance_ratio=1.55, samples="one", alternative="greater")
+    >>> found["n"], found["df"], round(found["power"], 4)
+    (171, 170, 0.9902)
+
+    The page takes 170 wafers, whose power is the nearest to 0.99, and just under it:
+
+    >>> round(variance_test_power(n=170, variance_ratio=1.55, samples="one", alternative="greater")["power"], 4)
+    0.9899
+
+    Two samples of 20, a two-sided test: the ratio of standard deviations found with a power of 0.80.
+
+    >>> found = variance_test_power(n=20, power=0.80)
+    >>> round(found["variance_ratio"] ** 0.5, 3)
+    1.934
+    """
+    _check_n_and_power(n, power)
+    if variance_ratio is not None and not (variance_ratio > 0 and math.isfinite(variance_ratio)):
+        raise ValueError(f"variance_ratio must be positive; got {variance_ratio!r}.")
+    _check_choices(samples, VARIANCE_SAMPLES, alternative, alpha)
+    test = _VarianceTest(alternative, alpha, 2 if samples == "two" else 1)
+    n, variance_ratio, solved_for = test.solve(n, power, variance_ratio)
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, variance_ratio)),
+        "variance_ratio": float(variance_ratio),
+        "solved_for": solved_for,
+        "df": int(n) - 1,
+        "samples": samples,
+        "alternative": alternative,
+        "alpha": alpha,
+        "curve": test.curve(n, variance_ratio),
+    }
+
+
+def equivalence_test_power(
+    n: int | None = None,
+    power: float | None = None,
+    margin: float | None = None,
+    *,
+    difference: float = 0.0,
+    sigma: float = 1.0,
+    samples: str = "two",
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    r"""Solve a test of the equivalence of means for its sample size, its power, or the margin it can show.
+
+    Leave one of ``n``, ``power`` and ``margin`` as ``None``; it is found from the other two.
+
+    Means are shown to be equivalent when their difference is shown to lie between ``-margin`` and
+    ``margin``, by two one-sided t-tests (Schuirmann, 1987): one that it is above ``-margin``, and
+    one that it is below ``margin``, each at ``alpha``. Both reject exactly when the
+    :math:`1 - 2\alpha` confidence interval of the difference lies inside the margins. The power is
+    the probability of that, from the joint distribution of the estimated difference and its
+    estimated standard error (Shieh, 2016).
+
+    Parameters
+    ----------
+    n : int, optional
+        The observations in the sample, or in each of the two samples, or the number of pairs.
+    power : float, optional
+        The probability that the tests show equivalence when the means differ by ``difference``.
+    margin : float, optional
+        The size of the largest difference that still counts as equivalent.
+    difference : float, default 0.0
+        The true difference: of the mean from its stated value, between the means of the two
+        samples, or the mean of the differences in the pairs. Its sign does not matter.
+    sigma : float, default 1.0
+        The standard deviation of an observation; for pairs, of the difference in a pair.
+    samples : {"two", "one", "paired"}
+        What is compared: two independent samples of ``n`` each, one sample with a stated value,
+        or ``n`` pairs.
+    alpha : float, default 0.05
+        The significance level of each one-sided test, which is that of the two together. It is
+        below 0.5.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``n``, ``power`` and ``margin``, one of them solved for (``solved_for`` names it) and the
+        others as given; ``n_total``, the observations (or pairs) in all; ``df``,
+        ``standard_error`` (of the estimated difference) and ``critical_t``; ``difference``,
+        ``sigma``, ``samples`` and ``alpha`` as given; and ``curve``, the power at a range of
+        sample sizes, as a list of ``{"n": ..., "power": ...}``.
+
+        A solved ``n`` is the smallest whose power is at least the one asked for, and ``power``
+        is then the power it reaches. A solved ``margin`` is the narrowest within which the tests
+        show equivalence with that power.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``n``, ``power`` and ``margin`` is ``None``; if a value is out of its
+        range; if the difference is not inside the margins, so that no sample size shows
+        equivalence; if no sample size up to :data:`MOST_OBSERVATIONS` reaches the power; or if the
+        power asked for is not above ``alpha``.
+
+    Notes
+    -----
+    The two samples are of one size and have one standard deviation, as the pooled t-test assumes.
+
+    When the margin is small against the standard error, the tests reject only if the standard
+    deviation happens to be estimated far too low, which two or three observations do more often
+    than ten. The power then falls with the sample size before it rises, as ``curve`` shows. It
+    falls only from a power below ``alpha``, so the sample size found is the smallest, and every
+    larger sample has the power too.
+
+    The sum of the powers of the two tests, less one, is a lower bound of the power, and so a
+    sample size worked from it is at times one more than the one found here.
+
+    For a ratio of means with limits of 0.80 and 1.25, work with logarithms: the margin is
+    :math:`\log 1.25`, and ``sigma`` the standard deviation of the logarithm of an observation.
+
+    References
+    ----------
+    Schuirmann, D. J. (1987), "A comparison of the two one-sided tests procedure and the power
+    approach for assessing the equivalence of average bioavailability", Journal of
+    Pharmacokinetics and Biopharmaceutics 15(6), 657-680.
+
+    Shieh, G. (2016), "Exact power and sample size calculations for the two one-sided tests of
+    equivalence", PLoS ONE 11(9), e0162093.
+
+    Examples
+    --------
+    Two formulations are equivalent when their means, on a logarithmic scale, are within 0.2231
+    (the logarithm of 1.25). With a standard deviation of 0.10 and no true difference, how many of
+    each show it with a probability of 0.80 (Shieh, 2016, table 1)?
+
+    >>> found = equivalence_test_power(power=0.80, margin=0.2231, sigma=0.10)
+    >>> found["n"], round(found["power"], 4)
+    (5, 0.8823)
+
+    A true difference of 0.1, and twice the standard deviation, take many more:
+
+    >>> found = equivalence_test_power(power=0.80, margin=0.2231, difference=0.1, sigma=0.20)
+    >>> found["n"], round(found["power"], 4)
+    (34, 0.807)
+
+    The narrowest margin, in standard deviations, that twenty pairs show with a power of 0.90:
+
+    >>> round(equivalence_test_power(n=20, power=0.90, samples="paired")["margin"], 4)
+    0.7636
+    """
+    _check_n_and_power(n, power)
+    _check_difference_and_sigma(difference, sigma)
+    if margin is not None and not (margin > 0 and math.isfinite(margin)):
+        raise ValueError(f"margin must be positive; got {margin!r}.")
+    _check_choices(samples, SAMPLES, "greater", alpha)
+    if not alpha < 0.5:  # at 0.5 and above the critical value is not positive, and the tests are none
+        raise ValueError(f"alpha must be below 0.5 for a test of equivalence; got {alpha!r}.")
+    test = _Equivalence("greater", alpha, 2 if samples == "two" else 1, sigma, difference)
+    n, margin, solved_for = test.solve(n, power, margin)
+    df, standard_error, critical = test.parts(n)
+    return {
+        "n": int(n),
+        "n_total": int(n) * test.n_samples,
+        "power": float(test.power(n, margin)),
+        "margin": float(margin),
+        "solved_for": solved_for,
+        "df": int(df),
+        "standard_error": standard_error,
+        "critical_t": critical,
+        "difference": difference,
+        "sigma": sigma,
+        "samples": samples,
+        "alpha": alpha,
+        "curve": test.curve(n, margin),
+    }

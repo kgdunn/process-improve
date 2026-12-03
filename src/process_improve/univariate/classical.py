@@ -1,7 +1,8 @@
 # (c) Kevin Dunn, 2010-2026. MIT License.
 r"""Classical tests and the percentage points of their distributions.
 
-The percentage points take a cumulative probability ``p`` first, as :func:`t_value` does, so the
+The percentage points take a cumulative probability ``p`` first, as
+:func:`~process_improve.univariate.metrics.t_value` does, so the
 upper 5% point of :math:`F` on 3 and 16 degrees of freedom, :math:`F_{0.05,3,16}` in most tables,
 is ``f_value(0.95, 3, 16)``.
 
