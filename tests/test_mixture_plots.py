@@ -494,7 +494,12 @@ class TestTernaryRegion:
         labels = _layer(spec, "Proportions").data
         # The lower bounds sum to 0.4, so each component rises 0.6 above its own to its corner.
         assert [label["text"] for label in labels[-3:]] == ["A = 0.8", "B = 0.7", "C = 0.7"]
-        assert [label["text"] for label in labels[:4]] == ["0.32", "0.44", "0.56", "0.68"]
+        # The grid lines are at round proportions, and not at round fractions of the way to a corner.
+        ticks = labels[:-3]
+        assert [float(tick["text"]) for tick in ticks] == [0.3, 0.4, 0.5, 0.6, 0.7] + [0.2, 0.3, 0.4, 0.5, 0.6] * 2
+        low = np.array([bounds[0] for bounds in _BOUNDS.values()])
+        on_lines = low + 0.6 * _fractions(ticks)
+        assert [on_lines[n, n // 5] for n in range(15)] == pytest.approx([float(tick["text"]) for tick in ticks])
 
     def test_the_gray_blends_are_those_the_limits_rule_out(self, spec: ChartSpec) -> None:
         low = np.array([bounds[0] for bounds in _BOUNDS.values()])
@@ -520,6 +525,19 @@ class TestTernaryRegion:
             assert _region().feasible(blend).all()
         assert spec.metadata["lowest"]["response"] < min(spec.metadata["levels"])
         assert spec.metadata["highest"]["response"] > max(spec.metadata["levels"])
+
+    def test_a_run_below_a_lower_bound_is_off_the_triangle_and_not_drawn(self, yarn: dict[str, Any]) -> None:
+        components = [
+            Factor(name="x1", type="mixture", low=0.0, high=1.0),
+            Factor(name="x2", type="mixture", low=0.2, high=1.0),
+            Factor(name="x3", type="mixture", low=0.0, high=1.0),
+        ]
+        drawn = _spec("ternary", _YARN, yarn, region=DesignRegion(components))
+        runs = 0.8 * _fractions(_layer(drawn, "Runs").data) + [0.0, 0.2, 0.0]
+        with_enough = _YARN[_YARN.x2 >= 0.2]
+        assert runs == pytest.approx(with_enough[["x1", "x2", "x3"]].to_numpy(), abs=1e-12)
+        assert drawn.metadata["n_runs"] == len(with_enough) == 8
+        assert [p["text"] for p in _layer(drawn, "Proportions").data[-3:]] == ["x1 = 0.8", "x2 = 1", "x3 = 0.8"]
 
     def test_the_region_can_be_given_as_a_dict(self, spec: ChartSpec) -> None:
         again = _spec("ternary", _bounded_runs(), region=_region().to_dict())

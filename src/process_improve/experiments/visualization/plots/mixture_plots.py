@@ -278,9 +278,6 @@ class CoxTracePlot(BasePlot):
 #: The steps a side of the triangle's lattice: the fitted response is found at each of its blends.
 _STEPS = 60
 
-#: The fraction of a side between two of a component's grid lines.
-_TICKS = (0.2, 0.4, 0.6, 0.8)
-
 #: How far beyond the triangle a grid line's tick reaches, and where its label and a corner's name sit, in sides.
 _TICK, _TICK_LABEL, _CORNER_LABEL = 0.02, 0.06, 0.09
 
@@ -360,9 +357,9 @@ def _round_levels(low: float, high: float, about: int = 7) -> list[float]:
 def _frame_layers(titles: list[str], low: np.ndarray, span: float) -> list[LayerSpec]:
     """Return the triangle's frame: its grid lines with their ticks, its sides, and the labels of both.
 
-    Component ``s`` has a grid line at each of :data:`_TICKS`, parallel to the side opposite
-    its corner. The line ends in a tick beyond the triangle, where its label gives the
-    component's proportion on it: the first component's ticks are on the left side, the
+    Each component has a grid line at about five round proportions, parallel to the side
+    opposite its corner. The line ends in a tick beyond the triangle, where its label gives
+    the component's proportion on it: the first component's ticks are on the left side, the
     second's along the bottom and the third's on the right side. A label reads along its own
     tick, which says which of the two lines meeting there it belongs to.
     """
@@ -371,7 +368,8 @@ def _frame_layers(titles: list[str], low: np.ndarray, span: float) -> list[Layer
     sides: list[dict[str, float | None]] = [{"x": px, "y": py} for px, py in corners[[0, 1, 2, 0]]]
     labels: list[dict[str, Any]] = []
     for s in range(3):
-        for tick in _TICKS:
+        for proportion in _round_levels(low[s], low[s] + span, about=5):
+            tick = (proportion - low[s]) / span  # as a fraction of the way to the component's corner
             ends = np.zeros((2, 3))
             ends[:, s] = tick
             ends[0, (s + 1) % 3] = ends[1, (s + 2) % 3] = 1.0 - tick
@@ -380,7 +378,7 @@ def _frame_layers(titles: list[str], low: np.ndarray, span: float) -> list[Layer
             grid += [{"x": x1, "y": None}, {"x": x1, "y": y1}, {"x": x0, "y": y0}]
             sides += [{"x": x0, "y": None}, {"x": x0, "y": y0}, {"x": x0 + _TICK * out[0], "y": y0 + _TICK * out[1]}]
             at = start + _TICK_LABEL * out
-            labels.append({"x": at[0], "y": at[1], "text": f"{low[s] + tick * span:.3g}"})
+            labels.append({"x": at[0], "y": at[1], "text": f"{proportion:g}"})
     for s, corner in enumerate(corners):
         at = corner + _CORNER_LABEL * (corner - corners.mean(axis=0)) / np.linalg.norm(corner - corners.mean(axis=0))
         labels.append({"x": at[0], "y": at[1], "text": f"{titles[s]} = {low[s] + span:.3g}"})
@@ -483,7 +481,8 @@ class TernaryPlot(BasePlot):
       over part of the simplex fills the picture.
     - **A region** of the blend (a :class:`~process_improve.experiments.region.DesignRegion`
       of mixture components, with their bounds and any constraints) leaves out the fitted
-      response where a blend cannot be run, and marks those blends in gray.
+      response where a blend cannot be run, and marks those blends in gray. A run with
+      less of a component than its lower bound is off the triangle, and is not drawn.
 
     The chart's metadata holds the ``components`` drawn, the proportions ``held``, the
     ``levels`` of the contours, the ``lowest`` and ``highest`` fitted response over the
@@ -549,7 +548,7 @@ class TernaryPlot(BasePlot):
 
     def _runs_layer(self, triangle: _Triangle, blends: pd.DataFrame, response: str) -> LayerSpec:
         """Return the layer of the runs on the triangle: those that hold the other components where it does."""
-        on_triangle = np.ones(len(blends), dtype=bool)
+        on_triangle = (triangle.fractions(blends) >= -1e-9).all(axis=1)  # not below a region's lower bound
         for name, value in triangle.held.items():
             on_triangle &= np.isclose(blends[name].to_numpy(), value, rtol=0.0, atol=1e-6)
         runs = blends[on_triangle]
