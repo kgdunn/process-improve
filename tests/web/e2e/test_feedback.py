@@ -216,6 +216,10 @@ def test_a_first_visit_has_no_study_to_send(fresh_page, relay):
     assert (
         page.text_content(f'{DIALOG} [data-note="study"]') == "There is no run sheet yet, so there is no study to send."
     )
+    gray = page.eval_on_selector(f'{DIALOG} [data-note="study"]', "(e) => getComputedStyle(e).color")
+    assert page.eval_on_selector("label:has(#feedback-study)", "(e) => getComputedStyle(e).color") == gray, (
+        "a box that cannot be ticked reads as one, in the gray of the line that says why"
+    )
     send(page)
     [report] = relay.reports
     assert "study" not in report

@@ -420,3 +420,16 @@ def more_charts(page: Any) -> list[str]:  # noqa: ANN401
         "&& document.querySelectorAll('#more-charts figure').length > 0"
     )
     return page.locator("#more-charts figure").evaluate_all("(cards) => cards.map((c) => c.dataset.chart)")
+
+
+def said_as_a_step(page: Any, selector: str) -> bool:  # noqa: ANN401 - a Playwright Page
+    """Whether a line is in ordinary text with the ochre diamond: red is kept for what failed."""
+    return page.eval_on_selector(
+        selector,
+        """(e) => {
+          const ink = getComputedStyle(document.body).color;
+          const mark = getComputedStyle(e, "::before");
+          return e.classList.contains("todo") && !e.classList.contains("error") && getComputedStyle(e).color === ink
+            && mark.content !== "none" && mark.backgroundColor !== "rgba(0, 0, 0, 0)";
+        }""",
+    )

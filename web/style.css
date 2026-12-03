@@ -295,6 +295,9 @@ section {
 .error { color: var(--error); }
 .hint { color: var(--muted); font-size: 0.92rem; }
 .hint.error { color: var(--error); }
+/* Red says something failed. A setting the page waits for, to be changed before it can go on, is said in ordinary
+   text with the ochre diamond: nothing has gone wrong, and the sentence says what to do next. */
+.hint.todo { color: var(--fg); }
 /* What the generated design is (resolution, aliasing, a raised run count), and what an
    analysis could not estimate. Warnings from the library are set apart by a rule. */
 .facts, .warnings, .fit { margin: 4px 0 12px; padding-left: 1.2em; font-size: 0.92rem; }
@@ -303,8 +306,8 @@ section {
 .facts li, .warnings li { margin: 2px 0; overflow-wrap: anywhere; }
 .warnings { list-style: none; padding: 0; color: var(--fg); }
 /* A note that asks for a look carries the ochre diamond of a check that found something: a mark, not an edge. */
-.warnings li, .stale, .aside-runs, .feedback__fallback { position: relative; padding-left: 1.5em; }
-.warnings li::before, .stale::before, .aside-runs::before, .feedback__fallback::before {
+.warnings li, .stale, .aside-runs, .feedback__fallback, .todo { position: relative; padding-left: 1.5em; }
+.warnings li::before, .stale::before, .aside-runs::before, .feedback__fallback::before, .todo::before {
   content: ""; position: absolute; left: 0.3em; top: 0.5em; width: 0.5em; height: 0.5em; background: var(--warn); transform: rotate(45deg);
 }
 /* The plan no longer describes the run sheet on the page. */
@@ -486,14 +489,14 @@ button[aria-busy="true"]::after {
 /* A categorical factor stands out by its type, and has no units to give; a mixture's process variable by its kind. */
 .factors tr.categorical .switch__text, .factors tr.process .kind__text { color: var(--accent); font-weight: 600; }
 .factors input:disabled { background: transparent; border-style: dashed; }
-.factors [aria-invalid] { border-color: var(--error); }
+.factors [aria-invalid] { border-color: var(--warn); }
 .add-factors { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
 /* A categorical factor's levels: a chip each, in their order, then a box to type the next one in. A chip is dragged,
    or moved with Alt and an arrow key, to put the levels in another order; its cross removes it. */
 .level-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; padding: 3px 4px;
   border: 1px solid var(--line); border-radius: var(--corner); background: var(--bg); }
 .level-chips:focus-within { border-color: var(--accent); }
-.level-chips[aria-invalid] { border-color: var(--error); }
+.level-chips[aria-invalid] { border-color: var(--warn); }
 .level-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 10px;
   border: 1px solid var(--accent); border-radius: var(--corner); font-size: 0.9rem; cursor: grab; user-select: none; }
 .level-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1037,7 +1040,7 @@ label.inline { display: flex; flex-direction: column; gap: 4px; font-size: 0.9re
   font-size: 0.95rem;
 }
 .limit__remove { grid-row: 1; grid-column: 3; }
-.limit__text[aria-invalid] { border-color: var(--error); }
+.limit__text[aria-invalid] { border-color: var(--warn); }
 .limit__bounds, .limit__note, .limit-effect, .limit-problem { grid-column: 2 / -1; }
 .limit__bounds { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.9rem; color: var(--muted); }
 .limit__bound input { width: 7em; margin-left: 4px; }
@@ -1612,7 +1615,7 @@ table.balance-goals th, table.balance-goals td { text-align: left; white-space: 
 table.balance-goals thead th, table.balance-table thead th { font-weight: 600; }
 table.balance-goals input[type="number"] { width: 6.5em; padding: 4px 6px; text-align: right; }
 table.balance-goals select { padding: 4px 6px; }
-table.balance-goals [aria-invalid] { border-color: var(--error); }
+table.balance-goals [aria-invalid] { border-color: var(--warn); }
 table.balance-table th[scope="row"] { text-align: left; font-weight: 400; }
 table.balance-table tfoot th, table.balance-table tfoot td { font-weight: 600; border-bottom: none; }
 table.balance-table tfoot th { text-align: left; }
@@ -1669,6 +1672,8 @@ dialog.library { width: min(760px, 100vw - 32px); font-size: 0.92rem; }
 /* A box that ticks keeps the width the browser gives it. A choice of one is a point, with its own width: this rule
    came after the point's and squeezed it to a sliver. */
 .check input:not([type="radio"]) { width: auto; }
+/* A box that cannot be ticked now reads as one: the line under it says why. */
+.check:has(input:disabled) { color: var(--muted); cursor: default; }
 .share input { width: 100%; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 0.82rem; }
 .share .hint { margin: 6px 0 0; }
 /* A locker's box: its link, what it means, how it stands, and the two ways out of it, side by side. */

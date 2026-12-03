@@ -2167,7 +2167,7 @@ function refreshDesign() {
     const book = BOOK_PAGES[option.value];
     hint.replaceChildren(...(book ? [`${option.dataset.hint} `, link(book, "More in the book")] : [option.dataset.hint]));
   }
-  hint.classList.toggle("error", option.disabled);
+  hint.classList.toggle("todo", option.disabled);
   // A search that takes long is the reader's to start: the wait is said before the button is pressed.
   const seconds = option.disabled ? 0 : searchSeconds(option.value, k, $("#model_type").value, state.pace);
   const wait = $("#search-wait");
@@ -2817,7 +2817,7 @@ function renderCandidates(busy = null) {
       "The designs compared here are for factors with ranges, which a mixture's components are not: make the " +
         "mixture's run sheet below.",
     ];
-  } else if (holding) note = ["hint error", holding];
+  } else if (holding) note = ["hint todo", holding];
   else if (limitsUnready() && factorCount() >= 1 && !factorsUnready) note = ["hint busy", "Reading the limits on the settings..."];
   else if (current && c.error) note = ["hint error", c.error];
   else if (current) note = null;

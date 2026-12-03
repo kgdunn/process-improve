@@ -18,6 +18,7 @@ from tests.web.e2e._page import (
     open_question,
     reveal,
     run_sheet,
+    said_as_a_step,
     set_factors,
     settled,
     study_menu,
@@ -68,7 +69,7 @@ def test_designs_the_factor_count_rules_out_cannot_be_chosen(page, bootstrap, k)
 def test_a_design_the_factors_rule_out_says_why_and_cannot_be_generated(page):
     set_factors(page, factors_named("A", "B"))  # the worked example's Box-Behnken design takes 3 to 7
     assert page.text_content("#design-hint") == "Box-Behnken takes 3 to 7 factors on this page; you have 2."
-    assert "error" in page.get_attribute("#design-hint", "class").split()
+    assert said_as_a_step(page, "#design-hint"), "a step to take, not a failure"
     assert page.is_disabled("#generate")
 
 
