@@ -65,3 +65,8 @@ def test_replicates_are_averaged_and_center_runs_left_out(api):
 )
 def test_no_table_where_the_corners_are_not_a_full_factorial(api, runs, why):
     assert yates(api, runs, [float(i) for i in range(len(runs))]) is None, why
+
+
+def test_no_table_where_a_factor_has_the_name_of_a_column_the_table_adds(api):
+    """A factor named "effect" would clash with the table's own column of that name; the rest of Learn stands."""
+    assert yates(api, CUBE, YIELDS, names=("T", "C", "effect")) is None
