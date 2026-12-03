@@ -50,6 +50,7 @@ def python_blocks(path: Path) -> list[tuple[int, str]]:
         "screening_and_space_filling.rst",
         "doe_strategy.rst",
         "split_plot_analysis.rst",
+        "model_selection.rst",
         pytest.param("omars_designs.rst", marks=pytest.mark.slow),
     ],
 )
