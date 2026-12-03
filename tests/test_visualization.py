@@ -55,6 +55,20 @@ def two_factor_effects() -> dict[str, float]:
     return {"A": 5.25, "B": -3.50, "A:B": 1.75}
 
 
+def _pareto_bars(spec: ChartSpec) -> list[dict[str, Any]]:
+    """Return the bars of a Pareto chart in the order drawn, each with its error: both signs' layers together."""
+    layers = [layer for layer in spec.panels[0].layers if layer.mark == MarkType.bar]
+    bars = []
+    for position in range(len(layers[0].data)):
+        for layer in layers:
+            size = layer.data[position][layer.y.field]
+            if size is not None:
+                errors = layer.style.get("error_y")
+                error = errors[position] if errors else None
+                bars.append({"name": layer.data[position]["name"], "size": size, "error": error, "sign": layer.name})
+    return bars
+
+
 @pytest.fixture
 def three_factor_effects() -> dict[str, float]:
     """Effects dict for a 2^3 design."""
@@ -220,8 +234,13 @@ class TestParetoPlot:
         assert isinstance(spec, ChartSpec)
         assert spec.plot_type == "pareto"
         assert len(spec.panels) == 1
-        # Should have bar + cumulative line layers
-        assert len(spec.panels[0].layers) == 2
+        # The bars of each sign, which the legend names, and the cumulative line.
+        assert [layer.name for layer in spec.panels[0].layers] == ["Positive effect", "Negative effect", "Cumulative %"]
+        assert [(bar["name"], bar["size"], bar["sign"]) for bar in _pareto_bars(spec)] == [
+            ("A", 5.25, "Positive effect"),
+            ("B", 3.50, "Negative effect"),
+            ("A·B", 1.75, "Positive effect"),
+        ]
 
     def test_with_lenth_thresholds(self, two_factor_effects: dict, lenth_data: dict) -> None:
         plot = create_plot(
@@ -257,8 +276,7 @@ class TestParetoPlot:
         """Bar layer should not carry error_y when no uncertainty info supplied."""
         plot = create_plot("pareto", analysis_results={"effects": two_factor_effects})
         spec = plot.to_spec()
-        bar_layer = spec.panels[0].layers[0]
-        assert "error_y" not in bar_layer.style
+        assert [bar["error"] for bar in _pareto_bars(spec)] == [None, None, None]
 
     def test_error_bars_from_effect_std_errors(self, two_factor_effects: dict) -> None:
         """``effect_std_errors`` should drive per-bar error bars sorted with the bars."""
@@ -269,12 +287,11 @@ class TestParetoPlot:
                 "effects": two_factor_effects,
                 "effect_std_errors": std_errors,
             },
+            rank_by="effect",
         )
-        spec = plot.to_spec()
-        bar_layer = spec.panels[0].layers[0]
-        names = [row["name"] for row in bar_layer.data]
-        expected = [std_errors[n] for n in names]
-        assert bar_layer.style["error_y"] == pytest.approx(expected)
+        bars = _pareto_bars(plot.to_spec())
+        assert [bar["name"] for bar in bars] == ["A", "B", "A·B"]
+        assert [bar["error"] for bar in bars] == pytest.approx([0.5, 0.4, 0.3])
 
     def test_error_bars_fall_back_to_lenth_pse(
         self,
@@ -286,9 +303,7 @@ class TestParetoPlot:
             "pareto",
             analysis_results={"effects": three_factor_effects, "lenth_method": lenth_data},
         )
-        spec = plot.to_spec()
-        bar_layer = spec.panels[0].layers[0]
-        errors = bar_layer.style["error_y"]
+        errors = [bar["error"] for bar in _pareto_bars(plot.to_spec())]
         assert len(errors) == len(three_factor_effects)
         assert all(e == pytest.approx(lenth_data["PSE"]) for e in errors)
 
@@ -300,14 +315,16 @@ class TestParetoPlot:
                 "effects": two_factor_effects,
                 "effect_std_errors": {"A": 0.5, "B": 0.4, "A:B": 0.3},
             },
+            rank_by="effect",
         )
         fig_dict = plot.to_plotly()
         bar_traces = [t for t in fig_dict["data"] if t.get("type") == "bar"]
-        assert bar_traces
-        err = bar_traces[0].get("error_y")
-        assert err is not None
-        assert err.get("visible") is True
-        assert len(err["array"]) == 3
+        # A trace for each sign, with an error where it has a bar: A and A:B are positive, B is negative.
+        assert [trace["name"] for trace in bar_traces] == ["Positive effect", "Negative effect"]
+        assert all(trace["error_y"]["visible"] is True for trace in bar_traces)
+        assert [list(trace["error_y"]["array"]) for trace in bar_traces] == [[0.5, 0.0, 0.3], [0.0, 0.4, 0.0]]
+        assert [list(trace["y"]) for trace in bar_traces] == [[5.25, None, 1.75], [None, 3.5, None]]
+        assert fig_dict["layout"]["barmode"] == "overlay"
 
     def test_echarts_renders_error_bars_alongside_thresholds(
         self,
@@ -326,9 +343,9 @@ class TestParetoPlot:
             },
         )
         config = plot.to_echarts()
-        bar_series = next(s for s in config["series"] if s["type"] == "bar")
-        mark_data = bar_series["markLine"]["data"]
-        # Three error-bar pairs (each is [start, end]) + ME + SME annotations
+        bar_series = [s for s in config["series"] if s["type"] == "bar"]
+        mark_data = [d for s in bar_series for d in s["markLine"]["data"]]
+        # Three error-bar pairs (each is [start, end]) over the two signs' series + ME + SME annotations
         pair_entries = [d for d in mark_data if isinstance(d, list)]
         threshold_entries = [d for d in mark_data if isinstance(d, dict)]
         assert len(pair_entries) == 3
@@ -2549,8 +2566,7 @@ class TestParetoPlotEdgeCases:
                 "effect_std_errors": {"Z": 1.0},
             },
         )
-        spec = plot.to_spec()
-        assert "error_y" not in spec.panels[0].layers[0].style
+        assert [bar["error"] for bar in _pareto_bars(plot.to_spec())] == [None, None, None]
 
 
 # ---------------------------------------------------------------------------

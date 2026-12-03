@@ -134,6 +134,12 @@ def visualize_doe(  # noqa: PLR0913
           ``"canonical_axes"``, from the canonical analysis of a second-order model.
         - ``color_by``, for ``"design_points"``: the column of *design_data* whose values
           group the runs, such as ``"Block"``.
+        - ``rank_by`` (``"t"`` or ``"effect"``), for ``"pareto"``: what its bars show and
+          are ranked by. ``"t"`` is each effect over its standard error, with an individual
+          and a simultaneous limit at *confidence_level*; ``"effect"`` is the size of each
+          effect, with Lenth's margins when the analysis has them. By default ``"t"`` when
+          the fit has a standard error for every effect and the analysis holds no
+          ``"lenth_method"``, else ``"effect"``.
 
     Returns
     -------

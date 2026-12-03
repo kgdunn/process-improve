@@ -153,8 +153,8 @@ class TestLenthAndPareto:
 
     def test_the_pareto_chart_draws_one_full_bar_per_chain(self) -> None:
         spec = ParetoPlot(analysis_results=_analyse(_half_fraction())).to_spec()
-        bars = spec.panels[0].layers[0].data
-        assert [bar["name"] for bar in bars][:2] == ["A", "A:B + C:D"]
+        bars = spec.panels[0].layers[0].data  # the positive effects: a row for each term, empty for a negative one
+        assert [bar["name"] for bar in bars][:2] == ["A", "A·B + C·D"]
         assert len(bars) == 7
         assert bars[1]["abs_effect"] == pytest.approx(TRUE_AB, abs=0.1)
 
