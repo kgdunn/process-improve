@@ -356,7 +356,7 @@ class ASCA(BaseEstimator):
             f"The design is unbalanced, so the terms are not orthogonal and the sums of squares do not "
             f"partition the total exactly: the parts add to {accounted:.6g} against a total of {total:.6g}. "
             "Every term is still fitted simultaneously by least squares, which is the usual ASCA treatment, "
-            "but a term's share depends on how the shared variation is attributed (the Type I / II / III "
+            "but a term's fraction depends on how the shared variation is attributed (the Type I / II / III "
             "question). Read the percentages as indicative rather than as a partition.",
             stacklevel=user_stacklevel(),
         )
@@ -437,7 +437,7 @@ class ASCA(BaseEstimator):
 
         The obvious null, permuting the rows of the whole response, is wrong when another
         term is large: it leaves that term's variation in the data, so the term under test
-        inherits a share of it and its null is far too high. On a two-factor fixture where
+        inherits a fraction of it and its null is far too high. On a two-factor fixture where
         A carries 84 percent of the variation and B a real 11 percent, the whole-response
         null put B at p = 0.13 and hid a genuine effect.
 

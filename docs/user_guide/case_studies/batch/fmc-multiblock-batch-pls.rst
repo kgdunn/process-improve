@@ -172,7 +172,7 @@ batch plots read.
 
    unfolded trajectories: 46 batches x 3575 columns, 1340 missing cells
    batch PCA on X: R2 cumulative = 0.231, 0.376
-   batch 20, above both limits: share of the SPE per tag = Agitator 3%, CTankLvl 4%, ClockTime 3%, D-Temp 9%,
+   batch 20, above both limits: fraction of the SPE per tag = Agitator 3%, CTankLvl 4%, ClockTime 3%, D-Temp 9%,
        D-Temp-SP 6%, DiffPres 4%, DryPress 49%, J-Temp 6%, J-Temp-SP 3%, Power 6%, Torque 6%
 
 Two components describe 38% of the batch-to-batch variation in the

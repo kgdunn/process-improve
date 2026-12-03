@@ -183,7 +183,7 @@ class TestRegion:
 
 
 def _shares(points: np.ndarray) -> tuple[float, float, float]:
-    """Return the share of points that leave A out, that leave B out, and that use both."""
+    """Return the fraction of points that leave A out, that leave B out, and that use both."""
     out_a, out_b = points[:, 0] <= -1 + 1e-9, points[:, 1] <= -1 + 1e-9
     return float(out_a.mean()), float(out_b.mean()), float((~out_a & ~out_b).mean())
 

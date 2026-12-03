@@ -24,7 +24,7 @@ def _coded(names: str, **design: object) -> pd.DataFrame:
 
 
 class TestWhatTheStudiesFind:
-    """The shares of studies that find the true terms, by what each design can and cannot separate."""
+    """The fractions of studies that find the true terms, by what each design can and cannot separate."""
 
     def test_a_dsd_finds_the_adhesion_process(self) -> None:
         report = simulate_design_performance(

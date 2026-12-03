@@ -666,7 +666,7 @@ _SAMPLED_VERTICES = 2**10
 #: The vertices are sampled when the grid and the boundary points leave fewer candidates than this many per
 #: model coefficient: a grid on many factors has no point inside a region that limits their totals.
 _FEW_CANDIDATES_PER_COEFFICIENT = 5
-#: The smallest share of the factors one search direction moves; the share is drawn between this and all of them.
+#: The smallest fraction of the factors one search direction moves; the fraction is drawn between this and all of them.
 _SMALLEST_SHARE_MOVED = 0.03
 
 
@@ -679,7 +679,7 @@ def search_directions(k: int, n: int | None = None) -> Iterator[np.ndarray]:
     factors to move, so it nearly always ends where a limit on a total is met: in a
     region with ``x1 + ... + xk <= c``, on the face where the total equals ``c``, and the
     intercept cannot be told from the sum of the main effects. So each direction moves a
-    share of the factors only, drawn between ``_SMALLEST_SHARE_MOVED`` and all of them,
+    fraction of the factors only, drawn between ``_SMALLEST_SHARE_MOVED`` and all of them,
     and pushes those factors all down, all up, or each its own way.
 
     The generator is seeded here, as the sampled grid is fixed: the candidates of a region
@@ -2033,7 +2033,7 @@ def _blocked_search(
     """Set the exchange up for a design run in ``n_blocks`` blocks: return its pool, fixed rows, criterion and budget.
 
     The fixed runs, already made, are a block of their own, the first; the free runs
-    fill the others in near-equal shares. Each block the free runs fill gets a copy of
+    fill the others in near-equal parts. Each block the free runs fill gets a copy of
     the candidates, with that block's columns (:func:`block_columns`) and its index as
     one more categorical column, which the polish never moves.
 
@@ -2522,7 +2522,7 @@ def _check_every_level_runs(region: _Region, cats: np.ndarray) -> None:
 
 
 #: A model column is estimable from the candidates when its part not explained by the columns before it is larger
-#: than this share of its length.
+#: than this fraction of its length.
 _ESTIMABLE_TOL = 1e-8
 
 

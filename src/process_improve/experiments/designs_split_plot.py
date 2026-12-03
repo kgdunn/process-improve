@@ -69,7 +69,7 @@ _UNIFORM_MOMENTS = np.array([1.0, 0.0, 1.0 / 3.0, 0.0, 1.0 / 5.0])
 #: Most passes over the coordinates in one start.
 _MAX_PASSES = 100
 
-#: A change is kept when it lowers the criterion by more than this share of its size.
+#: A change is kept when it lowers the criterion by more than this fraction of its size.
 _IMPROVEMENT = 1e-10
 
 #: Ridge, per run, added to M while searching, so a singular start has a finite criterion.
@@ -459,7 +459,7 @@ def _estimable_start(model: _Model, draw: Callable[[], np.ndarray]) -> np.ndarra
 
 
 def _plot_terms(rows: np.ndarray, shrink: float) -> np.ndarray:
-    """Return a whole plot's share of M: X'X less ``shrink`` times the outer product of its column sums."""
+    """Return a whole plot's fraction of M: X'X less ``shrink`` times the outer product of its column sums."""
     totals = rows.sum(axis=-2)
     return np.einsum("...ri,...rj->...ij", rows, rows) - shrink * totals[..., :, None] * totals[..., None, :]
 

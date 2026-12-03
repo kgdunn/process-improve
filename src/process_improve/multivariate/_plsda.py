@@ -856,7 +856,7 @@ def _indicator_matrix(X: DataMatrix, y: DataMatrix | pd.Series) -> tuple[np.ndar
 def _label_splits(cv: int | BaseCrossValidator, X: DataMatrix, labels: np.ndarray) -> int | BaseCrossValidator:
     """Return a splitter's folds of ``X``, split by the class labels; any other ``cv`` as :func:`_by_class` gives it.
 
-    A stratified splitter reads its target to keep each class's share in every fold, and
+    A stratified splitter reads its target to keep each class's fraction in every fold, and
     refuses the indicator matrix as a multilabel target, so it is given the labels.
     """
     return check_cv(list(cv.split(X, labels))) if hasattr(cv, "split") else _by_class(cv)

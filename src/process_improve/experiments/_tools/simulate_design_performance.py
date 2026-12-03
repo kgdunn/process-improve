@@ -50,7 +50,7 @@ class SimulateDesignPerformanceInput(BaseModel):
         ge=1,
         le=1000,
         description=(
-            "Simulated studies per design. Each takes about 0.02 to 0.1 s. A share from 100 studies is within "
+            "Simulated studies per design. Each takes about 0.02 to 0.1 s. A fraction from 100 studies is within "
             "about 0.1 of its limit (95%)."
         ),
     )
@@ -65,7 +65,7 @@ class SimulateDesignPerformanceInput(BaseModel):
         "process with fresh noise, and every simulated study is analyzed as recommend_next_step analyzes real "
         "runs. Unlike evaluate_design and compare_designs, which assume one fixed model, this shows what "
         "happens when interactions outside a screening model bias its effects, and when the analysis has to "
-        "pick the model from noisy runs. Returns, per design: the share of studies that find each true term "
+        "pick the model from noisy runs. Returns, per design: the fraction of studies that find each true term "
         "('found'), all of them ('found_all'), all and nothing else ('found_exactly'), the false alarms per "
         "study and which terms they were, how often nothing stood out, and with a goal, how far the predicted "
         "best settings fall short of the true best ('shortfall', also in noise standard deviations). A term "

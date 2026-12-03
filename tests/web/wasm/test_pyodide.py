@@ -390,7 +390,7 @@ def test_the_limits_are_read_and_pictured_as_native_python_reads_them(pyodide, a
     agree(pyodide.ok("api_limits", request), api.ok("api_limits", request))
 
 
-#: Straight limits whose shares are known exactly. The heat limit cuts an eighth off the T-P square and
+#: Straight limits whose fractions are known exactly. The heat limit cuts an eighth off the T-P square and
 #: ``T + 10*F <= 325`` half the T-F square; the two share T and keep 11/24 of the box together. The band
 #: ``190 <= T + 25*P <= 260`` keeps 91% of the T-P square.
 EXACT = {

@@ -2,7 +2,7 @@
 
 Each limit comes back in the canonical text a study stores, with what it does over the factors'
 ranges, or with the sentence that says what to change in it. What it does is checked here against
-what it means: each corner of the ranges against the limit written as Python, the share kept
+what it means: each corner of the ranges against the limit written as Python, the fraction kept
 against the library's region, and the narrowed ranges against a grid of settings.
 """
 
@@ -108,7 +108,7 @@ def test_the_share_each_limit_rules_out_and_the_share_all_of_them_keep_are_the_l
         assert entry["removed"] == pytest.approx(1 - alone.volume_fraction(), abs=1e-12)
     assert shown["kept"] == DesignRegion(LIBRARY_FACTORS, list(AS_PYTHON)).volume_fraction()
     # The heat limit cuts a triangle of an eighth of the T-P square off the box, whatever F is: exactly, as
-    # the share of a straight limit is worked out, not sampled.
+    # the fraction of a straight limit is worked out, not sampled.
     assert shown["constraints"][0]["removed"] == 1 / 8
 
 

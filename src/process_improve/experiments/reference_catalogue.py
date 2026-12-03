@@ -1598,7 +1598,7 @@ def _design_property(check: dict) -> float:
     ``check["design"]`` names it: ``design_type``, ``k`` factors, and ``options`` for ``generate_design``.
     A resolution may be printed as a Roman numeral. ``"squared": true`` returns its square, as a
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
-    is the share of the full factorial a fraction runs, printed as 1/4, and ``"blocks": b`` divides
+    is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
     number the construction records, such as a definitive screening design's ``conference_order``.
     """
@@ -2815,7 +2815,7 @@ def _normal_equations(experiment: dict, check: dict) -> float:
     runs relative to the runs
     ``check["versus"]``, (|(X2'X2)^-1| / |(X1'X1)^-1|)^(1/p) for p model terms. ``"trend_robustness"``
     is (|X'X - X'Z(Z'Z)^-1 Z'X| / |X'X|)^(1/p), with ``Z`` the columns ``check["covariates"]`` of the
-    runs: the share of the model's information a time trend (or another covariate) leaves, 1 when the
+    runs: the fraction of the model's information a time trend (or another covariate) leaves, 1 when the
     model's columns are orthogonal to it, in percent with ``"percent": true``. ``check["set"]`` changes
     some elements of the runs first (see :func:`_changed`). ``check["summary"]`` reads a run's
     readings as a fit does (see :func:`_coded_runs`): with ``"each"`` every reading is a row of X,
@@ -3103,7 +3103,7 @@ def _fpc_variance_explained(experiment: dict, check: dict) -> float:
     """Return the percent of a curve response's variance its first ``check["components"]`` (1) components explain.
 
     The curve is read by :func:`_curve_points` and fitted by :class:`~process_improve.multivariate.FPCA`;
-    the share is cumulative, as a source's "fraction of variance explained" by *k* components is.
+    the fraction is cumulative, as a source's "fraction of variance explained" by *k* components is.
     """
     model = _functional_pca(_curve_points(experiment, check))
     return 100 * float(model.explained_variance_ratio_.iloc[: check.get("components", 1)].sum())
@@ -3140,7 +3140,7 @@ def _blocks_orthogonal(experiment: dict, check: dict) -> float:
     """Return 1 when a second-order design's blocks are orthogonal to its model, 0 when they are not.
 
     The two conditions: each block is a first-order orthogonal design, every factor's column and
-    every product of two summing to zero within it; and each block holds the same share of every
+    every product of two summing to zero within it; and each block holds the same fraction of every
     factor's sum of squares as of the runs, which the library's
     :func:`~process_improve.experiments._blocking.squares_orthogonal_to_blocks` tests.
     ``check["block"]`` names the column of block labels; ``check["set"]`` changes some elements of
@@ -3177,7 +3177,7 @@ def _rotatable(experiment: dict, check: dict) -> float:
     The design is the entry's runs in the factors ``check["factors"]``, or with ``check["design"]`` one the
     library makes (see :func:`_design_property`). ``check["model"]`` is the model whose prediction variance
     is judged: ``"quadratic"`` by default, or a formula, such as a third-order one. ``check["tolerance"]`` is
-    the spread allowed on each sphere, as a share of its mean, for a design printed rounded; without it the
+    the spread allowed on each sphere, as a fraction of its mean, for a design printed rounded; without it the
     library's own tolerance holds.
     """
     if check.get("design"):
@@ -3318,7 +3318,7 @@ def _variance_component(experiment: dict, check: dict) -> float:
 
     - ``"residual"``, the error variance, and ``"total"``, the sum of every variance;
     - ``"ratio.<group>"``, a group's variance over the residual's, and ``"percent.<part>"``, a group's
-      or the residual's share of the total;
+      or the residual's fraction of the total;
     - ``"std_error.<part>"`` and ``"covariance.<part>.<part>"``, from the asymptotic covariance of
       the variance estimates, and ``"wald_low.<part>"`` and ``"wald_high.<part>"``, the estimate less
       or plus 1.96 standard errors, the 95% interval JMP prints for a random effect: the normal's
@@ -3767,7 +3767,7 @@ def reproduce_reference_catalog(source: str | None = None) -> pd.DataFrame:
     intercepts. A run read several times can be analyzed through each run's mean or standard
     deviation of its readings, or with every reading an observation of its own; the setting of a
     factor that brings a fitted model to a target is solved from the library's predictions, and a
-    process capability index is the library's Cpk. A term's degrees of freedom, its share of the
+    process capability index is the library's Cpk. A term's degrees of freedom, its fraction of the
     total sum of squares and Taguchi's percent contribution are read from the library's analysis of
     variance, and the split of a regression between two nested models from the fits of both. Two
     groups of runs are compared with the library's two-sample and paired t-tests. The interactions a
@@ -3790,7 +3790,7 @@ def reproduce_reference_catalog(source: str | None = None) -> pd.DataFrame:
     fitted responses are scored at a point by the library's desirability functions, and a mixture is
     fitted in pseudocomponents. A printed alias chain can be held to every alias up to an order, and
     the effects confounded with a fraction's blocks are read as alias chains. A response measured as
-    a curve is analyzed by :class:`~process_improve.multivariate.FPCA`, for the share of variance its
+    a curve is analyzed by :class:`~process_improve.multivariate.FPCA`, for the fraction of variance its
     components explain and each run's scores. A number without a check is reported with the reason
     it is not recomputed.
 

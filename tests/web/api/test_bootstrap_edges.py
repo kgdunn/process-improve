@@ -580,7 +580,7 @@ def test_confirmation_runs_that_missed_before_are_fitted_as_runs_of_the_latest_b
 
 
 def test_a_new_study_further_along_keeps_a_categorical_factor_s_levels(api):
-    """The path moves A by half its range and B by its slope's share of A's, to two figures; S keeps a and b."""
+    """The path moves A by half its range and B by its slope's fraction of A's, to two figures; S keeps a and b."""
     factors = [*factors_named("A", "B"), S1 | {"name": "S"}]
     cube = api.ok(
         "api_make_design",

@@ -26,7 +26,7 @@ diagnostics and the proposals compute with Python, numpy and scipy alone, and gi
 same answer on every platform, a browser running Python included, to within the last of
 those 12 figures: a value whose 13th figure sits next to a 5 can round either way when two
 platforms' arithmetic differs in its last bit. Averages over a thin region agree less
-closely. When so small a share of the box can be run that its points cannot be drawn by
+closely. When so small a fraction of the box can be run that its points cannot be drawn by
 rejection (under 1% for the 20000 points of the comparison of designs), they come from
 chains of random steps, which magnify those last-bit differences: in 6 or more factors,
 such averages agree across platforms to about 7 to 11 figures.
@@ -99,8 +99,8 @@ What the limits leave
 ---------------------
 
 Before a design is built, it is worth knowing what the limits leave of the factor ranges.
-:meth:`~process_improve.experiments.region.DesignRegion.volume_fraction` gives the share
-of the box that can be run, and a region built from one limit at a time gives the share
+:meth:`~process_improve.experiments.region.DesignRegion.volume_fraction` gives the fraction
+of the box that can be run, and a region built from one limit at a time gives the fraction
 each one removes:
 
 .. code-block:: python
@@ -117,26 +117,26 @@ each one removes:
    print({name: round(value, 1) for name, value in middle.items()})  # {'T': 172.0, 'P': 1.9, 'F': 14.9}
 
 The straight limit removes the corner where temperature and pressure are both high, a
-prism whose share is 0.125, and the curved one a sliver at high temperature and high flow.
-With straight limits only, the share is exact: in closed form for factors one limit ties
+prism whose fraction is 0.125, and the curved one a sliver at high temperature and high flow.
+With straight limits only, the fraction is exact: in closed form for factors one limit ties
 together, and from the volume of the polytope the limits leave for up to five factors tied
-together by several. A curved limit's share is integrated when one factor runs through
+together by several. A curved limit's fraction is integrated when one factor runs through
 every limit that ties the others to it, as the temperature does here. At each temperature,
 the pressure and the flow each have an allowed range, and the product of the two is
 integrated over the temperature, to about 1e-10: the heat load removes 0.041404. A curved
 limit on three factors is counted over a fixed Sobol sample of 16384 points instead, the
-same on every run and within about 0.005 of the exact share. Beside straight limits, the
+same on every run and within about 0.005 of the exact fraction. Beside straight limits, the
 sample counts only what the curved limit takes from the exact share the straight ones
 leave, and when the straight limits leave too thin a region for any of the 16384 points,
-points spread uniformly through that region take their place, so its share does not read
+points spread uniformly through that region take their place, so its fraction does not read
 as 0.
 :meth:`~process_improve.experiments.region.DesignRegion.is_empty` says whether any
 setting is left at all, and
 :meth:`~process_improve.experiments.region.DesignRegion.centroid` gives a central setting
 that can be run: where to hold the factors a plot does not show.
 
-For a mixture, the share is of the blends the components' ranges allow (the whole simplex
-when every range is 0 to 1). A mixture's limits are straight, so the share is exact:
+For a mixture, the fraction is of the blends the components' ranges allow (the whole simplex
+when every range is 0 to 1). A mixture's limits are straight, so the fraction is exact:
 
 .. code-block:: python
 

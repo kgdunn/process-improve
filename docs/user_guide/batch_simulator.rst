@@ -12,8 +12,8 @@ exactly from a seed:
 1. Replaying a golden schedule does not reproduce the golden outcome.
 2. The spread persists even when the measured initial conditions are held
    identical, because disturbances also arise while the batch runs.
-3. The quality variance under replay therefore splits into a share that
-   adapting the schedule *before* the batch could address, a share observable
+3. The quality variance under replay therefore splits into a fraction that
+   adapting the schedule *before* the batch could address, a fraction observable
    only *during* the batch (the case for mid-course correction), and a noise
    floor.
 

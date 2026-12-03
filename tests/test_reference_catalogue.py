@@ -2138,7 +2138,7 @@ def test_spherical_and_blocked_designs_are_read_from_their_runs():
         [*row[:2], 2 if i in (7, 8) else row[2], row[3]] for i, row in enumerate(entry["runs"]["rows"])
     ]
     entry["runs"]["rows"][4][2] = 1
-    # three center runs with the cube and two with the axial runs: still not the share Equation 11.18 needs
+    # three center runs with the cube and two with the axial runs: still not the fraction Equation 11.18 needs
     assert _blocks_orthogonal(entry, {"block": "block"}) == 0
     half = [r for r in entry["runs"]["rows"] if r[0] or r[1]] + [
         [0, 0, 1, 80],

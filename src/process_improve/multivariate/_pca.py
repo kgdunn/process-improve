@@ -606,7 +606,7 @@ def _leverage_corrected_press(
     instead, which is why they cost one SVD in total rather than one per fold.
 
     Both are first-order approximations and both degrade as ``a`` approaches
-    the number of variables. A column's leverage is the share of its variance
+    the number of variables. A column's leverage is the fraction of its variance
     inside the retained subspace, so it reaches one when the components reach
     the variables, and the divisor reaches zero with it. Read these criteria
     over a component count well below the number of variables; ``FactoMineR``

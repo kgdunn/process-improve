@@ -94,7 +94,7 @@ def _refit(model: FPCA, curves: np.ndarray) -> _Components:
 
 
 def _component_table(components: _Components, projection: _Projection, significance_level: float) -> pd.DataFrame:
-    """Return each component's share of the variance, its F-test, and whether it is kept, up to ``VARIANCE_TESTED``."""
+    """Return each component's fraction of the variance, its F-test and whether it is kept, to ``VARIANCE_TESTED``."""
     ratio = components.ratio
     cumulative = np.cumsum(ratio)
     by_variance = int(np.searchsorted(cumulative, VARIANCE_KEPT - 1e-12) + 1)

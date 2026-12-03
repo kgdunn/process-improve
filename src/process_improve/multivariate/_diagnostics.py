@@ -518,7 +518,7 @@ def observation_contributions(model: BaseEstimator, n_components: int | None = N
     and signed: it decomposes one observation's position in score space back
     onto the original variables ("which **variables** explain why this
     observation sits where it does?"). ``observation_contributions`` is
-    *per-observation* and non-negative: it reports each observation's share of
+    *per-observation* and non-negative: it reports each observation's fraction of
     a component's total inertia ("which **observations** most strongly shape
     this component?"). The two are orthogonal views of the same score matrix
     and are not interchangeable.

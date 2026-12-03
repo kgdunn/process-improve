@@ -832,7 +832,7 @@ def _product(study: _Study, interaction: str) -> np.ndarray:
 
 
 def _explained(x: np.ndarray, column: np.ndarray) -> float:
-    """Return the share of a column's variation about its mean that the columns of ``x`` reproduce (R squared)."""
+    """Return the fraction of a column's variation about its mean that the columns of ``x`` reproduce (R squared)."""
     centred = column - column.mean()
     total = float(centred @ centred)
     if total <= 0:

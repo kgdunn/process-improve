@@ -373,7 +373,7 @@ The page is read on a phone first, so each screen carries one idea that a reader
   here usually have about 3 factors and a dozen runs" is a whole screen's worth.
 - **Counts become words:** most, usually, a few, about a dozen. Write "Most are full factorials",
   not "81 of 126 are full factorials".
-- **Spread and share become a picture:** a dot chart, a bar, a sketch of a design's runs, with a
+- **Spread and fraction become a picture:** a dot chart, a bar, a sketch of a design's runs, with a
   legend in words.
 - **Exact numbers go behind a "Show the numbers" link,** and on the page a reader opens to check
   them, such as a case's printed values next to Factorial's.

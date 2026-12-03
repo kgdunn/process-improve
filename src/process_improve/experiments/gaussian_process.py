@@ -31,7 +31,7 @@ variance, estimated with :math:`\theta` (a nugget). The prediction then smooths 
 passing through them, and a new run's variance is the prediction's plus :math:`\hat\sigma^2 g`.
 
 The sensitivity indices split the variance of the prediction over the box of the inputs into the
-share each input explains alone (the main effect) and the share it is part of with the others
+fraction each input explains alone (the main effect) and the fraction it is part of with the others
 (the total effect), as Sobol's indices do. For this correlation the integrals over the box
 separate into one integral per input, worked by Gauss-Legendre quadrature to machine precision.
 They are arranged so that no two large terms cancel: a smooth output is fitted with a small
@@ -60,7 +60,7 @@ _N_STARTS = 20
 #: The search looks for theta_k between these multiples of 1 / range_k^2.
 _THETA_BOUNDS = (1e-3, 1e5)
 
-#: Added to the diagonal of R, as a share of it, so that the Cholesky factor exists at small theta.
+#: Added to the diagonal of R, as a fraction of it, so that the Cholesky factor exists at small theta.
 _JITTER = 1e-10
 
 #: The search looks for the noise ratio g, the noise variance over the process variance, between these.
@@ -173,10 +173,10 @@ class GaussianProcessFit:
         Returns
         -------
         pandas.DataFrame
-            ``main_effect`` and ``total_effect``, one row per input: the shares of the
+            ``main_effect`` and ``total_effect``, one row per input: the fractions of the
             prediction's variance over the box that the input explains alone, and that it
             explains alone or together with the others. For two inputs, ``total_effect -
-            main_effect`` is the share of their interaction.
+            main_effect`` is the fraction of their interaction.
 
         Raises
         ------

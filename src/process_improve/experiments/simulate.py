@@ -100,7 +100,7 @@ def simulate_design_performance(
     target : float or None
         The response wanted, for ``goal="target"``.
     n_simulations : int, default 200
-        Simulated studies per design. A share from 200 studies is within about 0.07 of its
+        Simulated studies per design. A fraction from 200 studies is within about 0.07 of its
         limit (95%), at worst.
     alpha : float, default 0.05
         The level of every test of the judging.
@@ -112,18 +112,18 @@ def simulate_design_performance(
     -------
     dict[str, Any]
         ``truth`` (the terms and ``sigma``), ``goal``, ``n_simulations``, ``alpha``, ``precision``
-        (the widest 95% margin of a share), ``true_optimum`` toward a goal (the coded settings
+        (the widest 95% margin of a fraction), ``true_optimum`` toward a goal (the coded settings
         and the true response there), and ``designs``: for each design label (with its size, as
         ``"DSD [n=21]"``), a dict with
 
         * ``n_runs``;
-        * ``found``: each true term's share of studies that find it;
-        * ``found_all``: the share that find every true term;
-        * ``found_exactly``: the share that find every true term and nothing else;
+        * ``found``: each true term's fraction of studies that find it;
+        * ``found_all``: the fraction that find every true term;
+        * ``found_exactly``: the fraction that find every true term and nothing else;
         * ``false_alarms``: the mean number of terms found that are not true, and
-          ``false_alarm_terms``, the most frequent of them with their shares;
-        * ``nothing_stood_out``: the share in which nothing stood out from the noise;
-        * ``judged_by``: how the studies were judged, with the share judged each way;
+          ``false_alarm_terms``, the most frequent of them with their fractions;
+        * ``nothing_stood_out``: the fraction in which nothing stood out from the noise;
+        * ``judged_by``: how the studies were judged, with the fraction judged each way;
         * toward a goal, ``shortfall``: how far the true response at each study's predicted best
           settings falls short of the true best (``mean``, ``median``, ``p90``, ``worst``), in the
           response's units and, as ``mean_in_sigma``, in noise standard deviations;

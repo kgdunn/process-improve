@@ -250,7 +250,7 @@ This is **not** the same as *Score Contributions*, despite the similar name.
 ``score_contributions`` is *per-variable* and signed: it decomposes one
 observation's position back onto the original variables.
 ``observation_contributions`` is *per-observation* and non-negative: it reports
-each observation's share of a component's variation. The two are orthogonal
+each observation's fraction of a component's variation. The two are orthogonal
 views of the same score matrix; one decomposes across variables, the other
 across observations.
 
@@ -333,7 +333,7 @@ Eigenvalue Summary
 into one tidy table, with one row per component and three columns:
 
 - ``eigenvalue`` - the variance of that component's score column.
-- ``percent_variance`` - the share of variance the component explains.
+- ``percent_variance`` - the fraction of variance the component explains.
 - ``cumulative_percent`` - the running total of ``percent_variance``.
 
 It gathers ``explained_variance_``, ``r2_per_component_`` and

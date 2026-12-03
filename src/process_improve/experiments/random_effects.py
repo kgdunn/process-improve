@@ -11,7 +11,7 @@ the sum of the components :math:`\sigma^2_k`, one per random term, and the error
 - :func:`expected_mean_squares` derives, for a balanced design, what each mean square of the
   analysis of variance estimates, under the restricted or the unrestricted mixed model, and so
   which mean square tests each term.
-- :func:`intraclass_correlation_interval` gives the exact interval for the share of the variance
+- :func:`intraclass_correlation_interval` gives the exact interval for the fraction of the variance
   that lies between the levels of a single random factor.
 - :func:`sampling_scheme_variance` turns the components into the variance, and the cost, of the
   mean of a sampling and testing scheme, so that one can choose how many samples and tests to take.
@@ -109,7 +109,7 @@ def variance_components(
     -------
     dict[str, Any]
         - ``components``: each random term's variance, and the ``"residual"``'s; ``percent``,
-          each one's share of their total;
+          each one's fraction of their total;
         - ``std_errors`` and ``intervals``: the asymptotic standard error of each component and its
           Wald interval, estimate :math:`\pm z\,` standard error (JMP's, for a random term), and for
           the residual the chi-squared interval :math:`\nu s^2 / \chi^2` on its degrees of freedom;

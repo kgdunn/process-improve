@@ -149,7 +149,7 @@ def test_asca_permutation_test_flags_real_terms_and_clears_null_ones() -> None:
 
     B is the test that matters. It carries about 11 percent of the variation against A's
     84, and permuting the rows of the *whole* response leaves A's variation in the data,
-    so B inherits a share of it and its null is far too high: that null put B at p = 0.13
+    so B inherits a fraction of it and its null is far too high: that null put B at p = 0.13
     and hid a real effect. Permuting the reduced response instead, this term's effect plus
     the residual and nothing else, puts B where it belongs.
     """
@@ -326,7 +326,7 @@ def test_asca_reads_a_design_given_as_a_dict_of_columns_as_that_frame() -> None:
 
 
 def test_asca_effect_summary_plot() -> None:
-    """The bar chart carries the shares, and the p-values once they exist."""
+    """The bar chart carries the fractions, and the p-values once they exist."""
     X, design, _ = _two_factor_design()
     model = ASCA(n_components=2).fit(X, design)
 

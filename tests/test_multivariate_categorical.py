@@ -150,7 +150,7 @@ class TestSupplementaryPoints:
 
 class TestDegenerateTables:
     def test_an_independent_table_is_explained_not_mapped(self) -> None:
-        """Its inertia is floating-point noise; reporting shares of it would present noise as structure."""
+        """Its inertia is floating-point noise; reporting fractions of it would present noise as structure."""
         independent = pd.DataFrame(np.outer([10, 20, 30], [1, 2, 3, 4]).astype(float))
         with pytest.raises(ValueError, match="no association between its rows and columns"):
             CA().fit(independent)
@@ -1014,7 +1014,7 @@ class TestFAMDByHand:
         pd.testing.assert_frame_equal(famd.transform(new), _axes_frame(coded @ V[:, :2], new.index), rtol=0, atol=1e-12)
 
     def test_a_row_at_the_centroid_has_a_cos2_of_zero(self) -> None:
-        """Its squared distance over every axis is 0: its share of each is 0, not 0 / 0."""
+        """Its squared distance over every axis is 0: its fraction of each is 0, not 0 / 0."""
         frame = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0, 5.0], "y": [2.0, 9.0, 5.0, 1.0, 8.0]})
         famd = FAMD().fit(frame)
         F = _famd_by_hand(frame, [], axes=2)["F"]

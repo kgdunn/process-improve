@@ -37,12 +37,12 @@ _LOWEST_RAMP = 1e-3
 #: Where the tangents to the logarithm of a ramp touch it, before any are added. A tangent at a low ramp is
 #: steep, and steep rows beside flat ones are hard on the solver, so the low ones are added only where needed.
 _FIRST_TANGENTS = np.geomspace(0.05, 1.0, 10)
-#: The bound and the setting found agree when their composite desirabilities differ by less than this share.
+#: The bound and the setting found agree when their composite desirabilities differ by less than this fraction.
 #: HiGHS meets its constraints to about 1e-7, so a closer agreement is not to be had from it.
 _AGREEMENT = 1e-6
 #: The agreement asked of the best setting of one set of factors, whose tangents the bound is then built on.
 _AGREEMENT_IN_SET = 1e-7
-#: Two tangents whose points differ by less than this share are taken as the same tangent: the second would
+#: Two tangents whose points differ by less than this fraction are taken as the same tangent: the second would
 #: lower the bound by less than 1e-8 of it, and HiGHS can hardly tell their two rows apart.
 _SAME_TANGENT = 1e-4
 #: The most rounds of tangents, and the seconds the search may take; one program is given what is left of them.
@@ -50,7 +50,7 @@ _ROUNDS = 30
 _SECONDS = 20.0
 #: The status :func:`scipy.optimize.milp` gives a program that HiGHS could not solve ("Solve error").
 _SOLVE_ERROR = 4
-#: How far inside the limits of an ``"in_range"`` goal the setting is kept, as a share of their width. A setting
+#: How far inside the limits of an ``"in_range"`` goal the setting is kept, as a fraction of their width. A setting
 #: on a limit is beyond it by rounding as often as not, and the goal then scores 0. HiGHS meets a row to about
 #: 1e-7, so this leaves the setting inside by as much again. The bound is taken without it.
 _INSIDE = 2e-7

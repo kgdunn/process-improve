@@ -96,7 +96,7 @@ def _maximin_lhs(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     half_p = _MORRIS_MITCHELL_P / 2.0
     sq = ((design[:, None, :] - design[None, :, :]) ** 2).sum(axis=2)
     np.fill_diagonal(sq, np.inf)
-    terms = sq**-half_p  # each pair's share of phi_p ** p; zero on the diagonal
+    terms = sq**-half_p  # each pair's fraction of phi_p ** p; zero on the diagonal
     others = np.ones(n, dtype=bool)
     failures = 0
     for _ in range(_MAX_SWAPS_PER_CELL * n * k):
@@ -234,7 +234,7 @@ def _log_maxpro_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, n
     sq = np.maximum(diff**2, _MAXPRO_FLOOR)
     log_terms = -np.log(sq).sum(axis=1)
     total = logsumexp(log_terms)
-    weight = np.exp(log_terms - total)  # each pair's share of the sum
+    weight = np.exp(log_terms - total)  # each pair's fraction of the sum
     pair_grad = weight[:, None] * (-2.0 / np.where(np.abs(diff) > 1e-6, diff, 1e-6))
     grad = np.zeros_like(x)
     np.add.at(grad, i, pair_grad)

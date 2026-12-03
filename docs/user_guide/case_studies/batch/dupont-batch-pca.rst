@@ -89,7 +89,7 @@ The raw data are ambiguous about batch 49. ``Flow-1`` looks suspicious in the
 overlay, but it is a noisy tag in every batch. The SPE contributions settle
 the question. The signed contributions are the residuals of every
 (tag, time) cell after the two-component reconstruction; their squares add up
-to the SPE, so the squares are each cell's share of it. Summing the shares
+to the SPE, so the squares are each cell's fraction of it. Summing the fractions
 per tag ranks the variables, and summing them per time sample locates the
 event.
 
@@ -100,9 +100,9 @@ event.
 
 .. code-block:: text
 
-   Batch 49: SPE share per tag = Flow-1 3%, Flow-2 18%, Press-1 5%, Press-2 15%, Press-3 12%,
+   Batch 49: fraction of the SPE per tag = Flow-1 3%, Flow-2 18%, Press-1 5%, Press-2 15%, Press-3 12%,
              TempC-1 19%, TempH-1 14%, TempR-1 7%, TempR-2 3%, TempR-3 4%
-   Batch 49: the seven largest per-sample shares sit at samples [57, 58, 59, 60, 61, 62, 63]
+   Batch 49: the seven largest per-sample fractions sit at samples [57, 58, 59, 60, 61, 62, 63]
 
 ``Flow-1`` carries 3% of the residual. The residual belongs to the cooling and
 heating medium temperatures and to the pressures, and it is concentrated in a

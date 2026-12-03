@@ -807,7 +807,7 @@ def _apply_prior_knowledge(
 # Budget adjustment
 # ---------------------------------------------------------------------------
 
-#: Stage name to the key ``allocate_budget`` uses for its share.
+#: Stage name to the key ``allocate_budget`` uses for its fraction.
 _STAGE_BUDGET_KEYS = {"Screening": "screening", "Optimization": "optimization", "Confirmation": "confirmation"}
 
 #: Fewest factors for which a DSD fits the full quadratic model in any three of them
@@ -927,7 +927,7 @@ def _lost_curvature_test(ideal: list[ExperimentalStage], fitted: list[Experiment
 def _shrink_to_budget(
     stages: list[ExperimentalStage], spec: DOEProblemSpec, budget_alloc: dict[str, Any], budget: int
 ) -> tuple[list[ExperimentalStage], list[str]]:
-    """Take stages to smaller designs, the one furthest over its share first, until they fit or none can shrink.
+    """Take stages to smaller designs, the one furthest over its fraction first, until they fit or none can shrink.
 
     Returns the stages as reduced and a description of each change.
     """
@@ -966,7 +966,7 @@ def _apply_budget_constraints(
 ) -> tuple[list[ExperimentalStage], list[str]]:
     """Change the stages' designs until the plan fits the budget. Returns (stages, warnings).
 
-    Each step takes the stage furthest over its share of the budget (from
+    Each step takes the stage furthest over its fraction of the budget (from
     ``allocate_budget``) to its next smaller design, so ``estimated_runs`` is always what
     the stage's ``design_params`` build. One definitive screening design replaces the
     screening and optimization stages, if it fits, in two cases: when every stage is as

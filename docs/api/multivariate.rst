@@ -71,7 +71,7 @@ Multiple correspondence analysis: correspondence analysis of the one-hot indicat
 matrix of several categorical variables, "PCA for categorical data". Observations with
 similar combinations of levels plot together, and so do levels that tend to occur
 together. The raw eigenvalues of an indicator matrix understate the real association,
-so ``correction`` reports each axis's share on the Benzecri or Greenacre scale.
+so ``correction`` reports each axis's fraction on the Benzecri or Greenacre scale.
 
 .. autoclass:: MCA
    :members: fit, transform, transform_columns
@@ -275,7 +275,7 @@ also bound as a convenience method on the model after :meth:`fit`.
      to the score being decomposed.
 
    * :func:`observation_contributions` is *per-observation* and non-negative.
-     It reports each observation's share of a component's total inertia
+     It reports each observation's fraction of a component's total inertia
      (:math:`t_{ia}^2 / \sum_i t_{ia}^2`), answering "which **observations**
      most strongly shape this component?". It returns a sample-by-component
      table whose columns each sum to 1, and it takes no input beyond the

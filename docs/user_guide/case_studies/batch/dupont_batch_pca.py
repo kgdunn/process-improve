@@ -109,28 +109,28 @@ def diagnose_spe_outlier(
 
     The signed SPE contributions are the residuals of every (tag, time) cell;
     their squares add up to the batch's SPE, so the squares are each cell's
-    share of it. Summing the shares per tag ranks the variables; summing them
+    fraction of it. Summing the fractions per tag ranks the variables; summing them
     per time sample locates the event.
     """
     spe_share = model.spe_contributions(model.unfold_and_scale(batches)) ** 2
     by_tag = spe_share.loc[batch_id].groupby(level="tag", sort=False).sum()
     by_time = spe_share.loc[batch_id].groupby(level="sequence").sum()
     print(
-        f"Batch {batch_id}: SPE share per tag = "
+        f"Batch {batch_id}: fraction of the SPE per tag = "
         + ", ".join(f"{tag} {share:.0%}" for tag, share in (by_tag / by_tag.sum()).items())
     )
     peak = by_time.nlargest(7).index
-    print(f"Batch {batch_id}: the seven largest per-sample shares sit at samples {sorted(int(k) for k in peak)}")
+    print(f"Batch {batch_id}: the seven largest per-sample fractions sit at samples {sorted(int(k) for k in peak)}")
     return spe_share, by_tag, by_time
 
 
 def plot_share_over_time(by_time: pd.Series, batch_id: int) -> go.Figure:
-    """Bar chart of a batch's SPE share per time sample."""
+    """Bar chart of a batch's fraction of the SPE per time sample."""
     fig = go.Figure(go.Bar(x=list(by_time.index), y=by_time.to_numpy()))
     fig.update_layout(
-        title=f"SPE share per time sample, batch {batch_id}",
+        title=f"Fraction of the SPE per time sample, batch {batch_id}",
         xaxis_title="Time [sequence order]",
-        yaxis_title="Share of SPE",
+        yaxis_title="Fraction of the SPE",
     )
     return fig
 

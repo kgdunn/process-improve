@@ -1954,7 +1954,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         stability_threshold : float, default 0.6
             For the per-repeat stability-selection diagnostic (``"1se"`` /
             ``"min"`` rules with ``n_repeats > 1`` only): the recommendation
-            is judged ``selection_is_stable=True`` iff the modal vote share
+            is judged ``selection_is_stable=True`` iff the modal fraction of votes
             in ``selection_distribution`` is at least this fraction.
             Meinshausen & Bühlmann (2010, *JRSS-B*) suggest 0.6-0.9 for
             their variable-selection analog; we default to the
@@ -2002,7 +2002,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             - ``randomization_pvalues`` - per-component Van der Voet
               right-tail *p*-values when ``selection_rule="randomization"``;
               ``None`` otherwise.
-            - ``selection_distribution`` - per-repeat *vote share* over
+            - ``selection_distribution`` - per-repeat *fraction of votes* over
               candidate component counts (pd.Series indexed ``1..A``).
               Populated only for ``selection_rule in {"1se", "min"}`` and
               ``n_repeats > 1``; ``None`` otherwise. A concentrated
@@ -2010,7 +2010,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               multi-modal one flags it for review.
             - ``selection_mode`` - the most-voted component count, or
               ``None`` when ``selection_distribution`` is ``None``.
-            - ``selection_is_stable`` - ``True`` iff the modal vote share
+            - ``selection_is_stable`` - ``True`` iff the modal fraction of votes
               meets ``stability_threshold``; ``None`` when no distribution
               was computed.
 
@@ -2665,7 +2665,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               the original Y scale).
             - ``selected_components_per_fold`` - list of inner
               recommendations, one per outer fold.
-            - ``selected_components_distribution`` - vote share over
+            - ``selected_components_distribution`` - fraction of votes over
               candidate counts (pd.Series).
 
         Notes

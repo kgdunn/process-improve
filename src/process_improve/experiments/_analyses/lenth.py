@@ -25,7 +25,7 @@ The margins are then the quantiles of the same analysis over responses of pure n
 the same runs (:func:`_selected_null`), so the false-alarm rates are what they say.
 
 Each effect also has a t-ratio, its contrast over the pseudo standard error, with an
-individual and a simultaneous p-value: the share of analyses of pure noise in which one
+individual and a simultaneous p-value: the fraction of analyses of pure noise in which one
 ratio, or the largest ratio, is at least as large (Ye and Hamada, 2000, "Critical values
 of the Lenth method for unreplicated factorial designs", Journal of Quality Technology
 32(1), 57-66). Lenth's t quantiles on ``m / 3`` degrees of freedom are approximate and too
@@ -50,7 +50,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from ._shared import is_block_term
 from .aliasing import _chain_label, alias_chains, estimable_effects
 
-#: A column whose share left after the earlier ones is below this fraction of it adds no contrast.
+#: A column whose fraction left after the earlier ones is below this fraction of it adds no contrast.
 _ADDS_NOTHING = 1e-8
 
 #: Responses of pure noise behind the simulated margins, and how many are rotated at once.
@@ -255,7 +255,7 @@ def independent_null(m: int) -> np.ndarray:
 
 
 def beyond(null: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Return the share of a sorted null sample at or beyond each value: its simulated p-value."""
+    """Return the fraction of a sorted null sample at or beyond each value: its simulated p-value."""
     return 1 - np.searchsorted(null, values) / len(null)
 
 

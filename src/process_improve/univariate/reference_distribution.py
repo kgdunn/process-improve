@@ -8,7 +8,7 @@ own history, without assuming that the observations are independent or normally 
 
 - **All differences.** Every difference of two adjacent averages of :math:`n` consecutive past
   observations (the later less the earlier) forms the reference set. The significance level of
-  an observed difference is the share of the set at least as extreme. A member equal to it counts
+  an observed difference is the fraction of the set at least as extreme. A member equal to it counts
   half, as Box, Hunter and Hunter count a tie.
 - **Nearly independent differences.** Adjacent members of that set share observations, so they
   are correlated. Taking only the differences of groups of :math:`2n` a gap of one observation
@@ -43,7 +43,7 @@ from scipy import stats
 #: larger, ``"less"`` when it is expected to be smaller.
 ALTERNATIVES = ("greater", "less")
 
-#: Differences closer than this share of the record's spread to the observed one are ties.
+#: Differences closer than this fraction of the record's spread to the observed one are ties.
 TIE_TOLERANCE = 1e-9
 
 
@@ -81,7 +81,7 @@ def reference_distribution(
           their root mean square about zero, and ``df`` their number;
         - with ``observed``: ``n_beyond`` and ``n_tied``, the members beyond it and equal to it,
           ``significance`` (``n_beyond`` plus half ``n_tied``, over ``n_differences``), ``t``
-          (the observed difference over ``s``) and ``t_significance``, the share of a t
+          (the observed difference over ``s``) and ``t_significance``, the fraction of a t
           distribution on ``df`` degrees of freedom beyond ``t``.
 
     Raises

@@ -121,7 +121,7 @@ def test_the_standard_error_is_the_kriging_variance():
     bordered = np.block([[np.zeros((1, 1)), np.ones((1, n))], [np.ones((n, 1)), correlation]])
     v = np.hstack([np.ones((len(points), 1)), np.exp(-(((points.to_numpy()[:, None] - x[None]) ** 2) @ fit.theta))])
     variance = fit.sigma2 * (1 - np.einsum("mi,im->m", v, np.linalg.solve(bordered, v.T)))
-    # To rounding in 1 - r'R^-1 r, which cancels near a run: so to a small share of sigma, not of the error.
+    # To rounding in 1 - r'R^-1 r, which cancels near a run: so to a small fraction of sigma, not of the error.
     np.testing.assert_allclose(
         fit.predict(points)["std_error"], np.sqrt(variance), rtol=1e-6, atol=1e-7 * np.sqrt(fit.sigma2)
     )

@@ -887,7 +887,7 @@ the same columns out and says so in ``result["notes"]["inestimable_columns"]``.
 
 *A component left out, or used at no less than a minimum.* ``min_when_used`` works on a
 mixture component as on an amount (:ref:`constrained-min-when-used`): the component is
-left out of a blend or makes up no less than that share of it. ``count_nonzero`` limits
+left out of a blend or makes up no less than that fraction of it. ``count_nonzero`` limits
 how many components a blend uses (:ref:`constrained-count-rules`). Candidate blends with a
 trace are dropped, the design is D-optimal with or without a budget (the centroid of
 the design used otherwise blends every component), and ``optimize_responses`` returns
@@ -901,7 +901,7 @@ a blend that leaves the component out or uses at least its minimum.
        Factor(name="x3", type="mixture"),
    ]
    blended = generate_design(trio, budget=10, model_type="scheffe_quadratic", random_state=1)
-   print(sorted(set(blended.design_actual["x2"].round(6))))  # no share between 0 and 0.3
+   print(sorted(set(blended.design_actual["x2"].round(6))))  # no fraction between 0 and 0.3
 
 Such a mixture region is not sampled, since its pieces have no common measure the
 sampler draws from: ``DesignRegion.sample`` raises, an I- or G-optimal design averages
@@ -909,7 +909,7 @@ over the candidate blends, and a search starts from the region's vertices and ed
 midpoints.
 
 A component that a ``count_nonzero`` rule counts should have a ``min_when_used``.
-Without one it counts as used at any share above 0, so "at least three components" is
+Without one it counts as used at any fraction above 0, so "at least three components" is
 met by two of them and a trace of the third.
 
 *More blends beside the ones already made.* Pass the blends that were made as

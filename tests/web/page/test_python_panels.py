@@ -2293,7 +2293,7 @@ def test_the_trade_off_chart_s_code_tries_the_page_s_settings_and_draws_its_line
 
 
 def assert_same_target_settings(namespace: dict, found: dict, spec: dict) -> None:
-    """Assert that the code finds the page's settings for the targets, its predictions there, and its share."""
+    """Assert that the code finds the page's settings for the targets, its predictions there, and its fraction."""
     ranges = {f["name"]: f["high"] - f["low"] for f in spec["factors"] if isinstance(f.get("low"), (int, float))}
     for setting in found["settings"]:
         if setting["kind"] == "numeric":
@@ -2469,7 +2469,7 @@ def test_the_specification_code_judges_the_page_s_blends(api, node, windowed):
 
 
 def assert_same_specification(namespace: dict, found: dict) -> None:
-    """Assert that the code judges the page's settings: the same share, the same chances, the same surest settings."""
+    """Assert that the code judges the page's settings: the same fraction, chances and surest settings."""
     judged = namespace["judged"]
     assert len(judged) == found["tried"]
     assert float(judged["feasible"].mean()) == pytest.approx(found["share"], abs=1e-12)

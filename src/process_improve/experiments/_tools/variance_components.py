@@ -60,7 +60,7 @@ class VarianceComponentsInput(BaseModel):
         "spread in a result comes from each random source (batch, operator, day, sample within batch) and how "
         "much is left to the measurement. Use it for a gauge study, a nested sampling plan, or any data where "
         "a factor's levels are a sample of many. Returns 'components' (each source's variance and the "
-        "'residual'), 'percent' (each one's share of the total), their 'std_errors' and 'intervals', the fixed "
+        "'residual'), 'percent' (each one's fraction of the total), their 'std_errors' and 'intervals', the fixed "
         "terms' 'fixed_effects' and F 'tests' (Satterthwaite's degrees of freedom), 'blups' (each random "
         "level's predicted effect), 'reml_criterion', 'r_squared' and 'r_squared_adj'."
     ),
