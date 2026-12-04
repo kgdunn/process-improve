@@ -42,6 +42,7 @@ from process_improve.experiments.designs_utils import (
     categorical_codes,
     foldover_center_runs,
     foldover_half,
+    own_center_copies,
     refuse_reserved_names,
 )
 from process_improve.experiments.factor import Constraint, DesignResult, Factor, FactorType, as_constraints
@@ -795,10 +796,12 @@ def _own_center_rows(
     return None
 
 
-def _total_runs(n_rows: int, own_center_rows: np.ndarray | None, extra_center_points: int, n_replicates: int) -> int:
-    """Count the runs of the finished design: the replicated runs, then the center runs once."""
+def _total_runs(
+    n_rows: int, own_center_rows: np.ndarray | None, extra_center_points: int, n_replicates: int, own_copies: int
+) -> int:
+    """Count the finished design's runs: the replicated runs, then the center runs, its own ``own_copies`` times."""
     n_own = 0 if own_center_rows is None else int(own_center_rows.sum())
-    return (n_rows - n_own) * n_replicates + n_own + extra_center_points
+    return (n_rows - n_own) * n_replicates + n_own * own_copies + extra_center_points
 
 
 def _extra_center_points(
@@ -820,11 +823,12 @@ def _extra_center_points(
     if design_type in _ADDS_CENTER_POINTS:
         return _default_center_points(factors) if n_center_points is None else n_center_points
     metadata = metadata or {}
+    own_copies = own_center_copies(metadata, n_replicates)
     half = foldover_half(design_type, metadata, factors)
     if n_center_points is None and (n_blocks or 1) > 1 and half:
-        n_center_points = foldover_center_runs(coded_matrix, factors, half, n_blocks or 1, n_replicates)
+        n_center_points = foldover_center_runs(coded_matrix, factors, half, n_blocks or 1, n_replicates, own_copies)
     if design_type in _OWN_CENTER_RUNS and n_center_points is not None:
-        return max(n_center_points - int(_center_mask(coded_matrix, factors, metadata).sum()), 0)
+        return max(n_center_points - own_copies * int(_center_mask(coded_matrix, factors, metadata).sum()), 0)
     return 0
 
 
@@ -994,14 +998,16 @@ def generate_design(  # noqa: PLR0913
         runs, two fewer than the default, whose main effects are slightly correlated.
     n_center_points : int, str, list of int or None
         Number of center runs in the whole design: they are not replicated with
-        *n_replicates*. ``None`` (the default) means 3 for the full and
-        fractional factorials, Plackett-Burman, CCD and Box-Behnken designs, and the
-        design's own center runs for the others. A design whose factors are all
+        *n_replicates*, but for an ORTH-augment DSD's own, which balance its categorical
+        columns and so are made once a replicate. ``None`` (the default) means 3 for the
+        full and fractional factorials, Plackett-Burman, CCD and Box-Behnken designs, and
+        the design's own center runs for the others. A design whose factors are all
         categorical has no center, so ``None`` gives it none: a 3 x 3 factorial has
         9 runs. Give a number to add runs to it anyway. CCD and Box-Behnken designs place
         them within the design structure. For a DSD or OMARS design it is the total
         number of center runs, at least the one the design has (two for a DSD with
-        categorical factors). A DSD or OMARS design that leaves the full second-order
+        categorical factors, four for the ORTH-augment method with two or more). A DSD
+        or OMARS design that leaves the full second-order
         model no error degrees of freedom (the default for an even number of factors)
         warns, since :func:`analyze_omars` could not test its effects; extra center runs
         fix that. Any other design type takes no center points, so a positive value
@@ -1014,8 +1020,8 @@ def generate_design(  # noqa: PLR0913
         blocks. The cube blocks take the same number. Without the list, half the total,
         rounded down, goes to the cube blocks and the rest to the axial block.
     n_replicates : int
-        Number of replicates of the design's runs, center runs excepted (default 1 =
-        no replication): a 2^3 factorial with ``n_center_points=3`` and
+        Number of replicates of the design's runs, center runs excepted but for an
+        ORTH-augment DSD's own (default 1 = no replication): a 2^3 factorial with ``n_center_points=3`` and
         ``n_replicates=2`` has 16 factorial runs and 3 center runs. A CCD's orthogonal
         axial distance allows for it. Cannot be combined with *fixed_runs*.
     n_blocks : int or None
@@ -1291,7 +1297,15 @@ def generate_design(  # noqa: PLR0913
     own_center_rows = _own_center_rows(design_type, coded_matrix, factors, meta)
     if budget is not None and not auto_selected:
         _refuse_over_budget(
-            design_type, _total_runs(coded_matrix.shape[0], own_center_rows, extra_center_points, n_replicates), budget
+            design_type,
+            _total_runs(
+                coded_matrix.shape[0],
+                own_center_rows,
+                extra_center_points,
+                n_replicates,
+                own_center_copies(meta, n_replicates),
+            ),
+            budget,
         )
 
     # A split-plot optimal design keeps its run order: the whole plots are part of the solution.
