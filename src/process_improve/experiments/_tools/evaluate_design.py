@@ -108,6 +108,15 @@ class EvaluateDesignInput(BaseModel):
             "squares of the numeric factors."
         ),
     )
+    max_alias_order: int = Field(
+        3,
+        ge=1,
+        description=(
+            "For alias_structure: the most factors in an interaction an alias chain lists. Default 3, "
+            "interactions of up to three factors; each set of aliased effects is listed once, under its "
+            "main effect or two-factor interaction."
+        ),
+    )
     random_effects: dict[str, float] | None = Field(
         None,
         description=(
@@ -181,6 +190,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             categorical_coding=spec.categorical_coding,
             random_effects=spec.random_effects,
             alias_terms=spec.alias_terms,
+            max_alias_order=spec.max_alias_order,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

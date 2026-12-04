@@ -20,6 +20,7 @@ from scipy import optimize
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import bbdesign, ccdesign
 from process_improve.experiments._finite_fields import MAX_ORDER, conference_matrix, conference_order_at_least
+from process_improve.experiments._words import joined
 
 if TYPE_CHECKING:
     from process_improve.experiments.factor import Factor
@@ -723,7 +724,7 @@ def _fractional_cube(
     factor_names = [f.name for f in factors]
     asked = generators is not None or resolution is not None
     if not asked:
-        generators = [f"{factor_names[-1]}={''.join(factor_names[:-1])}"]
+        generators = [f"{factor_names[-1]}={joined(factor_names[:-1], factor_names)}"]
     cube, frac_meta = dispatch_fractional_factorial(factors, resolution=resolution, generators=generators)
     res = frac_meta.get("resolution")  # 3 or more: dispatch_fractional_factorial refuses generators that alias mains
     aliased = _aliased_interactions(cube, factor_names)

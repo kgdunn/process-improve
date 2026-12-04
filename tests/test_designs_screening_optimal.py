@@ -46,7 +46,7 @@ class TestFractionalFactorialDispatch:
         coded, meta = dispatch_fractional_factorial(_continuous(6))
         assert coded.shape == (32, 6)
         assert meta["resolution"] == 6
-        assert meta["generators_used"] == ["X6=X1X2X3X4X5"]
+        assert meta["generators_used"] == ["X6=X1:X2:X3:X4:X5"]
 
     def test_default_reports_the_resolution_reached(self) -> None:
         """Seven factors used to give 32 runs labeled resolution V, which were resolution IV."""

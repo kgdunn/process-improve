@@ -70,11 +70,8 @@ def test_a_design_given_as_runs_loses_its_confounded_interactions(center_runs: i
     assert clear["confounded_with_blocks"] == ["A:B", "A:C", "B:C"]
     assert clear["two_factor_interactions"] == []
     assert clear["main_effects"] == ["A", "B", "C"]
-    assert {chain.split(" = ")[0] for chain in found["alias_structure"] if chain.endswith("Block")} == {
-        "A:B",
-        "A:C",
-        "B:C",
-    }
+    lost = {chain.split(" = ")[0] for chain in found["alias_structure"] if chain.endswith("Block")}
+    assert lost == {"AB", "AC", "BC"}
 
 
 def test_a_full_factorial_blocked_on_its_highest_interaction_keeps_every_effect_clear() -> None:

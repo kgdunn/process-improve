@@ -112,9 +112,9 @@ def test_the_library_s_own_blocking_of_a_fraction_reports_the_aliases_too():
     ], "each word's only alias is its product with ABCDE"
 
 
-def test_factor_names_longer_than_one_letter_are_joined_with_a_star():
+def test_factor_names_longer_than_one_letter_are_written_apart():
     design = factorial(["Temp", "Feed", "Speed"], block_generators=["Temp*Feed*Speed"])
-    assert design.metadata["blocking"]["confounded_with"] == ["TempFeedSpeed"]
+    assert design.metadata["blocking"]["confounded_with"] == ["Temp:Feed:Speed"]
     product = np.prod(design.design[["Temp", "Feed", "Speed"]].to_numpy(dtype=float), axis=1)
     assert all(len(set(product[design.design["Block"] == b])) == 1 for b in (1, 2))
 
