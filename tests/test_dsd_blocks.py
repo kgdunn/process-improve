@@ -203,11 +203,8 @@ def test_a_design_with_a_categorical_factor_is_blocked_by_its_fold_over_pairs() 
     assert exchanged.metadata["blocking"]["method"] == "exchange"
 
 
-@pytest.mark.parametrize(
-    ("n_blocks", "n_replicates", "method"),
-    # A replicated ORTH-augment design is not here: its center runs no longer balance its categorical columns (#1633).
-    [(2, 1, "dsd"), (3, 1, "dsd"), (2, 2, "dsd"), (2, 1, "orth"), (3, 1, "orth")],
-)
+@pytest.mark.parametrize("method", ["dsd", "orth"])
+@pytest.mark.parametrize(("n_blocks", "n_replicates"), [(2, 1), (3, 1), (2, 2)])
 def test_one_numeric_factor_is_blocked_by_its_fold_over_pairs(n_blocks: int, n_replicates: int, method: str) -> None:
     """Its pair at 0 is a fold-over pair (#1631): the blocks stay clear of every main effect and fake factor."""
     factors = [FACTORS[0], *(Factor(name=n, type="categorical", levels=["x", "y"]) for n in ("F", "G"))]

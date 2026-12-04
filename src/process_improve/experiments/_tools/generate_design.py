@@ -68,7 +68,8 @@ class GenerateDesignInput(BaseModel):
         None,
         ge=0,
         description=(
-            "Number of center runs in the whole design; they are not replicated with n_replicates. "
+            "Number of center runs in the whole design; they are not replicated with n_replicates, "
+            "but for an ORTH-augment DSD's own, which balance its categorical columns. "
             "Default: 3 for factorial, Plackett-Burman, CCD and Box-Behnken designs, "
             "and the design's own for the others. For a DSD or OMARS design, the total number of center runs. "
             "Other design types take no center points."
@@ -77,7 +78,10 @@ class GenerateDesignInput(BaseModel):
     n_replicates: int = Field(
         1,
         ge=1,
-        description="Number of replicates of the design's runs, center runs excepted (default: 1).",
+        description=(
+            "Number of replicates of the design's runs, center runs excepted but for an ORTH-augment DSD's own "
+            "(default: 1)."
+        ),
     )
     n_blocks: int | None = Field(
         None,

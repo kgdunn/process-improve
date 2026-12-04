@@ -322,6 +322,16 @@ def replicate_design(matrix: np.ndarray, n_replicates: int) -> np.ndarray:
     return np.tile(matrix, (n_replicates, 1))
 
 
+def own_center_copies(metadata: dict[str, Any] | None, n_replicates: int) -> int:
+    """Return how many times a design's own center runs are made: once, or once a replicate for ORTH-augment.
+
+    An ORTH-augment definitive screening design's center runs take back the 2 its fold-over pairs add
+    to each categorical column, so they are replicated with those pairs to keep every main effect
+    orthogonal to the intercept (#1633). Other center runs are not replicated.
+    """
+    return n_replicates if (metadata or {}).get("categorical_method") == "orth" else 1
+
+
 def _numeric_codes(matrix: np.ndarray, factors: list[Factor]) -> np.ndarray:
     """Return the design as floats, categorical labels replaced by their level codes."""
     if matrix.dtype != object:
@@ -349,20 +359,22 @@ def foldover_half(design_type: str, metadata: dict[str, Any], factors: list[Fact
 
 
 def foldover_center_runs(
-    coded_matrix: np.ndarray, factors: list[Factor], half: int, n_blocks: int, n_replicates: int
+    coded_matrix: np.ndarray, factors: list[Factor], half: int, n_blocks: int, n_replicates: int, own_copies: int
 ) -> int:
     """Return the center runs a definitive screening design in blocks takes when ``n_center_points`` is not given.
 
     One a block with numeric factors only (Jones and Nachtsheim 2016). With categorical factors,
-    its own center runs and the mirrored pairs of center runs that every square needs to be
-    estimable beside the blocks (:func:`~process_improve.experiments._blocking.foldover_center_pairs`).
+    its own center runs (``own_copies`` times, :func:`own_center_copies`) and the mirrored pairs of
+    center runs that every square needs to be estimable beside the blocks
+    (:func:`~process_improve.experiments._blocking.foldover_center_pairs`).
     """
     numeric = np.array([f.type.value != "categorical" for f in factors])
     if numeric.all():
         return n_blocks
     codes = _numeric_codes(coded_matrix, factors)
-    runs = np.vstack([replicate_design(codes[: 2 * half], n_replicates), codes[2 * half :]])
-    return len(codes) - 2 * half + 2 * foldover_center_pairs(runs, half, n_blocks, numeric, n_replicates)
+    own = replicate_design(codes[2 * half :], own_copies)
+    runs = np.vstack([replicate_design(codes[: 2 * half], n_replicates), own])
+    return len(own) + 2 * foldover_center_pairs(runs, half, n_blocks, numeric, n_replicates)
 
 
 def _assign_blocks(
@@ -578,9 +590,10 @@ def build_design_result(  # noqa: PLR0913
 
     # 1. Replicate the runs, then add the center runs once: n_center_points counts the
     #    center runs of the whole design, and a design's own center runs are not
-    #    replicated either.
+    #    replicated either, but for those that balance the design (own_center_copies).
     own = np.zeros(len(coded_matrix), dtype=bool) if center_rows is None else np.asarray(center_rows, dtype=bool)
-    matrix = np.vstack([replicate_design(coded_matrix[~own], n_replicates), coded_matrix[own]])
+    own_runs = replicate_design(coded_matrix[own], own_center_copies(metadata, n_replicates))
+    matrix = np.vstack([replicate_design(coded_matrix[~own], n_replicates), own_runs])
     if not is_actual:
         matrix = add_center_points(matrix, n_center_points, factors)
 

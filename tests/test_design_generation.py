@@ -708,12 +708,32 @@ class TestCentreRunsAndReplicates:
             Factor(name=n, type="categorical", levels=["a", "b"]) for n in ("c0", "c1")
         ]
         once = generate_design(factors, "dsd", categorical_method=method)
-        n_own = {"dsd": 2, "orth": 4}[method]
+        n_own, own_copies = {"dsd": (2, 1), "orth": (4, 2)}[method]  # ORTH-augment's are replicated (#1633)
         twice = generate_design(factors, "dsd", categorical_method=method, n_replicates=2)
-        assert twice.n_runs == 2 * (once.n_runs - n_own) + n_own
-        assert self._centre_runs(twice, "x") == 2 * 2 + n_own
+        assert twice.n_runs == 2 * (once.n_runs - n_own) + own_copies * n_own
+        assert self._centre_runs(twice, "x") == 2 * 2 + own_copies * n_own
         more = generate_design(factors, "dsd", categorical_method=method, n_center_points=n_own + 1)
         assert more.n_runs == once.n_runs + 1
+
+    @pytest.mark.parametrize("categorical", ["F", "FG", "FGHJ"])
+    def test_a_replicated_orth_augment_dsd_keeps_every_main_effect_orthogonal(self, categorical: str) -> None:
+        """ORTH-augment's center runs balance its categorical columns, so each replicate takes its own (#1633)."""
+        factors = _continuous_factors(5, "ABCDE") + [
+            Factor(name=n, type="categorical", levels=["x", "y"]) for n in categorical
+        ]
+        once = generate_design(factors, "dsd", categorical_method="orth")
+        for n_replicates in (2, 3):
+            result = generate_design(factors, "dsd", categorical_method="orth", n_replicates=n_replicates)
+            assert result.n_runs == n_replicates * once.n_runs
+            coded = result.design[[f.name for f in factors]].replace({"x": -1, "y": 1}).to_numpy(dtype=float)
+            model = np.column_stack([np.ones(len(coded)), coded])
+            information = model.T @ model
+            assert np.abs(information - np.diag(np.diag(information))).max() < 1e-12
+        n_own = len(once.design) - 2 * once.metadata["conference_order"]
+        given = generate_design(
+            factors, "dsd", categorical_method="orth", n_replicates=2, n_center_points=2 * n_own + 2
+        )
+        assert given.n_runs == 2 * once.n_runs + 2
 
     def test_the_budget_counts_centre_runs_once(self) -> None:
         assert generate_design(_continuous_factors(3, "ABC"), "full_factorial", budget=19, n_replicates=2).n_runs == 19
