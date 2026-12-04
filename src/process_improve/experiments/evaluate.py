@@ -47,6 +47,7 @@ from process_improve.experiments._formula import (
     with_stand_ins,
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
+from process_improve.experiments._words import joined
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
 from process_improve.experiments.designs_mixture_process import ReducedRank, category_levels, mixture_process_model
 from process_improve.experiments.designs_three_level import MODULUS
@@ -93,6 +94,7 @@ class _EvalRequest:
     # each random effect's group labels, one array per run, and its variance over the run variance (GLS)
     random_effects: dict[str, tuple[np.ndarray, float]] | None = None
     alias_terms: str = "interactions"  # the terms outside the model the alias matrix is worked against
+    max_alias_order: int = 3  # the most factors in an interaction an alias chain lists
     block_labels: np.ndarray | None = None  # each run's fixed block, when the design has two or more
 
 
@@ -130,6 +132,7 @@ class _EvalContext:
     integration: str = "sample"  # the region average: "sample" or "exact" (quadrature over the cube)
     max_search: str = "sample"  # the region maximum: "sample" or "optimize" (a local search from the best points)
     alias_terms: str = "interactions"  # "interactions", or "quadratic" for the squares too
+    max_alias_order: int = 3  # the most factors in an interaction an alias chain lists
     random_effects: dict[str, tuple[np.ndarray, float]] | None = None  # each effect's group labels and variance ratio
     # the model columns kept when the region's rules leave some inestimable (None keeps all), and those lost
     kept_columns: np.ndarray | None = None
@@ -459,6 +462,7 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         integration=req.integration,
         max_search=req.max_search,
         alias_terms=req.alias_terms,
+        max_alias_order=req.max_alias_order,
         random_effects=req.random_effects,
         kept_columns=kept,
         lost_columns=lost,
@@ -635,8 +639,10 @@ _ALIAS_TERMS = ("interactions", "quadratic")
 _OPTIONS = {"integration": _INTEGRATIONS, "max_search": _MAX_SEARCHES, "alias_terms": _ALIAS_TERMS}
 
 
-def _check_options(**options: str) -> None:
+def _check_options(max_alias_order: object, **options: str) -> None:
     """Refuse an option of :func:`evaluate_design` that is not one of its values, naming the option."""
+    if isinstance(max_alias_order, bool) or not isinstance(max_alias_order, int | np.integer) or max_alias_order < 1:
+        raise ValueError(f"max_alias_order must be a whole number of factors, 1 or more; got {max_alias_order!r}.")
     for name, value in options.items():
         if value not in _OPTIONS[name]:
             raise ValueError(f"{name} must be one of {_OPTIONS[name]}; got {name}={value!r}.")
@@ -1900,6 +1906,9 @@ def _parse_word(word: str, factor_names: list[str]) -> frozenset[int]:
 
     # Try multi-char factor names first (when names are longer than 1 char)
     name_to_idx = {name: i for i, name in enumerate(factor_names)}
+    if ":" in word or "*" in word:  # each part one factor's whole name, as _words.joined writes it
+        parts = (part.strip().lstrip("+-") for part in re.split(r"[:*]", word))
+        return frozenset(name_to_idx[part] for part in parts if part in name_to_idx)
 
     # If all factor names are single chars, parse character-by-character
     if all(len(n) == 1 for n in factor_names):
@@ -1927,11 +1936,10 @@ def _parse_word(word: str, factor_names: list[str]) -> frozenset[int]:
 
 
 def _word_to_str(indices: frozenset[int], factor_names: list[str]) -> str:
-    """Convert factor indices back to a word string."""
+    """Convert factor indices back to a word string: ``ABD``, or ``Temp:Feed`` for longer names."""
     if not indices:
         return "I"
-    sorted_indices = sorted(indices)
-    return "".join(factor_names[i] for i in sorted_indices)
+    return joined((factor_names[i] for i in sorted(indices)), factor_names)
 
 
 def _multiply_words(w1: frozenset[int], w2: frozenset[int]) -> frozenset[int]:
@@ -2129,24 +2137,39 @@ def _generator_alias_chains(ctx: _EvalContext) -> list[tuple[frozenset[int], lis
     chains: list[tuple[frozenset[int], list[_SignedWord]]] = []
     for effect in effects:
         aliases = [(_multiply_words(effect, w), s) for w, s in words]
-        aliases.sort(key=lambda a: (len(_word_to_str(a[0], names)), _word_to_str(a[0], names)))
+        aliases.sort(key=lambda a: (len(a[0]), sorted(a[0])))  # by order, then in factor order
         chains.append((effect, aliases))
     return chains
 
 
+def _chain(effect: str, aliases: list[tuple[str, int]]) -> str:
+    """Write an alias chain, each alias signed against the effect: ``A = BD - CE``, ``A = -BD``."""
+    (first, sign), *rest = aliases
+    return f"{effect} = {'-' if sign < 0 else ''}{first}" + "".join(f" {'-' if s < 0 else '+'} {w}" for w, s in rest)
+
+
 def _alias_structure_from_generators(ctx: _EvalContext) -> dict[str, Any]:
-    """Compute alias chains using GF(2) multiplication against the defining relation."""
+    """Compute alias chains using GF(2) multiplication against the defining relation.
+
+    One chain per alias set, keyed by its first main effect or two-factor interaction, with
+    the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
+    """
     assert ctx.generators is not None  # only reached when the generators apply
     if not _defining_relation_from_generators(ctx.generators, ctx.factor_names):
         return {"alias_structure": []}
     names = _treatment_names(ctx)
     chains = _generator_alias_chains(ctx)
     lost = _effects_lost_to_blocks(ctx, [effect for effect, _ in chains])
-    alias_chains = [
-        f"{_word_to_str(effect, names)} = "
-        + " + ".join([*(_signed_word_str(w, s, names) for w, s in aliases), *(["Block"] if effect in lost else [])])
-        for effect, aliases in chains
-    ]
+    alias_chains: list[str] = []
+    listed: set[frozenset[int]] = set()
+    for effect, aliases in chains:
+        if effect in listed or len(effect) > ctx.max_alias_order:
+            continue
+        listed.update(word for word, _ in aliases)
+        shown = [(_word_to_str(w, names), s) for w, s in aliases if len(w) <= ctx.max_alias_order]
+        shown += [("Block", 1)] if effect in lost else []
+        if shown:
+            alias_chains.append(_chain(_word_to_str(effect, names), shown))
     return {"alias_structure": alias_chains}
 
 
@@ -2161,47 +2184,58 @@ def _is_intercept_col(name: str) -> bool:
 
 def _find_correlated_aliases(
     X_full: np.ndarray, col_names: list[str], col_idx: int, nonzero: np.ndarray, threshold: float
-) -> list[tuple[str, str]]:
-    """Find columns highly correlated with column *col_idx*."""
-    aliases: list[tuple[str, str]] = []
+) -> list[tuple[int, int]]:
+    """Find the columns highly correlated with column *col_idx*, each with the sign of the correlation."""
+    aliases: list[tuple[int, int]] = []
     for j in range(X_full.shape[1]):
         if j == col_idx or not nonzero[j] or _is_intercept_col(col_names[j]):
             continue
         corr = np.corrcoef(X_full[:, col_idx], X_full[:, j])[0, 1]
         if abs(corr) > threshold:
-            sign = "+" if corr > 0 else "-"
-            aliases.append((sign, col_names[j]))
+            aliases.append((j, 1 if corr > 0 else -1))
     return aliases
 
 
+def _term_word(column: str, factor_names: list[str]) -> str:
+    """Write a model column of plain factors as a word (``A:B`` as ``AB`` for one-letter names); else as it is."""
+    parts = column.split(":")
+    return joined(parts, factor_names) if all(part in factor_names for part in parts) else column
+
+
 def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Detect aliasing via correlation of model matrix columns."""
+    """Detect aliasing via correlation of model matrix columns.
+
+    One chain per alias set, keyed by its first main effect or two-factor interaction, with
+    the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
+    """
     if ctx.p <= 1:
         return {"alias_structure": []}
 
     # Build an expanded model matrix with higher-order terms for alias detection
     factor_str = " + ".join(ctx.factor_names)
-    k = len(ctx.factor_names)
-    max_order = min(k, 3)
-    rhs = f"({factor_str}) ** {max_order}" if max_order >= 3 else f"({factor_str}) ** 2"
-
-    dm = dmatrix(rhs, ctx.patsy_data, return_type="dataframe")
+    order = min(len(ctx.factor_names), max(2, ctx.max_alias_order))
+    dm = dmatrix(f"({factor_str}) ** {order}", ctx.patsy_data, return_type="dataframe")
     X_full = np.asarray(dm, dtype=float)
     col_names = list(dm.columns)
+    orders = [name.count(":") + 1 for name in col_names]
 
     stddevs = X_full.std(axis=0)
     nonzero = stddevs > np.sqrt(np.finfo(float).eps)
 
     alias_chains: list[str] = []
+    listed: set[int] = set()
     for i in range(X_full.shape[1]):
-        if _is_intercept_col(col_names[i]) or not nonzero[i]:
+        if _is_intercept_col(col_names[i]) or not nonzero[i] or i in listed or orders[i] > min(2, ctx.max_alias_order):
             continue
         aliases = _find_correlated_aliases(X_full, col_names, i, nonzero, threshold=_FULL_ALIAS_THRESHOLD)
-        alias_parts = [f"{sign}{name}" for sign, name in aliases]
+        listed.update(j for j, _ in aliases)
+        shown = [
+            (_term_word(col_names[j], ctx.factor_names), s) for j, s in aliases if orders[j] <= ctx.max_alias_order
+        ]
         if "Block" not in col_names[i] and _lost_to_blocks(X_full[:, i], ctx):
-            alias_parts.append("Block")
-        if alias_parts:
-            alias_chains.append(f"{col_names[i]} = " + " + ".join(alias_parts))
+            shown.append(("Block", 1))
+        if shown:
+            alias_chains.append(_chain(_term_word(col_names[i], ctx.factor_names), shown))
 
     return {"alias_structure": alias_chains}
 
@@ -2214,10 +2248,10 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
         return {"confounding": [], "note": "No confounding detected."}
 
     confounding_list: list[dict[str, Any]] = []
-    # Both alias-structure builders write every chain as "effect = alias + alias ...".
+    # Both alias-structure builders write every chain as "effect = alias + alias - alias ...".
     for chain in alias_chains:
         effect, aliases_str = (part.strip() for part in chain.split(" = ", 1))
-        confounded = [a.strip().lstrip("+-") for a in aliases_str.split(" + ")]
+        confounded = [a.strip().lstrip("-") for a in re.split(r" [+-] ", aliases_str)]
         confounding_list.append(
             {
                 "effect": effect,
@@ -2608,6 +2642,7 @@ def evaluate_design(  # noqa: PLR0913
     max_search: str = "sample",
     random_effects: Mapping[str, float] | None = None,
     alias_terms: str = "interactions",
+    max_alias_order: int = 3,
 ) -> dict[str, Any]:
     """Compute quality metrics for an experimental design.
 
@@ -2769,6 +2804,13 @@ def evaluate_design(  # noqa: PLR0913
         ``"quadratic"``: those and the squares of the numeric factors, the terms of the full
         second-order model, so the matrix shows how curvature biases a first-order design's
         intercept (Davies, 11.33: b0 -> b0 + b11 + b22 + ...).
+    max_alias_order : int
+        The most factors in an interaction that ``alias_structure`` and ``confounding`` list
+        (default 3). Each alias set is written once, as the chain of its first main effect or
+        two-factor interaction: ``A = BD + CE`` for a fraction with ``D=AB`` and ``E=AC``. A
+        set with no member of that order or lower is left out. The words are written as the
+        factor names call for: side by side when every name is one character (``BD``), else
+        joined with ``:`` (``Flow:Time``), the form a model formula uses.
 
     Returns
     -------
@@ -2823,7 +2865,7 @@ def evaluate_design(  # noqa: PLR0913
     block_labels = _fixed_block_labels(design_df)
     design_df, factor_names, block_note = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
-    _check_options(integration=integration, max_search=max_search, alias_terms=alias_terms)
+    _check_options(max_alias_order, integration=integration, max_search=max_search, alias_terms=alias_terms)
     metrics = _resolve_metrics(metric)
     logger.debug("evaluate_design: model=%r, metrics=%s", model, metrics)
 
@@ -2860,6 +2902,7 @@ def evaluate_design(  # noqa: PLR0913
         max_search=max_search,
         random_effects=groups,
         alias_terms=alias_terms,
+        max_alias_order=int(max_alias_order),
         block_labels=block_labels,
     )
     ctx = _build_context(request)

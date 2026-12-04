@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._words import joined
 
 #: Largest number of block-generator sets the confounding search scores exhaustively.
 _MAX_GENERATOR_SETS = 200_000
@@ -79,7 +80,7 @@ class Blocking:
 
 
 def _word(mask: int, names: list[str]) -> str:
-    return "".join(name for i, name in enumerate(names) if mask >> i & 1)
+    return joined((name for i, name in enumerate(names) if mask >> i & 1), names)
 
 
 def _span(masks: list[int]) -> list[int]:

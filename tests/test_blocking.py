@@ -38,7 +38,7 @@ def test_factorial_blocks_are_orthogonal_to_main_effects_and_interactions(k: int
     assert np.allclose(centred[:, :k], x)
     pairs = [(a, b) for a in range(k) for b in range(a + 1, k)]
     for column, (i, j) in zip(centred.T[k:], pairs, strict=True):
-        if f"x{i}x{j}" not in confounded:
+        if f"x{i}:x{j}" not in confounded:
             np.testing.assert_allclose(column, x[:, i] * x[:, j])
     assert np.all(np.bincount(blocks)[1:] == len(x) // n_blocks)
 
@@ -47,8 +47,9 @@ def test_four_blocks_of_a_two_to_the_four_confound_only_one_interaction() -> Non
     """Every 4-block scheme of a 2^4 confounds some two-factor interaction; never a main effect (#bug: D was)."""
     result = generate_design(_factors(4), "full_factorial", n_blocks=4, n_center_points=0)
     confounded = result.metadata["blocking"]["confounded_with"]
-    assert all(len(word) >= 4 for word in confounded)  # "x2x3" or longer: no single factor
-    assert sum(len(word) == 4 for word in confounded) == 1
+    sizes = [len(word.split(":")) for word in confounded]
+    assert min(sizes) >= 2  # no single factor
+    assert sizes.count(2) == 1
 
 
 def test_runs_are_randomised_within_blocks_and_blocks_run_in_turn() -> None:
@@ -184,7 +185,7 @@ class TestCentralCompositeBlocks:
     def test_three_blocks_split_the_cube_by_confounding(self) -> None:
         """With two center runs in each cube block, all three blocks are orthogonal to every term."""
         result = generate_design(_factors(3), "ccd", n_blocks=3, n_center_points=4)
-        assert result.metadata["blocking"]["confounded_with"] == ["x0x1x2"]
+        assert result.metadata["blocking"]["confounded_with"] == ["x0:x1:x2"]
         assert result.metadata["blocking"]["orthogonal"]
         assert self._block_correlation(result, 3) == pytest.approx(0.0, abs=1e-12)
 

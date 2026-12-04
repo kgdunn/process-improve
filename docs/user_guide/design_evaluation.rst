@@ -321,6 +321,23 @@ For two-level fractional factorials the tool also reports ``alias_structure``,
 ``confounding``, ``resolution``, ``defining_relation``, ``clear_effects``, and
 ``minimum_aberration`` from the generators.
 
+``alias_structure`` lists each set of aliased effects once, under its lowest-order member,
+with each alias signed against that effect. A word of one-letter factors is written as
+the textbook writes it (``BD``); longer names are joined with ``:`` (``Temp:Feed``), and
+generators and the defining relation use the same form. ``max_alias_order`` (default 3)
+is the most factors in an interaction a chain lists:
+
+.. code-block:: python
+
+   from process_improve.experiments import Factor, evaluate_design, generate_design
+
+   factors = [Factor(name=name, low=-1, high=1) for name in "ABCDE"]
+   half = generate_design(factors, design_type="fractional_factorial", generators=["D=AB", "E=-AC"])
+   print(evaluate_design(half, metric="alias_structure")["alias_structure"][:3])
+   # ['A = BD - CE', 'B = AD - CDE', 'C = -AE - BDE']
+   print(evaluate_design(half, metric="alias_structure", max_alias_order=2)["alias_structure"][:3])
+   # ['A = BD - CE', 'B = AD', 'C = -AE']
+
 A design run in fixed blocks loses the words confounded with its blocks, and every
 alias of those words. A main effect or two-factor interaction among them is the
 difference between blocks, so it is not clear: ``clear_effects`` lists it under

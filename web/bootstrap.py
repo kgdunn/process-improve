@@ -3313,12 +3313,15 @@ def _spaced(word: str, names: list[str]) -> str:
 def _factor_word(part: str, names: list[str]) -> str:
     """Write a word of factors with the factors apart: ``ABC`` as ``A·B·C``, and ``-AB`` as ``-A·B``.
 
-    The library writes the factors of a word side by side, which is ambiguous to read
-    when the names are longer than a letter. A word that does not split into the factor
-    names is left as the library wrote it.
+    The library writes one-letter names side by side and longer ones joined with ``:``
+    (``Temp:Feed``). A word that does not split into the factor names is left as the
+    library wrote it.
     """
     pattern = re.compile("|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)))
     sign, body = ("-", part[1:]) if part.startswith("-") else ("", part.lstrip("+"))
+    if ":" in body:
+        found = body.split(":")
+        return sign + "·".join(found) if set(found) <= set(names) else part
     found = pattern.findall(body)
     return sign + "·".join(found) if found and "".join(found) == body else part
 

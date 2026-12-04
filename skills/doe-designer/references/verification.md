@@ -85,8 +85,10 @@ strength.
 
 Pull these from `evaluate_design` when they are relevant:
 
-- **`alias_structure`** - the actual alias chains, e.g. `A = A + BCD + ...`.
-  Worth showing whenever the resolution is III or IV, because it tells the
+- **`alias_structure`** - the actual alias chains, e.g. `A = BD - CE`: each set
+  of aliased effects once, each alias signed, up to three-factor interactions
+  (`max_alias_order` changes that). Longer factor names are joined with `:`
+  (`Temp = Feed:Speed`). Worth showing whenever the resolution is III or IV, because it tells the
   user which specific interpretations are ambiguous rather than leaving it
   abstract.
 - **`column_correlation`** - the correlation between every pair of columns:

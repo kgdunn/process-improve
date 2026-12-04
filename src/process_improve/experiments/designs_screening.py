@@ -23,6 +23,7 @@ from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import fracfact, pbdesign
 from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES, orthogonal_array
+from process_improve.experiments._words import joined
 from process_improve.experiments.designs_utils import categorical_codes
 
 if TYPE_CHECKING:
@@ -324,7 +325,10 @@ def dispatch_fractional_factorial(
         coded_matrix = _fracfact_from_indices(k, derived_idx, rhs_indices)
         parsed = [(lhs, rhs) for lhs, (rhs, _negated) in zip(derived_idx, rhs_indices, strict=True)]
         signs = [-1 if negated else 1 for _rhs, negated in rhs_indices]
-        generators_used = list(generators)
+        generators_used = [
+            _written_generator(lhs, rhs, negated, factor_names)
+            for lhs, (rhs, negated) in zip(derived_idx, rhs_indices, strict=True)
+        ]
     else:
         if k < 3:
             raise ValueError(f"A fractional factorial needs at least 3 factors, got {k}; use a full factorial.")
@@ -341,7 +345,7 @@ def dispatch_fractional_factorial(
             parsed = _minimum_aberration_generators(k, resolution)
         signs = [1] * len(parsed)
         coded_matrix = _fracfact_from_indices(k, [lhs for lhs, _ in parsed], [(rhs, False) for _, rhs in parsed])
-        generators_used = [f"{factor_names[lhs]}={''.join(factor_names[i] for i in rhs)}" for lhs, rhs in parsed]
+        generators_used = [_written_generator(lhs, rhs, False, factor_names) for lhs, rhs in parsed]
 
     words = _defining_word_masks(parsed, signs)
     achieved = min(mask.bit_count() for mask, _ in words)
@@ -428,7 +432,9 @@ _MAX_LISTED_WORDS = 1023
 
 def _format_word(mask: int, sign: int, factor_names: list[str]) -> str:
     """Format a defining word as ``"I=ABD"``, or ``"I=-ABD"`` in a fraction where the word is -1."""
-    return ("I=-" if sign < 0 else "I=") + "".join(name for i, name in enumerate(factor_names) if mask >> i & 1)
+    return ("I=-" if sign < 0 else "I=") + joined(
+        (name for i, name in enumerate(factor_names) if mask >> i & 1), factor_names
+    )
 
 
 def _minimum_aberration_generators(k: int, resolution: int) -> list[_Generator]:
@@ -626,6 +632,11 @@ def _parse_generator_word(word: str, factor_names: list[str]) -> list[int]:
         else:
             raise ValueError(f"Generator word {word!r} does not resolve to factor names {factor_names}.")
     return indices
+
+
+def _written_generator(lhs: int, rhs: list[int], negated: bool, factor_names: list[str]) -> str:
+    """Write a generator as ``D=AB`` (``D=-AB`` when negated), and as ``Time=Temperature:Speed`` for longer names."""
+    return f"{factor_names[lhs]}={'-' if negated else ''}{joined((factor_names[i] for i in rhs), factor_names)}"
 
 
 def _parse_generators(factor_names: list[str], generators: list[str]) -> tuple[list[int], list[tuple[list[int], bool]]]:
