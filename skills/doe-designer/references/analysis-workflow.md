@@ -173,6 +173,29 @@ Three cautions worth passing to the user every time:
   one time in seven with three runs. If `confirmed` is false, the model is
   wrong somewhere and the result should not be used until that is understood.
 
+Show the optimum, do not only report it. Pass the result of
+`optimize_responses` as `analysis_results` to `visualize_doe`:
+
+- `plot_type: "overlay"`: a contour at each response's limit, the settings
+  where every limit is met shaded (the sweet spot), and the best settings
+  marked. `data.metadata.sweet_spot_fraction` says how much of the plot is
+  inside every limit, and `sweet_spot_empty` that no setting on it is. A
+  response to maximize is bounded by its `low` alone, and one to minimize by
+  its `high` alone.
+- `plot_type: "desirability_contour"`: the composite desirability over the
+  same two factors. Contours close together at the best settings mean that a
+  small change in a setting costs much.
+
+Both hold the factors not plotted at their best settings; `factors_to_plot`
+picks the two on the axes. Best settings at the edge of the sweet spot leave
+no room for the settings to drift: say so.
+
+To show what the data support, pass `design_data` beside the fit:
+`plot_type: "surface_3d"` marks the runs on its slice at their measured
+response, and `plot_type: "cube_plot"` marks every run. A Box-Behnken design
+has no run at a corner of the cube, so every corner value of its cube plot is
+a prediction beyond the runs.
+
 ## Analyzing a design you did not generate
 
 Verify it first (see `verification.md`). If it turns out to be resolution II,

@@ -7,18 +7,24 @@ specifications from :func:`~process_improve.experiments.optimization.optimize_re
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _compute_grid, _evaluate_model
+from process_improve.experiments.visualization.plots.surfaces import (
+    _build_coef_map,
+    _compute_grid,
+    _evaluate_model,
+    _extent,
+)
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
     DOE_PALETTE,
     FACTOR_COLORS,
-    SWEET_SPOT_COLORSCALE,
+    SWEET_SPOT_FILL,
 )
 from process_improve.visualization.spec import (
     ChartSpec,
@@ -29,64 +35,94 @@ from process_improve.visualization.spec import (
 from process_improve.visualization.types import MarkType
 
 # ---------------------------------------------------------------------------
-# Grid helpers shared by the desirability and overlay plots
+# Helpers shared by the desirability and overlay plots
 # ---------------------------------------------------------------------------
 
+#: The points along each axis of the grid the two plots evaluate the responses on.
+_N_GRID = 50
 
-def _response_surface(
-    coef_map: dict[str, float],
-    factor_x: str,
-    factor_y: str,
-    hold_values: dict[str, float],
-    n_grid: int,
-) -> list[list[float]]:
-    """Predict one response over the coded grid, row-major as ``z[y][x]``."""
-    _, _, z_matrix = _compute_grid(coef_map, (factor_x, factor_y), hold_values, n_grid)
-    return z_matrix
+#: The limits that bound a response with a goal. A response to maximize is acceptable from ``low`` up (``high`` is
+#: only where its desirability stops rising), and one to minimize up to ``high``. Any other response is bounded by
+#: each limit it is given.
+_BOUNDING_LIMITS = {"maximize": ("low",), "minimize": ("high",)}
 
 
-def _is_bounded(low: float | None, high: float | None) -> bool:
-    """Report whether both specification limits are present, finite, and ordered."""
-    if low is None or high is None:
-        return False
-    return bool(np.isfinite(low) and np.isfinite(high) and high > low)
+def _asked(plot: BasePlot, **alone: Any) -> tuple[list[dict[str, Any]], dict[str, float]]:  # noqa: ANN401
+    """Return the responses to draw, and the best settings found for them in coded units (empty when not searched).
 
-
-def _feasibility_mask(
-    surfaces: list[tuple[dict[str, Any], list[list[float]]]],
-    n_grid: int,
-) -> tuple[list[list[float]] | None, int]:
-    """Mark the grid cells where every bounded response is within specification.
-
-    Parameters
-    ----------
-    surfaces : list of (goal dict, predicted surface)
-        One entry per response that could be evaluated.
-    n_grid : int
-        Grid resolution, assumed square.
-
-    Returns
-    -------
-    mask : list[list[float]] or None
-        ``1.0`` inside the sweet spot and ``nan`` outside, so the renderer draws
-        nothing where the region does not apply. ``None`` when no response
-        carries usable bounds, in which case there is no sweet spot to speak of
-        rather than an empty one.
-    n_bounded : int
-        How many responses contributed bounds.
+    ``analysis_results`` is hand-assembled, ``{"optimization": {"responses": [...]}}``, or the result of
+    ``optimize_responses``, which holds the same list under ``"desirability"`` beside the best settings it found
+    (``"optimal_coded"``). With neither, the top-level coefficients are the one response, described by ``alone``,
+    so the plot is of that model and not an empty frame.
     """
-    bounded = [(resp, z) for resp, z in surfaces if _is_bounded(resp.get("low"), resp.get("high"))]
-    if not bounded:
-        return None, 0
+    for key in ("optimization", "desirability"):
+        found = plot.analysis_results.get(key) or {}
+        if found.get("responses"):
+            return list(found["responses"]), dict(found.get("optimal_coded") or {})
+    coefficients = plot._get_coefficients()
+    return ([{"coefficients": coefficients, **alone}] if coefficients else []), {}
 
-    mask: list[list[float]] = []
-    for j in range(n_grid):
-        row: list[float] = []
-        for i in range(n_grid):
-            inside = all(resp["low"] <= z[j][i] <= resp["high"] for resp, z in bounded)
-            row.append(1.0 if inside else float("nan"))
-        mask.append(row)
-    return mask, len(bounded)
+
+def _name(response: dict[str, Any], position: int) -> str:
+    """Return a response's name, or its number in the list for one without a name."""
+    return str(response.get("name", f"Response {position + 1}"))
+
+
+def _slice(
+    plot: BasePlot, pair: tuple[str, str], best: dict[str, float]
+) -> tuple[dict[str, float], tuple[float, float], bool]:
+    """Return what the factors not plotted are held at, how far each axis reaches, and whether ``best`` is drawn.
+
+    A factor not plotted is held at its ``hold_values`` entry, else at its best setting, else at 0 (the center):
+    the slice drawn for an optimizer's result is the one through the settings it found. Each axis reaches as far
+    as :func:`~process_improve.experiments.visualization.plots.surfaces._extent` says, and as far as the best
+    settings. The best settings are on the slice when no ``hold_values`` entry moves a factor away from them.
+    """
+    held = {name: value for name, value in {**best, **plot.hold_values}.items() if name not in pair}
+    extents = (
+        max(_extent(plot, pair[0]), abs(best.get(pair[0], 0.0))),
+        max(_extent(plot, pair[1]), abs(best.get(pair[1], 0.0))),
+    )
+    on_slice = all(name in best for name in pair) and all(
+        math.isclose(held[name], at, abs_tol=1e-9) for name, at in best.items() if name not in pair
+    )
+    return held, extents, on_slice
+
+
+def _best_layer(best: dict[str, float], pair: tuple[str, str], found: dict[str, float]) -> LayerSpec:
+    """Return the marker of the best settings; its tooltip gives every factor's setting, then what ``found`` holds."""
+    lines = [f"{name} = {value:.4g}" for name, value in {**best, **found}.items()]
+    return LayerSpec(
+        mark=MarkType.scatter,
+        data=[{"x": best[pair[0]], "y": best[pair[1]], "hover": "<br>".join(["Best settings", *lines])}],
+        x=Encoding(field="x"),
+        y=Encoding(field="y"),
+        name="Best settings",
+        color="#ffffff",  # a white face and a dark edge, which read on every color beneath
+        opacity=1.0,
+        style={"size": 13, "symbol": "diamond", "hover_field": "hover", "edge_color": "#1a1a1a", "edge_width": 2},
+    )
+
+
+def _limits(response: dict[str, Any], name: str) -> tuple[float, float]:
+    """Return the two limits a response must stay within, minus or plus infinity for a side that is open.
+
+    Raises
+    ------
+    ValueError
+        If both limits bound the response and ``low`` is not below ``high``.
+    """
+    bounding = _BOUNDING_LIMITS.get(str(response.get("goal")), ("low", "high"))
+
+    def limit(end: str, open_end: float) -> float:
+        """Return the limit at one end, or ``open_end`` where none bounds the response there."""
+        value = response.get(end) if end in bounding else None
+        return float(value) if value is not None and np.isfinite(value) else open_end
+
+    low, high = limit("low", -math.inf), limit("high", math.inf)
+    if not low < high:
+        raise ValueError(f"The limits of {name!r} are low={low:g} and high={high:g}; low must be below high.")
+    return low, high
 
 
 def _resolve_goal_bounds(goal: dict[str, Any], surface: list[list[float]]) -> dict[str, Any]:
@@ -144,11 +180,17 @@ class DesirabilityContourPlot(BasePlot):
 
     Data sources
     ------------
-    Requires ``analysis_results`` with ``"coefficients"`` and
-    ``"optimization"`` keys.  The ``"optimization"`` dict should contain
-    ``"responses"`` - a list of dicts each with ``"coefficients"``,
-    ``"goal"``, ``"low"``, ``"high"``, and optionally ``"target"``,
+    ``analysis_results`` is the result of
+    :func:`~process_improve.experiments.optimization.optimize_responses`, or holds an
+    ``"optimization"`` dict with ``"responses"``: a list of dicts each with
+    ``"coefficients"``, ``"goal"``, ``"low"``, ``"high"``, and optionally ``"target"``,
     ``"weight"``, ``"importance"``.
+
+    With an optimizer's result, a factor not plotted is held at its best setting unless
+    ``hold_values`` names it, and the best settings are marked. The marker is left out when
+    ``hold_values`` moves the slice away from them. ``metadata["best_settings"]`` holds the
+    settings, each response's prediction there, and the composite desirability this plot
+    computes there, which is the optimizer's.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -158,92 +200,80 @@ class DesirabilityContourPlot(BasePlot):
         -------
         ChartSpec
         """
-        responses = self._get_optimization_responses()
+        # A lone model has no stated specification: its bounds are left unset, and _resolve_goal_bounds derives
+        # them from the range it spans over the plotted region.
+        responses, best = _asked(self, goal="maximize", weight=1.0)
         if not responses:
             return ChartSpec(title="Desirability Contour - no optimization data")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        factors = self.factors_to_plot or self.analysis_results.get("factor_names") or self._get_factor_names()
         if len(factors) < 2:
             return ChartSpec(title="Desirability Contour - need at least 2 factors")
 
-        factor_x, factor_y = factors[0], factors[1]
-        n_grid = 50
-        x_grid = np.linspace(-1, 1, n_grid).tolist()
-        y_grid = np.linspace(-1, 1, n_grid).tolist()
-
+        pair = (factors[0], factors[1])
+        held, extents, on_slice = _slice(self, pair, best)
+        models = [_build_coef_map(response.get("coefficients", [])) for response in responses]
+        grids = [_compute_grid(model, pair, held, _N_GRID, extents) for model in models]
+        x_grid, y_grid, _ = grids[0]
+        surfaces = [surface for _, _, surface in grids]
+        # A response with no stated specification takes its ramp from the range its model spans here.
+        goals = [_resolve_goal_bounds(resp, surface) for resp, surface in zip(responses, surfaces, strict=True)]
         importances = [r.get("importance", 1.0) for r in responses]
 
-        # Predict each response over the grid first, so that a response with no
-        # stated specification can have its ramp derived from the range the
-        # model actually spans here (see _resolve_goal_bounds).
-        surfaces = [
-            _response_surface(
-                _build_coef_map(resp.get("coefficients", [])), factor_x, factor_y, self.hold_values, n_grid
-            )
-            for resp in responses
+        def desirability(predicted: list[float]) -> float:
+            """Return the composite desirability of one prediction for each response."""
+            each = [individual_desirability(value, goal) for value, goal in zip(predicted, goals, strict=True)]
+            return overall_desirability(each, goals, importances)
+
+        z_matrix = [
+            [desirability([surface[j][i] for surface in surfaces]) for i in range(_N_GRID)] for j in range(_N_GRID)
         ]
-        goals = [_resolve_goal_bounds(resp, surface) for resp, surface in zip(responses, surfaces, strict=True)]
-
-        z_matrix: list[list[float]] = []
-        for j in range(n_grid):
-            row: list[float] = []
-            for i in range(n_grid):
-                d_values = [
-                    individual_desirability(surface[j][i], goal) for surface, goal in zip(surfaces, goals, strict=True)
-                ]
-                row.append(overall_desirability(d_values, goals, importances))
-            z_matrix.append(row)
-
-        contour_layer = LayerSpec(
-            mark=MarkType.contour,
-            data=[],
-            x=Encoding(field="x", title=factor_x),
-            y=Encoding(field="y", title=factor_y),
-            name="Composite Desirability",
-            style={
-                "x_grid": x_grid,
-                "y_grid": y_grid,
-                "z_matrix": z_matrix,
-                "colorscale": DESIRABILITY_COLORSCALE,
-                "zmin": 0.0,
-                "zmax": 1.0,
-            },
-        )
+        layers = [
+            LayerSpec(
+                mark=MarkType.contour,
+                data=[],
+                x=Encoding(field="x", title=pair[0]),
+                y=Encoding(field="y", title=pair[1]),
+                name="Composite Desirability",
+                style={
+                    "x_grid": x_grid,
+                    "y_grid": y_grid,
+                    "z_matrix": z_matrix,
+                    "colorscale": DESIRABILITY_COLORSCALE,
+                    "zmin": 0.0,
+                    "zmax": 1.0,
+                },
+            )
+        ]
+        found: dict[str, Any] | None = None
+        if best:
+            predicted = {
+                _name(response, k): _evaluate_model(model, best)
+                for k, (response, model) in enumerate(zip(responses, models, strict=True))
+            }
+            at_best = desirability(list(predicted.values()))
+            found = {"coded": best, "predicted": predicted, "desirability": at_best, "drawn": on_slice}
+            if on_slice:
+                layers.append(_best_layer(best, pair, {**predicted, "Desirability": at_best}))
 
         panel = PanelSpec(
-            layers=[contour_layer],
-            title=f"Desirability: {factor_x} x {factor_y}",
-            x_title=factor_x,
-            y_title=factor_y,
+            layers=layers,
+            title=f"Desirability: {pair[0]} x {pair[1]}",
+            x_title=pair[0],
+            y_title=pair[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Desirability Contour: {factor_x} x {factor_y}",
+            title=f"Desirability Contour: {pair[0]} x {pair[1]}",
             plot_type="desirability_contour",
             metadata={
-                "factors": [factor_x, factor_y],
-                "hold_values": self.hold_values,
+                "factors": list(pair),
+                "hold_values": held if best else self.hold_values,
                 "n_responses": len(responses),
+                "best_settings": found,
             },
         )
-
-    def _get_optimization_responses(self) -> list[dict[str, Any]]:
-        """Extract response definitions from analysis_results."""
-        if not self.analysis_results:
-            return []
-        opt = self.analysis_results.get("optimization", {})
-        responses = opt.get("responses", [])
-        if responses:
-            return responses
-
-        # Fall back: single-response from top-level coefficients. Bounds are
-        # left unset deliberately; _resolve_goal_bounds derives them from the
-        # predicted range over the plotted region.
-        coefficients = self._get_coefficients()
-        if coefficients:
-            return [{"coefficients": coefficients, "goal": "maximize", "weight": 1.0}]
-        return []
 
 
 # ---------------------------------------------------------------------------
@@ -256,14 +286,19 @@ class OverlayPlot(BasePlot):
     """Overlay contour plot for multiple responses, showing the sweet spot.
 
     Each response model is drawn as contour lines on shared axes. Where a
-    response carries ``low`` / ``high`` bounds, its two specification limits are
-    drawn as its contour levels, so the reader sees the boundary that matters
-    rather than eight arbitrary levels.
+    response has a limit, the limit is its contour level, so the reader sees the
+    boundary that matters rather than eight arbitrary levels. A response is
+    bounded by ``low``, by ``high`` or by both. One with a ``goal`` of
+    ``"maximize"`` is bounded by ``low`` alone, and one to ``"minimize"`` by
+    ``high`` alone: beyond the other end of its ramp it is only better.
 
-    The region where *every* bounded response is simultaneously inside its
-    limits is shaded. That region is the sweet spot: the set of operating points
-    that meet all the specifications at once. It can be empty, which is a
-    meaningful answer and is reported as such rather than drawn as blank space.
+    The settings where *every* bounded response is within its limits are shaded.
+    That region is the sweet spot: the operating points that meet all the
+    specifications at once. Its edge is the contour at zero of the *margin*: how
+    far inside its nearer limit the response closest to a limit is, each as a
+    fraction of the range its model spans over the plot. The edge is therefore
+    made of pieces of the responses' own limit contours. The sweet spot can be
+    empty, which is a meaningful answer and is reported as such in the metadata.
 
     Data sources
     ------------
@@ -271,7 +306,9 @@ class OverlayPlot(BasePlot):
     ``"responses"``, each with ``"coefficients"`` and optionally ``"low"`` /
     ``"high"``. The output of
     :func:`~process_improve.experiments.optimization.optimize_responses` is also
-    accepted directly.
+    accepted directly: a factor not plotted is then held at its best setting
+    unless ``hold_values`` names it, and the best settings are marked when they
+    are on the slice drawn.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -280,142 +317,130 @@ class OverlayPlot(BasePlot):
         Returns
         -------
         ChartSpec
+
+        Raises
+        ------
+        ValueError
+            If the two limits that bound a response are not in order.
         """
-        responses = self._get_overlay_responses()
+        # A lone model is drawn as a plain contour, and not as an empty frame.
+        responses, best = _asked(self, name="Response 1")
         if not responses:
             return ChartSpec(title="Overlay Plot - no response data")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        factors = self.factors_to_plot or self.analysis_results.get("factor_names") or self._get_factor_names()
         if len(factors) < 2:
             return ChartSpec(title="Overlay Plot - need at least 2 factors")
 
-        factor_x, factor_y = factors[0], factors[1]
-        n_grid = 50
-        x_grid = np.linspace(-1, 1, n_grid).tolist()
-        y_grid = np.linspace(-1, 1, n_grid).tolist()
-
+        pair = (factors[0], factors[1])
+        held, extents, on_slice = _slice(self, pair, best)
         layers: list[LayerSpec] = []
-        surfaces: list[tuple[dict[str, Any], list[list[float]]]] = []
+        margins: list[np.ndarray] = []
+        limits: dict[str, list[float | None]] = {}
+        predicted: dict[str, float] = {}
+        grid: tuple[list[float], list[float]] = ([], [])
 
-        for i, resp in enumerate(responses):
-            coeffs = resp.get("coefficients", [])
-            if not coeffs:
+        for position, response in enumerate(responses):
+            if not response.get("coefficients"):
                 continue
+            name = _name(response, position)
+            model = _build_coef_map(response["coefficients"])
+            x_grid, y_grid, surface = _compute_grid(model, pair, held, _N_GRID, extents)
+            grid = (x_grid, y_grid)
+            low, high = _limits(response, name)
+            layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
+            predicted[name] = _evaluate_model(model, best)
+            if math.isfinite(low) or math.isfinite(high):
+                z = np.asarray(surface, dtype=float)
+                margins.append(np.minimum(z - low, high - z) / (np.ptp(z) or 1.0))
+                limits[name] = [end if math.isfinite(end) else None for end in (low, high)]
 
-            z_matrix = _response_surface(_build_coef_map(coeffs), factor_x, factor_y, self.hold_values, n_grid)
-            surfaces.append((resp, z_matrix))
-
-            resp_name = resp.get("name", f"Response {i + 1}")
-            color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
-            style: dict[str, Any] = {
-                "x_grid": x_grid,
-                "y_grid": y_grid,
-                "z_matrix": z_matrix,
-                "contours_coloring": "lines",
-                "showscale": False,
-            }
-
-            if _is_bounded(resp.get("low"), resp.get("high")):
-                # Draw exactly the two specification limits. `size` is the gap
-                # between levels, so this yields contours at low and at high.
-                spec_low, spec_high = float(resp["low"]), float(resp["high"])
-                style["contours"] = {"start": spec_low, "end": spec_high, "size": spec_high - spec_low}
-            else:
-                style["ncontours"] = 8
-
-            layers.append(
-                LayerSpec(
-                    mark=MarkType.contour,
-                    data=[],
-                    x=Encoding(field="x", title=factor_x),
-                    y=Encoding(field="y", title=factor_y),
-                    name=resp_name,
-                    color=color,
-                    style=style,
-                )
-            )
-
-        mask, n_bounded = _feasibility_mask(surfaces, n_grid)
-        sweet_spot_cells = 0 if mask is None else sum(1 for row in mask for v in row if v == 1.0)
-        sweet_spot_fraction = sweet_spot_cells / float(n_grid * n_grid) if mask is not None else None
-
-        if mask is not None:
+        margin = np.min(margins, axis=0) if margins else None
+        if margin is not None:
             # Drawn first so it sits behind the response contours.
-            layers.insert(
-                0,
-                LayerSpec(
-                    mark=MarkType.contour,
-                    data=[],
-                    x=Encoding(field="x", title=factor_x),
-                    y=Encoding(field="y", title=factor_y),
-                    name="Sweet spot",
-                    opacity=0.35,
-                    style={
-                        "x_grid": x_grid,
-                        "y_grid": y_grid,
-                        "z_matrix": mask,
-                        "colorscale": SWEET_SPOT_COLORSCALE,
-                        "zmin": 0.0,
-                        "zmax": 1.0,
-                        "showscale": False,
-                        "showlabels": False,
-                    },
-                ),
-            )
+            layers.insert(0, self._sweet_spot_layer(margin, grid, pair))
+        if best and on_slice:
+            layers.append(_best_layer(best, pair, predicted))
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Overlay: {factor_x} x {factor_y}",
-            x_title=factor_x,
-            y_title=factor_y,
+            title=f"Overlay: {pair[0]} x {pair[1]}",
+            x_title=pair[0],
+            y_title=pair[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Overlay Plot: {factor_x} x {factor_y}",
+            title=f"Overlay Plot: {pair[0]} x {pair[1]}",
             plot_type="overlay",
             metadata={
-                "factors": [factor_x, factor_y],
-                "hold_values": self.hold_values,
+                "factors": list(pair),
+                "hold_values": held if best else self.hold_values,
                 "n_responses": len(responses),
-                "n_bounded_responses": n_bounded,
-                "specification_limits": {
-                    resp.get("name", f"Response {i + 1}"): [resp.get("low"), resp.get("high")]
-                    for i, resp in enumerate(responses)
-                    if _is_bounded(resp.get("low"), resp.get("high"))
-                },
-                "sweet_spot_fraction": sweet_spot_fraction,
-                "sweet_spot_empty": None if mask is None else sweet_spot_cells == 0,
+                "n_bounded_responses": len(margins),
+                "specification_limits": limits,
+                "sweet_spot_fraction": None if margin is None else float(np.mean(margin >= 0)),
+                "sweet_spot_empty": None if margin is None else not bool((margin >= 0).any()),
+                "best_settings": {"coded": best, "predicted": predicted, "drawn": on_slice} if best else None,
             },
         )
 
-    def _get_overlay_responses(self) -> list[dict[str, Any]]:
-        """Extract multi-response data for overlay.
+    @staticmethod
+    def _response_layer(
+        name: str,
+        position: int,
+        grid: tuple[list[float], list[float], list[list[float]]],
+        limits: tuple[float, float],
+        pair: tuple[str, str],
+    ) -> LayerSpec:
+        """Return one response's contour lines: at its limits, or at eight levels for a response with none."""
+        style: dict[str, Any] = {
+            "x_grid": grid[0],
+            "y_grid": grid[1],
+            "z_matrix": grid[2],
+            "contours_coloring": "lines",
+            "showscale": False,
+        }
+        given = [limit for limit in limits if math.isfinite(limit)]
+        if given:
+            # `size` is the gap between levels: contours at the limits given, and at no other level.
+            style["contours"] = {"start": given[0], "end": given[-1], "size": (given[-1] - given[0]) or 1.0}
+        else:
+            style["ncontours"] = 8
+        return LayerSpec(
+            mark=MarkType.contour,
+            data=[],
+            x=Encoding(field="x", title=pair[0]),
+            y=Encoding(field="y", title=pair[1]),
+            name=name,
+            color=FACTOR_COLORS[position % len(FACTOR_COLORS)],
+            style=style,
+        )
 
-        Accepts either the hand-assembled ``{"optimization": {"responses": ...}}``
-        shape or the result of ``optimize_responses``, which nests the same
-        information under ``"desirability"``.
-        """
-        if not self.analysis_results:
-            return []
-
-        opt = self.analysis_results.get("optimization", {})
-        responses = opt.get("responses", [])
-        if responses:
-            return responses
-
-        # optimize_responses(...) output, passed through directly.
-        desirability = self.analysis_results.get("desirability", {})
-        responses = desirability.get("responses", [])
-        if responses:
-            return responses
-
-        # Fall back: a single response built from top-level coefficients, so
-        # the plot degrades to a plain contour rather than an empty frame.
-        coefficients = self._get_coefficients()
-        if coefficients:
-            return [{"name": "Response 1", "coefficients": coefficients}]
-        return []
+    @staticmethod
+    def _sweet_spot_layer(
+        margin: np.ndarray, grid: tuple[list[float], list[float]], pair: tuple[str, str]
+    ) -> LayerSpec:
+        """Return the layer that shades the sweet spot: a constraint contour of the margin at zero."""
+        return LayerSpec(
+            mark=MarkType.contour,
+            data=[],
+            x=Encoding(field="x", title=pair[0]),
+            y=Encoding(field="y", title=pair[1]),
+            name="Sweet spot",
+            style={
+                "x_grid": grid[0],
+                "y_grid": grid[1],
+                "z_matrix": margin.tolist(),
+                # A constraint contour fills the side its operation does not keep: a margin of zero or more.
+                "contours": {"type": "constraint", "operation": "<", "value": 0},
+                "fillcolor": SWEET_SPOT_FILL,
+                "line_width": 0,  # its edge is the responses' own limit contours, drawn over it
+                "hoverinfo": "skip",
+                "showscale": False,
+                "showlabels": False,
+            },
+        )
 
 
 # ---------------------------------------------------------------------------

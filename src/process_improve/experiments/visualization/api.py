@@ -45,6 +45,7 @@ def visualize_doe(  # noqa: PLR0913
     model: str | None = None,
     region: DesignRegion | dict[str, Any] | None = None,
     studentized: bool = False,
+    **plot_options: Any,  # noqa: ANN401
 ) -> dict[str, Any]:
     """Generate a DOE visualization.
 
@@ -57,11 +58,19 @@ def visualize_doe(  # noqa: PLR0913
         Output dict from :func:`analyze_experiment`.  Required for most
         plot types that need fitted model data. ``"reference_distribution"``
         takes the output of :func:`~process_improve.experiments.least_squares_means`
-        instead.
+        instead. ``"overlay"`` and ``"desirability_contour"`` take the output of
+        :func:`~process_improve.experiments.optimize_responses` as it is: they mark the
+        best settings, and take each response's limits from its goal (``"maximize"`` is
+        bounded by ``low`` alone, ``"minimize"`` by ``high`` alone). ``"overlay"`` also
+        takes ``{"optimization": {"responses": [...]}}``, each response a dict of its
+        ``name``, its ``coefficients`` and the ``low`` and ``high`` it must be within,
+        either of which may be left out.
     design_data : list[dict] or None
         Raw design matrix as a list of row-dicts.  Used when
         *analysis_results* is not provided (e.g. main-effects from raw
-        data).
+        data). Beside a fitted model the runs are marked: by ``"contour"`` at their
+        settings of its two factors, by ``"surface_3d"`` at their measured response
+        (the runs on the slice drawn only), and by ``"cube_plot"`` on the cube.
     response_column : str or None
         Name of the response column in *design_data*.
     factors_to_plot : list[str] or None
@@ -70,9 +79,11 @@ def visualize_doe(  # noqa: PLR0913
     hold_values : dict or None
         Fixed values for factors not being plotted, in coded units (-1 to +1 over a
         factor's range; 0, the center, for a factor not named). A value beyond 3 coded
-        units warns: it reads as a value in actual units. For ``"ternary"`` they are the
-        proportions of the components not drawn; one not named is held at the reference
-        blend's.
+        units warns: it reads as a value in actual units. With an optimizer's result,
+        ``"overlay"`` and ``"desirability_contour"`` hold a factor not named at its best
+        setting, and mark the best settings only on a slice they are on. For
+        ``"ternary"`` they are the proportions of the components not drawn; one not named
+        is held at the reference blend's.
     highlight_significant : bool
         Auto-highlight significant effects (Pareto / half-normal).
     confidence_level : float
@@ -108,6 +119,17 @@ def visualize_doe(  # noqa: PLR0913
         simultaneous one (Bonferroni's), which one run or more is beyond with that
         probability at most. A run beyond a limit takes its color, and ``data["metadata"]``
         lists those runs. The other plot types ignore it.
+    **plot_options
+        The options that only some plot types take:
+
+        - ``extent`` (float, or dict of one per factor): how far the grid of ``"contour"``,
+          ``"surface_3d"``, ``"prediction_variance"``, ``"desirability_contour"`` and
+          ``"overlay"`` reaches from the center, in coded units. By default each axis
+          covers every run in *design_data*, and at least -1 to 1.
+        - ``units`` (``"coded"`` or ``"actual"``), for ``"contour"``: the units its axes are
+          drawn in. *hold_values* and *design_data* stay in coded units.
+        - ``overlays``, for ``"contour"``: any of ``"stationary_point"`` and
+          ``"canonical_axes"``, from the canonical analysis of a second-order model.
 
     Returns
     -------
@@ -119,6 +141,8 @@ def visualize_doe(  # noqa: PLR0913
     ------
     ValueError
         If *backend* is not one of ``"both"``, ``"plotly"`` or ``"echarts"``.
+    TypeError
+        If *plot_options* holds an option the plot type does not take.
     """
     from process_improve.experiments.visualization.plots.registry import create_plot  # noqa: PLC0415
 
@@ -138,6 +162,7 @@ def visualize_doe(  # noqa: PLR0913
         model=model,
         region=region,
         studentized=studentized,
+        **plot_options,
     )
 
     spec = plot.to_spec()

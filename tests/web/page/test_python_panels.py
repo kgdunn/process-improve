@@ -1581,8 +1581,10 @@ def figure_drawn(node, monkeypatch, steps: tuple, options: dict, model: str, com
 def assert_same_figure(drawn, shown: dict, key: str, values: tuple[str, ...] = ("y", "z")) -> None:
     """Assert that the library's figure holds the numbers of the page's: trace for trace, what each one draws."""
     theirs_drawn = [trace for trace in shown["data"] if trace.get("meta") != "interval"]  # the page's own bands
-    assert len(drawn.data) == len(theirs_drawn), key
-    for mine, theirs in zip(drawn.data, theirs_drawn, strict=True):
+    # The page leaves the library's runs off a figure in three dimensions (bootstrap._without_runs).
+    mine_drawn = [trace for trace in drawn.data if not (trace.type == "scatter3d" and trace.name == "Runs")]
+    assert len(mine_drawn) == len(theirs_drawn), key
+    for mine, theirs in zip(mine_drawn, theirs_drawn, strict=True):
         assert mine.type == theirs["type"], key
         for name in values:
             if theirs.get(name) is not None and mine.type != "scatter3d":
@@ -2247,7 +2249,15 @@ def test_the_overlay_s_code_draws_each_response_s_surface_and_boundary_as_the_pa
     assert [overlay["x"], overlay["y"]] == ["T", "P"]
     held_at = {h["name"]: h["value"] for h in overlay["held"]}
     assert namespace["balanced"]["optimal_actual"]["F"] == pytest.approx(held_at["F"], abs=1e-6)
-    assert drawn["Sweet spot"].max() == 1, "where every response is acceptable"
+    # The shaded settings are those where every response is within the limits the page draws, one-sided or not: a
+    # margin of zero or more. Checked at the corners, from the page's own surfaces.
+    within = [
+        (z >= r.get("low", -np.inf)) & (z <= r.get("high", np.inf))
+        for r in namespace["responses"]
+        for z in [np.asarray(next(s["z"] for s in overlay["responses"] if s["name"] == r["name"]))[corners]]
+    ]
+    np.testing.assert_array_equal(drawn["Sweet spot"][corners] >= 0, np.all(within, axis=0))
+    assert drawn["Sweet spot"].max() > 0, "some settings are acceptable for every response"
 
 
 @pytest.mark.slow

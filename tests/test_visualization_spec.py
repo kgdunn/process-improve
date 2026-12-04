@@ -193,12 +193,22 @@ class TestPlotlyContourStyling:
         assert trace["contours"]["size"] == 20.0
 
     def test_line_coloring_uses_the_layer_colour(self) -> None:
-        """Overlaid responses stay distinguishable only if each keeps its color."""
+        """Overlaid responses stay distinguishable only if each keeps its color.
+
+        Plotly reads ``line.color`` only when the coloring is "none", which draws the lines alone. With
+        "lines" it colors each line by its level on the color scale, whatever ``line.color`` says.
+        """
         trace = _first_trace(_contour_panel({"contours_coloring": "lines"}, color="#123456"))
-        assert trace["contours"]["coloring"] == "lines"
+        assert trace["contours"]["coloring"] == "none"
         assert trace["line"]["color"] == "#123456"
-        # A per-response color bar would be meaningless, so it is suppressed.
+        # A per-response color bar would be meaningless, so it is suppressed, and the legend names the lines.
         assert trace["showscale"] is False
+        assert trace["showlegend"] is True
+
+    def test_lines_without_a_layer_colour_keep_the_colour_scale(self) -> None:
+        trace = _first_trace(_contour_panel({"contours_coloring": "lines"}))
+        assert trace["contours"]["coloring"] == "lines"
+        assert "showlegend" not in trace
 
     def test_showscale_and_opacity_are_forwarded(self) -> None:
         trace = _first_trace(_contour_panel({"showscale": False}, opacity=0.35))

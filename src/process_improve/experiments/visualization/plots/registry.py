@@ -8,6 +8,7 @@ to dispatch by ``plot_type`` string.
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
@@ -69,12 +70,26 @@ def create_plot(plot_type: str, **kwargs: Any) -> BasePlot:  # noqa: ANN401
     ------
     ValueError
         If *plot_type* is not registered.
+    TypeError
+        If an option is not one the plot's class takes.
     """
     _ensure_discovery()
     if plot_type not in _PLOT_REGISTRY:
         available = sorted(_PLOT_REGISTRY)
         raise ValueError(f"Unknown plot_type {plot_type!r}. Available: {available}")
-    return _PLOT_REGISTRY[plot_type](**kwargs)
+    cls = _PLOT_REGISTRY[plot_type]
+    # The keyword options of the class and of each class it extends: one that passes ``**kwargs`` on names its own.
+    taken = {
+        name
+        for base in cls.__mro__
+        if "__init__" in vars(base)
+        for name, parameter in inspect.signature(vars(base)["__init__"]).parameters.items()
+        if parameter.kind is parameter.KEYWORD_ONLY
+    }
+    unknown = sorted(set(kwargs) - taken)
+    if unknown:
+        raise TypeError(f"plot_type {plot_type!r} takes no option {', '.join(map(repr, unknown))}.")
+    return cls(**kwargs)
 
 
 def get_available_plot_types() -> list[str]:
@@ -195,10 +210,11 @@ class BasePlot(ABC):
         and the 3D surface leaves them out. The ternary plot takes the region of a
         blend instead, and marks the blends it rules out. The other plots ignore it.
     extent : float, dict or None
-        How far the grid of the contour, 3D surface and prediction-variance plots
-        reaches from the center, in coded units: one number for both axes, or one per
-        factor. By default each axis covers every run in ``design_data``, the axial runs
-        of a composite design included, and at least -1 to 1. The other plots ignore it.
+        How far the grid of the contour, 3D surface, prediction-variance, desirability
+        and overlay plots reaches from the center, in coded units: one number for both
+        axes, or one per factor. By default each axis covers every run in
+        ``design_data``, the axial runs of a composite design included, and at least -1
+        to 1. The other plots ignore it.
     studentized : bool
         Whether the two residual plots (against the fitted values and against run order) draw
         each run's externally studentized residual, with the limits to judge it by, in place of

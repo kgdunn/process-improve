@@ -51,14 +51,16 @@ class VisualizeDoeInput(BaseModel):
         description=(
             "Results from fit_linear_model or analyze_experiment. "
             "Should contain keys like 'coefficients', 'effects', "
-            "'residual_diagnostics', 'lenth_method', 'model_summary'."
+            "'residual_diagnostics', 'lenth_method', 'model_summary'. "
+            "For overlay and desirability_contour: the result of optimize_responses, as it is."
         ),
     )
     design_data: list[dict[str, Any]] | None = Field(
         None,
         description=(
             "Raw design matrix as a list of dicts (one per run). Factor columns should be coded -1/+1; the "
-            "components of a mixture are proportions that sum to 1."
+            "components of a mixture are proportions that sum to 1. Beside analysis_results, contour, "
+            "surface_3d and cube_plot mark the runs."
         ),
     )
     response_column: str | None = Field(
@@ -75,7 +77,8 @@ class VisualizeDoeInput(BaseModel):
     hold_values: dict[str, float] | None = Field(
         None,
         description=(
-            "Coded values for factors not being plotted (default 0 = center). E.g. {'C': 0.5}. For ternary: the "
+            "Coded values for factors not being plotted (default 0 = center; for overlay and "
+            "desirability_contour of an optimizer's result, the best settings). E.g. {'C': 0.5}. For ternary: the "
             "proportions of the components not drawn (default: the reference blend's)."
         ),
     )
@@ -118,7 +121,9 @@ class VisualizeDoeInput(BaseModel):
         "and plots of a mixture model (ternary: the fitted response over a triangle of three components; "
         "cox_trace: along each component's Cox direction). "
         "Returns both Plotly and ECharts configurations for dual-backend rendering. "
-        "Pass analysis_results from fit_linear_model or analyze_experiment, or raw design_data."
+        "Pass analysis_results from fit_linear_model or analyze_experiment, or raw design_data. "
+        "overlay and desirability_contour take the result of optimize_responses: they shade the settings where "
+        "every response is within its limits and mark the best settings."
     ),
     input_model=VisualizeDoeInput,
     examples="""

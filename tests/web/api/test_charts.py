@@ -256,6 +256,13 @@ def test_a_transformed_prediction_is_drawn_in_the_response_s_units(api, held, si
         assert read(json.loads(logged[key])) == pytest.approx(read(json.loads(plain[key])), rel=0.05)
 
 
+def test_the_surface_and_the_cube_draw_no_runs(api, held, simulated):
+    """The library marks the runs on both, named in coded units: the page leaves them out, so each is what it was."""
+    figures = api.ok("api_plots", {**held, "responses": simulated["responses"]})["figures"]
+    drawn = {key: [trace["name"] for trace in json.loads(figures[key])["data"]] for key in ("surface_3d", "cube")}
+    assert drawn == {"surface_3d": ["Response Surface"], "cube": ["Edges", "Vertices"]}
+
+
 def test_averages_are_drawn_only_for_factors_at_three_settings_or_fewer(api):
     """A space-filling design runs each factor at a setting of its own in every run: there is nothing to average."""
     held = held_of(api.ok("api_make_design", {"design_type": "maximin_lhs", "factors": factors_named("A", "B", "C")}))

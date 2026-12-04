@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from process_improve.experiments._analyses.transforms import to_model_scale
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import CANNOT_RUN_FILL, DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -113,6 +114,16 @@ def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
         )
         raise ValueError(msg)
     return coef_map
+
+
+def _model_factors(coef_map: dict[str, float]) -> set[str]:
+    """Return the factors a model's terms name: those of ``A``, ``A:B``, ``I(A ** 2)`` and ``np.power(A, 2)``."""
+    names: set[str] = set()
+    for term in coef_map:
+        for part in term.split(":"):
+            power = re.match(r"I\((\w+)\s*\*\*|(?:np\.)?power\((\w+)\s*,", part)
+            names.add((power.group(1) or power.group(2)) if power else part)
+    return names - {"Intercept"}
 
 
 def _extent(plot: BasePlot, factor: str) -> float:
@@ -711,6 +722,13 @@ class Surface3DPlot(BasePlot):
     interactive 3D surface. With a ``region`` that has limits on the settings,
     the surface is ``NaN`` (not drawn) over the settings that cannot be run.
 
+    With ``design_data``, the runs on the slice drawn are points at their measured
+    response (``response_column``), on the scale the model was fitted on, so a run's
+    height above or below the surface is its residual. A run is on the slice when
+    every other factor of the model is at the value the plot holds it at; a run
+    elsewhere belongs to another surface and is left out. A run without a measured
+    response is drawn on the surface.
+
     Data sources
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` key and
@@ -762,8 +780,9 @@ class Surface3DPlot(BasePlot):
             },
         )
 
+        runs = self._runs_layer(coef_map, (factor_x, factor_y))
         panel = PanelSpec(
-            layers=[surface_layer],
+            layers=[surface_layer, *([runs] if runs else [])],
             title=f"Response Surface: {factor_x} x {factor_y}",
             x_title=factor_x,
             y_title=factor_y,
@@ -778,8 +797,50 @@ class Surface3DPlot(BasePlot):
                 "factors": [factor_x, factor_y],
                 "hold_values": self.hold_values,
                 "requires_gl": True,
+                **({"n_runs": len(runs.data)} if runs else {}),
                 **shaded,
             },
+        )
+
+    def _runs_layer(self, coef_map: dict[str, float], pair: tuple[str, str]) -> LayerSpec | None:
+        """Return the runs on the slice drawn as points at their measured response, or None when there is none."""
+        others = _model_factors(coef_map) - set(pair)
+        summary = self.analysis_results.get("model_summary") or {}
+
+        def height(row: dict[str, Any]) -> float:
+            """Return a run's measured response on the scale the model was fitted on, else its place on the surface."""
+            measured = row.get(self.response_column) if self.response_column else None
+            if isinstance(measured, int | float) and math.isfinite(measured):
+                return float(to_model_scale(np.array([measured]), summary)[0])
+            return _evaluate_model(coef_map, row)
+
+        def on_slice(row: dict[str, Any]) -> bool:
+            """Report whether a run has both plotted factors, and every other factor of the model where it is held."""
+            return all(name in row for name in (*pair, *others)) and all(
+                math.isclose(float(row[name]), float(self.hold_values.get(name, 0.0)), abs_tol=1e-9) for name in others
+            )
+
+        data = [
+            {
+                "x": float(row[pair[0]]),
+                "y": float(row[pair[1]]),
+                "z": height(row),
+                "hover": _format_point_hover(row, *pair, self.response_column),
+            }
+            for row in self.design_data
+            if on_slice(row)
+        ]
+        if not data:
+            return None
+        return LayerSpec(
+            mark=MarkType.wireframe,
+            data=data,
+            x=Encoding(field="x"),
+            y=Encoding(field="y"),
+            z=Encoding(field="z"),
+            name="Runs",
+            color="#ffffff",  # a white face and a dark edge, as on the contour plot
+            style={"size": 5, "width": 0, "hover_field": "hover", "edge_color": "#1a1a1a", "edge_width": 1.5},
         )
 
 

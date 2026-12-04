@@ -144,15 +144,11 @@ DIAGNOSTIC_COLORS: dict[str, str] = {
 DESIRABILITY_COLORSCALE: list[list[float | str]] = colorscale()
 
 # ---------------------------------------------------------------------------
-# Sweet-spot fill: a single flat green, used behind overlaid response contours
-# to shade the region where every response is within specification. It is one
-# color rather than a scale because the mask it renders is binary.
+# Sweet-spot fill: a translucent green, laid behind overlaid response contours
+# over the settings where every response is within specification.
 # ---------------------------------------------------------------------------
 
-SWEET_SPOT_COLORSCALE: list[list[float | str]] = [
-    [0.0, "#059669"],
-    [1.0, "#059669"],
-]
+SWEET_SPOT_FILL: str = "rgba(5, 150, 105, 0.35)"
 
 # ---------------------------------------------------------------------------
 # Settings that cannot be run: a translucent gray laid over a contour plot where
