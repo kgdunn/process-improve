@@ -767,20 +767,23 @@ def _blocks_from_generators(design_type: str, block_generators: list[str], n_blo
     return 2 ** len(block_generators) if n_blocks is None else n_blocks
 
 
-def _center_mask(coded_matrix: np.ndarray, factors: list[Factor]) -> np.ndarray:
-    """Mark the runs with every non-categorical factor at its center (0 in coded units)."""
+def _center_mask(coded_matrix: np.ndarray, factors: list[Factor], metadata: dict[str, Any]) -> np.ndarray:
+    """Mark the runs with every non-categorical factor at its center (0 in coded units).
+
+    A conference-matrix fold-over's are the rows after its ``2m`` fold-over rows. They are found by
+    position, as with one numeric factor its fold-over pair with that factor at 0 is at the center too (#1631).
+    """
     columns = [j for j, f in enumerate(factors) if f.type != FactorType.categorical]
     if not columns or coded_matrix.dtype == object:
         return np.zeros(len(coded_matrix), dtype=bool)
+    if metadata.get("conference_order"):
+        return np.arange(len(coded_matrix)) >= 2 * metadata["conference_order"]
     return np.all(np.isclose(coded_matrix[:, columns].astype(float), 0.0), axis=1)
 
 
-def _center_runs_built_in(coded_matrix: np.ndarray, factors: list[Factor]) -> int:
-    """Count the runs with every non-categorical factor at its center (0 in coded units)."""
-    return int(_center_mask(coded_matrix, factors).sum())
-
-
-def _own_center_rows(design_type: str, coded_matrix: np.ndarray, factors: list[Factor]) -> np.ndarray | None:
+def _own_center_rows(
+    design_type: str, coded_matrix: np.ndarray, factors: list[Factor], metadata: dict[str, Any]
+) -> np.ndarray | None:
     """Return the center runs a design builds in, which replication leaves single; None for the others.
 
     In a CCD, Box-Behnken, DSD or OMARS design a center run is part of the construction,
@@ -788,7 +791,7 @@ def _own_center_rows(design_type: str, coded_matrix: np.ndarray, factors: list[F
     is an ordinary run (an optimal design may choose one), replicated with the rest.
     """
     if design_type in _BUILDS_CENTER_POINTS | _OWN_CENTER_RUNS:
-        return _center_mask(coded_matrix, factors)
+        return _center_mask(coded_matrix, factors, metadata)
     return None
 
 
@@ -816,11 +819,12 @@ def _extra_center_points(
     """
     if design_type in _ADDS_CENTER_POINTS:
         return _default_center_points(factors) if n_center_points is None else n_center_points
-    half = foldover_half(design_type, metadata or {}, factors)
+    metadata = metadata or {}
+    half = foldover_half(design_type, metadata, factors)
     if n_center_points is None and (n_blocks or 1) > 1 and half:
         n_center_points = foldover_center_runs(coded_matrix, factors, half, n_blocks or 1, n_replicates)
     if design_type in _OWN_CENTER_RUNS and n_center_points is not None:
-        return max(n_center_points - _center_runs_built_in(coded_matrix, factors), 0)
+        return max(n_center_points - int(_center_mask(coded_matrix, factors, metadata).sum()), 0)
     return 0
 
 
@@ -1037,8 +1041,8 @@ def generate_design(  # noqa: PLR0913
         factors, the center runs (and a pair of the ORTH-augment method) go to a block in
         sets that cancel in every categorical column; without *n_center_points*, a pair of
         center runs, its categorical factors at opposite levels, is added for each block
-        the squares need one in. A design with fewer than two numeric factors, and any
-        other design, is split into near-equal blocks after it is built.
+        the squares need one in. A design with no numeric factor, and any other design,
+        is split into near-equal blocks after it is built.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.
@@ -1284,7 +1288,7 @@ def generate_design(  # noqa: PLR0913
     _refuse_traces(design_type, coded_matrix, factors, extra_center_points, int(meta.get("n_fixed_runs", 0)))
     if not all_mixture and design_type != "mixture":
         _note_runs_beyond_ranges(design_type, coded_matrix, factors, meta)
-    own_center_rows = _own_center_rows(design_type, coded_matrix, factors)
+    own_center_rows = _own_center_rows(design_type, coded_matrix, factors, meta)
     if budget is not None and not auto_selected:
         _refuse_over_budget(
             design_type, _total_runs(coded_matrix.shape[0], own_center_rows, extra_center_points, n_replicates), budget

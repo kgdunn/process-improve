@@ -341,12 +341,9 @@ def foldover_half(design_type: str, metadata: dict[str, Any], factors: list[Fact
 
     That is the design built from a conference matrix of that order, ``m``: its rows ``i`` and
     ``i + m`` mirror each other in every numeric column. Any other design gives None, and is
-    blocked otherwise; so does one with fewer than two numeric factors, whose center runs could
-    not be told from the pair with its numeric factor at 0.
+    blocked otherwise; so does one with no numeric factor, which has no fold-over pairs.
     """
-    # shortcut: one numeric factor is left to the exchange, its center runs being found by value (#1631);
-    # block it by pairs once they are found by position.
-    if design_type != "dsd" or sum(f.type.value != "categorical" for f in factors) < 2:
+    if design_type != "dsd" or not any(f.type.value != "categorical" for f in factors):
         return None
     return metadata.get("conference_order")
 
@@ -364,9 +361,8 @@ def foldover_center_runs(
     if numeric.all():
         return n_blocks
     codes = _numeric_codes(coded_matrix, factors)
-    own = ~codes[:, numeric].any(axis=1)
-    runs = np.vstack([replicate_design(codes[~own], n_replicates), codes[own]])
-    return int(own.sum()) + 2 * foldover_center_pairs(runs, half, n_blocks, numeric)
+    runs = np.vstack([replicate_design(codes[: 2 * half], n_replicates), codes[2 * half :]])
+    return len(codes) - 2 * half + 2 * foldover_center_pairs(runs, half, n_blocks, numeric, n_replicates)
 
 
 def _assign_blocks(
@@ -376,16 +372,18 @@ def _assign_blocks(
     n_blocks: int,
     rng: np.random.Generator | None,
     half: int | None = None,
+    n_replicates: int = 1,
 ) -> Blocking:
     """Confound words with blocks in a regular two-level factorial, keep fold-over pairs together; exchange otherwise.
 
-    ``half`` is :func:`foldover_half` of the design.
+    ``half`` is :func:`foldover_half` of the design, whose ``n_replicates`` copies come first in ``matrix``.
     """
     numeric = _numeric_codes(matrix, factors)
     if design_type in ("full_factorial", "fractional_factorial") and is_regular_two_level(numeric):
         return confounding_blocks(numeric, n_blocks, [f.name for f in factors])
     if half:
-        return foldover_blocks(numeric, half, n_blocks, rng, np.array([f.type.value != "categorical" for f in factors]))
+        is_numeric = np.array([f.type.value != "categorical" for f in factors])
+        return foldover_blocks(numeric, half, n_blocks, rng, is_numeric, n_replicates)
     return exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
 
 
@@ -612,7 +610,7 @@ def build_design_result(  # noqa: PLR0913
             blocking = _given_blocks(matrix, factors, n_blocks, block_generators)
         else:
             half = foldover_half(design_type, metadata, factors)
-            blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half)
+            blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half, n_replicates)
     perm = _run_order(n_runs, blocking, rng, n_leading_fixed)
     matrix_randomized = matrix[perm]
     run_order = (perm + 1).tolist()

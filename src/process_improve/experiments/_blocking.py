@@ -349,13 +349,19 @@ def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: fl
 
 
 def foldover_blocks(
-    design: np.ndarray, half: int, n_blocks: int, rng: np.random.Generator | None, numeric: np.ndarray | None = None
+    design: np.ndarray,
+    half: int,
+    n_blocks: int,
+    rng: np.random.Generator | None,
+    numeric: np.ndarray | None = None,
+    n_copies: int = 1,
 ) -> Blocking:
     """Block a fold-over design by whole fold-over pairs, and share out its center runs.
 
-    ``design`` is one or more copies of ``2 * half`` rows, row ``i`` of a copy the mirror
-    image of its row ``i + half`` in every numeric column, and then the center runs, those
-    with every numeric column at 0. ``numeric`` marks the numeric columns (all of them by
+    ``design`` is ``n_copies`` copies of ``2 * half`` rows, row ``i`` of a copy the mirror
+    image of its row ``i + half`` in every numeric column, and then the center runs, with
+    every numeric column at 0. The two are told apart by position, as with one numeric factor
+    a pair can have it at 0 too (#1631). ``numeric`` marks the numeric columns (all of them by
     default); the others are two-level categorical factors coded -1 and +1. A pair sums to
     zero in every column that changes sign with the run: each numeric factor's, and each
     fake factor's (a column of the conference matrix left out of the design). Blocks of
@@ -376,7 +382,8 @@ def foldover_blocks(
         If ``n_blocks`` is below 2 or above the number of pairs.
     """
     numeric = np.ones(design.shape[1], dtype=bool) if numeric is None else np.asarray(numeric, dtype=bool)
-    is_center = ~design[:, numeric].any(axis=1)
+    is_center = np.arange(len(design)) >= n_copies * 2 * half
+    assert not design[is_center][:, numeric].any(), "a center run has every numeric column at 0"
     pairs = np.flatnonzero(~is_center).reshape(-1, 2, half)
     first, second = pairs[:, 0, :].ravel(), pairs[:, 1, :].ravel()
     assert np.array_equal(design[first][:, numeric], -design[second][:, numeric]), "a fold-over pair mirrors"
@@ -454,20 +461,20 @@ def _zero_sum_groups(vectors: list[np.ndarray]) -> list[list[int]]:
     return groups + ([left] if left else [])
 
 
-def foldover_center_pairs(design: np.ndarray, half: int, n_blocks: int, numeric: np.ndarray) -> int:
+def foldover_center_pairs(design: np.ndarray, half: int, n_blocks: int, numeric: np.ndarray, n_copies: int = 1) -> int:
     """Count the mirrored pairs of center runs a fold-over design with categorical factors needs in blocks.
 
     The fewest pairs, each with the categorical factors at -1 and at +1 as ``add_center_points``
     makes them, for every main effect and every numeric factor's square to be estimable beside
     the blocks of :func:`foldover_blocks`. ``design`` is the design before center runs are
-    added. The count does not depend on the order the pairs are dealt in, so neither does the
-    size of the design.
+    added, laid out as :func:`foldover_blocks` takes it. The count does not depend on the order
+    the pairs are dealt in, so neither does the size of the design.
     """
     for n_pairs in range(n_blocks + 1):
         added = np.zeros((2 * n_pairs, design.shape[1]))
         added[:, ~numeric] = np.tile([[-1.0], [1.0]], (n_pairs, 1))
         runs = np.vstack([design, added])
-        labels = foldover_blocks(runs, half, n_blocks, None, numeric).labels - 1
+        labels = foldover_blocks(runs, half, n_blocks, None, numeric, n_copies).labels - 1
         if _estimable(np.hstack([runs, runs[:, numeric] ** 2]), labels, n_blocks):
             return n_pairs
     return 0

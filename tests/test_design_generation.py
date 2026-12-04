@@ -701,6 +701,20 @@ class TestCentreRunsAndReplicates:
         once = generate_design(factors, "dsd")
         assert generate_design(factors, "dsd", n_replicates=2).n_runs == 2 * once.n_runs
 
+    @pytest.mark.parametrize("method", ["dsd", "orth"])
+    def test_a_dsd_with_one_numeric_factor_replicates_the_pair_at_its_center(self, method: str) -> None:
+        """The pair with the one numeric factor at 0 is a fold-over pair, not center runs (#1631)."""
+        factors = [Factor(name="x", low=-1, high=1)] + [
+            Factor(name=n, type="categorical", levels=["a", "b"]) for n in ("c0", "c1")
+        ]
+        once = generate_design(factors, "dsd", categorical_method=method)
+        n_own = {"dsd": 2, "orth": 4}[method]
+        twice = generate_design(factors, "dsd", categorical_method=method, n_replicates=2)
+        assert twice.n_runs == 2 * (once.n_runs - n_own) + n_own
+        assert self._centre_runs(twice, "x") == 2 * 2 + n_own
+        more = generate_design(factors, "dsd", categorical_method=method, n_center_points=n_own + 1)
+        assert more.n_runs == once.n_runs + 1
+
     def test_the_budget_counts_centre_runs_once(self) -> None:
         assert generate_design(_continuous_factors(3, "ABC"), "full_factorial", budget=19, n_replicates=2).n_runs == 19
         with pytest.raises(ValueError, match="budget"):

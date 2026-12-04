@@ -193,14 +193,47 @@ def test_no_center_pair_is_added_when_none_would_make_the_effects_estimable() ->
 
 
 def test_a_design_with_a_categorical_factor_is_blocked_by_its_fold_over_pairs() -> None:
-    """The metadata names the method; with one numeric factor the exchange stays (#1631)."""
+    """The metadata names the method; with no numeric factor there are no pairs, and the exchange stays."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         design = generate_design(CATEGORICAL, design_type="dsd", n_blocks=2, random_state=1)
-        one_numeric = [FACTORS[0], *(Factor(name=n, type="categorical", levels=["x", "y"]) for n in "GH")]
-        exchanged = generate_design(one_numeric, design_type="dsd", n_blocks=2, random_state=1)
+        no_numeric = [Factor(name=n, type="categorical", levels=["x", "y"]) for n in "FGH"]
+        exchanged = generate_design(no_numeric, design_type="dsd", n_blocks=2, random_state=1)
     assert design.metadata["blocking"]["method"] == "foldover_pairs"
     assert exchanged.metadata["blocking"]["method"] == "exchange"
+
+
+@pytest.mark.parametrize(
+    ("n_blocks", "n_replicates", "method"),
+    # A replicated ORTH-augment design is not here: its center runs no longer balance its categorical columns (#1633).
+    [(2, 1, "dsd"), (3, 1, "dsd"), (2, 2, "dsd"), (2, 1, "orth"), (3, 1, "orth")],
+)
+def test_one_numeric_factor_is_blocked_by_its_fold_over_pairs(n_blocks: int, n_replicates: int, method: str) -> None:
+    """Its pair at 0 is a fold-over pair (#1631): the blocks stay clear of every main effect and fake factor."""
+    factors = [FACTORS[0], *(Factor(name=n, type="categorical", levels=["x", "y"]) for n in ("F", "G"))]
+    conference = conference_matrix(4)[0].astype(float)
+    folded = np.vstack([conference, -conference])
+    for seed in range(5):
+        result = generate_design(
+            factors,
+            design_type="dsd",
+            categorical_method=method,
+            n_blocks=n_blocks,
+            n_replicates=n_replicates,
+            random_state=seed,
+        )
+        runs = result.design
+        assert result.metadata["blocking"]["method"] == "foldover_pairs"
+        # Each run's row in the design before randomizing: the fold-over copies first, then the center runs.
+        position = np.asarray(result.run_order) - 1
+        paired = position < n_replicates * len(folded)
+        x = _coded(runs, ["A", "F", "G"])
+        np.testing.assert_array_equal(x[paired, 0], folded[position[paired] % len(folded), 0])
+        assert not x[~paired, 0].any()
+        fake = np.where(paired, folded[position % len(folded), 3], 0.0)
+        contrasts = _block_contrasts(runs) - _block_contrasts(runs).mean(axis=0)
+        assert np.abs(np.column_stack([x, fake]).T @ contrasts).max() < 1e-12
+        assert np.linalg.matrix_rank(np.column_stack([_block_contrasts(runs), x, x[:, 0] ** 2])) == n_blocks + 4
 
 
 def test_a_blocked_design_with_no_error_left_says_so() -> None:
