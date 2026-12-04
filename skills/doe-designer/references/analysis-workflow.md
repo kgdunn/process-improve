@@ -196,6 +196,18 @@ response, and `plot_type: "cube_plot"` marks every run. A Box-Behnken design
 has no run at a corner of the cube, so every corner value of its cube plot is
 a prediction beyond the runs.
 
+Draw the plot in the user's terms:
+
+- `factor_labels` titles each factor (`{"A": "Temperature [degC]"}`), and
+  `units: "actual"` draws a contour plot's axes in the factors' own units.
+- `region` (the `metadata.region` of `generate_design`) shades the settings
+  that cannot be run on `contour` and `prediction_variance`, and leaves them
+  out of `surface_3d`. For `ternary` it draws the triangle from the
+  components' lower bounds and marks the blends that cannot be run. An
+  optimum drawn over settings that cannot be run misleads.
+- `extent` sets how far the axes reach, in coded units, when the default
+  (every run, and at least -1 to 1) is not what the user asks about.
+
 ## Analyzing a design you did not generate
 
 Verify it first (see `verification.md`). If it turns out to be resolution II,

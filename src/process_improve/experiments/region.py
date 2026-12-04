@@ -282,8 +282,19 @@ class DesignRegion:
         -------
         DesignRegion
             The region.
+
+        Raises
+        ------
+        ValueError
+            If *spec* has no list of factors, each a dict.
         """
-        return cls([Factor(**f) for f in spec["factors"]], spec.get("constraints") or [])
+        factors = spec.get("factors")
+        if not isinstance(factors, list) or not all(isinstance(factor, dict) for factor in factors):
+            raise ValueError(
+                "A region is {'factors': [...], 'constraints': [...]}, as DesignRegion.to_dict() writes it, with "
+                f"each factor a dict of its name, low and high; got factors={factors!r}."
+            )
+        return cls([Factor(**factor) for factor in factors], spec.get("constraints") or [])
 
     def __repr__(self) -> str:
         """Return a short summary."""
