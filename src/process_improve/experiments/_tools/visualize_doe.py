@@ -40,6 +40,8 @@ class VisualizeDoeInput(BaseModel):
         "fds_plot",
         "power_curve",
         "correlation_map",
+        "ternary",
+        "cox_trace",
     ] = Field(
         ...,
         description="Type of DOE plot to generate.",
@@ -54,7 +56,10 @@ class VisualizeDoeInput(BaseModel):
     )
     design_data: list[dict[str, Any]] | None = Field(
         None,
-        description=("Raw design matrix as a list of dicts (one per run). Factor columns should be coded -1/+1."),
+        description=(
+            "Raw design matrix as a list of dicts (one per run). Factor columns should be coded -1/+1; the "
+            "components of a mixture are proportions that sum to 1."
+        ),
     )
     response_column: str | None = Field(
         None,
@@ -63,12 +68,16 @@ class VisualizeDoeInput(BaseModel):
     factors_to_plot: list[str] | None = Field(
         None,
         description=(
-            "Which factors to plot (2 for contour/interaction, 3 for cube_plot). If omitted, inferred from data."
+            "Which factors to plot (2 for contour/interaction, 3 for cube_plot and ternary). If omitted, inferred "
+            "from data."
         ),
     )
     hold_values: dict[str, float] | None = Field(
         None,
-        description=("Coded values for factors not being plotted (default 0 = center). E.g. {'C': 0.5}."),
+        description=(
+            "Coded values for factors not being plotted (default 0 = center). E.g. {'C': 0.5}. For ternary: the "
+            "proportions of the components not drawn (default: the reference blend's)."
+        ),
     )
     highlight_significant: bool = Field(
         True,
@@ -98,14 +107,16 @@ class VisualizeDoeInput(BaseModel):
     name="visualize_doe",
     description=(
         "Generate DOE visualizations from analysis results or design data. "
-        "Supports 23 plot types: significance plots (pareto, half_normal, daniel), "
+        "Supports 25 plot types: significance plots (pareto, half_normal, daniel), "
         "factor-effect plots (main_effects, interaction, perturbation), "
         "diagnostic plots (actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order, "
         "box_cox), "
         "response-surface plots (contour, surface_3d, prediction_variance), "
         "cube plot (cube_plot), square plot (square_plot), "
         "optimization plots (desirability_contour, overlay, ridge_trace, steepest_ascent_path), "
-        "and design-quality plots (fds_plot, power_curve, correlation_map). "
+        "design-quality plots (fds_plot, power_curve, correlation_map), "
+        "and plots of a mixture model (ternary: the fitted response over a triangle of three components; "
+        "cox_trace: along each component's Cox direction). "
         "Returns both Plotly and ECharts configurations for dual-backend rendering. "
         "Pass analysis_results from fit_linear_model or analyze_experiment, or raw design_data."
     ),

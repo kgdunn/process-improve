@@ -125,8 +125,39 @@ class EChartsAdapter(AbstractAdapter):
             heatmap = next((layer for layer in panel.layers if layer.mark == MarkType.heatmap), None)
             if heatmap is not None:
                 self._heatmap_axes(option, heatmap)
+            if panel.backend_hints.get("own_frame"):
+                self._own_frame(option, panel)
 
         return option
+
+    def _own_frame(self, option: dict[str, Any], panel: PanelSpec) -> None:
+        """Hide the axes of a panel that draws its own frame, and give its x and y one scale.
+
+        Such a panel's x and y are places on the page (a triangle of blends). Each axis
+        spans the panel's points, and the grid is sized so that a unit of x is as long as a
+        unit of y, centered across the panel. A tooltip is then of one item, not of an axis.
+        """
+        spans = []
+        for axis in ("x", "y"):
+            values = [
+                row[encoding.field]
+                for layer in panel.layers
+                if (encoding := getattr(layer, axis)) is not None
+                for row in layer.data
+                if row.get(encoding.field) is not None
+            ]
+            spans.append((min(values, default=0.0), max(values, default=1.0)))
+        (x_low, x_high), (y_low, y_high) = spans
+        top, margin = 60, 20  # pixels: the title above, and the room around
+        per_unit = min(
+            (panel.width - 2 * margin) / max(x_high - x_low, 1e-12),
+            (panel.height - top - margin) / max(y_high - y_low, 1e-12),
+        )
+        width, height = per_unit * (x_high - x_low), per_unit * (y_high - y_low)
+        option["xAxis"] = {"type": "value", "show": False, "min": x_low, "max": x_high}
+        option["yAxis"] = {"type": "value", "show": False, "min": y_low, "max": y_high}
+        option["grid"] = {"left": (panel.width - width) / 2, "top": top, "width": width, "height": height}
+        option["tooltip"] = {"trigger": "item"}
 
     def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec) -> None:
         """Give a heatmap's panel category axes from its grid, and the color scale ECharts needs to draw it.
@@ -255,7 +286,7 @@ class EChartsAdapter(AbstractAdapter):
             return self._wireframe_series(layer), True
 
         if mark == MarkType.text:
-            return self._scatter_series(layer), False
+            return self._text_series(layer), False
 
         if mark == MarkType.boxplot:
             return self._boxplot_series(layer), False
@@ -319,6 +350,8 @@ class EChartsAdapter(AbstractAdapter):
                 "width": layer.style.get("width", 2),
             },
             "symbol": "none" if not layer.style.get("show_points", False) else "circle",
+            # A line that is part of a frame takes no tooltip, as in the Plotly adapter.
+            **({"silent": True, "tooltip": {"show": False}} if layer.style.get("hoverinfo") == "skip" else {}),
         }
 
     def _scatter_series(self, layer: LayerSpec) -> dict[str, Any]:
@@ -336,7 +369,46 @@ class EChartsAdapter(AbstractAdapter):
             series["data"] = [{"value": d, "itemStyle": {"color": c}} for d, c in zip(data, colors, strict=True)]
         elif layer.color:
             series["itemStyle"] = {"color": layer.color}
+        edge_color = layer.style.get("edge_color")
+        if edge_color is not None:
+            series.setdefault("itemStyle", {}).update(
+                borderColor=edge_color, borderWidth=layer.style.get("edge_width", 1)
+            )
+        hover_field = layer.style.get("hover_field")
+        if hover_field:
+            # Each point's own text as its tooltip: the point's name, which ``{b}`` shows.
+            items = [item if isinstance(item, dict) else {"value": item} for item in series["data"]]
+            series["data"] = [
+                {**item, "name": str(row.get(hover_field, ""))} for item, row in zip(items, layer.data, strict=True)
+            ]
+            series["tooltip"] = {"formatter": "{b}"}
+        elif layer.style.get("hoverinfo") == "skip":
+            series["silent"] = True
+            series["tooltip"] = {"show": False}
         return series
+
+    def _text_series(self, layer: LayerSpec) -> dict[str, Any]:
+        """Build the series of a text layer: each text at its point, with no symbol.
+
+        ``position`` in the layer's style puts a text beside its point, as in the Plotly
+        adapter: one position, or one for each text.
+        """
+        positions = layer.style.get("position", "middle center")
+        if isinstance(positions, str):
+            positions = [positions] * len(layer.data)
+        return {
+            "type": "scatter",
+            "name": layer.name,
+            "symbolSize": 0,
+            "silent": True,
+            "tooltip": {"show": False},
+            # ECharts' own text color: without it a label takes its series' color from the palette.
+            "label": {"show": True, "formatter": "{b}", "fontSize": layer.style.get("size", 12), "color": "#333"},
+            "data": [
+                {"value": pair, "name": str(row.get("text", "")), "label": {"position": _LABEL_POSITIONS[position]}}
+                for pair, row, position in zip(self._paired_data(layer), layer.data, positions, strict=True)
+            ],
+        }
 
     def _heatmap_series(self, layer: LayerSpec) -> dict[str, Any]:
         """Build an ECharts heatmap series from grid-style layer data.
@@ -685,6 +757,23 @@ class EChartsAdapter(AbstractAdapter):
 # ---------------------------------------------------------------------------
 # Module-level helpers
 # ---------------------------------------------------------------------------
+
+
+#: The ECharts label position for each Plotly ``textposition``, which says where the text is from its point.
+#: ECharts has no such position for a corner. Its ``inside...`` ones name the corner of the symbol the text
+#: is tucked into, so on a symbol of no size the text spreads away from that corner: above and to the left
+#: of the point is ``insideBottomRight``.
+_LABEL_POSITIONS = {
+    "middle center": "inside",
+    "middle left": "left",
+    "middle right": "right",
+    "top center": "top",
+    "bottom center": "bottom",
+    "top left": "insideBottomRight",
+    "top right": "insideBottomLeft",
+    "bottom left": "insideTopRight",
+    "bottom right": "insideTopLeft",
+}
 
 
 def _check_per_point_style(layer: LayerSpec, key: str, values: Any, n_points: int) -> None:  # noqa: ANN401

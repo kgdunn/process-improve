@@ -128,6 +128,11 @@ class PlotlyAdapter(AbstractAdapter):
 
         if panel.backend_hints.get("equal_aspect"):
             fig.update_yaxes(scaleanchor="x", scaleratio=1)
+        if panel.backend_hints.get("own_frame"):
+            # A panel that draws its own frame, such as a triangle of blends: x and y are places on the page, on
+            # one scale, and the axes are not drawn.
+            fig.update_xaxes(visible=False)
+            fig.update_yaxes(visible=False, scaleanchor="x", scaleratio=1)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -263,6 +268,8 @@ class PlotlyAdapter(AbstractAdapter):
                 width=width,
             ),
             opacity=layer.opacity,
+            hoverinfo=layer.style.get("hoverinfo"),  # None leaves it to Plotly: the point's x and y
+            showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
         )
 
     def _scatter_trace(
@@ -295,7 +302,8 @@ class PlotlyAdapter(AbstractAdapter):
             marker=marker,
             opacity=layer.opacity,
             text=hover_text,
-            hoverinfo="text" if hover_text is not None else None,
+            hoverinfo="text" if hover_text is not None else layer.style.get("hoverinfo"),
+            showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
         )
 
     def _contour_trace(self, layer: LayerSpec) -> go.Contour:

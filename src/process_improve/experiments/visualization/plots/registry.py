@@ -117,6 +117,7 @@ def _ensure_discovery() -> None:
         "process_improve.experiments.visualization.plots.square_plot",
         "process_improve.experiments.visualization.plots.optimization_plots",
         "process_improve.experiments.visualization.plots.design_quality",
+        "process_improve.experiments.visualization.plots.mixture_plots",
     ]:
         with contextlib.suppress(ImportError):
             importlib.import_module(module)
@@ -191,7 +192,8 @@ class BasePlot(ABC):
         :class:`~process_improve.experiments.region.DesignRegion` or its ``to_dict()``
         form), whose factor ranges define the coded units the plots are drawn in.
         The contour and prediction-variance plots shade the settings it rules out,
-        and the 3D surface leaves them out; the other plots ignore it.
+        and the 3D surface leaves them out. The ternary plot takes the region of a
+        blend instead, and marks the blends it rules out. The other plots ignore it.
     extent : float, dict or None
         How far the grid of the contour, 3D surface and prediction-variance plots
         reaches from the center, in coded units: one number for both axes, or one per
