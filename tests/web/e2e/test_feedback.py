@@ -185,8 +185,14 @@ def test_the_study_goes_when_ticked_as_a_link_that_opens_it(page, relay):
 
 
 def test_the_footer_s_link_opens_feedback_on_the_general_topic_as_the_header_s_button_does(page, relay):
-    """Learn has no link of its own to Feedback: the header's button is in reach on every stage."""
-    assert page.locator("#step-analyse [data-feedback]").count() == 0
+    """Learn's one link to Feedback is the ask under a study's answer, which the worked example does not make.
+
+    The header's button is in reach on every stage; the ask is tested in test_ask_feedback.py.
+    """
+    assert page.locator("#step-analyse [data-feedback]").evaluate_all("(all) => all.map((one) => one.id)") == [
+        "ask-feedback-yes"
+    ]
+    assert page.is_hidden("#ask-feedback")
     open_feedback(page, "footer [data-feedback]")
     assert topic(page) == "general"
     send(page)
