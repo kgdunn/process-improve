@@ -85,6 +85,10 @@ class EChartsAdapter(AbstractAdapter):
             s, is_3d = self._layer_to_series(layer)
             if is_3d:
                 has_3d = True
+            if panel.secondary_y and layer.style.get("secondary_y"):
+                s["yAxisIndex"] = 1  # the second of the two y-axes built below
+            if s["type"] == "bar" and panel.backend_hints.get("bar_mode") == "overlay":
+                s["barGap"] = "-100%"  # bar layers that share a category are drawn in the same place
             series.append(s)
 
         # Collect annotations as markLines / markAreas on the first series
@@ -332,7 +336,7 @@ class EChartsAdapter(AbstractAdapter):
                 series["markLine"] = {
                     "silent": True,
                     "symbol": ["none", "none"],
-                    "lineStyle": {"color": "#333", "width": 1.5},
+                    "lineStyle": {"color": "#333", "width": 1.5, "type": "solid"},  # a mark line is dashed unless told
                     "data": mark_data,
                 }
         return series
@@ -584,6 +588,9 @@ class EChartsAdapter(AbstractAdapter):
                 }
                 if ann.axis == "y":
                     line_item["yAxis"] = ann.value
+                    # Above the line's right end, inside the panel, where Plotly writes it: a label beyond the end
+                    # is cut off at the edge of the figure when it is long.
+                    line_item["label"]["position"] = "insideEndTop"
                 else:
                     line_item["xAxis"] = ann.value
                 mark_lines.append(line_item)
@@ -677,6 +684,10 @@ class EChartsAdapter(AbstractAdapter):
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
                 axis["data"] = [row[first.x.field] for row in first.data]
+                if panel.backend_hints.get("label_every_category"):
+                    # ECharts leaves out the labels it finds no room for: name every category, at a slant when
+                    # there are many.
+                    axis["axisLabel"] = {"interval": 0, "rotate": 45 if len(axis["data"]) > 8 else 0}
             else:
                 axis["type"] = "value"
         else:

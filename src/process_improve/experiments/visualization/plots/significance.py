@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from scipy import stats
+from scipy import integrate, optimize, special, stats
 
 from process_improve.experiments._analyses.lenth import _pseudo_standard_error
+from process_improve.experiments.visualization.plots.design_quality import _pretty_term
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -67,20 +68,107 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
 # ---------------------------------------------------------------------------
 
 
+def _simultaneous_limit(n_terms: int, df: int | None, alpha: float) -> float:
+    """Return the limit that the largest of ``n_terms`` t ratios is beyond with probability ``alpha``, by chance.
+
+    The ratios share one estimate of sigma, on ``df`` degrees of freedom. Call ``s`` that estimate
+    over the true sigma, so that ``df * s**2`` is chi-squared. Given ``s``, a ratio is inside the
+    limit when its standard normal numerator is inside ``limit * s``, and uncorrelated estimates
+    are all inside with probability ``(2 * Phi(limit * s) - 1) ** n_terms``. The average of that
+    over ``s`` is set to ``1 - alpha``. This is the studentized maximum modulus, so the limit is
+    exact for an orthogonal design. Correlated estimates are all inside with a probability that is
+    no lower (Sidak, 1967), so the limit then errs on the side of fewer false alarms. It is never
+    beyond Bonferroni's limit, and well inside it with few degrees of freedom: 5.4 against 6.6
+    for 7 terms on 3 degrees of freedom.
+
+    With a known sigma (``df`` of None) the ratios are standard normal, and the limit is the
+    normal quantile at ``(1 + (1 - alpha) ** (1 / n_terms)) / 2``.
+
+    References
+    ----------
+    Sidak, Z. (1967). Rectangular confidence regions for the means of multivariate normal
+    distributions. Journal of the American Statistical Association, 62, 626-633.
+    """
+    if df is None:
+        return float(stats.norm.ppf((1 + (1 - alpha) ** (1 / n_terms)) / 2))
+    alone = float(stats.t.ppf(1 - alpha / 2, df))
+    if n_terms == 1:
+        return alone
+    low, high = np.sqrt(stats.chi2.ppf([1e-13, 1 - 1e-13], df) / df)  # all of s but a negligible part
+    log_scale = np.log(2) + df / 2 * np.log(df / 2) - special.gammaln(df / 2)
+
+    def shortfall(limit: float) -> float:
+        def all_inside(s: float) -> float:
+            density = np.exp(log_scale + special.xlogy(df - 1, s) - df * s * s / 2)
+            return (2 * special.ndtr(limit * s) - 1) ** n_terms * density
+
+        return integrate.quad(all_inside, low, high, epsabs=1e-12, epsrel=1e-10)[0] - (1 - alpha)
+
+    bonferroni = float(stats.t.ppf(1 - alpha / (2 * n_terms), df))
+    return float(optimize.brentq(shortfall, alone, bonferroni, xtol=1e-9))
+
+
+def _is_positive(value: object) -> bool:
+    """Whether a value is a finite number above zero."""
+    return isinstance(value, (int, float)) and bool(np.isfinite(value)) and value > 0
+
+
 @register_plot("pareto")
 class ParetoPlot(BasePlot):
-    """Pareto chart of absolute effects with cumulative percentage line.
+    """Pareto chart of a model's terms: a bar for each, from the largest to the smallest.
 
-    Displays horizontal bars for the absolute value of each effect,
-    sorted descending, with a cumulative-percentage overlay on a
-    secondary y-axis.  Optionally adds Lenth ME and SME threshold lines.
+    A bar is green for a term that raises the response and red for one that lowers it, and
+    the legend says so. The terms are ranked in one of two ways.
+
+    - **By t ratio** (``rank_by="t"``): each effect over its standard error, which orders
+      the terms by the evidence for them. Two limits are drawn at the plot's
+      ``confidence_level``. A term beyond the *individual* limit is significant when it is
+      the one term asked about. A term beyond the *simultaneous* limit is significant
+      among all the terms drawn: with no real effect at all, the chance that one bar or more
+      is beyond it is ``1 - confidence_level`` for an orthogonal design, and no more than
+      that for any other. Both limits come from the t distribution on the fit's residual
+      degrees of freedom, or from the normal distribution when the fit was given a sigma.
+    - **By effect** (``rank_by="effect"``): the size of each effect, in the units of the
+      response, with a line of the cumulative percentage. Lenth's two margins are drawn when
+      ``analysis_results`` holds ``"lenth_method"``, and each bar carries its standard error
+      when there is one.
+
+    The two orders differ when the terms' standard errors do, as a square's and a main
+    effect's do in a response-surface or a definitive screening design: a large effect can
+    then be weak evidence, and a small one strong.
+
+    A block is not a factor: the analysis leaves the block contrasts out of the effects, so
+    they are not drawn. The ANOVA table tests the blocks.
 
     Data sources
     ------------
-    Requires ``analysis_results`` with at least ``"effects"`` key.
-    If ``"lenth_method"`` is also present (with ``ME`` and ``SME``),
-    significance thresholds are drawn.
+    ``analysis_results`` with ``"effects"``, from
+    :func:`~process_improve.experiments.analysis.analyze_experiment`. The t ratios also
+    need ``"effect_std_errors"``, which a fit with residual degrees of freedom, or with a
+    sigma given, returns beside the effects.
+
+    Parameters
+    ----------
+    rank_by : {"t", "effect"} or None
+        What the bars show and are ranked by. By default ``"t"`` when the fit has a standard
+        error for every effect and ``analysis_results`` holds no ``"lenth_method"``, else
+        ``"effect"``.
+    **kwargs
+        The options every plot takes; see
+        :func:`~process_improve.experiments.visualization.visualize_doe`.
+
+    Raises
+    ------
+    ValueError
+        If ``rank_by`` is not one of its values, or is ``"t"`` for a fit that has no standard
+        error for each effect.
     """
+
+    def __init__(self, *, rank_by: str | None = None, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        if rank_by not in (None, "t", "effect"):
+            raise ValueError(f"rank_by must be 't', 'effect' or None, got {rank_by!r}.")
+        self.rank_by = rank_by
 
     def to_spec(self) -> ChartSpec:
         """Build a Pareto ChartSpec.
@@ -89,61 +177,85 @@ class ParetoPlot(BasePlot):
         -------
         ChartSpec
         """
-        effects = self._get_effects()
-        lenth = self._get_lenth()
-
-        if not effects:
+        if not self._get_effects():
             return ChartSpec(title="Pareto Chart - no effects data")
+        t_ratios = self._t_ratios()
+        if self.rank_by == "t" and t_ratios is None:
+            raise ValueError(
+                "rank_by='t' needs a standard error for each effect: fit a model that leaves residual degrees "
+                "of freedom, or give analyze_experiment a sigma. Without one, rank_by='effect' draws the effects, "
+                "with Lenth's margins when the analysis has 'lenth_method'."
+            )
+        wanted = self.rank_by or ("effect" if self._get_lenth() else "t")
+        if t_ratios is None or wanted == "effect":
+            return self._effect_chart()
+        return self._t_chart(t_ratios)
 
-        # Sort by absolute effect (descending)
-        sorted_items = sorted(effects.items(), key=lambda kv: abs(kv[1]), reverse=True)
-        names = [n for n, _ in sorted_items]
-        abs_vals = [abs(v) for _, v in sorted_items]
+    def _t_ratios(self) -> dict[str, float] | None:
+        """Each of the fit's effects over its standard error, or None unless every effect has one."""
+        effects = self.analysis_results.get("effects") or {}
+        errors = self.analysis_results.get("effect_std_errors") or {}
+        if not effects or not all(_is_positive(errors.get(term)) for term in effects):
+            return None
+        return {term: float(effect) / float(errors[term]) for term, effect in effects.items()}
 
-        # Cumulative percentage
-        total = sum(abs_vals)
-        cum_pct = []
-        running = 0.0
-        for v in abs_vals:
-            running += v
-            cum_pct.append(100.0 * running / total if total > 0 else 0.0)
-
-        # Bar colors: green for positive, red for negative
-        bar_colors = [DOE_PALETTE["positive"] if v >= 0 else DOE_PALETTE["negative"] for _, v in sorted_items]
-
-        # Per-bar error half-widths.  Source of truth (in priority order):
-        # 1. ``effect_std_errors`` from a replicated-design fit, or
-        # 2. Lenth's PSE applied uniformly to every effect for an
-        #    unreplicated design.
-        error_bars = self._effect_error_bars(names)
-
-        # --- Layers ---
-        bar_data = [{"name": n, "abs_effect": v} for n, v in zip(names, abs_vals)]  # noqa: B905
-        bar_style: dict[str, object] = {"colors": bar_colors}
-        if error_bars is not None:
-            bar_style["error_y"] = error_bars
-        bar_layer = LayerSpec(
-            mark=MarkType.bar,
-            data=bar_data,
-            x=Encoding(field="name", scale=ScaleType.category),
-            y=Encoding(field="abs_effect", title="|Effect|"),
-            name="Absolute Effect",
-            style=bar_style,
-        )
-
-        cum_data = [{"name": n, "cum_pct": p} for n, p in zip(names, cum_pct)]  # noqa: B905
-        cum_layer = LayerSpec(
-            mark=MarkType.line,
-            data=cum_data,
-            x=Encoding(field="name", scale=ScaleType.category),
-            y=Encoding(field="cum_pct", title="Cumulative %"),
-            name="Cumulative %",
-            color=DOE_PALETTE["cumulative"],
-            style={"secondary_y": True, "show_points": True},
-        )
-
-        # --- Annotations ---
+    def _t_chart(self, t_ratios: dict[str, float]) -> ChartSpec:
+        """Bars of the size of each t ratio, with the individual and the simultaneous limit."""
+        ranked = sorted(t_ratios, key=lambda term: abs(t_ratios[term]), reverse=True)
+        effects, errors = self.analysis_results["effects"], self.analysis_results["effect_std_errors"]
+        summary = self.analysis_results.get("model_summary") or {}
+        # A sigma that was given is known: the ratios are then standard normal. Else they are t on the residual.
+        known_sigma = summary.get("prior_sigma") is not None
+        df = None if known_sigma else summary.get("df_residual")
+        alpha = round(1.0 - self.confidence_level, 10)
+        metadata: dict[str, Any] = {
+            "ranked_by": "t",
+            "terms": [
+                {"term": term, "effect": float(effects[term]), "std_error": float(errors[term]), "t": t_ratios[term]}
+                for term in ranked
+            ],
+        }
         annotations: list[Annotation] = []
+        if known_sigma or _is_positive(df):  # else the fit does not say what the ratios are judged against
+            alone = stats.norm.ppf(1 - alpha / 2) if df is None else stats.t.ppf(1 - alpha / 2, df)
+            limits = {"individual": float(alone), "simultaneous": _simultaneous_limit(len(ranked), df, alpha)}
+            metadata["limits"] = {**limits, "alpha": alpha, "df_residual": df}
+            if self.highlight_significant:
+                for (name, limit), color in zip(limits.items(), ("threshold_me", "threshold_sme"), strict=True):
+                    label = f"{name.capitalize()} limit (α={alpha:g})"  # noqa: RUF001
+                    annotations.append(significance_threshold(limit, alpha=alpha, label=label))
+                    annotations[-1].style["color"] = DOE_PALETTE[color]
+        y = Encoding(field="abs_t", title="|Effect| / standard error")
+        layers = _sign_layers(ranked, [abs(t_ratios[term]) for term in ranked], [effects[term] for term in ranked], y)
+        return _pareto_spec(layers, annotations, "Pareto Chart of Standardized Effects", metadata)
+
+    def _effect_chart(self) -> ChartSpec:
+        """Bars of the size of each effect, with the cumulative percentage and Lenth's margins."""
+        effects = self._get_effects()
+        ranked = sorted(effects, key=lambda term: abs(effects[term]), reverse=True)
+        sizes = [abs(float(effects[term])) for term in ranked]
+        total = sum(sizes)
+        cumulative = [100.0 * value / total if total > 0 else 0.0 for value in np.cumsum(sizes)]
+
+        # A bar's error is its effect's standard error, from a fit with one, else Lenth's pseudo standard error.
+        y = Encoding(field="abs_effect", title="|Effect|")
+        layers = _sign_layers(ranked, sizes, [effects[term] for term in ranked], y, self._effect_error_bars(ranked))
+        layers.append(
+            LayerSpec(
+                mark=MarkType.line,
+                data=[
+                    {"name": _pretty_term(term), "cum_pct": pct} for term, pct in zip(ranked, cumulative, strict=True)
+                ],
+                x=Encoding(field="name", scale=ScaleType.category),
+                y=Encoding(field="cum_pct", title="Cumulative %"),
+                name="Cumulative %",
+                color=DOE_PALETTE["cumulative"],
+                style={"secondary_y": True, "show_points": True},
+            )
+        )
+
+        annotations: list[Annotation] = []
+        lenth = self._get_lenth()
         if lenth and self.highlight_significant:
             me, sme, suffix, _recomputed = _lenth_margins(lenth, self.confidence_level)
             alpha = round(1.0 - self.confidence_level, 10)
@@ -153,22 +265,8 @@ class ParetoPlot(BasePlot):
                 annotations.append(significance_threshold(sme, alpha=alpha, name="SME", label=f"SME{suffix}"))
                 # Override SME color to red
                 annotations[-1].style["color"] = DOE_PALETTE["threshold_sme"]
-
-        panel = PanelSpec(
-            layers=[bar_layer, cum_layer],
-            annotations=annotations,
-            title="Pareto Chart of Effects",
-            x_title="Effect",
-            y_title="|Effect|",
-            secondary_y=True,
-            secondary_y_title="Cumulative %",
-        )
-
-        return ChartSpec(
-            panels=[panel],
-            title="Pareto Chart of Effects",
-            plot_type="pareto",
-        )
+        metadata = {"ranked_by": "effect", "terms": [{"term": term, "effect": float(effects[term])} for term in ranked]}
+        return _pareto_spec(layers, annotations, "Pareto Chart of Effects", metadata, cumulative=True)
 
     def _effect_error_bars(self, names: list[str]) -> list[float] | None:
         """Resolve per-effect error-bar half-widths for the Pareto plot.
@@ -196,6 +294,70 @@ class ParetoPlot(BasePlot):
             return [abs(float(pse))] * len(names)
 
         return None
+
+
+#: The legend's name for the bars of each sign, and the palette's color for them.
+_SIGNS = {True: ("Positive effect", "positive"), False: ("Negative effect", "negative")}
+
+
+def _sign_layers(
+    terms: list[str], sizes: list[float], effects: list[float], y: Encoding, errors: list[float] | None = None
+) -> list[LayerSpec]:
+    """One bar layer for each sign among the effects, so that the legend names both colors.
+
+    Each layer has a row for every term, in the order given, with no bar where the term has the
+    other sign: the two layers then share one axis of terms, and are drawn one over the other.
+    """
+    layers = []
+    for positive, (name, color) in _SIGNS.items():
+        mine = [(effect >= 0) == positive for effect in effects]
+        if not any(mine):
+            continue
+        style: dict[str, object] = {}
+        if errors is not None:
+            style["error_y"] = [error if own else None for error, own in zip(errors, mine, strict=True)]
+        rows = [
+            {"name": _pretty_term(term), y.field: size if own else None}
+            for term, size, own in zip(terms, sizes, mine, strict=True)
+        ]
+        layers.append(
+            LayerSpec(
+                mark=MarkType.bar,
+                data=rows,
+                x=Encoding(field="name", scale=ScaleType.category),
+                y=y,
+                name=name,
+                color=DOE_PALETTE[color],
+                style=style,
+            )
+        )
+    return layers
+
+
+def _pareto_spec(
+    layers: list[LayerSpec],
+    annotations: list[Annotation],
+    title: str,
+    metadata: dict[str, Any],
+    *,
+    cumulative: bool = False,
+) -> ChartSpec:
+    """Put the layers of a Pareto chart in a panel that is wide enough to name every term."""
+    n_terms = len(layers[0].data)
+    panel = PanelSpec(
+        layers=layers,
+        annotations=annotations,
+        title=title,
+        x_title="Term",
+        y_title=layers[0].y.title if layers[0].y else "",
+        secondary_y=cumulative,
+        secondary_y_title="Cumulative %" if cumulative else "",
+        width=max(700, 150 + 26 * n_terms),
+        height=540,
+        # The two signs' bars share each term's place; every term is named, and the margin grows to fit its name.
+        backend_hints={"bar_mode": "overlay", "label_every_category": True},
+    )
+    return ChartSpec(panels=[panel], title=title, plot_type="pareto", metadata=metadata)
 
 
 # ---------------------------------------------------------------------------

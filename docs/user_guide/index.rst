@@ -22,6 +22,7 @@ User Guide
    blocked_models
    model_selection
    checking_a_fit
+   ranking_terms
    reading_a_blend
    reading_an_optimum
    glm_analysis

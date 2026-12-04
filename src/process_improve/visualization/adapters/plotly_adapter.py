@@ -126,13 +126,7 @@ class PlotlyAdapter(AbstractAdapter):
         else:
             fig.update_layout(yaxis=dict(title=panel.y_title))
 
-        if panel.backend_hints.get("equal_aspect"):
-            fig.update_yaxes(scaleanchor="x", scaleratio=1)
-        if panel.backend_hints.get("own_frame"):
-            # A panel that draws its own frame, such as a triangle of blends: x and y are places on the page, on
-            # one scale, and the axes are not drawn.
-            fig.update_xaxes(visible=False)
-            fig.update_yaxes(visible=False, scaleanchor="x", scaleratio=1)
+        self._apply_hints(fig, panel.backend_hints)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -145,6 +139,22 @@ class PlotlyAdapter(AbstractAdapter):
                 fig.update_layout(scene_camera_eye=dict(zip("xyz", eye, strict=True)))
 
         return fig
+
+    def _apply_hints(self, fig: go.Figure, hints: dict[str, Any]) -> None:
+        """Apply a single panel's backend hints to its axes and layout."""
+        if hints.get("equal_aspect"):
+            fig.update_yaxes(scaleanchor="x", scaleratio=1)
+        if hints.get("bar_mode"):
+            # How bar layers that share a category are placed: "overlay" draws them in the same place.
+            fig.update_layout(barmode=hints["bar_mode"])
+        if hints.get("label_every_category"):
+            # A tick for every category, and a margin that grows to hold the longest name.
+            fig.update_xaxes(tickmode="linear", automargin=True)
+        if hints.get("own_frame"):
+            # A panel that draws its own frame, such as a triangle of blends: x and y are places on the page, on
+            # one scale, and the axes are not drawn.
+            fig.update_xaxes(visible=False)
+            fig.update_yaxes(visible=False, scaleanchor="x", scaleratio=1)
 
     # ------------------------------------------------------------------
     # Multi-panel rendering

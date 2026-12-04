@@ -138,7 +138,10 @@ python scripts/render_plot.py --analysis analysis.json --type pareto --output pa
 ```
 
 Lead with a Pareto or half-normal plot of the effects, then main-effects and
-interaction plots for whatever turned out to matter. Write `.png` for a
+interaction plots for whatever turned out to matter. A fit with residual degrees
+of freedom gets a Pareto chart of t ratios: report a term past the simultaneous
+limit as active; one past only the individual limit may be one of the false
+alarms that testing many terms at once brings. Write `.png` for a
 static image or `.html` for an interactive page that needs nothing installed.
 
 ### 8. Optimize and confirm

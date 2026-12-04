@@ -52,6 +52,7 @@ def python_blocks(path: Path) -> list[tuple[int, str]]:
         "split_plot_analysis.rst",
         "model_selection.rst",
         "checking_a_fit.rst",
+        "ranking_terms.rst",
         "reading_a_blend.rst",
         "reading_an_optimum.rst",
         pytest.param("omars_designs.rst", marks=pytest.mark.slow),

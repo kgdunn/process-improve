@@ -14,7 +14,7 @@ from process_improve.tool_spec import clean, tool_spec
 _Extent = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # The options that only some plot types take. One is passed on only when given, as the others refuse it.
-_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays")
+_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays", "rank_by")
 
 
 class VisualizeDoeInput(BaseModel):
@@ -112,6 +112,15 @@ class VisualizeDoeInput(BaseModel):
         description=(
             "For design_points: the column of design_data whose values group the runs, such as 'Block'. "
             "Without it the runs are grouped as original and added (of an augment_design result), or by Block."
+        ),
+    )
+    rank_by: Literal["t", "effect"] | None = Field(
+        None,
+        description=(
+            "For pareto: what the bars show and are ranked by. 't' is each effect over its standard error, with "
+            "an individual and a simultaneous limit at confidence_level: it orders the terms by the evidence for "
+            "them. 'effect' is the size of each effect, with Lenth's margins when the analysis has lenth_method. "
+            "Without it: 't' when the fit has a standard error for every effect and no lenth_method, else 'effect'."
         ),
     )
     factor_labels: dict[str, str] | None = Field(
