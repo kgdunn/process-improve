@@ -18,6 +18,9 @@
       sessionStorage.setItem("pi-details-seeded", "1");
       localStorage.setItem("factorial-features-details", "open");
       localStorage.setItem("factorial-statistician", "open");
+      // The ask for feedback under Learn's answer is answered, so it is not on the screens other tests measure; a
+      // test of the ask clears it (tests/web/e2e/test_ask_feedback.py).
+      localStorage.setItem("factorial-feedback-asked", "answered");
     }
   } catch {
     /* storage refused: the page's own default */

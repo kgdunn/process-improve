@@ -1079,11 +1079,12 @@ Also:
   or delete.
   [Show me](https://factori.al/?example=worked&show=library)
 - **Feedback.** Send it from the bar or the footer, or beside an analysis that failed. A list
-  shows what is sent.
+  shows what is sent. Learn also asks for it, under the answer of a study of your own.
   - *Details:* A link can open the form with a request written, as "Request it" does beside
     each design the app does not make yet. Nothing is sent until you press Send. The screenshot
     is shown small; "Look at it closely" shows it at the form's width, to read what it holds
-    before it goes.
+    before it goes. The ask in Learn is made until you answer it, with "Tell me what you think"
+    or "No thanks", and then not again in that browser; the worked example does not ask.
 - **A footer to scan.** What Factorial is in a sentence, a button to this list, links in named
   groups, what is kept on the device, and which version of the app you have. The links are
   Open the app, User guide, Design catalog, Is it accurate? and Learn experimental design,
