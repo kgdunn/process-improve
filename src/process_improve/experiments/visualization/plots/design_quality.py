@@ -13,7 +13,6 @@ column of the design (``RunOrder`` and ``Block`` are not factors).
 from __future__ import annotations
 
 import contextlib
-import math
 import re
 from typing import Any
 
@@ -22,12 +21,6 @@ import pandas as pd
 from patsy import ModelDesc
 
 from process_improve.experiments._formula import real_names
-from process_improve.experiments.compare import (
-    _categorical_levels,
-    _coded_runs,
-    _correlations,
-    _largest_second_order_r,
-)
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 from process_improve.experiments.evaluate import (
     _build_context,
@@ -431,26 +424,30 @@ class PowerCurvePlot(BasePlot):
 
 def _pretty_term(term: str) -> str:
     """Write a model term as a label: ``I(A ** 2)`` as ``A²`` and ``A:B`` as ``A·B``."""
-    return re.sub(r"I\((\w+) \*\* 2\)", r"\1²", term).replace(":", "·")
+    return re.sub(r"I\((.+?) \*\* 2\)", r"\1²", term).replace(":", "·")
 
 
 @register_plot("correlation_map")
 class CorrelationMapPlot(BasePlot):
-    """Correlation, from -1 to +1, between a design's main effects, squares and two-factor interactions.
+    """Correlation, from -1 to +1, between the terms of a design's model and the second-order terms outside it.
 
-    One row and one column per term, in three blocks divided by lines: the main
-    effects, the squares, then the two-factor interactions, whether or not a model
-    includes them. The colors run from blue at -1, through near white at 0, to red
-    at +1: a strongly colored cell off the diagonal is a pair of terms the design
-    finds hard to tell apart, and its color says whether the two move the same way
-    or opposite ways. A blank row and column is a term that does not vary in the
-    design (each square of a two-level design), so it has no correlation. The
-    largest size among the squares and interactions is the "max |r|" of
-    :func:`~process_improve.experiments.compare.compare_designs`.
+    One row and one column per term: the model's terms, then, past a line, the two-factor
+    interactions and the squares the model leaves out. These are the columns of
+    ``evaluate_design(..., metric="column_correlation", alias_terms="quadratic")``, and the
+    chart's metadata holds its result. The model is ``model``, else the fitted formula in
+    ``analysis_results``, else the richest the design can estimate (see
+    :func:`design_model`).
 
-    A categorical factor of two levels is one column, its levels in sorted order
-    coded -1 and +1, and has no square, as
-    :func:`~process_improve.experiments.compare.compare_designs` takes it.
+    The colors run from blue at -1, through near white at 0, to red at +1: a strongly
+    colored cell off the diagonal is a pair of terms the design finds hard to tell apart,
+    and its color says whether the two move the same way or opposite ways. A strongly
+    colored cell between a term of the model and one outside it is partial aliasing: an
+    effect outside the model that is real biases the estimate of the model's term.
+
+    A term that does not vary over the runs, such as each square of a two-level design,
+    has no correlation and no row; the metadata names it under ``constant_terms``. A
+    categorical factor is coded as :func:`~process_improve.experiments.evaluate_design`
+    codes it: one column for each of its levels but one.
 
     Data sources
     ------------
@@ -464,12 +461,6 @@ class CorrelationMapPlot(BasePlot):
         Returns
         -------
         ChartSpec
-
-        Raises
-        ------
-        ValueError
-            If a categorical factor has more than two levels: it is several columns of a
-            model, and the map has one row for a factor.
         """
         if not self.design_data:
             return ChartSpec(title="Correlation Map - no design data")
@@ -477,27 +468,20 @@ class CorrelationMapPlot(BasePlot):
         if not factors:
             return ChartSpec(title="Correlation Map - no factor columns")
 
-        labelled = [name for name in factors if not pd.api.types.is_numeric_dtype(df[name])]
-        many = [f"{name} has {df[name].nunique()}" for name in labelled if df[name].nunique() > 2]
-        if many:
-            msg = (
-                "The correlation map takes a categorical factor of two levels, one column of the model, coded -1 "
-                f"and +1; {', '.join(many)}."
-            )
-            raise ValueError(msg)
-        runs, _ = _coded_runs(df, _categorical_levels([df]))
-        categorical = np.array([name in labelled for name in factors])
-        frame = _correlations(runs, factors, categorical)
-        labels = [_pretty_term(term) for term in frame.columns]
-        matrix = [[None if math.isnan(v) else float(v) for v in row] for row in frame.to_numpy()]
-        k, n = len(factors), len(labels)
-        squares = k - len(labelled)
+        model = design_model(self, df, factors)
+        found = evaluate_design(df, model=model, metric="column_correlation", alias_terms="quadratic")
+        found = found["column_correlation"]
+        drawn = [i for i, term in enumerate(found["terms"]) if term not in found["constant_terms"]]
+        terms = [found["terms"][i] for i in drawn]
+        labels = [_pretty_term(term) for term in terms]
+        matrix = [[found["matrix"][i][j] for j in drawn] for i in drawn]
+        n, in_model = len(terms), sum(term in found["model_terms"] for term in terms)
 
         # Categories run up the y axis, so the terms are listed bottom-up to read top-down, as a matrix does.
         layer = LayerSpec(
             mark=MarkType.heatmap,
             data=[],
-            name="|r|",
+            name="r",
             style={
                 "x_grid": labels,
                 "y_grid": labels[::-1],
@@ -507,24 +491,27 @@ class CorrelationMapPlot(BasePlot):
                 "colorscale": diverging_colorscale(),
             },
         )
-        line = {"color": DOE_PALETTE["neutral"], "dash": "solid", "width": 1}
-        dividers = [b - 0.5 for b in dict.fromkeys((k, k + squares)) if b < n]
+        line = {"color": DOE_PALETTE["neutral"], "dash": "solid", "width": 1.5}
         annotations = [
             Annotation(annotation_type=AnnotationType.reference_line, axis=axis, value=value, label="", style=line)
-            for b in dividers
-            for axis, value in (("x", b), ("y", n - 1 - b))
+            for axis, value in (("x", in_model - 0.5), ("y", n - in_model - 0.5))
+            if 0 < in_model < n
         ]
-        panel = PanelSpec(layers=[layer], annotations=annotations, title="Correlation Map", width=560, height=520)
+        size = max(520, 240 + 20 * n)  # room for each term's name, and a cell each can be read in
+        panel = PanelSpec(
+            layers=[layer],
+            annotations=annotations,
+            title="Correlation Map",
+            width=size + 60,
+            height=size,
+            backend_hints={"label_every_category": "xy"},
+        )
+        outside = " and the terms outside it" if in_model < n else ""
         return ChartSpec(
             panels=[panel],
-            title="Correlation Map: |r| between main effects, squares and interactions",
+            title=f"Correlation Map: r between the model's terms{outside}",
             plot_type="correlation_map",
-            metadata={
-                "n_points": len(df),
-                "n_factors": k,
-                "terms": list(frame.columns),
-                "max_abs_r_second_order": _largest_second_order_r(frame, k),
-            },
+            metadata={"n_points": len(df), "n_factors": len(factors), "model": model, **found},
         )
 
 

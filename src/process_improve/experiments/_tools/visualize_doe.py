@@ -133,7 +133,8 @@ class VisualizeDoeInput(BaseModel):
     model: str | None = Field(
         None,
         description=(
-            "For fds_plot, power_curve and prediction_variance: the model the plot is computed for, as "
+            "For fds_plot, power_curve, prediction_variance and correlation_map: the model the plot is computed "
+            "for (the correlation map draws its terms first, then the second-order terms outside it), as "
             "'main_effects', 'interactions', 'quadratic' or the right-hand side of a formula ('A + B + A:B'). "
             "Default: the formula of analysis_results, else the richest of the three that the design can estimate."
         ),

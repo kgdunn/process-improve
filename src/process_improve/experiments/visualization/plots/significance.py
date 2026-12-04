@@ -355,7 +355,7 @@ def _pareto_spec(
         width=max(700, 150 + 26 * n_terms),
         height=540,
         # The two signs' bars share each term's place; every term is named, and the margin grows to fit its name.
-        backend_hints={"bar_mode": "overlay", "label_every_category": True},
+        backend_hints={"bar_mode": "overlay", "label_every_category": "x"},
     )
     return ChartSpec(panels=[panel], title=title, plot_type="pareto", metadata=metadata)
 

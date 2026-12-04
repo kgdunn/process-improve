@@ -227,7 +227,7 @@ class TestTheBarsOfEachSign:
         many = ParetoPlot(analysis_results={"effects": {f"x{i}": float(i) for i in range(40)}}).to_spec().panels[0]
         assert few.width == 700
         assert many.width == 150 + 26 * 40
-        assert few.backend_hints["label_every_category"]
+        assert few.backend_hints["label_every_category"] == "x"
 
 
 class TestWhichRanking:
@@ -384,6 +384,7 @@ class TestBothBackends:
         assert layout["barmode"] == "overlay"
         assert layout["xaxis"]["automargin"] is True
         assert layout["xaxis"]["tickmode"] == "linear"
+        assert "tickmode" not in layout["yaxis"], "a value axis keeps its own ticks"
         limits = ParetoPlot(analysis_results=fit).to_spec().metadata["limits"]
         lines = sorted(shape["y0"] for shape in layout["shapes"])
         assert lines == pytest.approx([limits["individual"], limits["simultaneous"]])

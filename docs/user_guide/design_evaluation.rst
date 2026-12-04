@@ -536,8 +536,12 @@ number at full precision, and ``to_dict()`` a JSON-ready copy.
 The correlation map
 ~~~~~~~~~~~~~~~~~~~
 
-The ``correlation_map`` plot draws the absolute correlation between a design's main
-effects, squares and two-factor interactions, in three blocks:
+The ``correlation_map`` plot draws the correlation r between each pair of terms, as
+``evaluate_design`` computes it with ``metric="column_correlation"``: first the terms of the
+model, then, past a line, the second-order terms outside it. A cell off the diagonal and away from
+zero means the two estimates are partly confounded (partial aliasing); a cell at 1 or -1 means the
+runs cannot tell the two terms apart. A term that does not vary in the design has no row; the
+chart's metadata names it under ``constant_terms``.
 
 .. code-block:: python
 
@@ -545,11 +549,16 @@ effects, squares and two-factor interactions, in three blocks:
 
    dsd = generate_design(factors, "dsd", n_center_points=3)
    rows = dsd.design[["A", "B", "C", "D"]].to_dict("records")
-   figure = create_plot("correlation_map", design_data=rows).to_plotly()
+   chart = create_plot("correlation_map", design_data=rows)
+   figure = chart.to_plotly()
+   found = chart.to_spec().metadata
+   print(found["model"], found["max_abs_r_model_and_alias"], round(found["max_abs_r"], 2))
+   # main_effects 0.0 0.61
 
-A definitive screening design keeps every main effect clear of the other terms, so
-its first block row and column are empty off the diagonal; its second-order terms
-are correlated with each other.
+Given no ``model``, the map uses the richest model the runs can estimate: for this 11-run
+definitive screening design, the main effects. Each main effect is uncorrelated with every
+interaction and square outside the model, while those second-order terms are correlated with each
+other, up to 0.61. Pass ``model`` to see the map for another model.
 
 .. _design-points-plot:
 

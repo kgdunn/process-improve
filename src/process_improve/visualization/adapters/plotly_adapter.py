@@ -147,9 +147,13 @@ class PlotlyAdapter(AbstractAdapter):
         if hints.get("bar_mode"):
             # How bar layers that share a category are placed: "overlay" draws them in the same place.
             fig.update_layout(barmode=hints["bar_mode"])
-        if hints.get("label_every_category"):
-            # A tick for every category, and a margin that grows to hold the longest name.
+        # A tick for every category on the axes the hint names ("x", "xy"), and a margin that grows to hold the
+        # longest name.
+        every = hints.get("label_every_category", "")
+        if "x" in every:
             fig.update_xaxes(tickmode="linear", automargin=True)
+        if "y" in every:
+            fig.update_yaxes(tickmode="linear", automargin=True)
         if hints.get("own_frame"):
             # A panel that draws its own frame, such as a triangle of blends: x and y are places on the page, on
             # one scale, and the axes are not drawn.

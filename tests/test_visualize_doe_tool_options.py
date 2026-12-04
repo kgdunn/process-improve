@@ -130,6 +130,7 @@ def _asked(plot_type: str, fit: dict[str, Any], blend: dict[str, Any]) -> dict[s
         "fds_plot": {"design_data": _RUNS[["A", "B"]].to_dict("records")},
         "design_points": {"design_data": _RUNS[["A", "B", "Day"]].to_dict("records")},
         "pareto": {"analysis_results": _EFFECTS},
+        "correlation_map": {"design_data": _RUNS[["A", "B"]].to_dict("records")},
         "ternary": blend,
     }[plot_type] | {"plot_type": plot_type, "backend": "plotly"}
 
@@ -138,6 +139,7 @@ _CASES = {
     "factor_labels": ("contour", {"factor_labels": {"A": "Temperature [degC]", "B": "Pressure [bar]"}}),
     "model": ("fds_plot", {"model": "main_effects"}),
     "model as a formula": ("fds_plot", {"model": "A + B + A:B"}),
+    "model, on the correlation map": ("correlation_map", {"model": "main_effects"}),
     "region": ("contour", {"region": _REGION.to_dict()}),
     "region, on a surface": ("surface_3d", {"region": _REGION.to_dict()}),
     "region, on the prediction variance": ("prediction_variance", {"region": _REGION.to_dict()}),
