@@ -2880,3 +2880,15 @@ table.runs .miss { margin-left: 2px; color: var(--error); font-weight: 700; }
 table.runs tr.run-best > td { font-weight: 700; }
 table.runs tr.run-best input { font-weight: 700; }
 table.runs .best-so-far { display: block; color: var(--muted); font-size: 0.7rem; font-weight: 400; }
+
+/* Without JavaScript the app, the catalog and the concept map cannot start (their <noscript> notices): only the
+   notice, the way home and the page's own words show, not controls that would do nothing or a status line that
+   would wait for ever. */
+@media (scripting: none) {
+  .skip-link, .studybar__row > :not(.brand__home), .studybar__under,
+  .studybar ~ :not(noscript),
+  .catalog > :not(.about__back, h1, .lede, noscript, .page-note),
+  .map-top > :not(.about__back), .map > :not(.map-top, h1, .learn, .learn__map, .lede, noscript),
+  main.map section.map-how { display: none; }
+}
+.noscript h2 { margin: 4px 0 8px; }

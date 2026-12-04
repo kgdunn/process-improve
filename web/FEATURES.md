@@ -1437,5 +1437,8 @@ The app does not have these, so do not describe it as having them.
   ([#1224](https://github.com/kgdunn/process-improve/issues/1224)).
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
+- A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
+  the app, the design catalog, the concept map and the multivariate workbench each say so and
+  how to turn it on, rather than wait for ever.
 - A language other than English.
 - Browsers other than Chromium in its automated tests.

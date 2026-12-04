@@ -16,6 +16,12 @@
     <label>Open a project <input type="file" id="open-project" accept=".mvproj,.zip"></label>
     <span id="status" role="status" aria-live="polite">Starting Python...</span>
   </header>
+  <!-- Without JavaScript Python cannot start, so the page says what to do and mva.css hides the controls. -->
+  <noscript>
+    <p class="noscript">The workbench needs JavaScript: it runs Python inside your browser, and JavaScript is what
+      starts it. Turn JavaScript on for this site in your browser's settings, then reload the page. Your data still
+      stays on your device.</p>
+  </noscript>
 
   <main class="views">
     <section class="panel wide" aria-labelledby="table-title">
