@@ -128,13 +128,71 @@ def test_the_blocking_is_recorded_and_repeats_with_its_seed() -> None:
     assert not _design(5).equals(_design(6))
 
 
-def test_a_design_with_a_categorical_factor_is_blocked_by_exchange_as_before() -> None:
-    """The pairs of a design with a two-level categorical factor are not all mirror images: it keeps the exchange."""
-    factors = [*FACTORS[:5], Factor(name="F", type="categorical", levels=["x", "y"])]
+CATEGORICAL = [*FACTORS[:5], Factor(name="F", type="categorical", levels=["x", "y"])]
+
+
+def _coded(runs: pd.DataFrame, names: list[str] = NAMES) -> np.ndarray:
+    """Return the runs' settings, the categorical factor F coded -1 and +1."""
+    return runs[names].replace({"x": -1, "y": 1}).to_numpy(dtype=float)
+
+
+def _fake_factors_of(x: np.ndarray, order: int = 8, n_numeric: int = 5) -> np.ndarray:
+    """Like ``_fake_factors``, for runs whose categorical columns replaced the conference matrix's zeros."""
+    conference = conference_matrix(order)[0].astype(float)
+    folded = np.vstack([conference, -conference])
+    k = x.shape[1]
+    wildcard = (folded[:, :k] == 0) & (np.arange(k) >= n_numeric)
+    fake = np.zeros((len(x), order - k))
+    for i, row in enumerate(x):
+        match = np.flatnonzero((wildcard | (folded[:, :k] == row)).all(axis=1))
+        assert len(match) <= 1
+        if len(match):
+            fake[i] = folded[match[0], k:]
+    return fake
+
+
+@pytest.mark.parametrize("method", ["dsd", "orth"])
+@pytest.mark.parametrize("seed", range(20))
+def test_a_categorical_factor_keeps_the_blocks_clear_of_every_main_effect_and_fake_factor(
+    seed: int, method: str
+) -> None:
+    """Five numeric and one categorical factor, 18 runs: seeds 5 and 10 gave |r| = 0.88 with a fake factor (#1599)."""
+    runs = _design(seed, factors=CATEGORICAL, budget=18, categorical_method=method)
+    x = _coded(runs)
+    contrasts = _block_contrasts(runs) - _block_contrasts(runs).mean(axis=0)
+    assert np.abs(_fake_factors_of(x).T @ contrasts).max() < 1e-12
+    assert np.abs(x.T @ contrasts).max() < 1e-12  # the categorical main effect too
+    assert len(runs) == 18
+    assert sorted(runs["Block"].value_counts().tolist()) == [8, 10]  # the center runs cancel together
+
+
+@pytest.mark.parametrize(("n_blocks", "n_runs"), [(2, 18), (4, 18), (5, 20), (6, 22)])
+def test_center_pairs_are_added_only_when_the_squares_need_them(n_blocks: int, n_runs: int) -> None:
+    """Up to four blocks the 18 runs estimate every square beside the blocks; each block beyond takes a center pair."""
+    for seed in range(5):
+        runs = _design(seed, factors=CATEGORICAL, budget=18, n_blocks=n_blocks)
+        x = _coded(runs)
+        assert len(runs) == n_runs
+        beside_blocks = np.column_stack([_block_contrasts(runs), x, x[:, :5] ** 2])
+        assert np.linalg.matrix_rank(beside_blocks) == n_blocks + 11
+        assert np.abs(x.T @ (_block_contrasts(runs) - _block_contrasts(runs).mean(axis=0))).max() < 1e-12
+
+
+def test_center_runs_asked_for_are_not_added_to() -> None:
+    """With ``n_center_points`` given, no center pair is added, even when the squares then need one."""
+    runs = _design(1, factors=CATEGORICAL, budget=18, n_blocks=5, n_center_points=2)
+    assert len(runs) == 18
+
+
+def test_a_design_with_a_categorical_factor_is_blocked_by_its_fold_over_pairs() -> None:
+    """The metadata names the method; with one numeric factor the exchange stays (#1631)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        design = generate_design(factors, design_type="dsd", n_blocks=2, random_state=1)
-    assert design.metadata["blocking"]["method"] == "exchange"
+        design = generate_design(CATEGORICAL, design_type="dsd", n_blocks=2, random_state=1)
+        one_numeric = [FACTORS[0], *(Factor(name=n, type="categorical", levels=["x", "y"]) for n in "GH")]
+        exchanged = generate_design(one_numeric, design_type="dsd", n_blocks=2, random_state=1)
+    assert design.metadata["blocking"]["method"] == "foldover_pairs"
+    assert exchanged.metadata["blocking"]["method"] == "exchange"
 
 
 def test_a_blocked_design_with_no_error_left_says_so() -> None:
