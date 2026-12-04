@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments import Factor, analyze_omars, generate_design
+from process_improve.experiments._blocking import foldover_center_pairs
 from process_improve.experiments._finite_fields import conference_matrix
 
 NAMES = list("ABCDEF")
@@ -182,6 +183,13 @@ def test_center_runs_asked_for_are_not_added_to() -> None:
     """With ``n_center_points`` given, no center pair is added, even when the squares then need one."""
     runs = _design(1, factors=CATEGORICAL, budget=18, n_blocks=5, n_center_points=2)
     assert len(runs) == 18
+
+
+def test_no_center_pair_is_added_when_none_would_make_the_effects_estimable() -> None:
+    """Two numeric columns that are the same column stay confounded however many center pairs are added."""
+    first = np.array([[1, 1, 1], [1, 1, -1], [-1, -1, 1], [-1, -1, -1], [1, 1, 0], [-1, -1, 0]], dtype=float)
+    numeric = np.array([True, True, False])
+    assert foldover_center_pairs(np.vstack([first, -first]), half=6, n_blocks=2, numeric=numeric) == 0
 
 
 def test_a_design_with_a_categorical_factor_is_blocked_by_its_fold_over_pairs() -> None:
