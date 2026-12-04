@@ -40,6 +40,7 @@ from process_improve.experiments._rules import mentions
 from process_improve.experiments.designs_utils import (
     build_design_result,
     categorical_codes,
+    foldover_center_runs,
     foldover_half,
     refuse_reserved_names,
 )
@@ -804,17 +805,20 @@ def _extra_center_points(
     factors: list[Factor],
     n_blocks: int | None = None,
     metadata: dict[str, Any] | None = None,
+    n_replicates: int = 1,
 ) -> int:
     """Center runs to append to the dispatched design.
 
     A definitive screening design blocked by its fold-over pairs takes a center run for each
     block when their number is not given (Jones and Nachtsheim 2016): with fewer, the squares
-    cannot all be estimated beside the blocks.
+    cannot all be estimated beside the blocks. With categorical factors it takes the mirrored
+    pairs of center runs the squares need instead (:func:`foldover_center_runs`).
     """
     if design_type in _ADDS_CENTER_POINTS:
         return _default_center_points(factors) if n_center_points is None else n_center_points
-    if n_center_points is None and (n_blocks or 1) > 1 and foldover_half(design_type, metadata or {}, factors):
-        n_center_points = n_blocks
+    half = foldover_half(design_type, metadata or {}, factors)
+    if n_center_points is None and (n_blocks or 1) > 1 and half:
+        n_center_points = foldover_center_runs(coded_matrix, factors, half, n_blocks or 1, n_replicates)
     if design_type in _OWN_CENTER_RUNS and n_center_points is not None:
         return max(n_center_points - _center_runs_built_in(coded_matrix, factors), 0)
     return 0
@@ -1023,14 +1027,18 @@ def generate_design(  # noqa: PLR0913
         factor effects are estimated as precisely as they can be once block-to-block
         differences are removed (``metadata["blocking"]["method"]`` is
         ``"optimal_exchange"``); with *fixed_runs*, those runs are the first block, and
-        the new runs fill the others. A definitive screening design of numeric factors,
-        built from a conference matrix, is blocked by its fold-over pairs: each run and
-        its mirror image share a block, so the blocks are orthogonal to every main effect
-        and to every fake factor, and each block has a center run (Jones and Nachtsheim
-        2016; ``metadata["blocking"]["method"]`` is ``"foldover_pairs"``). Without
-        *n_center_points* it has as many center runs as blocks; with fewer, the squares
-        cannot all be estimated beside the blocks. Any other design is split into
-        near-equal blocks after it is built.
+        the new runs fill the others. A definitive screening design built from a
+        conference matrix is blocked by its fold-over pairs: each run and its mirror
+        image share a block, so the blocks are orthogonal to every main effect and to
+        every fake factor (Jones and Nachtsheim 2016; ``metadata["blocking"]["method"]``
+        is ``"foldover_pairs"``). With numeric factors only, each block has a center run:
+        without *n_center_points* it has as many center runs as blocks; with fewer, the
+        squares cannot all be estimated beside the blocks. With two-level categorical
+        factors, the center runs (and a pair of the ORTH-augment method) go to a block in
+        sets that cancel in every categorical column; without *n_center_points*, a pair of
+        center runs, its categorical factors at opposite levels, is added for each block
+        the squares need one in. A design with fewer than two numeric factors, and any
+        other design, is split into near-equal blocks after it is built.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.
@@ -1270,7 +1278,9 @@ def generate_design(  # noqa: PLR0913
 
         meta["region"] = DesignRegion(factors, constraints if meta.get("constraints_enforced") else None).to_dict()
 
-    extra_center_points = _extra_center_points(design_type, n_center_points, coded_matrix, factors, n_blocks, meta)
+    extra_center_points = _extra_center_points(
+        design_type, n_center_points, coded_matrix, factors, n_blocks, meta, n_replicates
+    )
     _refuse_traces(design_type, coded_matrix, factors, extra_center_points, int(meta.get("n_fixed_runs", 0)))
     if not all_mixture and design_type != "mixture":
         _note_runs_beyond_ranges(design_type, coded_matrix, factors, meta)

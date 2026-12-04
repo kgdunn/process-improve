@@ -17,11 +17,14 @@ Two methods, chosen by the design:
   linear and interaction term; they are orthogonal to the squares too when each block
   holds the fraction of each factor's sum of squares that it holds of the runs, which
   :func:`process_improve.experiments.designs_response_surface.blocking_alpha` arranges.
-- **Fold-over pairs** (definitive screening designs of numeric factors, built from a
-  conference matrix). Each run and its mirror image go to one block, and the center
-  runs are shared out, one to a block when there are as many (Jones and Nachtsheim
-  2016). A pair sums to zero in every factor's column and in every fake factor's, so
-  the blocks are orthogonal to all of them.
+- **Fold-over pairs** (definitive screening designs built from a conference matrix).
+  Each run and its mirror image go to one block, and the center runs are shared out,
+  one to a block when there are as many (Jones and Nachtsheim 2016). A pair sums to
+  zero in every numeric factor's column and in every fake factor's, so the blocks are
+  orthogonal to all of them. With two-level categorical factors, the runs that do not
+  cancel in a categorical column (its center runs, and a pair of the ORTH-augment
+  method) go to a block in sets that do, so the blocks are orthogonal to every main
+  effect too.
 - **Exchange** (every other design). Runs are assigned to blocks of equal size (or
   sizes differing by one) by swapping the blocks of two runs while that raises
   ``det(Xc'Xc)``, with ``Xc`` the model columns centered within each block: the
@@ -345,40 +348,129 @@ def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: fl
     return True
 
 
-def foldover_blocks(design: np.ndarray, half: int, n_blocks: int, rng: np.random.Generator | None) -> Blocking:
+def foldover_blocks(
+    design: np.ndarray, half: int, n_blocks: int, rng: np.random.Generator | None, numeric: np.ndarray | None = None
+) -> Blocking:
     """Block a fold-over design by whole fold-over pairs, and share out its center runs.
 
     ``design`` is one or more copies of ``2 * half`` rows, row ``i`` of a copy the mirror
-    image of its row ``i + half``, and then the center runs. A pair sums to zero in every
-    column that changes sign with the run: each factor's, and each fake factor's (a column
-    of the conference matrix left out of the design). Blocks of whole pairs are therefore
-    orthogonal to every main effect and to every fake factor, so the fake factors' estimate
-    of the error holds no difference between blocks (Jones and Nachtsheim 2016).
+    image of its row ``i + half`` in every numeric column, and then the center runs, those
+    with every numeric column at 0. ``numeric`` marks the numeric columns (all of them by
+    default); the others are two-level categorical factors coded -1 and +1. A pair sums to
+    zero in every column that changes sign with the run: each numeric factor's, and each
+    fake factor's (a column of the conference matrix left out of the design). Blocks of
+    whole pairs are therefore orthogonal to every main effect and to every fake factor,
+    so the fake factors' estimate of the error holds no difference between blocks (Jones
+    and Nachtsheim 2016).
 
     The pairs are dealt to the blocks in random order (in their own order without ``rng``),
     so the blocks hold the same number of pairs or differ by one. The center runs are then
     dealt in turn, the smallest block first: each block has one when there are as many
     center runs as blocks, which the squares need to be estimable beside the blocks.
 
+    With categorical columns, see :func:`_foldover_labels_with_categorical`.
+
     Raises
     ------
     ValueError
         If ``n_blocks`` is below 2 or above the number of pairs.
     """
-    is_center = ~design.any(axis=1)
+    numeric = np.ones(design.shape[1], dtype=bool) if numeric is None else np.asarray(numeric, dtype=bool)
+    is_center = ~design[:, numeric].any(axis=1)
     pairs = np.flatnonzero(~is_center).reshape(-1, 2, half)
     first, second = pairs[:, 0, :].ravel(), pairs[:, 1, :].ravel()
-    assert np.array_equal(design[first], -design[second]), "the rows of a fold-over design mirror each other"
+    assert np.array_equal(design[first][:, numeric], -design[second][:, numeric]), "a fold-over pair mirrors"
     if not 2 <= n_blocks <= len(first):
         raise ValueError(
             f"n_blocks must be between 2 and the {len(first)} fold-over pairs of the design; got {n_blocks}."
         )
     order = np.arange(len(first)) if rng is None else rng.permutation(len(first))
+    if not numeric.all():
+        labels = _foldover_labels_with_categorical(design, first[order], second[order], is_center, numeric, n_blocks)
+        return Blocking(labels=labels + 1, method="foldover_pairs", model="main_effects")
     labels = np.empty(len(design), dtype=int)
     labels[first[order]] = labels[second[order]] = np.arange(len(first)) % n_blocks
     smallest_first = np.argsort(np.bincount(labels[~is_center], minlength=n_blocks), kind="stable")
     labels[is_center] = smallest_first[np.arange(int(is_center.sum())) % n_blocks]
     return Blocking(labels=labels + 1, method="foldover_pairs", model="main_effects")
+
+
+def _foldover_labels_with_categorical(
+    design: np.ndarray,
+    first: np.ndarray,
+    second: np.ndarray,
+    is_center: np.ndarray,
+    numeric: np.ndarray,
+    n_blocks: int,
+) -> np.ndarray:
+    """Return 0-based block labels for a fold-over design with two-level categorical factors (#1599).
+
+    A categorical column does not cancel in every unit: the center runs set it to -1 or +1, and
+    the ORTH-augment method sets both zeros of its pair to +1. Those units are split into the
+    smallest sets that sum to zero in every column, and each set goes to one block, the
+    smallest first, so every block is orthogonal to every main effect. The mirrored pairs follow,
+    each to the smallest block, those whose zero is in a categorical or fake column first and
+    to the blocks with no center run: such a block keeps every square estimable only with one.
+    """
+    sums = design[first] + design[second]
+    mirror = ~sums.any(axis=1)
+    units = [[a, b] for a, b in zip(first[~mirror], second[~mirror], strict=True)]
+    units += [[row] for row in np.flatnonzero(is_center)]
+    labels = np.full(len(design), -1)
+    size = np.zeros(n_blocks, dtype=int)
+    for group in _zero_sum_groups([design[unit].sum(axis=0) for unit in units]):
+        rows = [row for i in group for row in units[i]]
+        block = int(np.argmin(size))
+        labels[rows] = block
+        size[block] += len(rows)
+    covered = size > 0  # a block with a center run, or with a pair whose zero is not a numeric factor's
+    zero_elsewhere = mirror & design[first][:, numeric].all(axis=1)
+    for picks, to_uncovered in ((zero_elsewhere, True), (mirror & ~zero_elsewhere, False)):
+        for a, b in zip(first[picks], second[picks], strict=True):
+            block = int(np.lexsort((size, covered))[0] if to_uncovered else np.argmin(size))
+            labels[[a, b]] = block
+            size[block] += 2
+            covered[block] = True
+    return labels
+
+
+def _zero_sum_groups(vectors: list[np.ndarray]) -> list[list[int]]:
+    """Split vectors into the smallest sets that each sum to zero; any left over form one more set.
+
+    shortcut: sets of more than four are not searched for, so their units share one block;
+    search further if a construction ever needs it.
+    """
+    left, groups, size = list(range(len(vectors))), [], 1
+    while left and size <= min(4, len(left)):
+        found = next(
+            (s for s in itertools.combinations(left, size) if np.allclose(np.sum([vectors[i] for i in s], axis=0), 0)),
+            None,
+        )
+        if found is None:
+            size += 1
+            continue
+        groups.append(list(found))
+        left = [i for i in left if i not in found]
+    return groups + ([left] if left else [])
+
+
+def foldover_center_pairs(design: np.ndarray, half: int, n_blocks: int, numeric: np.ndarray) -> int:
+    """Count the mirrored pairs of center runs a fold-over design with categorical factors needs in blocks.
+
+    The fewest pairs, each with the categorical factors at -1 and at +1 as ``add_center_points``
+    makes them, for every main effect and every numeric factor's square to be estimable beside
+    the blocks of :func:`foldover_blocks`. ``design`` is the design before center runs are
+    added. The count does not depend on the order the pairs are dealt in, so neither does the
+    size of the design.
+    """
+    for n_pairs in range(n_blocks + 1):
+        added = np.zeros((2 * n_pairs, design.shape[1]))
+        added[:, ~numeric] = np.tile([[-1.0], [1.0]], (n_pairs, 1))
+        runs = np.vstack([design, added])
+        labels = foldover_blocks(runs, half, n_blocks, None, numeric).labels - 1
+        if _estimable(np.hstack([runs, runs[:, numeric] ** 2]), labels, n_blocks):
+            return n_pairs
+    return 0
 
 
 def _n_choose(n: int, r: int) -> int:

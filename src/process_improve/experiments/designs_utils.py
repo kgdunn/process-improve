@@ -17,6 +17,7 @@ from process_improve.experiments._blocking import (
     confounding_blocks,
     exchange_blocks,
     foldover_blocks,
+    foldover_center_pairs,
     is_regular_two_level,
 )
 from process_improve.experiments.structures import Column, Expt, c, gather
@@ -338,12 +339,34 @@ def _numeric_codes(matrix: np.ndarray, factors: list[Factor]) -> np.ndarray:
 def foldover_half(design_type: str, metadata: dict[str, Any], factors: list[Factor]) -> int | None:
     """Return the conference order of a definitive screening design that is blocked by its fold-over pairs.
 
-    That is the design of numeric factors built from a conference matrix of that order, ``m``: its
-    rows ``i`` and ``i + m`` mirror each other. Any other design gives None, and is blocked otherwise.
+    That is the design built from a conference matrix of that order, ``m``: its rows ``i`` and
+    ``i + m`` mirror each other in every numeric column. Any other design gives None, and is
+    blocked otherwise; so does one with fewer than two numeric factors, whose center runs could
+    not be told from the pair with its numeric factor at 0.
     """
-    if design_type != "dsd" or any(f.type.value == "categorical" for f in factors):
+    # shortcut: one numeric factor is left to the exchange, its center runs being found by value (#1631);
+    # block it by pairs once they are found by position.
+    if design_type != "dsd" or sum(f.type.value != "categorical" for f in factors) < 2:
         return None
     return metadata.get("conference_order")
+
+
+def foldover_center_runs(
+    coded_matrix: np.ndarray, factors: list[Factor], half: int, n_blocks: int, n_replicates: int
+) -> int:
+    """Return the center runs a definitive screening design in blocks takes when ``n_center_points`` is not given.
+
+    One a block with numeric factors only (Jones and Nachtsheim 2016). With categorical factors,
+    its own center runs and the mirrored pairs of center runs that every square needs to be
+    estimable beside the blocks (:func:`~process_improve.experiments._blocking.foldover_center_pairs`).
+    """
+    numeric = np.array([f.type.value != "categorical" for f in factors])
+    if numeric.all():
+        return n_blocks
+    codes = _numeric_codes(coded_matrix, factors)
+    own = ~codes[:, numeric].any(axis=1)
+    runs = np.vstack([replicate_design(codes[~own], n_replicates), codes[own]])
+    return int(own.sum()) + 2 * foldover_center_pairs(runs, half, n_blocks, numeric)
 
 
 def _assign_blocks(
@@ -362,7 +385,7 @@ def _assign_blocks(
     if design_type in ("full_factorial", "fractional_factorial") and is_regular_two_level(numeric):
         return confounding_blocks(numeric, n_blocks, [f.name for f in factors])
     if half:
-        return foldover_blocks(numeric, half, n_blocks, rng)
+        return foldover_blocks(numeric, half, n_blocks, rng, np.array([f.type.value != "categorical" for f in factors]))
     return exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
 
 
