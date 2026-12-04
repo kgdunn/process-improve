@@ -438,14 +438,14 @@ def _pretty_term(term: str) -> str:
 class CorrelationMapPlot(BasePlot):
     """Correlation, from -1 to +1, between a design's main effects, squares and two-factor interactions.
 
-    One row and one column per term, in three blocks divided by lines: the main
-    effects, the squares, then the two-factor interactions, whether or not a model
-    includes them. The colors run from blue at -1, through near white at 0, to red
-    at +1: a strongly colored cell off the diagonal is a pair of terms the design
-    finds hard to tell apart, and its color says whether the two move the same way
-    or opposite ways. A blank row and column is a term that does not vary in the
-    design (each square of a two-level design), so it has no correlation. The
-    largest size among the squares and interactions is the "max |r|" of
+    The terms are grouped into main effects, varying squares, then two-factor
+    interactions, whether or not a model includes them. The colors run from blue
+    at -1, through near white at 0, to red at +1: a strongly colored cell off the
+    diagonal is a pair of terms the design finds hard to tell apart, and its color
+    says whether the two move the same way or opposite ways. Squares that do not
+    vary, including squares of factors coded only -1 and +1, are omitted. Other
+    nonvarying terms remain visible with blank cells. The largest absolute
+    correlation among the squares and interactions is the "max |r|" of
     :func:`~process_improve.experiments.compare.compare_designs`.
 
     A categorical factor of two levels is one column, its levels in sorted order
@@ -488,16 +488,22 @@ class CorrelationMapPlot(BasePlot):
         runs, _ = _coded_runs(df, _categorical_levels([df]))
         categorical = np.array([name in labelled for name in factors])
         frame = _correlations(runs, factors, categorical)
+        k = len(factors)
+        square_block = slice(k, 2 * k - len(labelled))
+        # The correlation routine marks constant columns with NaN, including on the diagonal.
+        varying_squares = frame.iloc[:, square_block].notna().any(axis=0).to_numpy()
+        keep = np.ones(len(frame), dtype=bool)
+        keep[square_block] = varying_squares
+        frame = frame.loc[keep, keep]
         labels = [_pretty_term(term) for term in frame.columns]
         matrix = [[None if math.isnan(v) else float(v) for v in row] for row in frame.to_numpy()]
-        k, n = len(factors), len(labels)
-        squares = k - len(labelled)
+        n, squares = len(labels), int(varying_squares.sum())
 
         # Categories run up the y axis, so the terms are listed bottom-up to read top-down, as a matrix does.
         layer = LayerSpec(
             mark=MarkType.heatmap,
             data=[],
-            name="|r|",
+            name="r",
             style={
                 "x_grid": labels,
                 "y_grid": labels[::-1],
@@ -517,7 +523,7 @@ class CorrelationMapPlot(BasePlot):
         panel = PanelSpec(layers=[layer], annotations=annotations, title="Correlation Map", width=560, height=520)
         return ChartSpec(
             panels=[panel],
-            title="Correlation Map: |r| between main effects, squares and interactions",
+            title="Correlation Map: signed r between main effects, squares and interactions",
             plot_type="correlation_map",
             metadata={
                 "n_points": len(df),

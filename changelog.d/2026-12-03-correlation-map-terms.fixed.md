@@ -1,0 +1,1 @@
+- **Correlation maps.** The chart labels the signed correlation as `r` rather than `|r|`, and omits the rows and columns for squares that do not vary.
