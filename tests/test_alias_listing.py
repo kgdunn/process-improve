@@ -87,3 +87,9 @@ def test_one_letter_names_keep_the_textbook_form() -> None:
     design = _half(["E=ABCD"])
     assert design.metadata["generators_used"] == ["E=ABCD"]
     assert evaluate_design(design, metric="defining_relation")["defining_relation"] == ["I=ABCDE"]
+
+
+@pytest.mark.parametrize(("given", "written"), [("D=A*B*C", "D=ABC"), ("D=-A:B:C", "D=-ABC"), ("D = AB", "D=AB")])
+def test_a_generator_may_be_written_with_stars_or_colons(given: str, written: str) -> None:
+    design = _half([given], names="ABCD")
+    assert design.metadata["generators_used"] == [written]
