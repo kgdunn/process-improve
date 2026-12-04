@@ -139,3 +139,7 @@ than a new design:
 
 This is the payoff for staging the budget: the second stage builds on the
 first instead of replacing it.
+
+Show the user what was added: `visualize_doe` with `plot_type="design_points"`
+and the output of `augment_design` as `analysis_results` draws the original and
+the added runs over each pair of factors, with the number of runs at each place.

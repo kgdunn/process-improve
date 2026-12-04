@@ -64,7 +64,9 @@ def visualize_doe(  # noqa: PLR0913
         bounded by ``low`` alone, ``"minimize"`` by ``high`` alone). ``"overlay"`` also
         takes ``{"optimization": {"responses": [...]}}``, each response a dict of its
         ``name``, its ``coefficients`` and the ``low`` and ``high`` it must be within,
-        either of which may be left out.
+        either of which may be left out. ``"design_points"`` takes the output of
+        :func:`~process_improve.experiments.augment_design`, and tells its original runs
+        from the runs it added.
     design_data : list[dict] or None
         Raw design matrix as a list of row-dicts.  Used when
         *analysis_results* is not provided (e.g. main-effects from raw
@@ -130,6 +132,8 @@ def visualize_doe(  # noqa: PLR0913
           drawn in. *hold_values* and *design_data* stay in coded units.
         - ``overlays``, for ``"contour"``: any of ``"stationary_point"`` and
           ``"canonical_axes"``, from the canonical analysis of a second-order model.
+        - ``color_by``, for ``"design_points"``: the column of *design_data* whose values
+          group the runs, such as ``"Block"``.
 
     Returns
     -------

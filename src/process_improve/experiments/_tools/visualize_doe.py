@@ -40,6 +40,7 @@ class VisualizeDoeInput(BaseModel):
         "fds_plot",
         "power_curve",
         "correlation_map",
+        "design_points",
         "ternary",
         "cox_trace",
     ] = Field(
@@ -100,6 +101,13 @@ class VisualizeDoeInput(BaseModel):
             "1 - confidence_level. A run beyond the simultaneous limit is an outlier at that level."
         ),
     )
+    color_by: str | None = Field(
+        None,
+        description=(
+            "For design_points: the column of design_data whose values group the runs, such as 'Block'. "
+            "Without it the runs are grouped as original and added (of an augment_design result), or by Block."
+        ),
+    )
     backend: Literal["both", "plotly", "echarts"] = Field(
         "both",
         description="Which rendering backend(s) to include in output.",
@@ -110,7 +118,7 @@ class VisualizeDoeInput(BaseModel):
     name="visualize_doe",
     description=(
         "Generate DOE visualizations from analysis results or design data. "
-        "Supports 25 plot types: significance plots (pareto, half_normal, daniel), "
+        "Supports 26 plot types: significance plots (pareto, half_normal, daniel), "
         "factor-effect plots (main_effects, interaction, perturbation), "
         "diagnostic plots (actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order, "
         "box_cox), "
@@ -118,6 +126,8 @@ class VisualizeDoeInput(BaseModel):
         "cube plot (cube_plot), square plot (square_plot), "
         "optimization plots (desirability_contour, overlay, ridge_trace, steepest_ascent_path), "
         "design-quality plots (fds_plot, power_curve, correlation_map), "
+        "the runs over each pair of factors (design_points: colored by block, or as the original and the added "
+        "runs when analysis_results is the result of augment_design), "
         "and plots of a mixture model (ternary: the fitted response over a triangle of three components; "
         "cox_trace: along each component's Cox direction). "
         "Returns both Plotly and ECharts configurations for dual-backend rendering. "
@@ -143,6 +153,8 @@ def visualize_doe_tool(spec: VisualizeDoeInput) -> dict[str, Any]:
     try:
         from process_improve.experiments.visualization import visualize_doe  # noqa: PLC0415
 
+        # An option of one plot type is passed on only when given, as the others refuse it.
+        options: dict[str, Any] = {} if spec.color_by is None else {"color_by": spec.color_by}
         result = visualize_doe(
             plot_type=spec.plot_type,
             analysis_results=spec.analysis_results,
@@ -154,6 +166,7 @@ def visualize_doe_tool(spec: VisualizeDoeInput) -> dict[str, Any]:
             confidence_level=spec.confidence_level,
             studentized=spec.studentized,
             backend=spec.backend,
+            **options,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

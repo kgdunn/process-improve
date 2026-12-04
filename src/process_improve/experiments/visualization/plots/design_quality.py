@@ -1,4 +1,4 @@
-"""Design-quality plots: FDS (fraction of design space), power curve and correlation map.
+"""Design-quality plots: FDS (fraction of design space), power curve and correlation map; and the runs themselves.
 
 These plots assess the quality of an experimental design *before*
 running experiments.  They help practitioners evaluate whether the
@@ -39,7 +39,7 @@ from process_improve.experiments.evaluate import (
     evaluate_design,
 )
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.visualization.colors import DOE_PALETTE, diverging_colorscale
+from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS, diverging_colorscale
 from process_improve.visualization.spec import (
     Annotation,
     ChartSpec,
@@ -526,3 +526,185 @@ class CorrelationMapPlot(BasePlot):
                 "max_abs_r_second_order": _largest_second_order_r(frame, k),
             },
         )
+
+
+# ---------------------------------------------------------------------------
+# The runs themselves
+# ---------------------------------------------------------------------------
+
+#: The symbol of each group's runs, in turn: a second cue beside the color.
+_GROUP_SYMBOLS = ("circle", "diamond", "square", "triangle-up", "cross", "x")
+
+#: How far apart the markers of two groups at one place are drawn, as a fraction of half the axis's range:
+#: about a marker's width in a panel of three across a figure of the default size.
+_DODGE = 0.12
+
+#: The column that holds each run's group while the plot is built.
+_GROUP = "_group"
+
+
+@register_plot("design_points")
+class DesignPointsPlot(BasePlot):
+    """The runs of a design over each pair of its factors: where they are, how many, and of which group.
+
+    A design in k factors is a set of points in k dimensions. This plot is its projection
+    onto each pair of factors, a panel for each pair. A marker is one place of a panel; the
+    number of runs there is in its tooltip and, when more than one, written in it.
+
+    The runs are colored by group, from the first of these that applies:
+
+    - ``color_by`` names a column of ``design_data``, such as ``"Block"``;
+    - ``analysis_results`` is the result of
+      :func:`~process_improve.experiments.augment_design`: its original runs and the runs
+      it added, and ``design_data`` is not needed;
+    - the design has a ``Block`` column of more than one block;
+    - one group of all the runs.
+
+    Where runs of several groups are at one place of a panel, their markers are side by side.
+
+    Parameters
+    ----------
+    color_by : str or None
+        The column of the design whose values group the runs.
+
+    Notes
+    -----
+    The factors are ``factors_to_plot``, or else every numeric column except the response,
+    the grouping column, ``RunOrder``, ``Block`` and ``WholePlot``. A categorical factor is
+    not drawn. The metadata's ``projections`` gives, for each pair, the number of distinct
+    places and the fewest and the most runs at one: the two are equal when the projection
+    is balanced, as every pair of a two-level fractional factorial is.
+    """
+
+    def __init__(self, *, color_by: str | None = None, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        self.color_by = color_by
+
+    def to_spec(self) -> ChartSpec:
+        """Build the ChartSpec: a panel of the runs for each pair of factors.
+
+        Returns
+        -------
+        ChartSpec
+
+        Raises
+        ------
+        ValueError
+            If ``color_by`` is not a column of the design, or ``factors_to_plot`` names
+            a column that is not numeric.
+        """
+        runs = pd.DataFrame(self.analysis_results.get("augmented_design") or self.design_data)
+        if runs.empty:
+            return ChartSpec(title="Design Points - no design data")
+        grouped_by, groups = self._groups(runs)
+        factors = self._factors(runs)
+        if len(factors) < 2:
+            return ChartSpec(title="Design Points - need at least 2 numeric factors")
+
+        names = list(dict.fromkeys(groups))
+        runs = runs.assign(**{_GROUP: pd.Categorical(groups, categories=names)})
+        pairs = [(a, b) for i, a in enumerate(factors) for b in factors[i + 1 :]]
+        panels: list[PanelSpec] = []
+        projections: list[dict[str, Any]] = []
+        for pair in pairs:
+            panel, projection = self._panel(runs, pair, names, in_legend=not panels)
+            panels.append(panel)
+            projections.append(projection)
+
+        return ChartSpec(
+            panels=panels,
+            title=f"Design points: {len(runs)} runs over {len(factors)} factors",
+            plot_type="design_points",
+            layout="grid" if len(panels) > 1 else "single",
+            columns=min(3, len(panels)),
+            metadata={
+                "factors": factors,
+                "n_runs": len(runs),
+                "grouped_by": grouped_by,
+                "groups": {name: int((runs[_GROUP] == name).sum()) for name in names},
+                "projections": projections,
+            },
+        )
+
+    def _groups(self, runs: pd.DataFrame) -> tuple[str | None, list[str]]:
+        """Return what groups the runs (a column, ``"augmentation"`` or None) and the name of each run's group."""
+        if self.color_by is not None:
+            if self.color_by not in runs.columns:
+                raise ValueError(
+                    f"color_by names {self.color_by!r}, which is not a column of the design; "
+                    f"its columns are {', '.join(map(repr, runs.columns))}."
+                )
+            return self.color_by, [f"{self.color_by} {value}" for value in runs[self.color_by]]
+        if "augmented_design" in self.analysis_results:
+            # ``augment_design`` puts the runs it adds after the runs it was given.
+            n_before = int(self.analysis_results.get("n_runs_before", len(runs)))
+            return "augmentation", ["Original runs"] * n_before + ["Added runs"] * (len(runs) - n_before)
+        if BLOCK_COL in runs.columns and len(set(runs[BLOCK_COL])) > 1:
+            return BLOCK_COL, [f"{BLOCK_COL} {value}" for value in runs[BLOCK_COL]]
+        return None, ["Runs"] * len(runs)
+
+    def _factors(self, runs: pd.DataFrame) -> list[str]:
+        """Return the numeric factors to draw: those asked for, or every numeric column that is a factor."""
+        if self.factors_to_plot:
+            for name in self.factors_to_plot:
+                if name not in runs.columns or not pd.api.types.is_numeric_dtype(runs[name]):
+                    raise ValueError(f"factors_to_plot names {name!r}, which is not a numeric column of the design.")
+            return list(dict.fromkeys(self.factors_to_plot))
+        left_out = {self.response_column, self.color_by, *_RUN_COLUMNS}
+        return [c for c in runs.columns if c not in left_out and pd.api.types.is_numeric_dtype(runs[c])]
+
+    def _panel(
+        self, runs: pd.DataFrame, pair: tuple[str, str], names: list[str], *, in_legend: bool
+    ) -> tuple[PanelSpec, dict[str, Any]]:
+        """Return the panel of one pair of factors, and what its projection holds."""
+        a, b = pair
+        titles = [self.factor_labels.get(name) or name for name in pair]
+        places = runs.groupby([a, b, _GROUP], observed=True).size().rename("n_runs").reset_index()
+        # The markers of several groups at one place are side by side, in the legend's order.
+        at_place = places.groupby([a, b])[_GROUP]
+        slot = at_place.cumcount() - (at_place.transform("size") - 1) / 2
+        half_range = (runs[a].max() - runs[a].min()) / 2 or 1.0
+        places["x"] = places[a] + slot * _DODGE * half_range
+
+        def point(row: Any) -> dict[str, Any]:  # noqa: ANN401
+            where = f"{titles[0]}: {row[a]:g}<br>{titles[1]}: {row[b]:g}"
+            return {
+                "x": float(row["x"]),
+                "y": float(row[b]),
+                "n_runs": int(row["n_runs"]),
+                "text": str(row["n_runs"]),
+                "hover": f"{where}<br>{row[_GROUP]}<br>runs: {row['n_runs']}",
+            }
+
+        x, y = Encoding(field="x", title=titles[0]), Encoding(field="y", title=titles[1])
+        layers = []
+        for position, name in enumerate(names):
+            # A white face, so that the number of runs reads on it, and an edge in the group's color.
+            style = {
+                "size": 14,
+                "symbol": _GROUP_SYMBOLS[position % len(_GROUP_SYMBOLS)],
+                "hover_field": "hover",
+                "edge_color": FACTOR_COLORS[position % len(FACTOR_COLORS)],
+                "edge_width": 2.5,
+                # One legend entry for a group, which shows and hides it in every panel.
+                "show_legend": in_legend,
+                "legend_group": name,
+            }
+            data = [point(row) for _, row in places[places[_GROUP] == name].iterrows()]
+            layers.append(
+                LayerSpec(mark=MarkType.scatter, data=data, x=x, y=y, name=name, color="#ffffff", style=style)
+            )
+        repeated = [point(row) for _, row in places[places["n_runs"] > 1].iterrows()]
+        if repeated:
+            style = {"position": "middle center", "size": 9, "show_legend": False}
+            layers.append(LayerSpec(mark=MarkType.text, data=repeated, x=x, y=y, name="Number of runs", style=style))
+
+        at_one_place = runs.groupby([a, b]).size()
+        projection = {
+            "factors": [a, b],
+            "n_places": len(at_one_place),
+            "fewest_runs_at_a_place": int(at_one_place.min()),
+            "most_runs_at_a_place": int(at_one_place.max()),
+        }
+        panel = PanelSpec(layers=layers, title=f"{titles[0]} x {titles[1]}", x_title=titles[0], y_title=titles[1])
+        return panel, projection

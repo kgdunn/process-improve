@@ -551,6 +551,63 @@ A definitive screening design keeps every main effect clear of the other terms, 
 its first block row and column are empty off the diagonal; its second-order terms
 are correlated with each other.
 
+.. _design-points-plot:
+
+The runs over each pair of factors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``design_points`` plot draws a design's runs over each pair of its factors, one panel
+a pair. A marker is a place that was run, and holds the number of runs there when it is
+more than one. The chart's metadata counts each panel:
+
+.. code-block:: python
+
+   import itertools
+
+   import pandas as pd
+
+   from process_improve.experiments import augment_design
+   from process_improve.experiments.visualization import visualize_doe
+
+   # A half fraction of four factors, of resolution IV: D = ABC.
+   half = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+   half["D"] = half["A"] * half["B"] * half["C"]
+   chart = visualize_doe(plot_type="design_points", design_data=half.to_dict("records"))
+   panels = chart["data"]["metadata"]["projections"]
+   print(len(panels), {(p["n_places"], p["fewest_runs_at_a_place"], p["most_runs_at_a_place"]) for p in panels})
+   # 6 {(4, 2, 2)}
+
+Each of the six panels holds the four corners, twice each: over any two of its factors, the
+fraction is a full factorial that was run twice. A panel with a corner that was not run, or
+with most of its runs at one place, shows what the table of runs does not.
+
+The runs are grouped, by marker and by color, from the first of these that applies:
+
+- ``color_by``, a column of the design: the day, the operator, the lot;
+- **the original and the added runs**, when ``analysis_results`` is the output of
+  :func:`~process_improve.experiments.augment_design`;
+- the design's ``Block`` column, when it holds more than one block.
+
+.. code-block:: python
+
+   cube = half[["A", "B", "C"]]
+   grown = augment_design(cube, "upgrade_to_rsm")
+   chart = visualize_doe(plot_type="design_points", analysis_results=grown)
+   drawn = chart["data"]["metadata"]
+   print(drawn["grouped_by"], drawn["groups"])
+   # augmentation {'Original runs': 8, 'Added runs': 11}
+   a_b = drawn["projections"][0]
+   print(a_b["factors"], a_b["n_places"], a_b["most_runs_at_a_place"])            # ['A', 'B'] 9 7
+
+   chart = visualize_doe(plot_type="design_points", design_data=grown["augmented_design"])
+   print(chart["data"]["metadata"]["groups"])                                     # {'Block 1': 8, 'Block 2': 11}
+
+Over A and B the 19 runs are at 9 places, and 7 of the added runs are at the center: the
+center runs, and the two axial runs of C, which differ only in C. Two groups with runs at
+one place are drawn side by side there, each with its own number of runs.
+
+``factors_to_plot`` keeps the panels to the factors it names.
+
 Testing an analysis on a known process
 --------------------------------------
 

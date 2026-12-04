@@ -309,6 +309,8 @@ class PlotlyAdapter(AbstractAdapter):
             text=hover_text,
             hoverinfo="text" if hover_text is not None else layer.style.get("hoverinfo"),
             showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
+            # Layers of one group, in several panels, are shown and hidden together by one legend entry.
+            legendgroup=layer.style.get("legend_group"),
         )
 
     def _contour_trace(self, layer: LayerSpec) -> go.Contour:

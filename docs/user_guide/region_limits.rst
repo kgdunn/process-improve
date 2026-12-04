@@ -303,7 +303,9 @@ limits allow, with the runs already made held fixed:
 
 The run at 200 degC and 3 bar breaks the limit. It is kept as given, with a warning, and
 no new run joins it there. The region's factors give the coding: their low and high are
-the design's -1 and +1, and the region holds exactly the design's factors.
+the design's -1 and +1, and the region holds exactly the design's factors. The
+``design_points`` plot of ``added`` draws the runs made and the runs added
+(:ref:`design-points-plot`).
 
 The other kinds of augmentation keep to the region too:
 
