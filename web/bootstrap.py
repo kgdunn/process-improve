@@ -1951,7 +1951,7 @@ def make_design(spec: dict) -> dict:
     kwargs = _design_options(spec, design_type)
     if kwargs.get("hard_to_change"):
         _check_hard_to_change(kwargs)
-    made, asked = _library_arguments(factors, kwargs)
+    made, asked = _library_arguments(factors, kwargs, design_type)
     # The limits are passed apart from the options, which hold one design's settings, as the comparison reuses them.
     result = generate_design(made, design_type=design_type, **asked, **({"constraints": expressions} if limits else {}))
 
@@ -2754,15 +2754,22 @@ def _designed_model(design_type: str, resolution: int | None, factors: list[Fact
     return DESIGNS[design_type]["model"]
 
 
-def _library_arguments(factors: list[Factor], kwargs: dict[str, Any]) -> tuple[list[Factor], dict[str, Any]]:
+def _library_arguments(
+    factors: list[Factor], kwargs: dict[str, Any], design_type: str
+) -> tuple[list[Factor], dict[str, Any]]:
     """Return the factors and keyword arguments ``generate_design`` takes for a design's page options.
 
     The options are what the specification stores. Each one is a keyword argument of the
     library but ``n_levels``, a Taguchi array's levels: at three, each numeric factor is given
     its low, center and high values as its ``levels``, which the library reads as a
-    three-level factor, and a categorical factor keeps its two labels.
+    three-level factor, and a categorical factor keeps its two labels. The page's ``budget`` is
+    the runs of one copy of the design, and the library's counts every run, an OMARS design's
+    center run made once (python.js's ``libraryOptions`` does the same).
     """
     asked = {key: value for key, value in kwargs.items() if key != "n_levels"}
+    if asked.get("budget") and (replicates := asked.get("n_replicates", 1)) > 1:
+        once = 1 if design_type == "omars" else 0
+        asked["budget"] = (asked["budget"] - once) * replicates + once
     if kwargs.get("n_levels", TAGUCHI_LEVELS[0]) == TAGUCHI_LEVELS[0]:  # the low and the high, as every design here
         return factors, asked
     made = []

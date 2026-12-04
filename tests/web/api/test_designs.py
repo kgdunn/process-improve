@@ -290,6 +290,15 @@ def test_an_optimal_design_s_runs_are_counted_before_it_is_replicated(api):
     assert "needs at least 7 runs" in api.error("api_make_design", {**spec, "budget": 5, "n_replicates": 2})
 
 
+def test_an_omars_design_makes_its_center_run_once_when_replicated(api):
+    """The page's runs are one copy of the design: made twice, but for the center run, made once (#1636)."""
+    spec = {"design_type": "omars", "factors": FACTORS}
+    once = api.ok("api_make_design", spec)
+    twice = api.ok("api_make_design", {**spec, "n_replicates": 2})
+    assert twice["n_runs"] == 2 * once["n_runs"] - 1
+    assert twice["spec"]["options"]["budget"] == once["spec"]["options"]["budget"], "the page keeps its own runs"
+
+
 # --------------------------------------------------------------------------- a CCD's axial distance as a number
 def test_a_ccd_takes_an_axial_distance_typed_as_a_number(api):
     spec = {"design_type": "ccd", "factors": FACTORS[:2], "n_center_points": 3, "alpha": 1.4}

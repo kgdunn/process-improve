@@ -204,6 +204,8 @@ def test_results_typed_in_are_listed_in_run_order_with_none_for_runs_to_do(api, 
             "factors": [*FACTORS, {"name": "Supplier", "low": "A", "high": "B", "units": ""}],
             "n_levels": 3,
         },
+        {"design_type": "d_optimal", "factors": FACTORS, "model_type": "interactions", "budget": 10, "n_replicates": 2},
+        {"design_type": "omars", "factors": FACTORS, "n_replicates": 2},
     ],
     ids=[
         "blocks confounding an interaction",
@@ -212,6 +214,8 @@ def test_results_typed_in_are_listed_in_run_order_with_none_for_runs_to_do(api, 
         "a categorical factor, in blocks",
         "a Taguchi L4, replicated",
         "a Taguchi L18 at three levels, with a categorical factor",
+        "an optimal design of 10 runs, replicated",
+        "an OMARS design, replicated with its center run made once",
     ],
 )
 def test_the_python_shown_reproduces_blocks_replicates_and_a_typed_axial_distance(api, node, spec):

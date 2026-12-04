@@ -804,6 +804,61 @@ def _total_runs(
     return (n_rows - n_own) * n_replicates + n_own * own_copies + extra_center_points
 
 
+def _replicate_budget(
+    design_type: str,
+    budget: int | None,
+    factors: list[Factor],
+    n_center_points: int | None,
+    n_replicates: int,
+    n_blocks: int | None,
+    categorical_method: str,
+) -> int | None:
+    """Return the budget that sizes one replicate of a design that the budget sizes.
+
+    ``budget`` counts every run of the finished design: each replicate, and the center runs made
+    once (#1636). The design is built once and then replicated, so it is built for
+    ``(budget - center runs) // n_replicates`` runs, plus the center runs it holds itself. A design
+    type of fixed size takes the budget as given; the finished design is checked against it.
+    """
+    if budget is None or design_type in _FIXED_SIZE:
+        return budget
+    if design_type not in _OWN_CENTER_RUNS:
+        return budget // n_replicates
+    if design_type == "dsd":
+        from process_improve.experiments.designs_response_surface import _dsd_centre_runs  # noqa: PLC0415
+
+        categorical = [f.type == FactorType.categorical for f in factors]
+        own = _dsd_centre_runs(sum(categorical), categorical_method)
+        copies = own_center_copies({"categorical_method": categorical_method}, n_replicates)
+        if n_center_points is None and (n_blocks or 1) > 1 and not any(categorical):
+            # One center run a block (foldover_center_runs). shortcut: the center pairs that blocks need with
+            # categorical factors are known only once the design is built, so a budget they overrun is refused
+            # rather than met by a smaller design; build again with the overrun taken off if users ask for it.
+            n_center_points = n_blocks
+    else:  # an OMARS design built to a budget holds all its center runs (``center_runs``)
+        own, copies = max(n_center_points or 1, 1), 1
+    center_runs = max(n_center_points or 0, copies * own)
+    return (budget - center_runs) // n_replicates + own
+
+
+def _dispatch_to_budget(
+    dispatch_fn: Callable[..., tuple[np.ndarray, dict]],
+    factors: list[Factor],
+    dispatch_kwargs: dict[str, Any],
+    budget: int | None,
+) -> tuple[np.ndarray, dict]:
+    """Build the design, and name the caller's budget when the part of it for one replicate is refused."""
+    try:
+        return dispatch_fn(factors, **dispatch_kwargs)
+    except ValueError as err:
+        if dispatch_kwargs["budget"] == budget:
+            raise
+        raise ValueError(
+            f"{err} Here budget={dispatch_kwargs['budget']} is the part of budget={budget} for one of "
+            f"n_replicates={dispatch_kwargs['n_replicates']} replicate(s), after the center runs made once."
+        ) from err
+
+
 def _extra_center_points(
     design_type: str,
     n_center_points: int | None,
@@ -985,12 +1040,15 @@ def generate_design(  # noqa: PLR0913
         Maximum number of runs the experimenter can afford, center points and
         replicates included. The optimal, mixture, space-filling and supersaturated
         designs, and OMARS with a budget, are built to it (OMARS to the largest
-        foldover size within it). A fractional factorial without *generators* is the
-        minimum-aberration fraction of the largest power of two of runs that fits, at
-        most the half fraction, with a ``UserWarning`` when that is fewer runs than the
-        budget leaves; with *resolution* as well, it must reach it. A family whose size
-        the design structure fixes (full factorials, a fraction from *generators*,
-        Plackett-Burman, Box-Behnken, CCD, Taguchi) raises
+        foldover size within it). With *n_replicates*, a design the budget sizes is
+        built for one replicate, ``(budget - center runs made once) // n_replicates``
+        runs, and then replicated; ``ValueError`` is raised when the finished design,
+        with the center runs that blocks add, has more runs than *budget*. A fractional
+        factorial without *generators* is the minimum-aberration fraction of the largest
+        power of two of runs that fits, at most the half fraction, with a ``UserWarning``
+        when that is fewer runs than the budget leaves; with *resolution* as well, it
+        must reach it. A family whose size the design structure fixes (full factorials,
+        a fraction from *generators*, Plackett-Burman, Box-Behnken, CCD, Taguchi) raises
         ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
@@ -1240,7 +1298,9 @@ def generate_design(  # noqa: PLR0913
 
     # Build kwargs for the dispatch handler
     dispatch_kwargs: dict[str, Any] = {
-        "budget": budget,
+        "budget": _replicate_budget(
+            design_type, budget, factors, n_center_points, n_replicates, n_blocks, categorical_method
+        ),
         "n_center_points": _default_center_points(factors) if n_center_points is None else n_center_points,
         "center_runs": max(n_center_points or 1, 1),
         "resolution": resolution,
@@ -1269,7 +1329,7 @@ def generate_design(  # noqa: PLR0913
         "center_runs_per_block": center_runs_per_block,
     }
 
-    coded_matrix, meta = dispatch_fn(factors, **dispatch_kwargs)
+    coded_matrix, meta = _dispatch_to_budget(dispatch_fn, factors, dispatch_kwargs, budget)
     _note_alpha_chosen(meta, alpha_given, alpha)
     _refuse_unenforced_rules(factors, constraints, design_type, meta)
     if constraints and not meta.get("constraints_enforced"):
@@ -1403,8 +1463,8 @@ def _refuse_optimal_only_arguments(
 
 
 def _refuse_over_budget(design_type: str, n_runs: int, budget: int) -> None:
-    """Raise when a design type of fixed size needs more runs than the budget."""
-    if design_type in _FIXED_SIZE and n_runs > budget:
+    """Raise when the finished design needs more runs than the budget: a design type of fixed size, or blocks' runs."""
+    if n_runs > budget:
         raise ValueError(
             f"design_type={design_type!r} gives {n_runs} runs (center points and replicates included), more than "
             f"budget={budget}. Use fewer center points or replicates, a smaller design, or design_type=None to "
@@ -1440,5 +1500,5 @@ def _auto_design(factors: list[Factor], options: dict[str, Any]) -> tuple[str, i
         # two-factor interactions), not the half fraction (512 runs for 10 factors).
         resolution = 4
     if design_type == "d_optimal" and budget is not None:
-        model_type = _model_that_fits(factors, model_type, budget)
+        model_type = _model_that_fits(factors, model_type, budget // options["overhead"].n_replicates)
     return design_type, resolution, model_type

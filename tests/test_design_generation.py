@@ -741,6 +741,60 @@ class TestCentreRunsAndReplicates:
             generate_design(_continuous_factors(3, "ABC"), "full_factorial", budget=18, n_replicates=2)
 
 
+class TestTheBudgetCountsEveryRun:
+    """``budget`` is the most runs the finished design has, replicates and center runs included (#1636)."""
+
+    @staticmethod
+    def _distinct_runs(result, names: str) -> np.ndarray:
+        return np.unique(result.design[list(names)].to_numpy(dtype=float).round(9), axis=0)
+
+    @pytest.mark.parametrize(
+        ("design_type", "n_own_centre_runs", "n_runs"),
+        [("dsd", 1, 25), ("omars", 1, 29), ("d_optimal", 0, 30), ("i_optimal", 0, 30), ("sobol", 0, 30)],
+    )
+    def test_each_replicate_is_the_design_for_its_part_of_the_budget(
+        self, design_type: str, n_own_centre_runs: int, n_runs: int
+    ) -> None:
+        """Two replicates in 30 runs: the design for 15 runs, its own center run made once.
+
+        The DSD is the 13-run design of order 6 (order 8 needs 2 x 16 + 1 = 33 runs), and the OMARS
+        design has 14 runs beside its center run. Each was built for 30 runs and then doubled.
+        """
+        factors = _continuous_factors(4, "ABCD")
+        replicated = generate_design(factors, design_type, budget=30, n_replicates=2, random_state=1)
+        once = generate_design(factors, design_type, budget=15, random_state=1)
+        assert replicated.n_runs == n_runs == 2 * once.n_runs - n_own_centre_runs
+        np.testing.assert_array_equal(self._distinct_runs(replicated, "ABCD"), self._distinct_runs(once, "ABCD"))
+
+    @pytest.mark.parametrize(("budget", "order"), [(13, 4), (15, 6)])
+    def test_a_dsd_counts_the_center_runs_it_is_given(self, budget: int, order: int) -> None:
+        """Three center runs: order 6 (12 fold-over runs) needs 15 runs, so 13 runs hold order 4 (8 runs)."""
+        result = generate_design(_continuous_factors(4, "ABCD"), "dsd", budget=budget, n_center_points=3)
+        assert result.metadata["conference_order"] == order
+        assert result.n_runs == 2 * order + 3 <= budget
+
+    def test_a_dsd_in_blocks_counts_a_center_run_for_each_block(self) -> None:
+        """Three blocks of the order-6 DSD and a center run in each are 15 runs; order 8 would need 19."""
+        result = generate_design(_continuous_factors(4, "ABCD"), "dsd", budget=17, n_blocks=3, random_state=1)
+        assert result.n_runs == 15
+        assert result.metadata["conference_order"] == 6
+
+    def test_an_automatically_chosen_optimal_design_counts_the_replicates(self) -> None:
+        """The 24-run factorial does not fit twice in 20 runs, so a D-optimal design of 10 runs is made twice."""
+        factors = [
+            *_continuous_factors(3, "ABC"),
+            Factor(name="Z", type=FactorType.categorical, levels=["a", "b", "c"]),
+        ]
+        result = generate_design(factors, budget=20, n_replicates=2, random_state=1)
+        assert result.design_type == "d_optimal"
+        assert result.n_runs == 20
+
+    def test_a_budget_too_small_for_one_replicate_names_the_whole_budget(self) -> None:
+        """Eight runs in two replicates leave four for each, fewer than the 11 coefficients of the model."""
+        with pytest.raises(ValueError, match=r"budget=4 is the part of budget=8 for one of n_replicates=2"):
+            generate_design(_continuous_factors(4, "ABCD"), "d_optimal", budget=8, n_replicates=2)
+
+
 class TestOrthogonalAlpha:
     """The axial distance that makes a CCD's squared columns orthogonal."""
 
