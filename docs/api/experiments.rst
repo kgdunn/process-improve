@@ -29,6 +29,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_covariates
    :members: covariate_design, CovariateOptions
 
+.. automodule:: process_improve.experiments.msa
+   :members: msa_design
+
 .. automodule:: process_improve.experiments.designs_mixture
    :members: dispatch_mixture
 
