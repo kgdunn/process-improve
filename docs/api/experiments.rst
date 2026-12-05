@@ -117,7 +117,7 @@ Designed Experiments
    :show-inheritance:
 
 .. automodule:: process_improve.experiments.incomplete_blocks
-   :members: bibd_analysis
+   :members: balanced_incomplete_block_design, bibd_analysis
 
 .. automodule:: process_improve.experiments.variance_dispersion
    :members: variance_dispersion
