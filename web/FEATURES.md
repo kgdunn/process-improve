@@ -1079,11 +1079,12 @@ Also:
   or delete.
   [Show me](https://factori.al/?example=worked&show=library)
 - **Feedback.** Send it from the bar or the footer, or beside an analysis that failed. A list
-  shows what is sent.
+  shows what is sent. Learn also asks for it, under the answer of a study of your own.
   - *Details:* A link can open the form with a request written, as "Request it" does beside
     each design the app does not make yet. Nothing is sent until you press Send. The screenshot
     is shown small; "Look at it closely" shows it at the form's width, to read what it holds
-    before it goes.
+    before it goes. The ask in Learn is made until you answer it, with "Tell me what you think"
+    or "No thanks", and then not again in that browser; the worked example does not ask.
 - **A footer to scan.** What Factorial is in a sentence, a button to this list, links in named
   groups, what is kept on the device, and which version of the app you have. The links are
   Open the app, User guide, Design catalog, Is it accurate? and Learn experimental design,
@@ -1437,5 +1438,8 @@ The app does not have these, so do not describe it as having them.
   ([#1224](https://github.com/kgdunn/process-improve/issues/1224)).
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
+- A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
+  the app, the design catalog, the concept map and the multivariate workbench each say so and
+  how to turn it on, rather than wait for ever.
 - A language other than English.
 - Browsers other than Chromium in its automated tests.

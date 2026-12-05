@@ -4670,6 +4670,7 @@ function clearAnalysis() {
   ticket += 1;
   state.analysis = null;
   $("#analysis").hidden = true;
+  $("#ask-feedback").hidden = true;
   homeTerms();
   $("#printed").hidden = true;
   $("#py-analyse").hidden = true;
@@ -4775,6 +4776,38 @@ async function analyseRuns() {
   showWindow(); // last: the windows are judged through the what-if panel's settings
 }
 
+const ASKED_KEY = "factorial-feedback-asked";
+let feedbackAnswered = false; // on this visit: a browser that keeps nothing is asked again on the next
+
+/**
+ * Ask for feedback under the answer, once ``analyzed`` the reader's own study: not the worked example, and not once
+ * the reader has answered the ask, either way.
+ */
+function askForFeedback(analyzed) {
+  let kept = false;
+  try {
+    kept = localStorage.getItem(ASKED_KEY) !== null;
+  } catch {
+    /* storage refused: asked until it is answered on this visit */
+  }
+  $("#ask-feedback").hidden = !analyzed || state.example || feedbackAnswered || kept;
+}
+
+/**
+ * The reader answered the ask: it goes, and the focus moves to the bar's button, where feedback is always given. A
+ * yes opens Feedback from there (feedback.js, by the button's data-feedback), so the dialog, closed, returns to it.
+ */
+function answerAsk() {
+  feedbackAnswered = true;
+  try {
+    localStorage.setItem(ASKED_KEY, "answered");
+  } catch {
+    /* storage refused: asked again on the next visit */
+  }
+  $("#ask-feedback").hidden = true;
+  $("#feedback").focus();
+}
+
 /** A button that opens Feedback on the topic of an algorithm or a model, beside a result that went wrong. */
 function reportResult() {
   const button = el("button", "link", "Report this result");
@@ -4792,6 +4825,7 @@ function renderAnalysis(reply) {
   $("#to-learn").hidden = !reply.ok;
   $("#learn-report").hidden = !reply.ok;
   renderBadges();
+  askForFeedback(reply.ok);
   if (!reply.ok) {
     setStatus("The results could not be analyzed.", "error");
     showBoxCox(null);
@@ -11476,6 +11510,8 @@ $("#tour-end").onclick = () => {
   $("#tour-start").focus();
 };
 $("#bar-new").onclick = () => $("#new-study").click();
+$("#ask-feedback-yes").onclick = answerAsk;
+$("#ask-feedback-no").onclick = answerAsk;
 // A press always changes the results: the first simulates them, and one more draws new noise for the same
 // process. With the seed as it was, a second press gave the same results, and looked as if it did nothing.
 $("#simulate").onclick = () => {

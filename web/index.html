@@ -145,6 +145,20 @@
     </div>
   </nav>
 
+  <!-- Without JavaScript nothing here can start, as a script is what starts Python. The page says what to do,
+       rather than "Starting Python..." for ever, and style.css (scripting: none) hides the controls that would do
+       nothing. -->
+  <noscript>
+    <div class="banner noscript">
+      <h2>Factorial needs JavaScript</h2>
+      <p>Factorial runs Python inside your browser, and JavaScript is what starts it. JavaScript is off here, so the
+        app cannot start.</p>
+      <p>Turn JavaScript on for this site in your browser's settings, then reload the page. Your data still stays on
+        your device: the calculations run in your browser, not on a server.</p>
+      <p><a href="technical-details-how-factorial-works.html">How Factorial works</a> explains what runs where.</p>
+    </div>
+  </noscript>
+
   <!-- A first visit, and any visit with nothing kept in the browser (app.js start): a welcome before the question.
        It says what Factorial is for in a reader's own words, offers three ways in, and shows the round trip of a
        study as four steps, each in its stage's color (style.css --stage-*), so the colors mean something on every
@@ -913,6 +927,16 @@
              the repeated runs, and the reach of the runs. Each opens to a sentence and its statistic; one to look
              at is open already. -->
         <div id="checks" class="checks" role="group" aria-label="Checks of the answer" hidden></div>
+        <!-- An ask for feedback, under the answer of a study of the reader's own, when the app has just been of use
+             (app.js askForFeedback). The bar's button is an icon on a phone, and easy to miss. It is asked until
+             the reader answers it, either way, and never over the worked example. -->
+        <aside id="ask-feedback" class="banner ask-feedback" aria-labelledby="ask-feedback-title" hidden>
+          <p><b id="ask-feedback-title">Did Factorial help?</b> I wrote it, and I read every message. Tell me what
+            helped, what got in the way and what is missing: it decides what I improve next.</p>
+          <p class="actions"><button type="button" id="ask-feedback-yes" class="primary" data-feedback="general">Tell me
+            what you think</button>
+            <button type="button" id="ask-feedback-no" class="link">No thanks</button></p>
+        </aside>
         <div class="row">
           <label>Model
             <select id="model">
