@@ -214,7 +214,7 @@ class TestWhenBlocksAreAssignedAfterwards:
 
     def test_replicated_designs(self) -> None:
         """A replicated design is blocked after it is replicated."""
-        assert _blocked(2, 8, 2, n_replicates=2).metadata["blocking"]["method"] == "exchange"
+        assert _blocked(2, 16, 2, n_replicates=2).metadata["blocking"]["method"] == "exchange"
 
 
 class TestLimits:

@@ -638,7 +638,7 @@ class TestSplitPlotDesigns:
 
     def test_each_replicate_has_its_own_whole_plots(self) -> None:
         """A replicate is run again from scratch: twice the whole plots, and the metadata covers every run."""
-        single, double = _split_plot_design(budget=8), _split_plot_design(budget=8, n_replicates=2)
+        single, double = _split_plot_design(budget=8), _split_plot_design(budget=16, n_replicates=2)
         n_plots = single.metadata["n_whole_plots"]
         assert double.metadata["n_whole_plots"] == 2 * n_plots
         assert double.design["WholePlot"].tolist() == [

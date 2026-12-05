@@ -143,9 +143,17 @@ function factorList(factors, threeLevels = false, name = "factors", mixture = fa
 /** The factors a design sets once for a group of runs, a whole plot; null for a design with none. */
 const wholePlots = (spec) => (spec?.options?.hard_to_change?.length ? spec.options.hard_to_change : null);
 
-/** A design's options as generate_design takes them, and whether its numeric factors are at three levels. */
-function libraryOptions(options) {
+/**
+ * A design's options as generate_design takes them, and whether its numeric factors are at three levels. The page's
+ * budget is the runs of one copy of the design, and the library's counts every run, an OMARS design's center run
+ * made once (mirrors bootstrap._library_arguments).
+ */
+function libraryOptions(options, designType) {
   const { n_levels: levels, ...rest } = options || {};
+  if (rest.budget && rest.n_replicates > 1) {
+    const once = designType === "omars" ? 1 : 0;
+    rest.budget = (rest.budget - once) * rest.n_replicates + once;
+  }
   return { options: rest, threeLevels: levels === 3 };
 }
 
@@ -176,7 +184,7 @@ function spreadLines(budget) {
 
 /** Step 1: the design, as generate_design makes it, inside the limits on the settings when there are some. */
 export function designCode(spec) {
-  const { options, threeLevels } = libraryOptions(spec.options);
+  const { options, threeLevels } = libraryOptions(spec.options, spec.design_type);
   const limits = spec.constraints ?? [];
   if (spec.design_type === "given") {
     // Runs as given: the page made none of them, so step 1 holds the factors and step 2 the runs themselves.
@@ -2079,7 +2087,7 @@ export function cumulative(...steps) {
  */
 export function compareCode(factors, designs, model, limits = []) {
   const kept = limits.length ? ", constraints=constraints" : "";
-  const asked = designs.map((d) => libraryOptions(d.options));
+  const asked = designs.map((d) => libraryOptions(d.options, d.design_type));
   const lines = designs.map((d, i) => {
     const extra = kwargs(asked[i].options);
     const made = asked[i].threeLevels ? "three_levels" : "factors";

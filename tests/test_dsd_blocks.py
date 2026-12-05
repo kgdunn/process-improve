@@ -45,7 +45,7 @@ def _block_contrasts(runs: pd.DataFrame) -> np.ndarray:
 @pytest.mark.parametrize("seed", range(12))
 def test_blocks_are_orthogonal_to_every_main_effect_and_fake_factor(seed: int) -> None:
     """Eight fold-over pairs, six factors: seeds 3 and 10 gave |r| = 0.88 between the block and a fake factor."""
-    runs = _design(seed, budget=17, n_center_points=2)
+    runs = _design(seed, budget=18, n_center_points=2)
     x = runs[NAMES].to_numpy(dtype=float)
     contrasts = _block_contrasts(runs)
     assert np.abs(x.T @ contrasts).max() == 0
@@ -57,7 +57,7 @@ def test_blocks_are_orthogonal_to_every_main_effect_and_fake_factor(seed: int) -
 @pytest.mark.parametrize("seed", range(6))
 def test_each_run_shares_a_block_with_its_mirror_image(seed: int) -> None:
     """Every run that is not a center run has its fold-over in the same block."""
-    runs = _design(seed, budget=17, n_center_points=2)
+    runs = _design(seed, budget=18, n_center_points=2)
     x = runs[NAMES].to_numpy(dtype=float)
     for i, row in enumerate(x):
         if row.any():
@@ -67,7 +67,7 @@ def test_each_run_shares_a_block_with_its_mirror_image(seed: int) -> None:
 
 def test_the_fake_factors_still_give_the_error_of_the_staged_analysis() -> None:
     """With the block clear of the fake factors, the analysis keeps their two degrees of freedom for error."""
-    runs = _design(3, budget=17, n_center_points=2)  # one of the seeds that lost one before
+    runs = _design(3, budget=18, n_center_points=2)  # one of the seeds that lost one before
     y = np.random.default_rng(2).normal(size=len(runs)) + 20.0 * (runs["Block"] == 2)
     result = analyze_omars(runs[[*NAMES, "Block"]], y)
     assert result.success
@@ -96,7 +96,7 @@ def test_one_center_run_for_two_blocks_is_honored_and_loses_a_square() -> None:
 
 def test_three_blocks_share_the_pairs_and_the_center_runs() -> None:
     """Eight pairs in three blocks: three, three and two pairs, and a center run each."""
-    runs = _design(budget=17, n_blocks=3)
+    runs = _design(budget=19, n_blocks=3)
     x = runs[NAMES].to_numpy(dtype=float)
     assert sorted(runs["Block"].value_counts().tolist()) == [5, 7, 7]
     assert sorted(runs.loc[(x == 0).all(axis=1), "Block"]) == [1, 2, 3]
@@ -171,12 +171,33 @@ def test_a_categorical_factor_keeps_the_blocks_clear_of_every_main_effect_and_fa
 def test_center_pairs_are_added_only_when_the_squares_need_them(n_blocks: int, n_runs: int) -> None:
     """Up to four blocks the 18 runs estimate every square beside the blocks; each block beyond takes a center pair."""
     for seed in range(5):
-        runs = _design(seed, factors=CATEGORICAL, budget=18, n_blocks=n_blocks)
+        runs = _design(seed, factors=CATEGORICAL, budget=n_runs, n_blocks=n_blocks)
         x = _coded(runs)
         assert len(runs) == n_runs
         beside_blocks = np.column_stack([_block_contrasts(runs), x, x[:, :5] ** 2])
         assert np.linalg.matrix_rank(beside_blocks) == n_blocks + 11
         assert np.abs(x.T @ (_block_contrasts(runs) - _block_contrasts(runs).mean(axis=0))).max() < 1e-12
+
+
+@pytest.mark.parametrize(
+    ("factors", "n_blocks", "budget", "n_runs", "order"),
+    [(FACTORS, 2, 17, 14, 6), (CATEGORICAL, 6, 22, 22, 8), (CATEGORICAL, 6, 23, 22, 8), (CATEGORICAL, 6, 24, 24, 10)],
+    ids=["order 8 needs 18 runs", "order 10 needs 24 runs", "a run to spare", "order 10 fits"],
+)
+def test_the_largest_design_that_fits_with_its_blocks_center_runs_is_built(
+    factors: list[Factor], n_blocks: int, budget: int, n_runs: int, order: int
+) -> None:
+    """The center runs that the blocks add count against the budget, so a design they push over it is a size smaller."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        design = generate_design(factors, design_type="dsd", n_blocks=n_blocks, budget=budget, random_state=0)
+    assert (len(design.design), design.metadata["conference_order"]) == (n_runs, order)
+
+
+def test_a_budget_that_even_the_smallest_design_overruns_with_its_blocks_is_refused() -> None:
+    """Five blocks need 3 center pairs beside the 14 runs of the smallest design: 20 runs in all."""
+    with pytest.raises(ValueError, match=r"gives 20 runs .* more than budget=19"):
+        _design(0, factors=CATEGORICAL, budget=19, n_blocks=5)
 
 
 def test_center_runs_asked_for_are_not_added_to() -> None:
