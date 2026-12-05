@@ -160,6 +160,9 @@ below are the ones most often got wrong in an agent session.
 - **Never use "share" or "shares" to mean a fraction**, in code, docs, the app or
   messages: say "fraction" (a recipe's parts are fractions that add up to 1.0).
   "Share" as a verb is fine.
+- **Red text in `web/` says something failed.** A line that says what the reader
+  should change takes the class `todo` (ochre): see
+  [`CONTRIBUTING.md`](CONTRIBUTING.md#writing-for-the-browser-app).
 
 ## Making a change
 
