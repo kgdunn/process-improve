@@ -85,7 +85,8 @@ four mixture designs under a heading of their own.
   very few runs.
 - **Taguchi orthogonal array.** For 2 to 40 factors. A standard array for the effect of each
   factor on its own.
-  - *Details:* Each numeric factor at two levels or at three.
+  - *Details:* Each numeric factor at two levels or at three. The factors take the array's
+    columns that alias them least: four two-level factors in the L8 are a resolution IV fraction.
 - **Definitive screening (DSD).** For 3 to 40 factors. Screens many factors at three levels, so
   an effect that curves shows too.
 - **OMARS (three levels, runs you choose).** For 3 to 5 factors. As a definitive screening
