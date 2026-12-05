@@ -71,15 +71,18 @@ def is_determined(differences: np.ndarray) -> bool:
 
 
 def _margins(x: np.ndarray, starts: np.ndarray, picked: np.ndarray) -> np.ndarray:
-    """Return the row picked less each other row of its task, each different row once."""
+    """Return the row picked less each other row of its task, as directions, each different one once."""
     sizes = np.diff(np.append(starts, len(x)))
-    return np.unique(np.repeat(x[picked], sizes, axis=0)[~picked] - x[~picked], axis=0)
+    margins = np.repeat(x[picked], sizes, axis=0)[~picked] - x[~picked]
+    size = np.abs(margins).max(axis=1)
+    # only a margin's direction matters, and on one scale the linear program drops no small entry
+    return np.unique(margins[size > 0] / size[size > 0, None], axis=0)
 
 
 def _is_ordered(margins: np.ndarray) -> bool:
     """Return whether some direction gives the row picked the highest value of every task, in one strictly."""
     best = linprog(-margins.sum(axis=0), A_ub=-margins, b_ub=np.zeros(len(margins)), bounds=(-1, 1))
-    return -best.fun > MARGIN * max(1.0, float(np.abs(margins).max()))
+    return -best.fun > MARGIN
 
 
 def fit_conditional_logit(
@@ -98,7 +101,7 @@ def fit_conditional_logit(
     clusters : numpy.ndarray, optional
         A label per task. Tasks with one label (one respondent's) may then be alike: the covariance
         is the sandwich estimate, the scores summed within each cluster, times G / (G - 1) for G
-        clusters.
+        clusters. Its rank is at most G - 1, so the caller gives more clusters than coefficients.
 
     Returns
     -------
@@ -115,6 +118,8 @@ def fit_conditional_logit(
     NotConvergedError
         If Newton's method runs out of steps.
     """
+    # only differences within a task matter: taken from its first row, a large common level costs no digits
+    x = x - np.repeat(x[starts], np.diff(np.append(starts, len(x))), axis=0)
     scale = np.abs(x).max(axis=0)  # the columns on one scale: a price in thousands must not hide the others
     scale[scale == 0] = 1.0
     x = x / scale

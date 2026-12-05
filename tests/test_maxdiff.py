@@ -480,10 +480,32 @@ def test_items_never_shown_together_are_refused(study):
     assert len(maxdiff_counts(pd.concat([study, other]))) == 12
 
 
-def test_one_respondent_cannot_be_clustered_on(study):
-    one = study[study["respondent"] == 0]
-    with pytest.raises(ValueError, match="need two or more respondents; respondent=None gives the model's own"):
-        maxdiff_analysis(one)
+def test_too_few_respondents_cannot_be_clustered_on(study):
+    """Six items are five scores: five respondents give a clustered covariance of rank four, six one of rank five."""
+    few = study[study["respondent"] < 5]
+    with pytest.raises(ValueError, match="more respondents than the 5 values fitted, and there are 5; respondent=None"):
+        maxdiff_analysis(few)
+    assert np.isfinite(maxdiff_analysis(few, respondent=None)["scores"]["std_error"]).all()
+    enough = maxdiff_analysis(study[study["respondent"] < 6])
+    assert np.linalg.matrix_rank(enough["covariance"].to_numpy()) == 5
+    assert (enough["scores"]["std_error"] > 0).all()
+
+
+def test_a_task_must_be_one_respondents(study):
+    shared = study.assign(panelist=study["respondent"])
+    shared.loc[0, "panelist"] = 7
+    with pytest.raises(ValueError, match="'panelist' is missing or changes within a task"):
+        maxdiff_analysis(shared, respondent="panelist")
+    unnamed = study.assign(panelist=study["respondent"].where(study["respondent"] > 0))
+    with pytest.raises(ValueError, match="'panelist' is missing or changes within a task"):
+        maxdiff_analysis(unnamed, respondent="panelist")
+
+
+def test_data_with_no_rows_or_no_task_are_refused(study):
+    with pytest.raises(ValueError, match=r"data must have rows, each with a value in \['respondent', 'set'\]"):
+        maxdiff_counts(study.iloc[:0])
+    with pytest.raises(ValueError, match="data must have rows, each with a value in"):
+        maxdiff_analysis(study.assign(set=study["set"].where(study["set"] > 0)))
 
 
 def test_scores_with_no_finite_estimate_are_refused_and_the_counts_remain(study):
@@ -612,6 +634,36 @@ def test_the_logit_does_not_depend_on_the_units_of_a_column():
     assert other["coefficients"] * units == pytest.approx(fit["coefficients"], rel=1e-9)
     assert other["covariance"] * np.outer(units, units) == pytest.approx(fit["covariance"], rel=1e-9)
     assert other["log_likelihood"] == pytest.approx(fit["log_likelihood"], rel=1e-12)
+
+
+def test_the_logit_does_not_depend_on_a_level_common_to_a_task():
+    """A hundred million added to a column: within a task nothing differs, so nothing may move."""
+    rng = np.random.default_rng(3)
+    x, starts = rng.normal(size=(90, 2)), np.arange(0, 90, 3)
+    picked = np.zeros(90, dtype=bool)
+    picked[starts + rng.integers(0, 3, 30)] = True
+    fit, other = (
+        fit_conditional_logit(x, starts, picked),
+        fit_conditional_logit(x + np.array([0.0, 1e8]), starts, picked),
+    )
+    assert other["coefficients"] == pytest.approx(fit["coefficients"], rel=1e-6)
+    assert other["covariance"] == pytest.approx(fit["covariance"], rel=1e-6)
+    assert other["log_likelihood"] == pytest.approx(fit["log_likelihood"], rel=1e-9)
+
+
+def test_a_small_difference_that_goes_the_other_way_is_not_overlooked():
+    """Nine tasks pick 1 over 0 and one picks 0 over a billionth: the maximum is finite, near log(18e9).
+
+    The likelihood is nearly flat there (the standard error is in the tens of thousands), so the
+    coefficient is found to a small fraction of that, not to many digits.
+    """
+    x = np.array([1.0, 0.0] * 9 + [1e-9, 0.0])[:, None]
+    picked = np.array([True, False] * 9 + [False, True])
+    fit = fit_conditional_logit(x, np.arange(0, 20, 2), picked)
+    assert fit["coefficients"][0] == pytest.approx(np.log(18e9), abs=0.05)
+    assert fit["covariance"][0, 0] ** 0.5 > 1e4
+    b = np.log(18e9)
+    assert fit["log_likelihood"] == pytest.approx(-9 * np.log1p(np.exp(-b)) - np.log1p(np.exp(1e-9 * b)), abs=1e-10)
 
 
 def test_the_logit_refuses_columns_the_data_do_not_determine():

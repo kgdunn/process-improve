@@ -415,8 +415,9 @@ def maxdiff_analysis(
     Raises
     ------
     ValueError
-        As :func:`maxdiff_counts`; or if the items fall into groups never shown together, or
-        there is one respondent only to cluster on.
+        As :func:`maxdiff_counts`; or if the items fall into groups never shown together; or if
+        there are too few respondents to cluster on: the clustered standard errors need as many
+        respondents as items, or more.
     NoFiniteEstimateError
         If the scores have no finite estimate: the items split into two groups, and wherever a set
         showed items of both, the best came from the one and the worst from the other. One item
@@ -447,7 +448,7 @@ def maxdiff_analysis(
     v = len(labels)
     coding = np.vstack([np.eye(v - 1), -np.ones(v - 1)])  # the scores add to zero: the last is minus the others' sum
     x, starts, picked, order = _pairs(codes, tasks, is_best, is_worst, coding)
-    clusters, quantile = _clusters(data, respondent, tasks, order, conflevel)
+    clusters, quantile = _clusters(data, respondent, tasks, order, conflevel, v - 1)
     try:
         fit = fit_conditional_logit(x, starts, picked, clusters)
     except NoFiniteEstimateError as error:
@@ -478,23 +479,35 @@ def maxdiff_analysis(
 
 
 def _clusters(
-    data: pd.DataFrame, respondent: str | None, tasks: np.ndarray, order: np.ndarray, conflevel: float
+    data: pd.DataFrame, respondent: str | None, tasks: np.ndarray, order: np.ndarray, conflevel: float, n_fitted: int
 ) -> tuple[np.ndarray | None, float]:
     """Return each task's respondent, the tasks in ``order``, and the quantile of the intervals.
 
     The quantile is Student's t on the respondents less one, or the normal's with no respondent.
+    The clustered covariance of ``n_fitted`` values is of full rank only with more respondents
+    than that: the respondents' scores add to zero at the estimate.
     """
     if respondent is None:
         return None, float(stats.norm.ppf((1 + conflevel) / 2))
     _check_columns(data, [respondent])
-    clusters = data[respondent].groupby(tasks).first().to_numpy()[order]
+    who = pd.DataFrame({"task": tasks, "respondent": data[respondent].to_numpy()}).drop_duplicates()
+    if who["respondent"].isna().any() or who["task"].duplicated().any():
+        raise ValueError(f"Each task must be one respondent's: {respondent!r} is missing or changes within a task.")
+    clusters = who.sort_values("task")["respondent"].to_numpy()[order]
     n_respondents = len(np.unique(clusters))
-    if n_respondents < 2:
+    if n_respondents <= n_fitted:
         raise ValueError(
-            "Standard errors clustered on the respondent need two or more respondents; respondent=None gives "
-            "the model's own."
+            f"Standard errors clustered on the respondent need more respondents than the {n_fitted} values "
+            f"fitted, and there are {n_respondents}; respondent=None gives the model's own."
         )
     return clusters, float(stats.t.ppf((1 + conflevel) / 2, n_respondents - 1))
+
+
+def _task_numbers(data: pd.DataFrame, by: list[str]) -> np.ndarray:
+    """Return each row's task number, refusing data with no rows or a row that names no task."""
+    if data.empty or bool(data[by].isna().any(axis=None)):
+        raise ValueError(f"data must have rows, each with a value in {by}.")
+    return data.groupby(by, sort=False).ngroup().to_numpy()
 
 
 def _check_columns(data: pd.DataFrame, names: Sequence[str]) -> None:
@@ -518,7 +531,7 @@ def _choices(
         marks.append(values == 1)
     is_best, is_worst = marks
     codes, labels = pd.factorize(data[item], sort=True)
-    tasks = data.groupby(by, sort=False).ngroup().to_numpy()
+    tasks = _task_numbers(data, by)
     n_tasks = int(tasks.max()) + 1
     sizes = np.bincount(tasks, minlength=n_tasks)
     seen = pd.DataFrame({"task": tasks, "code": codes}).duplicated().to_numpy()
