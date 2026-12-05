@@ -412,7 +412,8 @@ def test_a_factor_of_labels_is_coded_as_the_analysis_codes_it():
     fit = analyze_experiment(x[["A", "M", "S"]], process.simulate(design, random_state=0), analysis_type="coefficients")
     estimates = {c["term"]: c["coefficient"] for c in fit["coefficients"]}
     for term, value in LABELLED_TRUTH.items():
-        assert estimates.pop(term) == pytest.approx(value, abs=1e-5)
+        estimate = estimates.pop(term)
+        assert estimate == pytest.approx(value, abs=1e-5)
     assert max(abs(v) for v in estimates.values()) < 1e-5, "the terms the process lacks are estimated at zero"
 
 
@@ -489,7 +490,8 @@ def test_a_glm_of_the_mean_recovers_the_coefficients(distribution, options):
     )
     estimates = {c["term"]: c["coefficient"] for c in fit["glm"]["coefficients"]}
     for term, value in COUNT_TRUTH.items():
-        assert estimates.pop(term) == pytest.approx(value, abs=1e-7)
+        estimate = estimates.pop(term)
+        assert estimate == pytest.approx(value, abs=1e-7)
     assert max(abs(v) for v in estimates.values()) < 1e-7
 
 
