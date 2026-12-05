@@ -1,0 +1,222 @@
+"""Constructing balanced incomplete block designs (#1550).
+
+Every design is checked here by its own incidence matrix, not by the module's check: each
+treatment in r blocks, each pair together in lambda. The designs of the reference catalogue are
+made again, up to a relabelling of treatments and blocks.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from process_improve.experiments import balanced_incomplete_block_design, bibd_analysis
+from process_improve.experiments.incomplete_blocks import _is_bibd, _symmetric_ruled_out
+from process_improve.experiments.reference_catalogue import reference_experiments
+
+
+def blocks_of(runs: pd.DataFrame, treatment: str = "treatment", block: str = "block") -> list[tuple]:
+    """Return each block's treatments, sorted, in a sorted list."""
+    return sorted(tuple(sorted(group[treatment])) for _, group in runs.groupby(block))
+
+
+def balance(blocks: list[tuple], treatments: list) -> tuple[set[int], set[int]]:
+    """Return the set of replicates and the set of pairwise concurrences."""
+    replicates = {sum(t in b for b in blocks) for t in treatments}
+    concurrences = {sum(s in b and t in b for b in blocks) for s, t in itertools.combinations(treatments, 2)}
+    return replicates, concurrences
+
+
+def isomorphic(first: list[tuple], second: list[tuple]) -> bool:
+    """Say whether a relabelling of the treatments and an order of the blocks turn one design into the other."""
+    labels = sorted({t for b in first for t in b})
+    targets = sorted({t for b in second for t in b})
+    goal = sorted(tuple(sorted(b)) for b in second)
+    for image in itertools.permutations(targets):
+        relabel = dict(zip(labels, image, strict=True))
+        if sorted(tuple(sorted(relabel[t] for t in b)) for b in first) == goal:
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- the reference catalogue
+CATALOGUE = [
+    ("montgomery-2013", "montgomery-catalyst-bibd", "catalyst", "block"),
+    ("montgomery-2013", "montgomery-problem-4-40", "additive", "car"),
+    ("montgomery-2013", "montgomery-problem-4-42", "hardwood", "day"),
+    ("davies-1956", "davies-tyre-road-test", "Compound", "Tyre"),
+    ("davies-1956", "davies-rubber-youden-square", "Material", "Run"),
+    ("box-hunter-hunter-1978", "bhh-wear-youden-square", "treatment", "run"),
+]
+
+
+@pytest.mark.parametrize(("source", "name", "treatment", "block"), CATALOGUE)
+def test_the_catalogue_s_designs_are_made_up_to_a_relabelling(source, name, treatment, block):
+    [entry] = [e for e in reference_experiments(source=source) if e["name"] == name]
+    table = pd.DataFrame(entry["runs"]["rows"], columns=entry["runs"]["columns"])
+    published = blocks_of(table, treatment, block)
+    a, b, k = table[treatment].nunique(), len(published), len(published[0])
+    design = balanced_incomplete_block_design(a, k, n_blocks=b, random_state=0)
+    assert design["n_blocks"] == b
+    assert isomorphic(blocks_of(design["runs"]), published)
+
+
+# --------------------------------------------------------------------------- each construction
+@pytest.mark.parametrize(
+    ("a", "k", "n_blocks", "how", "r", "concurrences"),
+    [
+        (5, 2, None, "every 2-subset of the 5 treatments", 4, 1),
+        (6, 3, None, "developed modulo 5 with a fixed point", 5, 2),
+        (7, 3, None, "the lines of the projective plane over the field of 2 elements", 3, 1),
+        (7, 3, 14, "developed modulo 7", 6, 2),
+        (7, 4, None, "the complements of the lines of the projective plane", 4, 2),
+        (9, 3, None, "the lines of the affine plane over the field of 3 elements", 4, 1),
+        (10, 4, None, "(Bose's mixed differences)", 6, 2),
+        (11, 5, None, "the base block (0, 1, 2, 4, 7) developed modulo 11", 5, 2),
+        (13, 4, None, "the lines of the projective plane over the field of 3 elements", 4, 1),
+        (15, 3, None, "developed modulo 7", 7, 1),
+        (16, 4, None, "the lines of the affine plane over the field of 4 elements", 5, 1),
+        (21, 5, None, "the lines of the projective plane over the field of 4 elements", 5, 1),
+        (6, 3, 30, ", 3 times", 15, 6),
+    ],
+)
+def test_each_construction_gives_a_balanced_design(a, k, n_blocks, how, r, concurrences):
+    design = balanced_incomplete_block_design(a, k, n_blocks=n_blocks, random_state=1)
+    blocks = blocks_of(design["runs"])
+    assert how in design["construction"]
+    assert balance(blocks, list(range(1, a + 1))) == ({r}, {concurrences})
+    assert all(len(set(block)) == k for block in blocks)
+    assert (design["replicates"], design["concurrences"]) == (r, concurrences)
+    assert design["n_blocks"] == len(blocks) == a * r // k
+    assert design["n_runs"] == len(design["runs"]) == a * r
+
+
+def test_the_fewest_blocks_are_the_default_and_no_block_repeats():
+    """(10, 3) needs lambda = 2 at least, so 30 blocks; a difference family gives them, each block once."""
+    design = balanced_incomplete_block_design(10, 3, random_state=2)
+    blocks = blocks_of(design["runs"])
+    assert design["n_blocks"] == 30
+    assert len(set(blocks)) == 30
+
+
+def test_the_docstring_example():
+    design = balanced_incomplete_block_design(7, 3, random_state=1)
+    assert design["construction"] == "the lines of the projective plane over the field of 2 elements"
+
+
+# --------------------------------------------------------------------------- the randomization
+def test_the_randomization_relabels_reorders_and_is_reproducible():
+    first = balanced_incomplete_block_design(13, 4, random_state=7)["runs"]
+    again = balanced_incomplete_block_design(13, 4, random_state=7)["runs"]
+    other = balanced_incomplete_block_design(13, 4, random_state=8)["runs"]
+    pd.testing.assert_frame_equal(first, again)
+    assert not first.equals(other)
+    assert list(first.columns) == ["RunOrder", "block", "treatment"]
+    assert first["RunOrder"].tolist() == list(range(1, 53))
+    assert first["block"].tolist() == sorted(first["block"]), "the blocks come in turn"
+    assert balance(blocks_of(other), list(range(1, 14))) == ({4}, {1})
+    small = [balanced_incomplete_block_design(7, 3, random_state=seed)["runs"] for seed in (1, 2)]
+    assert isomorphic(blocks_of(small[0]), blocks_of(small[1])), "the same design, relabelled"
+
+
+def test_the_runs_feed_bibd_analysis():
+    design = balanced_incomplete_block_design(6, 3, random_state=3)
+    runs = design["runs"].assign(y=np.random.default_rng(3).normal(size=design["n_runs"]))
+    found = bibd_analysis(runs, "treatment", "block", "y")
+    keys = ("n_treatments", "n_blocks", "block_size", "replicates", "concurrences", "n_runs")
+    assert tuple(found[key] for key in keys) == tuple(design[key] for key in keys) == (6, 10, 3, 5, 2, 30)
+
+
+# --------------------------------------------------------------------------- refusals
+@pytest.mark.parametrize(
+    ("arguments", "match"),
+    [
+        ((2, 2), "at least 3 treatments, not 2"),
+        ((5, 1), "block_size must be from 2 to 4, not 1"),
+        ((5, 5), "block_size must be from 2 to 4, not 5"),
+        ((5.0, 2), "n_treatments must be a whole number, not 5.0"),
+        ((5, True), "block_size must be a whole number, not True"),
+        ((5, 2, 10.5), "n_blocks must be a whole number"),
+        ((7, 3, 8), r"b k = a r has no whole r: 8 blocks of 3 are 24 runs, not a multiple of 7"),
+        ((8, 4, 6), r"lambda \(a - 1\) = r \(k - 1\) has no whole lambda: each treatment in r = 3 blocks"),
+        ((16, 6, 8), r"Fisher's inequality b >= a fails: 8 blocks for 16 treatments"),
+        ((22, 7, 22), r"No such design exists: .* k - lambda = 5 to be a square \(Bruck, Ryser and Chowla\)"),
+        ((43, 7, 43), r"needs x\^2 = 6y\^2 - z\^2 to have a solution in integers not all zero, and it has none"),
+        ((15, 5, 21), r"residual of a symmetric design of 22 treatments in blocks of 7 \(Hall and Connor\)"),
+        (
+            (21, 6, 28),
+            r"symmetric design of 29 treatments in blocks of 8 \(Hall and Connor\), .* x\^2 = 6y\^2 \+ 2z\^2",
+        ),
+        ((15, 10, 21), r"its complement, in blocks of 5, would be a design where r = k \+ lambda"),
+        (
+            (25, 4, 50),
+            (
+                r"No construction here gives 25 treatments in blocks of 4 in 50 blocks; the necessary conditions hold, "
+                r"so the design may still exist\. The smallest built has 100 blocks \(lambda = 2\)\.$"
+            ),
+        ),
+        ((23, 5, 253), r"No construction here gives 23 treatments in blocks of 5 in 253 blocks; .* may still exist\.$"),
+        ((25, 21, 50), r"No construction here gives 25 treatments in blocks of 21 in 50 blocks"),
+    ],
+)
+def test_a_design_that_cannot_be_made_is_refused_with_the_reason(arguments, match):
+    with pytest.raises(ValueError, match=match):
+        balanced_incomplete_block_design(*arguments)
+
+
+def test_no_design_ruled_out_is_tried_by_default():
+    """Lambda = 2 is ruled out for 15 treatments in blocks of 5, so the default goes on to lambda = 4."""
+    design = balanced_incomplete_block_design(15, 5, random_state=4)
+    assert (design["n_blocks"], design["concurrences"]) == (42, 4)
+    assert balance(blocks_of(design["runs"]), list(range(1, 16))) == ({14}, {4})
+
+
+# --------------------------------------------------------------------------- the existence theorems
+def _sum_of_two_squares(n: int) -> bool:
+    return any(math.isqrt(n - x * x) ** 2 == n - x * x for x in range(math.isqrt(n) + 1))
+
+
+@pytest.mark.parametrize("order", range(2, 40))
+def test_bruck_ryser_chowla_rules_out_the_projective_planes_it_should(order):
+    """A plane of order n is ruled out exactly when n is 1 or 2 modulo 4 and not a sum of two squares."""
+    v = order * order + order + 1
+    expected = order % 4 in (1, 2) and not _sum_of_two_squares(order)
+    assert (_symmetric_ruled_out(v, order + 1, 1) is not None) == expected
+
+
+@pytest.mark.parametrize(
+    "design",
+    [
+        (7, 3, 1),
+        (11, 5, 2),
+        (15, 7, 3),
+        (16, 6, 2),
+        (19, 9, 4),
+        (23, 11, 5),
+        (25, 9, 3),
+        (31, 10, 3),
+        (36, 15, 6),
+        (37, 9, 2),
+        (40, 13, 4),
+        (45, 12, 3),
+        (56, 11, 2),
+        (79, 13, 2),
+    ],
+)
+def test_bruck_ryser_chowla_allows_symmetric_designs_that_exist(design):
+    assert _symmetric_ruled_out(*design) is None
+
+
+@pytest.mark.parametrize("design", [(22, 7, 2), (29, 8, 2), (43, 7, 1), (46, 10, 2)])
+def test_bruck_ryser_chowla_rules_out_these_symmetric_designs(design):
+    assert _symmetric_ruled_out(*design) is not None
+
+
+def test_the_check_refuses_blocks_that_are_not_a_design():
+    assert _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)], 4, 3, 2)
+    assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2)], 4, 3, 2), "a block of the wrong size"
+    assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 2)], 4, 3, 2), "pairs together unequally often"
