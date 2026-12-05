@@ -25,6 +25,7 @@ import {
   failureWords,
   fitContext,
   fittingScreenshot,
+  inScreenshot,
   issueUrl,
   keepError,
   mailtoUrl,
@@ -153,6 +154,12 @@ describe("the screenshot", () => {
       const base64 = Buffer.alloc(n, 7).toString("base64");
       assert.equal(decodedSize(base64), n, base64);
     }
+  });
+
+  test("leaves out a dialog and a <noscript>, whose words with JavaScript on are raw markup", () => {
+    assert.equal(inScreenshot({ nodeName: "NOSCRIPT" }), false);
+    assert.equal(inScreenshot({ nodeName: "DIALOG" }), false);
+    for (const nodeName of ["MAIN", "DIV", "P", "#text"]) assert.equal(inScreenshot({ nodeName }), true, nodeName);
   });
 
   test("is drawn at twice the page's size, or smaller to hold 16 megapixels", () => {
