@@ -810,7 +810,6 @@ def _replicate_budget(
     factors: list[Factor],
     n_center_points: int | None,
     n_replicates: int,
-    n_blocks: int | None,
     categorical_method: str,
 ) -> int | None:
     """Return the budget that sizes one replicate of a design that the budget sizes.
@@ -827,18 +826,27 @@ def _replicate_budget(
     if design_type == "dsd":
         from process_improve.experiments.designs_response_surface import _dsd_centre_runs  # noqa: PLC0415
 
-        categorical = [f.type == FactorType.categorical for f in factors]
-        own = _dsd_centre_runs(sum(categorical), categorical_method)
+        own = _dsd_centre_runs(sum(f.type == FactorType.categorical for f in factors), categorical_method)
         copies = own_center_copies({"categorical_method": categorical_method}, n_replicates)
-        if n_center_points is None and (n_blocks or 1) > 1 and not any(categorical):
-            # One center run a block (foldover_center_runs). shortcut: the center pairs that blocks need with
-            # categorical factors are known only once the design is built, so a budget they overrun is refused
-            # rather than met by a smaller design; build again with the overrun taken off if users ask for it.
-            n_center_points = n_blocks
     else:  # an OMARS design built to a budget holds all its center runs (``center_runs``)
         own, copies = max(n_center_points or 1, 1), 1
     center_runs = max(n_center_points or 0, copies * own)
     return (budget - center_runs) // n_replicates + own
+
+
+def _runs_counter(
+    design_type: str, factors: list[Factor], n_center_points: int | None, n_blocks: int | None, n_replicates: int
+) -> Callable[[np.ndarray, dict[str, Any]], int] | None:
+    """Return a count of the finished design's runs for a DSD, whose blocks add center runs; None for the others."""
+    if design_type != "dsd":
+        return None
+
+    def count(coded_matrix: np.ndarray, meta: dict[str, Any]) -> int:
+        extra = _extra_center_points(design_type, n_center_points, coded_matrix, factors, n_blocks, meta, n_replicates)
+        own_rows = _own_center_rows(design_type, coded_matrix, factors, meta)
+        return _total_runs(len(coded_matrix), own_rows, extra, n_replicates, own_center_copies(meta, n_replicates))
+
+    return count
 
 
 def _dispatch_to_budget(
@@ -846,17 +854,32 @@ def _dispatch_to_budget(
     factors: list[Factor],
     dispatch_kwargs: dict[str, Any],
     budget: int | None,
+    count: Callable[[np.ndarray, dict[str, Any]], int] | None,
 ) -> tuple[np.ndarray, dict]:
-    """Build the design, and name the caller's budget when the part of it for one replicate is refused."""
-    try:
-        return dispatch_fn(factors, **dispatch_kwargs)
-    except ValueError as err:
-        if dispatch_kwargs["budget"] == budget:
-            raise
-        raise ValueError(
-            f"{err} Here budget={dispatch_kwargs['budget']} is the part of budget={budget} for one of "
-            f"n_replicates={dispatch_kwargs['n_replicates']} replicate(s), after the center runs made once."
-        ) from err
+    """Build the largest design whose finished runs, counted by *count*, fit the budget.
+
+    The center runs a DSD's blocks take depend on its runs (:func:`foldover_center_runs`), so a
+    DSD they push over the budget is built again one size smaller, until it fits. When none fits,
+    the smallest is returned and the budget check refuses it, naming its runs. A budget refused
+    outright names the caller's budget, when the part of it for one replicate was refused.
+    """
+    built = None
+    while True:
+        try:
+            coded_matrix, meta = dispatch_fn(factors, **dispatch_kwargs)
+        except ValueError as err:
+            if built is not None:
+                return built
+            if dispatch_kwargs["budget"] == budget:
+                raise
+            raise ValueError(
+                f"{err} Here budget={dispatch_kwargs['budget']} is the part of budget={budget} for one of "
+                f"n_replicates={dispatch_kwargs['n_replicates']} replicate(s), after the center runs made once."
+            ) from err
+        built = coded_matrix, meta
+        if budget is None or count is None or count(coded_matrix, meta) <= budget:
+            return built
+        dispatch_kwargs["budget"] = len(coded_matrix) - 1
 
 
 def _extra_center_points(
@@ -1298,9 +1321,7 @@ def generate_design(  # noqa: PLR0913
 
     # Build kwargs for the dispatch handler
     dispatch_kwargs: dict[str, Any] = {
-        "budget": _replicate_budget(
-            design_type, budget, factors, n_center_points, n_replicates, n_blocks, categorical_method
-        ),
+        "budget": _replicate_budget(design_type, budget, factors, n_center_points, n_replicates, categorical_method),
         "n_center_points": _default_center_points(factors) if n_center_points is None else n_center_points,
         "center_runs": max(n_center_points or 1, 1),
         "resolution": resolution,
@@ -1329,7 +1350,13 @@ def generate_design(  # noqa: PLR0913
         "center_runs_per_block": center_runs_per_block,
     }
 
-    coded_matrix, meta = _dispatch_to_budget(dispatch_fn, factors, dispatch_kwargs, budget)
+    coded_matrix, meta = _dispatch_to_budget(
+        dispatch_fn,
+        factors,
+        dispatch_kwargs,
+        budget,
+        _runs_counter(design_type, factors, n_center_points, n_blocks, n_replicates),
+    )
     _note_alpha_chosen(meta, alpha_given, alpha)
     _refuse_unenforced_rules(factors, constraints, design_type, meta)
     if constraints and not meta.get("constraints_enforced"):
