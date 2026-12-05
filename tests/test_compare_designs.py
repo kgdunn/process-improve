@@ -15,10 +15,12 @@ import pathlib
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit
 
 from process_improve.experiments import (
     DesignComparison,
     DesignRegion,
+    DesignResult,
     Factor,
     TrueProcess,
     analyze_experiment,
@@ -380,6 +382,168 @@ def test_the_coefficients_are_read_only():
         process.coefficients["A:B"] = 2.0  # type: ignore[index]
     with pytest.raises(dataclasses.FrozenInstanceError):
         process.sigma = 2.0  # type: ignore[misc]
+
+
+# --------------------------------------------------------------------------- TrueProcess: factors of labels
+def labelled_runs(n_replicates: int = 1) -> DesignResult:
+    """Return every combination of a numeric factor, a factor of three labels and one of two."""
+    labels = [
+        Factor(name="A", low=-1, high=1),
+        Factor(name="M", type="categorical", levels=["x", "y", "z"]),
+        Factor(name="S", type="categorical", levels=["lo", "hi"]),
+    ]
+    return generate_design(labels, "full_factorial", n_replicates=n_replicates, random_state=1)
+
+
+LABELLED_TRUTH = {"Intercept": 5, "A": 2, "M[S.x]": 1.5, "M[S.y]": -1, "S": 0.5, "A:M[S.x]": 0.75, "M[S.y]:S": -0.25}
+
+
+def test_a_factor_of_labels_is_coded_as_the_analysis_codes_it():
+    """Two labels are -1 and +1 in sorted order; three are effects coded, the last level at -1 in each column."""
+    design = labelled_runs(n_replicates=2)
+    x = design.design
+    m_x = (x["M"] == "x").astype(float) - (x["M"] == "z")
+    m_y = (x["M"] == "y").astype(float) - (x["M"] == "z")
+    s = np.where(x["S"] == "lo", 1.0, -1.0)  # "hi" sorts before "lo"
+    expected = 5 + 2 * x["A"] + 1.5 * m_x - m_y + 0.5 * s + 0.75 * x["A"] * m_x - 0.25 * m_y * s
+    process = TrueProcess(LABELLED_TRUTH, sigma=1e-6)
+    np.testing.assert_allclose(process.mean(design), expected)
+    assert process.factors == ("A", "M", "S")
+    fit = analyze_experiment(x[["A", "M", "S"]], process.simulate(design, random_state=0), analysis_type="coefficients")
+    estimates = {c["term"]: c["coefficient"] for c in fit["coefficients"]}
+    for term, value in LABELLED_TRUTH.items():
+        assert estimates.pop(term) == pytest.approx(value, abs=1e-5)
+    assert max(abs(v) for v in estimates.values()) < 1e-5, "the terms the process lacks are estimated at zero"
+
+
+def test_a_categorical_dtype_gives_the_levels_and_their_order():
+    """The categories set the levels, so the last one (here "y") is the omitted one, even on a single run."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0] * 6, "M": pd.Categorical(list("zxy") * 4, categories=list("zxy"))})
+    truth = {"Intercept": 1, "M[S.z]": 2, "M[S.x]": -0.5, "A": 1}
+    process = TrueProcess(truth, sigma=1)
+    np.testing.assert_allclose(process.mean(runs.iloc[:3]), [1 - 1 + 2, 1 + 1 - 0.5, 1 - 1 - 1.5])
+    fit = analyze_experiment(
+        runs, pd.Series(process.mean(runs), name="y"), model="main_effects", analysis_type="coefficients"
+    )
+    assert {c["term"]: c["coefficient"] for c in fit["coefficients"]} == pytest.approx(truth)
+
+
+@pytest.mark.parametrize("term", ["M[S.x]:M[S.y]", "M[S.x]^2", "I(M[S.x] ** 2)", "M[S.x]*M[S.x]", "M:M[S.y]"])
+def test_two_columns_of_one_factor_of_labels_are_not_multiplied(term):
+    with pytest.raises(ValueError, match="multiplies two columns of the factor 'M'"):
+        TrueProcess({term: 1.0}, sigma=1)
+
+
+def test_a_level_term_given_twice_is_refused():
+    with pytest.raises(ValueError, match="are the same term"):
+        TrueProcess({"A:M[S.x]": 1.0, "M[S.x]*A": 2.0}, sigma=1)
+
+
+@pytest.mark.parametrize("term", ["M", "M[S.z]", "S[S.lo]", "A[S.x]", "A:M"])
+def test_a_term_must_be_a_column_the_coding_gives(term):
+    """M has three levels, so it has the columns M[S.x] and M[S.y]; S has two, so it is one column, S."""
+    with pytest.raises(ValueError, match="use a column the runs do not give"):
+        TrueProcess({term: 1.0}, sigma=1).mean(labelled_runs())
+
+
+def test_a_factor_of_labels_needs_two_levels_and_no_gaps():
+    process = TrueProcess({"S": 1.0}, sigma=1)
+    with pytest.raises(ValueError, match=r"shows the one level \['lo'\]"):
+        process.mean(pd.DataFrame({"S": ["lo", "lo"]}))
+    with pytest.raises(ValueError, match="runs without a level"):
+        process.mean(pd.DataFrame({"S": ["lo", None, "hi"]}))
+
+
+def test_a_term_of_numeric_factors_ignores_the_factors_of_labels():
+    """A factor no term names is inert, even when it is a column of labels."""
+    design = labelled_runs()
+    np.testing.assert_allclose(TrueProcess({"A": 3}, sigma=1).mean(design), 3 * design.design["A"])
+
+
+# --------------------------------------------------------------------------- TrueProcess: binomial and Poisson
+COUNT_TRUTH = {"Intercept": -0.4, "A": 0.8, "B": -0.5, "A:B": 0.3, "C": 0.2}
+
+
+def test_the_mean_follows_the_link():
+    """The expected count of successes is trials / (1 + exp(-eta)); the mean count is exp(eta)."""
+    design = generate_design(factors(), "full_factorial", n_center_points=0)
+    eta = TrueProcess(COUNT_TRUTH, sigma=1).mean(design)
+    np.testing.assert_allclose(
+        TrueProcess(COUNT_TRUTH, distribution="binomial", trials=20).mean(design), 20 * expit(eta)
+    )
+    np.testing.assert_allclose(TrueProcess(COUNT_TRUTH, distribution="binomial").mean(design), expit(eta))
+    np.testing.assert_allclose(TrueProcess(COUNT_TRUTH, distribution="poisson").mean(design), np.exp(eta))
+
+
+@pytest.mark.parametrize(("distribution", "options"), [("binomial", {"trials": 20}), ("poisson", {})])
+def test_a_glm_of_the_mean_recovers_the_coefficients(distribution, options):
+    """At the true means the likelihood equations are solved by the truth, so the GLM returns it exactly."""
+    design = generate_design(factors(), "full_factorial", n_center_points=0)
+    process = TrueProcess(COUNT_TRUTH, distribution=distribution, **options)
+    fit = analyze_experiment(
+        design.design[list("ABC")],
+        pd.Series(process.mean(design), name="y"),
+        analysis_type="glm",
+        family=distribution,
+        **options,
+    )
+    estimates = {c["term"]: c["coefficient"] for c in fit["glm"]["coefficients"]}
+    for term, value in COUNT_TRUTH.items():
+        assert estimates.pop(term) == pytest.approx(value, abs=1e-7)
+    assert max(abs(v) for v in estimates.values()) < 1e-7
+
+
+def test_binomial_and_poisson_draws_are_counts_from_numpy():
+    design = generate_design(factors(), "full_factorial", n_replicates=3)
+    binomial = TrueProcess(COUNT_TRUTH, distribution="binomial", trials=20)
+    successes = binomial.simulate(design, random_state=4)
+    expected = np.random.default_rng(4).binomial(20, binomial.mean(design) / 20)
+    np.testing.assert_array_equal(successes, expected)
+    assert successes.dtype == float
+    assert successes.between(0, 20).all()
+    poisson = TrueProcess(COUNT_TRUTH, distribution="poisson")
+    counts = poisson.simulate(design, random_state=5)
+    np.testing.assert_array_equal(counts, np.random.default_rng(5).poisson(poisson.mean(design)))
+    assert counts.name == "y"
+    assert counts.index.equals(design.design.index)
+
+
+def test_counts_of_labelled_factors_are_simulated():
+    design = labelled_runs(n_replicates=2)
+    counts = TrueProcess(LABELLED_TRUTH | {"Intercept": 1}, distribution="poisson").simulate(design, random_state=6)
+    assert len(counts) == design.n_runs
+    assert (counts == counts.round()).all()
+
+
+def test_a_poisson_mean_too_large_to_draw_is_refused():
+    with pytest.raises(ValueError, match="log of the mean count reaches 50 at a run"):
+        TrueProcess({"Intercept": 45, "A": 5}, distribution="poisson").mean(pd.DataFrame({"A": [1.0, -1.0]}))
+
+
+@pytest.mark.parametrize(
+    ("options", "match"),
+    [
+        ({"distribution": "gamma", "sigma": 1}, r"distribution must be one of \['normal', 'binomial', 'poisson'\]"),
+        ({}, "sigma must be a positive number, not None"),
+        ({"distribution": "binomial", "sigma": 1}, "leave sigma unset"),
+        ({"distribution": "poisson", "sigma": 1}, "leave sigma unset"),
+        ({"distribution": "poisson", "trials": 5}, "a poisson one has none"),
+        ({"sigma": 1, "trials": 5}, "a normal one has none"),
+        ({"distribution": "binomial", "trials": 0}, "trials must be a whole number of at least 1, not 0"),
+        ({"distribution": "binomial", "trials": 2.5}, "trials must be a whole number"),
+        ({"distribution": "binomial", "trials": True}, "trials must be a whole number"),
+    ],
+)
+def test_a_distribution_takes_its_own_settings(options, match):
+    with pytest.raises(ValueError, match=match):
+        TrueProcess({"A": 1.0}, **options)
+
+
+def test_a_binomial_process_has_no_noise_level():
+    process = TrueProcess({"A": 1.0}, distribution="binomial", trials=np.int64(8))
+    assert process.sigma is None
+    assert process.trials == 8
+    assert type(process.trials) is int
 
 
 # --------------------------------------------------------------------------- without a region: as before
