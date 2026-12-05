@@ -134,7 +134,9 @@ def simulate_design_performance(
     ValueError
         If a design is not a table of finite numbers, the designs differ in their factors, the
         truth uses a factor the designs do not have, ``goal`` is unknown or a target goal has no
-        target, ``n_simulations`` is below 1, or ``alpha`` is not between 0 and 1.
+        target, ``n_simulations`` is below 1, ``alpha`` is not between 0 and 1, or the truth is
+        not a normal process in factors coded from -1 to +1 (a binomial or Poisson response, or
+        a term in a level of a factor of three or more labels).
     TypeError
         If ``truth`` is not a :class:`TrueProcess`.
 
@@ -190,6 +192,17 @@ def _single(designs: object) -> bool:
 def _check_settings(truth: object, goal: str, target: float | None, n_simulations: int, alpha: float) -> None:
     if not isinstance(truth, TrueProcess):
         raise TypeError(f"truth must be a TrueProcess, not {type(truth).__name__}.")
+    if truth.sigma is None:
+        raise ValueError(
+            "simulate_design_performance analyzes each study by least squares, so it needs a normal process, "
+            f"not a {truth.distribution} one."
+        )
+    levels = [term for term in truth.coefficients if "[" in term]
+    if levels:
+        raise ValueError(
+            "simulate_design_performance codes every factor from -1 to +1, so it cannot use the level of a factor of "
+            f"three or more labels: {levels}."
+        )
     if goal not in ("learn", "maximize", "minimize", "target"):
         raise ValueError(f"goal must be 'learn', 'maximize', 'minimize' or 'target', not {goal!r}.")
     if goal == "target" and target is None:

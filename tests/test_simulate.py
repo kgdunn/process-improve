@@ -138,6 +138,8 @@ class TestInputs:
             ({"n_simulations": 0}, ValueError, "n_simulations"),
             ({"alpha": 1.5}, ValueError, "alpha"),
             ({"designs": {}}, ValueError, "at least one design"),
+            ({"truth": TrueProcess({"A": 1}, distribution="poisson")}, ValueError, "normal process, not a poisson"),
+            ({"truth": TrueProcess({"A:M[S.x]": 1}, sigma=1)}, ValueError, r"three or more labels: \['A:M\[S.x\]'\]"),
         ],
     )
     def test_bad_inputs_are_refused(self, change: dict, error: type, message: str) -> None:
