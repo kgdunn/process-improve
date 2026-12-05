@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.marginal_means import marginal_means_prediction
     from process_improve.experiments.model_comparison import compare_models, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
+    from process_improve.experiments.msa import msa_design
     from process_improve.experiments.multistratum import multistratum_anova
     from process_improve.experiments.next_step import recommend_next_step
     from process_improve.experiments.omars import OmarsResult, analyze_omars
@@ -130,6 +131,7 @@ _WHERE = {
     "marginal_means": ("marginal_means_prediction",),
     "model_comparison": ("compare_models", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
+    "msa": ("msa_design",),
     "multistratum": ("multistratum_anova",),
     "next_step": ("recommend_next_step",),
     "omars": ("analyze_omars", "OmarsResult"),
@@ -275,6 +277,7 @@ __all__ = [
     "manufacture",
     "marginal_means_prediction",
     "moment_aberration",
+    "msa_design",
     "multistratum_anova",
     "next_design",
     "omars_anchor_entry",
