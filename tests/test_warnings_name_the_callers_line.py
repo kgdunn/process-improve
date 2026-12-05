@@ -64,7 +64,7 @@ from process_improve.multivariate.methods import (
     randomization_test_mbpls,
 )
 from process_improve.regression import robust_regression
-from process_improve.sensory import analyze_descriptive, mixed_assessor_model, validate_descriptive
+from process_improve.sensory import analyze_descriptive, choice_d_error, mixed_assessor_model, validate_descriptive
 from process_improve.univariate import ttest_paired
 
 _RNG = np.random.default_rng(0)
@@ -660,6 +660,18 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Sensory: a panelist who left out a product, through analyze_descriptive": (
         _descriptive_analysis_of_an_incomplete_panel,
         r"a panelist did not score every product",
+    ),
+    "Choice design: a prior so wide that a few points give most of the D-error": (
+        lambda: choice_d_error(
+            pd.DataFrame({"set": [1, 1, 2, 2], "size": ["small", "large"] * 2, "price": [2.0, 3.0, 3.0, 2.0]}),
+            [
+                {"name": "size", "type": "categorical", "levels": ["small", "large"]},
+                {"name": "price", "low": 2, "high": 3},
+            ],
+            prior_covariance=4 * np.eye(2),
+            random_state=0,
+        ),
+        r"The D-error averaged over the prior is uncertain",
     ),
     # The other modules
     "Interactions: parents that are not centered and scaled": (

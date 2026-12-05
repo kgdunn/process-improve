@@ -42,6 +42,7 @@ from __future__ import annotations
 import itertools
 import math
 import numbers
+import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
@@ -50,9 +51,10 @@ import pandas as pd
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments.factor import Factor, FactorType
 from process_improve.sensory._conditional_logit import NoFiniteEstimateError, fit_conditional_logit, is_determined
-from process_improve.sensory.maxdiff import _check_columns, _clusters
+from process_improve.sensory.maxdiff import _check_columns, _clusters, _task_numbers
 from process_improve.univariate.metrics import _check_probability
 
 #: Random starts of the search: for one guess of the part-worths, and for a prior distribution on them.
@@ -61,6 +63,8 @@ _STARTS_LOCAL, _STARTS_BAYES = 100, 10
 _DRAWS, _CHECK_DRAWS = 128, 4096
 #: An exchange must lower the D-error by more than this fraction to be made.
 _GAIN = 1e-9
+#: A Bayesian D-error is flagged when its standard error over the sample is above this fraction of it.
+_UNSTEADY = 0.05
 #: Tries at drawing a profile that is allowed and not yet in its set.
 _TRIES = 1000
 
@@ -139,8 +143,15 @@ def choice_design(
     TypeError
         If a size is not a whole number.
     ValueError
-        If the attributes, the sizes, the prior or the forbidden combinations cannot be used, or
-        the sets are too few for the part-worths.
+        If the attributes, the sizes, the prior or the forbidden combinations cannot be used, the
+        sets are too few for the part-worths, or the part-worths expected are so far from zero
+        that a choice is certain to the precision of the arithmetic.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the average over a wide prior rests on a few points far from its mean: the ``d_error``
+        is then uncertain, and so is the design made for it.
 
     See Also
     --------
@@ -167,15 +178,15 @@ def choice_design(
     betas = _draws(mean, covariance, _DRAWS, rng)
     starts = range(_STARTS_LOCAL if covariance is None else _STARTS_BAYES)
     found = [_exchange(model, _start(model, (n_sets, per_set), rules, rng), betas, rules) for _ in starts]
-    design, value = min(found, key=lambda pair: pair[1])
-    x = _coded(design, model.codes)
-    if not _determines(list(x)):
+    by_value = sorted(found, key=lambda pair: pair[1])  # the least D-error first
+    design = next((d for d, _ in by_value if _determines(list(_coded(d, model.codes)))), None)
+    if design is None:
         raise ValueError(
             f"No design found in {n_sets} sets of {per_set} determines all {len(model.parameters)} part-worths: "
             "use more sets, or forbid fewer combinations."
         )
-    if covariance is not None:
-        value = _d_error_of(list(x), _draws(mean, covariance, _CHECK_DRAWS, rng))
+    x = _coded(design, model.codes)
+    value = _d_error_of(list(x), betas if covariance is None else _draws(mean, covariance, _CHECK_DRAWS, rng))
     sets = pd.DataFrame(
         {
             "set": np.repeat(np.arange(1, n_sets + 1), per_set),
@@ -222,6 +233,18 @@ def choice_d_error(
     -------
     float
         The D-error, infinite when the sets do not determine every part-worth.
+
+    Raises
+    ------
+    ValueError
+        If the part-worths expected are so far from zero that a choice is certain to the precision
+        of the arithmetic.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the average over a wide prior rests on a few points far from its mean, so that the
+        value is uncertain.
 
     Examples
     --------
@@ -387,23 +410,30 @@ def _coded(design: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
 
 def _probabilities(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
     """Return each profile's chance of being picked from its set (the last two axes of ``x``), for each point."""
-    utility = np.einsum("...jk,rk->r...j", x, betas)
+    utility = np.einsum("...jk,rk->r...j", x - x[..., :1, :], betas)  # from the set's first profile, as in _information
     weight = np.exp(utility - utility.max(axis=-1, keepdims=True))
     return weight / weight.sum(axis=-1, keepdims=True)
 
 
 def _information(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
     """Return the information of one answer to each set, for each point of ``betas`` (the first axis)."""
+    # only differences within a set matter: taken from its first profile, a large common level costs no digits
+    x = x - x[..., :1, :]
     p = _probabilities(x, betas)
     mean = np.einsum("r...j,...jk->r...k", p, x)
     return np.einsum("r...j,...jk,...jl->r...kl", p, x, x) - mean[..., :, None] * mean[..., None, :]
 
 
-def _d_error(information: np.ndarray) -> np.ndarray:
-    """Return the D-error averaged over the points (the first axis): infinite where a matrix is singular."""
+def _d_errors(information: np.ndarray) -> np.ndarray:
+    """Return the D-error at each point (the first axis): infinite where a matrix is singular."""
     sign, log_determinant = np.linalg.slogdet(information)
     with np.errstate(over="ignore"):
-        return np.where(sign > 0, np.exp(-log_determinant / information.shape[-1]), np.inf).mean(axis=0)
+        return np.where(sign > 0, np.exp(-log_determinant / information.shape[-1]), np.inf)
+
+
+def _d_error(information: np.ndarray) -> np.ndarray:
+    """Return the D-error averaged over the points (the first axis)."""
+    return _d_errors(information).mean(axis=0)
 
 
 def _determines(sets: list[np.ndarray]) -> bool:
@@ -412,11 +442,34 @@ def _determines(sets: list[np.ndarray]) -> bool:
 
 
 def _d_error_of(sets: list[np.ndarray], betas: np.ndarray) -> float:
-    """Return the D-error of sets given as their coded rows, set by set so that many points fit in memory."""
+    """Return the D-error of sets that determine every part-worth, set by set so that many points fit in memory.
+
+    Two things can make the average over a prior untrustworthy, and neither passes in silence.
+    Where the part-worths make a choice certain to the precision of the arithmetic, the
+    information is lost to rounding: refused. And the D-error grows so fast with the part-worths
+    that a few far points of a wide prior can give most of the average: a warning, with the
+    standard error of the average over the sample.
+    """
     total = np.zeros((len(betas), betas.shape[1], betas.shape[1]))
     for rows in sets:
         total += _information(rows, betas)
-    return float(_d_error(total))
+    each = _d_errors(total)
+    if not np.isfinite(each).all():
+        raise ValueError(
+            "At part-worths this far from zero some choices are certain, to the precision of the arithmetic, and "
+            "the D-error cannot be computed: give a prior_mean or a prior_covariance nearer zero."
+        )
+    value = float(each.mean())
+    error = float(each.std(ddof=1)) / math.sqrt(len(each)) if len(each) > 1 else 0.0
+    if error > _UNSTEADY * value:
+        warnings.warn(
+            f"The D-error averaged over the prior is uncertain: a few part-worths far from the prior mean give most "
+            f"of it, and its standard error over the {len(each)} points sampled is {error / value:.0%} of it. A "
+            f"prior_covariance nearer zero gives a steadier average.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return value
 
 
 def _exchange(model: _Model, design: np.ndarray, betas: np.ndarray, rules: _Rules) -> tuple[np.ndarray, float]:
@@ -463,8 +516,10 @@ def choice_analysis(
     With a ``price``, the willingness to pay for a level is minus its part-worth, less that of the
     attribute's first level, over the part-worth of a unit of price: the rise in price that leaves
     a respondent as likely to pick the profile as before the change of level. Its interval is
-    Fieller's, the prices for which the data do not refuse that ratio; it is wide, or the whole
-    line, when the part-worth of price is not well determined.
+    Fieller's, the prices for which the data do not refuse that ratio. When the part-worth of
+    price cannot be told from zero at the confidence level, those prices are not a finite
+    interval (they are every price, or every price outside a finite interval), and the limits are
+    given as minus and plus infinity.
 
     Parameters
     ----------
@@ -500,8 +555,9 @@ def choice_analysis(
     ------
     ValueError
         If a column is missing, a level is not one of its attribute's, a task does not have two or
-        more profiles with one picked, ``price`` is not a continuous attribute, or there is one
-        respondent only to cluster on.
+        more profiles with one picked, ``price`` is not a continuous attribute, or there are too
+        few respondents to cluster on: the clustered standard errors need more respondents than
+        part-worths.
     numpy.linalg.LinAlgError
         If the answers do not determine every part-worth, as when an attribute never differs
         within a set.
@@ -529,6 +585,8 @@ def choice_analysis(
     model = _model(attributes)
     if price is not None and not (price in model.names and model.continuous[model.names.index(price)]):
         raise ValueError(f"price must be one of the continuous attributes, not {price!r}.")
+    if price is not None and len(model.names) == 1:
+        raise ValueError(f"{price!r} is the only attribute: there is no other whose levels a price can be put on.")
     x, groups, tasks = _rows(data, model, task)
     _check_columns(data, [choice])
     picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
@@ -542,7 +600,7 @@ def choice_analysis(
             f"is {data.iloc[wrong[0][0]][by].to_dict()}."
         )
     order = np.concatenate(groups)
-    clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel)
+    clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel, len(model.parameters))
     starts = np.r_[0, np.cumsum([len(rows) for rows in groups])[:-1]]
     try:
         fit = fit_conditional_logit(x[order], starts, picked[order] == 1, clusters)
@@ -592,7 +650,7 @@ def _rows(
             unknown = sorted(set(data[name][at < 0].astype(str)))
             raise ValueError(f"Attribute {name!r} has values that are not among its levels {own}: {unknown}.")
         columns.append(code[at])
-    tasks = data.groupby(by, sort=False).ngroup().to_numpy()
+    tasks = _task_numbers(data, by)
     groups = np.split(np.argsort(tasks, kind="stable"), np.cumsum(np.bincount(tasks))[:-1])
     return np.hstack(columns), groups, tasks
 
