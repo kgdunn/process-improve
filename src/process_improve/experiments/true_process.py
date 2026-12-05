@@ -263,7 +263,7 @@ class TrueProcess:
     coefficients: Mapping[str, float]
     sigma: float | None = None
     distribution: str = "normal"
-    trials: int = 1
+    trials: int = 1  # shortcut: one number of trials for every run; accept one per run when a design needs it
 
     def __post_init__(self) -> None:
         """Normalize the terms and freeze them; check the response's distribution and its settings."""

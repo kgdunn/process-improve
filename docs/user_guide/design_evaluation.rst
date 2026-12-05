@@ -675,6 +675,24 @@ Factor ``D`` is not in the model, so it has no effect, and its estimate differs 
 zero by the noise alone. The terms are named as ``analyze_experiment`` names them;
 ``A*B``, ``B:A``, ``C**2`` and ``C^2`` are accepted too.
 
+A factor of labels is coded as the analysis codes it. Two labels are one column, -1 at the
+first label in sorted order and +1 at the second, so the term is the factor's name. Three or
+more labels are effects coded: a column ``"M[S.x]"`` for each level but the last, +1 at that
+level, -1 at the last level and 0 elsewhere. A pass/fail or count response takes
+``distribution="binomial"`` (with ``trials``, the number of trials behind each run) or
+``"poisson"``; the coefficients are then on the logit or the log scale, as
+``analyze_experiment(..., analysis_type="glm")`` fits them:
+
+.. code-block:: python
+
+   defects = TrueProcess({"Intercept": 1.5, "A": 0.4, "M[S.x]": 0.3, "M[S.y]": -0.5}, distribution="poisson")
+   runs = pd.DataFrame({"A": [0, 0, 0, 1], "M": ["x", "y", "z", "z"]})
+   print(defects.mean(runs).round(2))       # [6.05 2.72 5.47 8.17]
+   print(defects.simulate(runs, random_state=1).tolist())  # [8.0, 0.0, 6.0, 10.0]
+
+The log of the mean count is raised by 0.3 with level ``"x"``, lowered by 0.5 with ``"y"``,
+and so raised by 0.2 with ``"z"``, the last level.
+
 .. _simulating-designs:
 
 Simulating the Studies a Design Would Give
