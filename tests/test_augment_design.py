@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -325,6 +326,188 @@ class TestFoldSigns:
         self._assert_words_hold(result)
 
 
+#: A resolution III design of seven factors in eight runs: I = ABD = ACE = BCF = ABCG and their products.
+_RES_III = ["D=AB", "E=AC", "F=BC", "G=ABC"]
+
+
+def _words_that_hold(runs: pd.DataFrame, names: str) -> set[str]:
+    """Return every word (two or more letters) whose product of columns is constant over *runs*."""
+    return {
+        "".join(word)
+        for size in range(2, len(names) + 1)
+        for word in itertools.combinations(names, size)
+        if len(np.unique(np.prod(runs[list(word)].to_numpy(float), axis=1))) == 1
+    }
+
+
+class TestFoldOn:
+    """A fold-over on chosen factors switches their signs only (issue #1585)."""
+
+    @pytest.mark.parametrize("fold_on", ["A", ["A", "B"], ["B", "D", "G"]])
+    def test_a_word_survives_when_it_holds_an_even_number_of_the_folded_factors(self, fold_on: str | list[str]) -> None:
+        """Read from the runs: the words that hold in the combined design are those with an even count of them."""
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG")
+        result = augment_design(design, "foldover", fold_on=fold_on, generators=_RES_III)
+        folded = [fold_on] if isinstance(fold_on, str) else fold_on
+        new = pd.DataFrame(result["new_runs"])
+        for name in "ABCDEFG":
+            sign = -1 if name in folded else 1
+            np.testing.assert_array_equal(new[name], sign * design[name], err_msg=name)
+        before = _words_that_hold(design, "ABCDEFG")
+        after = _words_that_hold(pd.DataFrame(result["augmented_design"]), "ABCDEFG")
+        assert after == {w for w in before if sum(f in w for f in folded) % 2 == 0}
+        assert sorted(w.removeprefix("I=") for w in result["defining_relation"]) == sorted(after)
+        assert result["fold_on"] == folded
+
+    def test_folding_one_factor_separates_it_and_its_interactions(self) -> None:
+        """A and every interaction with A are uncorrelated with the other main effects and interactions."""
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG")
+        runs = pd.DataFrame(augment_design(design, "foldover", fold_on="A")["augmented_design"])
+        effects = {name: runs[name].to_numpy(float) for name in "ABCDEFG"}
+        effects |= {f"{a}{b}": effects[a] * effects[b] for a, b in itertools.combinations("ABCDEFG", 2)}
+        for with_a, other in itertools.product([e for e in effects if "A" in e], effects):
+            if other != with_a:
+                assert effects[with_a] @ effects[other] == 0, (with_a, other)
+
+    def test_folding_every_factor_is_the_default(self) -> None:
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG")
+        named = augment_design(design, "foldover", fold_on=list("ABCDEFG"), generators=_RES_III)
+        default = augment_design(design, "foldover", generators=_RES_III)
+        assert named["augmented_design"] == default["augmented_design"]
+        assert named["defining_relation"] == default["defining_relation"]
+
+    @pytest.mark.parametrize(
+        ("augmentation_type", "fold_on", "match"),
+        [
+            ("add_center_points", "A", "fold_on is for 'foldover' and 'semifold' only"),
+            ("semifold", ["A", "B"], "A semifold folds on one factor"),
+            ("foldover", ["A", "A"], "distinct factors"),
+            ("foldover", [], "distinct factors"),
+            ("foldover", ["A", "Z"], "fold_on='Z' not in factor names"),
+        ],
+    )
+    def test_a_fold_on_that_does_not_apply_is_refused(
+        self, augmentation_type: str, fold_on: list[str], match: str
+    ) -> None:
+        """fold_on was read by semifold alone; foldover and every other augmentation ignored it."""
+        with pytest.raises(ValueError, match=match):
+            augment_design(_full_factorial_df(3), augmentation_type, fold_on=fold_on)
+
+
+class TestNewRunsBlock:
+    """New runs in a block of their own, and what the blocks are confounded with (issue #1585)."""
+
+    @staticmethod
+    def _blocked(design: pd.DataFrame, augmentation_type: str, **kwargs: object) -> tuple[dict, pd.DataFrame]:
+        result = augment_design(design, augmentation_type, new_runs_block=True, **kwargs)
+        return result, pd.DataFrame(result["augmented_design"])
+
+    @pytest.mark.parametrize(
+        ("augmentation_type", "kwargs"),
+        [
+            ("foldover", {}),
+            ("semifold", {}),
+            ("replicate", {}),
+            ("add_center_points", {"n_additional_runs": 2}),
+            ("add_axial_points", {"alpha": "face_centered"}),
+            ("add_runs_optimal", {"n_additional_runs": 4}),
+            ("upgrade_to_rsm", {}),
+        ],
+    )
+    def test_the_new_runs_are_the_next_block(self, augmentation_type: str, kwargs: dict) -> None:
+        design = _full_factorial_df(3).assign(Block=[1, 1, 1, 1, 2, 2, 2, 2])
+        result, runs = self._blocked(design, augmentation_type, **kwargs)
+        n_new = len(result["new_runs"])
+        assert runs["Block"].tolist() == [1] * 4 + [2] * 4 + [3] * n_new
+        assert {run["Block"] for run in result["new_runs"]} == {3}
+        assert "The new runs are block 3." in result["explanation"]
+
+    def test_center_runs_alone_in_a_block_take_the_curvature_with_them(self) -> None:
+        """The block is 1 - A**2 on every run: the curvature is the shift between the blocks."""
+        with pytest.warns(UserWarning, match=r"confounded with I\(A \*\* 2\), I\(B \*\* 2\), I\(C \*\* 2\)"):
+            _, runs = self._blocked(_full_factorial_df(3), "add_center_points", n_additional_runs=3)
+        np.testing.assert_array_equal(runs["Block"] - 1, 1 - runs["A"] ** 2)
+
+    def test_center_runs_beside_center_runs_already_made_are_not_confounded(self) -> None:
+        design = pd.concat([_full_factorial_df(3), pd.DataFrame(np.zeros((2, 3)), columns=list("ABC"))])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result, _ = self._blocked(design, "add_center_points", n_additional_runs=3)
+        assert "Correlated with the blocks, and so estimated less precisely: I(A ** 2)" in result["explanation"]
+
+    @pytest.mark.parametrize("augmentation_type", ["replicate", "foldover"])
+    def test_a_copy_or_a_full_fold_over_blocks_orthogonally(self, augmentation_type: str) -> None:
+        """Every main effect and interaction column sums to zero in each block."""
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG")
+        result, runs = self._blocked(design, augmentation_type)
+        assert "The blocks are orthogonal to every term of the interactions model." in result["explanation"]
+        for a, b in itertools.combinations_with_replacement("ABCDEFG", 2):
+            column = runs[a] * runs[b] if a != b else runs[a]
+            assert (column.groupby(runs["Block"]).sum() == 0).all(), (a, b)
+
+    def test_a_fold_over_block_is_confounded_with_the_words_it_breaks(self) -> None:
+        """Each eliminated word changes sign exactly where the block does."""
+        result, runs = self._blocked(
+            _fractional_factorial_df(_RES_III, names="ABCDEFG"), "foldover", fold_on="A", generators=_RES_III
+        )
+        assert "the block effect is confounded with ABD, ACE, AFG, ABCG" in result["explanation"]
+        for word in ("ABD", "ACE", "AFG", "ABCG"):
+            product = np.prod(runs[list(word)].to_numpy(float), axis=1)
+            np.testing.assert_array_equal(product, 3 - 2 * runs["Block"].to_numpy(), err_msg=word)
+
+    def test_a_semifold_block_is_correlated_with_the_fold_factor(self) -> None:
+        """The added half sets A at one level only, so A's main effect is correlated 0.50 with the block."""
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG")
+        result, runs = self._blocked(design, "semifold", fold_on="A")
+        assert np.corrcoef(runs["A"], runs["Block"])[0, 1] == pytest.approx(0.5)
+        assert "A (|r| = 0.50)" in result["explanation"]
+
+    def test_optimal_runs_are_chosen_for_the_model_with_the_block(self) -> None:
+        """With the block effect in the model, the runs chosen for it carry more information about it."""
+
+        def log_det(runs: list[dict]) -> float:
+            frame = pd.DataFrame(runs)
+            a, b = frame["A"], frame["B"]
+            block = (np.arange(len(frame)) >= 4).astype(float)
+            x = np.column_stack([np.ones(len(frame)), a, b, a * b, a**2, b**2, block])
+            return float(np.linalg.slogdet(x.T @ x)[1])
+
+        design = _full_factorial_df(2)
+        blocked, _ = self._blocked(design, "add_runs_optimal", n_additional_runs=4, target_model="quadratic")
+        unblocked = augment_design(design, "add_runs_optimal", n_additional_runs=4, target_model="quadratic")
+        assert log_det(blocked["augmented_design"]) > log_det(unblocked["augmented_design"]) + 0.5
+        assert "chosen with a block effect in the model" in blocked["explanation"]
+
+    def test_upgrade_to_rsm_blocks_its_stages_unless_told_not_to(self) -> None:
+        design = _full_factorial_df(3)
+        assert "Block" in augment_design(design, "upgrade_to_rsm")["augmented_design"][0]
+        result = augment_design(design, "upgrade_to_rsm", new_runs_block=False)
+        assert "Block" not in result["augmented_design"][0]
+        assert "block orthogonally" not in result["explanation"]
+
+    @pytest.mark.parametrize(
+        ("augmentation_type", "factor_names", "match"),
+        [("add_blocks", None, "add_blocks adds no runs"), ("replicate", ["A", "Block"], "a factor named 'Block'")],
+    )
+    def test_a_block_that_cannot_be_added_is_refused(
+        self, augmentation_type: str, factor_names: list[str] | None, match: str
+    ) -> None:
+        design = _full_factorial_df(2).assign(Block=[-1, 1, 1, -1])
+        with pytest.raises(ValueError, match=match):
+            augment_design(design, augmentation_type, factor_names=factor_names, new_runs_block=True)
+
+    def test_the_tool_takes_fold_on_and_new_runs_block(self) -> None:
+        from process_improve.tool_spec import execute_tool_call
+
+        design = _fractional_factorial_df(_RES_III, names="ABCDEFG").to_dict(orient="records")
+        out = execute_tool_call(
+            "augment_design",
+            {"existing_design": design, "augmentation_type": "foldover", "fold_on": ["A", "B"], "new_runs_block": True},
+        )
+        assert out["fold_on"] == ["A", "B"]
+        assert {run["Block"] for run in out["new_runs"]} == {2}
+
+
 @pytest.mark.parametrize("augmentation_type", ["add_runs_optimal", "add_center_points", "replicate", "add_blocks"])
 @pytest.mark.parametrize("n_additional_runs", [0, -2, 1.5])
 def test_non_positive_run_count_is_refused(augmentation_type: str, n_additional_runs: float) -> None:
@@ -339,6 +522,132 @@ def test_block_count_that_is_not_a_power_of_two_is_refused() -> None:
     """Three blocks used to become four without a word; it is now refused."""
     with pytest.raises(ValueError, match="2, 4, 8"):
         augment_design(_full_factorial_df(3), "add_blocks", n_additional_runs=3)
+
+
+def _two_labels_and_three() -> pd.DataFrame:
+    """Return a 2 x 2 x 3 full factorial: A numeric, S of the labels s1 and s2, and M of p, q and r."""
+    return pd.DataFrame([{"A": a, "S": s, "M": m} for a, s, m in itertools.product([-1, 1], ["s1", "s2"], "pqr")])
+
+
+class TestCategoricalFactors:
+    """A factor whose levels are labels (#1585): copied, balanced over by center runs, and swapped by a fold."""
+
+    @staticmethod
+    def _half_fraction(dtype: str = "object") -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the 2^(4-1) design D = ABC, and the same runs with D's -1 and +1 as the labels x and y."""
+        coded = _full_factorial_df(3)
+        coded["D"] = coded["A"] * coded["B"] * coded["C"]
+        return coded, coded.assign(D=coded["D"].map({-1: "x", 1: "y"}).astype(dtype))
+
+    @staticmethod
+    def _read_as_numbers(runs: list[dict]) -> pd.DataFrame:
+        """Return the runs with D's labels x and y read as -1 and +1."""
+        frame = pd.DataFrame(runs)
+        return frame.assign(D=frame["D"].astype(str).map({"x": -1, "y": 1}))
+
+    def test_a_categorical_factor_is_found_without_factor_names(self) -> None:
+        """It used to be refused as a column that does not look like a factor."""
+        _, labelled = self._half_fraction()
+        result = augment_design(labelled, "replicate")
+        assert result["augmented_design"] == pd.concat([labelled] * 2, ignore_index=True).to_dict(orient="records")
+
+    def test_a_column_that_labels_every_run_is_refused(self) -> None:
+        """A label that no run repeats names the run, not a level of a factor."""
+        design = _full_factorial_df(2).assign(Run=["r1", "r2", "r3", "r4"])
+        with pytest.raises(ValueError, match=r"\['Run'\] do not look like factors"):
+            augment_design(design, "replicate")
+
+    @pytest.mark.parametrize("dtype", ["object", "category"])
+    @pytest.mark.parametrize(
+        ("augmentation_type", "fold_on"),
+        [("foldover", None), ("foldover", ["A", "D"]), ("semifold", "D"), ("semifold", "A")],
+    )
+    def test_a_fold_swaps_a_two_level_factors_labels_where_it_switches_a_sign(
+        self, dtype: str, augmentation_type: str, fold_on: str | list[str] | None
+    ) -> None:
+        """Read with x as -1 and y as +1, the runs, the defining relation and the aliasing are the numeric design's."""
+        coded, labelled = self._half_fraction(dtype)
+        numeric, labels = (
+            augment_design(design, augmentation_type, fold_on=fold_on, generators=["D=ABC"])
+            for design in (coded, labelled)
+        )
+        pd.testing.assert_frame_equal(
+            self._read_as_numbers(labels["augmented_design"]), pd.DataFrame(numeric["augmented_design"])
+        )
+        assert labels["defining_relation"] == numeric["defining_relation"]
+        alias_lines = [line for line in numeric["explanation"].splitlines() if line.startswith(("Alias", "  "))]
+        assert alias_lines
+        assert all(line in labels["explanation"] for line in alias_lines)
+
+    def test_a_three_level_factor_is_not_folded_but_the_other_factors_are(self) -> None:
+        """M has no sign to switch, so folding every factor is refused, and folding A leaves M as it was."""
+        design = _two_labels_and_three()
+        with pytest.raises(ValueError, match=r"M is categorical with 3 levels, so it has no sign to switch.*fold_on"):
+            augment_design(design, "foldover")
+        new_runs = pd.DataFrame(augment_design(design, "foldover", fold_on=["A", "S"])["new_runs"])
+        assert new_runs.equals(design.assign(A=-design["A"], S=design["S"].map({"s1": "s2", "s2": "s1"})))
+
+    @pytest.mark.parametrize(("n_additional_runs", "at_each_label"), [(None, 2), (6, 3)])
+    def test_center_runs_are_spread_evenly_over_the_labels(
+        self, n_additional_runs: int | None, at_each_label: int
+    ) -> None:
+        """A label has no midpoint: the numeric factors are at 0, and x and y take as many center runs each."""
+        _, labelled = self._half_fraction()
+        result = augment_design(labelled, "add_center_points", n_additional_runs=n_additional_runs)
+        new_runs = pd.DataFrame(result["new_runs"])
+        assert (new_runs[["A", "B", "C"]] == 0).all().all()
+        assert new_runs["D"].value_counts().to_dict() == {"x": at_each_label, "y": at_each_label}
+
+    def test_center_runs_take_each_setting_of_several_categorical_factors(self) -> None:
+        """S and M take 6 settings together, so the fewest center runs that balance and number 3 or more is 6."""
+        new_runs = pd.DataFrame(augment_design(_two_labels_and_three(), "add_center_points")["new_runs"])
+        assert (new_runs["A"] == 0).all()
+        assert sorted(zip(new_runs["S"], new_runs["M"], strict=True)) == sorted(itertools.product(["s1", "s2"], "pqr"))
+
+    def test_a_center_run_count_that_cannot_be_spread_evenly_is_refused(self) -> None:
+        _, labelled = self._half_fraction()
+        with pytest.raises(ValueError, match=r"3 center run\(s\) cannot be spread evenly over the 2 settings"):
+            augment_design(labelled, "add_center_points", n_additional_runs=3)
+
+    def test_center_runs_need_a_numeric_factor(self) -> None:
+        design = pd.DataFrame({"S": ["a", "a", "b", "b"], "T": ["c", "d", "c", "d"]})
+        with pytest.raises(ValueError, match="Every factor is categorical, so there is no center to run"):
+            augment_design(design, "add_center_points")
+
+    @pytest.mark.parametrize(
+        "augmentation_type", ["add_axial_points", "upgrade_to_rsm", "add_runs_optimal", "add_blocks"]
+    )
+    def test_augmentations_that_need_numeric_factors_refuse_a_label(self, augmentation_type: str) -> None:
+        """These place runs between or beyond a factor's levels; they used to fail inside numpy or pandas."""
+        _, labelled = self._half_fraction()
+        with pytest.raises(ValueError, match=r"needs numeric factors, and \['D'\] are categorical.*fixed_runs"):
+            augment_design(labelled, augmentation_type)
+
+    def test_the_block_check_reads_a_two_level_factor_as_minus_and_plus_one(self) -> None:
+        """A semifold on A puts A at |r| = 0.50 with the block, and A:D at 0, as for the numeric design.
+
+        Coded 0 and 1, the A:D column would hold half of A's column and look correlated with the block too.
+        """
+        coded, labelled = self._half_fraction()
+        numeric, labels = (
+            augment_design(design, "semifold", fold_on="A", generators=["D=ABC"], new_runs_block=True)["explanation"]
+            for design in (coded, labelled)
+        )
+        assert labels.splitlines()[-1] == numeric.splitlines()[-1]
+        assert labels.endswith("Correlated with the blocks, and so estimated less precisely: A (|r| = 0.50).")
+
+    def test_the_block_check_effects_codes_a_three_level_factor(self) -> None:
+        """With M effects coded, A:M carries none of A, so only A is correlated with the block of a semifold on A."""
+        explanation = augment_design(_two_labels_and_three(), "semifold", fold_on="A", new_runs_block=True)[
+            "explanation"
+        ]
+        assert explanation.endswith("Correlated with the blocks, and so estimated less precisely: A (|r| = 0.50).")
+
+    def test_center_runs_in_a_block_of_their_own_take_the_curvature_with_them(self) -> None:
+        """As with numeric factors alone, the squares of the numeric factors are confounded with the block."""
+        _, labelled = self._half_fraction()
+        with pytest.warns(UserWarning, match=r"confounded with I\(A \*\* 2\), I\(B \*\* 2\), I\(C \*\* 2\) of the"):
+            augment_design(labelled, "add_center_points", new_runs_block=True)
 
 
 class TestFactorColumns:
@@ -485,6 +794,22 @@ class TestAddAxialPoints:
         df = _full_factorial_df(2)
         result = augment_design(df, "add_axial_points", alpha="face_centered")
         assert "quadratic" in result["explanation"].lower()
+
+    def test_runs_all_as_far_from_the_center_do_not_support_the_quadratic(self) -> None:
+        """At alpha = sqrt(k) without center runs every run is on one circle: A**2 + B**2 = 2 on each.
+
+        The explanation claimed the quadratic model was supported here.
+        """
+        with pytest.warns(UserWarning, match=r"supports only 5: Intercept, I\(A \*\* 2\), I\(B \*\* 2\).*center"):
+            result = augment_design(_full_factorial_df(2), "add_axial_points", alpha="rotatable")
+        runs = pd.DataFrame(result["augmented_design"])
+        np.testing.assert_allclose(runs["A"] ** 2 + runs["B"] ** 2, 2.0)
+
+    def test_a_resolution_iv_cube_keeps_its_interactions_aliased(self) -> None:
+        """A:B = C:D in the cube, and both are zero on every axial run."""
+        design = _fractional_factorial_df(["D=ABC"], names="ABCD")
+        with pytest.warns(UserWarning, match=r"A:B, A:C, A:D, B:C, B:D, C:D .*stay aliased"):
+            augment_design(design, "add_axial_points", alpha="face_centered")
 
 
 class TestHardLimits:
