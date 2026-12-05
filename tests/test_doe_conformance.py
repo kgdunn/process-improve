@@ -62,6 +62,33 @@ class TestPlackettBurman:
         assert n == 4 * (k // 4 + 1)
         np.testing.assert_array_equal(x.T @ x, n * np.eye(k))
 
+    @staticmethod
+    def _aberration(x: np.ndarray, k: int) -> dict[tuple[int, ...], tuple[int, ...]]:
+        """``N**2`` times (A3, ..., A6) of every set of ``k`` columns: sums of squared J-characteristics."""
+        top = min(k, 6)
+        j2 = {
+            c: round(np.prod(x[:, list(c)], axis=1).sum()) ** 2
+            for s in range(3, top + 1)
+            for c in itertools.combinations(range(x.shape[1]), s)
+        }
+        return {
+            columns: tuple(sum(j2[c] for c in itertools.combinations(columns, s)) for s in range(3, top + 1))
+            for columns in itertools.combinations(range(x.shape[1]), k)
+        }
+
+    @pytest.mark.parametrize(("k", "n"), [(4, 8), (6, 12), (6, 20), (8, 16), (12, 16)])
+    def test_the_columns_alias_the_effects_least(self, k: int, n: int) -> None:
+        """Tang and Deng (1999): least A3, then A4, A5 and A6, of every k columns of the N-run design.
+
+        Not the first k columns: four factors in 8 runs would alias a main effect completely with an
+        interaction, where the columns taken give resolution IV.
+        """
+        every = self._aberration(
+            _coded(generate_design(_factors(n - 1), "plackett_burman", n_center_points=0), n - 1), k
+        )
+        x = _coded(generate_design(_factors(k), "plackett_burman", n_center_points=0, budget=n), k)
+        assert list(self._aberration(x, k).values()) == [min(every.values())]
+
 
 class TestFractionalFactorial:
     """Minimum-aberration fractions (Chen, Sun and Wu 1993): resolution and word-length pattern."""

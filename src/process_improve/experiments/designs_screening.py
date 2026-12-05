@@ -714,24 +714,30 @@ def _cyclic_design(row: str) -> np.ndarray:
     return np.vstack([columns, -np.ones((1, len(first)))])
 
 
-def plackett_burman_runs(n_factors: int) -> int:
+def plackett_burman_runs(n_factors: int, most: int | None = None) -> int:
     """Return the number of runs in the Plackett-Burman design for ``n_factors`` factors.
 
     The smallest multiple of 4 above ``n_factors`` for which a Hadamard matrix is
     built here: every order up to 232. The first gaps are 236, 260 and 268, which
-    step up to the next multiple of 4.
+    step up to the next multiple of 4. With ``most``, the largest such order up to
+    ``most`` and up to 256, the most runs whose columns are searched (:func:`projection_columns`),
+    and at least the smallest.
     """
     n = 4 * (n_factors // 4 + 1)
     while hadamard_matrix(n) is None:
         n += 4
-    return n
+    top = min(most or 0, _MOST_RUNS_SEARCHED)
+    top = max(n, top - top % 4)
+    while hadamard_matrix(top) is None:
+        top -= 4
+    return top
 
 
-def dispatch_plackett_burman(factors: list[Factor]) -> tuple[np.ndarray, dict]:
+def dispatch_plackett_burman(factors: list[Factor], n_runs: int | None = None) -> tuple[np.ndarray, dict]:
     """Generate a Plackett-Burman screening design.
 
     The ``N``-run design is ``k`` columns of a normalized Hadamard matrix of order
-    ``N``, the smallest multiple of 4 above ``k`` that can be built (see
+    ``N``: ``n_runs``, or the smallest multiple of 4 above ``k`` that can be built (see
     :func:`plackett_burman_runs`). Where ``N - 1`` is a prime 3 mod 4 (12, 20, 24, 44,
     48, ... runs) the design is Paley's cyclic one, which is what Plackett and Burman
     (1946) printed for 12, 20, 24 and 44 runs; for 36 runs it is their own generating
@@ -743,45 +749,180 @@ def dispatch_plackett_burman(factors: list[Factor]) -> tuple[np.ndarray, dict]:
     ``UserWarning`` names both run counts when ``N`` is above the smallest multiple of 4
     above ``k`` because that order is not built here.
 
+    The ``k`` columns are those of the ``N - 1`` that alias the main effects least with
+    two-factor interactions, and then the two-factor interactions least with each other
+    (:func:`projection_columns`): with four factors in 8 runs, a resolution IV design
+    rather than one that aliases a main effect completely with an interaction (#1586).
+
     Parameters
     ----------
     factors : list[Factor]
         Continuous factors.
+    n_runs : int or None
+        The run count ``N``, an order :func:`plackett_burman_runs` gives; ``None`` for the smallest.
 
     Returns
     -------
     tuple[np.ndarray, dict]
-        Coded design matrix (-1 / +1) and metadata, including the ``construction``.
+        Coded design matrix (-1 / +1) and metadata, including the ``construction``,
+        the ``columns`` taken (counted from 1) and how they were found (``column_search``).
     """
     k = len(factors)
-    n = plackett_burman_runs(k)
-    if n > (smallest := 4 * (k // 4 + 1)):
+    n = n_runs or plackett_burman_runs(k)
+    if n_runs is None and n > (smallest := 4 * (k // 4 + 1)):
         warnings.warn(
             f"No {smallest}-run Plackett-Burman design is built here, so the design for {k} factors has {n} runs.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
+    design, construction = _plackett_burman_matrix(n)
+    columns, search = projection_columns(design, k)
+    return design[:, columns], {
+        "construction": construction,
+        "columns": [c + 1 for c in columns],
+        "column_search": search,
+        "note": f"Plackett-Burman design for {k} factors in {n} runs",
+    }
+
+
+def _plackett_burman_matrix(n: int) -> tuple[np.ndarray, str]:
+    """Return all ``n - 1`` columns of the ``n``-run Plackett-Burman design, and its construction."""
     if n in _PB_CYCLIC_ROWS:
-        return _cyclic_design(_PB_CYCLIC_ROWS[n])[:, :k], {
-            "construction": f"cyclic_row_{n}",
-            "note": f"Plackett-Burman design for {k} factors in {n} runs",
-        }
+        return _cyclic_design(_PB_CYCLIC_ROWS[n]), f"cyclic_row_{n}"
     hadamard, construction = hadamard_matrix(n)  # type: ignore[misc]  # not None: n was chosen so
-    coded_matrix = None
     # Paley's cyclic design (I+C(paley_q=n-1)) is Plackett and Burman's own; a doubled 12- or 20-run core
     # is not, and aliases some products of three columns completely with the intercept.
     doubled = n & (n - 1) != 0 and n not in (12, 20)
     if not (doubled and construction.startswith("I+C(paley_q=")):
         with contextlib.suppress(ValueError):  # no 1-, 12- or 20-run core for this order
-            coded_matrix = pbdesign(k)
-    if coded_matrix is not None and coded_matrix.shape[0] == n:
-        construction = "classical"  # the 1-, 12- or 20-run core, doubled (Plackett and Burman, 1946)
-    else:
-        coded_matrix = hadamard[:, 1 : k + 1].astype(float)
-    return coded_matrix, {
-        "construction": construction,
-        "note": f"Plackett-Burman design for {k} factors in {n} runs",
-    }
+            classical = pbdesign(n - 1)
+            if classical.shape[0] == n:
+                return classical, "classical"  # the 1-, 12- or 20-run core, doubled (Plackett and Burman, 1946)
+    return hadamard[:, 1:].astype(float), construction
+
+
+#: The most run-pair entries, summed over every set of columns, that the exhaustive column search adds up
+#: (about a second); beyond it the columns are improved one exchange at a time.
+_EXHAUSTIVE_COLUMN_SEARCH = 3 * 10**7
+
+#: The most runs whose agreement moments, up to the sixth power, are exact in int64.
+_MOST_RUNS_SEARCHED = 256
+
+
+def projection_columns(design: np.ndarray, k: int) -> tuple[list[int], str]:
+    """Return the ``k`` columns of a two-level orthogonal array of least ``A3``, then ``A4``, and how they were found.
+
+    ``A3`` and ``A4`` of the generalized word-length pattern (Tang and Deng 1999) measure how much the main
+    effects are aliased with two-factor interactions, and the two-factor interactions with each other; ties
+    go to the least ``A5``, then ``A6``. With every column balanced and every pair orthogonal, minimizing them
+    in turn is minimizing in turn the third to sixth power moments of the number of columns in which two runs
+    agree (Xu 2003), which one matrix product gives for many sets of columns at once. Ties beyond keep the
+    earliest columns, so a design whose first ``k`` columns are the best is unchanged. Every set is tried
+    (``"exhaustive"``) when there are few enough. Otherwise (``"exchange"``) each start is improved by the
+    best one-column exchange while that lowers the pattern, and the best result is kept. The starts are the
+    first ``k`` columns, the last ``k`` (in a design doubled as ``[[H, H], [H, -H]]``, its fold-over half, of
+    resolution IV), and columns chosen one at a time, each the best so far, from each of as many first
+    columns as the same work as the exhaustive search allows. It can stop short of the best set.
+    """
+    n_columns = design.shape[1]
+    if k >= n_columns:
+        return list(range(n_columns)), "all"
+    if len(design) > _MOST_RUNS_SEARCHED:
+        # shortcut: the moments of a larger design can overflow int64, so it keeps its first k columns;
+        # sum them in Python integers if a design for more than 254 factors is ever screened this way.
+        return list(range(k)), "first"
+    first, second = np.triu_indices(len(design), 1)
+    agree = (design[first] == design[second]).T.astype(float)  # a column's agreements, one per pair of runs
+    if math.comb(n_columns, k) * agree.shape[1] <= _EXHAUSTIVE_COLUMN_SEARCH:
+        return _best_columns(agree, k), "exhaustive"
+    one_greedy = agree.shape[1] * n_columns * min(k, n_columns - k)  # a move for each column it adds or takes
+    seeds = range(min(n_columns, max(1, _EXHAUSTIVE_COLUMN_SEARCH // one_greedy)))
+    starts = (list(range(k)), list(range(n_columns - k, n_columns)), *(_greedy_columns(agree, k, s) for s in seeds))
+    return min((_exchanged_columns(agree, start) for start in starts), key=lambda found: found[1])[0], "exchange"
+
+
+def _moments(agreements: np.ndarray) -> np.ndarray:
+    """Return the third to sixth power moments of each row's agreement counts, which order (A3, ..., A6)."""
+    counts = np.rint(agreements).astype(np.int64)
+    return np.column_stack([(counts**power).sum(axis=1) for power in range(3, 7)])
+
+
+def _least(keys: np.ndarray) -> int:
+    """Return the row of least first key, then the next, the earliest of any ties (``np.lexsort`` is stable)."""
+    return int(np.lexsort(keys.T[::-1])[0])
+
+
+def _best_columns(agree: np.ndarray, k: int) -> list[int]:
+    """Return the ``k`` rows of ``agree`` of least (A3, ..., A6), trying every set in lexicographic order."""
+    sets = itertools.combinations(range(len(agree)), k)
+    best: tuple[tuple[int, ...], tuple[int, ...]] | None = None
+    while chunk := list(itertools.islice(sets, 20_000)):
+        chosen = np.zeros((len(chunk), len(agree)))
+        np.put_along_axis(chosen, np.array(chunk), 1.0, axis=1)
+        keys = _moments(chosen @ agree)  # counts of at most k, exact in floating point
+        i = _least(keys)
+        if best is None or tuple(keys[i]) < best[0]:
+            best = (tuple(keys[i]), chunk[i])
+    return list(best[1])  # type: ignore[index]  # there is at least one set
+
+
+def _key(agreements: np.ndarray) -> tuple[int, ...]:
+    """Return the moments that order (A3, ..., A6), exactly, of one set of columns from its agreement counts."""
+    return tuple(int(moment) for moment in _moments(agreements[None])[0])
+
+
+def _best_move(
+    rest: np.ndarray, agree: np.ndarray, candidates: np.ndarray, step: int = 1
+) -> tuple[tuple[int, ...], int, int]:
+    """Return the key, the row of ``rest`` and the candidate of the best set that adds a candidate column to a row.
+
+    Each row of ``rest`` is the agreement counts of a set of columns; ``step=-1`` takes the candidate from it
+    instead. One matrix product scores the third and fourth power moments of every move, as a column changes
+    each run pair's ``r**p`` by ``(r + step)**p - r**p`` (whole numbers below 2**53, so exact); the moves tied
+    there are ordered by their exact moments up to the sixth power. Ties beyond go to the earliest row, then
+    the earliest candidate.
+    """
+    n_rows = len(rest)
+    rise = np.vstack([(rest + step) ** power - rest**power for power in (3, 4)])
+    gain = (agree[candidates] @ rise.T).T  # third powers for each row, then fourth: (2 * n_rows, n_candidates)
+    base = np.vstack([(rest**power).sum(axis=1) for power in (3, 4)])
+    keys = np.column_stack([(base[i][:, None] + gain[i * n_rows : (i + 1) * n_rows]).ravel() for i in (0, 1)])
+    tied = np.flatnonzero((keys == keys[_least(keys)]).all(axis=1))
+    rows, columns = np.divmod(tied, len(candidates))
+    exact = [_key(rest[row] + step * agree[candidates[c]]) for row, c in zip(rows, columns, strict=True)]
+    best = min(range(len(tied)), key=exact.__getitem__)
+    return exact[best], int(rows[best]), int(candidates[columns[best]])
+
+
+def _exchanged_columns(agree: np.ndarray, start: list[int]) -> tuple[list[int], tuple[int, ...]]:
+    """Return ``start`` improved by the best one-column exchange while that lowers (A3, ..., A6), and its key."""
+    chosen = list(start)
+    key = _key(agree[chosen].sum(axis=0))
+    while True:
+        outside = np.array([c for c in range(len(agree)) if c not in chosen])
+        rest = agree[chosen].sum(axis=0) - agree[chosen]  # the set left as each chosen column leaves it
+        new_key, position, entering = _best_move(rest, agree, outside)
+        if new_key >= key:
+            return sorted(chosen), key
+        key, chosen[position] = new_key, entering
+
+
+def _greedy_columns(agree: np.ndarray, k: int, seed: int) -> list[int]:
+    """Return ``k`` columns chosen one at a time, each move the one that gives the least (A3, ..., A6) so far.
+
+    Columns are added to column ``seed`` when ``k`` is at most half of them, and otherwise taken from all but
+    column ``seed``, the fewer moves.
+    """
+    adding = 2 * k <= len(agree)
+    chosen = [seed] if adding else [c for c in range(len(agree)) if c != seed]
+    while len(chosen) != k:
+        candidates = np.array([c for c in range(len(agree)) if (c not in chosen) == adding])
+        moved = _best_move(agree[chosen].sum(axis=0)[None], agree, candidates, 1 if adding else -1)[2]
+        if adding:
+            chosen.append(moved)
+        else:
+            chosen.remove(moved)
+    return chosen
 
 
 def _is_strength_two(array: np.ndarray) -> bool:

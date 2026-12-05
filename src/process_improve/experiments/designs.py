@@ -124,38 +124,57 @@ def _fraction_runs(
 ) -> int | None:
     """Return the runs of the fraction a budget sizes, or ``None`` when the budget does not size it.
 
-    A budget sizes a two-level fractional factorial asked for by name and without generators: the
-    fraction is the largest power of two that fits once the center runs are set aside and the
-    replicates divided out, capped at the half fraction (#956). Rounding down warns. The caller
-    passes ``design_type=None`` when the budget must not size the design: generators fix the
-    fraction, and an automatically chosen design is sized by its own rules.
+    A budget sizes a two-level fractional factorial or a Plackett-Burman design asked for by name (and
+    without generators): the design is the largest that fits once the center runs are set aside and the
+    replicates divided out (#956, #1586). A fraction has a power of two runs, a Plackett-Burman design a
+    multiple of 4 that a Hadamard matrix is built for; neither has more than the half fraction (or than
+    the smallest design). Rounding down warns. The caller passes ``design_type=None`` when the budget must
+    not size the design: generators fix the fraction, and an automatically chosen design is sized by its
+    own rules.
 
     Raises
     ------
     ValueError
-        If the budget leaves fewer runs than the smallest fraction of these factors.
+        If the budget leaves fewer runs than the smallest such design of these factors.
     """
-    if design_type != "fractional_factorial" or budget is None:
+    if design_type not in ("fractional_factorial", "plackett_burman") or budget is None:
         return None
+    from process_improve.experiments.designs_screening import plackett_burman_runs  # noqa: PLC0415
+
     k = len(factors)
     n_center_points, n_replicates = overhead
     room = (budget - n_center_points) // n_replicates
-    smallest = 2 ** math.ceil(math.log2(k + 1))
+    half = 2 ** (k - 1)
+    if design_type == "plackett_burman":
+        name, unit, other = "Plackett-Burman design", "design", "'supersaturated'"
+        smallest, most = plackett_burman_runs(k), plackett_burman_runs(k, half)
+    else:
+        name, unit, other = "fractional factorial", "fraction", "'plackett_burman' or 'supersaturated'"
+        smallest, most = 2 ** math.ceil(math.log2(k + 1)), half
     if room < smallest:
         raise ValueError(
-            f"budget={budget} leaves {max(room, 0)} run(s) for a fractional factorial of {k} factors once "
+            f"budget={budget} leaves {max(room, 0)} run(s) for a {name} of {k} factors once "
             f"{n_center_points} center run(s) and {n_replicates} replicate(s) are counted; the smallest such "
-            f"fraction has {smallest} runs. Give a larger budget, or use 'plackett_burman' or 'supersaturated'."
+            f"{unit} has {smallest} runs. Give a larger budget, or use {other}."
         )
-    n_runs = min(2 ** int(math.log2(room)), 2 ** (k - 1))
+    if design_type == "fractional_factorial":
+        n_runs = min(2 ** int(math.log2(room)), most)
+        cap = f"the half fraction of {k} factors has {n_runs} runs"
+        step = "a two-level fraction has a power-of-two number of runs"
+    else:
+        n_runs = plackett_burman_runs(k, min(room, most))
+        cap = f"a Plackett-Burman design of {k} factors has at most {most} runs here" + (
+            ", the runs of the half fraction" if most == half else ""
+        )
+        step = "a Plackett-Burman design has a multiple of 4 runs that a Hadamard matrix is built for"
     if n_runs != room:
         reason = (
-            f"the half fraction of {k} factors has {n_runs} runs (use design_type='full_factorial' for all {2**k})"
-            if n_runs == 2 ** (k - 1)
-            else f"a two-level fraction has a power-of-two number of runs, so {n_runs} is the largest that fits"
+            f"{cap} (use design_type='full_factorial' for all {2**k})"
+            if n_runs == most
+            else f"{step}, so {n_runs} is the largest that fits"
         )
         warnings.warn(
-            f"budget={budget} leaves {room} run(s) for the fraction after {n_center_points} center run(s) and "
+            f"budget={budget} leaves {room} run(s) for the {unit} after {n_center_points} center run(s) and "
             f"{n_replicates} replicate(s); {reason}.",
             category=UserWarning,
             stacklevel=user_stacklevel(),
@@ -169,7 +188,7 @@ def _dispatch_plackett_burman(
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_screening import dispatch_plackett_burman  # noqa: PLC0415
 
-    return dispatch_plackett_burman(factors)
+    return dispatch_plackett_burman(factors, n_runs=kwargs.get("fraction_runs"))
 
 
 def _dispatch_box_behnken(
@@ -1070,9 +1089,12 @@ def generate_design(  # noqa: PLR0913
         factorial without *generators* is the minimum-aberration fraction of the largest
         power of two of runs that fits, at most the half fraction, with a ``UserWarning``
         when that is fewer runs than the budget leaves; with *resolution* as well, it
-        must reach it. A family whose size the design structure fixes (full factorials,
-        a fraction from *generators*, Plackett-Burman, Box-Behnken, CCD, Taguchi) raises
-        ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
+        must reach it. A Plackett-Burman design is the one of the largest multiple of 4
+        runs that fits and that a Hadamard matrix is built for, at most the half fraction
+        and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
+        A family whose size the design structure fixes (full factorials, a fraction from
+        *generators*, Box-Behnken, CCD, Taguchi) raises ``ValueError`` when it needs more
+        runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
         or ``2k + 2`` runs gives Jones and Nachtsheim's (2011) design of ``2k + 1``
