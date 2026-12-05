@@ -54,8 +54,9 @@ Practically:
   interaction.
 - **IV**: main effects clear of each other *and* of two-factor interactions;
   pairs of two-factor interactions aliased with each other. The default
-  screening choice. A resolution-IV design can be de-aliased later by folding
-  over, which is why it is a safe place to start.
+  screening choice. The aliased pairs can be separated later: a fold-over on
+  one factor (`fold_on`) separates the interactions with that factor, which is
+  why it is a safe place to start. A fold-over on every factor separates none.
 - **V**: main effects and all two-factor interactions clear of each other.
   Enough to build a model with, not just to screen.
 
@@ -130,7 +131,9 @@ When a first design comes back ambiguous, `augment_design` is usually cheaper
 than a new design:
 
 - **Fold-over** resolves the aliasing in a resolution-III design by adding a
-  mirrored block, promoting it to resolution IV.
+  mirrored block, promoting it to resolution IV. Folding one factor
+  (`fold_on`) separates that factor and its interactions instead.
+  `new_runs_block=True` puts the new runs in a block of their own.
 - **Axial points** upgrade a two-level factorial to a central composite, so a
   screening design becomes an optimization design without discarding the runs
   already done.

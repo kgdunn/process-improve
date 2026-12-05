@@ -54,9 +54,14 @@ class AugmentDesignInput(BaseModel):
             "number of center points, D-optimal runs, replicates, or blocks."
         ),
     )
-    fold_on: str | None = Field(
+    fold_on: str | list[str] | None = Field(
         None,
-        description=("Factor name to fold on (semifold only). If omitted, the best factor is auto-selected."),
+        description=(
+            "foldover: the factor, or list of factors, whose signs the new runs switch; omitted folds every "
+            "factor. Folding one factor separates its main effect and its two-factor interactions from the other "
+            "main effects and two-factor interactions. semifold: the one factor to fold on; omitted picks the best. "
+            "Refused for the other augmentations."
+        ),
     )
     alpha: str | float | None = Field(
         None,
@@ -103,6 +108,15 @@ class AugmentDesignInput(BaseModel):
             "is refused with the run and the limit named."
         ),
     )
+    new_runs_block: bool | None = Field(
+        None,
+        description=(
+            "True puts the new runs in a block of their own, as runs made later usually are: each run gains a Block, "
+            "and the explanation names the model terms the blocks are confounded with (center runs alone in a "
+            "block take the curvature with them). add_runs_optimal then chooses runs with the block effect in the "
+            "model. Default: True for upgrade_to_rsm, False otherwise; add_blocks refuses True."
+        ),
+    )
 
 
 @tool_spec(
@@ -127,9 +141,13 @@ class AugmentDesignInput(BaseModel):
     ),
     input_model=AugmentDesignInput,
     examples="""
-    # "Fold over my 2^(4-1) design to de-alias two-factor interactions"
+    # "Fold over my 2^(7-4) screening design to separate the main effects from two-factor interactions"
         -> ``augment_design(existing_design=[...], augmentation_type="foldover",
-                generators=["D=ABC"])``
+                generators=["D=AB", "E=AC", "F=BC", "G=ABC"])``
+
+    # "A looks active: separate it and its interactions from the other effects, run as a second block"
+        -> ``augment_design(existing_design=[...], augmentation_type="foldover", fold_on="A",
+                generators=["D=AB", "E=AC", "F=BC", "G=ABC"], new_runs_block=True)``
 
     # "Add 5 center points to test for curvature"
         -> ``augment_design(existing_design=[...], augmentation_type="add_center_points",
@@ -175,6 +193,7 @@ def augment_design_tool(spec: AugmentDesignInput) -> dict[str, Any]:
             factor_names=spec.factor_names,
             hard_limits=spec.hard_limits,
             region=spec.region,
+            new_runs_block=spec.new_runs_block,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

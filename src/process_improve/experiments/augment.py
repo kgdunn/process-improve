@@ -73,13 +73,14 @@ class _AugmentContext:
     augmentation_type: str
     target_model: str | None
     n_additional_runs: int | None
-    fold_on: str | None
+    fold_on: tuple[str, ...] | None
     alpha: str | float | None
     generators: list[str] | None
     random_state: int | np.random.Generator | None = 42
     hard_limits: tuple[str, ...] = ()
     region: DesignRegion | None = None
     axial_distance: float | None = None
+    new_runs_block: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -261,23 +262,28 @@ def _resolution(generators: list[str] | None, factor_names: list[str]) -> int | 
 
 
 def _augment_foldover(ctx: _AugmentContext) -> dict[str, Any]:
-    """Full foldover: negate all factor signs and append."""
+    """Foldover: append the runs again with the signs of the ``fold_on`` factors switched (every factor by default)."""
     df = ctx.existing_design[ctx.factor_names].copy()
-    folded = -df
+    fold = list(ctx.fold_on or ctx.factor_names)
+    folded = df.copy()
+    folded[fold] = -folded[fold]
     augmented = pd.concat([df, folded], ignore_index=True)
 
     # Compute new defining relation after foldover
     notes: list[str] = []
+    if len(fold) < len(ctx.factor_names):
+        notes.append(f"Folded on {', '.join(fold)}: the new runs switch the signs of these factors only.")
     generators_after = None
     resolution_after: int | str | None = None
     if ctx.generators:
         words = _signed_defining_relation(ctx.generators, ctx.factor_names)
-        # Negating every factor flips the sign of every odd-length word in the second
-        # half, so the odd words no longer hold in the combined design (each is now
-        # confounded with the contrast between the two halves). Even-length words hold,
-        # with the same sign, in both halves and survive: the 2FI chains they create are
-        # still aliased.
-        surviving = [(w, s) for w, s in words if len(w) % 2 == 0]
+        positions = {ctx.factor_names.index(name) for name in fold}
+        # A word that holds an odd number of the folded factors changes sign in the new
+        # runs, so it no longer holds in the combined design (it is now confounded with
+        # the contrast between the two halves). A word that holds an even number keeps
+        # its sign in both halves and survives. Folding every factor keeps the even-length
+        # words, so the 2FI chains they create are still aliased.
+        surviving = [(w, s) for w, s in words if len(positions.intersection(w)) % 2 == 0]
         if surviving:
             generators_after = [f"I={_signed_word_str(w, s, ctx.factor_names)}" for w, s in surviving]
             notes.append(f"New defining relation: {', '.join(generators_after)}.")
@@ -285,10 +291,12 @@ def _augment_foldover(ctx: _AugmentContext) -> dict[str, Any]:
         else:
             resolution_after = "full"
 
-        eliminated = [(w, s) for w, s in words if len(w) % 2 != 0]
+        eliminated = [(w, s) for w, s in words if len(positions.intersection(w)) % 2 != 0]
         if eliminated:
             eliminated_strs = [_signed_word_str(w, s, ctx.factor_names) for w, s in eliminated]
             notes.append(f"Eliminated defining words: {', '.join(eliminated_strs)}.")
+            if ctx.new_runs_block:
+                notes.append(_confounded_words_note(eliminated_strs))
 
     explanation, before_m, after_m = _explain_changes(
         ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, resolution_after
@@ -299,6 +307,7 @@ def _augment_foldover(ctx: _AugmentContext) -> dict[str, Any]:
         "new_runs": folded.to_dict(orient="records"),
         "n_runs_before": len(ctx.existing_design),
         "n_runs_after": len(augmented),
+        "fold_on": fold,
         "defining_relation": generators_after,
         "explanation": explanation,
         "before_metrics": before_m,
@@ -306,18 +315,18 @@ def _augment_foldover(ctx: _AugmentContext) -> dict[str, Any]:
     }
 
 
+def _confounded_words_note(words: list[str]) -> str:
+    """Say that the new runs' block is confounded with the defining *words* that change sign in them."""
+    return (
+        f"With the new runs in a block of their own, the block effect is confounded with {', '.join(words)}: "
+        "each of these interactions changes sign exactly where the block does."
+    )
+
+
 def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
     """Semifold: negate one factor in a selected half of runs."""
     df = ctx.existing_design[ctx.factor_names].copy()
-
-    # Determine which factor to fold on
-    fold_factor = ctx.fold_on
-    if fold_factor is not None and fold_factor not in ctx.factor_names:
-        raise ValueError(f"fold_on={fold_factor!r} not in factor names: {ctx.factor_names}")
-
-    if fold_factor is None:
-        fold_factor = _auto_select_fold_factor(ctx)
-
+    fold_factor = ctx.fold_on[0] if ctx.fold_on else _auto_select_fold_factor(ctx)
     fold_idx = ctx.factor_names.index(fold_factor)
 
     # Select runs where fold factor is -1, negate the fold factor
@@ -349,6 +358,8 @@ def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
                 "effects aliased through them are partially de-aliased, not independent. The combined design is "
                 "not a regular fraction, so it has no resolution in the usual sense."
             )
+            if ctx.new_runs_block:
+                notes.append(_confounded_words_note(broken_strs))
 
     explanation, before_m, after_m = _explain_changes(
         ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
@@ -619,9 +630,24 @@ def _augment_add_axial_points(ctx: _AugmentContext) -> dict[str, Any]:
     notes = [
         f"Added {2 * k} axial (star) points with alpha = {alpha_value:.4f}.",
         *_hard_limit_notes(ctx),
-        "The design now supports estimation of quadratic (second-order) effects.",
-        "Consider adding center points if not already present.",
     ]
+    n_coefficients, rank, aliased = _model_support(augmented, ctx.factor_names, "quadratic")
+    if rank == n_coefficients:
+        notes.append(f"The design now supports the quadratic model: all {n_coefficients} coefficients are estimable.")
+    else:
+        message = (
+            f"The quadratic model has {n_coefficients} coefficients but the design supports only {rank}: "
+            f"{', '.join(aliased)} cannot all be estimated. "
+        )
+        if any(":" in term for term in aliased):
+            message += (
+                "Axial runs are zero on every interaction column, so interactions aliased in the cube stay aliased: "
+                "separate them first, or use 'add_runs_optimal' with target_model='quadratic'."
+            )
+        else:  # every run is as far from the center, as at alpha = sqrt(k), so the squares sum to a constant
+            message += "Add center points, which separate the squares from the intercept."
+        notes.append(message)
+        warnings.warn(message, UserWarning, stacklevel=user_stacklevel())
     explanation, before_m, after_m = _explain_changes(
         ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
     )
@@ -814,6 +840,23 @@ def _exchange_rows(
     return fixed, lambda points, _cats: _model_rows(rhs, factor_names, existing, points)[1]
 
 
+def _with_block_effects(
+    existing: pd.DataFrame, f_fixed: np.ndarray, rows_of: Callable[[np.ndarray, np.ndarray], np.ndarray]
+) -> tuple[np.ndarray, Callable[[np.ndarray, np.ndarray], np.ndarray]]:
+    """Add a column for each block but the first to the model rows: the existing blocks, then the new runs' block.
+
+    New runs made as a block of their own sit at a shift of their own, which the model then
+    estimates; runs chosen without that column can leave the shift confounded with a term.
+    """
+    first, _ = _second_stage_blocks(existing)
+    old = pd.get_dummies(pd.Series(first)).to_numpy(dtype=float)[:, 1:]  # the intercept carries the first block
+
+    def rows(points: np.ndarray, cats: np.ndarray) -> np.ndarray:
+        return np.column_stack([rows_of(points, cats), np.zeros((len(points), old.shape[1])), np.ones(len(points))])
+
+    return np.column_stack([f_fixed, old, np.zeros(len(f_fixed))]), rows
+
+
 def _engine_region(ctx: _AugmentContext) -> _Region:
     """Return the constrained engine's region: the box of coded factors, cut by the limits of *ctx*'s region."""
     from process_improve.experiments._count_rules import without_count_rules  # noqa: PLC0415
@@ -864,6 +907,8 @@ def _augment_add_runs_optimal(ctx: _AugmentContext) -> dict[str, Any]:
     grid_model = model if model in ("main_effects", "interactions") else "quadratic"
     coded, cats, counts = build_candidates(region, None, grid_model)
     f_fixed, rows_of = _exchange_rows(region, model, rhs, ctx.factor_names, df)
+    if ctx.new_runs_block:
+        f_fixed, rows_of = _with_block_effects(ctx.existing_design, f_fixed, rows_of)
     f_cand = rows_of(coded, cats)
     n_parameters = f_cand.shape[1]
     if np.linalg.matrix_rank(np.vstack([f_fixed, f_cand])) < n_parameters:
@@ -872,9 +917,10 @@ def _augment_add_runs_optimal(ctx: _AugmentContext) -> dict[str, Any]:
 
     missing = _missing_rank(f_fixed, n_parameters)
     if ctx.n_additional_runs < missing:
+        blocks = " and the block effects" if ctx.new_runs_block else ""
         raise ValueError(
             f"The {len(df)} existing run(s) span only {n_parameters - missing} of the {n_parameters} coefficients of "
-            f"the {model} model, so at least {missing} new run(s) are needed; n_additional_runs="
+            f"the {model} model{blocks}, so at least {missing} new run(s) are needed; n_additional_runs="
             f"{ctx.n_additional_runs} is too few. Use n_additional_runs >= {missing} or a simpler target_model."
         )
     n_new = ctx.n_additional_runs
@@ -894,6 +940,8 @@ def _augment_add_runs_optimal(ctx: _AugmentContext) -> dict[str, Any]:
         f"Added {n_new} D-optimal run(s) to maximize information for the {model} model.",
         "Existing runs were preserved; only new runs were optimized.",
     ]
+    if ctx.new_runs_block:
+        notes.append("They were chosen with a block effect in the model, as they are run as a block of their own.")
     if ctx.region is not None and ctx.region.constraints:
         limits = "; ".join(c.expression for c in ctx.region.constraints)
         notes.append(f"The new runs keep to the region's limits: {limits}.")
@@ -940,16 +988,89 @@ def _model_support(design: pd.DataFrame, factor_names: list[str], model: str) ->
     """
     rhs = _build_model_rhs(factor_names, model)
     frame = _model_matrix(rhs, design[factor_names].astype(float))
+    null_space = _null_space(frame.to_numpy(dtype=float))
+    return frame.shape[1], frame.shape[1] - null_space.shape[1], _weighted_terms(frame.columns, null_space)
+
+
+def _null_space(matrix: np.ndarray) -> np.ndarray:
+    """Return an orthonormal basis of the null space of *matrix*, a column each."""
+    _u, singular, vt = np.linalg.svd(matrix, full_matrices=True)
+    rank = int((singular > singular.max() * max(matrix.shape) * np.finfo(float).eps).sum())
+    return vt[rank:].T
+
+
+def _weighted_terms(terms: pd.Index, vectors: np.ndarray) -> list[str]:
+    """Return the terms with weight in any of the *vectors* (one a column, a row a term)."""
+    return [str(term) for term, w in zip(terms, np.abs(vectors).max(axis=1, initial=0.0), strict=True) if w > 1e-8]
+
+
+def _model_for_blocks(settings: pd.DataFrame, target_model: str | None) -> tuple[str, pd.DataFrame]:
+    """Return the model the blocks are checked against, and its model matrix over *settings*.
+
+    That is *target_model*, or else the largest of the full quadratic (when a factor takes three
+    or more levels), the two-factor interactions and the main effects that leaves the runs a
+    degree of freedom: a model that spans every run takes any block with it, whatever the runs.
+    """
+    names = list(settings.columns)
+    if target_model:
+        models = [target_model]
+    else:
+        models = (["quadratic"] if settings.nunique().max() > 2 else []) + ["interactions"]
+    for model in models:
+        frame = _model_matrix(_build_model_rhs(names, model), settings)
+        if target_model or np.linalg.matrix_rank(frame.to_numpy(dtype=float)) < len(settings):
+            return model, frame
+    return "main_effects", _model_matrix(_build_model_rhs(names, "main_effects"), settings)
+
+
+def _block_confounding(augmented: pd.DataFrame, factor_names: list[str], target_model: str | None) -> list[str]:
+    """Say which terms of the model the blocks of *augmented* are confounded with, in full or in part.
+
+    The model is the one :func:`_model_for_blocks` gives. A term is confounded when the model loses
+    rank once the blocks join it: some combination of the term with others changes exactly where
+    the blocks do, so it cannot be told apart from a shift between them. That is warned. Any other
+    term correlated with the blocks is estimated less precisely; its |r| is the multiple correlation
+    of its column with the blocks.
+    """
+    model, frame = _model_for_blocks(augmented[factor_names].astype(float), target_model)
     x = frame.to_numpy(dtype=float)
-    _u, singular, vt = np.linalg.svd(x, full_matrices=True)
-    rank = int((singular > singular.max() * max(x.shape) * np.finfo(float).eps).sum())
-    null_space = vt[rank:]
-    aliased = [
-        str(term)
-        for term, w in zip(frame.columns, np.abs(null_space).max(axis=0, initial=0.0), strict=True)
-        if w > 1e-8
-    ]
-    return x.shape[1], rank, aliased
+    blocks = pd.get_dummies(augmented["Block"]).to_numpy(dtype=float)[:, 1:]  # the intercept carries the first
+    own, joint = _null_space(x), _null_space(np.column_stack([x, blocks]))[: x.shape[1]]
+    # A dependency that involves no block lies in the model's own null space: take that part away.
+    confounded = [t for t in _weighted_terms(frame.columns, joint - own @ (own.T @ joint)) if t != "Intercept"]
+    contrasts, _ = np.linalg.qr(blocks - blocks.mean(axis=0))
+    partial = []
+    for term, column in zip(frame.columns, x.T, strict=True):
+        centred = column - column.mean()
+        norm = float(np.linalg.norm(centred))
+        r = float(np.linalg.norm(contrasts.T @ centred)) / norm if norm > _ALIAS_TOL else 0.0
+        if term not in confounded and r > _ALIAS_TOL:
+            partial.append(f"{term} (|r| = {r:.2f})")
+    lines = []
+    if confounded:
+        message = (
+            f"The blocks are confounded with {', '.join(confounded)} of the {model} model: a combination of these "
+            "terms changes exactly where the blocks do, so it cannot be told apart from a shift between them."
+        )
+        warnings.warn(message, UserWarning, stacklevel=user_stacklevel())
+        lines.append(message)
+    if partial:
+        lines.append(f"Correlated with the blocks, and so estimated less precisely: {', '.join(partial)}.")
+    if not lines:
+        lines.append(f"The blocks are orthogonal to every term of the {model} model.")
+    return lines
+
+
+def _block_new_runs(ctx: _AugmentContext, result: dict[str, Any]) -> None:
+    """Put the new runs of *result* in a block of their own, and explain what the blocks are confounded with."""
+    first, second = _second_stage_blocks(ctx.existing_design)
+    for run, label in zip(result["augmented_design"], [*first, *[second] * len(result["new_runs"])], strict=True):
+        run["Block"] = label
+    for run in result["new_runs"]:
+        run["Block"] = second
+    augmented = pd.DataFrame(result["augmented_design"])
+    lines = _block_confounding(augmented, ctx.factor_names, ctx.target_model)
+    result["explanation"] = "\n".join([result["explanation"], f"The new runs are block {second}.", *lines])
 
 
 def _augment_upgrade_to_rsm(ctx: _AugmentContext) -> dict[str, Any]:
@@ -986,10 +1107,6 @@ def _augment_upgrade_to_rsm(ctx: _AugmentContext) -> dict[str, Any]:
 
     new_runs = pd.concat([axial_df, center_df], ignore_index=True)
     augmented = pd.concat([df, new_runs], ignore_index=True)
-    if "Block" not in ctx.factor_names:
-        first, second = _second_stage_blocks(ctx.existing_design)
-        augmented["Block"] = [*first, *[second] * len(new_runs)]
-        new_runs["Block"] = second
 
     notes = [
         f"Upgraded to Central Composite Design (CCD) with alpha = {alpha_numeric:.4f}.",
@@ -1000,9 +1117,9 @@ def _augment_upgrade_to_rsm(ctx: _AugmentContext) -> dict[str, Any]:
         notes.append(f"Existing {n_existing_centers} center point(s) were preserved.")
     n_cube = int((~center_mask).sum())
     orthogonal = blocking_alpha(n_cube, n_existing_centers, k, n_new_centers)
-    if abs(alpha_numeric - orthogonal) <= 1e-6 * orthogonal:
+    if ctx.new_runs_block and abs(alpha_numeric - orthogonal) <= 1e-6 * orthogonal:
         notes.append(f"At alpha = {alpha_numeric:.4f} the two stages block orthogonally.")
-    else:
+    elif ctx.new_runs_block:
         notes.append(
             f"The two stages block orthogonally at alpha = {orthogonal:.4f} with these center runs; at "
             f"alpha = {alpha_numeric:.4f} the block effect is correlated with the estimates of the squared terms."
@@ -1255,12 +1372,60 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
     return names
 
 
+#: The augmentations that fold runs over, and so read ``fold_on``.
+_FOLDS = ("foldover", "semifold")
+
+
+def _fold_factors(
+    fold_on: str | list[str] | None, augmentation_type: str, factor_names: list[str]
+) -> tuple[str, ...] | None:
+    """Return the factors *fold_on* names, None when it names none.
+
+    Raises
+    ------
+    ValueError
+        If *fold_on* is given for an augmentation that folds no runs, names a factor that
+        is not in the design or one twice, or names more than one for ``"semifold"``.
+    """
+    if fold_on is None:
+        return None
+    if augmentation_type not in _FOLDS:
+        raise ValueError(f"fold_on is for 'foldover' and 'semifold' only; got augmentation_type={augmentation_type!r}.")
+    names = (fold_on,) if isinstance(fold_on, str) else tuple(fold_on)
+    for name in names:
+        if name not in factor_names:
+            raise ValueError(f"fold_on={name!r} not in factor names: {factor_names}")
+    if not names or len(set(names)) != len(names):
+        raise ValueError(f"fold_on must name one or more distinct factors; got {fold_on!r}.")
+    if augmentation_type == "semifold" and len(names) > 1:
+        raise ValueError(f"A semifold folds on one factor; fold_on names {len(names)}: {list(names)}.")
+    return names
+
+
+def _blocks_new_runs(new_runs_block: bool | None, augmentation_type: str, factor_names: list[str]) -> bool:
+    """Return whether the new runs go in a block of their own; None means so for ``"upgrade_to_rsm"`` only.
+
+    Raises
+    ------
+    ValueError
+        If *new_runs_block* is True for ``"add_blocks"``, which adds no runs, or for a design
+        with a factor named ``Block``, whose column the block would overwrite.
+    """
+    if new_runs_block is None:
+        return augmentation_type == "upgrade_to_rsm" and "Block" not in factor_names
+    if new_runs_block and augmentation_type == "add_blocks":
+        raise ValueError("add_blocks adds no runs to put in a block; new_runs_block is for the augmentations that do.")
+    if new_runs_block and "Block" in factor_names:
+        raise ValueError("new_runs_block adds a Block column, and the design has a factor named 'Block'.")
+    return bool(new_runs_block)
+
+
 def augment_design(  # noqa: PLR0913
     existing_design: pd.DataFrame,
     augmentation_type: str,
     target_model: str | None = None,
     n_additional_runs: int | None = None,
-    fold_on: str | None = None,
+    fold_on: str | list[str] | None = None,
     alpha: str | float | None = None,
     generators: list[str] | None = None,
     random_state: int | np.random.Generator | None = 42,
@@ -1268,6 +1433,7 @@ def augment_design(  # noqa: PLR0913
     hard_limits: list[str] | None = None,
     region: DesignRegion | dict[str, Any] | None = None,
     axial_distance: float | None = None,
+    new_runs_block: bool | None = None,
 ) -> dict[str, Any]:
     """Extend or modify an existing experimental design.
 
@@ -1300,9 +1466,14 @@ def augment_design(  # noqa: PLR0913
         number of complete copies of the existing design that are appended
         (each copy adds ``len(existing_design)`` runs); the default of
         ``None`` becomes 1 complete copy.
-    fold_on : str or None
-        For ``"semifold"`` only: which factor to fold on.  If ``None``,
-        the best factor is auto-selected.
+    fold_on : str, list[str] or None
+        For ``"foldover"``: the factors whose signs the new runs switch; ``None`` folds
+        every factor. A defining word with an odd number of them changes sign in the new
+        runs and no longer holds; one with an even number survives. Folding one factor of
+        a resolution III design separates its main effect and its two-factor interactions
+        from the other main effects and two-factor interactions. For ``"semifold"``: the
+        one factor to fold on; ``None`` picks the factor in the most of the shortest
+        defining words. Any other augmentation raises.
     alpha : str, float, or None
         Axial distance for ``"add_axial_points"`` and ``"upgrade_to_rsm"``.
         String values: ``"rotatable"``, ``"face_centered"``,
@@ -1343,6 +1514,19 @@ def augment_design(  # noqa: PLR0913
         component in an axial check blend, which has 1 - (k - 1) r of its own component (Box
         and Draper 2007, Section 16.5). Between 0 (the vertex) and 1/k (the centroid); ``None``
         is 1/(2k), midway. Any other design raises ``ValueError``.
+    new_runs_block : bool or None
+        True puts the new runs in a block of their own, as runs made later usually are: the
+        result gains a ``Block`` column, the existing runs keeping their blocks (block 1
+        without one). The explanation then names the terms of the model (``target_model``, or
+        else the largest of the full quadratic, when a factor takes three or more levels, the
+        two-factor interactions and the main effects that leaves the runs a degree of freedom)
+        that the blocks are confounded with, warning when one cannot be told apart
+        from a shift between blocks: center runs alone in a block, for instance, take the
+        curvature with them. For ``"foldover"`` and ``"semifold"`` with *generators*, it also
+        names the defining words confounded with the block. ``"add_runs_optimal"`` then
+        chooses its runs with the block effects in the model. ``None`` is True for
+        ``"upgrade_to_rsm"``, whose two stages are run at different times, and False for the
+        others. ``"add_blocks"``, which adds no runs, refuses True.
 
     Returns
     -------
@@ -1351,9 +1535,10 @@ def augment_design(  # noqa: PLR0913
         ``"new_runs"`` (list of dicts), ``"n_runs_before"``,
         ``"n_runs_after"``, ``"explanation"`` (narrative),
         ``"before_metrics"``, ``"after_metrics"``, and
-        augmentation-specific keys. With a *region*,
-        ``"existing_runs_outside_region"`` lists the index labels of the existing
-        runs outside it.
+        augmentation-specific keys (a foldover's ``"fold_on"`` lists the factors
+        folded). With a *region*, ``"existing_runs_outside_region"`` lists the index
+        labels of the existing runs outside it. With *new_runs_block*, every run
+        carries its ``"Block"``.
 
     Raises
     ------
@@ -1361,7 +1546,11 @@ def augment_design(  # noqa: PLR0913
         If *augmentation_type* is unknown, if required parameters are missing
         for the requested augmentation, if a column would be treated as a
         factor without looking like one (see *factor_names*), if *hard_limits*
-        names a column that is not a factor, if axial runs would pass a hard
+        names a column that is not a factor, if *fold_on* is given for an
+        augmentation that folds no runs, names a factor twice or one that is not in
+        the design, or names more than one for ``"semifold"``, if *new_runs_block*
+        is True for ``"add_blocks"`` or for a design with a factor named ``Block``,
+        if axial runs would pass a hard
         limit, if *region* does not hold exactly the design's numeric factors or
         leaves no setting, or if a new run would break one of its limits. For a
         mixture design, also if the augmentation is not one of the three it takes,
@@ -1417,18 +1606,21 @@ def augment_design(  # noqa: PLR0913
         augmentation_type=augmentation_type,
         target_model=target_model,
         n_additional_runs=n_additional_runs,
-        fold_on=fold_on,
+        fold_on=_fold_factors(fold_on, augmentation_type, factor_names),
         alpha=alpha,
         generators=generators,
         random_state=random_state,
         hard_limits=tuple(n for n in factor_names if n in limited),
         region=checked,
         axial_distance=axial_distance,
+        new_runs_block=_blocks_new_runs(new_runs_block, augmentation_type, factor_names),
     )
 
     outside = _existing_outside(ctx)
     result = _AUGMENT_REGISTRY[augmentation_type](ctx)
     _refuse_runs_outside(ctx, result.get("new_runs") or [])
+    if ctx.new_runs_block:
+        _block_new_runs(ctx, result)
     if checked is not None:
         result["existing_runs_outside_region"] = outside
     return result
