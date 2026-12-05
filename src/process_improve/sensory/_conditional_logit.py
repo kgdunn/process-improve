@@ -31,8 +31,6 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import linprog
 
-from process_improve._linalg import is_singular
-
 #: Newton steps before the fit is given up. A fit takes fewer than 10.
 MAX_STEPS = 50
 #: A full Newton step that would raise the log-likelihood by less than this (half the step's decrement) is the last.
@@ -61,10 +59,25 @@ def _probabilities(x: np.ndarray, starts: np.ndarray, beta: np.ndarray) -> tuple
     return weight / np.repeat(total, sizes), float(np.sum(np.log(total)) + highest[starts].sum())
 
 
-def _is_ordered(x: np.ndarray, starts: np.ndarray, picked: np.ndarray) -> bool:
-    """Return whether some direction gives the row picked the highest value of every task, in one strictly."""
+def is_determined(differences: np.ndarray) -> bool:
+    """Return whether differences between the rows of each task determine every coefficient.
+
+    They do when they span every direction: the information matrix is then of full rank, at any
+    coefficients. The rank is exact where the matrix's condition number is not: a column that is
+    the same on every row of each task leaves a column of exact zeros here.
+    """
+    scale = np.abs(differences).max(axis=0, initial=0.0)
+    return bool(scale.all()) and int(np.linalg.matrix_rank(differences / scale)) == differences.shape[1]
+
+
+def _margins(x: np.ndarray, starts: np.ndarray, picked: np.ndarray) -> np.ndarray:
+    """Return the row picked less each other row of its task, each different row once."""
     sizes = np.diff(np.append(starts, len(x)))
-    margins = np.unique(np.repeat(x[picked], sizes, axis=0)[~picked] - x[~picked], axis=0)  # picked less each other
+    return np.unique(np.repeat(x[picked], sizes, axis=0)[~picked] - x[~picked], axis=0)
+
+
+def _is_ordered(margins: np.ndarray) -> bool:
+    """Return whether some direction gives the row picked the highest value of every task, in one strictly."""
     best = linprog(-margins.sum(axis=0), A_ub=-margins, b_ub=np.zeros(len(margins)), bounds=(-1, 1))
     return -best.fun > MARGIN * max(1.0, float(np.abs(margins).max()))
 
@@ -102,6 +115,9 @@ def fit_conditional_logit(
     NotConvergedError
         If Newton's method runs out of steps.
     """
+    scale = np.abs(x).max(axis=0)  # the columns on one scale: a price in thousands must not hide the others
+    scale[scale == 0] = 1.0
+    x = x / scale
     chosen = x[picked].sum(axis=0)
 
     def state(at: np.ndarray) -> tuple[np.ndarray, float]:
@@ -113,13 +129,13 @@ def fit_conditional_logit(
         means = np.add.reduceat(weighted, starts, axis=0)  # each task's expected row
         return weighted.T @ x - means.T @ means, chosen - weighted.sum(axis=0)
 
+    margins = _margins(x, starts, picked)
+    if not is_determined(margins):
+        raise np.linalg.LinAlgError("The information matrix is singular: the data do not determine every coefficient.")
+    if _is_ordered(margins):
+        raise NoFiniteEstimateError("The likelihood has no finite maximum: some coefficient grows without limit.")
     beta = np.zeros(x.shape[1])
     p, log_likelihood = state(beta)
-    # A direction the information does not see at zero, it sees nowhere: every probability is above 0.
-    if is_singular(curvature(p)[0]):
-        raise np.linalg.LinAlgError("The information matrix is singular: the data do not determine every coefficient.")
-    if _is_ordered(x, starts, picked):
-        raise NoFiniteEstimateError("The likelihood has no finite maximum: some coefficient grows without limit.")
     for _ in range(MAX_STEPS):
         information, gradient = curvature(p)
         step = np.linalg.solve(information, gradient)
@@ -142,4 +158,8 @@ def fit_conditional_logit(
         summed = np.zeros((len(labels), x.shape[1]))
         np.add.at(summed, index, scores)
         covariance = covariance @ (summed.T @ summed) @ covariance * len(labels) / (len(labels) - 1)
-    return {"coefficients": beta, "covariance": covariance, "log_likelihood": log_likelihood}
+    return {
+        "coefficients": beta / scale,
+        "covariance": covariance / np.outer(scale, scale),
+        "log_likelihood": log_likelihood,
+    }

@@ -593,6 +593,27 @@ def test_a_newton_step_that_overshoots_is_halved(monkeypatch):
         fit_conditional_logit(x, np.array([0, 3, 6]), picked)
 
 
+def test_the_logit_refuses_a_column_that_never_differs_within_a_task():
+    """The second column is 0.3 in one task and 0.7 in the other: rounding must not let it pass as determined."""
+    x = np.array([[1.0, 0.3], [0.0, 0.3], [1.0, 0.7], [0.0, 0.7], [1.0, 0.3], [0.0, 0.3]])
+    picked = np.array([True, False, False, True, True, False])
+    with pytest.raises(np.linalg.LinAlgError, match="the data do not determine every coefficient"):
+        fit_conditional_logit(x, np.array([0, 2, 4]), picked)
+
+
+def test_the_logit_does_not_depend_on_the_units_of_a_column():
+    """One column in units a million times smaller: its coefficient and covariances scale, nothing else moves."""
+    rng = np.random.default_rng(3)
+    x, starts = rng.normal(size=(90, 2)), np.arange(0, 90, 3)
+    picked = np.zeros(90, dtype=bool)
+    picked[starts + rng.integers(0, 3, 30)] = True
+    units = np.array([1.0, 1e6])
+    fit, other = fit_conditional_logit(x, starts, picked), fit_conditional_logit(x * units, starts, picked)
+    assert other["coefficients"] * units == pytest.approx(fit["coefficients"], rel=1e-9)
+    assert other["covariance"] * np.outer(units, units) == pytest.approx(fit["covariance"], rel=1e-9)
+    assert other["log_likelihood"] == pytest.approx(fit["log_likelihood"], rel=1e-12)
+
+
 def test_the_logit_refuses_columns_the_data_do_not_determine():
     x = np.array([[1.0, 2.0], [0.0, 0.0], [2.0, 4.0], [0.0, 0.0]])  # the second column is twice the first
     with pytest.raises(np.linalg.LinAlgError, match="the data do not determine every coefficient"):

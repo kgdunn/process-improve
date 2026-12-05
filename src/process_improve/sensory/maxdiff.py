@@ -447,18 +447,7 @@ def maxdiff_analysis(
     v = len(labels)
     coding = np.vstack([np.eye(v - 1), -np.ones(v - 1)])  # the scores add to zero: the last is minus the others' sum
     x, starts, picked, order = _pairs(codes, tasks, is_best, is_worst, coding)
-    clusters = None
-    quantile = float(stats.norm.ppf((1 + conflevel) / 2))
-    if respondent is not None:
-        _check_columns(data, [respondent])
-        clusters = data[respondent].groupby(tasks).first().to_numpy()[order]  # each task's respondent
-        n_respondents = len(np.unique(clusters))
-        if n_respondents < 2:
-            raise ValueError(
-                "Standard errors clustered on the respondent need two or more respondents; respondent=None gives "
-                "the model's own."
-            )
-        quantile = float(stats.t.ppf((1 + conflevel) / 2, n_respondents - 1))
+    clusters, quantile = _clusters(data, respondent, tasks, order, conflevel)
     try:
         fit = fit_conditional_logit(x, starts, picked, clusters)
     except NoFiniteEstimateError as error:
@@ -486,6 +475,26 @@ def maxdiff_analysis(
         "log_likelihood": float(fit["log_likelihood"]),
         "log_likelihood_null": -float(np.log(np.diff(np.append(starts, len(x)))).sum()),
     }
+
+
+def _clusters(
+    data: pd.DataFrame, respondent: str | None, tasks: np.ndarray, order: np.ndarray, conflevel: float
+) -> tuple[np.ndarray | None, float]:
+    """Return each task's respondent, the tasks in ``order``, and the quantile of the intervals.
+
+    The quantile is Student's t on the respondents less one, or the normal's with no respondent.
+    """
+    if respondent is None:
+        return None, float(stats.norm.ppf((1 + conflevel) / 2))
+    _check_columns(data, [respondent])
+    clusters = data[respondent].groupby(tasks).first().to_numpy()[order]
+    n_respondents = len(np.unique(clusters))
+    if n_respondents < 2:
+        raise ValueError(
+            "Standard errors clustered on the respondent need two or more respondents; respondent=None gives "
+            "the model's own."
+        )
+    return clusters, float(stats.t.ppf((1 + conflevel) / 2, n_respondents - 1))
 
 
 def _check_columns(data: pd.DataFrame, names: Sequence[str]) -> None:
