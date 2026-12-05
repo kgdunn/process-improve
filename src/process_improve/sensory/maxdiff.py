@@ -383,7 +383,7 @@ def maxdiff_analysis(
     is what they keep. The standard errors must then allow one respondent's choices to be alike,
     which is why they are clustered on the respondent by default: in a simulation of 30 respondents
     whose scores differ, the 95% interval that takes every set as independent held the pooled
-    scores 86% of the time, and the clustered one 96%.
+    scores 85% of the time, and the clustered one 95%.
 
     Parameters
     ----------
