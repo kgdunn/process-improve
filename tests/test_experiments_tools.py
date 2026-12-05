@@ -930,6 +930,17 @@ def test_generate_design_tool_enforces_constraints_and_returns_the_region() -> N
     json.dumps(out)  # JSON-serializable for MCP transport
 
 
+def test_generate_design_tool_takes_the_orthogonal_array() -> None:
+    """An L8 outer array for three noise factors, where the smallest array would be the L4 (#1569)."""
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
+
+    spec = GenerateDesignInput(
+        factors=[{"name": n, "low": -1, "high": 1} for n in "EFG"], design_type="taguchi", orthogonal_array="L8"
+    )
+    out = generate_design_tool(spec)
+    assert (out["n_runs"], out["metadata"]["orthogonal_array"], out["metadata"]["columns"]) == (8, "L8(2^7)", [0, 1, 3])
+
+
 def test_region_round_trips_through_the_tools() -> None:
     """generate_design -> evaluate_design -> optimize_responses, all inside the constrained region."""
     from process_improve.experiments._tools.evaluate_design import EvaluateDesignInput, evaluate_design_tool

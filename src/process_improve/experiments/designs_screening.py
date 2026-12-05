@@ -14,6 +14,7 @@ import itertools
 import json
 import math
 import warnings
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,8 @@ import numpy as np
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import fracfact, pbdesign
 from process_improve.experiments._finite_fields import hadamard_matrix
-from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES, orthogonal_array
+from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
+from process_improve.experiments._orthogonal_arrays import orthogonal_array as stored_array
 from process_improve.experiments._words import joined
 from process_improve.experiments.designs_utils import categorical_codes
 
@@ -810,13 +812,14 @@ _MOST_RUNS_SEARCHED = 256
 
 
 def projection_columns(design: np.ndarray, k: int) -> tuple[list[int], str]:
-    """Return the ``k`` columns of a two-level orthogonal array of least ``A3``, then ``A4``, and how they were found.
+    """Return the ``k`` columns of a strength-2 orthogonal array of least ``A3``, then ``A4``, and how they were found.
 
-    ``A3`` and ``A4`` of the generalized word-length pattern (Tang and Deng 1999) measure how much the main
-    effects are aliased with two-factor interactions, and the two-factor interactions with each other; ties
-    go to the least ``A5``, then ``A6``. With every column balanced and every pair orthogonal, minimizing them
-    in turn is minimizing in turn the third to sixth power moments of the number of columns in which two runs
-    agree (Xu 2003), which one matrix product gives for many sets of columns at once. Ties beyond keep the
+    Every column has the same number of levels: two, or more. ``A3`` and ``A4`` of the generalized word-length
+    pattern (Tang and Deng 1999 for two levels, Xu and Wu 2001 for more) measure how much the main effects are
+    aliased with two-factor interactions, and the two-factor interactions with each other; ties go to the least
+    ``A5``, then ``A6``. With every column balanced and every pair orthogonal, minimizing them in turn is
+    minimizing in turn the third to sixth power moments of the number of columns in which two runs agree
+    (Xu 2003), which one matrix product gives for many sets of columns at once. Ties beyond keep the
     earliest columns, so a design whose first ``k`` columns are the best is unchanged. Every set is tried
     (``"exhaustive"``) when there are few enough. Otherwise (``"exchange"``) each start is improved by the
     best one-column exchange while that lowers the pattern, and the best result is kept. The starts are the
@@ -973,41 +976,106 @@ def _assign_columns(
     return [placed[i] for i in range(len(needed))]
 
 
-def dispatch_taguchi(factors: list[Factor]) -> tuple[np.ndarray, dict]:
+def _least_aliased_columns(array: np.ndarray, free: list[int], needed: list[int]) -> list[tuple[int, int]] | None:
+    """Place factors of one level count in the array's columns of that count that alias least, or return ``None``.
+
+    :func:`projection_columns` takes the columns of least ``A3``, then ``A4``: four two-level factors in
+    ``L8(2^7)`` take columns 1, 2, 4 and 7, resolution IV, where columns 1 to 4 alias each main effect with a
+    two-factor interaction. Factors of several level counts, or more factors than columns of their count,
+    give ``None``, and the columns are assigned in order.
+    """
+    if len(set(needed)) != 1:
+        return None
+    same = [column for column, levels in enumerate(free) if levels == needed[0]]
+    if len(same) < len(needed):
+        return None
+    chosen, _ = projection_columns(array[:, same], len(needed))
+    return [(same[c], 1) for c in chosen]
+
+
+def _arrays_to_try(orthogonal_array: str | None) -> list[str]:
+    """Return the stored arrays to try, fewest runs first: every one, or the ones ``orthogonal_array`` names."""
+    if orthogonal_array is None:
+        return list(ORTHOGONAL_ARRAY_NAMES)
+    named = [name for name in ORTHOGONAL_ARRAY_NAMES if orthogonal_array in (name, name.split("(")[0])]
+    if not named:
+        raise ValueError(
+            f"Unknown orthogonal_array={orthogonal_array!r}; give one of {', '.join(ORTHOGONAL_ARRAY_NAMES)}, "
+            "or the part before the bracket, such as 'L8'."
+        )
+    return named
+
+
+def _column_levels(array: np.ndarray) -> list[int]:
+    """Return each column's level count, read from the array.
+
+    Some names do not match their arrays: ``"L27(2^1 3^12)"`` is all three-level, and ``"L36(3^23)"`` has
+    eleven two-level columns.
+    """
+    return [int(array[:, j].max()) + 1 for j in range(array.shape[1])]
+
+
+def _columns_held(names: list[str]) -> str:
+    """Describe the columns of each named array by level count, such as ``"L8(2^7) has 7 of 2 levels"``."""
+    described = []
+    for name in names:
+        counts = Counter(_column_levels(stored_array(name)))
+        described.append(
+            f"{name} has " + " and ".join(f"{n} of {levels} levels" for levels, n in sorted(counts.items()))
+        )
+    return "; ".join(described)
+
+
+def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None) -> tuple[np.ndarray, dict]:
     """Generate a Taguchi orthogonal-array design.
 
-    Uses the smallest of the standard arrays that has a column for every factor:
-    two levels for a continuous factor, the number of its ``levels`` for a categorical
-    factor or a continuous factor given explicit levels. Each factor takes its own
-    column (one with its level count, or else one whose levels divide evenly into its
-    own, as a 6-level column carries a 3-level factor); the other columns are left
-    unused. When that leaves a factor without a column, a column whose level count is
-    a product of two factors' counts carries both, as a digit each of its level: the
-    6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level columns of Taguchi's
-    L18 for one 2-level and seven 3-level factors. The chosen columns are checked to be
-    balanced in every pair (strength 2) before use. No center points are added.
+    Uses the smallest of the standard arrays that has a column for every factor, or the array
+    ``orthogonal_array`` names: two levels for a continuous factor, the number of its ``levels``
+    for a categorical factor or a continuous factor given explicit levels. Factors that all have
+    the same level count take the columns of that count that alias least (least ``A3``, then
+    ``A4``; see :func:`projection_columns`): four two-level factors in an L8 take columns 1, 2, 4
+    and 7, resolution IV. Otherwise each factor takes its own column (one with its level count,
+    or else one whose levels divide evenly into its own, as a 6-level column carries a 3-level
+    factor), in order; the other columns are left unused. When that leaves a factor without a
+    column, a column whose level count is a product of two factors' counts carries both, as a
+    digit each of its level: the 6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level
+    columns of Taguchi's L18 for one 2-level and seven 3-level factors. The chosen columns are
+    checked to be balanced in every pair (strength 2) before use. No center points are added.
 
     Parameters
     ----------
     factors : list[Factor]
         Continuous factors (two levels, or the values in ``levels``) and categorical factors.
+    orthogonal_array : str or None
+        The array to use: a name in ``ORTHOGONAL_ARRAY_NAMES``, such as ``"L8(2^7)"``, or the part
+        before the bracket, such as ``"L8"``; ``"L16"`` and ``"L32"`` each name two arrays, and the
+        first that holds the factors is used. ``None`` takes the smallest array that holds them.
 
     Returns
     -------
     tuple[np.ndarray, dict]
         Coded design matrix (-1 / +1 for two levels, equally spaced codes otherwise) and
-        metadata with the ``orthogonal_array`` and the array ``columns`` used, a column
+        metadata with the ``orthogonal_array`` and the array ``columns`` used (from 0), a column
         named twice when two factors share it.
+
+    Raises
+    ------
+    ValueError
+        If ``orthogonal_array`` names no stored array, or no array tried has a column for every factor.
     """
     needed = [len(f.levels) if f.levels else 2 for f in factors]
     order = sorted(range(len(factors)), key=lambda i: -needed[i])
-    for name in ORTHOGONAL_ARRAY_NAMES:  # in order of run count
-        array = orthogonal_array(name)
-        # Column level counts come from the array itself: some names do not match their
-        # arrays ("L27(2^1 3^12)" is all three-level, "L36(3^23)" has eleven two-level columns).
-        free = [int(array[:, j].max()) + 1 for j in range(array.shape[1])]
-        # A column to each factor; only when that fails, a column shared by two factors.
-        placed = _assign_columns(free, needed, order, share=False) or _assign_columns(free, needed, order, share=True)
+    names = _arrays_to_try(orthogonal_array)
+    for name in names:  # in order of run count
+        array = stored_array(name)
+        free = _column_levels(array)
+        # The least aliased columns of the factors' one level count; else a column to each factor in order;
+        # only when that fails, a column shared by two factors.
+        placed = (
+            _least_aliased_columns(array, free, needed)
+            or _assign_columns(free, needed, order, share=False)
+            or _assign_columns(free, needed, order, share=True)
+        )
         if placed is None:
             continue
         chosen = [column for column, _ in placed]
@@ -1018,6 +1086,12 @@ def dispatch_taguchi(factors: list[Factor]) -> tuple[np.ndarray, dict]:
                 float
             )
             return coded, {"orthogonal_array": name, "columns": chosen}
+    if orthogonal_array is not None:
+        raise ValueError(
+            f"orthogonal_array={orthogonal_array!r} has no column for each of the {len(factors)} factors with "
+            f"{sorted(needed)} levels: {_columns_held(names)}. Name a larger array, or leave orthogonal_array "
+            "unset for the smallest that holds them."
+        )
     raise ValueError(
         f"No standard orthogonal array has columns for {len(factors)} factors with {sorted(needed)} levels; "
         "use 'full_factorial' or an optimal design instead."

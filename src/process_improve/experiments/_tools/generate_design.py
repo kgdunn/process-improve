@@ -165,6 +165,14 @@ class GenerateDesignInput(BaseModel):
             "Only the optimal design types build one; any other design_type raises an error."
         ),
     )
+    orthogonal_array: str | None = Field(
+        None,
+        description=(
+            "For design_type 'taguchi': the orthogonal array to use, such as 'L8' or 'L8(2^7)', in place of the "
+            "smallest that holds the factors, for instance an L8 outer array for three noise factors. Factors "
+            "of one level count take the array's least aliased columns of that count."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
@@ -258,6 +266,7 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             fixed_runs=pd.DataFrame(spec.fixed_runs) if spec.fixed_runs else None,
             candidates=pd.DataFrame(spec.candidates) if spec.candidates else None,
             random_state=spec.random_state,
+            orthogonal_array=spec.orthogonal_array,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")

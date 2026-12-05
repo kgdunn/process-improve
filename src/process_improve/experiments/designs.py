@@ -325,7 +325,7 @@ def _dispatch_taguchi(
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_screening import dispatch_taguchi  # noqa: PLC0415
 
-    return dispatch_taguchi(factors)
+    return dispatch_taguchi(factors, kwargs.get("orthogonal_array"))
 
 
 # ---------------------------------------------------------------------------
@@ -764,6 +764,15 @@ def _refuse_unused_arguments(
         )
 
 
+def _refuse_orthogonal_array(design_type: str | None, orthogonal_array: str | None) -> None:
+    """Raise when ``orthogonal_array`` names an array for a design type other than a Taguchi design."""
+    if orthogonal_array is not None and design_type != "taguchi":
+        raise ValueError(
+            f"orthogonal_array={orthogonal_array!r} names the array of a Taguchi design; "
+            f"design_type={design_type!r} does not use it. Use design_type='taguchi'."
+        )
+
+
 def _refuse_categorical_method(design_type: str, categorical_method: str) -> None:
     """Raise when ``categorical_method`` asks a design type other than a DSD for ORTH-augment, which only a DSD has."""
     if categorical_method != "dsd" and design_type != "dsd":
@@ -1050,6 +1059,7 @@ def generate_design(  # noqa: PLR0913
     random_state: int | np.random.Generator | None = 42,
     backend: str = "auto",
     block_generators: list[str] | None = None,
+    orthogonal_array: str | None = None,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1264,6 +1274,14 @@ def generate_design(  # noqa: PLR0913
         each other, or lie in the fraction's defining relation are refused. For a
         fraction, ``metadata["blocking"]["aliases"]`` lists each confounded word's
         aliases, which go with it to the blocks.
+    orthogonal_array : str or None
+        For ``design_type="taguchi"``, the array to use in place of the smallest that
+        holds the factors: a stored name such as ``"L8(2^7)"``, or the part before the
+        bracket, such as ``"L8"`` (an outer array of eight runs for three noise factors,
+        where the smallest would be the L4). Factors that all have the same level count
+        take the array's columns of that count that alias least: four two-level factors
+        in an L8 take columns 1, 2, 4 and 7, resolution IV. Refused for other design
+        types, and when the array has no column for every factor.
 
     Returns
     -------
@@ -1295,11 +1313,17 @@ def generate_design(  # noqa: PLR0913
     if not factors:
         raise ValueError("At least one factor must be provided.")
     constraints = _as_constraints(constraints)
-    ccd = {"cube": cube, "generators": generators, "resolution": resolution, "n_replicates": n_replicates}
-    ccd["n_blocks"] = n_blocks
+    ccd = {
+        "cube": cube,
+        "generators": generators,
+        "resolution": resolution,
+        "n_replicates": n_replicates,
+        "n_blocks": n_blocks,
+    }
     n_center_points, center_runs_per_block = _center_runs_by_block(n_center_points, design_type, n_blocks)
     n_center_points, alpha = _center_points_by_rule(n_center_points, design_type, factors, alpha, ccd)
     _check_counts(n_center_points, n_replicates, n_blocks)
+    _refuse_orthogonal_array(design_type, orthogonal_array)
 
     auto_selected = design_type is None
     if design_type is None:
@@ -1370,6 +1394,7 @@ def generate_design(  # noqa: PLR0913
         # A CCD is blocked by its portions, replicated or not; its axial distance depends on it.
         "blocks": n_blocks,
         "center_runs_per_block": center_runs_per_block,
+        "orthogonal_array": orthogonal_array,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
