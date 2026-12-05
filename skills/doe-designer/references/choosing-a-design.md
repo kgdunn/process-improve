@@ -139,6 +139,10 @@ than a new design:
   already done.
 - **Extra replicates** buy degrees of freedom for error when an effect sits
   frustratingly near the significance boundary.
+- With a **categorical factor** (labels, such as two suppliers), replicates,
+  center runs (spread evenly over the labels), a fold-over and a semifold (both
+  swap a two-level factor's labels) still apply. For anything else, pass the
+  runs as `fixed_runs` to an optimal design.
 
 This is the payoff for staging the budget: the second stage builds on the
 first instead of replacing it.

@@ -22,7 +22,9 @@ class AugmentDesignInput(BaseModel):
         min_length=2,
         description=(
             "Current design matrix as list of dicts with factor names as keys "
-            "and coded values (-1/+1) as values, or proportions for a mixture design. "
+            "and coded values (-1/+1) as values, or proportions for a mixture design. A categorical factor "
+            "takes its labels: replicate, add_center_points (spread evenly over the labels), foldover and "
+            "semifold (which swap a two-level factor's labels) take one; the others refuse it. "
             "Example: [{'A': -1, 'B': -1}, {'A': 1, 'B': -1}, ...]"
         ),
     )
@@ -81,7 +83,8 @@ class AugmentDesignInput(BaseModel):
         None,
         description=(
             "The factor columns of existing_design. Default: every column except RunOrder and Block, refusing "
-            "any that does not look like a coded factor (such as a measured response). Name the factors when "
+            "any that does not look like a factor (such as a measured response, or labels no two runs share). "
+            "Name the factors when "
             "the design also carries responses."
         ),
     )

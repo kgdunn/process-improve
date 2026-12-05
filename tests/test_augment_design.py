@@ -524,6 +524,132 @@ def test_block_count_that_is_not_a_power_of_two_is_refused() -> None:
         augment_design(_full_factorial_df(3), "add_blocks", n_additional_runs=3)
 
 
+def _two_labels_and_three() -> pd.DataFrame:
+    """Return a 2 x 2 x 3 full factorial: A numeric, S of the labels s1 and s2, and M of p, q and r."""
+    return pd.DataFrame([{"A": a, "S": s, "M": m} for a, s, m in itertools.product([-1, 1], ["s1", "s2"], "pqr")])
+
+
+class TestCategoricalFactors:
+    """A factor whose levels are labels (#1585): copied, balanced over by center runs, and swapped by a fold."""
+
+    @staticmethod
+    def _half_fraction(dtype: str = "object") -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the 2^(4-1) design D = ABC, and the same runs with D's -1 and +1 as the labels x and y."""
+        coded = _full_factorial_df(3)
+        coded["D"] = coded["A"] * coded["B"] * coded["C"]
+        return coded, coded.assign(D=coded["D"].map({-1: "x", 1: "y"}).astype(dtype))
+
+    @staticmethod
+    def _read_as_numbers(runs: list[dict]) -> pd.DataFrame:
+        """Return the runs with D's labels x and y read as -1 and +1."""
+        frame = pd.DataFrame(runs)
+        return frame.assign(D=frame["D"].astype(str).map({"x": -1, "y": 1}))
+
+    def test_a_categorical_factor_is_found_without_factor_names(self) -> None:
+        """It used to be refused as a column that does not look like a factor."""
+        _, labelled = self._half_fraction()
+        result = augment_design(labelled, "replicate")
+        assert result["augmented_design"] == pd.concat([labelled] * 2, ignore_index=True).to_dict(orient="records")
+
+    def test_a_column_that_labels_every_run_is_refused(self) -> None:
+        """A label that no run repeats names the run, not a level of a factor."""
+        design = _full_factorial_df(2).assign(Run=["r1", "r2", "r3", "r4"])
+        with pytest.raises(ValueError, match=r"\['Run'\] do not look like factors"):
+            augment_design(design, "replicate")
+
+    @pytest.mark.parametrize("dtype", ["object", "category"])
+    @pytest.mark.parametrize(
+        ("augmentation_type", "fold_on"),
+        [("foldover", None), ("foldover", ["A", "D"]), ("semifold", "D"), ("semifold", "A")],
+    )
+    def test_a_fold_swaps_a_two_level_factors_labels_where_it_switches_a_sign(
+        self, dtype: str, augmentation_type: str, fold_on: str | list[str] | None
+    ) -> None:
+        """Read with x as -1 and y as +1, the runs, the defining relation and the aliasing are the numeric design's."""
+        coded, labelled = self._half_fraction(dtype)
+        numeric, labels = (
+            augment_design(design, augmentation_type, fold_on=fold_on, generators=["D=ABC"])
+            for design in (coded, labelled)
+        )
+        pd.testing.assert_frame_equal(
+            self._read_as_numbers(labels["augmented_design"]), pd.DataFrame(numeric["augmented_design"])
+        )
+        assert labels["defining_relation"] == numeric["defining_relation"]
+        alias_lines = [line for line in numeric["explanation"].splitlines() if line.startswith(("Alias", "  "))]
+        assert alias_lines
+        assert all(line in labels["explanation"] for line in alias_lines)
+
+    def test_a_three_level_factor_is_not_folded_but_the_other_factors_are(self) -> None:
+        """M has no sign to switch, so folding every factor is refused, and folding A leaves M as it was."""
+        design = _two_labels_and_three()
+        with pytest.raises(ValueError, match=r"M is categorical with 3 levels, so it has no sign to switch.*fold_on"):
+            augment_design(design, "foldover")
+        new_runs = pd.DataFrame(augment_design(design, "foldover", fold_on=["A", "S"])["new_runs"])
+        assert new_runs.equals(design.assign(A=-design["A"], S=design["S"].map({"s1": "s2", "s2": "s1"})))
+
+    @pytest.mark.parametrize(("n_additional_runs", "at_each_label"), [(None, 2), (6, 3)])
+    def test_center_runs_are_spread_evenly_over_the_labels(
+        self, n_additional_runs: int | None, at_each_label: int
+    ) -> None:
+        """A label has no midpoint: the numeric factors are at 0, and x and y take as many center runs each."""
+        _, labelled = self._half_fraction()
+        result = augment_design(labelled, "add_center_points", n_additional_runs=n_additional_runs)
+        new_runs = pd.DataFrame(result["new_runs"])
+        assert (new_runs[["A", "B", "C"]] == 0).all().all()
+        assert new_runs["D"].value_counts().to_dict() == {"x": at_each_label, "y": at_each_label}
+
+    def test_center_runs_take_each_setting_of_several_categorical_factors(self) -> None:
+        """S and M take 6 settings together, so the fewest center runs that balance and number 3 or more is 6."""
+        new_runs = pd.DataFrame(augment_design(_two_labels_and_three(), "add_center_points")["new_runs"])
+        assert (new_runs["A"] == 0).all()
+        assert sorted(zip(new_runs["S"], new_runs["M"], strict=True)) == sorted(itertools.product(["s1", "s2"], "pqr"))
+
+    def test_a_center_run_count_that_cannot_be_spread_evenly_is_refused(self) -> None:
+        _, labelled = self._half_fraction()
+        with pytest.raises(ValueError, match=r"3 center run\(s\) cannot be spread evenly over the 2 settings"):
+            augment_design(labelled, "add_center_points", n_additional_runs=3)
+
+    def test_center_runs_need_a_numeric_factor(self) -> None:
+        design = pd.DataFrame({"S": ["a", "a", "b", "b"], "T": ["c", "d", "c", "d"]})
+        with pytest.raises(ValueError, match="Every factor is categorical, so there is no center to run"):
+            augment_design(design, "add_center_points")
+
+    @pytest.mark.parametrize(
+        "augmentation_type", ["add_axial_points", "upgrade_to_rsm", "add_runs_optimal", "add_blocks"]
+    )
+    def test_augmentations_that_need_numeric_factors_refuse_a_label(self, augmentation_type: str) -> None:
+        """These place runs between or beyond a factor's levels; they used to fail inside numpy or pandas."""
+        _, labelled = self._half_fraction()
+        with pytest.raises(ValueError, match=r"needs numeric factors, and \['D'\] are categorical.*fixed_runs"):
+            augment_design(labelled, augmentation_type)
+
+    def test_the_block_check_reads_a_two_level_factor_as_minus_and_plus_one(self) -> None:
+        """A semifold on A puts A at |r| = 0.50 with the block, and A:D at 0, as for the numeric design.
+
+        Coded 0 and 1, the A:D column would hold half of A's column and look correlated with the block too.
+        """
+        coded, labelled = self._half_fraction()
+        numeric, labels = (
+            augment_design(design, "semifold", fold_on="A", generators=["D=ABC"], new_runs_block=True)["explanation"]
+            for design in (coded, labelled)
+        )
+        assert labels.splitlines()[-1] == numeric.splitlines()[-1]
+        assert labels.endswith("Correlated with the blocks, and so estimated less precisely: A (|r| = 0.50).")
+
+    def test_the_block_check_effects_codes_a_three_level_factor(self) -> None:
+        """With M effects coded, A:M carries none of A, so only A is correlated with the block of a semifold on A."""
+        explanation = augment_design(_two_labels_and_three(), "semifold", fold_on="A", new_runs_block=True)[
+            "explanation"
+        ]
+        assert explanation.endswith("Correlated with the blocks, and so estimated less precisely: A (|r| = 0.50).")
+
+    def test_center_runs_in_a_block_of_their_own_take_the_curvature_with_them(self) -> None:
+        """As with numeric factors alone, the squares of the numeric factors are confounded with the block."""
+        _, labelled = self._half_fraction()
+        with pytest.warns(UserWarning, match=r"confounded with I\(A \*\* 2\), I\(B \*\* 2\), I\(C \*\* 2\) of the"):
+            augment_design(labelled, "add_center_points", new_runs_block=True)
+
+
 class TestFactorColumns:
     """A response carried with the design must not be augmented as a factor."""
 

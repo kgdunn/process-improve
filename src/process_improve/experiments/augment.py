@@ -104,13 +104,69 @@ def _safe_evaluate(design: pd.DataFrame, model: str | None = None) -> dict[str, 
 _ALIAS_TOL = 1e-9
 
 
+def _categorical(design: pd.DataFrame, factor_names: list[str]) -> list[str]:
+    """Return the categorical factors: those whose levels are labels, not numbers."""
+    return [name for name in factor_names if not pd.api.types.is_numeric_dtype(design[name])]
+
+
+def _levels(column: pd.Series) -> list[Any]:
+    """Return the levels a categorical factor takes, the low one first: in category order, else sorted."""
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return list(column.cat.remove_unused_categories().cat.categories)
+    return sorted(column.unique())
+
+
+def _numbers(design: pd.DataFrame, factor_names: list[str]) -> pd.DataFrame:
+    """Return the factors as numbers, a two-level categorical factor coded -1 at its low level and +1 at the other.
+
+    A categorical factor of more levels has no single column of numbers, and is left out.
+    """
+    columns = {}
+    for name in factor_names:
+        column = design[name]
+        if pd.api.types.is_numeric_dtype(column):
+            columns[name] = column.to_numpy(dtype=float)
+        elif len(levels := _levels(column)) == 2:
+            columns[name] = np.where(column == levels[1], 1.0, -1.0)
+    return pd.DataFrame(columns, index=design.index)
+
+
+def _switched(runs: pd.DataFrame, fold: list[str]) -> pd.DataFrame:
+    """Return *runs* with the signs of the *fold* factors switched: a two-level categorical factor swaps its levels.
+
+    Raises
+    ------
+    ValueError
+        If a *fold* factor is categorical with other than two levels: it has no sign to switch.
+    """
+    switched = runs.copy()
+    for name in fold:
+        column = runs[name]
+        if pd.api.types.is_numeric_dtype(column):
+            switched[name] = -column
+            continue
+        levels = _levels(column)
+        if len(levels) != 2:
+            msg = (
+                f"{name} is categorical with {len(levels)} levels, so it has no sign to switch: fold on other factors "
+                "with fold_on, or pass the runs to generate_design(..., design_type='d_optimal', fixed_runs=...) "
+                "for new runs chosen for a model."
+            )
+            raise ValueError(msg)
+        switched[name] = column.map({levels[0]: levels[1], levels[1]: levels[0]})
+    return switched
+
+
 def _effect_columns(design: pd.DataFrame, factor_names: list[str]) -> dict[str, np.ndarray]:
     """Centered, unit-length columns of every main effect and two-factor interaction.
 
     A column that is constant (an effect aliased with the intercept) is left out,
-    since it has no correlation to report.
+    since it has no correlation to report. A categorical factor of three levels or
+    more is left out too (see :func:`_numbers`).
     """
-    x = design[factor_names].to_numpy(dtype=float)
+    numbers = _numbers(design, factor_names)
+    factor_names = list(numbers.columns)
+    x = numbers.to_numpy(dtype=float)
     raw = {name: x[:, i] for i, name in enumerate(factor_names)}
     for (i, a), (j, b) in itertools.combinations(enumerate(factor_names), 2):
         raw[f"{a}:{b}"] = x[:, i] * x[:, j]
@@ -265,8 +321,7 @@ def _augment_foldover(ctx: _AugmentContext) -> dict[str, Any]:
     """Foldover: append the runs again with the signs of the ``fold_on`` factors switched (every factor by default)."""
     df = ctx.existing_design[ctx.factor_names].copy()
     fold = list(ctx.fold_on or ctx.factor_names)
-    folded = df.copy()
-    folded[fold] = -folded[fold]
+    folded = _switched(df, fold)
     augmented = pd.concat([df, folded], ignore_index=True)
 
     # Compute new defining relation after foldover
@@ -329,10 +384,10 @@ def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
     fold_factor = ctx.fold_on[0] if ctx.fold_on else _auto_select_fold_factor(ctx)
     fold_idx = ctx.factor_names.index(fold_factor)
 
-    # Select runs where fold factor is -1, negate the fold factor
-    mask = df[fold_factor] == -1
-    fold_half = df[mask].copy()
-    fold_half[fold_factor] = -fold_half[fold_factor]  # negate fold factor
+    # Repeat the runs at the fold factor's low level, at its high level: -1, or a categorical factor's low level
+    column = df[fold_factor]
+    low = -1 if pd.api.types.is_numeric_dtype(column) else _levels(column)[0]
+    fold_half = _switched(df, [fold_factor])[column == low]  # the levels are read from every run
     augmented = pd.concat([df, fold_half], ignore_index=True)
 
     # Compute new defining relation after semifold
@@ -514,9 +569,12 @@ def _augment_add_center_points(ctx: _AugmentContext) -> dict[str, Any]:
     """Append center point rows (all zeros in coded units).
 
     With a region whose limits rule out the center of the box, the runs go to the region's
-    central setting instead (:meth:`DesignRegion.centroid`).
+    central setting instead (:meth:`DesignRegion.centroid`). A categorical factor has no
+    center: see :func:`_center_points_over_labels`.
     """
     df = ctx.existing_design[ctx.factor_names].copy()
+    if _categorical(df, ctx.factor_names):
+        return _center_points_over_labels(ctx, df)
     n_center = ctx.n_additional_runs if ctx.n_additional_runs is not None else 3
     if _are_blends(df):
         low, span = _simplex(df)
@@ -549,6 +607,52 @@ def _augment_add_center_points(ctx: _AugmentContext) -> dict[str, Any]:
         ]
 
     center_rows = pd.DataFrame(np.tile(centre, (n_center, 1)), columns=ctx.factor_names)
+    return _center_points_result(ctx, df, center_rows, notes)
+
+
+def _center_points_over_labels(ctx: _AugmentContext, df: pd.DataFrame) -> dict[str, Any]:
+    """Append center runs of the numeric factors, as many at each setting of the categorical factors in the design.
+
+    Balanced over those settings, the center runs leave the categorical factors' effects
+    uncorrelated with the curvature they test. The default is the fewest that balance and
+    number at least 3.
+
+    Raises
+    ------
+    ValueError
+        If every factor is categorical, so there is no center to run, or if *n_additional_runs*
+        is not a multiple of the number of settings of the categorical factors.
+    """
+    categorical = _categorical(df, ctx.factor_names)
+    numeric = [name for name in ctx.factor_names if name not in categorical]
+    if not numeric:
+        raise ValueError("Every factor is categorical, so there is no center to run; use 'replicate' instead.")
+    settings = df[categorical].drop_duplicates()
+    n_settings = len(settings)
+    n_center = ctx.n_additional_runs if ctx.n_additional_runs is not None else -(-3 // n_settings) * n_settings
+    if n_center % n_settings:
+        msg = (
+            f"{n_center} center run(s) cannot be spread evenly over the {n_settings} settings of {categorical} in "
+            f"the design: give a multiple of {n_settings}."
+        )
+        raise ValueError(msg)
+    center_rows = pd.concat([settings] * (n_center // n_settings), ignore_index=True)
+    for name in numeric:
+        center_rows[name] = 0.0
+    notes = [
+        (
+            f"Added {n_center} center point(s) at the midpoint of {', '.join(numeric)}: {n_center // n_settings} at "
+            f"each of the {n_settings} settings of {', '.join(categorical)}, which have no midpoint."
+        ),
+        "Center points enable testing for curvature (quadratic effects) in the numeric factors.",
+    ]
+    return _center_points_result(ctx, df, center_rows[ctx.factor_names], notes)
+
+
+def _center_points_result(
+    ctx: _AugmentContext, df: pd.DataFrame, center_rows: pd.DataFrame, notes: list[str]
+) -> dict[str, Any]:
+    """Return the result of adding *center_rows* to the runs *df*."""
     augmented = pd.concat([df, center_rows], ignore_index=True)
     explanation, before_m, after_m = _explain_changes(
         ctx.existing_design,
@@ -736,11 +840,12 @@ def _compute_alpha(
         raise ValueError(f"Unknown alpha type: {alpha!r}. Use 'rotatable', 'face_centered', 'orthogonal', or numeric.")
 
 
-def _build_model_rhs(factor_names: list[str], model: str) -> str:
+def _build_model_rhs(factor_names: list[str], model: str, squared: list[str] | None = None) -> str:
     """Build a patsy right-hand-side formula string for the given model type.
 
-    The returned RHS is validated before it can reach ``patsy.dmatrix`` so a
-    custom ``model`` string cannot smuggle in arbitrary Python (SEC-14).
+    The quadratic model squares the *squared* factors, every factor by default. The returned
+    RHS is validated before it can reach ``patsy.dmatrix`` so a custom ``model`` string cannot
+    smuggle in arbitrary Python (SEC-14).
     """
     validate_identifiers_are_safe(factor_names)
 
@@ -750,8 +855,7 @@ def _build_model_rhs(factor_names: list[str], model: str) -> str:
     elif model == "interactions":
         rhs = f"({joined}) ** 2"
     elif model == "quadratic":
-        squared = " + ".join(f"I({f} ** 2)" for f in factor_names)
-        rhs = f"({joined}) ** 2 + {squared}"
+        rhs = f"({joined}) ** 2" + "".join(f" + I({f} ** 2)" for f in (factor_names if squared is None else squared))
     else:
         rhs = model
 
@@ -1004,23 +1108,39 @@ def _weighted_terms(terms: pd.Index, vectors: np.ndarray) -> list[str]:
     return [str(term) for term, w in zip(terms, np.abs(vectors).max(axis=1, initial=0.0), strict=True) if w > 1e-8]
 
 
-def _model_for_blocks(settings: pd.DataFrame, target_model: str | None) -> tuple[str, pd.DataFrame]:
+def _model_for_blocks(
+    settings: pd.DataFrame, target_model: str | None, categorical: list[str]
+) -> tuple[str, pd.DataFrame]:
     """Return the model the blocks are checked against, and its model matrix over *settings*.
 
-    That is *target_model*, or else the largest of the full quadratic (when a factor takes three
-    or more levels), the two-factor interactions and the main effects that leaves the runs a
+    That is *target_model*, or else the largest of the full quadratic (when a numeric factor takes
+    three or more levels), the two-factor interactions and the main effects that leaves the runs a
     degree of freedom: a model that spans every run takes any block with it, whatever the runs.
+    The *categorical* factors are not squared. Those still given as labels, of three levels or
+    more, take effects coding (``D[a]`` is the effect of level ``a``), which a two-level factor's
+    -1 and +1 already are: an interaction column then holds no part of a main effect, as one
+    coded 0 and 1 would, and its correlation with the blocks is the interaction's own.
     """
     names = list(settings.columns)
+    numeric = [name for name in names if name not in categorical]
+    labels = [name for name in names if not pd.api.types.is_numeric_dtype(settings[name])]
+
+    def matrix(model: str) -> pd.DataFrame:
+        rhs = _build_model_rhs(names, model, numeric)
+        for name in labels if model in _NAMED_MODELS else ():
+            rhs = re.sub(rf"\b{name}\b", f"C({name}, Sum)", rhs)
+        frame = _model_matrix(rhs, settings)
+        return frame.set_axis([re.sub(r"C\((\w+), Sum\)\[S\.(.*?)\]", r"\1[\2]", c) for c in frame.columns], axis=1)
+
     if target_model:
         models = [target_model]
     else:
-        models = (["quadratic"] if settings.nunique().max() > 2 else []) + ["interactions"]
+        models = (["quadratic"] if settings[numeric].nunique().max() > 2 else []) + ["interactions"]
     for model in models:
-        frame = _model_matrix(_build_model_rhs(names, model), settings)
+        frame = matrix(model)
         if target_model or np.linalg.matrix_rank(frame.to_numpy(dtype=float)) < len(settings):
             return model, frame
-    return "main_effects", _model_matrix(_build_model_rhs(names, "main_effects"), settings)
+    return "main_effects", matrix("main_effects")
 
 
 def _block_confounding(augmented: pd.DataFrame, factor_names: list[str], target_model: str | None) -> list[str]:
@@ -1030,9 +1150,12 @@ def _block_confounding(augmented: pd.DataFrame, factor_names: list[str], target_
     rank once the blocks join it: some combination of the term with others changes exactly where
     the blocks do, so it cannot be told apart from a shift between them. That is warned. Any other
     term correlated with the blocks is estimated less precisely; its |r| is the multiple correlation
-    of its column with the blocks.
+    of its column with the blocks. A two-level categorical factor is coded -1 and +1, as a numeric one.
     """
-    model, frame = _model_for_blocks(augmented[factor_names].astype(float), target_model)
+    categorical = _categorical(augmented, factor_names)
+    labels = [name for name in categorical if len(_levels(augmented[name])) > 2]
+    settings = _numbers(augmented, factor_names).join(augmented[labels])[factor_names]
+    model, frame = _model_for_blocks(settings, target_model, categorical)
     x = frame.to_numpy(dtype=float)
     blocks = pd.get_dummies(augmented["Block"]).to_numpy(dtype=float)[:, 1:]  # the intercept carries the first
     own, joint = _null_space(x), _null_space(np.column_stack([x, blocks]))[: x.shape[1]]
@@ -1341,10 +1464,11 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
     ------
     ValueError
         If *factor_names* names a missing column or repeats one, or, when it is
-        None, if a candidate column is non-numeric, or lies wholly on one side
-        of 0 while reaching beyond [-1, 1]. A coded factor is either spread
-        across 0 or held at a level within [-1, 1]; a measured response such as
-        a yield of 10 to 16 is neither.
+        None, if a numeric candidate column lies wholly on one side of 0 while
+        reaching beyond [-1, 1], or a column of labels gives every run its own.
+        A coded factor is either spread across 0 or held at a level within
+        [-1, 1]; a measured response such as a yield of 10 to 16 is neither. A
+        categorical factor repeats its levels; labels of the runs do not.
     """
     if factor_names is not None:
         missing = [n for n in factor_names if n not in design.columns]
@@ -1357,20 +1481,24 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
 
     def looks_coded(column: pd.Series) -> bool:
         if not pd.api.types.is_numeric_dtype(column):
-            return False
+            return column.nunique() < len(column)
         low, high = float(column.min()), float(column.max())
         return low < 0 < high or max(abs(low), abs(high)) <= 1.0
 
     not_coded = [c for c in names if not looks_coded(design[c])]
     if not_coded:
         msg = (
-            f"Column(s) {not_coded} do not look like factors in coded units (numeric, and either spread across 0 "
-            "or within [-1, 1]); a response column would be augmented as if it were a factor. Pass "
+            f"Column(s) {not_coded} do not look like factors: in coded units (numeric, and either spread across 0 "
+            "or within [-1, 1]), or categorical (labels that repeat). A response column would be augmented as if it "
+            "were a factor. Pass "
             "factor_names=[...] naming the factor columns, or drop the other columns."
         )
         raise ValueError(msg)
     return names
 
+
+#: The augmentations that take a categorical factor. The others place runs between or beyond its levels.
+_FOR_LABELS = frozenset({"add_center_points", "foldover", "replicate", "semifold"})
 
 #: The augmentations that fold runs over, and so read ``fold_on``.
 _FOLDS = ("foldover", "semifold")
@@ -1442,6 +1570,13 @@ def augment_design(  # noqa: PLR0913
     existing_design : DataFrame
         The current design matrix with factor columns in coded units (-1/+1).
         Only the factor columns are augmented and returned; see *factor_names*.
+        A categorical factor, whose levels are labels, is taken by
+        ``"replicate"``, ``"add_center_points"`` (the center runs are spread
+        evenly over the settings of the categorical factors in the design, a
+        label having no midpoint), ``"foldover"`` and ``"semifold"`` (a fold
+        swaps a two-level factor's labels, its low level being the first
+        category, or else the first in sorted order); the other augmentations
+        raise.
     augmentation_type : str
         One of ``"foldover"``, ``"semifold"``, ``"add_center_points"``,
         ``"add_axial_points"``, ``"add_runs_optimal"``, ``"upgrade_to_rsm"``,
@@ -1465,7 +1600,9 @@ def augment_design(  # noqa: PLR0913
         splits into 2, 4, 8, ... blocks; another count raises. For ``"replicate"``, this is the
         number of complete copies of the existing design that are appended
         (each copy adds ``len(existing_design)`` runs); the default of
-        ``None`` becomes 1 complete copy.
+        ``None`` becomes 1 complete copy. With a categorical factor, the center runs
+        must be a multiple of the settings of the categorical factors, and the default
+        is the fewest such that number 3 or more.
     fold_on : str, list[str] or None
         For ``"foldover"``: the factors whose signs the new runs switch; ``None`` folds
         every factor. A defining word with an odd number of them changes sign in the new
@@ -1486,11 +1623,11 @@ def augment_design(  # noqa: PLR0913
         keeps the result reproducible, and ``None`` draws fresh starts.
     factor_names : list[str] or None
         The factor columns. ``None`` takes every column except ``RunOrder`` and
-        ``Block``, and then refuses a column that does not look like a coded
-        factor (non-numeric, or all on one side of 0 and beyond [-1, 1]), such
-        as a response measured on the runs: augmenting it as a factor would add
-        axial runs on it or negate it in a foldover. Name the factors to keep
-        other columns out.
+        ``Block``, and then refuses a column that does not look like a factor:
+        a numeric one all on one side of 0 and beyond [-1, 1], such as a response
+        measured on the runs (augmenting it as a factor would add axial runs on it
+        or negate it in a foldover), or labels that no two runs share. Name the
+        factors to keep other columns out.
     hard_limits : list[str] or None
         The factors whose coded -1 and +1 are limits of the process (see
         ``Factor.hard_limits``): no new run may set them past those levels. With any
@@ -1550,7 +1687,9 @@ def augment_design(  # noqa: PLR0913
         augmentation that folds no runs, names a factor twice or one that is not in
         the design, or names more than one for ``"semifold"``, if *new_runs_block*
         is True for ``"add_blocks"`` or for a design with a factor named ``Block``,
-        if axial runs would pass a hard
+        if a categorical factor is given to an augmentation that does not take one,
+        is folded with other than two levels, or has center runs that do not spread
+        evenly over its levels, if axial runs would pass a hard
         limit, if *region* does not hold exactly the design's numeric factors or
         leaves no setting, or if a new run would break one of its limits. For a
         mixture design, also if the augmentation is not one of the three it takes,
@@ -1589,6 +1728,14 @@ def augment_design(  # noqa: PLR0913
             "blends (the proportions of each run sum to 1). A mixture design takes 'add_axial_points' (its axial "
             "check blends), 'add_center_points' (its centroid) or 'replicate'. For more blends chosen for a model "
             "beside these, pass them to generate_design(..., design_type='d_optimal', fixed_runs=...)."
+        )
+        raise ValueError(msg)
+    categorical = _categorical(existing_design, factor_names)
+    if categorical and augmentation_type not in _FOR_LABELS:
+        msg = (
+            f"augmentation_type={augmentation_type!r} needs numeric factors, and {categorical} are categorical. "
+            f"{', '.join(map(repr, sorted(_FOR_LABELS)))} take categorical factors; for new runs chosen for a model, "
+            "pass the runs to generate_design(..., design_type='d_optimal', fixed_runs=...)."
         )
         raise ValueError(msg)
     if axial_distance is not None and augmentation_type != "add_axial_points":
