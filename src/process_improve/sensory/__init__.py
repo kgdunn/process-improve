@@ -29,6 +29,7 @@ from process_improve.sensory.analysis import (
     relate_designed,
     relate_observational,
 )
+from process_improve.sensory.choice import choice_analysis, choice_d_error, choice_design
 from process_improve.sensory.designed import (
     ComparisonResult,
     compare_products,
@@ -74,6 +75,9 @@ __all__ = [
     "apply_correction",
     "assessor_variance_equality",
     "boundary_occupancy",
+    "choice_analysis",
+    "choice_d_error",
+    "choice_design",
     "compare_products",
     "detection_rate",
     "dunnett_vs_control",
