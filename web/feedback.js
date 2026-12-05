@@ -340,9 +340,15 @@ async function post(url, report) {
 }
 
 /**
+ * Whether a node of the page is drawn in the screenshot. A dialog is not, and nor is a <noscript>: with JavaScript on
+ * its words are a text node of raw markup, which the browser never shows and a copy of the page drew (#1637).
+ */
+export const inScreenshot = (node) => node.nodeName !== "DIALOG" && node.nodeName !== "NOSCRIPT";
+
+/**
  * A screenshot of ``root``, the page's main element, as a JPEG data: URL. modern-screenshot, imported only now, draws
- * the page through SVG's foreignObject, so the browser itself applies the page's CSS, color-mix() among it. A dialog is
- * left out, the page's own background fills what is transparent, and the page is drawn whole, at twice its size or
+ * the page through SVG's foreignObject, so the browser itself applies the page's CSS, color-mix() among it. What is not
+ * on screen is left out (inScreenshot), the page's own background fills what is transparent, and the page is drawn whole, at twice its size or
  * as large as MAX_PIXELS allows. No font is fetched: the page's are the system's.
  */
 async function takeScreenshot(root) {
@@ -351,7 +357,7 @@ async function takeScreenshot(root) {
   const drawn = {
     scale: screenshotScale(width, height),
     backgroundColor: getComputedStyle(document.body).backgroundColor,
-    filter: (node) => node.nodeName !== "DIALOG",
+    filter: inScreenshot,
     font: false,
     timeout: 10_000,
   };
