@@ -248,6 +248,8 @@ def balanced_incomplete_block_design(
       treatments one cycle of :math:`m` (a cyclic design) or several (Bose's method of mixed
       differences), with or without a fixed point. No two base blocks are translates of each
       other, so no block repeats;
+    - when :math:`r = k + \lambda`, a symmetric design of :math:`a + r` treatments in blocks of
+      :math:`r` built as above, less one block and its treatments (a residual design);
     - a design of a smaller :math:`\lambda` repeated.
 
     Every design is checked before it is returned: each treatment in :math:`r` blocks, each pair in
@@ -513,7 +515,7 @@ def _build(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:
         if found is not None:
             return [tuple(sorted(set(range(v)) - set(block))) for block in found[0]], f"the complements of {found[1]}"
     else:
-        for attempt in (_affine_plane, _projective_plane, _difference_family):
+        for attempt in (_affine_plane, _projective_plane, _difference_family, _residual):
             blocks = attempt(v, k, concurrences)
             if blocks is not None:
                 return blocks
@@ -551,6 +553,21 @@ def _projective_plane(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] 
 
     lines = [tuple(i for i, point in enumerate(points) if meets(line, point)) for line in points]
     return lines, f"the lines of the projective plane over the field of {q} elements"
+
+
+def _residual(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:
+    """Return a symmetric design of v + r treatments in blocks of r, less a block and its treatments, if r = k + lambda.
+
+    Any two blocks of a symmetric design share lambda treatments, so each block left keeps r - lambda = k of them.
+    """
+    r = concurrences * (v - 1) // (k - 1)
+    found = _construct(v + r, r, concurrences) if r == k + concurrences else None
+    if found is None:
+        return None
+    removed = set(found[0][0])
+    label = {t: i for i, t in enumerate(t for t in range(v + r) if t not in removed)}
+    blocks = [tuple(sorted(label[t] for t in block if t not in removed)) for block in found[0][1:]]
+    return blocks, f"{found[1]}, less one block and its treatments (a residual design)"
 
 
 def _difference_family(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:

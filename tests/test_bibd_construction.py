@@ -81,6 +81,7 @@ def test_the_catalogue_s_designs_are_made_up_to_a_relabelling(source, name, trea
         (15, 3, None, "developed modulo 7", 7, 1),
         (16, 4, None, "the lines of the affine plane over the field of 4 elements", 5, 1),
         (21, 5, None, "the lines of the projective plane over the field of 4 elements", 5, 1),
+        (28, 7, None, "developed modulo 37, less one block and its treatments (a residual design)", 9, 2),
         (6, 3, 30, ", 3 times", 15, 6),
     ],
 )
