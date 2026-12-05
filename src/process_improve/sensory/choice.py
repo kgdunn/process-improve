@@ -92,10 +92,10 @@ def choice_design(
 
     The search is a coordinate exchange. From sets drawn at random, one attribute of one profile at
     a time is set to the level that gives the lowest D-error, until no change lowers it; the best
-    of several starts is returned. The result is a good design, not a proven optimum: on the
-    design of Zwerina, Huber and Kuhfeld (1996) with three attributes of three levels in nine sets
-    of three, whose least D-error is known, one start in a hundred finds it and the rest are within
-    4% of it.
+    of several starts is returned. The result is a good design, not a proven optimum. On the
+    design of Zwerina, Huber and Kuhfeld (1996), three attributes of three levels in nine sets of
+    three, whose least D-error is known, one start in 400 finds the least and 97 in 100 are within
+    4% of it; the best of the 100 starts used is within 1% of it.
 
     With ``prior_covariance`` the D-error is averaged over the prior distribution of the
     part-worths, normal with that mean and covariance: the search uses a fixed quasi-random sample
