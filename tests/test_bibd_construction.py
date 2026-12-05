@@ -108,6 +108,54 @@ def test_the_docstring_example():
     assert design["construction"] == "the lines of the projective plane over the field of 2 elements"
 
 
+# --------------------------------------------------------------------------- balanced positions
+@pytest.mark.parametrize(
+    ("source", "name", "treatment", "block", "position"),
+    [
+        ("davies-1956", "davies-rubber-youden-square", "Material", "Run", "Position"),
+        ("box-hunter-hunter-1978", "bhh-wear-youden-square", "treatment", "run", "position"),
+    ],
+)
+def test_the_catalogue_s_youden_squares_are_made_with_their_blocks(source, name, treatment, block, position):
+    """Each treatment once in each position, in the published blocks up to a relabelling.
+
+    The positions are not matched to the published ones: one design has Youden squares that no
+    relabelling turns into each other (those of five treatments in blocks of four are the two
+    kinds of 5 x 5 Latin square with a column removed), and all of them estimate the treatments
+    alike, as the positions are orthogonal to the treatments.
+    """
+    [entry] = [e for e in reference_experiments(source=source) if e["name"] == name]
+    table = pd.DataFrame(entry["runs"]["rows"], columns=entry["runs"]["columns"])
+    assert set(table.groupby([treatment, position]).size()) == {1}, "the published design is a Youden square"
+    published = blocks_of(table, treatment, block)
+    design = balanced_incomplete_block_design(table[treatment].nunique(), len(published[0]), balanced_positions=True)
+    assert "as a Youden square: each treatment once in each position" in design["construction"]
+    assert set(design["runs"].groupby(["treatment", "position"]).size()) == {1}
+    assert isomorphic(blocks_of(design["runs"]), published)
+
+
+@pytest.mark.parametrize(
+    ("a", "k", "n_blocks", "times"), [(7, 4, None, 1), (6, 3, None, 5), (10, 4, None, 3), (9, 3, 36, 4)]
+)
+def test_balanced_positions_put_each_treatment_equally_often_in_each_position(a, k, n_blocks, times):
+    """The default is the fewest blocks that are a multiple of a: 30 for six treatments in blocks of three."""
+    design = balanced_incomplete_block_design(a, k, n_blocks=n_blocks, balanced_positions=True, random_state=5)
+    runs = design["runs"]
+    assert list(runs.columns) == ["RunOrder", "block", "position", "treatment"]
+    assert design["n_blocks"] == a * times
+    assert set(runs.groupby(["treatment", "position"]).size()) == {times}
+    assert runs.groupby(["treatment", "position"]).size().size == a * k
+    assert runs.groupby("block")["position"].apply(list).map(lambda p: p == list(range(1, k + 1))).all()
+    assert balance(blocks_of(runs), list(range(1, a + 1))) == ({design["replicates"]}, {design["concurrences"]})
+
+
+def test_balanced_positions_need_a_multiple_of_the_treatments_in_blocks():
+    with pytest.raises(ValueError, match="multiple of the 6 treatments, so each fills each position equally often; 20"):
+        balanced_incomplete_block_design(6, 3, n_blocks=20, balanced_positions=True)
+    with pytest.raises(ValueError, match="in at most 2000 blocks, each treatment equally often in each position"):
+        balanced_incomplete_block_design(23, 5, balanced_positions=True)
+
+
 # --------------------------------------------------------------------------- the randomization
 def test_the_randomization_relabels_reorders_and_is_reproducible():
     first = balanced_incomplete_block_design(13, 4, random_state=7)["runs"]

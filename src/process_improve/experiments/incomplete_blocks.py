@@ -51,6 +51,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
 
 from process_improve._random import check_random_state
 from process_improve.experiments._finite_fields import _field_tables, prime_power
@@ -223,6 +224,7 @@ def balanced_incomplete_block_design(
     n_treatments: int,
     block_size: int,
     n_blocks: int | None = None,
+    balanced_positions: bool = False,
     random_state: int | np.random.Generator | None = None,
 ) -> dict[str, Any]:
     r"""Construct a balanced incomplete block design, randomized, for :func:`bibd_analysis`.
@@ -260,15 +262,24 @@ def balanced_incomplete_block_design(
         The runs in each block, :math:`k`, from 2 to :math:`a - 1`.
     n_blocks : int, optional
         The number of blocks, :math:`b`. By default, the fewest for which a design is built.
+    balanced_positions : bool, default False
+        Order the runs within each block so that each treatment is equally often in each of the
+        :math:`k` positions, a second blocking factor such as the time of day or the place on a
+        machine: a Youden square when :math:`b = a`, each treatment once in each position. It needs
+        :math:`b` to be a multiple of :math:`a`. Any BIBD can be so ordered, as the blocks and the
+        treatments make a regular bipartite graph whose edges split into :math:`k` perfect matchings
+        (Konig), one per position.
     random_state : int, numpy.random.Generator or None
         Seed or generator for the randomization: the treatments' labels, the order of the blocks
-        and the order of the runs within each block.
+        and the order of the runs within each block (with ``balanced_positions``, the order of the
+        positions instead).
 
     Returns
     -------
     dict[str, Any]
-        ``runs``, a DataFrame with ``RunOrder``, ``block`` and ``treatment`` (both numbered from
-        1), the blocks in turn; ``n_treatments``, ``n_blocks``, ``block_size``, ``replicates``
+        ``runs``, a DataFrame with ``RunOrder``, ``block``, ``position`` (with
+        ``balanced_positions`` only) and ``treatment``, all numbered from 1, the blocks in turn;
+        ``n_treatments``, ``n_blocks``, ``block_size``, ``replicates``
         (:math:`r`), ``concurrences`` (:math:`\lambda`) and ``n_runs``, named as
         :func:`bibd_analysis` names them; and ``construction``, how the blocks were made.
 
@@ -302,7 +313,17 @@ def balanced_incomplete_block_design(
     (7, 3, 1, 'the lines of the projective plane over the field of 2 elements')
     """
     a, k, n_blocks = _check_sizes(n_treatments, block_size, n_blocks)
-    lambdas = [_concurrences(a, k, n_blocks)] if n_blocks is not None else _feasible_concurrences(a, k)
+    if n_blocks is not None:
+        lambdas = [_concurrences(a, k, n_blocks)]
+        if balanced_positions and n_blocks % a:
+            raise ValueError(
+                f"balanced_positions needs the number of blocks to be a multiple of the {a} treatments, so each fills "
+                f"each position equally often; {n_blocks} is not."
+            )
+    else:  # with balanced positions, only the designs whose r is a multiple of k: b = a r / k blocks
+        lambdas = [
+            c for c in _feasible_concurrences(a, k) if not balanced_positions or c * (a - 1) % (k * (k - 1)) == 0
+        ]
     for concurrences in lambdas:
         found = _construct(a, k, concurrences)
         if found is not None:
@@ -312,10 +333,19 @@ def balanced_incomplete_block_design(
         raise ValueError(
             f"No construction here gives {a} treatments in blocks of {k}"
             + (f" in {n_blocks} blocks" if n_blocks is not None else f" in at most {MAX_BLOCKS} blocks")
+            + (", each treatment equally often in each position" if balanced_positions and n_blocks is None else "")
             + f"; the necessary conditions hold, so the design may still exist.{smallest}"
         )
     blocks, construction = found
-    runs = _randomized(blocks, a, check_random_state(random_state))
+    if balanced_positions:
+        blocks = _in_positions(blocks)
+        times = len(blocks) // a
+        construction += (
+            ", as a Youden square: each treatment once in each position"
+            if times == 1
+            else f", each treatment {times} times in each position"
+        )
+    runs = _randomized(blocks, a, check_random_state(random_state), balanced_positions)
     return {
         "runs": runs,
         "n_treatments": a,
@@ -447,13 +477,11 @@ def _hilbert_symbol(a: int, b: int, p: int) -> int:
 def _feasible_concurrences(a: int, k: int) -> list[int]:
     """Return every lambda the necessary conditions allow, smallest first, up to :data:`MAX_BLOCKS` blocks."""
     found = []
-    for concurrences in range(1, math.comb(a - 2, k - 2) + 1):
+    for concurrences in range(1, MAX_BLOCKS * k * (k - 1) // (a * (a - 1)) + 1):  # b = lambda a (a - 1) / (k (k - 1))
         r, rest = divmod(concurrences * (a - 1), k - 1)
         b, extra = divmod(a * r, k)
         if rest or extra or b < a:
             continue
-        if b > MAX_BLOCKS:
-            break
         if _ruled_out(a, k, b, concurrences) is None:
             found.append(concurrences)
     return found
@@ -687,14 +715,49 @@ def _is_bibd(blocks: _Blocks, v: int, k: int, concurrences: int) -> bool:
     return bool(np.all(off == concurrences) and len(set(np.diag(pairs))) == 1)
 
 
-def _randomized(blocks: _Blocks, v: int, rng: np.random.Generator) -> pd.DataFrame:
-    """Return the runs with the treatments relabelled, the blocks reordered and the runs within each block shuffled."""
+def _in_positions(blocks: _Blocks) -> _Blocks:
+    """Order each block's treatments so that each treatment is equally often in each position.
+
+    Each treatment's appearances are split into groups of k, one node of a bipartite graph per
+    group: every block and every group then has k edges, and a k-regular bipartite graph is k
+    perfect matchings (Konig, 1916). Each matching found and taken out leaves the graph regular,
+    so the next one exists; the j-th gives each block its treatment in position j.
+    """
+    k = len(blocks[0])
+    groups: list[int] = []  # the treatment of each group
+    edges = np.zeros((len(blocks), len(blocks)), dtype=int)  # block by group
+    count: dict[int, int] = {}  # each treatment's appearances so far
+    group_of: dict[int, int] = {}  # each treatment's group being filled
+    for i, block in enumerate(blocks):
+        for t in block:
+            if count.get(t, 0) % k == 0:
+                group_of[t] = len(groups)
+                groups.append(t)
+            edges[i, group_of[t]] = 1
+            count[t] = count.get(t, 0) + 1
+    ordered: list[list[int]] = [[] for _ in blocks]
+    for _ in range(k):
+        rows, columns = linear_sum_assignment(edges, maximize=True)
+        for i, j in zip(rows, columns, strict=True):
+            ordered[i].append(groups[j])
+        edges[rows, columns] = 0
+    return [tuple(block) for block in ordered]
+
+
+def _randomized(blocks: _Blocks, v: int, rng: np.random.Generator, positions: bool) -> pd.DataFrame:
+    """Return the runs with the treatments relabelled, the blocks reordered and the runs within each block shuffled.
+
+    With ``positions`` the order within each block is kept and the positions are relabelled instead, which keeps
+    each treatment's count in each position.
+    """
     label = rng.permutation(v) + 1
-    rows = [
-        (position + 1, int(label[treatment]))
-        for position, j in enumerate(rng.permutation(len(blocks)))
-        for treatment in rng.permutation(np.array(blocks[j]))
-    ]
-    runs = pd.DataFrame(rows, columns=["block", "treatment"])
+    place = rng.permutation(len(blocks[0])) if positions else None  # position p is shown as place[p] + 1
+    rows: list[tuple[int, ...]] = []
+    for number, j in enumerate(rng.permutation(len(blocks)), start=1):
+        if place is None:
+            rows += [(number, int(label[t])) for t in rng.permutation(np.array(blocks[j]))]
+        else:
+            rows += [(number, int(place[p]) + 1, int(label[blocks[j][p]])) for p in np.argsort(place)]
+    runs = pd.DataFrame(rows, columns=["block", "treatment"] if place is None else ["block", "position", "treatment"])
     runs.insert(0, "RunOrder", np.arange(1, len(runs) + 1))
     return runs

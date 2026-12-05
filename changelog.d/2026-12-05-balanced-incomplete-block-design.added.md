@@ -5,8 +5,10 @@
   rule out designs that meet them but cannot exist, such as 15 treatments in 21 blocks of 5. The blocks
   come from every k-subset, complements, the affine and projective planes over a finite field, or a
   difference family found by search (cyclic, 1-rotational, or Bose's mixed differences, with no block
-  repeated). Every design is checked before it is returned; the treatment labels, the block order and the
-  order within each block are randomized, and the runs feed `bibd_analysis` directly. The six BIBDs in the
-  reference catalogue are made again up to a relabelling, and 37 of the 52 parameter sets with r at most
-  10 that pass the necessary conditions are built; 6 of the others provably do not exist
+  repeated). Every design is checked before it is returned. `balanced_positions=True` orders each block
+  so that each treatment is equally often in each position, a Youden square when there are as many
+  blocks as treatments. The treatment labels, the block order and the order within each block (or of the
+  positions) are randomized, and the runs feed `bibd_analysis` directly. The six BIBDs in the reference
+  catalogue are made again up to a relabelling. Of the 52 sets of sizes with r at most 10 that meet the
+  necessary conditions, 37 are built and the two theorems show that 6 others do not exist
   ([#1550](https://github.com/kgdunn/process-improve/issues/1550)).
