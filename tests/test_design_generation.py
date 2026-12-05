@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments.designs import _DESIGN_REGISTRY, _OPTIMAL_FAMILIES, _auto_select, generate_design
+from process_improve.experiments.designs_screening import plackett_burman_runs, projection_columns
 from process_improve.experiments.factor import Constraint, Factor, FactorType
 
 _HAS_PYOPTEX = False
@@ -330,6 +331,81 @@ class TestPlackettBurman:
         j_sizes = {abs(round(np.prod(x[:, list(c)], axis=1).sum())) for c in itertools.combinations(range(k), 3)}
         assert j_sizes == sizes
         assert np.allclose(x.T @ x, len(x) * np.eye(k))
+
+    @pytest.mark.parametrize(
+        ("budget", "options", "n_runs"),
+        [
+            (12, {"n_center_points": 0}, 12),
+            (15, {}, 15),
+            (27, {"n_replicates": 2}, 27),
+            (20, {"n_center_points": 0}, 20),
+        ],
+        ids=["12 runs", "and the 3 center points", "twice, and the 3 center points", "20 runs"],
+    )
+    def test_the_budget_sizes_the_design(self, budget: int, options: dict, n_runs: int) -> None:
+        """Six factors are not held to 8 runs (#1586)."""
+        result = generate_design(_continuous_factors(6), design_type="plackett_burman", budget=budget, **options)
+        assert result.n_runs == n_runs
+
+    def test_six_factors_in_12_runs_alias_no_main_effect_completely_with_an_interaction(self) -> None:
+        """|r| = 1/3 between each main effect and each two-factor interaction it is aliased with, not 1 as in 8 runs."""
+        result = generate_design(_continuous_factors(6), design_type="plackett_burman", budget=12, n_center_points=0)
+        x = result.design[result.factor_names].to_numpy(dtype=float)
+        products = np.column_stack([x[:, i] * x[:, j] for i, j in itertools.combinations(range(6), 2)])
+        assert np.abs(x.T @ products).max() == 12 / 3
+
+    @pytest.mark.parametrize(
+        ("k", "budget", "n_runs", "message"),
+        [
+            (4, 12, 8, r"at most 8 runs here, the runs of the half fraction \(use design_type='full_factorial'"),
+            (6, 10, 8, r"multiple of 4 runs that a Hadamard matrix is built for, so 8 is the largest that fits"),
+            (2, 8, 4, r"2 factors has at most 4 runs here \(use"),
+        ],
+        ids=["the half fraction", "a multiple of 4", "the smallest design"],
+    )
+    def test_a_budget_it_does_not_fill_warns(self, k: int, budget: int, n_runs: int, message: str) -> None:
+        """The design is the largest that fits, at most the half fraction; fewer runs than the budget leaves warn."""
+        with pytest.warns(UserWarning, match=message):
+            result = generate_design(
+                _continuous_factors(k), design_type="plackett_burman", budget=budget, n_center_points=0
+            )
+        assert result.n_runs == n_runs
+
+    def test_a_budget_below_the_smallest_design_is_refused(self) -> None:
+        """Six factors need 8 runs."""
+        with pytest.raises(
+            ValueError, match=r"7 run\(s\) for a Plackett-Burman design of 6 .* smallest such design has 8"
+        ):
+            generate_design(_continuous_factors(6), design_type="plackett_burman", budget=7, n_center_points=0)
+
+    def test_six_factors_in_32_runs_are_the_half_fraction_of_resolution_vi(self) -> None:
+        """Too many sets of columns to try them all: columns added one at a time, then exchanged, find it."""
+        result = generate_design(_continuous_factors(6), design_type="plackett_burman", budget=32, n_center_points=0)
+        assert result.metadata["column_search"] == "exchange"
+        x = result.design[result.factor_names].to_numpy(dtype=float)
+        aliased = [
+            w for r in range(1, 7) for w in itertools.combinations(range(6), r) if np.prod(x[:, list(w)], axis=1).sum()
+        ]
+        assert aliased == [(0, 1, 2, 3, 4, 5)]  # the one word, I = ABCDEF
+
+    def test_twelve_factors_in_24_runs_alias_less_than_the_first_twelve_columns(self) -> None:
+        """Columns taken from all twelve, one at a time, then exchanged: lower A3 than the first twelve columns."""
+        result = generate_design(_continuous_factors(12), design_type="plackett_burman", budget=24, n_center_points=0)
+        assert result.metadata["column_search"] == "exchange"
+        full = generate_design(_continuous_factors(23), design_type="plackett_burman", n_center_points=0)
+        x, first = (r.design[r.factor_names].to_numpy(dtype=float) for r in (result, full))
+
+        def a3(columns: np.ndarray) -> int:
+            return sum(
+                round(np.prod(columns[:, list(c)], axis=1).sum()) ** 2 for c in itertools.combinations(range(12), 3)
+            )
+
+        assert a3(x) < a3(first[:, :12])
+
+    def test_a_design_of_more_runs_than_are_searched_keeps_its_first_columns(self) -> None:
+        """Its agreement moments could overflow, so the columns are not searched."""
+        assert projection_columns(np.ones((260, 5)), 3) == ([0, 1, 2], "first")
+        assert (plackett_burman_runs(10, 239), plackett_burman_runs(10, 1000)) == (232, 256)  # 236 is not built
 
 
 # ---------------------------------------------------------------------------

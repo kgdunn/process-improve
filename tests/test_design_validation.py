@@ -117,9 +117,7 @@ def test_resolution_without_design_type_chooses_a_fraction() -> None:
     assert result.n_runs == 8
 
 
-@pytest.mark.parametrize(
-    ("design_type", "k", "budget"), [("plackett_burman", 11, 8), ("ccd", 5, 20), ("full_factorial", 3, 10)]
-)
+@pytest.mark.parametrize(("design_type", "k", "budget"), [("ccd", 5, 20), ("full_factorial", 3, 10)])
 def test_fixed_size_design_above_the_budget_raises(design_type: str, k: int, budget: int) -> None:
     with pytest.raises(ValueError, match=f"more than budget={budget}"):
         generate_design(_factors(k), design_type, budget=budget)

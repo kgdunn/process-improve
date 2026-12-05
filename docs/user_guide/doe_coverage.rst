@@ -42,7 +42,8 @@ with one ``generate_design`` call.
      - ``TestFractionalFactorial``
    * - Plackett-Burman
      - ``"plackett_burman"``
-     - Columns of a Hadamard matrix: :math:`H'H = N I`
+     - Columns of a Hadamard matrix: :math:`H'H = N I`; the columns of least aliasing,
+       counted from every set's :math:`J`-characteristics; run count from a budget
      - ``TestPlackettBurman``
    * - Definitive screening (DSD)
      - ``"dsd"``
