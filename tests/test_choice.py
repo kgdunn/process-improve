@@ -1,0 +1,478 @@
+"""Discrete choice experiments: the D-error, the design of the sets, and the conditional logit fit (#1551)."""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+from statsmodels.discrete.conditional_models import ConditionalLogit
+
+from process_improve.experiments.factor import Factor
+from process_improve.sensory import NoFiniteEstimateError, choice_analysis, choice_d_error, choice_design
+from process_improve.sensory.choice import _d_error, _exchange, _information, _is_allowed, _model, _rows, _start
+
+ABC = [{"name": name, "type": "categorical", "levels": [1, 2, 3]} for name in "ABC"]
+EFFECTS = np.array([[1, 0], [0, 1], [-1, -1]])
+#: Zwerina, Huber and Kuhfeld (1996), Table 1: nine sets of three profiles, attributes A, B and C of three levels.
+MAIN_EFFECTS = (
+    "111 222 333 122 233 311 133 211 322 213 321 132 221 332 113 232 313 121 312 123 231 323 131 212 331 112 223"
+)
+INTERACTION = (
+    "232 223 111 311 222 123 112 131 313 212 333 221 133 332 231 213 121 132 323 331 312 122 233 321 113 211 322"
+)
+BALANCED = "213 132 311 322 213 331 223 332 233 212 113 121 312 113 321 133 232 321 121 221 112 123 131 311 222 313 231"
+#: The paper's second set of part-worths: -1, 0 and 1 for the three levels of each attribute, no interaction.
+BETA_1 = [-1, 0, -1, 0, -1, 0]
+
+PRODUCT = [
+    Factor(name="brand", type="categorical", levels=["a", "b", "c"]),
+    Factor(name="pack", type="categorical", levels=["small", "large"]),
+    Factor(name="price", low=2.0, high=4.0, levels=[2.0, 3.0, 4.0]),
+]
+TRUE = pd.Series([0.5, -0.1, -0.3, -0.6], index=["brand[a]", "brand[b]", "pack[small]", "price"])
+
+
+def published(design: str) -> pd.DataFrame:
+    """Return one of the paper's designs as rows of set, A, B and C."""
+    profiles = design.split()
+    return pd.DataFrame(
+        {"set": np.repeat(np.arange(1, 10), 3), **{name: [int(p[i]) for p in profiles] for i, name in enumerate("ABC")}}
+    )
+
+
+def with_interaction(design: str) -> np.ndarray:
+    """Return the paper's model with the A by B interaction: six main-effect columns and four products, by set."""
+    levels = np.array([[int(c) - 1 for c in profile] for profile in design.split()])
+    a, b, c = (EFFECTS[levels[:, i]] for i in range(3))
+    return np.hstack([a, b, c, np.einsum("ij,ik->ijk", a, b).reshape(27, 4)]).reshape(9, 3, 10)
+
+
+def simulate(sets: pd.DataFrame, beta: np.ndarray, n: int, rng: np.random.Generator, spread: float = 0.0):
+    """Return every respondent's pick from every set: the profile with the highest utility plus a Gumbel error."""
+    x = _rows(sets, _model(PRODUCT), "set")[0]
+    per_set = int(sets.groupby("set").size().iloc[0])
+    own = beta + spread * rng.standard_normal((n, len(beta)))  # each respondent's part-worths
+    utility = (own @ x.T + rng.gumbel(size=(n, len(x)))).reshape(n, -1, per_set)
+    picked = (utility == utility.max(axis=2, keepdims=True)).astype(int)
+    data = pd.concat([sets] * n, ignore_index=True)
+    return data.assign(respondent=np.repeat(np.arange(n), len(x)), choice=picked.ravel())
+
+
+@pytest.fixture(scope="module")
+def pilot() -> pd.DataFrame:
+    """Thirty respondents on eight sets of three made with no knowledge of the part-worths."""
+    design = choice_design(PRODUCT, 8, 3, random_state=3)
+    return simulate(design["sets"], TRUE.to_numpy(), 30, np.random.default_rng(4))
+
+
+# --------------------------------------------------------------------------- the D-error
+def test_the_published_d_error_of_a_main_effects_design():
+    """Table 1, first panel: 0.192 with every profile equally likely. Table 2: variances .222, covariances -.111."""
+    assert choice_d_error(published(MAIN_EFFECTS), ABC) == pytest.approx(27**-0.5, rel=1e-12)
+    assert round(choice_d_error(published(MAIN_EFFECTS), ABC), 3) == 0.192
+    x = _rows(published(MAIN_EFFECTS), _model(ABC), "set")[0].reshape(9, 3, 6)
+    covariance = np.linalg.inv(_information(x, np.zeros((1, 6))).sum(axis=1)[0])
+    assert covariance[:2, :2] == pytest.approx(np.array([[2, -1], [-1, 2]]) / 9)
+
+
+@pytest.mark.parametrize(
+    ("design", "beta", "d_error", "largest_probability"),
+    [
+        (INTERACTION, np.zeros(10), 0.306, None),
+        (INTERACTION, np.r_[BETA_1, np.zeros(4)], 0.630, 0.690),
+        (BALANCED, np.zeros(10), 0.365, None),
+        (BALANCED, np.r_[BETA_1, np.zeros(4)], 0.399, 0.474),
+    ],
+)
+def test_the_published_d_errors_with_an_interaction(design, beta, d_error, largest_probability):
+    """Table 1, second and third panels, at both sets of part-worths, with the average of each set's largest chance."""
+    x = with_interaction(design)
+    information = _information(x, beta[None])
+    assert round(float(_d_error(information.sum(axis=1))), 3) == d_error
+    if largest_probability is not None:
+        utility = x @ beta
+        chance = np.exp(utility) / np.exp(utility).sum(axis=1, keepdims=True)
+        assert round(float(chance.max(axis=1).mean()), 3) == largest_probability
+
+
+def test_the_published_d_error_of_the_main_effects_within_the_interaction_model():
+    """Table 2: 0.239 for the six main effects of the design that also estimates the interaction."""
+    covariance = np.linalg.inv(_information(with_interaction(INTERACTION), np.zeros((1, 10))).sum(axis=1)[0])
+    assert round(float(np.linalg.det(covariance[:6, :6]) ** (1 / 6)), 3) == 0.239
+    assert np.round(covariance[6:, 6:].diagonal(), 3).tolist() == [0.630, 0.556, 0.667, 0.630]
+
+
+def test_the_information_by_its_definition():
+    """The covariance of the profiles' rows under the choice probabilities, set by set."""
+    rng = np.random.default_rng(0)
+    x, beta = rng.normal(size=(4, 3, 5)), rng.normal(size=5)
+    total = np.zeros((5, 5))
+    for rows in x:
+        p = np.exp(rows @ beta) / np.exp(rows @ beta).sum()
+        centred = rows - p @ rows
+        total += centred.T @ np.diag(p) @ centred
+    assert _information(x, beta[None]).sum(axis=1)[0] == pytest.approx(total)
+
+
+def test_sets_that_do_not_determine_a_part_worth_have_an_infinite_d_error():
+    sets = published(MAIN_EFFECTS).assign(C=1)
+    assert choice_d_error(sets, ABC) == np.inf
+
+
+def test_the_bayesian_d_error_against_plain_monte_carlo():
+    prior = np.diag([0.3, 0.2, 0.3, 0.2, 0.3, 0.2])
+    found = choice_d_error(published(MAIN_EFFECTS), ABC, BETA_1, prior, random_state=1)
+    x = _rows(published(MAIN_EFFECTS), _model(ABC), "set")[0].reshape(9, 3, 6)
+    draws = np.random.default_rng(2).multivariate_normal(BETA_1, prior, 200_000)
+    assert found == pytest.approx(float(_d_error(_information(x, draws).sum(axis=1))), rel=0.005)
+    assert found > choice_d_error(published(MAIN_EFFECTS), ABC, BETA_1)  # the average of a convex function
+
+
+def test_a_prior_by_name_in_any_order():
+    labelled = pd.Series(BETA_1, index=["A[1]", "A[2]", "B[1]", "B[2]", "C[1]", "C[2]"])
+    by_position = choice_d_error(published(MAIN_EFFECTS), ABC, BETA_1)
+    assert choice_d_error(published(MAIN_EFFECTS), ABC, labelled[::-1]) == by_position
+    covariance = pd.DataFrame(np.diag(np.arange(1, 7) / 10), index=labelled.index, columns=labelled.index)
+    shuffled = covariance.iloc[::-1, ::-1]
+    assert choice_d_error(published(MAIN_EFFECTS), ABC, labelled, shuffled, random_state=1) == choice_d_error(
+        published(MAIN_EFFECTS), ABC, BETA_1, covariance.to_numpy(), random_state=1
+    )
+
+
+# --------------------------------------------------------------------------- the design
+def test_the_search_comes_within_two_percent_of_the_least_d_error_known():
+    design = choice_design(ABC, 9, 3, random_state=1)
+    assert 27**-0.5 - 1e-12 <= design["d_error"] < 1.02 * 27**-0.5
+    assert design["d_error"] == pytest.approx(choice_d_error(design["sets"], ABC))
+    assert design["probabilities"].to_numpy() == pytest.approx(1 / 3)
+
+
+@pytest.mark.slow
+def test_a_design_for_part_worths_expected_beats_one_that_takes_them_as_zero():
+    """At the paper's second part-worths its utility-neutral design has a D-error of 0.377."""
+    neutral = choice_d_error(published(MAIN_EFFECTS), ABC, BETA_1)
+    assert round(neutral, 3) == 0.377
+    design = choice_design(ABC, 9, 3, prior_mean=BETA_1, random_state=1)
+    assert design["d_error"] < 0.75 * neutral
+    assert design["d_error"] == pytest.approx(choice_d_error(design["sets"], ABC, BETA_1))
+    by_set = design["probabilities"].groupby(design["sets"]["set"])
+    assert by_set.sum().to_numpy() == pytest.approx(1)
+    assert by_set.max().mean() < 0.69  # the choices are closer than in the paper's utility-neutral design
+
+
+def test_the_search_ends_where_no_change_of_one_level_helps():
+    model, rng = _model(ABC), np.random.default_rng(5)
+    beta = np.array([BETA_1], dtype=float)
+    design, value = _exchange(model, _start(model, (6, 3), [], rng), beta, [])
+    for s, j, a, level in itertools.product(range(6), range(3), range(3), range(3)):
+        trial = design.copy()
+        trial[s, j, a] = level
+        if len({tuple(profile) for profile in trial[s]}) == 3:
+            x = np.concatenate([EFFECTS[trial[..., i]] for i in range(3)], axis=-1)
+            assert float(_d_error(_information(x, beta).sum(axis=1))) >= value * (1 - 1e-9)
+
+
+def test_a_bayesian_design_reports_its_d_error_on_a_fresh_sample(monkeypatch):
+    monkeypatch.setattr("process_improve.sensory.choice._STARTS_BAYES", 2)
+    prior = np.eye(6) * 0.1
+    design = choice_design(ABC, 9, 3, prior_mean=BETA_1, prior_covariance=prior, random_state=2)
+    again = choice_d_error(design["sets"], ABC, BETA_1, prior, random_state=8)
+    assert design["d_error"] == pytest.approx(again, rel=0.01)
+    assert design["d_error"] > choice_d_error(design["sets"], ABC, BETA_1)
+
+
+def test_the_layout_of_a_design():
+    design = choice_design(PRODUCT, 8, 3, random_state=3)
+    sets = design["sets"]
+    assert list(sets.columns) == ["set", "profile", "brand", "pack", "price"]
+    assert sets["set"].tolist() == np.repeat(np.arange(1, 9), 3).tolist()
+    assert sets["profile"].tolist() == [1, 2, 3] * 8
+    assert set(sets["brand"]) <= {"a", "b", "c"}
+    assert set(sets["price"]) <= {2.0, 3.0, 4.0}
+    assert sets["price"].dtype == float
+    assert not sets.duplicated(["set", "brand", "pack", "price"]).any()
+    assert design["parameters"] == ["brand[a]", "brand[b]", "pack[small]", "price"]
+    assert design["prior_mean"].tolist() == [0, 0, 0, 0]
+    assert (design["n_choice_sets"], design["profiles_per_set"]) == (8, 3)
+
+
+@pytest.fixture
+def few_starts(monkeypatch) -> None:
+    """Five starts of the search for one guess, where the quality of the design is not what is tested."""
+    monkeypatch.setattr("process_improve.sensory.choice._STARTS_LOCAL", 5)
+
+
+@pytest.mark.usefixtures("few_starts")
+def test_forbidden_combinations_are_left_out():
+    forbidden = [{"brand": "a", "price": 2.0}, {"pack": "large", "price": 4.0, "brand": "c"}]
+    sets = choice_design(PRODUCT, 10, 3, forbidden=forbidden, random_state=3)["sets"]
+    assert not ((sets["brand"] == "a") & (sets["price"] == 2.0)).any()
+    assert not ((sets["brand"] == "c") & (sets["pack"] == "large") & (sets["price"] == 4.0)).any()
+    assert ((sets["brand"] == "a") & (sets["price"] > 2.0)).any()
+    one = choice_design(PRODUCT, 10, 3, forbidden={"brand": "b", "pack": "large"}, random_state=3)["sets"]
+    assert not ((one["brand"] == "b") & (one["pack"] == "large")).any()
+    assert _is_allowed(np.array([[0, 0, 0], [0, 0, 1]]), [(np.array([0, 2]), np.array([0, 0]))]).tolist() == [
+        False,
+        True,
+    ]
+
+
+@pytest.mark.usefixtures("few_starts")
+def test_the_design_is_reproducible_from_a_seed():
+    first = choice_design(PRODUCT, 8, 2, prior_mean=TRUE, random_state=6)
+    again = choice_design(PRODUCT, 8, 2, prior_mean=TRUE, random_state=6)
+    other = choice_design(PRODUCT, 8, 2, prior_mean=TRUE, random_state=7)
+    pd.testing.assert_frame_equal(first["sets"], again["sets"])
+    assert not first["sets"].equals(other["sets"])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error", "match"),
+    [
+        ({"attributes": []}, ValueError, "attributes must be a sequence of one or more"),
+        ({"attributes": {"name": "A"}}, ValueError, "attributes must be a sequence of one or more"),
+        ({"attributes": [*ABC, ABC[0]]}, ValueError, "The attributes' names must differ"),
+        ({"attributes": [{"name": "x", "type": "mixture"}]}, ValueError, "must be categorical or continuous"),
+        ({"attributes": [{"name": "x", "low": 1, "high": 2, "levels": [1, 1]}]}, ValueError, "two or more different"),
+        ({"n_choice_sets": 9.0}, TypeError, "n_choice_sets must be a whole number"),
+        ({"profiles_per_set": True}, TypeError, "profiles_per_set must be a whole number"),
+        ({"profiles_per_set": 1}, ValueError, "profiles_per_set must be at least 2"),
+        ({"n_choice_sets": 2}, ValueError, "cannot determine 6 part-worths: at least 3 sets are needed"),
+        ({"prior_mean": [1, 2]}, ValueError, "prior_mean must hold a finite number for each of the 6"),
+        ({"prior_mean": pd.Series([0.0] * 6, index=list("abcdef"))}, ValueError, "must be labelled by the part-worths"),
+        ({"prior_mean": [np.nan] * 6}, ValueError, "prior_mean must hold a finite number"),
+        ({"prior_covariance": np.eye(5)}, ValueError, "prior_covariance must hold a finite number"),
+        ({"prior_covariance": -np.eye(6)}, ValueError, "must be a covariance matrix"),
+        ({"prior_covariance": np.triu(np.ones((6, 6)))}, ValueError, "must be a covariance matrix"),
+        ({"forbidden": [{"D": 1}]}, ValueError, "A forbidden combination names 'D'"),
+        ({"forbidden": [{"A": 4}]}, ValueError, "gives 'A' the level 4"),
+        ({"forbidden": [{}]}, ValueError, "must be a dict of attribute to level"),
+        ({"forbidden": [{"A": 1}, {"A": 2}, {"B": 1}, {"B": 2}, {"C": 1}]}, ValueError, "too few profiles are allowed"),
+        ({"forbidden": [{"A": 3}]}, ValueError, "No design found in 9 sets of 3 determines all 6 part-worths"),
+    ],
+)
+@pytest.mark.usefixtures("few_starts")
+def test_designs_that_cannot_be_made_are_refused(arguments, error, match):
+    with pytest.raises(error, match=match):
+        choice_design(**{"attributes": ABC, "n_choice_sets": 9, "profiles_per_set": 3, "random_state": 1} | arguments)
+
+
+# --------------------------------------------------------------------------- the analysis
+def test_two_profiles_have_a_closed_form():
+    """Twenty answers, 15 for the first brand: the part-worths differ by log(3), with the variance of a log odds."""
+    data = pd.DataFrame(
+        {
+            "respondent": np.repeat(np.arange(20), 2),
+            "set": 1,
+            "brand": ["ours", "theirs"] * 20,
+            "choice": [1, 0] * 15 + [0, 1] * 5,
+        }
+    )
+    brand = [{"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]}]
+    found = choice_analysis(data, brand, respondent=None)
+    worth = found["part_worths"]
+    assert worth["part_worth"].tolist() == pytest.approx([np.log(3) / 2, -np.log(3) / 2], abs=1e-9)
+    assert worth["std_error"].tolist() == pytest.approx([np.sqrt(1 / 15 + 1 / 5) / 2] * 2, abs=1e-9)
+    assert worth.loc[("brand", "ours"), "ci_high"] == pytest.approx(
+        np.log(3) / 2 + stats.norm.ppf(0.975) * np.sqrt(1 / 15 + 1 / 5) / 2
+    )
+    assert found["log_likelihood"] == pytest.approx(15 * np.log(0.75) + 5 * np.log(0.25))
+    assert found["log_likelihood_null"] == pytest.approx(20 * np.log(0.5))
+    assert (found["n_tasks"], found["willingness_to_pay"]) == (20, None)
+    clustered = choice_analysis(data, brand)["part_worths"]  # one answer each: the sandwich, on 19 degrees of freedom
+    assert clustered["std_error"].iloc[0] == pytest.approx(worth["std_error"].iloc[0] * np.sqrt(20 / 19))
+    assert clustered["ci_high"].iloc[0] == pytest.approx(
+        np.log(3) / 2 + stats.t.ppf(0.975, 19) * clustered["std_error"].iloc[0]
+    )
+
+
+def test_the_part_worths_and_standard_errors_against_an_independent_fit(pilot):
+    """Fit statsmodels' conditional logit on the same coded rows."""
+    found = choice_analysis(pilot, PRODUCT, respondent=None)
+    x, _, tasks = _rows(pilot, _model(PRODUCT), ["respondent", "set"])
+    other = ConditionalLogit(pilot["choice"], x, groups=tasks).fit(method="newton", tol=1e-12, disp=0)
+    assert found["coefficients"].to_numpy() == pytest.approx(np.asarray(other.params), abs=1e-8)
+    assert found["covariance"].to_numpy() == pytest.approx(np.asarray(other.cov_params()), abs=1e-8)
+    assert found["log_likelihood"] == pytest.approx(other.llf)
+    assert list(found["coefficients"].index) == ["brand[a]", "brand[b]", "pack[small]", "price"]
+
+
+def test_every_level_has_a_part_worth(pilot):
+    found = choice_analysis(pilot, PRODUCT)
+    worth, beta, covariance = found["part_worths"], found["coefficients"], found["covariance"]
+    assert list(worth.index) == [
+        ("brand", "a"),
+        ("brand", "b"),
+        ("brand", "c"),
+        ("pack", "small"),
+        ("pack", "large"),
+        ("price", "per unit"),
+    ]
+    assert worth.loc["brand", "part_worth"].sum() == pytest.approx(0)
+    assert worth.loc[("brand", "c"), "part_worth"] == pytest.approx(-beta["brand[a]"] - beta["brand[b]"])
+    last = covariance.loc[["brand[a]", "brand[b]"], ["brand[a]", "brand[b]"]].to_numpy().sum()
+    assert worth.loc[("brand", "c"), "std_error"] == pytest.approx(np.sqrt(last))
+    assert worth.loc[("price", "per unit"), "part_worth"] == beta["price"]
+    assert worth.loc[("price", "per unit"), "std_error"] == pytest.approx(np.sqrt(covariance.loc["price", "price"]))
+    quantile = stats.t.ppf(0.975, 29)
+    assert (worth["ci_high"] - worth["ci_low"]).to_numpy() == pytest.approx(
+        2 * quantile * worth["std_error"].to_numpy()
+    )
+    narrow = choice_analysis(pilot, PRODUCT, conflevel=0.8)["part_worths"]
+    assert ((narrow["ci_high"] - narrow["ci_low"]) < (worth["ci_high"] - worth["ci_low"])).all()
+
+
+def test_the_willingness_to_pay_and_its_interval_by_their_definitions(pilot):
+    found = choice_analysis(pilot, PRODUCT, price="price")
+    wtp, beta, covariance = found["willingness_to_pay"], found["coefficients"], found["covariance"].to_numpy()
+    assert list(wtp.index) == [("brand", "b"), ("brand", "c"), ("pack", "large")]
+    changes = np.array([[-1, 1, 0, 0], [-2, -1, 0, 0], [0, 0, -2, 0.0]])  # each level less its attribute's first
+    assert wtp["estimate"].to_numpy() == pytest.approx(-(changes @ beta.to_numpy()) / beta["price"])
+    assert (wtp["ci_low"] < wtp["estimate"]).all()
+    assert (wtp["estimate"] < wtp["ci_high"]).all()
+    quantile = stats.t.ppf(0.975, 29)
+    for change, (_, row) in zip(changes, wtp.iterrows(), strict=True):
+        for limit in (row["ci_low"], row["ci_high"]):  # at a limit the data just refuse that ratio
+            contrast = change + limit * np.array([0, 0, 0, 1.0])
+            assert (contrast @ beta.to_numpy()) ** 2 == pytest.approx(quantile**2 * contrast @ covariance @ contrast)
+
+
+def test_the_willingness_to_pay_for_a_continuous_attribute(pilot):
+    """Per unit of it. The pack is given as a size: 1 for small and 2 for large."""
+    data = pilot.assign(pack=pilot["pack"].map({"small": 1.0, "large": 2.0}))
+    attributes = [PRODUCT[0], Factor(name="pack", low=1.0, high=2.0), PRODUCT[2]]
+    found = choice_analysis(data, attributes, price="price")
+    beta = found["coefficients"]
+    assert found["willingness_to_pay"].loc[("pack", "per unit"), "estimate"] == pytest.approx(
+        -beta["pack"] / beta["price"]
+    )
+    by_level = choice_analysis(pilot, PRODUCT, price="price")["willingness_to_pay"]
+    assert found["willingness_to_pay"].loc[("pack", "per unit"), "estimate"] == pytest.approx(
+        by_level.loc[("pack", "large"), "estimate"]
+    )
+
+
+def test_a_price_the_data_barely_determine_has_no_finite_interval():
+    """Six respondents and a price that hardly matters: zero is among the part-worths of price not refused."""
+    beta = TRUE.to_numpy() * np.array([1, 1, 1, 0.05])
+    design = choice_design(PRODUCT, 8, 3, random_state=3)
+    data = simulate(design["sets"], beta, 6, np.random.default_rng(1))
+    found = choice_analysis(data, PRODUCT, price="price")
+    price = found["part_worths"].loc[("price", "per unit")]
+    assert price["ci_low"] < 0 < price["ci_high"]
+    wtp = found["willingness_to_pay"]
+    assert np.isneginf(wtp["ci_low"]).all()
+    assert np.isposinf(wtp["ci_high"]).all()
+    assert np.isfinite(wtp["estimate"]).all()
+
+
+def test_the_order_of_the_rows_and_the_names_of_the_columns_do_not_matter(pilot):
+    found = choice_analysis(pilot, PRODUCT, price="price")
+    renamed = pilot.sample(frac=1, random_state=0).rename(columns={"choice": "picked", "respondent": "who", "set": "q"})
+    again = choice_analysis(renamed, PRODUCT, choice="picked", task=["who", "q"], respondent="who", price="price")
+    pd.testing.assert_frame_equal(found["part_worths"], again["part_worths"], check_exact=False, atol=1e-10)
+    pd.testing.assert_frame_equal(
+        found["willingness_to_pay"], again["willingness_to_pay"], check_exact=False, atol=1e-8
+    )
+    one_column = pilot.assign(task=pilot["respondent"] * 100 + pilot["set"])
+    alone = choice_analysis(one_column, PRODUCT, task="task")
+    pd.testing.assert_frame_equal(found["part_worths"], alone["part_worths"], check_exact=False, atol=1e-10)
+
+
+def test_a_price_in_the_thousands_is_fitted_as_well(pilot):
+    """The same answers with the price in other units: its part-worth scales, the others do not move."""
+    found = choice_analysis(pilot, PRODUCT, price="price")
+    attributes = [*PRODUCT[:2], Factor(name="price", low=20_000.0, high=40_000.0)]
+    scaled = choice_analysis(pilot.assign(price=pilot["price"] * 10_000), attributes, price="price")
+    assert scaled["coefficients"]["price"] == pytest.approx(found["coefficients"]["price"] / 10_000, rel=1e-8)
+    assert scaled["coefficients"].iloc[:3].to_numpy() == pytest.approx(found["coefficients"].iloc[:3].to_numpy())
+    assert scaled["willingness_to_pay"].to_numpy() == pytest.approx(
+        found["willingness_to_pay"].to_numpy() * 10_000, rel=1e-6
+    )
+    assert scaled["part_worths"]["std_error"].iloc[:5].to_numpy() == pytest.approx(
+        found["part_worths"]["std_error"].iloc[:5].to_numpy()
+    )
+
+
+def test_a_pilot_study_gives_the_prior_of_the_main_study(pilot, monkeypatch):
+    """The whole sequence: fit the pilot, design the main study on its estimates, fit both together."""
+    monkeypatch.setattr("process_improve.sensory.choice._STARTS_BAYES", 3)
+    first = choice_analysis(pilot, PRODUCT)
+    main = choice_design(
+        PRODUCT, 8, 3, prior_mean=first["coefficients"], prior_covariance=first["covariance"], random_state=5
+    )
+    assert main["prior_mean"].equals(first["coefficients"].rename("prior_mean"))
+    neutral = choice_design(PRODUCT, 8, 3, random_state=3)
+    assert choice_d_error(main["sets"], PRODUCT, TRUE) < choice_d_error(neutral["sets"], PRODUCT, TRUE)
+    answers = simulate(main["sets"], TRUE.to_numpy(), 60, np.random.default_rng(6))
+    answers["respondent"] += 30
+    both = choice_analysis(pd.concat([pilot, answers], ignore_index=True), PRODUCT, price="price")
+    assert both["n_tasks"] == 90 * 8
+    assert (both["coefficients"] - TRUE).abs().max() < 0.15
+    assert (both["part_worths"]["std_error"] < first["part_worths"]["std_error"]).all()
+
+
+@pytest.mark.slow
+def test_the_intervals_hold_the_part_worths_and_the_willingness_to_pay_as_often_as_they_say():
+    """Four hundred studies of 20 respondents whose part-worths differ: 95% intervals, clustered on the respondent."""
+    design = choice_design(PRODUCT, 8, 3, prior_mean=TRUE, random_state=1)
+    rng = np.random.default_rng(12)
+    large = simulate(design["sets"], TRUE.to_numpy(), 20_000, rng, spread=0.5)
+    target = choice_analysis(large, PRODUCT, respondent=None, price="price")  # what the pooled fit settles on
+    held = np.zeros(3)
+    n = 400
+    for _ in range(n):
+        data = simulate(design["sets"], TRUE.to_numpy(), 20, rng, spread=0.5)
+        found = choice_analysis(data, PRODUCT, price="price")
+        model = choice_analysis(data, PRODUCT, respondent=None)["part_worths"]
+        for which, frame, truth in (
+            (0, found["part_worths"], target["part_worths"]["part_worth"]),
+            (1, found["willingness_to_pay"], target["willingness_to_pay"]["estimate"]),
+            (2, model, target["part_worths"]["part_worth"]),
+        ):
+            held[which] += ((frame["ci_low"] <= truth) & (frame["ci_high"] >= truth)).mean()
+    assert held[:2] / n == pytest.approx([0.95, 0.95], abs=0.02)
+    assert held[2] / n < 0.93  # the model's own intervals are too narrow when respondents differ
+
+
+@pytest.mark.parametrize(
+    ("change", "error", "match"),
+    [
+        ({"choice": 2}, ValueError, "Each value of 'choice' must be 0 or 1"),
+        ({"choice": 0}, ValueError, "240 of the 240 tasks do not show two or more profiles with one picked"),
+        ({"brand": "z"}, ValueError, r"Attribute 'brand' has values that are not among its levels .*: \['z'\]"),
+        ({"price": np.nan}, ValueError, "The continuous attribute 'price' must be a finite number on every row"),
+        ({"pack": "small"}, np.linalg.LinAlgError, "the data do not determine every coefficient"),
+    ],
+)
+def test_answers_that_cannot_be_fitted_are_refused(pilot, change, error, match):
+    with pytest.raises(error, match=match):
+        choice_analysis(pilot.assign(**change), PRODUCT)
+
+
+def test_the_arguments_of_the_analysis_are_checked(pilot):
+    with pytest.raises(ValueError, match=r"data has no column \['picked'\]"):
+        choice_analysis(pilot, PRODUCT, choice="picked")
+    with pytest.raises(ValueError, match=r"data has no column \['price'\]"):
+        choice_analysis(pilot.drop(columns="price"), PRODUCT)
+    with pytest.raises(ValueError, match="price must be one of the continuous attributes, not 'brand'"):
+        choice_analysis(pilot, PRODUCT, price="brand")
+    with pytest.raises(ValueError, match="need two or more respondents"):
+        choice_analysis(pilot.assign(who=1), PRODUCT, respondent="who")
+    with pytest.raises(ValueError, match="conflevel"):
+        choice_analysis(pilot, PRODUCT, conflevel=1.0)
+    alone = pilot[pilot["respondent"] == 0]
+    with pytest.raises(ValueError, match="1 of the 1 tasks do not show two or more profiles with one picked"):
+        choice_analysis(alone.iloc[:1], PRODUCT, respondent=None)
+
+
+def test_part_worths_with_no_finite_estimate_are_refused(pilot):
+    """Every respondent picks the cheapest profile of every set: the part-worth of price falls without limit."""
+    cheapest = pilot.groupby(["respondent", "set"])["price"].transform("min")
+    first = ~pilot.assign(low=pilot["price"] == cheapest).duplicated(["respondent", "set", "low"])
+    data = pilot.assign(choice=((pilot["price"] == cheapest) & first).astype(int))
+    with pytest.raises(NoFiniteEstimateError, match="The part-worths have no finite estimate: some weighting"):
+        choice_analysis(data, PRODUCT)
