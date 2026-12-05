@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.experiments._orthogonal_arrays import orthogonal_array
+from process_improve.experiments.crossed_arrays import cross_arrays
 from process_improve.experiments.designs import _DESIGN_REGISTRY, _OPTIMAL_FAMILIES, _auto_select, generate_design
 from process_improve.experiments.designs_screening import plackett_burman_runs, projection_columns
 from process_improve.experiments.factor import Constraint, Factor, FactorType
@@ -971,6 +973,123 @@ class TestTaguchi:
         gram = x.T @ x
         off_diag = gram - np.diag(np.diag(gram))
         assert np.abs(off_diag).max() < 1e-9
+
+
+def _word_length_pattern(x: np.ndarray, lengths: tuple[int, ...] = (3, 4)) -> tuple[float, ...]:
+    """Return A_j of a balanced design for each j in ``lengths`` (Xu and Wu 2001), from each column's levels.
+
+    Each column's levels get orthonormal contrasts (QR of their Vandermonde matrix), scaled so their mean
+    square over the levels is 1; A_j sums, over every set of j columns and every product of one contrast from
+    each, the squared mean of the product over the runs. This is independent of the agreement moments the
+    library minimizes.
+    """
+    contrasts = []
+    for column in x.T:
+        _, level = np.unique(column, return_inverse=True)
+        n_levels = int(level.max()) + 1
+        q, _ = np.linalg.qr(np.vander(np.arange(n_levels), n_levels, increasing=True).astype(float))
+        contrasts.append(np.sqrt(n_levels) * q[level, 1:])
+    pattern = []
+    for j in lengths:
+        total = 0.0
+        for subset in itertools.combinations(contrasts, j):
+            products = subset[0]
+            for c in subset[1:]:  # every product of one contrast from each column, as columns
+                products = (products[:, :, None] * c[:, None, :]).reshape(len(c), -1)
+            total += (products.mean(axis=0) ** 2).sum()
+        pattern.append(round(total, 9))
+    return tuple(pattern)
+
+
+class TestTaguchiArrayAndColumns:
+    """The array can be named, and factors of one level count take its least aliased columns (#1569)."""
+
+    @staticmethod
+    def _factors(k: int, n_levels: int) -> list[Factor]:
+        levels = {} if n_levels == 2 else {"levels": list(np.linspace(-1, 1, n_levels))}
+        return [Factor(name=f"X{i + 1}", low=-1, high=1, **levels) for i in range(k)]
+
+    def test_four_factors_in_an_l8_are_resolution_iv(self) -> None:
+        """Columns 1, 2, 4 and 7: D = -ABC, so no main effect is aliased with a two-factor interaction."""
+        result = generate_design(self._factors(4, 2), design_type="taguchi")
+        x = result.design[result.factor_names].to_numpy(dtype=float)
+        assert (result.metadata["orthogonal_array"], result.metadata["columns"]) == ("L8(2^7)", [0, 1, 3, 6])
+        assert _word_length_pattern(x) == (0.0, 1.0)
+        first_four = 2.0 * orthogonal_array("L8(2^7)")[:, :4] - 1
+        assert _word_length_pattern(first_four)[0] == 1.0  # columns 1 to 4 were resolution III: C = AB
+
+    @pytest.mark.parametrize(
+        ("array", "n_levels", "k"),
+        [
+            ("L8(2^7)", 2, 5),
+            ("L8(2^7)", 2, 6),
+            ("L12(2^11)", 2, 4),
+            ("L12(2^11)", 2, 5),
+            ("L16(2^15)", 2, 5),
+            pytest.param("L16(2^15)", 2, 6, marks=pytest.mark.slow),  # 5005 sets of six columns to try
+            ("L9(3^4)", 3, 3),
+            ("L27(2^1 3^12)", 3, 4),
+            ("L27(2^1 3^12)", 3, 5),
+            ("L16(4^5)", 4, 3),
+            ("L25(5^6)", 5, 4),
+        ],
+    )
+    def test_the_columns_have_the_least_aliasing_of_any(self, array: str, n_levels: int, k: int) -> None:
+        """(A3, A4) of the design is the least over every set of k columns of the array, found by trying each."""
+        result = generate_design(self._factors(k, n_levels), design_type="taguchi", orthogonal_array=array)
+        assert result.metadata["orthogonal_array"] == array
+        stored = orthogonal_array(array)
+        same = [j for j in range(stored.shape[1]) if stored[:, j].max() + 1 == n_levels]
+        least = min(_word_length_pattern(stored[:, list(c)]) for c in itertools.combinations(same, k))
+        assert _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float)) == least
+
+    @pytest.mark.parametrize(
+        ("array", "n_levels", "k", "pattern"),
+        [("L16(2^15)", 2, 5, (0.0, 0.0)), ("L27(2^1 3^12)", 3, 4, (0.0, 2.0))],
+        ids=["2^(5-1) of resolution V", "3^(4-1) of resolution IV"],
+    )
+    def test_a_larger_array_gives_a_higher_resolution(
+        self, array: str, n_levels: int, k: int, pattern: tuple[float, float]
+    ) -> None:
+        """Named for more runs than the smallest array, the factors are clear of more interactions."""
+        result = generate_design(self._factors(k, n_levels), design_type="taguchi", orthogonal_array=array[:3])
+        assert _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float)) == pattern
+
+    def test_an_l8_outer_array_for_three_noise_factors_is_the_full_factorial(self) -> None:
+        """Byrne and Taguchi's layout: an L9 inner array crossed with an L8 outer array, 72 runs, not L9 x L4."""
+        inner = generate_design(self._factors(4, 3), design_type="taguchi")
+        outer = generate_design(
+            [Factor(name=n, low=-1, high=1) for n in "EFG"], design_type="taguchi", orthogonal_array="L8"
+        )
+        corners = {tuple(row) for row in outer.design[list("EFG")].to_numpy(dtype=float)}
+        assert corners == set(itertools.product([-1.0, 1.0], repeat=3))
+        assert (inner.metadata["orthogonal_array"], len(cross_arrays(inner, outer))) == ("L9(3^4)", 72)
+
+    @pytest.mark.parametrize(("n_levels", "array"), [(2, "L16(2^15)"), (4, "L16(4^5)")])
+    def test_a_name_without_its_bracket_takes_the_array_that_holds_the_factors(self, n_levels: int, array: str) -> None:
+        result = generate_design(self._factors(3, n_levels), design_type="taguchi", orthogonal_array="L16")
+        assert result.metadata["orthogonal_array"] == array
+
+    def test_factors_of_several_level_counts_keep_their_columns(self) -> None:
+        """Taguchi's L18 for one two-level and seven three-level factors: columns in order, the 6-level one shared."""
+        factors = [Factor(name="A", low=-1, high=1), *self._factors(7, 3)]
+        result = generate_design(factors, design_type="taguchi", orthogonal_array="L18")
+        assert result.metadata["columns"] == [0, 1, 2, 3, 4, 5, 6, 0]
+
+    @pytest.mark.parametrize(
+        ("design_type", "array", "message"),
+        [
+            ("taguchi", "L7", r"Unknown orthogonal_array='L7'; give one of L4\(2\^3\), .* such as 'L8'"),
+            ("taguchi", "L4", r"'L4' has no column for each of the 4 factors .*: L4\(2\^3\) has 3 of 2 levels\."),
+            ("taguchi", "L9", r"\[2, 2, 2, 2\] levels: L9\(3\^4\) has 4 of 3 levels\. Name a larger array"),
+            ("full_factorial", "L8", r"names the array of a Taguchi design; design_type='full_factorial' does not"),
+            (None, "L8", r"design_type=None does not use it\. Use design_type='taguchi'"),
+        ],
+        ids=["unknown", "too small", "wrong levels", "another design type", "no design type"],
+    )
+    def test_refusals(self, design_type: str | None, array: str, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            generate_design(self._factors(4, 2), design_type=design_type, orthogonal_array=array)
 
 
 # ---------------------------------------------------------------------------
