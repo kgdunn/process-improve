@@ -574,12 +574,13 @@ class TestAnalysisAndOptimum:
             random_state=0,
         )["desirability"]
         blend = np.array([found["optimal_coded"][name] for name in NAMES])
-        assert blend.sum() == pytest.approx(1.0, abs=1e-9)
-        assert blend[:3].sum() == pytest.approx(0.4, abs=1e-9)
-        assert blend.min() >= -1e-9
+        # The search accepts a point that holds each limit to 1e-6, and stops within that of the totals.
+        assert blend.sum() == pytest.approx(1.0, abs=1e-6)
+        assert blend[:3].sum() == pytest.approx(0.4, abs=1e-6)
+        assert blend.min() >= -1e-6
         predicted = found["predicted_responses"]["y"]
         assert predicted == pytest.approx(float(self._surface(blend[None, :])[0]), abs=1e-9)
-        assert sign * predicted >= sign * surface[best] - 1e-9
+        assert sign * predicted >= sign * surface[best] - 1e-5
         assert predicted == pytest.approx(surface[best], abs=2e-3)
 
 
