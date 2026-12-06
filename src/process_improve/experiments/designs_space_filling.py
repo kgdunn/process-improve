@@ -7,9 +7,10 @@ space-filling design assumes no model: it spreads the runs out, which suits comp
 experiments, Gaussian-process or machine-learning surrogates, and exploratory work
 where the shape of the response is unknown.
 
-Ten methods, in two groups:
+Eleven methods, in two groups:
 
-- **On the factor box only** (projections onto each factor are what they control):
+- **On the factor box only**. The first three are Latin hypercubes, which control the
+  projections onto each factor:
 
   - ``"latin_hypercube"``: each factor's range is cut into ``n`` equal slices, and
     each slice is used exactly once (McKay, Beckman and Conover 1979).
@@ -18,6 +19,12 @@ Ten methods, in two groups:
     column while the Morris-Mitchell criterion improves.
   - ``"uniform"``: a Latin hypercube on the slice centers (a U-type design) with low
     centered L2 discrepancy, the criterion of uniform designs (Fang and Wang).
+  - ``"imse"``: the design from which a Gaussian-process model with correlation
+    ``exp(-sum_k theta_k (difference in factor k)^2)`` predicts the response over the box
+    with the least integrated mean squared error (Sacks, Welch, Mitchell and Wynn 1989).
+    The integral over the box is exact, and the runs are moved by a bounded continuous
+    search from several Latin hypercubes. Its runs stay off the faces of the box: a run
+    there spends half of what it tells on points outside.
 
 - **On any region**, including constrained boxes and constrained mixtures:
 
@@ -69,7 +76,7 @@ import numpy as np
 from scipy.cluster.hierarchy import cut_tree, linkage
 from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
-from scipy.special import logsumexp
+from scipy.special import erf, logsumexp
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
@@ -82,8 +89,10 @@ if TYPE_CHECKING:
 
     from process_improve.experiments.factor import Constraint, Factor
 
+#: Latin hypercubes: each factor's range is cut into as many slices as runs, one run in each.
+LATIN_HYPERCUBES = ("latin_hypercube", "maximin_lhs", "uniform")
 #: Methods that work only on the plain factor box.
-BOX_ONLY = ("latin_hypercube", "maximin_lhs", "uniform")
+BOX_ONLY = (*LATIN_HYPERCUBES, "imse")
 #: Methods that also work in constrained and mixture regions.
 ANY_REGION = (
     "sobol",
@@ -97,6 +106,8 @@ ANY_REGION = (
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
 #: Methods that place new runs beside runs already made.
 AUGMENT_METHODS = ("maximin", "maxpro")
+#: Methods made for a Gaussian-process model, which take its correlation parameters ``theta``.
+WITH_THETA = ("maximum_entropy", "imse")
 #: Methods that place categorical factors.
 WITH_CATEGORICAL = ("fast_flexible_filling",)
 
@@ -360,7 +371,7 @@ def _minimum_potential(region: DesignRegion, n: int, rng: np.random.Generator) -
 _ENTROPY_JITTER = 1e-12
 #: A correlation matrix with a smaller eigenvalue is singular to working precision.
 _ENTROPY_LEAST_EIGENVALUE = 1e-9
-#: When no two runs are correlated more than this, their squared correlations are lost against 1 in the determinant.
+#: When no two runs are correlated more than this, what one run tells about another is lost in rounding.
 _ENTROPY_LEAST_CORRELATION = 1e-5
 #: Random starts beside the greedy one: as many as this much work (sample points times runs squared) allows.
 _ENTROPY_START_WORK = 120_000_000
@@ -546,31 +557,37 @@ def _entropy_exchanges(runs: np.ndarray, pool: np.ndarray, theta: np.ndarray, on
     return runs
 
 
-def _refuse_unrankable(runs: np.ndarray, theta: np.ndarray) -> None:
-    """Raise when the determinant of the correlation matrix of ``runs`` cannot rank designs at this ``theta``.
+def _refuse_unrankable(
+    runs: np.ndarray,
+    theta: np.ndarray,
+    method: str = "maximum_entropy",
+    least_eigenvalue: float = _ENTROPY_LEAST_EIGENVALUE,
+) -> None:
+    """Raise when the criterion of ``method`` cannot rank designs like ``runs`` at this ``theta``.
 
     Raises
     ------
     ValueError
-        When the matrix is singular to working precision (``theta`` too small for this many
-        runs), and when no two runs are correlated (``theta`` too large).
+        When the least eigenvalue of the runs' correlation matrix is under
+        ``least_eigenvalue`` (``theta`` too small for this many runs), and when no two runs
+        are correlated (``theta`` too large).
     """
     n = len(runs)
     correlation = _gaussian_correlation(runs, runs, theta)
     least = float(np.linalg.eigvalsh(correlation)[0])
-    if least < _ENTROPY_LEAST_EIGENVALUE:
+    if least < least_eigenvalue:
         raise ValueError(
-            f"With this theta the {n} runs are too strongly correlated for 'maximum_entropy': the least eigenvalue "
-            f"of their correlation matrix is {least:.1e}, so the matrix is singular to working precision and its "
-            "determinant cannot rank designs. Give a larger theta (4 times as large halves the distance over "
-            "which two runs are correlated), or ask for fewer runs."
+            f"With this theta the {n} runs are too strongly correlated for {method!r}: the least eigenvalue of "
+            f"their correlation matrix is {least:.1e}, and under {least_eigenvalue:.0e} rounding leaves the "
+            "criterion too few correct digits to rank designs. Give a larger theta (4 times as large halves the "
+            "distance over which two runs are correlated), or ask for fewer runs."
         )
     largest = float((correlation - np.eye(n)).max())
     if largest < _ENTROPY_LEAST_CORRELATION:
         raise ValueError(
-            f"With this theta no two of the {n} runs are correlated for 'maximum_entropy': the largest correlation "
-            f"is {largest:.1e}, so every design that keeps the runs apart has the same determinant. Give a "
-            "smaller theta, or use 'maximin', the design the maximum entropy design tends to as theta grows."
+            f"With this theta no two of the {n} runs are correlated for {method!r}: the largest correlation is "
+            f"{largest:.1e}, so the criterion cannot tell apart the designs that keep the runs apart. Give a "
+            "smaller theta or ask for more runs, or use 'maximin', which needs no theta."
         )
 
 
@@ -611,6 +628,192 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
             key=lambda runs: _entropy_log_det(runs, theta),
         )
     _refuse_unrankable(best, theta)
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Designs of least integrated mean squared prediction error
+# ---------------------------------------------------------------------------
+
+#: With a smaller eigenvalue of the runs' correlation matrix, rounding leaves the criterion under 6 correct digits.
+_IMSE_LEAST_EIGENVALUE = 1e-5
+#: Searches, each from a Latin hypercube: as many as this much work (runs squared times factors) allows.
+_IMSE_START_WORK = 400_000
+_IMSE_MOST_STARTS = 8
+#: Steps of one search. Runs that tell little about the box (many factors, a large theta) gain a millionth a step.
+_IMSE_MOST_ITERATIONS = 500
+
+
+def _average_correlation(at: np.ndarray, theta: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return the average over ``t`` in ``[-1, 1]`` of ``exp(-theta (t - at)^2)``, and its derivative in ``at``."""
+    root = np.sqrt(theta)
+    value = np.sqrt(np.pi) / (4.0 * root) * (erf(root * (1.0 - at)) + erf(root * (1.0 + at)))
+    slope = 0.5 * (np.exp(-theta * (1.0 + at) ** 2) - np.exp(-theta * (1.0 - at) ** 2))
+    return value, slope
+
+
+def _imse_and_gradient(flat: np.ndarray, n: int, k: int, theta: np.ndarray) -> tuple[float, np.ndarray]:
+    r"""Return the integrated mean squared prediction error of the runs ``flat`` over the coded box, and its gradient.
+
+    With :math:`r(x)` the correlations of the response at :math:`x` with those at the
+    runs, the prediction's error variance, as a fraction of the process variance, is
+
+    .. math:: 1 - r^T R^{-1} r + (1 - 1^T R^{-1} r)^2 / (1^T R^{-1} 1).
+
+    Its average over the box needs only :math:`m = E[r]` and :math:`M = E[r r^T]`, each a
+    product over the factors of a one-factor integral that has a closed form:
+
+    .. math:: 1 - \operatorname{tr}(R^{-1} M) + (1 - 2 \cdot 1^T R^{-1} m + 1^T R^{-1} M R^{-1} 1) / (1^T R^{-1} 1).
+    """
+    x = flat.reshape(n, k)
+    difference = x[:, None, :] - x[None, :, :]
+    correlation = _gaussian_correlation(x, x, theta) + _ENTROPY_JITTER * np.eye(n)
+    mean, second = np.ones(n), np.ones((n, n))
+    log_slope_mean, log_slope_second = np.empty((n, k)), np.empty((n, n, k))
+    for f in range(k):
+        value, slope = _average_correlation(x[:, f], theta[f])
+        mean *= value
+        log_slope_mean[:, f] = slope / value
+        # exp(-theta (t - a)^2) exp(-theta (t - b)^2) = exp(-theta (a - b)^2 / 2) exp(-2 theta (t - (a + b) / 2)^2)
+        value, slope = _average_correlation((x[:, None, f] + x[None, :, f]) / 2.0, 2.0 * theta[f])
+        second *= np.exp(-theta[f] * difference[:, :, f] ** 2 / 2.0) * value
+        log_slope_second[:, :, f] = -theta[f] * difference[:, :, f] + 0.5 * slope / value
+
+    inverse = np.linalg.inv(correlation)
+    row_sums = inverse.sum(axis=1)
+    total = row_sums.sum()
+    inverse_second = inverse @ second
+    mean_term = 1.0 - 2.0 * row_sums @ mean + row_sums @ second @ row_sums
+    value = 1.0 - np.trace(inverse_second) + mean_term / total
+
+    by_correlation = (
+        inverse_second @ inverse
+        + 2.0 * np.outer(row_sums, inverse @ mean - inverse_second @ row_sums) / total
+        + mean_term * np.outer(row_sums, row_sums) / total**2
+    )
+    by_second = -inverse + np.outer(row_sums, row_sums) / total
+    gradient = np.empty((n, k))
+    for f in range(k):
+        slope_correlation = -2.0 * theta[f] * difference[:, :, f] * correlation
+        gradient[:, f] = (
+            ((by_correlation + by_correlation.T) * slope_correlation).sum(axis=1)
+            + (2.0 * by_second * second * log_slope_second[:, :, f]).sum(axis=1)
+            - 2.0 * row_sums / total * mean * log_slope_mean[:, f]
+        )
+    return float(value), gradient.ravel()
+
+
+def integrated_mse(points: np.ndarray, theta: float | Sequence[float] | np.ndarray = 1.0) -> float:
+    r"""Return the integrated mean squared prediction error over the coded box, which an ``"imse"`` design makes small.
+
+    A Gaussian-process model with a constant unknown mean and correlation
+    :math:`\exp(-\sum_k \theta_k (x_{ik} - x_{jk})^2)` between the responses at two points
+    predicts the response at a point :math:`x` from the runs with error variance
+    :math:`\sigma^2 [1 - r^T R^{-1} r + (1 - 1^T R^{-1} r)^2 / (1^T R^{-1} 1)]`, where
+    :math:`R` holds the correlations between the runs and :math:`r` those between
+    :math:`x` and the runs (Sacks, Welch, Mitchell and Wynn 1989). The value returned is
+    the average of the bracket over the box :math:`[-1, 1]^k`: the average squared error of
+    prediction as a fraction of the process variance. It is the square of the
+    ``std_error`` that :meth:`GaussianProcessFit.predict
+    <process_improve.experiments.gaussian_process.GaussianProcessFit.predict>` reports,
+    averaged over the box and divided by ``sigma2``. The integral is exact: each factor's
+    part has a closed form in the error function.
+
+    The value is 0 when the runs predict every point exactly, and ``1 + 1 / n`` for ``n``
+    runs that tell nothing about the rest of the box: 1 for the process, and ``1 / n`` for
+    its mean, known only from the runs.
+
+    Parameters
+    ----------
+    points : numpy.ndarray
+        The design in coded units, one row per run. A run made twice counts once: without
+        noise the second tells nothing more.
+    theta : float or sequence of float
+        The correlation parameter of each column, in coded units; one value serves every
+        column.
+
+    Returns
+    -------
+    float
+        The integrated mean squared error, as a fraction of the process variance.
+
+    Raises
+    ------
+    ValueError
+        For a ``theta`` that is not positive and finite, or not one value per column, and
+        for runs so strongly correlated that rounding leaves the value too few correct
+        digits.
+    """
+    points = np.unique(np.asarray(points, dtype=float), axis=0)
+    theta = np.broadcast_to(np.asarray(theta, dtype=float), (points.shape[1],))
+    if not (np.isfinite(theta).all() and (theta > 0).all()):
+        raise ValueError(f"theta must be positive and finite; got {theta.tolist()}.")
+    least = float(np.linalg.eigvalsh(_gaussian_correlation(points, points, theta))[0])
+    if least < _IMSE_LEAST_EIGENVALUE:
+        raise ValueError(
+            f"The runs are too strongly correlated at this theta to compute the integrated error: the least "
+            f"eigenvalue of their correlation matrix is {least:.1e}, and under {_IMSE_LEAST_EIGENVALUE:.0e} rounding "
+            "leaves the value too few correct digits. Give a larger theta, or fewer runs."
+        )
+    return _imse_and_gradient(points.ravel(), len(points), points.shape[1], theta)[0]
+
+
+def _imse_search(runs: np.ndarray, theta: np.ndarray, tolerance: float) -> np.ndarray:
+    """Return ``runs`` moved within the coded box by a bounded continuous search that lowers the integrated error.
+
+    The search works on what the runs take off ``1 + 1 / n``, the error of runs that tell
+    nothing about the box, as a fraction of what the starting runs take off: its stopping
+    rules are relative to a value of 1.
+    """
+    n, k = runs.shape
+    ceiling = 1.0 + 1.0 / n
+    scale = max(ceiling - _imse_and_gradient(runs.ravel(), n, k, theta)[0], 1e-30)
+
+    def scaled(flat: np.ndarray) -> tuple[float, np.ndarray]:
+        value, gradient = _imse_and_gradient(flat, n, k, theta)
+        return (value - ceiling) / scale, gradient / scale
+
+    result = minimize(
+        scaled,
+        runs.ravel(),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=[(-1.0, 1.0)] * runs.size,
+        options={"ftol": tolerance, "gtol": 1e-9, "maxiter": _IMSE_MOST_ITERATIONS},
+    )
+    return np.clip(result.x.reshape(n, k), -1.0, 1.0)
+
+
+def _least_imse(n: int, k: int, rng: np.random.Generator, theta: np.ndarray) -> np.ndarray:
+    """``n`` runs in the coded box of ``k`` factors with the least integrated mean squared error found.
+
+    A bounded continuous search from each of several Latin hypercubes, fewer for a large
+    design, the criterion having many local optima; the best is searched again to a
+    tighter tolerance. A start that ends at runs too strongly correlated for the criterion
+    to be computed is set aside while another start does not.
+
+    Raises
+    ------
+    ValueError
+        When the criterion cannot rank designs at this ``theta``
+        (:func:`_refuse_unrankable`).
+    """
+    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
+    from threadpoolctl import threadpool_limits  # noqa: PLC0415
+
+    def least_eigenvalue(runs: np.ndarray) -> float:
+        return float(np.linalg.eigvalsh(_gaussian_correlation(runs, runs, theta))[0])
+
+    n_starts = int(np.clip(_IMSE_START_WORK // (n * n * k), 1, _IMSE_MOST_STARTS))
+    starts = [2.0 * qmc.LatinHypercube(d=k, rng=rng).random(n) - 1.0 for _ in range(n_starts)]
+    # One thread: these matrices are small, and numpy's threads and the search's get in each other's way
+    # (5 times slower for 120 runs in 12 factors).
+    with threadpool_limits(limits=1, user_api="blas"):
+        found = [_imse_search(start, theta, 1e-9) for start in starts]
+        computable = [runs for runs in found if least_eigenvalue(runs) >= _IMSE_LEAST_EIGENVALUE] or found
+        best = min(computable, key=lambda runs: _imse_and_gradient(runs.ravel(), n, k, theta)[0])
+        best = _imse_search(best, theta, 1e-13)
+    _refuse_unrankable(best, theta, "imse", _IMSE_LEAST_EIGENVALUE)
     return best
 
 
@@ -981,9 +1184,11 @@ def _own_criterion(
         return {"maxpro_criterion": maxpro_criterion(points, n_levels=n_levels)}
     if method == "minimum_potential":
         return {"potential_energy": potential_energy(points)}
-    if theta is not None:
-        return {"log_det_correlation": log_det_correlation(points, theta)}
-    return {}
+    if theta is None:
+        return {}
+    if method == "imse":
+        return {"integrated_mse": integrated_mse(points, theta)}
+    return {"log_det_correlation": log_det_correlation(points, theta)}
 
 
 def _column_scale(factors: list[Factor]) -> np.ndarray:
@@ -998,29 +1203,35 @@ def _theta_of_points(factors: list[Factor], theta: Mapping[str, float] | None, m
 
     A box factor's column is coded, ``(setting - middle) / half-range``, so its ``theta`` is
     multiplied by the half-range squared; a mixture component's column holds proportions
-    as given. Without ``theta``, each of the ``k`` factors takes ``4 / (k range^2)``, which
-    is ``1 / k`` in coded units: the same correlation between two runs half a range apart in
-    every factor, whatever the number of factors. A fixed value per factor would leave no
-    two runs correlated in many factors, where the determinant cannot rank designs.
+    as given.
+
+    Without ``theta``, ``"maximum_entropy"`` gives each of the ``k`` factors
+    ``4 / (k range^2)``, which is ``1 / k`` in coded units: the same correlation between two
+    runs half a range apart in every factor, whatever the number of factors. A fixed value
+    per factor would leave no two runs correlated in many factors, where the determinant
+    cannot rank designs. ``"imse"`` gives each factor ``4 / range^2``, which is 1 in coded
+    units, whatever the number of factors: with a value that shrinks as ``1 / k`` its design
+    of ``10 k`` runs gathers at the center of the box from 10 factors on.
 
     Raises
     ------
     ValueError
-        For ``theta`` with a method other than ``"maximum_entropy"``, for names that are not
-        the factors', and for a value that is not positive and finite.
+        For ``theta`` with a method not in :data:`WITH_THETA`, for names that are not the
+        factors', and for a value that is not positive and finite.
     TypeError
         For a ``theta`` that is not a mapping.
     """
-    if method != "maximum_entropy":
+    if method not in WITH_THETA:
         if theta is not None:
             raise ValueError(
-                f"theta is the correlation parameter of 'maximum_entropy'; {method!r} has no correlation to set."
+                f"theta is the correlation parameter of 'maximum_entropy' and 'imse'; {method!r} has no "
+                "correlation to set."
             )
         return None
     scale = _column_scale(factors)
     if theta is None:
         widths = np.array([float(f.high) - float(f.low) for f in factors])  # type: ignore[arg-type]
-        return 4.0 / (len(factors) * widths**2) * scale**2
+        return 4.0 / ((1 if method == "imse" else len(factors)) * widths**2) * scale**2
     if isinstance(theta, (int, float, str)) or not hasattr(theta, "keys"):
         raise TypeError(
             "theta must give one value per factor by name, as {'T': 0.002, 'P': 1.5}, each in 1 / (that factor's "
@@ -1040,12 +1251,12 @@ def _points_of(
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """Return the ``n`` runs ``method`` places in ``region``, and the level counts of any categorical factors."""
     k = len(region.names)
-    if method in BOX_ONLY:
+    if method in LATIN_HYPERCUBES:
         return 2.0 * _unit_cube_design(method, n, k, rng) - 1.0, None
     if method in _FROM_A_SAMPLE:
         return _FROM_A_SAMPLE[method](region, n, rng), None
-    if theta is not None:  # "maximum_entropy", the one method with a theta
-        return _maximum_entropy(region, n, rng, theta), None
+    if theta is not None:  # the methods of WITH_THETA
+        return (_least_imse(n, k, rng, theta) if method == "imse" else _maximum_entropy(region, n, rng, theta)), None
     if method == "maxpro":
         on_box = region.kind == "box" and not region.is_constrained
         return (2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)), None
@@ -1122,15 +1333,16 @@ def space_filling_design(
     random_state : int, numpy.random.Generator or None
         Seed for the scrambling, the sampling and the swaps.
     theta : mapping of str to float, or None
-        For ``"maximum_entropy"`` only: the correlation parameter of each factor, by name,
-        in 1 / (the factor's units squared). Two runs that differ by ``d`` in that factor
+        For ``"maximum_entropy"`` and ``"imse"``: the correlation parameter of each factor, by
+        name, in 1 / (the factor's units squared). Two runs that differ by ``d`` in that factor
         alone have responses with correlation ``exp(-theta * d^2)``, so a larger ``theta``
         says the response changes over a shorter distance. They are the values
         :func:`~process_improve.experiments.gaussian_process.fit_gaussian_process`
         estimates: ``dict(zip(fit.inputs, fit.theta))`` makes the design for a surrogate
-        fitted to earlier runs. ``None`` uses ``4 / (k range^2)`` for each of the ``k``
-        factors: a correlation of ``exp(-1) = 0.37`` between two runs half a range apart in
-        every factor.
+        fitted to earlier runs. ``None`` uses, for ``"maximum_entropy"``, ``4 / (k range^2)``
+        for each of the ``k`` factors: a correlation of ``exp(-1) = 0.37`` between two runs
+        half a range apart in every factor. For ``"imse"`` it uses ``4 / range^2``: that
+        correlation between two runs half a range apart in one factor.
 
     Returns
     -------
@@ -1142,7 +1354,8 @@ def space_filling_design(
         :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
         ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"minimum_potential"``
         adds ``potential_energy``. ``"maximum_entropy"`` adds ``log_det_correlation``
-        (:func:`log_det_correlation`) and ``theta``, the values used, by factor. A
+        (:func:`log_det_correlation`), ``"imse"`` adds ``integrated_mse``
+        (:func:`integrated_mse`), and both add ``theta``, the values used, by factor. A
         categorical factor's column holds its level codes
         (:func:`~process_improve.experiments.designs_utils.categorical_codes`); the
         distances are then over the continuous factors only, and there is no discrepancy.
@@ -1155,10 +1368,10 @@ def space_filling_design(
         than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
         asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
         request in a region too thin to fill from the first ``2**22`` points of the
-        sequence. For ``theta`` with a method other than ``"maximum_entropy"``, with names
-        that are not the factors' or a value that is not positive, and for a ``theta``
-        at which the runs' correlation matrix is singular to working precision or no two
-        runs are correlated.
+        sequence. For ``theta`` with a method not in :data:`WITH_THETA`, with names that are
+        not the factors' or a value that is not positive, and for a ``theta`` at which the
+        runs are too strongly correlated for the method's criterion to be computed, or no
+        two runs are correlated.
     TypeError
         For a ``theta`` that is not a mapping.
 

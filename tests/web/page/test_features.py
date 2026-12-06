@@ -244,7 +244,8 @@ def _made_by_the_library(design: str, k: int) -> object:
     if design.endswith("_optimal"):
         needs = {"budget": k + 3, "model_type": "main_effects"}
     elif design in SPACE_FILLING_IN_THE_LIBRARY:
-        needs = {"budget": 8}
+        # "imse" refuses 8 runs in one factor: at its default theta they are too strongly correlated
+        needs = {"budget": 6 if design == "imse" else 8}
     elif design == "supersaturated":
         needs = {"budget": k}  # fewer runs than the k + 1 that estimate every main effect
     return experiments.generate_design(factors, design_type=design, random_state=1, **needs)
@@ -260,6 +261,7 @@ SPACE_FILLING_IN_THE_LIBRARY = (
     "maximin",
     "minimum_potential",
     "maximum_entropy",
+    "imse",
     "maxpro",
     "fast_flexible_filling",
 )

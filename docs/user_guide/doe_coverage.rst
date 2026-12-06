@@ -115,6 +115,14 @@ with one ``generate_design`` call.
        bounded search of the definition does better; the maximin design as ``theta``
        grows, against the known packings of 6, 7 and 8 points in a square
      - ``tests/test_maximum_entropy.py``
+   * - Gaussian-process IMSE
+     - ``"imse"``
+     - The integrated error from its definition, by quadrature, and from the fitted
+       model's standard errors; the pair, the square and each with its center, by
+       symmetry; the two tetrahedra of 8 runs; no bounded search of the definition
+       does better; the same error at every seed; a lower error than every other
+       method
+     - ``tests/test_imse.py``
    * - Fast flexible filling
      - ``"fast_flexible_filling"``
      - One run from each Ward cluster of a sample of the region; the best set of

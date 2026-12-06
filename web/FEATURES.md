@@ -1401,6 +1401,7 @@ takes for it and what the app takes:
 | `maximin` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximin). |
 | `minimum_potential` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=minimum_potential). |
 | `maximum_entropy` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximum_entropy). |
+| `imse` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=imse). |
 | `maxpro` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maxpro). |
 | `fast_flexible_filling` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=fast_flexible_filling). |
 

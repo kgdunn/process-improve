@@ -371,6 +371,7 @@ _SPACE_FILLING = (
     "maximin",
     "minimum_potential",
     "maximum_entropy",
+    "imse",
     "maxpro",
     "fast_flexible_filling",
 )
@@ -1129,6 +1130,7 @@ def generate_design(  # noqa: PLR0913
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
         ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maximum_entropy"``,
+        ``"imse"`` (least integrated mean squared prediction error of a Gaussian process),
         ``"maxpro"`` and ``"fast_flexible_filling"`` (``budget`` runs,
         default ``10 * k``; the last also takes categorical factors).
         If ``None``, the design type is chosen automatically based on the
@@ -1365,14 +1367,16 @@ def generate_design(  # noqa: PLR0913
         (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
         fraction reached.
     theta : mapping of str to float, or None
-        For ``design_type="maximum_entropy"``, the correlation parameter of each factor, by
-        name, in 1 / (the factor's units squared): the responses of two runs that differ by
+        For ``design_type="maximum_entropy"`` and ``"imse"``, the correlation parameter of each
+        factor, by name, in 1 / (the factor's units squared): the responses of two runs that differ by
         ``d`` in that factor alone have correlation ``exp(-theta * d^2)`` under the
         Gaussian-process model the design is made for, so a larger ``theta`` says the
         response changes over a shorter distance. ``dict(zip(fit.inputs, fit.theta))`` passes
         the values :func:`~process_improve.experiments.gaussian_process.fit_gaussian_process`
-        estimated from earlier runs. ``None`` uses ``4 / (k range^2)`` for each of the ``k``
-        factors: a correlation of 0.37 between two runs half a range apart in every factor.
+        estimated from earlier runs. ``None`` uses, for ``"maximum_entropy"``,
+        ``4 / (k range^2)`` for each of the ``k`` factors: a correlation of 0.37 between two
+        runs half a range apart in every factor. For ``"imse"`` it uses ``4 / range^2``: that
+        correlation between two runs half a range apart in one factor.
         ``metadata["theta"]`` reports the values used.
 
     Returns
@@ -1610,9 +1614,9 @@ def _refuse_one_types_arguments(
         )
     if alias_terms is not None and design_type != "alias_optimal":
         raise ValueError(f"alias_terms need design_type='alias_optimal'; got design_type={design_type!r}.")
-    if theta is not None and design_type != "maximum_entropy":
+    if theta is not None and design_type not in ("maximum_entropy", "imse"):
         raise ValueError(
-            "theta is the correlation parameter of design_type='maximum_entropy'; "
+            "theta is the correlation parameter of design_type='maximum_entropy' and 'imse'; "
             f"got design_type={design_type!r}, which has no correlation to set."
         )
 
