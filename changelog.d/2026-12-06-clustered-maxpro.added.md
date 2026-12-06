@@ -1,5 +1,5 @@
-- **Fast flexible filling: a space-filling design with categorical factors.**
-  `generate_design(..., design_type="fast_flexible_filling")` cuts a uniform sample of the region into
+- **Clustered MaxPro: a space-filling design with categorical factors.**
+  `generate_design(..., design_type="clustered_maxpro")` cuts a uniform sample of the region into
   as many clusters as there are runs (Ward's method) and takes one sample point from each, the set
   that does best on the maximum projection criterion (Lekivetz and Jones, 2015). It is the one
   space-filling type that takes categorical factors beside continuous ones, with constraints that

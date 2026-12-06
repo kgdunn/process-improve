@@ -1,4 +1,4 @@
-"""Fast flexible filling: one run from each cluster of a sample of the region, by the MaxPro criterion.
+"""Clustered MaxPro: one run from each cluster of a sample of the region, by the MaxPro criterion.
 
 The criterion with categorical factors is equation 9 of Joseph, Gul and Ba (2020), "Designing computer
 experiments with multiple types of factors: the MaxPro approach", Journal of Quality Technology 52(4).
@@ -22,7 +22,7 @@ from process_improve.experiments.designs_space_filling import maxpro_criterion, 
 from process_improve.experiments.factor import Constraint, Factor
 from process_improve.experiments.region import DesignRegion
 
-METHOD = "fast_flexible_filling"
+METHOD = "clustered_maxpro"
 SLOW = pytest.mark.slow
 T = Factor(name="T", low=100, high=200)
 P = Factor(name="P", low=1, high=5)
@@ -134,7 +134,7 @@ def test_the_runs_do_better_than_the_points_nearest_the_cluster_means():
 @pytest.mark.parametrize(("n_seeds", "reached"), [(8, 8), pytest.param(20, 19, marks=SLOW)])
 def test_a_small_sample_gives_the_best_set_of_all(monkeypatch, n_seeds, reached):
     """With 24 sample points in 4 clusters every set of one point per cluster can be listed: 19 of 20 seeds reach it."""
-    monkeypatch.setattr(designs_space_filling, "_FFF_SAMPLE", (24, 24))
+    monkeypatch.setattr(designs_space_filling, "_CLUSTERED_SAMPLE", (24, 24))
     ratios = []
     for seed in range(n_seeds):
         points, _ = space_filling_design(REACTOR, 4, METHOD, random_state=seed)
@@ -298,7 +298,7 @@ def test_more_than_a_thousand_runs_are_refused():
 
 @pytest.mark.parametrize("method", ["maximin", "maxpro", "sobol", "latin_hypercube"])
 def test_the_other_methods_still_refuse_a_categorical_factor_and_name_this_one(method):
-    with pytest.raises(ValueError, match="'fast_flexible_filling' places categorical factors"):
+    with pytest.raises(ValueError, match="'clustered_maxpro' places categorical factors"):
         space_filling_design(REACTOR, 12, method)
 
 

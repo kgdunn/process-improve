@@ -263,7 +263,7 @@ def test_every_seed_is_within_half_a_percent_of_the_best_design_known(k, n, best
 
 @pytest.mark.parametrize(
     "other",
-    ["maximin", "maximin_lhs", "maxpro", "sobol", "halton", "uniform", "latin_hypercube", "fast_flexible_filling"],
+    ["maximin", "maximin_lhs", "maxpro", "sobol", "halton", "uniform", "latin_hypercube", "clustered_maxpro"],
 )
 def test_the_determinant_is_larger_than_that_of_every_other_method(other):
     _, meta = space_filling_design(box(3), 20, METHOD, random_state=0)

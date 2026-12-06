@@ -172,7 +172,7 @@ def test_every_seed_reaches_the_same_energy(k, n):
     assert energies == pytest.approx([energies[0]] * 3, rel=1e-6)
 
 
-@pytest.mark.parametrize("other", ["maximin", "maximin_lhs", "maxpro", "sobol", "uniform", "fast_flexible_filling"])
+@pytest.mark.parametrize("other", ["maximin", "maximin_lhs", "maxpro", "sobol", "uniform", "clustered_maxpro"])
 def test_the_energy_is_lower_than_that_of_every_other_method(other):
     ours = design(3, 20)[1]["potential_energy"]
     theirs = potential_energy(space_filling_design(box(3), 20, other, random_state=0)[0])

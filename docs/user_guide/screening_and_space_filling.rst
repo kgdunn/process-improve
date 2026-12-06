@@ -305,10 +305,10 @@ The Latin hypercube types refuse a constrained or mixture region: their guarante
 about each factor's range, which a constraint cuts into pieces of unequal length.
 ``"imse"`` refuses one too.
 
-Categorical factors, or many runs: fast flexible filling
---------------------------------------------------------
+Categorical factors, or many runs: clustered MaxPro
+---------------------------------------------------
 
-``"fast_flexible_filling"`` is the one space-filling type that takes a categorical factor
+``"clustered_maxpro"`` is the one space-filling type that takes a categorical factor
 beside the continuous ones, and it places hundreds of runs in seconds (Lekivetz and Jones,
 2015). A constraint may name the levels:
 
@@ -321,7 +321,7 @@ beside the continuous ones, and it places hundreds of runs in seconds (Lekivetz 
    ]
    no_b_when_hot = Constraint(expression="not (catalyst == 'B' and T > 150)")
    sheet = generate_design(
-       reactor, design_type="fast_flexible_filling", budget=30, constraints=[no_b_when_hot], random_state=0
+       reactor, design_type="clustered_maxpro", budget=30, constraints=[no_b_when_hot], random_state=0
    ).design_actual
    print(sheet.groupby("catalyst")["T"].agg(["count", "min", "max"]).round(0))
    #           count    min    max
@@ -350,7 +350,7 @@ in the continuous factors. Nothing forces the levels to be used equally often; w
 constraints they come out within a run or two of equal.
 
 On the plain box ``"maxpro"`` reaches a lower (better) value of the same criterion, and
-takes longer. ``"fast_flexible_filling"`` places 1000 runs at most, and needs one
+takes longer. ``"clustered_maxpro"`` places 1000 runs at most, and needs one
 continuous factor or more.
 
 Filling the gaps beside runs already made

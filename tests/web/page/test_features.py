@@ -263,7 +263,7 @@ SPACE_FILLING_IN_THE_LIBRARY = (
     "maximum_entropy",
     "imse",
     "maxpro",
-    "fast_flexible_filling",
+    "clustered_maxpro",
 )
 
 

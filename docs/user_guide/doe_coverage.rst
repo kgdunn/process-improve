@@ -123,12 +123,12 @@ with one ``generate_design`` call.
        does better; the same error at every seed; a lower error than every other
        method
      - ``tests/test_imse.py``
-   * - Fast flexible filling
-     - ``"fast_flexible_filling"``
+   * - Clustered MaxPro
+     - ``"clustered_maxpro"``
      - One run from each Ward cluster of a sample of the region; the best set of
        runs on a small sample; the MaxPro criterion with categorical factors, from
        its definition
-     - ``tests/test_fast_flexible_filling.py``
+     - ``tests/test_clustered_maxpro.py``
    * - Space-filling runs added to a design
      - ``augment_design(..., "add_runs_space_filling")``
      - The center beside a factorial, the 3 by 3 grid beside its corners, the best pair of
