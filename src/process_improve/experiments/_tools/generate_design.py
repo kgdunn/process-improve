@@ -57,7 +57,7 @@ class GenerateDesignInput(BaseModel):
             "maximum_entropy",
             "imse",
             "maxpro",
-            "fast_flexible_filling",
+            "clustered_maxpro",
         ]
         | None
     ) = Field(
@@ -210,7 +210,7 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
         "Central Composite (CCD), Definitive Screening (DSD), D/I/A/E/G/K-optimal, mixture, "
         "OMARS, Taguchi, supersaturated (fewer runs than factors) and space-filling designs "
         "(Latin hypercube, maximin, Audze-Eglais, maximum entropy, MaxPro, uniform, Sobol, Halton, "
-        "and fast flexible filling, which also places categorical factors). Constraints in actual units, "
+        "and clustered MaxPro, which also places categorical factors). Constraints in actual units, "
         "a candidate set, "
         "fixed runs and blocks are supported. "
         "Each factor needs a name and type ('continuous', 'categorical', or 'mixture'); mixture components "

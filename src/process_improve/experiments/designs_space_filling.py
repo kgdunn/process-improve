@@ -53,7 +53,7 @@ Eleven methods, in two groups:
     space. On the box: the best of several Latin hypercubes, improved by swapping
     values within a column and then by a bounded continuous search. In a constrained
     or mixture region: runs chosen from a uniform sample of the region by exchange.
-  - ``"fast_flexible_filling"``: a uniform sample of the region is cut into ``n``
+  - ``"clustered_maxpro"``: a uniform sample of the region is cut into ``n``
     clusters by Ward's method, and one sample point is taken from each cluster, the
     set that does best on the maximum projection criterion (Lekivetz and Jones 2015).
     Quick for many runs, and the one method that takes categorical factors: a pair of
@@ -101,7 +101,7 @@ ANY_REGION = (
     "audze_eglais",
     "maximum_entropy",
     "maxpro",
-    "fast_flexible_filling",
+    "clustered_maxpro",
 )
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
 #: Methods that place new runs beside runs already made.
@@ -109,7 +109,7 @@ AUGMENT_METHODS = ("maximin", "maxpro")
 #: Methods made for a Gaussian-process model, which take its correlation parameters ``theta``.
 WITH_THETA = ("maximum_entropy", "imse")
 #: Methods that place categorical factors.
-WITH_CATEGORICAL = ("fast_flexible_filling",)
+WITH_CATEGORICAL = ("clustered_maxpro",)
 
 _MORRIS_MITCHELL_P = 15
 _LHS_STARTS = 20
@@ -1017,17 +1017,17 @@ def _maxpro_beside(region: DesignRegion, n: int, rng: np.random.Generator, fixed
     return min((exchanged(rows) for rows in starts), key=log_sum)
 
 
-#: Fast flexible filling clusters a uniform sample of the region of this many points: the least and the most.
-_FFF_SAMPLE = (2000, 5000)
-#: The most runs fast flexible filling places: a cluster then holds 5 sample points on average.
-_FFF_MAX_RUNS = _FFF_SAMPLE[1] // 5
-#: Sample points times runs that the random sets of fast flexible filling may cost in all, which sets their number.
-_FFF_START_WORK = 2_000_000
-#: The most random sets fast flexible filling starts from.
-_FFF_MOST_STARTS = 40
+#: Clustered MaxPro cuts up a uniform sample of the region of this many points: the least and the most.
+_CLUSTERED_SAMPLE = (2000, 5000)
+#: The most runs clustered MaxPro places: a cluster then holds 5 sample points on average.
+_CLUSTERED_MAX_RUNS = _CLUSTERED_SAMPLE[1] // 5
+#: Sample points times runs that the random sets of clustered MaxPro may cost in all, which sets their number.
+_CLUSTERED_START_WORK = 2_000_000
+#: The most random sets clustered MaxPro starts from.
+_CLUSTERED_MOST_STARTS = 40
 
 
-def _fast_flexible_filling(region: DesignRegion, n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+def _clustered_maxpro(region: DesignRegion, n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """``n`` runs, one from each of ``n`` clusters of a uniform sample of the region (Lekivetz and Jones 2015).
 
     The sample holds 50 points per run, 2000 at least and 5000 at most. Ward's method cuts it
@@ -1054,14 +1054,14 @@ def _fast_flexible_filling(region: DesignRegion, n: int, rng: np.random.Generato
     ValueError
         For more runs than a fifth of the largest sample.
     """
-    least, most = _FFF_SAMPLE
-    if n > _FFF_MAX_RUNS:
+    least, most = _CLUSTERED_SAMPLE
+    if n > _CLUSTERED_MAX_RUNS:
         raise ValueError(
-            f"'fast_flexible_filling' places {_FFF_MAX_RUNS} runs at most, each from its own cluster of a sample "
+            f"'clustered_maxpro' places {_CLUSTERED_MAX_RUNS} runs at most, each from its own cluster of a sample "
             f"of {most} points; got {n}. 'sobol' and 'halton' place any number."
         )
     # shortcut: Ward's method takes memory with the square of the sample's size, so the sample is capped; cluster
-    # by a method that scales (k-means on the same sum of squares) if designs beyond _FFF_MAX_RUNS runs are wanted.
+    # by a method that scales (k-means on the same sum of squares) if more than _CLUSTERED_MAX_RUNS runs are wanted.
     frame = region.sample_frame(min(max(least, 50 * n), most), rng)
     n_levels = np.array([len(f.levels or []) if f.type == FactorType.categorical else 0 for f in region.factors])
     pool = np.empty(frame.shape)
@@ -1096,7 +1096,7 @@ def _fast_flexible_filling(region: DesignRegion, n: int, rng: np.random.Generato
     nearest = [
         own[np.argmin(((settings[own] - mean) ** 2).sum(axis=1))] for own, mean in zip(members, means, strict=True)
     ]
-    n_random = int(np.clip(_FFF_START_WORK // (len(pool) * n), 1, _FFF_MOST_STARTS))
+    n_random = int(np.clip(_CLUSTERED_START_WORK // (len(pool) * n), 1, _CLUSTERED_MOST_STARTS))
     starts = [np.array(nearest), *(np.array([rng.choice(own) for own in members]) for _ in range(n_random))]
     best = min((exchanged(rows) for rows in starts), key=lambda rows: _log_maxpro_sum(pool[rows], 0, n_levels))
     return pool[best], n_levels
@@ -1180,7 +1180,7 @@ def _own_criterion(
     method: str, points: np.ndarray, n_levels: np.ndarray | None, theta: np.ndarray | None
 ) -> dict[str, float]:
     """Return the value of the criterion ``method`` searches on, for the design's metadata; none for most methods."""
-    if method in ("maxpro", "fast_flexible_filling"):
+    if method in ("maxpro", "clustered_maxpro"):
         return {"maxpro_criterion": maxpro_criterion(points, n_levels=n_levels)}
     if method == "audze_eglais":
         return {"potential_energy": potential_energy(points)}
@@ -1260,8 +1260,8 @@ def _points_of(
     if method == "maxpro":
         on_box = region.kind == "box" and not region.is_constrained
         return (2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)), None
-    if method == "fast_flexible_filling":
-        return _fast_flexible_filling(region, n, rng)
+    if method == "clustered_maxpro":
+        return _clustered_maxpro(region, n, rng)
     return _sequence_in_region(region, n, method, rng), None
 
 
@@ -1286,7 +1286,7 @@ def _refuse_unfillable(factors: list[Factor], method: str | None = None) -> None
     if any(categorical) and method not in WITH_CATEGORICAL:
         raise ValueError(
             "Space-filling designs need continuous or mixture factors; a categorical level has no distance. "
-            "'fast_flexible_filling' places categorical factors beside continuous ones."
+            "'clustered_maxpro' places categorical factors beside continuous ones."
         )
     if factors and all(categorical):
         raise ValueError(
@@ -1315,19 +1315,19 @@ def space_filling_design(
     Parameters
     ----------
     factors : list[Factor]
-        Continuous factors, or mixture components. ``"fast_flexible_filling"`` also takes
+        Continuous factors, or mixture components. ``"clustered_maxpro"`` also takes
         categorical factors beside continuous ones; the other methods refuse them, as
         distance between levels has no meaning.
     n_runs : int or None
         Number of runs. ``None`` uses ``10 * k``, the usual starting size for fitting a
         Gaussian-process surrogate (Loeppky, Sacks and Welch 2009).
-        ``"fast_flexible_filling"`` places 1000 runs at most.
+        ``"clustered_maxpro"`` places 1000 runs at most.
     method : str
         One of :data:`SPACE_FILLING_METHODS`; see the module docstring.
     constraints : list[Constraint] or None
         Inequalities in actual units (proportions for a mixture). Only the
         ``"sobol"``, ``"halton"``, ``"maximin"``, ``"audze_eglais"``,
-        ``"maximum_entropy"``, ``"maxpro"`` and ``"fast_flexible_filling"`` methods accept
+        ``"maximum_entropy"``, ``"maxpro"`` and ``"clustered_maxpro"`` methods accept
         them. With categorical factors a constraint may name their levels, as in
         ``"not (catalyst == 'B' and T > 180)"``.
     random_state : int, numpy.random.Generator or None
@@ -1352,7 +1352,7 @@ def space_filling_design(
         ``centered_l2_discrepancy``, Hickernell's *squared* centered L2 discrepancy
         ``CD^2`` of the points mapped to ``[0, 1]^k`` (lower is more uniform), as
         :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
-        ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"audze_eglais"``
+        ``"clustered_maxpro"`` add ``maxpro_criterion``, and ``"audze_eglais"``
         adds ``potential_energy``. ``"maximum_entropy"`` adds ``log_det_correlation``
         (:func:`log_det_correlation`), ``"imse"`` adds ``integrated_mse``
         (:func:`integrated_mse`), and both add ``theta``, the values used, by factor. A
@@ -1364,7 +1364,7 @@ def space_filling_design(
     ------
     ValueError
         For an unknown method, a categorical factor (but for
-        ``"fast_flexible_filling"``, which refuses categorical factors alone and more
+        ``"clustered_maxpro"``, which refuses categorical factors alone and more
         than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
         asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
         request in a region too thin to fill from the first ``2**22`` points of the

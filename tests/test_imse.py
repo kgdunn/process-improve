@@ -287,7 +287,7 @@ def test_the_design_predicts_better_than_every_other_method():
     factors = [Factor(name=name, low=0, high=10) for name in "ABC"]
     errors = {}
     for method in SPACE_FILLING_METHODS:
-        if method == "fast_flexible_filling":  # its runs come from a sample of the region; compared in its own tests
+        if method == "clustered_maxpro":  # its runs come from a sample of the region; compared in its own tests
             continue
         result = generate_design(factors, design_type=method, budget=20, random_state=0)
         coded = (result.design_actual[list("ABC")].to_numpy() - 5.0) / 5.0
