@@ -140,7 +140,8 @@ def test_the_runs_kept_up_to_date_are_those_computed_afresh():
     without_the_third = state.variance_without(2)
     state.take_out(2)
     assert state.variance == pytest.approx(without_the_third, abs=1e-12)
-    assert state.variance[17] == pytest.approx(variance_given(pool[17], np.delete(runs, 2, axis=0), theta), abs=1e-9)
+    the_other_five = np.delete(runs, 2, axis=0)
+    assert state.variance[17] == pytest.approx(variance_given(pool[17], the_other_five, theta), abs=1e-9)
     state.put_in(2, pool[17])
     runs[2] = pool[17]
     afresh = _RunsInASample(pool, theta, 6)
