@@ -25,7 +25,7 @@ This is the quantity lme4 reports as ``REMLcrit``, so differences of it are
 lme4's likelihood-ratio statistics. Its gradient and Hessian in :math:`\psi`
 have closed forms in :math:`Z^\top \tilde P Z` and :math:`Z^\top \tilde P y`. The fit
 is a projected Newton search over ``psi >= 0`` with that exact Hessian, which ends
-with the score zero to rounding. Unbounded, as JMP fits by default, a component may go
+with the score zero to rounding. Unbounded, a component may go
 below zero wherever :math:`\tilde V` stays positive definite; in a balanced design the
 estimates are then those of the analysis of variance, a negative one included.
 
@@ -413,7 +413,7 @@ def fit_variance_components(
         fit, such as the model with one term more, shortens the search.
     bounded : bool
         Keep every variance component at or above zero, as lme4 does (the default). ``False``
-        lets a component go negative, as JMP's unbounded estimates do; in a balanced design
+        lets a component go negative, as unbounded estimates do; in a balanced design
         they are then the analysis-of-variance estimates.
 
     Returns

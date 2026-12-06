@@ -259,7 +259,7 @@ SPACE_FILLING_IN_THE_LIBRARY = (
     "sobol",
     "halton",
     "maximin",
-    "minimum_potential",
+    "audze_eglais",
     "maximum_entropy",
     "imse",
     "maxpro",

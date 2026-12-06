@@ -31,8 +31,9 @@ Kenward and Roger's method also inflates the covariance of the estimates, for th
 uncertainty in the variance components that :math:`(X^\top V^{-1} X)^{-1}` leaves out,
 and scales the F statistic of a term with more than one degree of freedom. For a single
 coefficient the scale is one and the df are Satterthwaite's, so only its standard error
-changes. JMP computes them with the observed information; SAS and pbkrtest with the
-expected. A random-block analysis is the same model, with the blocks as the whole plots.
+changes. R's lmerTest and some commercial software compute them with the observed
+information; R's pbkrtest and other commercial software with the expected. A random-block
+analysis is the same model, with the blocks as the whole plots.
 
 A two-way split-plot (strip-plot) design has two crossed random effects instead of one: a
 row effect, shared by the runs of one setting of the first stage's hard-to-change factors,

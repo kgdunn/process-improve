@@ -102,12 +102,12 @@ with one ``generate_design`` call.
      - One run per slice (Latin hypercube), spread, discrepancy, Sobol balance,
        MaxPro projections in constrained and mixture regions
      - ``TestSpaceFilling``, ``TestMaxPro``
-   * - Minimum potential
-     - ``"minimum_potential"``
+   * - Audze-Eglais (least potential energy)
+     - ``"audze_eglais"``
      - The energy from its definition; the corners, the 3 by 3 grid, the cube and
        the simplex lattice with their energies worked by hand; no bounded search
        of the definition does better; the same energy at every seed
-     - ``tests/test_minimum_potential.py``
+     - ``tests/test_audze_eglais.py``
    * - Maximum entropy
      - ``"maximum_entropy"``
      - The log determinant from its definition; the corners, the 3 by 3 grid and the
@@ -115,7 +115,7 @@ with one ``generate_design`` call.
        bounded search of the definition does better; the maximin design as ``theta``
        grows, against the known packings of 6, 7 and 8 points in a square
      - ``tests/test_maximum_entropy.py``
-   * - Gaussian-process IMSE
+   * - Integrated mean squared error (IMSE)
      - ``"imse"``
      - The integrated error from its definition, by quadrature, and from the fitted
        model's standard errors; the pair, the square and each with its center, by

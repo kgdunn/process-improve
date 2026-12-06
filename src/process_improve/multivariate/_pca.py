@@ -706,7 +706,7 @@ def _eastment_krzanowski_press(
         \hat{x}_{ij} = \sum_{k=1}^{a} u^{(-j)}_{ik}\sqrt{d^{(-j)}_k}\,
                        \sqrt{d^{(-i)}_k}\, v^{(-i)}_{jk}
 
-    This is what Simca-P reports as its PCA :math:`Q^2`, and what
+    This is the PCA :math:`Q^2` that commercial chemometrics software reports, and what
     ``pcaMethods::Q2(type = "krzanowski")`` computes in R, so it is the scheme
     to use when a number has to line up with either of those.
 
@@ -1902,7 +1902,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             - ``"ek"``: the two-model scheme of Eastment and Krzanowski
               (1982). An element is predicted by a score from a model without
               its column and a loading from a model without its row. This is
-              what Simca-P reports and what ``pcaMethods::Q2`` computes by
+              what commercial chemometrics software reports and what ``pcaMethods::Q2`` computes by
               default, so use it when a number has to line up with either.
               Cost: ``2 * n_folds`` decompositions.
             - ``"sacv"``: leave-one-cell-out, approximated by inflating each

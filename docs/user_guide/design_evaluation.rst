@@ -107,7 +107,7 @@ variance over the run variance :math:`\eta_k`. Every metric then uses the genera
 least squares information :math:`X^\top V^{-1} X`, with
 :math:`V = I + \sum_k \eta_k Z_k Z_k^\top` and :math:`Z_k` the indicators of effect
 :math:`k`'s groups, in place of :math:`X^\top X`. The variances are in units of the run
-variance, as JMP reports them.
+variance, as commercial software reports them.
 
 .. code-block:: python
 
@@ -195,7 +195,7 @@ Correlation of estimates
 
 ``estimate_correlation`` compares what the fit *estimates* rather than the columns:
 :math:`r_{ij} = c_{ij} / \sqrt{c_{ii} c_{jj}}` with :math:`c = (X^\top X)^{-1}`, for the
-model's second-order terms (JMP's "correlation of estimates"). A large :math:`|r_{ij}|`
+model's second-order terms. A large :math:`|r_{ij}|`
 means the runs cannot tell the two effects apart, so an active square can show up as an
 interaction. It returns ``terms``, ``matrix`` and ``by_pair``, the same summary by kind of pair
 as ``correlation``. A definitive screening design cannot fit the full quadratic model in all its

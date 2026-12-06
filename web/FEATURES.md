@@ -652,7 +652,7 @@ Also:
 - **A split-plot experiment run elsewhere.** Mark the column that says which group of runs
   shared one setting of a factor that is hard to change, such as a batch of pulp split into
   samples, as the whole plot, and any column of replicates or days as the block. Learn then
-  tests each term against the spread it meets, as JMP and the textbooks do.
+  tests each term against the spread it meets, as commercial software and the textbooks do.
   - *Details:* The factors that keep one setting inside every whole plot are taken as hard to
     change. A whole plot lies inside one block. Columns headed Block or Whole plot are guessed
     so. The study is saved in study format 11, as a design the app makes with whole plots.
@@ -1399,7 +1399,7 @@ takes for it and what the app takes:
 | `sobol` | 1 factor or more | 2 to 8 factors |
 | `halton` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=halton). |
 | `maximin` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximin). |
-| `minimum_potential` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=minimum_potential). |
+| `audze_eglais` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=audze_eglais). |
 | `maximum_entropy` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximum_entropy). |
 | `imse` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=imse). |
 | `maxpro` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maxpro). |

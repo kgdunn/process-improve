@@ -255,7 +255,7 @@ def alias_optimal_design(
 
     Notes
     -----
-    A generated grid for a model and alias terms without squares holds the corners of the
+    When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
     region only. Supply ``candidates`` with a middle setting to let a run use it.
 
     The search is a row exchange from many starts: exact on the small cases the tests

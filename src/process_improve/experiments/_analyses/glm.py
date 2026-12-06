@@ -20,9 +20,9 @@ Two conventions differ between packages, and both are offered:
 
 - The dispersion :math:`\phi` is 1 for the binomial and Poisson families. For the others it is
   estimated: by Pearson's statistic over the residual degrees of freedom (R's ``glm``, the
-  default), by the deviance over them, or by maximum likelihood (SAS's GENMOD).
+  default), by the deviance over them, or by maximum likelihood (as some commercial software does).
 - The covariance of the coefficients is the inverse of the expected information (R, the default)
-  or of the observed information (SAS's GENMOD). They are the same for the canonical link of each
+  or of the observed information (as some commercial software uses). They are the same for the canonical link of each
   family (logit, log, inverse), and differ otherwise, as for the gamma family with a log link.
 """
 
@@ -97,7 +97,7 @@ def _trials(df: pd.DataFrame, trials: str | float | Sequence[float] | None) -> n
 
 
 def _ml_dispersion(family: sm.families.Family, y: np.ndarray, mu: np.ndarray, weights: np.ndarray) -> float:
-    """Return the dispersion that maximizes the likelihood at the fitted means (SAS GENMOD's estimate)."""
+    """Return the dispersion that maximizes the likelihood at the fitted means."""
 
     def negative(log_phi: float) -> float:
         return -float(family.loglike(y, mu, var_weights=weights, scale=np.exp(log_phi)))
@@ -108,7 +108,7 @@ def _ml_dispersion(family: sm.families.Family, y: np.ndarray, mu: np.ndarray, we
 
 
 def _bernoulli_log_likelihood(successes: np.ndarray, trials: np.ndarray, p: np.ndarray) -> float:
-    """Return the log-likelihood of the individual trials, which leaves out the binomial coefficients (Minitab's)."""
+    """Return the log-likelihood of the individual trials, which leaves out the binomial coefficients."""
     with np.errstate(divide="ignore", invalid="ignore"):
         terms = np.where(successes > 0, successes * np.log(p), 0.0) + np.where(
             trials - successes > 0, (trials - successes) * np.log1p(-p), 0.0
@@ -202,7 +202,7 @@ def run_glm(
         ``pearson`` and ``deviance`` tests and, for the binomial family, ``hosmer_lemeshow``; and
         ``fitted``, the mean of each run with its interval, and ``predictions`` at *new_points*.
         For the binomial family with trials, ``log_likelihood_trials`` is the log-likelihood of the
-        individual trials (without the binomial coefficients), which Minitab prints.
+        individual trials (without the binomial coefficients), which some commercial software prints.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (

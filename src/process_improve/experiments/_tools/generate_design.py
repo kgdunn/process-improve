@@ -53,7 +53,7 @@ class GenerateDesignInput(BaseModel):
             "sobol",
             "halton",
             "maximin",
-            "minimum_potential",
+            "audze_eglais",
             "maximum_entropy",
             "imse",
             "maxpro",
@@ -209,7 +209,7 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
         "Supports full factorial, fractional factorial, Plackett-Burman, Box-Behnken, "
         "Central Composite (CCD), Definitive Screening (DSD), D/I/A/E/G/K-optimal, mixture, "
         "OMARS, Taguchi, supersaturated (fewer runs than factors) and space-filling designs "
-        "(Latin hypercube, maximin, minimum potential, maximum entropy, MaxPro, uniform, Sobol, Halton, "
+        "(Latin hypercube, maximin, Audze-Eglais, maximum entropy, MaxPro, uniform, Sobol, Halton, "
         "and fast flexible filling, which also places categorical factors). Constraints in actual units, "
         "a candidate set, "
         "fixed runs and blocks are supported. "

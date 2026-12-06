@@ -698,7 +698,7 @@ def least_favorable_means(difference: float, n_groups: int) -> list[float]:
     r"""Return the means of ``n_groups`` groups at which a ``difference`` between two of them is hardest to detect.
 
     Two groups sit ``difference`` apart and the others midway between them, so the departures from
-    the average have the least sum of squares the difference allows, :math:`D^2/2`. Minitab works
+    the average have the least sum of squares the difference allows, :math:`D^2/2`. Commercial software works
     the power for a "maximum difference" at these means.
 
     Examples

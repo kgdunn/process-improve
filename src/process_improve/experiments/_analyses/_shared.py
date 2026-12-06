@@ -55,7 +55,7 @@ def _sums_of_squares(ols_result: RegressionResultsWrapper) -> dict[str, float | 
 def _without_blocks(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...]) -> dict[str, float | None]:
     """Return R², adjusted R² and prediction R² over the total less the blocks' sum of squares (#789 B1).
 
-    Design-Expert reports these for a blocked design: the blocks are fitted first, and
+    Commercial software reports these for a blocked design: the blocks are fitted first, and
     their sum of squares is taken out of the total, so R² measures what the model explains
     of the variation within blocks. Empty when no block contrast is in the model.
     """
@@ -115,8 +115,7 @@ def _compute_adequate_precision(ols_result: RegressionResultsWrapper, variance: 
 
 #: Adequate precision below this is noted as too low to read the fitted surface (#797 R1). Box and Wetz's
 #: check asks that the fitted values change over the region by several times their average standard error
-#: before the surface is read. The threshold is Design-Expert's, for the same ratio: "a ratio greater than 4
-#: is desirable".
+#: before the surface is read. The threshold of 4 is the one commercial software uses for the same ratio.
 ADEQUATE_PRECISION = 4.0
 
 
@@ -131,8 +130,8 @@ def precision_note(adequate_precision: float) -> str | None:
     return (
         f"Adequate precision is {adequate_precision:.3g}: the fitted values change over the runs by less than "
         f"{ADEQUATE_PRECISION:g} times their average standard error, so the fitted surface is not estimated "
-        "precisely enough to read its contours or its optimum (Box and Wetz's check, at Design-Expert's "
-        f"threshold of {ADEQUATE_PRECISION:g})."
+        "precisely enough to read its contours or its optimum (Box and Wetz's check, at the "
+        f"threshold of {ADEQUATE_PRECISION:g} that commercial software uses)."
     )
 
 

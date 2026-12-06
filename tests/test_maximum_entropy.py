@@ -345,7 +345,7 @@ def test_a_constrained_region_holds_every_run_and_the_determinant_is_still_the_l
     points, meta = space_filling_design(box(2), 10, METHOD, inside, random_state=0)
     assert (points.sum(axis=1) <= 0.4 + 1e-9).all()
     assert meta["constraints_enforced"]
-    for other in ("maximin", "minimum_potential", "maxpro", "sobol"):
+    for other in ("maximin", "audze_eglais", "maxpro", "sobol"):
         theirs, _ = space_filling_design(box(2), 10, other, inside, random_state=0)
         assert meta["log_det_correlation"] > log_det_correlation(theirs, list(meta["theta"].values())) + 0.3
 
@@ -418,7 +418,7 @@ def test_the_tool_makes_the_design():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("other", ["maximin", "sobol", "latin_hypercube", "minimum_potential"])
+@pytest.mark.parametrize("other", ["maximin", "sobol", "latin_hypercube", "audze_eglais"])
 def test_theta_with_another_space_filling_method_is_refused(other):
     with pytest.raises(ValueError, match="theta is the correlation parameter of 'maximum_entropy'"):
         space_filling_design(box(2), 6, other, theta={"x0": 1.0, "x1": 1.0})

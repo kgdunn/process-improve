@@ -1,4 +1,4 @@
-- **Minimum potential designs.** `generate_design(..., design_type="minimum_potential")` is the
+- **Audze-Eglais designs.** `generate_design(..., design_type="audze_eglais")` is the
   space-filling design of least potential energy: the runs repel each other like charges, and the
   sum over the pairs of runs of `1 / distance^2` is made as small as it can be (Audze and Eglais,
   1977). Every pair counts, not only the closest one as in `"maximin"`. It works on the box, in a

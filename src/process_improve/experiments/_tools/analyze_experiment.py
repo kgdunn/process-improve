@@ -115,16 +115,16 @@ class AnalyzeExperimentInput(BaseModel):
         None,
         description=(
             "For analysis_type='glm': how the dispersion is found. Omitted: 1 for binomial and Poisson, Pearson's "
-            "estimate otherwise (R's glm). 'ml' is the maximum-likelihood estimate (SAS GENMOD)."
+            "estimate otherwise (R's glm). 'ml' is the maximum-likelihood estimate."
         ),
     )
     information: Literal["expected", "observed"] = Field(
         "expected",
         description=(
             "For analysis_type='glm': invert the expected information (R's glm) or the observed information "
-            "(SAS GENMOD) for the covariance of the coefficients. They agree under the canonical link. For "
-            "analysis_type='split_plot': the REML information the degrees of freedom use, expected (SAS) or "
-            "observed (JMP)."
+            "for the covariance of the coefficients. They agree under the canonical link. For "
+            "analysis_type='split_plot': the REML information the degrees of freedom use, expected (R's pbkrtest) "
+            "or observed (R's lmerTest)."
         ),
     )
     df_method: Literal["satterthwaite", "kenward_roger"] = Field(
@@ -132,7 +132,7 @@ class AnalyzeExperimentInput(BaseModel):
         description=(
             "For analysis_type='split_plot' (or a design in random blocks, named as the whole plots): "
             "'kenward_roger' adjusts the standard errors for the uncertainty in the variance components and "
-            "scales the F tests, as JMP and SAS do; with information='observed' it is JMP's analysis."
+            "scales the F tests, as commercial software does."
         ),
     )
     criterion: Literal["aicc", "aic", "bic", "p_value"] = Field(

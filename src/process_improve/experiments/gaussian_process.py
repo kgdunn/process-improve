@@ -11,8 +11,8 @@ distance in each input:
 
     R_{ij} = \exp\Big(-\sum_k \theta_k (x_{ik} - x_{jk})^2\Big).
 
-This is the model and the parameterization of Montgomery's Example 11.4 and of JMP's Gaussian
-process platform: the inputs in their own units, :math:`\mu` and :math:`\sigma^2` by maximum
+This is the model and the parameterization of Montgomery's Example 11.4, whose numbers
+commercial software printed: the inputs in their own units, :math:`\mu` and :math:`\sigma^2` by maximum
 likelihood at each :math:`\theta`, and :math:`\theta` maximizing the likelihood,
 
 .. math::

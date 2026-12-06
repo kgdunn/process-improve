@@ -1362,7 +1362,7 @@ def analyze_experiment(  # noqa: PLR0913
         unbalanced design. ``df_method="kenward_roger"`` also applies Kenward and
         Roger's inflation of the standard errors and their scaling of the F tests, and
         ``information="observed"`` computes the df from the observed information: the
-        two together are JMP's analysis. In a balanced design all of these agree. A
+        two together are the analysis some commercial software prints. In a balanced design all of these agree. A
         design run in random blocks is analyzed the same way, the blocks named as the
         whole plots. With ``new_points``, the result also has ``predictions`` from the
         generalized least-squares fit: the ``predicted`` mean with its ``std_error``,
@@ -1476,13 +1476,13 @@ def analyze_experiment(  # noqa: PLR0913
         For ``"glm"``: how the dispersion is found. ``None`` (default) fixes it at 1 for the
         binomial and Poisson families and estimates it by Pearson's statistic over the residual
         degrees of freedom for the others, as R's ``glm`` does; ``"ml"`` estimates it by maximum
-        likelihood, as SAS's GENMOD does. A number fixes it there.
+        likelihood, as some commercial software does. A number fixes it there.
     information : {"expected", "observed"}
         For ``"glm"``: whether the covariance of the coefficients inverts the expected
-        information (default, as R does) or the observed information (as SAS's GENMOD does).
+        information (default, as R does) or the observed information (as some commercial software does).
         The two are the same under each family's canonical link. For ``"split_plot"``: the
         REML information the degrees of freedom are computed from, the expected (default,
-        as SAS and R's pbkrtest do) or the observed (as JMP and R's lmerTest do).
+        as R's pbkrtest does) or the observed (as R's lmerTest does).
     df_method : {"satterthwaite", "kenward_roger"}
         For ``"split_plot"``: ``"satterthwaite"`` (default) tests each term on
         Satterthwaite's df with the model-based standard errors; ``"kenward_roger"`` adjusts
@@ -1535,7 +1535,7 @@ def analyze_experiment(  # noqa: PLR0913
         - ``adequate_precision`` - signal-to-noise ratio: the range of the fitted values
           over the square root of ``average_fitted_variance``. Box and Wetz's check reads a
           fitted surface only when its fitted values change by several standard errors;
-          below 4, Design-Expert's threshold for this ratio, ``model_note`` says the surface
+          below 4, the threshold commercial software uses for this ratio, ``model_note`` says the surface
           is not estimated precisely enough to read its contours or its optimum.
         - ``average_fitted_variance`` - the average variance of the fitted values over the
           runs, p s²/n with s² the residual mean square (p sigma²/n with a ``sigma``): the
@@ -1570,11 +1570,11 @@ def analyze_experiment(  # noqa: PLR0913
           a constant; ``ss_model_uncorrected`` - the sum of the squared fitted values, the
           model's sum about zero; ``ss_residual`` - the residual sum of squares.
         - ``coefficient_of_variation`` - 100 times the residual standard deviation over the
-          mean response, Design-Expert's "C.V. %"; ``None`` when the mean is zero.
+          mean response, in percent; ``None`` when the mean is zero.
         - With blocks in the model, ``ss_blocks`` (the blocks' sum of squares, fitted first)
           and ``r_squared_without_blocks``, ``r_squared_adj_without_blocks`` and
           ``r_squared_pred_without_blocks``: the three R-squared values over the total less
-          the blocks' sum of squares, as Design-Expert reports them.
+          the blocks' sum of squares, as commercial software reports them.
         - ``model_note``, only when there is something to say: how the default model was
           changed to one the design can estimate (see ``model``), and that
           ``adequate_precision`` is below 4.
@@ -1972,8 +1972,8 @@ def _fit_criteria(ols_result: RegressionResultsWrapper) -> dict[str, float | Non
     parameters, -2 ln L + 2(p + 1), as R's ``AIC`` and the library's model selection do;
     ``aic_step`` is n ln(RSS/n) + 2p, which R's ``step`` and ``extractAIC`` print. The two
     AICs differ by a constant for a given number of runs, so they rank models alike. ``aicc``
-    corrects ``aic`` for a small number of runs, AIC + 2k(k + 1)/(n - k - 1) with k = p + 1, as JMP
-    and the library's model selection compute it; it is ``None`` when n <= p + 2, where the
+    corrects ``aic`` for a small number of runs, AIC + 2k(k + 1)/(n - k - 1) with k = p + 1, as commercial
+    software and the library's model selection compute it; it is ``None`` when n <= p + 2, where the
     correction is undefined.
     """
     n, p = float(ols_result.nobs), float(ols_result.df_model + ols_result.k_constant)
