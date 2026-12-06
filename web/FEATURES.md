@@ -1399,7 +1399,7 @@ takes for it and what the app takes:
 | `sobol` | 1 factor or more | 2 to 8 factors |
 | `halton` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=halton). |
 | `maximin` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximin). |
-| `minimum_potential` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=minimum_potential). |
+| `audze_eglais` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=audze_eglais). |
 | `maximum_entropy` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximum_entropy). |
 | `imse` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=imse). |
 | `maxpro` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maxpro). |

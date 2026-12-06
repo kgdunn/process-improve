@@ -295,7 +295,7 @@ def test_the_design_predicts_better_than_every_other_method():
     assert errors[METHOD] == pytest.approx(0.0680, abs=5e-5)
     assert all(errors[METHOD] < 0.75 * error for method, error in errors.items() if method != METHOD)
     assert errors["maximin_lhs"] == pytest.approx(0.0933, abs=5e-4)
-    assert min(errors["maximin"], errors["maximum_entropy"], errors["minimum_potential"]) > 2.5 * errors[METHOD]
+    assert min(errors["maximin"], errors["maximum_entropy"], errors["audze_eglais"]) > 2.5 * errors[METHOD]
 
 
 @pytest.mark.parametrize(("k", "n"), [(1, 4), (2, 10), (3, 20), (5, 30)])

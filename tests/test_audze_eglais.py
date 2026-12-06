@@ -1,4 +1,4 @@
-"""Minimum potential designs: the runs of least energy, the sum over pairs of ``1 / distance^2``.
+"""Audze-Eglais designs: the runs of least potential energy, the sum over pairs of ``1 / distance^2``.
 
 The criterion is Audze and Eglais's (1977), as Bates, Sienz and Toropov (2004) state it. The designs
 are checked against energies worked by hand for arrangements known from symmetry, against an
@@ -22,7 +22,7 @@ from process_improve.experiments.designs_space_filling import (
 )
 from process_improve.experiments.factor import Constraint, Factor
 
-METHOD = "minimum_potential"
+METHOD = "audze_eglais"
 CATALYST = Factor(name="catalyst", type="categorical", levels=["A", "B"])
 
 
@@ -38,7 +38,7 @@ def energy_from_the_definition(points: np.ndarray) -> float:
 
 
 def design(k: int, n: int, seed: int = 0) -> tuple[np.ndarray, dict]:
-    """Return the minimum potential design of ``n`` runs in ``k`` factors, sorted by row, and its metadata."""
+    """Return the Audze-Eglais design of ``n`` runs in ``k`` factors, sorted by row, and its metadata."""
     points, meta = space_filling_design(box(k), n, METHOD, random_state=seed)
     return points[np.lexsort(points.T[::-1])], meta
 

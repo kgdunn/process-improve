@@ -34,7 +34,7 @@ Eleven methods, in two groups:
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
     smallest distance between runs.
-  - ``"minimum_potential"``: the runs repel each other like charges, and the design
+  - ``"audze_eglais"``: the runs repel each other like charges, and the design
     has the least potential energy, the sum over pairs of runs of ``1 / distance^2``
     (Audze and Eglais 1977). Every pair counts, not only the closest one as in
     ``"maximin"``, so the runs are evenly spread through the region and not only far
@@ -98,7 +98,7 @@ ANY_REGION = (
     "sobol",
     "halton",
     "maximin",
-    "minimum_potential",
+    "audze_eglais",
     "maximum_entropy",
     "maxpro",
     "fast_flexible_filling",
@@ -275,12 +275,12 @@ def _maximin_in_region(
 
 
 # ---------------------------------------------------------------------------
-# Minimum potential designs
+# Audze-Eglais designs: the runs of least potential energy
 # ---------------------------------------------------------------------------
 
 #: Floor on a squared distance, so two runs at one point give a large finite energy.
 _POTENTIAL_FLOOR = 1e-12
-#: The minimum potential search starts from a greedy build and from this many random sets of runs.
+#: The search for the least potential energy starts from a greedy build and from this many random sets of runs.
 _POTENTIAL_RANDOM_STARTS = 9
 
 
@@ -305,7 +305,7 @@ def _potential_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np
     return float((1.0 / squared).sum() / 2.0), gradient.ravel()
 
 
-def _minimum_potential(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
+def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
     """``n`` runs of least potential energy: exchanges over a sample of the region, then a search on the plain box.
 
     The sample is that of the ``"maximin"`` design: uniform points and the region's
@@ -1173,7 +1173,7 @@ def space_filling_runs(
 
 
 #: The methods that choose the runs from a sample of the region by one criterion over all the factors.
-_FROM_A_SAMPLE = {"maximin": _maximin_in_region, "minimum_potential": _minimum_potential}
+_FROM_A_SAMPLE = {"maximin": _maximin_in_region, "audze_eglais": _audze_eglais}
 
 
 def _own_criterion(
@@ -1182,7 +1182,7 @@ def _own_criterion(
     """Return the value of the criterion ``method`` searches on, for the design's metadata; none for most methods."""
     if method in ("maxpro", "fast_flexible_filling"):
         return {"maxpro_criterion": maxpro_criterion(points, n_levels=n_levels)}
-    if method == "minimum_potential":
+    if method == "audze_eglais":
         return {"potential_energy": potential_energy(points)}
     if theta is None:
         return {}
@@ -1326,7 +1326,7 @@ def space_filling_design(
         One of :data:`SPACE_FILLING_METHODS`; see the module docstring.
     constraints : list[Constraint] or None
         Inequalities in actual units (proportions for a mixture). Only the
-        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"``,
+        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"audze_eglais"``,
         ``"maximum_entropy"``, ``"maxpro"`` and ``"fast_flexible_filling"`` methods accept
         them. With categorical factors a constraint may name their levels, as in
         ``"not (catalyst == 'B' and T > 180)"``.
@@ -1352,7 +1352,7 @@ def space_filling_design(
         ``centered_l2_discrepancy``, Hickernell's *squared* centered L2 discrepancy
         ``CD^2`` of the points mapped to ``[0, 1]^k`` (lower is more uniform), as
         :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
-        ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"minimum_potential"``
+        ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"audze_eglais"``
         adds ``potential_energy``. ``"maximum_entropy"`` adds ``log_det_correlation``
         (:func:`log_det_correlation`), ``"imse"`` adds ``integrated_mse``
         (:func:`integrated_mse`), and both add ``theta``, the values used, by factor. A

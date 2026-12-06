@@ -369,7 +369,7 @@ _SPACE_FILLING = (
     "sobol",
     "halton",
     "maximin",
-    "minimum_potential",
+    "audze_eglais",
     "maximum_entropy",
     "imse",
     "maxpro",
@@ -1129,7 +1129,7 @@ def generate_design(  # noqa: PLR0913
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
-        ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maximum_entropy"``,
+        ``"halton"``, ``"maximin"``, ``"audze_eglais"``, ``"maximum_entropy"``,
         ``"imse"`` (least integrated mean squared prediction error of a Gaussian process),
         ``"maxpro"`` and ``"fast_flexible_filling"`` (``budget`` runs,
         default ``10 * k``; the last also takes categorical factors).
@@ -1265,7 +1265,7 @@ def generate_design(  # noqa: PLR0913
         ``"k_optimal"``), whose runs are selected
         from a candidate set of feasible points; by ``"mixture"`` (linear constraints
         in the proportions); and by the ``"sobol"``, ``"halton"``, ``"maximin"``,
-        ``"minimum_potential"``, ``"maximum_entropy"``, ``"maxpro"`` and
+        ``"audze_eglais"``, ``"maximum_entropy"``, ``"maxpro"`` and
         ``"fast_flexible_filling"`` space-filling designs. Other design
         types do not enforce them and set ``metadata["constraints_enforced"] = False``.
     hard_to_change : list[str] or None

@@ -61,7 +61,7 @@ sets the number of runs; the default is ``10 * k``.
 .. code-block:: python
 
    box = [Factor(name=n, low=0, high=10) for n in "ABC"]
-   methods = ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "minimum_potential"]
+   methods = ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "audze_eglais"]
    methods.append("maximum_entropy")
    methods.append("imse")
    for design_type in methods:
@@ -92,7 +92,7 @@ sets the number of runs; the default is ``10 * k``.
    * - ``maximin``
      - 1.00
      - 0.1025
-   * - ``minimum_potential``
+   * - ``audze_eglais``
      - 1.00
      - 0.1636
    * - ``maximum_entropy``
@@ -112,7 +112,7 @@ centered L2 discrepancy, ``CD^2``, the value ``scipy.stats.qmc.discrepancy`` ret
 hypercube types also guarantee that each factor's range is cut into ``n`` slices with
 one run in each, which the maximin and sequence designs do not.
 
-``"minimum_potential"`` treats the runs as charges that repel each other, and gives the
+``"audze_eglais"`` treats the runs as charges that repel each other, and gives the
 design of least potential energy: the sum over the pairs of runs of
 :math:`1 / d_{ij}^2`, with :math:`d_{ij}` the distance between two runs (Audze and Eglais,
 1977). ``"maximin"`` looks only at the closest pair, so many arrangements tie and the runs
@@ -239,7 +239,7 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
      - 0.198
    * - ``maximum_entropy``
      - 0.269
-   * - ``minimum_potential``
+   * - ``audze_eglais``
      - 0.377
 
 * **The runs stay off the faces of the box.** A run on a face spends half of what it tells
@@ -279,7 +279,7 @@ take 0.1 s, 60 runs in 6 factors 1 s, and 100 runs in 10 factors 12 s.
 Constrained regions and mixtures
 --------------------------------
 
-``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"`` and
+``"sobol"``, ``"halton"``, ``"maximin"``, ``"audze_eglais"`` and
 ``"maximum_entropy"`` also work inside a
 constrained region or a constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
 
@@ -296,7 +296,7 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
   points.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
   boundary points, by a farthest-point build followed by exchanges.
-* ``"minimum_potential"`` chooses them from the same sample, by exchanges that lower the
+* ``"audze_eglais"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
 * ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
   determinant. For a mixture, ``theta`` is per proportion squared.
