@@ -1,9 +1,11 @@
-Supersaturated and Space-Filling Designs
-========================================
+Supersaturated, Main-Effects and Space-Filling Designs
+======================================================
 
 Two families sit at opposite ends of the run budget. A supersaturated design screens
 more factors than it has runs; a space-filling design spends its runs on covering the
-region evenly, with no model in mind.
+region evenly, with no model in mind. Between them, a main-effects plan
+gives each main effect of factors with different numbers of levels its own estimate,
+in as few runs as that takes.
 
 Supersaturated designs: more factors than runs
 ----------------------------------------------
@@ -50,6 +52,91 @@ half-fractions, so Paley's construction is used wherever it exists (orders ``N``
 ``N - 1`` a prime congruent to 3 mod 4, including 12, 20, 24, 32, 44 and 60). When a
 requested run count forces fully aliased pairs, a warning names the run count that
 avoids them.
+
+Main effects of factors with different numbers of levels
+--------------------------------------------------------
+
+A screening experiment often mixes factors of two levels with a supplier of four and a
+material grade of six. The main effects are estimated independently of each other when
+every two factors show each combination of their levels equally often: an orthogonal
+array. The standard arrays (``"taguchi"``) cover a few sets of level counts.
+``"main_effects_plan"`` looks for an array for the factors given, in the number of
+runs given:
+
+.. code-block:: python
+
+   from process_improve.experiments import evaluate_design
+
+   mixed = [
+       Factor(name="supplier", type="categorical", levels=["A", "B", "C", "D"]),
+       Factor(name="grade", type="categorical", levels=["G1", "G2", "G3", "G4", "G5", "G6"]),
+       *[Factor(name=f"S{i + 1}", low=0, high=1) for i in range(11)],
+   ]
+   screen = generate_design(mixed, design_type="main_effects_plan", random_state=0)
+   print(screen.n_runs, screen.metadata["orthogonal"])                             # 24 True
+   print(round(evaluate_design(screen, model="main_effects")["d_efficiency"], 1))  # 100.0
+
+   by_model = generate_design(mixed, design_type="d_optimal", model_type="main_effects", budget=24, random_state=0)
+   print(round(evaluate_design(by_model, model="main_effects")["d_efficiency"], 1))  # 96.8
+
+The thirteen factors are orthogonal in 24 runs, the fewest in which they can be: 24 is
+the smallest multiple of 4 x 6 that holds the 20 parameters of the main-effects model.
+A D-optimal design of the same 24 runs comes close and is not orthogonal.
+
+An orthogonal array does not exist at every size. Four suppliers and a two-level
+factor need a multiple of 8 runs to show each of their 8 combinations equally often.
+In 12 runs the design is the nearest to orthogonal that the search finds, and it says
+which pairs of factors are not:
+
+.. code-block:: python
+
+   twelve = generate_design([mixed[0], *mixed[2:6]], design_type="main_effects_plan", budget=12, random_state=0)
+   reached = twelve.metadata
+   print(reached["orthogonal"], round(reached["chi_square"], 2))   # False 5.33
+   print(round(reached["chi_square_lower_bound"], 2))                # 5.33
+   print([(a, b, round(value, 2)) for a, b, value in reached["pairs_not_orthogonal"]])
+   # [('supplier', 'S1', 1.33), ('supplier', 'S2', 1.33), ('supplier', 'S3', 1.33), ('supplier', 'S4', 1.33)]
+
+The measure is Pearson's chi-square statistic of independence between two columns of
+the design: zero when the two factors are orthogonal, and larger the more the level of
+one tells about the level of the other. ``chi_square`` is its sum over the pairs of
+factors. Here each supplier has three runs, so a two-level factor is high in one or two
+of them and never in half: 4/3 is the least such a pair can have in 12 runs, and the
+four two-level factors are orthogonal to each other.
+
+``chi_square_lower_bound`` is that least value, summed over the pairs: the total when
+every pair shows its combinations as equally often as the number of runs allows. A
+design that reaches it, as this one does, is proven to be the nearest to orthogonal of
+its size. The bound is zero when the number of runs is a multiple of every pair's
+number of combinations, and a zero bound does not say that an orthogonal array exists:
+one 3-level and five 2-level factors in 12 runs have a bound of zero and no array.
+``pairwise_chi_square`` and ``least_chi_square`` in
+``process_improve.experiments.designs_main_effects`` give the measure for every pair of
+columns of any design, and the bound for any set of level counts.
+
+- **The number of runs** is a multiple of every factor's level count, so that each
+  factor uses its levels equally often, and at least the number of parameters of the
+  main-effects model. Without ``budget`` it is the fewest runs in which the factors
+  can be orthogonal. Another number is refused, with the nearest that can be used.
+- **The search** builds the columns one at a time and interchanges the levels of two
+  runs of a column while that lowers the total chi-square (Xu, 2002). A stored array
+  of that size, or a Hadamard matrix for two-level factors, is used when it holds the
+  factors.
+- **What it finds.** In each of the 16 sets of level counts tested up to 27 runs, it
+  found an orthogonal array at every one of 10 seeds. In more runs it can miss one. One
+  7-level and twelve 2-level factors in 28 runs end at a total chi-square of 2.29 at
+  every seed, and one 8-level and eight 4-level factors in 32 runs are orthogonal at 2
+  seeds in 10. ``orthogonal``, ``chi_square`` and ``pairs_not_orthogonal`` say what was
+  reached, so try another ``random_state`` when the design is not orthogonal and the
+  bound is zero. In those two cases the design that missed still had a higher
+  main-effects D-efficiency than the D-optimal design of the same runs (99.6 against
+  98.5, and 89.0 against 83.3).
+- **Time.** A design that reaches the bound is returned as soon as it is found, most
+  within a second. One that does not uses the whole search: up to 4 s at 12 runs, and
+  10 to 25 s from 28 runs on.
+- **Interactions** are not in the model. As in any main-effects design, a two-factor
+  interaction that is active biases the main effects of other factors.
+- The design has 100 runs at most.
 
 Space-filling designs: no model assumed
 ---------------------------------------

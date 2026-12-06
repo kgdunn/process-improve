@@ -357,6 +357,15 @@ def _dispatch_taguchi(
     return dispatch_taguchi(factors, kwargs.get("orthogonal_array"))
 
 
+def _dispatch_main_effects_plan(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_main_effects import main_effects_plan  # noqa: PLC0415
+
+    return main_effects_plan(factors, kwargs.get("budget"), kwargs.get("random_state"))
+
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -384,7 +393,14 @@ _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal
 #: levels, the full factorial and Taguchi arrays with the levels the design provides,
 #: and the two-level designs with two-level categorical factors.
 _CATEGORICAL_ANY_LEVELS = frozenset(
-    {"full_factorial", "taguchi", "alias_optimal", "clustered_maxpro", *_OPTIMAL_FAMILIES}
+    {
+        "full_factorial",
+        "taguchi",
+        "main_effects_plan",
+        "alias_optimal",
+        "clustered_maxpro",
+        *_OPTIMAL_FAMILIES,
+    }
 )
 _CATEGORICAL_TWO_LEVELS = frozenset({"fractional_factorial", "plackett_burman", "dsd"})
 
@@ -518,6 +534,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
     "taguchi": _dispatch_taguchi,
+    "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
     **{name: functools.partial(_dispatch_space_filling, name) for name in _SPACE_FILLING},
 }
@@ -1127,7 +1144,8 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
-        ``"taguchi"``, ``"supersaturated"``, and the
+        ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
+        orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
         ``"halton"``, ``"maximin"``, ``"audze_eglais"``, ``"maximum_entropy"``,
         ``"imse"`` (least integrated mean squared prediction error of a Gaussian process),

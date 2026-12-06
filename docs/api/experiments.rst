@@ -57,6 +57,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_mixture_process
    :members: mixture_process_design, mixture_process_model, MixtureProcessModel, ReducedRank, ReducedRankFormula, split_constraints
 
+.. automodule:: process_improve.experiments.designs_main_effects
+   :members: main_effects_plan, pairwise_chi_square, least_chi_square, least_runs
+
 .. automodule:: process_improve.experiments.designs_supersaturated
    :members: dispatch_supersaturated, hadamard, e_s2, e_s2_lower_bound, n_fully_aliased
 
