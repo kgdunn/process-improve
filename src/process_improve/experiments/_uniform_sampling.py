@@ -23,6 +23,10 @@ _REJECTION_DRAWS = 2_000_000
 #: Parallel hit-and-run chains, and the shrinkage attempts per step.
 _CHAINS = 1000
 _SHRINK_STEPS = 60
+#: A unit direction along which a limit's left side changes by less than this fraction of its gradient's
+#: length runs along the limit, which then does not cut the chord; so does one whose step in a
+#: coordinate is below this for that coordinate's bounds.
+_ALONG = 1e-12
 #: Extra points on which a fitted affine form must reproduce a constraint, and the
 #: largest dimension whose box corners are all checked as well.
 _AFFINE_CHECKS = 1024
@@ -136,11 +140,21 @@ def _spread(g: _Inequality, low: np.ndarray, high: np.ndarray) -> float:
     return largest if largest > 0 else 1.0
 
 
+def _symmetric_root(points: np.ndarray) -> np.ndarray:
+    """Return the symmetric square root of the points' scatter about their mean: their spread, as a shape.
+
+    From the singular values of the centred points: forming the covariance first would lose a
+    thickness below ``1e-8`` of the length.
+    """
+    _, lengths, axes = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)
+    return (axes.T * lengths) @ axes
+
+
 def _box_chord(x: np.ndarray, d: np.ndarray, low: np.ndarray, high: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per row, the range of ``t`` for which ``x + t d`` stays inside the bounds ``[low, high]``."""
     with np.errstate(divide="ignore", invalid="ignore"):
         t1, t2 = (low - x) / d, (high - x) / d
-    moving = d != 0
+    moving = np.abs(d) > _ALONG
     return (
         np.where(moving, np.minimum(t1, t2), -np.inf).max(axis=1),
         np.where(moving, np.maximum(t1, t2), np.inf).min(axis=1),
@@ -158,7 +172,9 @@ class UniformSampler:
 
     Each hit-and-run step picks a random direction, drawn from the shape of the points
     known to lie in the region, and a uniform point on the chord through the current
-    point. The chord is cut exactly by the bounds and by every
+    point. The steps take turns between two such shapes, so that a region that is thin,
+    or flat (``A + B >= 0.3`` with ``A + B <= 0.3``), is covered as well: see
+    :meth:`_direction_shapes`. The chord is cut exactly by the bounds and by every
     affine constraint (``a @ x <= b`` limits ``t`` in closed form); only non-linear
     constraints are handled by shrinking the interval after a miss, as in Neal's
     slice sampler, which keeps the uniform distribution invariant even on a
@@ -227,6 +243,7 @@ class UniformSampler:
         k = len(self.bounds[0])
         self._a = np.array([a for a, _ in rows]).reshape(len(rows), k)
         self._b = np.array([b for _, b in rows])
+        self._along = _ALONG * np.linalg.norm(self._a, axis=1)
         widen = np.ones(len(self.inequalities)) if self.tolerances is None else np.asarray(self.tolerances, dtype=float)
         self._reach = _TOL * widen.reshape(len(self.inequalities))
         self._nonlinear = [
@@ -287,13 +304,14 @@ class UniformSampler:
             return found[:n]
         points = self._known_points(found)
         x = self._starts(found, points, rng, min(_CHAINS, n))
-        shape = self._direction_shape(points)
+        reaching, spread = self._direction_shapes(points)
+        shapes = itertools.cycle([(reaching, []), (spread, self._piece_shapes(points))])
         for _ in range(20 * x.shape[1] + 100):  # burn-in, away from the seeds
-            x = self._step(x, rng, shape)
+            x = self._step(x, rng, *next(shapes))
         collected: list[np.ndarray] = []
         while sum(len(c) for c in collected) < n:
             for _ in range(x.shape[1]):  # thin by the dimension
-                x = self._step(x, rng, shape)
+                x = self._step(x, rng, *next(shapes))
             collected.append(x.copy())
         return np.vstack(collected)[:n]
 
@@ -336,36 +354,65 @@ class UniformSampler:
         picked = points[rng.integers(len(points), size=n_chains)]
         return np.where(self.feasible(mixed)[:, None], mixed, picked)
 
-    def _direction_shape(self, points: np.ndarray) -> np.ndarray:
-        """Return the square root of the covariance the step directions are drawn with: the known points' spread.
+    def _direction_shapes(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Return two square roots of a covariance the step directions are drawn with, used in turn.
 
         Isotropic directions mix very slowly in a long, thin region, since almost every
         chord is short. Drawing them from the region's own shape (here, the covariance
         of the points known to lie in it) rounds the region, so most chords run along
         it. Any fixed direction distribution that gives ``d`` and ``-d`` the same weight
-        leaves the uniform distribution invariant. A small isotropic part keeps every
-        direction possible, and makes the matrix positive definite.
+        leaves the uniform distribution invariant, and so does taking turns between two.
 
-        The square root is the Cholesky factor: any ``L`` with ``L @ L.T`` equal to the
-        covariance gives the same Gaussian directions, and this one is unique, so the
-        chains do not depend on the signs an eigensolver happens to return. (Eigenvectors'
-        signs differed between native LAPACK and Pyodide, and averages over the samples
-        differed in the third or fourth figure.) The chains still magnify differences in
-        the last bit of the platforms' linear algebra: in 6 or more factors their points
-        drift apart, by up to about 0.002 in coded units over thousands of steps, and
-        averages over them agree to about 7 to 11 figures.
+        The first shape adds a small isotropic part to the covariance, which keeps every
+        direction possible: the known points may not span the region. Its steps cross a
+        thin region, but hardly move along one thinner than about 3% of its length, and
+        not at all in a flat one, where a direction that leaves the plane has a chord of
+        length zero. (With this shape alone the chains stayed at their starts there, which
+        are not uniform: on four components with ``A + B`` held at 0.3, the mean of
+        ``A**2`` was 0.024 where the uniform distribution has 0.030.)
+
+        The second shape is the known points' spread alone, so its directions are as thin
+        as the region is, however thin, and lie in a flat region's plane. A flat region is
+        covered as far as the known points span it; the region's extreme vertices do.
+
+        The first square root is the Cholesky factor, and the second is the symmetric
+        square root (:func:`_symmetric_root`). Both are unique, so the chains
+        do not depend on the signs an eigensolver happens to return. (Eigenvectors' signs
+        differed between native LAPACK and Pyodide, and averages over the samples differed
+        in the third or fourth figure.) The chains still magnify differences in the last bit
+        of the platforms' linear algebra: in 6 or more factors their points drift apart, by
+        up to about 0.002 in coded units over thousands of steps, and averages over them
+        agree to about 7 to 11 figures.
         """
         k = points.shape[1]
         cov = np.cov(points, rowvar=False).reshape(k, k) if len(points) > 1 else np.zeros((k, k))
         scale = float(np.trace(cov)) / k
         if not np.isfinite(scale) or scale <= 0:
-            return np.eye(k)
-        return np.linalg.cholesky(cov + 1e-3 * scale * np.eye(k))
+            return np.eye(k), np.eye(k)
+        return np.linalg.cholesky(cov + 1e-3 * scale * np.eye(k)), _symmetric_root(points)
+
+    def _piece_shapes(self, points: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Return, for each set of coordinates left out among the known points, that set and its points' spread.
+
+        A region with ``gaps`` is made of pieces, and a piece can be flat where the region as
+        a whole is not: with ``T + U + 0.1 W`` held at 1 and ``W`` left out, ``T + U`` is held
+        at 1. A direction from the spread of all the known points, with its step in ``W`` set
+        to 0, leaves that line. So a chain's second shape is the spread of the known points
+        of the piece it is on. A piece without known points keeps the shape of them all.
+        """
+        if not len(self._gap_columns):
+            return []
+        out = self._left_out(points)
+        patterns = np.unique(out, axis=0)
+        return [(pattern, _symmetric_root(points[np.all(out == pattern, axis=1)])) for pattern in patterns]
 
     def _chord(self, x: np.ndarray, d: np.ndarray, low: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """Range of ``t`` keeping ``x + t d`` inside the bounds and every affine constraint.
 
         ``low`` replaces the lower bounds, per chain: a coordinate in use stays at or above its minimum.
+        ``d`` has length 1. A limit that ``d`` runs along (see ``_ALONG``) does not cut the chord: in a
+        flat region the limits that make it flat have no slack, and the rounding of a direction in
+        their plane would otherwise cut every chord to nothing.
         """
         t_lo, t_hi = _box_chord(x, d, self.bounds[0] if low is None else low, self.bounds[1])
         if len(self._b):
@@ -373,16 +420,26 @@ class UniformSampler:
             slack = np.maximum(self._b - x @ self._a.T, 0.0)
             with np.errstate(divide="ignore", invalid="ignore"):
                 limit = slack / rate
-            t_hi = np.minimum(t_hi, np.where(rate > 0, limit, np.inf).min(axis=1))
-            t_lo = np.maximum(t_lo, np.where(rate < 0, limit, -np.inf).max(axis=1))
+            t_hi = np.minimum(t_hi, np.where(rate > self._along, limit, np.inf).min(axis=1))
+            t_lo = np.maximum(t_lo, np.where(rate < -self._along, limit, -np.inf).max(axis=1))
         return np.minimum(t_lo, 0.0), np.maximum(t_hi, 0.0)
 
-    def _step(self, x: np.ndarray, rng: np.random.Generator, shape: np.ndarray) -> np.ndarray:
+    def _step(
+        self, x: np.ndarray, rng: np.random.Generator, shape: np.ndarray, pieces: list[tuple[np.ndarray, np.ndarray]]
+    ) -> np.ndarray:
         """Move every chain once: a random direction, a uniform point on its chord, shrinking on a miss.
 
-        Directions are Gaussian with covariance ``shape @ shape.T`` (see :meth:`_direction_shape`).
+        Directions are Gaussian with covariance ``shape @ shape.T`` (see :meth:`_direction_shapes`),
+        or with the shape in ``pieces`` for the set of coordinates the chain leaves out (see
+        :meth:`_piece_shapes`). A step keeps that set, so a move and its reverse are as likely.
         """
-        d = rng.standard_normal(x.shape) @ shape.T
+        draws = rng.standard_normal(x.shape)
+        d = draws @ shape.T
+        if pieces:
+            out = self._left_out(x)
+            for pattern, mine in pieces:
+                rows = np.all(out == pattern, axis=1)
+                d[rows] = draws[rows] @ mine.T
         if self.on_simplex:
             d -= d.mean(axis=1, keepdims=True)  # stay on the plane where the proportions sum to 1
         low = self.bounds[0]

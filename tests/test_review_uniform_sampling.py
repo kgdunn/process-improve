@@ -95,19 +95,30 @@ def test_a_constraint_undefined_somewhere_in_the_box_is_not_affine(g) -> None:
         assert _affine_form(g, -np.ones(2), np.ones(2)) is None
 
 
-def test_the_step_directions_use_the_unique_square_root_of_their_covariance() -> None:
+def test_the_step_directions_use_unique_square_roots_of_their_covariances() -> None:
     """Eigenvectors of the covariance have no fixed sign, and native LAPACK and Pyodide chose differently.
 
     The chains then took different steps from the same starts, and compare_designs(region=) gave a
     different I in the browser for a region thinner than about 1% of the box. The Cholesky factor
-    (lower triangular, positive diagonal) is the one square root both platforms agree on.
+    (lower triangular, positive diagonal) is the one square root both platforms agree on, and so is
+    the symmetric square root, which the second shape is.
     """
     points = np.random.default_rng(3).normal(size=(200, 4)) @ np.array(
         [[1.0, 0.3, 0.0, 0.2], [0.0, 0.5, 0.1, 0.0], [0.0, 0.0, 0.2, 0.05], [0.0, 0.0, 0.0, 0.01]]
     )
     sampler = UniformSampler([], (-np.ones(4), np.ones(4)), lambda m: np.zeros((m, 4)))
-    shape = sampler._direction_shape(points)
+    shape, spread = sampler._direction_shapes(points)
     cov = np.cov(points, rowvar=False)
     np.testing.assert_allclose(shape @ shape.T, cov + 1e-3 * np.trace(cov) / 4 * np.eye(4), rtol=1e-12, atol=1e-15)
     np.testing.assert_array_equal(np.triu(shape, 1), 0.0)
     assert np.all(np.diag(shape) > 0)
+    # The second shape: the points' spread alone, as its symmetric square root (the scale does not matter).
+    np.testing.assert_allclose(spread @ spread.T, cov * (len(points) - 1), rtol=1e-10, atol=1e-15)
+    np.testing.assert_allclose(spread, spread.T, rtol=0, atol=1e-13)
+
+
+def test_one_known_point_gives_two_round_shapes() -> None:
+    """With no spread to read a shape from, both shapes are the identity: isotropic directions."""
+    sampler = UniformSampler([], (-np.ones(3), np.ones(3)), lambda m: np.zeros((m, 3)))
+    for shape in sampler._direction_shapes(np.zeros((1, 3))):
+        np.testing.assert_array_equal(shape, np.eye(3))
