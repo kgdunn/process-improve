@@ -71,7 +71,6 @@ from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
 from scipy.special import logsumexp
 from scipy.stats import qmc
-from threadpoolctl import threadpool_limits
 
 from process_improve._random import check_random_state
 from process_improve.experiments.designs_utils import categorical_codes
@@ -593,6 +592,9 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
+    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
+    from threadpoolctl import threadpool_limits  # noqa: PLC0415
+
     on_box = region.kind == "box" and not region.is_constrained
 
     greedy = _RunsInASample(pool, theta, n)
