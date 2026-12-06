@@ -58,6 +58,11 @@ with one ``generate_design`` call.
      - ``"taguchi"``
      - Strength 2: every pair of columns balanced
      - ``TestTaguchi``
+   * - Main-effects plan, factors of any level counts
+     - ``"main_effects_plan"``
+     - An orthogonal array where one is known to exist; else the least total
+       chi-square between the columns, against a lower bound worked in the test
+     - ``tests/test_main_effects_plan.py``
    * - Box-Behnken
      - ``"box_behnken"``
      - Published run counts (Box and Behnken 1960), including the 6- and

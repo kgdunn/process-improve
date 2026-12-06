@@ -1,0 +1,518 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+
+"""Main-effects plans for factors of several level counts.
+
+The chi-square measure is checked against scipy's. The search's criterion is checked against
+its definition, pair of runs by pair of runs, and against the chi-square it stands for. The
+designs are checked three ways: an orthogonal array is found where one is known to exist (and
+its balance is counted in the test); where the number of runs rules one out, the design reaches
+a lower bound worked out in the test; and where no array exists for another reason, the test
+proves that by listing every candidate column.
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pytest
+from scipy.stats import chi2_contingency
+
+from process_improve.experiments import designs_main_effects as module
+from process_improve.experiments import evaluate_design, generate_design
+from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
+from process_improve.experiments.designs_main_effects import (
+    _agreement,
+    _interchanged,
+    _j2_excess,
+    _least_cost,
+    least_chi_square,
+    least_runs,
+    main_effects_plan,
+    pairwise_chi_square,
+)
+from process_improve.experiments.factor import Factor
+
+TYPE = "main_effects_plan"
+
+
+def factors_of(n_levels: list[int]) -> list[Factor]:
+    """Return one categorical factor for each level count."""
+    return [
+        Factor(name=f"F{i + 1}", type="categorical", levels=[f"L{level}" for level in range(count)])
+        for i, count in enumerate(n_levels)
+    ]
+
+
+def levels_of(coded: np.ndarray) -> np.ndarray:
+    """Return each column's levels as whole numbers from 0."""
+    return np.column_stack([np.unique(column, return_inverse=True)[1] for column in coded.T])
+
+
+def is_orthogonal(coded: np.ndarray) -> bool:
+    """Whether every two columns show every combination of their levels, each equally often."""
+    levels = levels_of(coded)
+    for a, b in itertools.combinations(range(levels.shape[1]), 2):
+        _, counts = np.unique(levels[:, [a, b]], axis=0, return_counts=True)
+        if len(counts) != (levels[:, a].max() + 1) * (levels[:, b].max() + 1) or len(set(counts)) != 1:
+            return False
+    return True
+
+
+def weighted_agreement(levels: np.ndarray) -> np.ndarray:
+    """Return delta from its definition: for each two runs, the level counts of the factors they agree on."""
+    n_levels = levels.max(axis=0) + 1
+    n = len(levels)
+    delta = np.zeros((n, n), dtype=np.int64)
+    for i, j in itertools.permutations(range(n), 2):
+        delta[i, j] = sum(n_levels[k] for k in range(levels.shape[1]) if levels[i, k] == levels[j, k])
+    return delta
+
+
+def random_balanced(n: int, n_levels: list[int], rng: np.random.Generator) -> np.ndarray:
+    """Return ``n`` runs in which each column uses its levels equally often, in random order."""
+    return np.column_stack([rng.permutation(np.repeat(np.arange(count), n // count)) for count in n_levels])
+
+
+def least_chi_square_of_a_pair(n: int, s: int, t: int) -> float:
+    """Return the least chi-square two columns of ``s`` and ``t`` levels can have in ``n`` runs.
+
+    The statistic is a convex function of the ``s t`` counts, which add up to ``n``, so it is least
+    when the counts are as equal as whole numbers can be: 0 when ``n`` is a multiple of ``s t``.
+    """
+    low, extra = divmod(n, s * t)
+    expected = n / (s * t)
+    return (extra * (low + 1 - expected) ** 2 + (s * t - extra) * (low - expected) ** 2) / expected
+
+
+# ---------------------------------------------------------------------------
+# The measure
+# ---------------------------------------------------------------------------
+
+
+def test_the_chi_square_is_scipys():
+    rng = np.random.default_rng(0)
+    design = np.column_stack([rng.integers(0, count, 40) for count in (2, 3, 4, 5)])
+    ours = pairwise_chi_square(design)
+    for a, b in itertools.combinations(range(4), 2):
+        table = np.zeros((design[:, a].max() + 1, design[:, b].max() + 1))
+        np.add.at(table, (design[:, a], design[:, b]), 1)
+        assert ours[a, b] == pytest.approx(chi2_contingency(table, correction=False)[0], rel=1e-12)
+    assert np.array_equal(ours, ours.T)
+    assert not ours.diagonal().any()
+
+
+def test_the_chi_square_by_hand():
+    """Two two-level columns in 12 runs that agree in 8: counts 4, 2, 2, 4 against 3 expected in each cell."""
+    first = np.repeat([0, 1], 6)
+    second = np.array([0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1])
+    assert pairwise_chi_square(np.column_stack([first, second]))[0, 1] == pytest.approx(4 / 3)
+
+
+def test_the_chi_square_is_zero_for_a_full_factorial_and_takes_labels():
+    design = np.array(list(itertools.product("abc", ["low", "high"], "xy")))
+    assert not pairwise_chi_square(design).any()
+
+
+def test_the_chi_square_is_zero_when_unequal_counts_are_in_proportion():
+    """Orthogonal without balance: 2 of each ``b`` level at one ``a`` level, 4 of each at the other."""
+    design = np.array([(a, b) for a, copies in ((0, 1), (1, 2)) for b in (0, 0, 1, 1) for _ in range(copies)])
+    assert pairwise_chi_square(design)[0, 1] == 0
+
+
+@pytest.mark.parametrize("design", [np.arange(4), np.empty((0, 3)), np.zeros((2, 2, 2))])
+def test_the_chi_square_takes_a_table_of_runs(design):
+    with pytest.raises(ValueError, match="two-dimensional"):
+        pairwise_chi_square(design)
+
+
+# ---------------------------------------------------------------------------
+# The search's criterion
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("n", "n_levels"), [(12, [3, 2, 2, 2]), (12, [4, 3, 2, 2]), (24, [6, 4, 3, 2, 2]), (18, [3, 3, 3, 2])]
+)
+def test_j2_above_its_bound_is_the_runs_times_the_chi_square(n, n_levels):
+    """The identity the search rests on, for random balanced columns, with delta from its definition."""
+    rng = np.random.default_rng(n)
+    for _ in range(5):
+        levels = random_balanced(n, n_levels, rng)
+        excess = _j2_excess(weighted_agreement(levels), n_levels)
+        assert excess == pytest.approx(n * np.triu(pairwise_chi_square(levels)).sum(), rel=1e-12)
+
+
+def test_j2_is_at_its_bound_for_an_orthogonal_array():
+    full = np.array(list(itertools.product(range(4), range(3), range(2))))
+    assert _j2_excess(weighted_agreement(full), [4, 3, 2]) == 0
+
+
+@pytest.mark.parametrize(
+    ("n", "n_levels"), [(12, [4, 3, 2, 2]), (18, [6, 3, 2]), (24, [6, 4, 3, 2]), (30, [5, 3, 2, 2])]
+)
+def test_a_columns_cost_is_its_least_plus_its_chi_squares(n, n_levels):
+    """The cost from its definition, for random balanced columns, against the chi-squares with the others."""
+    rng = np.random.default_rng(n)
+    levels = random_balanced(n, n_levels, rng)
+    chi_square = pairwise_chi_square(levels)
+    for j, count in enumerate(n_levels):
+        column = levels[:, j]
+        others = weighted_agreement(np.delete(levels, j, axis=1))
+        cost = int((others * (column[:, None] == column[None, :]))[~np.eye(n, dtype=bool)].sum())
+        least = sum(least_chi_square_of_a_pair(n, count, other) for k, other in enumerate(n_levels) if k != j)
+        above = n / count * (chi_square[j].sum() - least)
+        assert cost - _least_cost(n, n_levels, j) == pytest.approx(above, abs=1e-9)
+        assert above >= -1e-9
+
+
+@pytest.mark.parametrize("n", [6, 8, 10, 12, 18, 20, 24, 30, 36, 60])
+def test_the_least_chi_square_is_that_of_counts_as_equal_as_can_be(n):
+    n_levels = [count for count in (2, 2, 3, 4, 5, 6) if n % count == 0]
+    by_pairs = sum(least_chi_square_of_a_pair(n, s, t) for s, t in itertools.combinations(n_levels, 2))
+    assert least_chi_square(n, n_levels) == pytest.approx(by_pairs, abs=1e-12)
+
+
+def test_no_two_columns_of_six_runs_go_under_the_least_chi_square():
+    """Every pair of a balanced 3-level and a balanced 2-level column, and of two 2-level columns, in 6 runs."""
+    threes = set(itertools.permutations([0, 0, 1, 1, 2, 2]))
+    twos = set(itertools.permutations([0, 0, 0, 1, 1, 1]))
+    for first, second, n_levels in ((threes, twos, [3, 2]), (twos, twos, [2, 2])):
+        found = min(pairwise_chi_square(np.column_stack([a, b]))[0, 1] for a in first for b in second)
+        assert found == pytest.approx(least_chi_square(6, n_levels))
+    assert least_chi_square(6, [3, 2]) == 0
+    assert least_chi_square(6, [2, 2]) == pytest.approx(2 / 3)
+
+
+def test_the_agreement_of_a_column():
+    assert _agreement(np.array([0, 1, 0, 2])).tolist() == [[0, 0, 1, 0], [0, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]]
+
+
+def test_an_interchange_lowers_the_cost_and_none_is_left():
+    """The cost from its definition; no interchange of two runs lowers it at the end; J2 has not risen."""
+    rng = np.random.default_rng(3)
+    n, others, count = 12, [3, 2, 2], 2
+    levels = random_balanced(n, others, rng)
+    delta = weighted_agreement(levels)
+    start = rng.permutation(np.repeat(np.arange(count), n // count))
+
+    def cost(column: np.ndarray) -> int:
+        return int((delta * (column[:, None] == column[None, :]))[~np.eye(n, dtype=bool)].sum())
+
+    def excess(column: np.ndarray) -> int:
+        return _j2_excess(weighted_agreement(np.column_stack([levels, column])), [*others, count])
+
+    column, reported = _interchanged(delta, start, count)
+    assert reported == cost(column) <= cost(start)
+    assert sorted(column) == sorted(start)
+    assert excess(column) <= excess(start)
+    # J2 moves with the cost: by the column's level count times the change in cost
+    assert excess(start) - excess(column) == count * (cost(start) - cost(column))
+    for a, b in itertools.combinations(range(n), 2):
+        swapped = column.copy()
+        swapped[[a, b]] = swapped[[b, a]]
+        assert cost(swapped) >= cost(column)
+
+
+# ---------------------------------------------------------------------------
+# The number of runs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("n_levels", "runs"),
+    [
+        ([2], 2),
+        ([2] * 7, 8),  # 8 parameters, and a multiple of 4
+        ([2] * 8, 12),
+        ([3] * 4, 9),
+        ([3] * 5, 18),  # 11 parameters, and a multiple of 9
+        ([3, 2], 6),
+        ([5, 3, 2], 30),
+        ([4, 6, *[2] * 11], 24),  # the multiple of 24 that holds the 20 parameters
+        ([4, 6, *[2] * 15], 24),  # 24 parameters
+        ([4, 6, *[2] * 16], 48),  # 25 parameters
+    ],
+)
+def test_the_fewest_runs_that_can_be_orthogonal(n_levels, runs):
+    assert least_runs(n_levels) == runs
+
+
+def test_the_default_is_the_fewest_runs_that_can_be_orthogonal():
+    coded, _ = main_effects_plan(factors_of([4, 3, 2, 2]), random_state=0)
+    assert len(coded) == least_runs([4, 3, 2, 2]) == 24
+
+
+# ---------------------------------------------------------------------------
+# Orthogonal arrays that are known to exist
+# ---------------------------------------------------------------------------
+
+#: Runs and level counts for which the package stores no array. That one exists is shown by finding it.
+KNOWN_ARRAYS = [
+    (8, [4, 2, 2, 2, 2]),
+    (12, [3, 2, 2, 2, 2]),
+    (12, [6, 2, 2]),
+    (16, [4, 4, 4, 2, 2, 2, 2, 2, 2]),
+    (16, [4, *[2] * 12]),
+    (20, [5, *[2] * 8]),
+    (24, [4, 6, *[2] * 11]),
+    (24, [12, *[2] * 12]),
+    (24, [6, *[2] * 14]),
+    (24, [4, 3, *[2] * 13]),
+    (27, [9, *[3] * 9]),
+]
+
+
+@pytest.mark.parametrize(("n", "n_levels"), KNOWN_ARRAYS)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_an_orthogonal_array_is_found_where_one_exists(n, n_levels, seed):
+    coded, metadata = main_effects_plan(factors_of(n_levels), n, random_state=seed)
+    assert coded.shape == (n, len(n_levels))
+    assert is_orthogonal(coded)  # counted here, not read from the metadata
+    assert metadata["orthogonal"] is True
+    assert metadata["chi_square"] == 0
+    assert metadata["pairs_not_orthogonal"] == []
+    assert "orthogonal_array" not in metadata
+
+
+@pytest.mark.slow
+def test_the_issues_example_has_full_d_efficiency_where_the_d_optimal_design_does_not():
+    """One 4-level, one 6-level and eleven 2-level factors in 24 runs (#1594)."""
+    factors = factors_of([4, 6, *[2] * 11])
+    ours = generate_design(factors, design_type=TYPE, budget=24, random_state=0)
+    optimal = generate_design(factors, design_type="d_optimal", model_type="main_effects", budget=24, random_state=0)
+    assert evaluate_design(ours, model="main_effects")["d_efficiency"] == pytest.approx(100.0)
+    assert evaluate_design(optimal, model="main_effects")["d_efficiency"] < 99.0
+
+
+# ---------------------------------------------------------------------------
+# Where no orthogonal array can exist
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("n", "n_levels", "least"),
+    [
+        (6, [3, 2, 2], 2 / 3),
+        (6, [3, 2, 2, 2], 2.0),
+        (10, [5, 2, 2, 2], 1.2),
+        (12, [4, 3, 2, 2, 2], 4.0),
+        (12, [4, 3, 2, 2, 2, 2], 16 / 3),
+        (14, [7, 2, 2, 2], 6 / 7),
+        (18, [6, 3, 2, 2], 38 / 9),
+        (20, [5, 4, 2, 2, 2], 2.4),
+        (30, [5, 3, 2, 2, 2], 0.4),
+    ],
+)
+def test_the_design_reaches_the_least_chi_square_the_number_of_runs_allows(n, n_levels, least):
+    """Each pair of columns has the least chi-square it could have alone, so no design has a smaller total."""
+    bound = sum(least_chi_square_of_a_pair(n, s, t) for s, t in itertools.combinations(n_levels, 2))
+    assert bound == pytest.approx(least)
+    for seed in (0, 1):
+        coded, metadata = main_effects_plan(factors_of(n_levels), n, random_state=seed)
+        assert metadata["chi_square"] == pytest.approx(bound)
+        assert metadata["chi_square_lower_bound"] == pytest.approx(bound)
+        assert metadata["orthogonal"] is False
+        assert np.triu(pairwise_chi_square(coded)).sum() == pytest.approx(bound)
+
+
+def most_orthogonal_two_level_columns(n: int, first_levels: int) -> int:
+    """Return the most two-level columns an ``n``-run orthogonal array can have beside one of ``first_levels``.
+
+    By listing: the balanced two-level columns orthogonal to the first column, and then the largest
+    set of them that are orthogonal to each other.
+    """
+    block = n // first_levels
+    in_a_block = [c for c in itertools.product((0, 1), repeat=block) if sum(c) * 2 == block]
+    columns = np.array([np.concatenate(choice) for choice in itertools.product(in_a_block, repeat=first_levels)])
+    signs = 2 * columns - 1
+    orthogonal = (signs @ signs.T) == 0
+
+    def largest(chosen: list[int], candidates: np.ndarray) -> int:
+        if not len(candidates):
+            return len(chosen)
+        best = len(chosen)
+        for position, column in enumerate(candidates):
+            later = candidates[position + 1 :]
+            best = max(best, largest([*chosen, column], later[orthogonal[column, later]]))
+        return best
+
+    # Every array can be put in a form with a given first two-level column, so one start is enough.
+    return largest([0], np.flatnonzero(orthogonal[0]))
+
+
+@pytest.mark.parametrize(
+    ("first_levels", "most", "asked", "pairs"),
+    [
+        (3, 4, 5, 1),  # one more than the most: at least one pair is not orthogonal
+        (3, 4, 6, 2),  # two more: with one such pair only, dropping one of its columns would leave five orthogonal
+        (6, 2, 3, 1),
+        (6, 2, 4, 2),
+    ],
+)
+def test_twelve_runs_with_more_two_level_columns_than_an_array_holds(first_levels, most, asked, pairs):
+    """The design has the fewest pairs that are not orthogonal, each at the least a pair can have, 4/3.
+
+    A pair of balanced two-level columns in 12 runs that is not orthogonal has a chi-square of 4/3 or
+    more, and a two-level column not orthogonal to the first column has more than that.
+    """
+    assert most_orthogonal_two_level_columns(12, first_levels) == most
+    _, metadata = main_effects_plan(factors_of([first_levels, *[2] * asked]), 12, random_state=0)
+    assert metadata["chi_square"] == pytest.approx(pairs * 4 / 3)
+    assert metadata["chi_square_lower_bound"] == 0  # not reached: 12 is a multiple of each pair's combinations
+    assert [value for _, _, value in metadata["pairs_not_orthogonal"]] == pytest.approx([4 / 3] * pairs)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_a_saturated_design_of_twelve_runs_is_what_the_search_finds(seed):
+    """One 3-level and nine 2-level factors: 12 parameters in 12 runs. Pinned, not proven to be the least.
+
+    No orthogonal array holds them (four two-level columns at most, see above). The search ends at a
+    total of 28/3 from every seed, in a design that estimates every main effect.
+    """
+    coded, metadata = main_effects_plan(factors_of([3, *[2] * 9]), 12, random_state=seed)
+    assert metadata["chi_square"] == pytest.approx(28 / 3)
+    assert metadata["orthogonal"] is False
+    assert np.linalg.matrix_rank(np.column_stack([np.ones(12), coded[:, 0] ** 2, coded])) == 12
+
+
+# ---------------------------------------------------------------------------
+# Arrays the package holds
+# ---------------------------------------------------------------------------
+
+
+def test_a_stored_array_of_that_size_is_used():
+    """One 2-level and seven 3-level factors in 18 runs: Taguchi's L18, with no search."""
+    factors = factors_of([2, *[3] * 7])
+    coded, metadata = main_effects_plan(factors, 18)
+    taguchi = generate_design(factors, design_type="taguchi").metadata
+    assert metadata["orthogonal_array"] == taguchi["orthogonal_array"] == "L18(6^1 3^6)"
+    assert metadata["columns"] == taguchi["columns"]
+    assert metadata["orthogonal"] is True
+    assert is_orthogonal(coded)
+
+
+def test_two_level_factors_take_a_hadamard_matrix():
+    """Nineteen two-level factors in 20 runs: no stored array has 20 runs."""
+    coded, metadata = main_effects_plan([Factor(name=f"x{i}", low=0, high=1) for i in range(19)], 20)
+    assert set(np.unique(coded)) == {-1.0, 1.0}
+    assert (coded.T @ coded == 20 * np.eye(19)).all()
+    assert metadata["orthogonal"] is True
+    assert "construction" in metadata
+
+
+def test_two_level_factors_in_a_number_of_runs_that_is_no_multiple_of_four_are_searched():
+    coded, metadata = main_effects_plan(factors_of([2] * 5), 6, random_state=0)
+    assert coded.shape == (6, 5)
+    assert metadata["chi_square"] == pytest.approx(10 * least_chi_square_of_a_pair(6, 2, 2))
+
+
+# ---------------------------------------------------------------------------
+# Through generate_design
+# ---------------------------------------------------------------------------
+
+MIXED = [
+    Factor(name="T", low=100, high=200, levels=[100, 120, 200]),
+    Factor(name="catalyst", type="categorical", levels=["a", "b", "c", "d"]),
+    Factor(name="P", low=1, high=5),
+]
+
+
+def test_the_runs_are_in_the_factors_own_units_and_levels():
+    design = generate_design(MIXED, design_type=TYPE, budget=12, random_state=0)
+    sheet = design.design_actual
+    assert len(sheet) == 12
+    assert sheet["T"].value_counts().to_dict() == {100.0: 4, 120.0: 4, 200.0: 4}
+    assert sheet["catalyst"].value_counts().to_dict() == dict.fromkeys("abcd", 3)
+    assert sheet["P"].value_counts().to_dict() == {1.0: 6, 5.0: 6}
+    # 12 runs are no multiple of the 8 that a 4-level and a 2-level factor take
+    assert design.metadata["pairs_not_orthogonal"] == [("catalyst", "P", pytest.approx(4 / 3))]
+    assert design.metadata["chi_square"] == design.metadata["chi_square_lower_bound"] == pytest.approx(4 / 3)
+
+
+def test_a_continuous_factors_levels_are_coded_from_its_range():
+    coded, _ = main_effects_plan(MIXED, 12, random_state=0)
+    assert sorted(set(coded[:, 0])) == pytest.approx([-1.0, -0.6, 1.0])
+    assert sorted(set(coded[:, 2])) == [-1.0, 1.0]
+
+
+def test_the_same_seed_gives_the_same_design_and_another_seed_another():
+    factors = factors_of([4, 6, 2, 2, 2])
+    first = generate_design(factors, design_type=TYPE, random_state=5).design_actual
+    again = generate_design(factors, design_type=TYPE, random_state=5).design_actual
+    other = generate_design(factors, design_type=TYPE, random_state=6).design_actual
+    assert first.equals(again)
+    assert not first.equals(other)
+
+
+def test_replicates_repeat_the_design():
+    design = generate_design(factors_of([3, 2, 2]), design_type=TYPE, budget=24, n_replicates=2, random_state=0)
+    assert len(design.design_actual) == 24
+    assert design.metadata["orthogonal"] is True
+
+
+def test_the_tool_makes_the_design():
+    spec = GenerateDesignInput(
+        factors=[
+            {"name": "A", "type": "categorical", "levels": ["p", "q", "r"]},
+            {"name": "B", "low": 0, "high": 1},
+            {"name": "C", "low": 0, "high": 1},
+        ],
+        design_type=TYPE,
+        budget=12,
+    )
+    result = generate_design_tool(spec)
+    assert result["n_runs"] == 12
+    assert result["design_type"] == TYPE
+
+
+# ---------------------------------------------------------------------------
+# Refusals
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("budget", "said"),
+    [
+        (10, "multiple of 12 runs.*at least 8 runs.*Got 10; the nearest it can be is 12"),
+        (30, "Got 30; the nearest it can be is 24 or 36"),
+        (6, "Got 6; the nearest it can be is 12"),
+        (12.5, "whole number"),
+        (True, "whole number"),
+        (108, "up to 100 runs; 108 were asked for"),
+    ],
+)
+def test_a_number_of_runs_that_cannot_be_used_is_refused_with_the_nearest(budget, said):
+    with pytest.raises(ValueError, match=said):
+        main_effects_plan(factors_of([4, 3, 2, 2]), budget)
+
+
+def test_fewer_runs_than_parameters_are_refused():
+    with pytest.raises(ValueError, match=r"at least 12 runs.*Got 8; the nearest it can be is 12"):
+        generate_design(factors_of([2] * 11), design_type=TYPE, budget=8)
+
+
+def test_a_mixture_component_is_refused():
+    blend = [Factor(name="A", type="mixture", low=0, high=1), Factor(name="B", type="mixture", low=0, high=1)]
+    with pytest.raises(ValueError, match="mixture"):
+        main_effects_plan(blend)
+
+
+def test_center_points_are_refused():
+    with pytest.raises(ValueError, match="does not add center points"):
+        generate_design(factors_of([3, 2, 2]), design_type=TYPE, n_center_points=2)
+
+
+def test_a_search_that_estimates_no_main_effect_says_so(monkeypatch):
+    monkeypatch.setattr(module, "_estimates_every_main_effect", lambda *_: False)
+    with pytest.raises(ValueError, match="No design of 6 runs was found"):
+        main_effects_plan(factors_of([3, 2, 2]), 6, random_state=0)
+
+
+def test_main_effects_that_cannot_all_be_estimated_are_seen():
+    """Two columns that are the same up to their labels leave the model one short of full rank."""
+    twice = np.array([[0, 0], [0, 0], [1, 1], [1, 1]])
+    crossed = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+    assert not module._estimates_every_main_effect(twice, [2, 2])
+    assert module._estimates_every_main_effect(crossed, [2, 2])

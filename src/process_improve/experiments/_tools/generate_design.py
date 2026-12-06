@@ -46,6 +46,7 @@ class GenerateDesignInput(BaseModel):
             "alias_optimal",
             "mixture",
             "taguchi",
+            "main_effects_plan",
             "supersaturated",
             "latin_hypercube",
             "maximin_lhs",
