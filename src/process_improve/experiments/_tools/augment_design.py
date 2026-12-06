@@ -34,6 +34,7 @@ class AugmentDesignInput(BaseModel):
         "add_center_points",
         "add_axial_points",
         "add_runs_optimal",
+        "add_runs_space_filling",
         "upgrade_to_rsm",
         "add_blocks",
         "replicate",
@@ -53,7 +54,7 @@ class AugmentDesignInput(BaseModel):
         ge=1,
         description=(
             "Budget for additional runs. Interpretation depends on type: "
-            "number of center points, D-optimal runs, replicates, or blocks."
+            "number of center points, D-optimal or space-filling runs, replicates, or blocks."
         ),
     )
     fold_on: str | list[str] | None = Field(
@@ -91,7 +92,10 @@ class AugmentDesignInput(BaseModel):
     random_state: int | None = Field(
         42,
         ge=0,
-        description="Seed for the exchange's random starts (add_runs_optimal). Default 42, for reproducible runs.",
+        description=(
+            "Seed for the exchange's random starts (add_runs_optimal) and the sample of the region "
+            "(add_runs_space_filling). Default 42, for reproducible runs."
+        ),
     )
     hard_limits: list[str] | None = Field(
         None,
@@ -120,6 +124,15 @@ class AugmentDesignInput(BaseModel):
             "model. Default: True for upgrade_to_rsm, False otherwise; add_blocks refuses True."
         ),
     )
+    method: Literal["maximin", "maxpro"] | None = Field(
+        None,
+        description=(
+            "add_runs_space_filling only: how the new runs are placed. 'maximin' (default) makes the smallest "
+            "distance from a new run to any other run as large as possible. 'maxpro' (maximum projection) keeps the "
+            "new runs off the levels the existing runs use, in every factor, which suits a model in which only "
+            "some factors matter. Refused for the other augmentations."
+        ),
+    )
 
 
 @tool_spec(
@@ -131,13 +144,15 @@ class AugmentDesignInput(BaseModel):
         "effects aliased through words containing the fold factor, leaving them correlated), "
         "adding center points (test for curvature), adding axial/star points (upgrade to CCD "
         "for response surface modeling), D-optimal augmentation (add runs to maximize information), "
+        "space-filling augmentation (add runs that fill the gaps between the existing runs, with no model in "
+        "mind: before a Gaussian-process or machine-learning model), "
         "upgrade to RSM (convert screening design to response surface design), add blocks "
         "(retroactively confound block effects with high-order interactions), and replication "
         "(improve precision estimates). "
-        "A mixture design, whose runs are blends with proportions that sum to 1, takes three of these: "
+        "A mixture design, whose runs are blends with proportions that sum to 1, takes four of these: "
         "add_axial_points adds its axial check blends (each midway between the centroid of the simplex "
-        "and a vertex), add_center_points adds runs at the centroid, and replicate copies the runs; the "
-        "others are refused. "
+        "and a vertex), add_center_points adds runs at the centroid, add_runs_space_filling adds blends that "
+        "fill the gaps, and replicate copies the runs; the others are refused. "
         "Always returns the augmented design matrix plus an explanation of what changed in the "
         "alias structure (which effects are now uncorrelated, which only partially de-aliased, and "
         "which still fully aliased) and in the design properties."
@@ -171,6 +186,10 @@ class AugmentDesignInput(BaseModel):
         -> ``augment_design(existing_design=[...], augmentation_type="add_runs_optimal",
                 n_additional_runs=6, target_model="interactions")``
 
+    # "I ran a 2^3 factorial; add 10 runs spread through the region for a Gaussian-process model"
+        -> ``augment_design(existing_design=[...], augmentation_type="add_runs_space_filling",
+                n_additional_runs=10, method="maxpro")``
+
     # "One run could not be made; add 4 runs that keep to the new limit 3*T + 5*D <= 600"
         -> ``augment_design(existing_design=[...], augmentation_type="add_runs_optimal",
                 n_additional_runs=4, region={"factors": [...], "constraints": ["3*T + 5*D <= 600"]})``
@@ -197,6 +216,7 @@ def augment_design_tool(spec: AugmentDesignInput) -> dict[str, Any]:
             hard_limits=spec.hard_limits,
             region=spec.region,
             new_runs_block=spec.new_runs_block,
+            method=spec.method,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

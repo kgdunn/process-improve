@@ -70,13 +70,14 @@ class TestDispatcher:
             augment_design(df, augmentation_type="nonexistent")
 
     def test_all_types_in_registry(self) -> None:
-        """All 8 augmentation types are registered."""
+        """All 9 augmentation types are registered."""
         expected = {
             "foldover",
             "semifold",
             "add_center_points",
             "add_axial_points",
             "add_runs_optimal",
+            "add_runs_space_filling",
             "upgrade_to_rsm",
             "add_blocks",
             "replicate",

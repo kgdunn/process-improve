@@ -122,3 +122,47 @@ constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
 
 The Latin hypercube types refuse a constrained or mixture region: their guarantee is
 about each factor's range, which a constraint cuts into pieces of unequal length.
+
+Filling the gaps beside runs already made
+-----------------------------------------
+
+A factorial puts its runs on the corners of the region, which suits a polynomial and
+leaves the inside empty. Before a Gaussian-process model, or any model that needs runs
+throughout the region, ``augment_design`` adds runs that fill the gaps. The existing runs
+stay as they are, and count as runs the new ones keep away from:
+
+.. code-block:: python
+
+   import itertools
+
+   import numpy as np
+   import pandas as pd
+
+   from process_improve.experiments import augment_design
+
+   corners = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=["A", "B", "C"])
+   for method in ("maximin", "maxpro"):
+       filled = augment_design(corners, "add_runs_space_filling", n_additional_runs=6, method=method)
+       levels = np.unique(pd.DataFrame(filled["new_runs"])["A"].round(6))
+       print(method, round(filled["min_distance"], 2), len(levels))
+   # maximin 1.41 3
+   # maxpro 0.87 6
+
+* ``"maximin"``, the default, makes the smallest distance from a new run to any other run,
+  new or existing, as large as it can. Here the six new runs are the centers of the cube's
+  six faces, each 1.41 from its nearest run. They take only three levels of ``A``, so
+  several of them coincide when the runs are projected onto one factor.
+* ``"maxpro"`` minimizes the maximum projection criterion over the pairs of runs that hold
+  a new one. Each new run then takes a level of every factor that no other run uses, so the
+  runs stay apart when only some of the factors turn out to matter. The price is a
+  smaller distance in the full space.
+
+``result["min_distance"]`` is the smallest distance from a new run to any other run, in
+coded units. The pairs between two existing runs do not count in either criterion: no
+choice of the new runs changes them.
+
+Pass ``region=`` to keep the new runs to its limits, as for ``"add_runs_optimal"``. A
+mixture design is filled in the simplex its blends span, and its distances are in
+proportions. The new runs are chosen from a uniform sample of the region, which
+``random_state`` seeds; on the plain box ``"maxpro"`` then moves them by a continuous
+search.
