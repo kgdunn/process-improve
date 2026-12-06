@@ -666,7 +666,7 @@ DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal 
 reduce dependence on an assumed model. *Technometrics*, 36(1), 37-47.
 
 Least aliasing at a D-efficiency floor: alias-optimal designs
-------------------------------------------------------------
+-------------------------------------------------------------
 
 A Bayesian D-optimal design weighs the precision of the model's terms against the bias
 from the terms left out, through ``tau``. An alias-optimal design states the trade as a
