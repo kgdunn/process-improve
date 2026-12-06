@@ -1400,6 +1400,7 @@ takes for it and what the app takes:
 | `halton` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=halton). |
 | `maximin` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximin). |
 | `maxpro` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maxpro). |
+| `fast_flexible_filling` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=fast_flexible_filling). |
 
 Where the library takes a number of factors or more, it sets no most of its own. The number
 of runs, and the time a search takes, are what limit a design then. In the app an optimal

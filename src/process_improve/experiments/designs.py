@@ -357,7 +357,16 @@ def _dispatch_taguchi(
 # ---------------------------------------------------------------------------
 
 #: Space-filling design types (see designs_space_filling.py); none adds center points.
-_SPACE_FILLING = ("latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "maxpro")
+_SPACE_FILLING = (
+    "latin_hypercube",
+    "maximin_lhs",
+    "uniform",
+    "sobol",
+    "halton",
+    "maximin",
+    "maxpro",
+    "fast_flexible_filling",
+)
 
 #: Design types chosen by an optimality criterion; the only ones that take fixed_runs or candidates.
 _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal", "g_optimal", "k_optimal"})
@@ -366,7 +375,9 @@ _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal
 #: Design types that accept categorical factors: the optimal families with any number of
 #: levels, the full factorial and Taguchi arrays with the levels the design provides,
 #: and the two-level designs with two-level categorical factors.
-_CATEGORICAL_ANY_LEVELS = frozenset({"full_factorial", "taguchi", "alias_optimal", *_OPTIMAL_FAMILIES})
+_CATEGORICAL_ANY_LEVELS = frozenset(
+    {"full_factorial", "taguchi", "alias_optimal", "fast_flexible_filling", *_OPTIMAL_FAMILIES}
+)
 _CATEGORICAL_TWO_LEVELS = frozenset({"fractional_factorial", "plackett_burman", "dsd"})
 
 
@@ -1109,7 +1120,8 @@ def generate_design(  # noqa: PLR0913
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
-        ``"halton"``, ``"maximin"`` and ``"maxpro"`` (``budget`` runs, default ``10 * k``).
+        ``"halton"``, ``"maximin"``, ``"maxpro"`` and ``"fast_flexible_filling"`` (``budget`` runs,
+        default ``10 * k``; the last also takes categorical factors).
         If ``None``, the design type is chosen automatically based on the
         factor count, budget, and constraints, so that the design, center points
         and replicates included, fits within *budget* (a warning is logged when no
@@ -1241,9 +1253,9 @@ def generate_design(  # noqa: PLR0913
         ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` and
         ``"k_optimal"``), whose runs are selected
         from a candidate set of feasible points; by ``"mixture"`` (linear constraints
-        in the proportions); and by the ``"sobol"``, ``"halton"``, ``"maximin"`` and
-        ``"maxpro"`` space-filling designs. Other design types do not enforce them and set
-        ``metadata["constraints_enforced"] = False``.
+        in the proportions); and by the ``"sobol"``, ``"halton"``, ``"maximin"``,
+        ``"maxpro"`` and ``"fast_flexible_filling"`` space-filling designs. Other design
+        types do not enforce them and set ``metadata["constraints_enforced"] = False``.
     hard_to_change : list[str] or None
         Names of hard-to-change factors, for a split-plot design: they are set once for
         each whole plot, and the design is D-, I- or A-optimal on the generalized least

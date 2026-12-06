@@ -123,6 +123,54 @@ constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
 The Latin hypercube types refuse a constrained or mixture region: their guarantee is
 about each factor's range, which a constraint cuts into pieces of unequal length.
 
+Categorical factors, or many runs: fast flexible filling
+--------------------------------------------------------
+
+``"fast_flexible_filling"`` is the one space-filling type that takes a categorical factor
+beside the continuous ones, and it places hundreds of runs in seconds (Lekivetz and Jones,
+2015). A constraint may name the levels:
+
+.. code-block:: python
+
+   reactor = [
+       Factor(name="T", low=100, high=200),
+       Factor(name="P", low=1, high=5),
+       Factor(name="catalyst", type="categorical", levels=["A", "B", "C"]),
+   ]
+   no_b_when_hot = Constraint(expression="not (catalyst == 'B' and T > 150)")
+   sheet = generate_design(
+       reactor, design_type="fast_flexible_filling", budget=30, constraints=[no_b_when_hot], random_state=0
+   ).design_actual
+   print(sheet.groupby("catalyst")["T"].agg(["count", "min", "max"]).round(0))
+   #           count    min    max
+   # catalyst
+   # A            12  103.0  198.0
+   # B             7  100.0  150.0
+   # C            11  101.0  200.0
+
+Catalyst B is run only up to 150, and gets fewer runs: it may be used in half of the region
+the other two cover.
+
+How the runs are chosen:
+
+* A uniform sample of the region is drawn, 50 points for each run (2000 at least, 5000 at
+  most), each with a level of every categorical factor.
+* Ward's method cuts the sample into as many clusters as there are runs, by the settings
+  of the continuous factors.
+* One sample point is taken from each cluster: the set that does best on the maximum
+  projection criterion, found by exchanges from several starting sets. So every run is a
+  point of the region, and no two runs share a setting of a continuous factor.
+
+With categorical factors the criterion is that of Joseph, Gul and Ba (2020). Two runs at
+one level of a factor with :math:`L` levels count :math:`(L + 1)^2` times as much as two
+runs at different levels, so the runs that share a level are the ones kept furthest apart
+in the continuous factors. Nothing forces the levels to be used equally often; without
+constraints they come out within a run or two of equal.
+
+On the plain box ``"maxpro"`` reaches a lower (better) value of the same criterion, and
+takes longer. ``"fast_flexible_filling"`` places 1000 runs at most, and needs one
+continuous factor or more.
+
 Filling the gaps beside runs already made
 -----------------------------------------
 
