@@ -4,13 +4,23 @@ from __future__ import annotations
 
 import math
 import warnings
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
 import pytest
 from patsy import dmatrix
 
-from process_improve.experiments import Factor, analyze_experiment, design_catalog, evaluate_design, generate_design
+from process_improve.experiments import (
+    DesignRegion,
+    Factor,
+    analyze_experiment,
+    design_catalog,
+    evaluate_design,
+    feasible_region,
+    generate_design,
+    optimize_responses,
+)
 from process_improve.experiments.analysis import build_formula
 from process_improve.experiments.designs_mixture import _simplex_centroid
 from process_improve.experiments.designs_mixture_constrained import (
@@ -21,7 +31,9 @@ from process_improve.experiments.designs_mixture_constrained import (
     scheffe_matrix,
     scheffe_model,
 )
+from process_improve.experiments.optimization import _build_model_evaluator, _monomials, _parsed_terms, _tangent
 from process_improve.experiments.reference_catalogue import reference_designs, reference_experiments
+from process_improve.experiments.sequential import _gradient
 from process_improve.experiments.strategy.engine import _n_parameters
 
 NAMES = ["X1", "X2", "X3"]
@@ -217,3 +229,122 @@ class TestEvaluate:
         assert default != pytest.approx(special)
         df = evaluate_design(result, metric="degrees_of_freedom")["degrees_of_freedom"]
         assert (df["model"], df["residual"]) == (9, 0)
+
+
+class TestOptimize:
+    """The optimizer, the steepest path and the feasible region read the cubic difference term (#1617)."""
+
+    COEFFICIENTS: ClassVar = [{"term": term, "coefficient": value} for term, value in BETA.items()]
+    MODEL: ClassVar = {"response_name": "y", "factor_names": NAMES, "coefficients": COEFFICIENTS}
+
+    @staticmethod
+    def _blends(n: int, seed: int = 3) -> pd.DataFrame:
+        return pd.DataFrame(np.random.default_rng(seed).dirichlet(np.ones(3), n), columns=NAMES)
+
+    @staticmethod
+    def _slopes_by_difference(x: np.ndarray, step: float = 1e-6) -> np.ndarray:
+        """Return the slopes of :func:`_surface` at ``x`` by central differences, each factor moved alone."""
+        moved = [pd.DataFrame([x + sign * step * np.eye(3)[k]], columns=NAMES) for k in range(3) for sign in (1, -1)]
+        values = [float(_surface(frame)[0]) for frame in moved]
+        return np.array([(values[2 * k] - values[2 * k + 1]) / (2 * step) for k in range(3)])
+
+    def test_a_cubic_difference_is_two_products_of_opposite_sign(self) -> None:
+        """``A B (A - B)`` is ``A A B - A B B``; a factor it is multiplied by goes into both."""
+        assert _monomials("I(X1 * X2 * (X1 - X2))") == [(("X1", "X1", "X2"), 1), (("X1", "X2", "X2"), -1)]
+        crossed = _monomials("I(X1 * X2 * (X1 - X2)):z")
+        assert [(sorted(parts), sign) for parts, sign in crossed] == [
+            (["X1", "X1", "X2", "z"], 1),
+            (["X1", "X2", "X2", "z"], -1),
+        ]
+
+    @pytest.mark.parametrize(
+        ("term", "parts"),
+        [("Intercept", ()), ("X1", ("X1",)), ("X1:X2:X3", ("X1", "X2", "X3")), ("I(A ** 2)", ("A", "A"))],
+    )
+    def test_any_other_term_is_one_product(self, term: str, parts: tuple[str, ...]) -> None:
+        assert _monomials(term) == [(parts, 1)]
+
+    def test_the_model_is_evaluated_as_the_surface(self) -> None:
+        blends = self._blends(200)
+        evaluate = _build_model_evaluator(self.COEFFICIENTS, NAMES)
+        assert [evaluate(row) for row in blends.to_numpy()] == pytest.approx(_surface(blends), abs=1e-12)
+
+    def test_the_products_add_up_to_each_term(self) -> None:
+        """Ten terms, three of them cubic differences, are thirteen products, and their sum is the surface."""
+        products = _parsed_terms(self.COEFFICIENTS, NAMES)
+        assert len(products) == 13
+        blends = self._blends(50)
+        total = sum(value * np.prod([blends[part] for part in parts], axis=0) for parts, value in products)
+        assert total == pytest.approx(_surface(blends), abs=1e-12)
+
+    @pytest.mark.parametrize("x", [(0.2, 0.3, 0.5), (0.7, 0.2, 0.1), (1 / 3, 1 / 3, 1 / 3), (0.0, 0.4, 0.6)])
+    def test_the_slopes_are_those_of_the_surface(self, x: tuple[float, float, float]) -> None:
+        """The tangent of the optimizer and the gradient of the steepest path, against central differences."""
+        at = np.array(x)
+        by_difference = self._slopes_by_difference(at)
+        slopes, intercept = _tangent(self.COEFFICIENTS, NAMES, at)
+        assert slopes == pytest.approx(by_difference, abs=1e-6)
+        assert slopes @ at + intercept == pytest.approx(
+            float(_surface(pd.DataFrame([at], columns=NAMES))[0]), abs=1e-12
+        )
+        assert _gradient(self.COEFFICIENTS, NAMES, at) == pytest.approx(by_difference, abs=1e-6)
+
+    @pytest.mark.parametrize("goal", ["maximize", "minimize"])
+    def test_the_best_blend_is_the_best_of_a_fine_lattice(self, goal: str) -> None:
+        """Against every blend in steps of 1/400: the search is no worse, and better by less than a step allows."""
+        steps = 400
+        counts = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)])
+        lattice = pd.DataFrame(counts / steps, columns=NAMES)
+        surface = _surface(lattice)
+        sign = 1.0 if goal == "maximize" else -1.0
+        best = int(np.argmax(sign * surface))
+        found = optimize_responses(
+            [self.MODEL],
+            goals=[{"response": "y", "goal": goal, "low": 7.0, "high": 14.0}],
+            region=DesignRegion(_components(3)),
+            random_state=0,
+        )["desirability"]
+        blend = np.array([found["optimal_coded"][name] for name in NAMES])
+        assert blend.sum() == pytest.approx(1.0, abs=1e-9)
+        assert blend.min() >= -1e-9
+        predicted = found["predicted_responses"]["y"]
+        assert predicted == pytest.approx(float(_surface(pd.DataFrame([blend], columns=NAMES))[0]), abs=1e-9)
+        assert sign * predicted >= sign * surface[best] - 1e-9
+        assert predicted == pytest.approx(surface[best], abs=1e-3)
+        assert blend == pytest.approx(lattice.iloc[best].to_numpy(), abs=0.01)
+
+    def test_a_second_order_analysis_names_the_terms_it_cannot_take(self) -> None:
+        with pytest.raises(ValueError, match="needs a second-order model") as refused:
+            _parsed_terms(self.COEFFICIENTS, NAMES, max_order=2)
+        for term in ("X1:X2:X3", "I(X1 * X2 * (X1 - X2))", "I(X2 * X3 * (X2 - X3))"):
+            assert term in str(refused.value)
+
+    def test_a_cubic_difference_of_an_unknown_component_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="Cannot evaluate the model term"):
+            _parsed_terms([{"term": "I(X1 * X9 * (X1 - X9))", "coefficient": 1.0}], NAMES)
+
+    def test_the_feasible_region_predicts_and_scores_a_cubic_fit_as_the_fit_does(self) -> None:
+        """One column for each term, in the order of the covariance: statsmodels' own prediction is the reference."""
+        import statsmodels.formula.api as smf
+        from scipy import stats
+
+        runs = self._blends(40, seed=11)
+        runs["y"] = _surface(runs) + np.random.default_rng(5).normal(0.0, 0.2, len(runs))
+        fit = smf.ols(f"y ~ {scheffe_formula_rhs(NAMES, 'scheffe_cubic')}", data=runs).fit()
+        model = {
+            "response_name": "y",
+            "coefficients": [{"term": term, "coefficient": float(value)} for term, value in fit.params.items()],
+            "factor_names": NAMES,
+            "mse_residual": float(fit.mse_resid),
+            "df_residual": float(fit.df_resid),
+            "unscaled_covariance": fit.normalized_cov_params.to_numpy(),
+        }
+        points = self._blends(25, seed=8)
+        low = 10.0
+        region = feasible_region([model], {"y": (low, None)}, points)
+        frame = fit.get_prediction(points).summary_frame(alpha=0.05)
+        assert region["y"].to_numpy() == pytest.approx(frame["mean"].to_numpy(), abs=1e-9)
+        new_run = (frame["obs_ci_upper"] - frame["mean"]).to_numpy() / stats.t.ppf(0.975, fit.df_resid)
+        chance = stats.t.sf((low - frame["mean"].to_numpy()) / new_run, fit.df_resid)
+        assert region["probability"].to_numpy() == pytest.approx(chance, abs=1e-9)
+        assert region["probability"].min() < 0.5 < region["probability"].max()  # the window cuts the points

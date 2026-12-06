@@ -971,7 +971,8 @@ applied. :ref:`reading-a-blend` draws the fitted model.
 
 ``evaluate_design`` defaults to the Scheffé quadratic model for a mixture
 design and samples its constrained simplex. ``optimize_responses`` with the mixture
-region searches the polytope and returns a blend that sums to one.
+region searches the polytope and returns a blend that sums to one, for each of the four
+Scheffé models.
 
 Many components, groups held to a total, and components left out
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
