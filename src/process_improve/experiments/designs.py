@@ -27,7 +27,7 @@ import itertools
 import logging
 import math
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -279,6 +279,8 @@ def _dispatch_optimal_family(
         candidates=kwargs.get("candidates"),
         backend=kwargs.get("backend", "auto"),
         n_blocks=kwargs.get("n_blocks"),
+        potential_terms=kwargs.get("potential_terms"),
+        tau=kwargs.get("tau", 1.0),
     )
     return _dispatch_optimal(criterion, request)
 
@@ -1060,6 +1062,8 @@ def generate_design(  # noqa: PLR0913
     backend: str = "auto",
     block_generators: list[str] | None = None,
     orthogonal_array: str | None = None,
+    potential_terms: str | Sequence[str] | None = None,
+    tau: float = 1.0,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1282,6 +1286,23 @@ def generate_design(  # noqa: PLR0913
         take the array's columns of that count that alias least: four two-level factors
         in an L8 take columns 1, 2, 4 and 7, resolution IV. Refused for other design
         types, and when the array has no column for every factor.
+    potential_terms : str, sequence of str or None
+        For ``design_type="d_optimal"``, terms beyond ``model_type`` that may be active
+        although the runs cannot estimate them all: a larger model type (``"interactions"``
+        or ``"quadratic"``) for every term of it that ``model_type`` lacks, or the terms by
+        name, an interaction as ``"A:B"`` and a square as ``"A^2"``. The design is then
+        Bayesian D-optimal (DuMouchel and Jones 1994): the runs estimate the ``model_type``
+        terms, which ``budget`` must cover, and are placed so that an active potential term
+        biases those estimates little and can be detected. ``metadata["potential_terms"]``
+        lists them, and :func:`~process_improve.experiments.evaluate_design` with
+        ``alias_terms`` shows what each would do to the estimates. Not with blocks,
+        ``hard_to_change`` or mixture components.
+    tau : float
+        With ``potential_terms``, the prior standard deviation of a potential term's
+        coefficient in units of the error standard deviation, the term scaled to a range
+        of 1 over the candidates (default 1.0). A smaller value says the potential terms
+        are less likely to matter, and near 0 the design is the D-optimal one for
+        ``model_type`` alone.
 
     Returns
     -------
@@ -1350,7 +1371,7 @@ def generate_design(  # noqa: PLR0913
 
     if design_type not in _DESIGN_REGISTRY:
         raise ValueError(f"Unknown design_type={design_type!r}.  Choose from: {', '.join(sorted(_DESIGN_REGISTRY))}.")
-    _refuse_optimal_only_arguments(design_type, candidates, fixed_runs, hard_to_change, factors)
+    _refuse_optimal_only_arguments(design_type, candidates, fixed_runs, hard_to_change, factors, potential_terms)
     _refuse_duplicate_names(factors)
     refuse_reserved_names(factors)
     _refuse_mixture_process(factors, design_type)
@@ -1395,6 +1416,8 @@ def generate_design(  # noqa: PLR0913
         "blocks": n_blocks,
         "center_runs_per_block": center_runs_per_block,
         "orthogonal_array": orthogonal_array,
+        "potential_terms": potential_terms,
+        "tau": tau,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
@@ -1500,20 +1523,31 @@ def _refuse_traces(
         )
 
 
+def _refuse_potential_terms(design_type: str, potential_terms: str | Sequence[str] | None) -> None:
+    """Raise when potential terms are given to a design type other than the D-optimal one."""
+    if potential_terms is not None and design_type != "d_optimal":
+        raise ValueError(
+            "potential_terms give a Bayesian D-optimal design, so they need design_type='d_optimal'; "
+            f"got design_type={design_type!r}."
+        )
+
+
 def _refuse_optimal_only_arguments(
     design_type: str,
     candidates: pd.DataFrame | None,
     fixed_runs: pd.DataFrame | None,
     hard_to_change: list[str] | None,
     factors: list[Factor],
+    potential_terms: str | Sequence[str] | None = None,
 ) -> None:
     """Raise when an argument only the optimal families honor is given to another design type.
 
-    ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments. Only the
-    optimal families build split-plot structure; any other design type would drop
-    ``hard_to_change`` and randomize every run, resetting the hard-to-change factors from
-    run to run.
+    ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments, and
+    ``potential_terms`` is for the D-optimal one alone. Only the optimal families build
+    split-plot structure; any other design type would drop ``hard_to_change`` and randomize
+    every run, resetting the hard-to-change factors from run to run.
     """
+    _refuse_potential_terms(design_type, potential_terms)
     families = ", ".join(sorted(_OPTIMAL_FAMILIES))
     if hard_to_change and design_type not in _OPTIMAL_FAMILIES:
         if all(f.type == FactorType.mixture for f in factors):

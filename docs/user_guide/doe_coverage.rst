@@ -81,6 +81,11 @@ with one ``generate_design`` call.
      - ``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``
      - Runs satisfy the constraints; each criterion is best on its own measure
      - ``TestOptimal``
+   * - Bayesian D-optimal
+     - ``"d_optimal"`` with ``potential_terms``
+     - The designs DuMouchel and Jones (1994) report for four factors in nine runs: a
+       three-level orthogonal array, a two-level design, a center run with four foldover pairs
+     - ``TestBayesianDOptimal``
    * - G- and K-optimal
      - ``"g_optimal"``, ``"k_optimal"``
      - Best G-efficiency and smallest condition number; the :math:`2^k`

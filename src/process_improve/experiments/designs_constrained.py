@@ -35,6 +35,7 @@ import logging
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from numbers import Real
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -371,6 +372,8 @@ class _Region:
     source: DesignRegion | None = field(default=None, repr=False, compare=False)
     #: Limits on how many of the continuous factors a run may use (``count_nonzero(...)`` constraints).
     counts: list[CountRule] = field(default_factory=list)
+    #: With potential terms, the matrix that rewrites the kept model columns: each potential one scaled, less its fit.
+    column_map: np.ndarray | None = None
     _lengths: np.ndarray | None = field(default=None, init=False, repr=False, compare=False)
 
     def used_sets(self) -> UsedSets | None:
@@ -1011,7 +1014,8 @@ def model_matrix(region: _Region, coded: np.ndarray, cats: np.ndarray, model_typ
     if model_type == "quadratic":
         columns.append(coded**2)
     matrix = np.hstack(columns)
-    return matrix if region.kept_columns is None else matrix[:, region.kept_columns]
+    matrix = matrix if region.kept_columns is None else matrix[:, region.kept_columns]
+    return matrix if region.column_map is None else matrix @ region.column_map
 
 
 #: Candidate rows handled at a time when a quadratic form is taken over the whole candidate set.
@@ -2002,6 +2006,14 @@ class ConstrainedOptions:
         fixed effects (see :meth:`Criterion.blocked`), and ``metadata["block_labels"]``
         gives each run's block; the fixed runs, already made, are a block of their
         own. Other criteria leave the blocks to be assigned afterwards.
+    potential_terms : str, sequence of str or None
+        Terms beyond ``model_type`` that may be active, for a Bayesian D-optimal design
+        (DuMouchel and Jones 1994): a larger model type,
+        for all of its terms that ``model_type`` lacks, or the terms by name, an interaction
+        as ``"A:B"`` and a square as ``"A^2"``. D-optimality only, and not with blocks.
+    tau : float
+        The prior standard deviation of a potential term's coefficient, in units of the
+        error standard deviation, the term scaled to a range of 1.
     """
 
     model_type: str = "interactions"
@@ -2010,6 +2022,8 @@ class ConstrainedOptions:
     n_levels: int | None = None
     candidates: pd.DataFrame | None = None
     n_blocks: int | None = None
+    potential_terms: str | Sequence[str] | None = None
+    tau: float = 1.0
 
 
 def block_columns(labels: np.ndarray, n_blocks: int) -> np.ndarray:
@@ -2163,6 +2177,113 @@ def _user_candidates(region: _Region, candidates: pd.DataFrame) -> tuple[np.ndar
         "n_candidates": int(keep.sum()),
     }
     return coded[keep], cats[keep], counts, list(candidates.index[keep])
+
+
+def _with_potential_terms(opts: ConstrainedOptions) -> ConstrainedOptions:
+    """Return the options with ``model_type`` grown to hold the potential terms, after checking them.
+
+    Without potential terms the options are returned as they are.
+
+    Raises
+    ------
+    ValueError
+        If the potential terms are not beyond the model, ``tau`` is not positive, or the
+        request is not a D-optimal design without blocks.
+    """
+    potential = opts.potential_terms
+    if potential is None:
+        return opts
+    if opts.criterion != "d_optimal" or (opts.n_blocks or 1) > 1:
+        raise ValueError(
+            "potential_terms give a Bayesian D-optimal design: use design_type='d_optimal', without blocks "
+            f"(got {opts.criterion!r} and n_blocks={opts.n_blocks!r})."
+        )
+    if isinstance(opts.tau, bool) or not isinstance(opts.tau, Real) or not 0 < opts.tau < np.inf:
+        raise ValueError(f"tau must be a positive number; got {opts.tau!r}.")
+    if isinstance(potential, str):
+        larger = _MODEL_TYPES[_MODEL_TYPES.index(opts.model_type) + 1 :]
+        if potential not in larger:
+            raise ValueError(
+                f"potential_terms={potential!r} must be a model type larger than model_type={opts.model_type!r} "
+                f"({', '.join(larger) or 'there is none'}), or a list of terms such as ['A:B', 'A^2']."
+            )
+        return replace(opts, model_type=potential)
+    names = list(potential)
+    if not names or not all(isinstance(name, str) for name in names):
+        raise ValueError(f"potential_terms must name one term or more, such as ['A:B', 'A^2']; got {potential!r}.")
+    return replace(opts, model_type="quadratic" if any(name.endswith("^2") for name in names) else "interactions")
+
+
+#: A potential column must differ from its regression on the primary columns by more than this, over the candidates.
+_POTENTIAL_TOL = 1e-8
+
+
+def _potential_columns(
+    region: _Region, f_cand: np.ndarray, primary_type: str, opts: ConstrainedOptions
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the candidates' rows for a model with potential terms, and which of its columns are potential.
+
+    DuMouchel and Jones (1994) keep the primary terms as they are and replace each
+    potential column by its residual from a regression on the primary columns over the
+    candidate set, scaled to a range of 1. A coefficient of such a column then has the
+    prior N(0, tau^2), in units of the error variance, and the design maximizes
+    ``det(X'X + K / tau^2)``, where ``K`` is 1 on the diagonal for a potential column and 0
+    elsewhere: the determinant of the posterior precision. That term is the information of
+    one imagined run of size ``1 / tau`` on each potential column, which is how the exchange
+    is given it. The rewriting is stored on ``region``, so every later call of
+    :func:`model_matrix` on it gives these rows. Without potential terms the rows are
+    returned as they are, none of their columns potential.
+
+    A potential term of a categorical factor has a column per coded level, each with that
+    prior, so its weight depends on the coding.
+
+    Raises
+    ------
+    ValueError
+        If a named term is not a term of the larger model beyond the primary one, or a
+        potential column is a combination of the primary columns over the candidates.
+    """
+    if opts.potential_terms is None:
+        return f_cand, np.zeros(f_cand.shape[1], dtype=bool)
+    kept = np.arange(f_cand.shape[1]) if region.kept_columns is None else region.kept_columns
+    terms = np.array(_column_terms(region, opts.model_type), dtype=object)[kept]
+    primary = np.isin(terms, _column_terms(region, primary_type))
+    if isinstance(opts.potential_terms, str):
+        wanted = ~primary
+    else:
+        names = list(opts.potential_terms)
+        wanted = np.isin(terms, names) & ~primary
+        unknown = [name for name in names if name not in terms[~primary]]
+        if unknown:
+            raise ValueError(
+                f"potential_terms {unknown} are not terms beyond the '{primary_type}' model; those are "
+                f"{list(dict.fromkeys(terms[~primary]))}."
+            )
+    keep = primary | wanted
+    rows, potential = f_cand[:, keep], wanted[keep]
+    slopes = np.linalg.lstsq(rows[:, ~potential], rows[:, potential], rcond=None)[0]
+    spread = np.ptp(rows[:, potential] - rows[:, ~potential] @ slopes, axis=0)
+    if (spread <= _POTENTIAL_TOL).any():
+        same = list(dict.fromkeys(terms[keep][potential][spread <= _POTENTIAL_TOL]))
+        raise ValueError(
+            f"Over the candidates the potential terms {same} are combinations of the '{primary_type}' model's "
+            "terms, so no run can tell them apart: remove them, or supply candidates that do."
+        )
+    column_map = np.eye(rows.shape[1])
+    column_map[np.ix_(~potential, potential)] = -slopes
+    column_map[:, potential] /= spread
+    region.kept_columns, region.column_map = kept[keep], column_map
+    return rows @ column_map, potential
+
+
+def _potential_metadata(region: _Region, opts: ConstrainedOptions, potential: np.ndarray, meta: dict) -> None:
+    """Record the potential terms and their prior in ``meta``, and name the criterion's value for what it is."""
+    if opts.potential_terms is None:
+        return
+    terms = np.array(_column_terms(region, opts.model_type), dtype=object)[region.kept_columns]
+    meta["potential_terms"] = list(dict.fromkeys(terms[potential]))
+    meta["tau"] = float(opts.tau)
+    meta["log_det_posterior_precision"] = meta.pop("log_det_information")
 
 
 def _corners_suffice(region: _Region, opts: ConstrainedOptions) -> bool:
@@ -2408,19 +2529,23 @@ def constrained_optimal_design(
     """
     rng = check_random_state(random_state)
     opts = options if options is not None else ConstrainedOptions()
-    model_type, fixed_runs = opts.model_type, opts.fixed_runs
-    _check_factors_and_model(factors, model_type)
+    primary_type, fixed_runs = opts.model_type, opts.fixed_runs
+    _check_factors_and_model(factors, primary_type)
+    opts = _with_potential_terms(opts)
+    model_type = opts.model_type  # the model the rows are built for: the primary model and the potential terms
 
     region = region_with_rules(factors, constraints)
 
     coded, cats, counts, labels, region_rows = _candidate_pool(region, opts, rng)
     f_cand, inestimable = _candidate_rows(region, coded, cats, model_type)
+    f_cand, potential = _potential_columns(region, f_cand, primary_type, opts)
     f_fixed = _fixed_rows(region, fixed_runs, model_type, f_cand.shape[1])
     n_fixed = len(f_fixed)
     _check_candidates_support_model(counts, f_fixed, f_cand, model_type)
 
     p = f_cand.shape[1]
-    refuse_budget_short_of_fixed_runs(f_fixed, p, budget)
+    # The runs must estimate the primary terms; the prior carries the potential ones (one imagined run each).
+    refuse_budget_short_of_fixed_runs(f_fixed[:, ~potential], p - int(potential.sum()), budget)
     criterion = make_criterion(opts.criterion, p, region_rows, f_cand)
     pool = CandidatePool(coded, cats, f_cand, _polish_lattice(region, opts, counts))
     block_labels = None
@@ -2432,12 +2557,13 @@ def constrained_optimal_design(
         rows, chosen_cats = (None if rows is None else rows % len(f_cand)), chosen_cats[:, :-1]
         value = _adjusted_for_blocks(criterion, value, block_labels, n_blocks)
     else:
-        rows, chosen, chosen_cats, value = select_runs(pool, budget - n_fixed, f_fixed, rng, criterion)
-    chosen_rows = model_matrix(region, chosen, chosen_cats, model_type)
-    if len(chosen) != budget - n_fixed or np.linalg.matrix_rank(np.vstack([f_fixed, chosen_rows])) < p:
+        known = np.vstack([f_fixed, np.eye(p)[potential] / opts.tau])
+        rows, chosen, chosen_cats, value = select_runs(pool, budget - n_fixed, known, rng, criterion)
+    design_rows = np.vstack([f_fixed, model_matrix(region, chosen, chosen_cats, model_type)])[:, ~potential]
+    if len(chosen) != budget - n_fixed or np.linalg.matrix_rank(design_rows) < design_rows.shape[1]:
         raise ValueError(
-            f"No design of {budget} runs from these candidates can estimate the '{model_type}' model "
-            f"({p} coefficients). Use a simpler model or more distinct candidate points."
+            f"No design of {budget} runs from these candidates can estimate the '{primary_type}' model "
+            f"({design_rows.shape[1]} coefficients). Use a simpler model or more distinct candidate points."
         )
     if pool.lattice is not None:
         counts["polish_levels"] = pool.lattice.n_levels
@@ -2445,7 +2571,7 @@ def constrained_optimal_design(
     meta = {
         "backend": "candidate_exchange",
         "optimality_criterion": opts.criterion,
-        "model_type": model_type,
+        "model_type": primary_type,
         **counts,
     }
     if constraints:
@@ -2454,6 +2580,7 @@ def constrained_optimal_design(
     if inestimable:
         meta["inestimable_columns"] = inestimable
     meta.update(criterion_metadata(criterion, value))
+    _potential_metadata(region, opts, potential, meta)
     if block_labels is not None:
         meta["block_labels"] = (block_labels + 1).tolist()
     if fixed_runs is not None:
