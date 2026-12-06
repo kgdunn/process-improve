@@ -235,6 +235,14 @@ def test_requests_that_cannot_be_met_are_refused(kwargs, message):
         generate_design(factors_named("ABC"), **asked)
 
 
+def test_potential_terms_that_add_nothing_are_refused():
+    """One factor has no interaction, so there is no potential term to guard against."""
+    with pytest.raises(ValueError, match=r"potential_terms='interactions' holds no term beyond .* of 1 factor"):
+        generate_design(
+            factors_named("A"), "d_optimal", budget=4, model_type="main_effects", potential_terms="interactions"
+        )
+
+
 def test_mixture_components_are_refused():
     blend = [Factor(name=name, type="mixture", low=0, high=1) for name in "XYZ"]
     with pytest.raises(ValueError, match="not supported with mixture components"):

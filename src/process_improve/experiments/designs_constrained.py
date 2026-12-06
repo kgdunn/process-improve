@@ -2179,6 +2179,73 @@ def _user_candidates(region: _Region, candidates: pd.DataFrame) -> tuple[np.ndar
     return coded[keep], cats[keep], counts, list(candidates.index[keep])
 
 
+def grown_model_type(model_type: str, extra_terms: str | Sequence[str], argument: str) -> str:
+    """Return the model type that holds ``model_type`` and ``extra_terms``: a larger model type, or terms by name.
+
+    Raises
+    ------
+    ValueError
+        If ``extra_terms`` is a model type that is not larger than ``model_type``, or names no term.
+    """
+    if isinstance(extra_terms, str):
+        larger = _MODEL_TYPES[_MODEL_TYPES.index(model_type) + 1 :]
+        if extra_terms not in larger:
+            raise ValueError(
+                f"{argument}={extra_terms!r} must be a model type larger than model_type={model_type!r} "
+                f"({', '.join(larger) or 'there is none'}), or a list of terms such as ['A:B', 'A^2']."
+            )
+        return extra_terms
+    names = list(extra_terms)
+    if not names or not all(isinstance(name, str) for name in names):
+        raise ValueError(f"{argument} must name one term or more, such as ['A:B', 'A^2']; got {extra_terms!r}.")
+    return "quadratic" if any(name.endswith("^2") for name in names) else "interactions"
+
+
+def split_extra_columns(
+    region: _Region, f_cand: np.ndarray, model_types: tuple[str, str], extra_terms: str | Sequence[str], argument: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the candidates' rows for the primary model and the extra terms asked for, and which columns are extra.
+
+    ``model_types`` are the primary model and the grown one ``f_cand`` was built for (see
+    :func:`grown_model_type`). The columns kept are stored on ``region``, so every later
+    call of :func:`model_matrix` on it gives these columns.
+
+    Raises
+    ------
+    ValueError
+        If a named term is not a term of the grown model beyond the primary one, or the grown
+        model has no term beyond it (one factor has no interaction).
+    """
+    primary_type, grown_type = model_types
+    kept = np.arange(f_cand.shape[1]) if region.kept_columns is None else region.kept_columns
+    terms = np.array(_column_terms(region, grown_type), dtype=object)[kept]
+    primary = np.isin(terms, _column_terms(region, primary_type))
+    if isinstance(extra_terms, str):
+        wanted = ~primary
+    else:
+        wanted = np.isin(terms, list(extra_terms)) & ~primary
+        unknown = [name for name in extra_terms if name not in terms[~primary]]
+        if unknown:
+            raise ValueError(
+                f"{argument} {unknown} are not terms beyond the '{primary_type}' model; those are "
+                f"{list(dict.fromkeys(terms[~primary]))}."
+            )
+    if not wanted.any():
+        n_factors = len(region.continuous) + len(region.categorical)
+        raise ValueError(
+            f"{argument}={extra_terms!r} holds no term beyond the '{primary_type}' model of {n_factors} factor(s)."
+        )
+    keep = primary | wanted
+    region.kept_columns = kept[keep]
+    return f_cand[:, keep], wanted[keep]
+
+
+def extra_term_names(region: _Region, grown_type: str, extra: np.ndarray) -> list[str]:
+    """Return the names of the extra terms, in column order, after :func:`split_extra_columns`."""
+    terms = np.array(_column_terms(region, grown_type), dtype=object)[region.kept_columns]
+    return list(dict.fromkeys(terms[extra]))
+
+
 def _with_potential_terms(opts: ConstrainedOptions) -> ConstrainedOptions:
     """Return the options with ``model_type`` grown to hold the potential terms, after checking them.
 
@@ -2190,8 +2257,7 @@ def _with_potential_terms(opts: ConstrainedOptions) -> ConstrainedOptions:
         If the potential terms are not beyond the model, ``tau`` is not positive, or the
         request is not a D-optimal design without blocks.
     """
-    potential = opts.potential_terms
-    if potential is None:
+    if opts.potential_terms is None:
         return opts
     if opts.criterion != "d_optimal" or (opts.n_blocks or 1) > 1:
         raise ValueError(
@@ -2200,18 +2266,7 @@ def _with_potential_terms(opts: ConstrainedOptions) -> ConstrainedOptions:
         )
     if isinstance(opts.tau, bool) or not isinstance(opts.tau, Real) or not 0 < opts.tau < np.inf:
         raise ValueError(f"tau must be a positive number; got {opts.tau!r}.")
-    if isinstance(potential, str):
-        larger = _MODEL_TYPES[_MODEL_TYPES.index(opts.model_type) + 1 :]
-        if potential not in larger:
-            raise ValueError(
-                f"potential_terms={potential!r} must be a model type larger than model_type={opts.model_type!r} "
-                f"({', '.join(larger) or 'there is none'}), or a list of terms such as ['A:B', 'A^2']."
-            )
-        return replace(opts, model_type=potential)
-    names = list(potential)
-    if not names or not all(isinstance(name, str) for name in names):
-        raise ValueError(f"potential_terms must name one term or more, such as ['A:B', 'A^2']; got {potential!r}.")
-    return replace(opts, model_type="quadratic" if any(name.endswith("^2") for name in names) else "interactions")
+    return replace(opts, model_type=grown_model_type(opts.model_type, opts.potential_terms, "potential_terms"))
 
 
 #: A potential column must differ from its regression on the primary columns by more than this, over the candidates.
@@ -2245,34 +2300,21 @@ def _potential_columns(
     """
     if opts.potential_terms is None:
         return f_cand, np.zeros(f_cand.shape[1], dtype=bool)
-    kept = np.arange(f_cand.shape[1]) if region.kept_columns is None else region.kept_columns
-    terms = np.array(_column_terms(region, opts.model_type), dtype=object)[kept]
-    primary = np.isin(terms, _column_terms(region, primary_type))
-    if isinstance(opts.potential_terms, str):
-        wanted = ~primary
-    else:
-        names = list(opts.potential_terms)
-        wanted = np.isin(terms, names) & ~primary
-        unknown = [name for name in names if name not in terms[~primary]]
-        if unknown:
-            raise ValueError(
-                f"potential_terms {unknown} are not terms beyond the '{primary_type}' model; those are "
-                f"{list(dict.fromkeys(terms[~primary]))}."
-            )
-    keep = primary | wanted
-    rows, potential = f_cand[:, keep], wanted[keep]
+    model_types = (primary_type, opts.model_type)
+    rows, potential = split_extra_columns(region, f_cand, model_types, opts.potential_terms, "potential_terms")
     slopes = np.linalg.lstsq(rows[:, ~potential], rows[:, potential], rcond=None)[0]
     spread = np.ptp(rows[:, potential] - rows[:, ~potential] @ slopes, axis=0)
     if (spread <= _POTENTIAL_TOL).any():
-        same = list(dict.fromkeys(terms[keep][potential][spread <= _POTENTIAL_TOL]))
+        terms = np.array(_column_terms(region, opts.model_type), dtype=object)[region.kept_columns][potential]
+        same = terms[spread <= _POTENTIAL_TOL]
         raise ValueError(
-            f"Over the candidates the potential terms {same} are combinations of the '{primary_type}' model's "
-            "terms, so no run can tell them apart: remove them, or supply candidates that do."
+            f"Over the candidates the potential terms {list(dict.fromkeys(same))} are combinations of the "
+            f"'{primary_type}' model's terms, so no run can tell them apart: remove them, or supply candidates that do."
         )
     column_map = np.eye(rows.shape[1])
     column_map[np.ix_(~potential, potential)] = -slopes
     column_map[:, potential] /= spread
-    region.kept_columns, region.column_map = kept[keep], column_map
+    region.column_map = column_map
     return rows @ column_map, potential
 
 
@@ -2280,8 +2322,7 @@ def _potential_metadata(region: _Region, opts: ConstrainedOptions, potential: np
     """Record the potential terms and their prior in ``meta``, and name the criterion's value for what it is."""
     if opts.potential_terms is None:
         return
-    terms = np.array(_column_terms(region, opts.model_type), dtype=object)[region.kept_columns]
-    meta["potential_terms"] = list(dict.fromkeys(terms[potential]))
+    meta["potential_terms"] = extra_term_names(region, opts.model_type, potential)
     meta["tau"] = float(opts.tau)
     meta["log_det_posterior_precision"] = meta.pop("log_det_information")
 

@@ -43,6 +43,7 @@ class GenerateDesignInput(BaseModel):
             "e_optimal",
             "g_optimal",
             "k_optimal",
+            "alias_optimal",
             "mixture",
             "taguchi",
             "supersaturated",

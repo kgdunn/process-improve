@@ -1389,6 +1389,7 @@ takes for it and what the app takes:
 | `e_optimal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=e_optimal). |
 | `g_optimal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=g_optimal). |
 | `k_optimal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=k_optimal). |
+| `alias_optimal` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=alias_optimal). |
 | `mixture` | 2 components or more | 3 to 6 components |
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |

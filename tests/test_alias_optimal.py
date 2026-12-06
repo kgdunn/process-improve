@@ -1,0 +1,326 @@
+"""Alias-optimal designs: least aliasing of the terms left out of the model, at a D-efficiency floor.
+
+Jones and Nachtsheim (2011, Technometrics 53(1), 62-71) minimize ``tr(A'A)``, with
+``A = (X1'X1)^-1 X1'X2`` the alias matrix, among the designs whose D-efficiency is at least a
+fraction of the D-optimal design's. The tests compute both measures from their definitions
+and check the search against every possible design on small cases.
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from process_improve.experiments import Constraint, Factor, designs_alias, evaluate_design, generate_design
+from process_improve.experiments.designs_alias import _swap_measures, alias_measures
+
+
+def factors_named(names: str) -> list[Factor]:
+    return [Factor(name=name, low=-1, high=1) for name in names]
+
+
+def grid(names: str, levels: tuple[float, ...] = (-1.0, 1.0)) -> pd.DataFrame:
+    return pd.DataFrame(list(itertools.product(levels, repeat=len(names))), columns=list(names))
+
+
+def columns(x: np.ndarray, model: str) -> np.ndarray:
+    """Return the model's columns for the settings ``x``: the intercept, the factors, then the larger terms."""
+    pairs = list(itertools.combinations(range(x.shape[1]), 2))
+    found = [np.ones(len(x)), *x.T]
+    if model in ("interactions", "quadratic"):
+        found += [x[:, i] * x[:, j] for i, j in pairs]
+    if model == "quadratic":
+        found += list((x**2).T)
+    return np.column_stack(found)
+
+
+def measures(x: np.ndarray, model: str, larger: str) -> tuple[float, float]:
+    """Return ``log det(X1'X1)`` and ``tr(A'A)`` from their definitions."""
+    primary, whole = columns(x, model), columns(x, larger)
+    alias = whole[:, primary.shape[1] :]
+    information = primary.T @ primary
+    return float(np.linalg.slogdet(information)[1]), float((np.linalg.solve(information, primary.T @ alias) ** 2).sum())
+
+
+def every_design(candidates: np.ndarray, n_runs: int, model: str, larger: str) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``log det(X1'X1)`` and ``tr(A'A)`` of every design of ``n_runs`` candidates, repeats allowed."""
+    primary, whole = columns(candidates, model), columns(candidates, larger)
+    alias = whole[:, primary.shape[1] :]
+    rows = np.array(list(itertools.combinations_with_replacement(range(len(candidates)), n_runs)))
+    information = np.einsum("dnp,dnq->dpq", primary[rows], primary[rows])
+    cross = np.einsum("dnp,dnq->dpq", primary[rows], alias[rows])
+    estimable = np.linalg.matrix_rank(information, tol=1e-8) == primary.shape[1]
+    log_det, total = np.full(len(rows), -np.inf), np.full(len(rows), np.inf)
+    log_det[estimable] = np.linalg.slogdet(information[estimable])[1]
+    total[estimable] = (np.linalg.solve(information[estimable], cross[estimable]) ** 2).sum(axis=(1, 2))
+    return log_det, total
+
+
+def settings(result, names: str) -> np.ndarray:
+    return result.design[list(names)].to_numpy(float)
+
+
+def build(names: str, budget: int, **kwargs):
+    kwargs = {"model_type": "main_effects", "random_state": 1} | kwargs
+    return generate_design(factors_named(names), "alias_optimal", budget=budget, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# The two measures, and the search for the optimum
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("names", "budget", "model", "larger", "floor"),
+    [
+        ("ABCDE", 12, "main_effects", "interactions", 0.9),
+        ("ABC", 10, "interactions", "quadratic", 0.85),
+        ("ABC", 9, "main_effects", "quadratic", 0.95),
+    ],
+)
+def test_the_reported_measures_are_those_of_the_definitions(names, budget, model, larger, floor):
+    levels = (-1.0, 1.0) if larger == "interactions" else (-1.0, 0.0, 1.0)
+    kwargs = {"model_type": model, "candidates": grid(names, levels)}
+    found = build(names, budget, alias_terms=larger, min_d_efficiency=floor, **kwargs)
+    log_det, total = measures(settings(found, names), model, larger)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+    assert found.metadata["log_det_information"] == pytest.approx(log_det, abs=1e-9)
+
+    d_optimal = generate_design(factors_named(names), "d_optimal", budget=budget, random_state=1, **kwargs)
+    best, its_total = measures(settings(d_optimal, names), model, larger)
+    n_coefficients = columns(np.zeros((1, len(names))), model).shape[1]
+    relative = np.exp((log_det - best) / n_coefficients)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(relative, abs=1e-9)
+    assert relative >= floor - 1e-9
+    assert total <= its_total + 1e-9
+    assert found.metadata["min_d_efficiency"] == floor
+    assert found.metadata["model_type"] == model
+
+
+def test_evaluate_design_reports_the_same_aliasing():
+    found = build("ABCDEF", 12)
+    assessed = evaluate_design(found, model="main_effects", metric="alias_matrix", alias_terms="interactions")
+    norm = assessed["alias_matrix"]["frobenius_norm"]
+    assert norm**2 == pytest.approx(found.metadata["alias_sum_of_squares"], abs=1e-9)
+    assert assessed["alias_matrix"]["alias_terms"] == found.metadata["alias_terms"]
+
+
+@pytest.mark.parametrize(
+    ("names", "budget", "levels", "model", "larger"),
+    [
+        ("ABC", 6, (-1.0, 1.0), "main_effects", "interactions"),
+        ("ABCD", 6, (-1.0, 1.0), "main_effects", "interactions"),
+        pytest.param("ABCD", 7, (-1.0, 1.0), "main_effects", "interactions", marks=pytest.mark.slow),
+        ("AB", 6, (-1.0, 0.0, 1.0), "main_effects", "quadratic"),
+        ("AB", 7, (-1.0, 0.0, 1.0), "interactions", "quadratic"),
+        ("ABC", 5, (-1.0, 0.0, 1.0), "main_effects", "interactions"),
+    ],
+)
+def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget, levels, model, larger):
+    candidates = grid(names, levels)
+    log_det, total = every_design(candidates.to_numpy(), budget, model, larger)
+    n_coefficients = columns(candidates.to_numpy()[:1], model).shape[1]
+    for floor in (1.0, 0.95, 0.9, 0.85, 0.8, 0.7):
+        least = total[log_det >= log_det.max() + n_coefficients * np.log(floor) - 1e-9].min()
+        kwargs = {"model_type": model, "alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates}
+        found = build(names, budget, **kwargs)
+        assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+
+
+@pytest.mark.parametrize("n_runs", [4, 5, 9])
+def test_every_exchange_is_scored_as_the_definitions_give(n_runs):
+    """Four runs are too few once one is taken out, so those exchanges are scored by the slower way."""
+    candidates = grid("ABC", (-1.0, 0.0, 1.0)).to_numpy()
+    primary, whole = columns(candidates, "main_effects"), columns(candidates, "quadratic")
+    alias, rng = whole[:, 4:], np.random.default_rng(n_runs)
+    for _ in range(20):
+        rows, run = rng.integers(27, size=n_runs), int(rng.integers(n_runs))
+        log_dets, totals = _swap_measures((primary[rows], alias[rows]), run, (primary, alias), -np.inf)
+        for candidate in range(27):
+            swapped = np.where(np.arange(n_runs) == run, candidate, rows)
+            log_det, total = alias_measures(primary[swapped], alias[swapped])
+            assert log_dets[candidate] == pytest.approx(log_det, abs=1e-9)
+            assert totals[candidate] == pytest.approx(total, abs=1e-9)
+
+
+def test_a_lower_floor_never_gives_more_aliasing():
+    totals = [
+        build("ABCDE", 12, min_d_efficiency=floor).metadata["alias_sum_of_squares"] for floor in (1.0, 0.95, 0.9, 0.8)
+    ]
+    assert totals == sorted(totals, reverse=True)
+    assert totals[0] > totals[-1]
+
+
+# ---------------------------------------------------------------------------
+# Designs known from the theory of two-level fractions
+# ---------------------------------------------------------------------------
+
+
+def test_four_factors_in_eight_runs_give_the_resolution_four_half_fraction():
+    """Its main effects are clear of every two-factor interaction, and it is D-optimal."""
+    found = build("ABCD", 8)
+    x = settings(found, "ABCD")
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
+    assert found.metadata["alias_sum_of_squares_of_d_optimal"] > 0.5
+    assert abs(x.prod(axis=1).sum()) == 8  # the defining relation I = ABCD, or I = -ABCD
+    assert x.T @ x == pytest.approx(8 * np.eye(4), abs=1e-12)
+
+
+def test_eight_factors_in_sixteen_runs_give_a_resolution_four_fraction():
+    found = build("ABCDEFGH", 16, min_d_efficiency=1.0)
+    x = settings(found, "ABCDEFGH")
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-10)
+    assert x.T @ x == pytest.approx(16 * np.eye(8), abs=1e-12)
+
+
+def test_six_factors_in_twelve_runs_give_up_efficiency_for_main_effects_clear_of_interactions():
+    """The D-optimal design is a Plackett-Burman design, every interaction aliased with four main effects by 1/3."""
+    found = build("ABCDEF", 12)
+    x = settings(found, "ABCDEF")
+    assert found.metadata["alias_sum_of_squares_of_d_optimal"] == pytest.approx(15 * 4 / 9, abs=1e-9)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(2 / 3, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(0.917829, abs=1e-6)
+
+    primary, whole = columns(x, "main_effects"), columns(x, "interactions")
+    alias_matrix = np.linalg.solve(primary.T @ primary, primary.T @ whole[:, 7:])
+    assert alias_matrix[1:] == pytest.approx(0, abs=1e-12)  # no main effect is biased by an interaction
+    runs = {tuple(row) for row in x}
+    assert all(tuple(-np.array(row)) in runs for row in runs)  # a foldover: each run with its mirror image
+    assert np.abs(x.T @ x - 12 * np.eye(6)).max() == pytest.approx(4)  # the main effects are correlated
+
+
+def test_a_floor_of_one_gives_a_d_optimal_design():
+    found = build("ABCDEF", 12, min_d_efficiency=1.0)
+    x = settings(found, "ABCDEF")
+    assert x.T @ x == pytest.approx(12 * np.eye(6), abs=1e-12)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
+
+
+def test_a_more_efficient_design_found_on_the_way_sets_the_floor(monkeypatch):
+    """The floor is a fraction of the best D-efficiency seen, also when the D-optimal search fell short of it."""
+    poor = np.array([0, 1, 2, 3, 4, 5, 6, 8])  # seven of the eight runs have A low
+    monkeypatch.setattr(designs_alias, "_climbed_starts", lambda *_: iter([poor]))
+    found = build("ABCD", 8)
+    assert found.metadata["log_det_information"] == pytest.approx(5 * np.log(8), abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+
+
+def test_no_design_is_more_efficient_than_the_one_the_floor_is_set_from():
+    """With this seed the D-optimal search alone stops under the orthogonal design, which an exchange then finds."""
+    found = build("ABCDEFGH", 12)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] <= 1 + 1e-9
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+
+
+def test_a_middle_setting_among_the_candidates_can_remove_the_aliasing():
+    found = build("ABCD", 9, min_d_efficiency=0.8, candidates=grid("ABCD", (-1.0, 0.0, 1.0)))
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.8
+    assert (settings(found, "ABCD") == 0).any()
+
+
+# ---------------------------------------------------------------------------
+# Beside the other arguments
+# ---------------------------------------------------------------------------
+
+
+def test_the_alias_terms_default_to_the_next_larger_model():
+    assert build("ABC", 6).metadata["alias_terms"] == ["A:B", "A:C", "B:C"]
+    assert build("ABC", 9, model_type="interactions").metadata["alias_terms"] == ["A^2", "B^2", "C^2"]
+
+
+def test_alias_terms_by_name():
+    found = build("ABCD", 6, alias_terms=["A:B", "C:D"])
+    assert found.metadata["alias_terms"] == ["A:B", "C:D"]
+    x = settings(found, "ABCD")
+    primary = columns(x, "main_effects")
+    alias = np.column_stack([x[:, 0] * x[:, 1], x[:, 2] * x[:, 3]])
+    total = (np.linalg.solve(primary.T @ primary, primary.T @ alias) ** 2).sum()
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+
+
+def test_every_run_satisfies_the_constraints():
+    limit = Constraint(expression="A + B <= 1")
+    found = build("ABCD", 8, constraints=[limit])
+    x = settings(found, "ABCD")
+    assert (x[:, 0] + x[:, 1] <= 1 + 1e-9).all()
+    assert found.metadata["constraints_enforced"] is True
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+    assert found.metadata["alias_sum_of_squares"] < found.metadata["alias_sum_of_squares_of_d_optimal"]
+
+
+def test_a_categorical_factor_and_a_default_budget():
+    factors = [*factors_named("ABC"), Factor(name="K", type="categorical", levels=["x", "y", "z"])]
+    found = generate_design(factors, "alias_optimal", model_type="main_effects", random_state=1)
+    assert found.n_runs == 9
+    assert found.metadata["alias_terms"] == ["A:B", "A:C", "A:K", "B:C", "B:K", "C:K"]
+    assert set(found.design["K"]) == {"x", "y", "z"}
+
+
+def test_a_combination_the_rules_forbid_costs_the_model_its_column():
+    factors = [
+        Factor(name="T", low=150, high=200),
+        Factor(name="catalyst", type="categorical", levels=["A", "B"]),
+        Factor(name="solvent", type="categorical", levels=["X", "Y"]),
+    ]
+    rule = "not (catalyst == 'B' and solvent == 'Y')"
+    found = generate_design(
+        factors, "alias_optimal", budget=10, model_type="interactions", constraints=[rule], random_state=1
+    )
+    assert found.metadata["inestimable_columns"] == {"catalyst:solvent": 1}
+    assert found.metadata["alias_terms"] == ["T^2"]
+    assert ("B", "Y") not in set(zip(found.design["catalyst"], found.design["solvent"], strict=True))
+
+
+def test_candidates_are_counted_by_their_labels():
+    candidates = grid("ABC").set_axis([f"run_{i}" for i in range(8)])
+    found = build("ABC", 6, candidates=candidates)
+    assert found.metadata["candidate_source"] == "user"
+    assert sum(found.metadata["selected_candidates"].values()) == 6
+
+
+def test_the_same_seed_gives_the_same_design():
+    first, second = (build("ABCDE", 10, random_state=3) for _ in range(2))
+    pd.testing.assert_frame_equal(first.design, second.design)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"min_d_efficiency": 0}, "min_d_efficiency must be a fraction above 0 and at most 1; got 0"),
+        ({"min_d_efficiency": 90}, "min_d_efficiency must be a fraction above 0 and at most 1; got 90"),
+        ({"min_d_efficiency": True}, "min_d_efficiency must be a fraction"),
+        ({"alias_terms": "main_effects"}, "alias_terms='main_effects' must be a model type larger"),
+        ({"model_type": "quadratic", "budget": 16}, "there is none"),
+        ({"alias_terms": ["A:Z"]}, r"alias_terms \['A:Z'\] are not terms beyond the 'main_effects' model"),
+        ({"alias_terms": []}, "alias_terms must name one term or more"),
+        ({"budget": 4}, "budget=4"),
+        ({"n_blocks": 2}, "does not build blocks yet"),
+        ({"n_center_points": 2}, "does not add center points"),
+        ({"hard_to_change": ["A"]}, "asks for a split-plot design"),
+        ({"fixed_runs": pd.DataFrame({name: [0.0] for name in "ABCD"})}, "fixed_runs"),
+        ({"potential_terms": "interactions"}, "need design_type='d_optimal'"),
+        ({"design_type": "d_optimal", "alias_terms": "interactions"}, "alias_terms need design_type='alias_optimal'"),
+    ],
+)
+def test_requests_that_cannot_be_met_are_refused(kwargs, message):
+    asked = {"design_type": "alias_optimal", "budget": 8, "model_type": "main_effects"} | kwargs
+    with pytest.raises(ValueError, match=message):
+        generate_design(factors_named("ABCD"), **asked)
+
+
+def test_one_factor_has_no_interaction_to_be_aliased_with():
+    with pytest.raises(ValueError, match="alias_terms='interactions' holds no term beyond the 'main_effects' model"):
+        build("A", 4)
+    assert build("A", 4, alias_terms="quadratic").metadata["alias_terms"] == ["A^2"]
+
+
+def test_candidates_that_cannot_estimate_the_model_are_refused():
+    one_setting_of_a = grid("ABC")[lambda frame: frame["A"] > 0]
+    with pytest.raises(ValueError, match="cannot support a 'main_effects' model"):
+        build("ABC", 6, candidates=one_setting_of_a)
