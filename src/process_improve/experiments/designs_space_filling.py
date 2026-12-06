@@ -7,7 +7,7 @@ space-filling design assumes no model: it spreads the runs out, which suits comp
 experiments, Gaussian-process or machine-learning surrogates, and exploratory work
 where the shape of the response is unknown.
 
-Nine methods, in two groups:
+Ten methods, in two groups:
 
 - **On the factor box only** (projections onto each factor are what they control):
 
@@ -33,6 +33,14 @@ Nine methods, in two groups:
     ``"maximin"``, so the runs are evenly spread through the region and not only far
     apart. Runs chosen from a sample of the region by exchange; on the plain box a
     bounded continuous search follows.
+  - ``"maximum_entropy"``: the design whose responses, under a Gaussian-process model
+    with correlation ``exp(-sum_k theta_k (difference in factor k)^2)`` between two
+    runs, are the least predictable from each other: the determinant of the runs'
+    correlation matrix is as large as it can be (Shewry and Wynn 1987). ``theta`` says
+    over what distance the response changes, so the design is made for a surrogate with
+    that correlation; as ``theta`` grows it tends to a ``"maximin"`` design (Johnson,
+    Moore and Ylvisaker 1990). Runs chosen from a sample of the region by exchange; on
+    the plain box a bounded continuous search follows.
   - ``"maxpro"``: maximum projection designs (Joseph, Gul and Ba 2015), which keep the
     runs apart in every projection onto a subset of the factors, not only in the full
     space. On the box: the best of several Latin hypercubes, improved by swapping
@@ -63,6 +71,7 @@ from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
 from scipy.special import logsumexp
 from scipy.stats import qmc
+from threadpoolctl import threadpool_limits
 
 from process_improve._random import check_random_state
 from process_improve.experiments.designs_utils import categorical_codes
@@ -70,14 +79,22 @@ from process_improve.experiments.factor import FactorType
 from process_improve.experiments.region import DesignRegion
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from process_improve.experiments.factor import Constraint, Factor
 
 #: Methods that work only on the plain factor box.
 BOX_ONLY = ("latin_hypercube", "maximin_lhs", "uniform")
 #: Methods that also work in constrained and mixture regions.
-ANY_REGION = ("sobol", "halton", "maximin", "minimum_potential", "maxpro", "fast_flexible_filling")
+ANY_REGION = (
+    "sobol",
+    "halton",
+    "maximin",
+    "minimum_potential",
+    "maximum_entropy",
+    "maxpro",
+    "fast_flexible_filling",
+)
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
 #: Methods that place new runs beside runs already made.
 AUGMENT_METHODS = ("maximin", "maxpro")
@@ -334,6 +351,265 @@ def _minimum_potential(region: DesignRegion, n: int, rng: np.random.Generator) -
         energy = energy + repulsion([greedy[-1]]).ravel()
     starts = [np.array(greedy), *rng.integers(len(pool), size=(_POTENTIAL_RANDOM_STARTS, n))]
     return min((exchanged(rows) for rows in starts), key=potential_energy)
+
+
+# ---------------------------------------------------------------------------
+# Maximum entropy designs
+# ---------------------------------------------------------------------------
+
+#: Added to the diagonal of the runs' correlation matrix, so that it inverts when two runs all but coincide.
+_ENTROPY_JITTER = 1e-12
+#: A correlation matrix with a smaller eigenvalue is singular to working precision.
+_ENTROPY_LEAST_EIGENVALUE = 1e-9
+#: When no two runs are correlated more than this, their squared correlations are lost against 1 in the determinant.
+_ENTROPY_LEAST_CORRELATION = 1e-5
+#: Random starts beside the greedy one: as many as this much work (sample points times runs squared) allows.
+_ENTROPY_START_WORK = 120_000_000
+_ENTROPY_MOST_STARTS = 30
+
+
+def _gaussian_correlation(a: np.ndarray, b: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    """Return ``exp(-sum_k theta_k (a_ik - b_jk)^2)`` for every row of ``a`` and every row of ``b``.
+
+    The correlation of ``gaussian_process._correlation``, without that function's array of every
+    pair's squared difference in every factor: here ``a`` is a sample of thousands of points, and
+    the search calls this for every run it moves.
+    """
+    root = np.sqrt(theta)
+    return np.exp(-cdist(a * root, b * root, "sqeuclidean"))
+
+
+def log_det_correlation(points: np.ndarray, theta: float | Sequence[float] | np.ndarray = 1.0) -> float:
+    r"""Return the log determinant of the runs' Gaussian correlation matrix, which a maximum entropy design makes large.
+
+    The matrix is :math:`R_{ij} = \exp(-\sum_k \theta_k (x_{ik} - x_{jk})^2)`, the
+    correlation between the responses at runs :math:`i` and :math:`j` under a
+    Gaussian-process model. The entropy of the responses at the runs is
+    :math:`\tfrac{1}{2} \log\det R` plus a constant, so the design of largest
+    determinant is the one whose responses are the least predictable from each other
+    (Shewry and Wynn 1987). The value is 0 for uncorrelated runs and negative otherwise.
+
+    Parameters
+    ----------
+    points : numpy.ndarray
+        The design, one row per run.
+    theta : float or sequence of float
+        The correlation parameter of each column, in the units of ``points`` squared; one
+        value serves every column.
+
+    Returns
+    -------
+    float
+        :math:`\log\det R`; ``-inf`` when two runs coincide.
+
+    Raises
+    ------
+    ValueError
+        For a ``theta`` that is not positive and finite, or not one value per column.
+    """
+    points = np.asarray(points, dtype=float)
+    theta = np.broadcast_to(np.asarray(theta, dtype=float), (points.shape[1],))
+    if not (np.isfinite(theta).all() and (theta > 0).all()):
+        raise ValueError(f"theta must be positive and finite; got {theta.tolist()}.")
+    sign, value = np.linalg.slogdet(_gaussian_correlation(points, points, theta))
+    return float(value) if sign > 0 else -np.inf
+
+
+def _entropy_and_gradient(
+    flat: np.ndarray, n: int, k: int, theta: np.ndarray, scale: float = 1.0
+) -> tuple[float, np.ndarray]:
+    """Return minus the log determinant of the correlation matrix of the runs ``flat``, and its gradient.
+
+    With ``W = R^-1 * R`` elementwise, the gradient of ``log det R`` in ``x_ik`` is
+    ``-4 theta_k sum_j W_ij (x_ik - x_jk)``. Both are divided by ``scale``.
+    """
+    x = flat.reshape(n, k)
+    correlation = _gaussian_correlation(x, x, theta) + _ENTROPY_JITTER * np.eye(n)
+    weight = np.linalg.inv(correlation) * correlation
+    difference = x[:, None, :] - x[None, :, :]
+    gradient = 4.0 * theta * (weight[:, :, None] * difference).sum(axis=1)
+    return -float(np.linalg.slogdet(correlation)[1]) / scale, gradient.ravel() / scale
+
+
+class _RunsInASample:
+    """The runs of a design, and what each point of a sample has to gain by becoming one of them.
+
+    Under the Gaussian-process model a sample point's response has a variance given the
+    responses at the runs, between 0 (at a run) and 1 (uncorrelated with them all). The
+    determinant of the runs' correlation matrix is the product of each run's variance
+    given the runs before it, so replacing a run by the sample point of largest variance
+    given the other runs is the exchange that raises the determinant most.
+
+    Kept up to date, at a cost of the sample's size times the number of runs for a run
+    taken out or put in: ``inverse``, the inverse of the runs' correlation matrix;
+    ``weights``, each sample point's correlations with the runs times ``inverse``; and
+    ``variance``, each sample point's variance given the runs. A slot without a run has
+    zero rows and columns.
+    """
+
+    def __init__(self, pool: np.ndarray, theta: np.ndarray, n: int) -> None:
+        self.pool, self.theta = pool, theta
+        self.runs = np.zeros((n, pool.shape[1]))
+        self.inverse = np.zeros((n, n))
+        self.weights = np.zeros((len(pool), n))
+        self.variance = np.ones(len(pool))
+
+    def fill(self, runs: np.ndarray) -> None:
+        """Put ``runs`` in the slots, all at once: the same state as putting them in one by one, in less time."""
+        cross = _gaussian_correlation(self.pool, runs, self.theta)
+        self.runs = runs.copy()
+        self.inverse = np.linalg.inv(
+            _gaussian_correlation(runs, runs, self.theta) + _ENTROPY_JITTER * np.eye(len(runs))
+        )
+        self.weights = cross @ self.inverse
+        self.variance = 1.0 - np.einsum("ij,ij->i", self.weights, cross)
+
+    def variance_without(self, slot: int) -> np.ndarray:
+        """Return each sample point's variance given the runs but the one in ``slot``."""
+        return self.variance + self.weights[:, slot] ** 2 / self.inverse[slot, slot]
+
+    def take_out(self, slot: int) -> None:
+        """Empty ``slot``."""
+        row = self.inverse[slot] / self.inverse[slot, slot]
+        self.variance = self.variance_without(slot)
+        self.weights -= np.outer(self.weights[:, slot], row)
+        self.inverse -= np.outer(self.inverse[slot], row)
+
+    def put_in(self, slot: int, point: np.ndarray) -> None:
+        """Put the run ``point`` in the empty ``slot``."""
+        to_runs = _gaussian_correlation(self.runs, point[None, :], self.theta).ravel()
+        solved = self.inverse @ to_runs
+        own = 1.0 + _ENTROPY_JITTER - to_runs @ solved  # the point's variance given the runs
+        to_sample = _gaussian_correlation(self.pool, point[None, :], self.theta).ravel() - self.weights @ to_runs
+        direction = -solved
+        direction[slot] = 1.0
+        self.variance -= to_sample**2 / own
+        self.weights += np.outer(to_sample, direction / own)
+        self.inverse += np.outer(direction, direction / own)
+        self.runs[slot] = point
+
+
+def _entropy_log_det(runs: np.ndarray, theta: np.ndarray) -> float:
+    """Return the log determinant the search compares: that of the runs' correlation matrix, with the jitter."""
+    correlation = _gaussian_correlation(runs, runs, theta) + _ENTROPY_JITTER * np.eye(len(runs))
+    return float(np.linalg.slogdet(correlation)[1])
+
+
+def _entropy_search(runs: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    """Return ``runs`` moved within the coded box by a bounded continuous search, when that raises the determinant.
+
+    The log determinant is near 0 for weakly correlated runs, where the search's stopping
+    rules, relative to a value of 1, would stop it at once: it is divided by its size at
+    the start.
+    """
+    result = minimize(
+        _entropy_and_gradient,
+        runs.ravel(),
+        args=(*runs.shape, theta, max(-_entropy_log_det(runs, theta), 1e-30)),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=[(-1.0, 1.0)] * runs.size,
+        options={"ftol": 1e-13, "gtol": 1e-9},
+    )
+    refined = np.clip(result.x.reshape(runs.shape), -1.0, 1.0)
+    return refined if _entropy_log_det(refined, theta) > _entropy_log_det(runs, theta) else runs
+
+
+def _entropy_exchanges(runs: np.ndarray, pool: np.ndarray, theta: np.ndarray, on_box: bool) -> np.ndarray:
+    """Return the runs reached from ``runs`` by exchanges with the sample ``pool``, and on the plain box searches.
+
+    A run is replaced by the sample point of largest variance given the other runs, when
+    that is larger than the run's own. After a pass over the runs, on the plain box, a
+    continuous search moves them off the sample's points. The passes stop when one
+    replaces no run.
+
+    "Larger" is by more than a billionth of the run's variance or of what the other runs
+    explain of it, whichever is smaller: strongly correlated runs have variances near 0
+    and weakly correlated ones near 1, and the gain to detect is small beside either.
+    """
+    for _ in range(_EXCHANGE_PASSES):
+        state = _RunsInASample(pool, theta, len(runs))  # rebuilt each pass, so rounding does not build up
+        state.fill(runs)
+        replaced = False
+        for slot in range(len(runs)):
+            without = state.variance_without(slot)
+            candidate = int(np.argmax(without))
+            own = 1.0 / state.inverse[slot, slot] - _ENTROPY_JITTER  # the run's variance given the others
+            if without[candidate] > own + 1e-9 * min(own, 1.0 - own) + 1e-14:
+                state.take_out(slot)
+                state.put_in(slot, pool[candidate])
+                replaced = True
+        # shortcut: in a constrained or mixture region the runs stay on the sample's points; add a
+        # constrained continuous search if the sample's spacing is seen to limit the determinant.
+        runs = _entropy_search(state.runs, theta) if on_box else state.runs
+        if not replaced:
+            break
+    return runs
+
+
+def _refuse_unrankable(runs: np.ndarray, theta: np.ndarray) -> None:
+    """Raise when the determinant of the correlation matrix of ``runs`` cannot rank designs at this ``theta``.
+
+    Raises
+    ------
+    ValueError
+        When the matrix is singular to working precision (``theta`` too small for this many
+        runs), and when no two runs are correlated (``theta`` too large).
+    """
+    n = len(runs)
+    correlation = _gaussian_correlation(runs, runs, theta)
+    least = float(np.linalg.eigvalsh(correlation)[0])
+    if least < _ENTROPY_LEAST_EIGENVALUE:
+        raise ValueError(
+            f"With this theta the {n} runs are too strongly correlated for 'maximum_entropy': the least eigenvalue "
+            f"of their correlation matrix is {least:.1e}, so the matrix is singular to working precision and its "
+            "determinant cannot rank designs. Give a larger theta (4 times as large halves the distance over "
+            "which two runs are correlated), or ask for fewer runs."
+        )
+    largest = float((correlation - np.eye(n)).max())
+    if largest < _ENTROPY_LEAST_CORRELATION:
+        raise ValueError(
+            f"With this theta no two of the {n} runs are correlated for 'maximum_entropy': the largest correlation "
+            f"is {largest:.1e}, so every design that keeps the runs apart has the same determinant. Give a "
+            "smaller theta, or use 'maximin', the design the maximum entropy design tends to as theta grows."
+        )
+
+
+def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, theta: np.ndarray) -> np.ndarray:
+    """``n`` runs whose Gaussian correlation matrix has the largest determinant found.
+
+    The sample is that of the ``"maximin"`` design: uniform points and the region's
+    boundary points. The first start is a greedy build, each run the sample point of
+    largest variance given the runs so far; the others are sets of random sample points,
+    fewer for a large design. Each start is improved by :func:`_entropy_exchanges`, and
+    the best is returned.
+
+    Raises
+    ------
+    ValueError
+        When the determinant cannot rank designs at this ``theta``
+        (:func:`_refuse_unrankable`).
+    """
+    pool = region.sample(max(4000, 100 * n), rng)
+    with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
+        pool = np.vstack([pool, region.support_points()])
+    on_box = region.kind == "box" and not region.is_constrained
+
+    greedy = _RunsInASample(pool, theta, n)
+    greedy.put_in(0, pool[rng.integers(len(pool))])
+    for slot in range(1, n):
+        greedy.put_in(slot, pool[int(np.argmax(greedy.variance))])
+    n_random = int(np.clip(_ENTROPY_START_WORK // (len(pool) * n * n), 1, _ENTROPY_MOST_STARTS))
+    starts = [greedy.runs, *(pool[rng.choice(len(pool), size=n, replace=False)] for _ in range(n_random))]
+    # One BLAS thread: its pool and the optimiser's contend on these small matrices, and the search
+    # was 12 times slower with them at 120 runs in 12 factors. The design is the same either way.
+    with threadpool_limits(limits=1, user_api="blas"):
+        best = max(
+            (_entropy_exchanges(runs, pool, theta, on_box) for runs in starts),
+            key=lambda runs: _entropy_log_det(runs, theta),
+        )
+    _refuse_unrankable(best, theta)
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -695,13 +971,85 @@ def space_filling_runs(
 _FROM_A_SAMPLE = {"maximin": _maximin_in_region, "minimum_potential": _minimum_potential}
 
 
-def _own_criterion(method: str, points: np.ndarray, n_levels: np.ndarray | None) -> dict[str, float]:
-    """Return the value of the criterion ``method`` makes small, for the design's metadata; none for most methods."""
+def _own_criterion(
+    method: str, points: np.ndarray, n_levels: np.ndarray | None, theta: np.ndarray | None
+) -> dict[str, float]:
+    """Return the value of the criterion ``method`` searches on, for the design's metadata; none for most methods."""
     if method in ("maxpro", "fast_flexible_filling"):
         return {"maxpro_criterion": maxpro_criterion(points, n_levels=n_levels)}
     if method == "minimum_potential":
         return {"potential_energy": potential_energy(points)}
+    if theta is not None:
+        return {"log_det_correlation": log_det_correlation(points, theta)}
     return {}
+
+
+def _column_scale(factors: list[Factor]) -> np.ndarray:
+    """Return the size, in each factor's own units, of one unit of its column: half the range, or 1 for a component."""
+    return np.array(
+        [1.0 if f.type == FactorType.mixture else (float(f.high) - float(f.low)) / 2.0 for f in factors]  # type: ignore[arg-type]
+    )
+
+
+def _theta_of_points(factors: list[Factor], theta: Mapping[str, float] | None, method: str) -> np.ndarray | None:
+    """Return ``theta`` per column of the design's points, from ``theta`` per factor in the factor's own units.
+
+    A box factor's column is coded, ``(setting - middle) / half-range``, so its ``theta`` is
+    multiplied by the half-range squared; a mixture component's column holds proportions
+    as given. Without ``theta``, each of the ``k`` factors takes ``4 / (k range^2)``, which
+    is ``1 / k`` in coded units: the same correlation between two runs half a range apart in
+    every factor, whatever the number of factors. A fixed value per factor would leave no
+    two runs correlated in many factors, where the determinant cannot rank designs.
+
+    Raises
+    ------
+    ValueError
+        For ``theta`` with a method other than ``"maximum_entropy"``, for names that are not
+        the factors', and for a value that is not positive and finite.
+    TypeError
+        For a ``theta`` that is not a mapping.
+    """
+    if method != "maximum_entropy":
+        if theta is not None:
+            raise ValueError(
+                f"theta is the correlation parameter of 'maximum_entropy'; {method!r} has no correlation to set."
+            )
+        return None
+    scale = _column_scale(factors)
+    if theta is None:
+        widths = np.array([float(f.high) - float(f.low) for f in factors])  # type: ignore[arg-type]
+        return 4.0 / (len(factors) * widths**2) * scale**2
+    if isinstance(theta, (int, float, str)) or not hasattr(theta, "keys"):
+        raise TypeError(
+            "theta must give one value per factor by name, as {'T': 0.002, 'P': 1.5}, each in 1 / (that factor's "
+            f"units squared); got {type(theta).__name__}."
+        )
+    names = [f.name for f in factors]
+    if set(theta) != set(names):
+        raise ValueError(f"theta must name every factor once: the factors are {names}, and theta names {list(theta)}.")
+    values = np.array([float(theta[name]) for name in names])
+    if not (np.isfinite(values).all() and (values > 0).all()):
+        raise ValueError(f"Every theta must be positive and finite; got {dict(theta)}.")
+    return values * scale**2
+
+
+def _points_of(
+    method: str, region: DesignRegion, n: int, rng: np.random.Generator, theta: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Return the ``n`` runs ``method`` places in ``region``, and the level counts of any categorical factors."""
+    k = len(region.names)
+    if method in BOX_ONLY:
+        return 2.0 * _unit_cube_design(method, n, k, rng) - 1.0, None
+    if method in _FROM_A_SAMPLE:
+        return _FROM_A_SAMPLE[method](region, n, rng), None
+    if theta is not None:  # "maximum_entropy", the one method with a theta
+        return _maximum_entropy(region, n, rng, theta), None
+    if method == "maxpro":
+        on_box = region.kind == "box" and not region.is_constrained
+        return (2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)), None
+    if method == "fast_flexible_filling":
+        return _fast_flexible_filling(region, n, rng)
+    return _sequence_in_region(region, n, method, rng), None
 
 
 def _run_count(n_runs: float | None, default: int) -> int:
@@ -747,6 +1095,7 @@ def space_filling_design(
     method: str,
     constraints: list[Constraint] | None = None,
     random_state: int | np.random.Generator | None = None,
+    theta: Mapping[str, float] | None = None,
 ) -> tuple[np.ndarray, dict]:
     """Generate a space-filling design.
 
@@ -764,11 +1113,22 @@ def space_filling_design(
         One of :data:`SPACE_FILLING_METHODS`; see the module docstring.
     constraints : list[Constraint] or None
         Inequalities in actual units (proportions for a mixture). Only the
-        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maxpro"``
-        and ``"fast_flexible_filling"`` methods accept them. With categorical factors a
-        constraint may name their levels, as in ``"not (catalyst == 'B' and T > 180)"``.
+        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"``,
+        ``"maximum_entropy"``, ``"maxpro"`` and ``"fast_flexible_filling"`` methods accept
+        them. With categorical factors a constraint may name their levels, as in
+        ``"not (catalyst == 'B' and T > 180)"``.
     random_state : int, numpy.random.Generator or None
         Seed for the scrambling, the sampling and the swaps.
+    theta : mapping of str to float, or None
+        For ``"maximum_entropy"`` only: the correlation parameter of each factor, by name,
+        in 1 / (the factor's units squared). Two runs that differ by ``d`` in that factor
+        alone have responses with correlation ``exp(-theta * d^2)``, so a larger ``theta``
+        says the response changes over a shorter distance. They are the values
+        :func:`~process_improve.experiments.gaussian_process.fit_gaussian_process`
+        estimates: ``dict(zip(fit.inputs, fit.theta))`` makes the design for a surrogate
+        fitted to earlier runs. ``None`` uses ``4 / (k range^2)`` for each of the ``k``
+        factors: a correlation of ``exp(-1) = 0.37`` between two runs half a range apart in
+        every factor.
 
     Returns
     -------
@@ -779,8 +1139,9 @@ def space_filling_design(
         ``CD^2`` of the points mapped to ``[0, 1]^k`` (lower is more uniform), as
         :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
         ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"minimum_potential"``
-        adds ``potential_energy``. A categorical factor's
-        column holds its level codes
+        adds ``potential_energy``. ``"maximum_entropy"`` adds ``log_det_correlation``
+        (:func:`log_det_correlation`) and ``theta``, the values used, by factor. A
+        categorical factor's column holds its level codes
         (:func:`~process_improve.experiments.designs_utils.categorical_codes`); the
         distances are then over the continuous factors only, and there is no discrepancy.
 
@@ -792,7 +1153,12 @@ def space_filling_design(
         than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
         asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
         request in a region too thin to fill from the first ``2**22`` points of the
-        sequence.
+        sequence. For ``theta`` with a method other than ``"maximum_entropy"``, with names
+        that are not the factors' or a value that is not positive, and for a ``theta``
+        at which the runs' correlation matrix is singular to working precision or no two
+        runs are correlated.
+    TypeError
+        For a ``theta`` that is not a mapping.
 
     Notes
     -----
@@ -805,28 +1171,17 @@ def space_filling_design(
     if method not in SPACE_FILLING_METHODS:
         raise ValueError(f"Unknown space-filling method {method!r}; choose from {', '.join(SPACE_FILLING_METHODS)}.")
     _refuse_unfillable(factors, method)
+    theta_of_points = _theta_of_points(factors, theta, method)
     rng = check_random_state(random_state)
     region = DesignRegion(factors, constraints)
-    n_levels = None
     on_box = region.kind == "box" and not region.is_constrained and len(region.names) == len(factors)
     if method in BOX_ONLY and not on_box:
         raise ValueError(
             f"{method!r} works on the plain factor box only; for a constrained or mixture region use "
             "'maximin', 'sobol' or 'halton'."
         )
-    k = len(region.names)
     n = _run_count(n_runs, 10 * len(factors))
-
-    if method in BOX_ONLY:
-        points = 2.0 * _unit_cube_design(method, n, k, rng) - 1.0
-    elif method in _FROM_A_SAMPLE:
-        points = _FROM_A_SAMPLE[method](region, n, rng)
-    elif method == "maxpro":
-        points = 2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)
-    elif method == "fast_flexible_filling":
-        points, n_levels = _fast_flexible_filling(region, n, rng)
-    else:
-        points = _sequence_in_region(region, n, method, rng)
+    points, n_levels = _points_of(method, region, n, rng, theta_of_points)
 
     settings = points if n_levels is None else points[:, n_levels == 0]
     distances = cdist(settings, settings) + np.diag(np.full(n, np.inf))
@@ -837,7 +1192,9 @@ def space_filling_design(
     }
     if on_box:
         meta["centered_l2_discrepancy"] = float(qmc.discrepancy((points + 1.0) / 2.0, method="CD"))
-    meta.update(_own_criterion(method, points, n_levels))
+    meta.update(_own_criterion(method, points, n_levels, theta_of_points))
+    if theta_of_points is not None:
+        meta["theta"] = dict(zip(region.names, (theta_of_points / _column_scale(factors) ** 2).tolist(), strict=True))
     if constraints:
         meta["constraints"] = [c.expression for c in constraints]
         meta["constraints_enforced"] = True

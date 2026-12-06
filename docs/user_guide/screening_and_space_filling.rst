@@ -62,6 +62,7 @@ sets the number of runs; the default is ``10 * k``.
 
    box = [Factor(name=n, low=0, high=10) for n in "ABC"]
    methods = ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "minimum_potential"]
+   methods.append("maximum_entropy")
    for design_type in methods:
        m = generate_design(box, design_type=design_type, budget=20, random_state=0).metadata
        print(design_type, round(m["min_distance"], 2), round(m["centered_l2_discrepancy"], 4))
@@ -93,6 +94,9 @@ sets the number of runs; the default is ``10 * k``.
    * - ``minimum_potential``
      - 1.00
      - 0.1636
+   * - ``maximum_entropy``
+     - 1.00
+     - 0.1376
 
 The two columns measure different things. A maximin design keeps runs as far apart as
 possible, which pushes them to the faces and corners of the region; in 8 or more factors
@@ -114,10 +118,74 @@ twenty runs in the table have an energy of 60.9 against 69.4 for the maximin des
 ``"maximin"`` it puts runs on the faces and corners. ``metadata["potential_energy"]``
 reports the energy.
 
+A design for a Gaussian-process surrogate: maximum entropy
+----------------------------------------------------------
+
+A Gaussian-process model says that the responses at two runs are correlated, the more so
+the closer the runs:
+
+.. math::
+
+   R_{ij} = \exp\Big(-\sum_k \theta_k (x_{ik} - x_{jk})^2\Big).
+
+Two runs that are close tell nearly the same thing. ``"maximum_entropy"`` gives the design
+whose responses are the least predictable from each other: the determinant of the runs'
+correlation matrix :math:`R` is as large as it can be, which is the design of largest
+entropy (Shewry and Wynn, 1987). The other space-filling types look at distances alone.
+This one is made for a surrogate with a stated correlation.
+
+``theta`` holds :math:`\theta_k` for each factor by name, in 1 / (the factor's units
+squared). A larger value says the response changes over a shorter distance in that factor,
+and the design then gives that factor more levels:
+
+.. code-block:: python
+
+   surrogate_factors = [Factor(name="T", low=100, high=200), Factor(name="P", low=1, high=5)]
+   rough_in_t = generate_design(
+       surrogate_factors,
+       design_type="maximum_entropy",
+       budget=8,
+       random_state=0,
+       theta={"T": 0.0016, "P": 0.0625},
+   )
+   print(sorted(rough_in_t.design_actual["T"].round(0).unique()))  # [100.0, 129.0, 138.0, 162.0, 171.0, 200.0]
+   print(sorted(rough_in_t.design_actual["P"].round(0).unique()))  # [1.0, 5.0]
+
+Here the correlation between two runs 50 degrees apart is :math:`\exp(-0.0016 \times 50^2)
+= 0.02`, and between two runs 2 bar apart it is :math:`\exp(-0.0625 \times 2^2) = 0.78`.
+The response changes fast with ``T`` and slowly with ``P``, so the eight runs take six
+levels of ``T`` and the two ends of ``P``.
+
+* **Without** ``theta`` each of the ``k`` factors takes ``4 / (k range^2)``: a correlation
+  of 0.37 between two runs half a range apart in every factor. The same eight runs are
+  then the 3 by 3 grid without its center.
+* **After a first set of runs**, a fitted model gives the values:
+  ``theta=dict(zip(fit.inputs, fit.theta))``, with ``fit`` from
+  :func:`~process_improve.experiments.gaussian_process.fit_gaussian_process`.
+* **As** ``theta`` **grows** the runs become uncorrelated and the design tends to a maximin
+  design (Johnson, Moore and Ylvisaker, 1990). Seven runs in two factors are within 8% of
+  the largest smallest distance seven points in a square can have at ``theta`` of 1 per
+  coded unit squared, and within 0.5% at 10.
+* **The runs lie on the bounds**, more so in many factors: with 6 factors and 60 runs, 95%
+  of the settings are a low or a high. When the projections onto single factors matter,
+  use ``"maximin_lhs"`` or ``"maxpro"``.
+* **Two refusals.** When the runs are so strongly correlated that their correlation matrix
+  is singular to working precision (20 runs in one factor at the default), and when no two
+  runs are correlated at all, the determinant cannot rank designs: the message says which,
+  and to give a larger or a smaller ``theta``.
+
+``metadata["log_det_correlation"]`` reports the log determinant, 0 for uncorrelated runs
+and negative otherwise, and ``metadata["theta"]`` the values used. The search exchanges
+runs with points of a sample of the region and, on the plain box, follows with a
+continuous search, from up to 31 starts. The determinant has several local optima close to
+the best one, so two seeds can differ in the last half percent of the determinant to the
+power ``1 / n``.
+
 Constrained regions and mixtures
 --------------------------------
 
-``"sobol"``, ``"halton"``, ``"maximin"`` and ``"minimum_potential"`` also work inside a
+``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"`` and
+``"maximum_entropy"`` also work inside a
 constrained region or a constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
 
 .. code-block:: python
@@ -135,6 +203,8 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
   boundary points, by a farthest-point build followed by exchanges.
 * ``"minimum_potential"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
+* ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
+  determinant. For a mixture, ``theta`` is per proportion squared.
 
 The Latin hypercube types refuse a constrained or mixture region: their guarantee is
 about each factor's range, which a constraint cuts into pieces of unequal length.

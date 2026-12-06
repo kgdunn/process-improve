@@ -108,6 +108,13 @@ with one ``generate_design`` call.
        the simplex lattice with their energies worked by hand; no bounded search
        of the definition does better; the same energy at every seed
      - ``tests/test_minimum_potential.py``
+   * - Maximum entropy
+     - ``"maximum_entropy"``
+     - The log determinant from its definition; the corners, the 3 by 3 grid and the
+       cube with their determinants worked by hand; no run has a better place; no
+       bounded search of the definition does better; the maximin design as ``theta``
+       grows, against the known packings of 6, 7 and 8 points in a square
+     - ``tests/test_maximum_entropy.py``
    * - Fast flexible filling
      - ``"fast_flexible_filling"``
      - One run from each Ward cluster of a sample of the region; the best set of

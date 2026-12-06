@@ -259,6 +259,7 @@ SPACE_FILLING_IN_THE_LIBRARY = (
     "halton",
     "maximin",
     "minimum_potential",
+    "maximum_entropy",
     "maxpro",
     "fast_flexible_filling",
 )
