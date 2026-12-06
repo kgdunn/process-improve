@@ -482,6 +482,24 @@ def test_two_stresses_give_a_plan_that_estimates_both(criterion: str) -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("criterion", life.CRITERIA)
+def test_three_stresses(criterion: str) -> None:
+    stresses = {**TWO, "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 85}}
+    result = accelerated_life_test_plan(stresses, {**TWO_PLANNING, "humidity": 0.03}, 300, 3000, criterion=criterion)
+    plan = result["plan"]
+    assert list(plan.columns[:3]) == ["temperature", "voltage", "humidity"]
+    assert len(plan) >= 4
+    assert plan["n_units"].sum() == 300
+    assert plan["humidity"].between(40, 85).all()
+    assert result["efficiency_lower_bound"] > 0.995
+    # The plan can be evaluated as the caller's own, so every coefficient is estimable.
+    again = evaluate_life_test_plan(
+        plan[["temperature", "voltage", "humidity", "n_units"]], stresses, {**TWO_PLANNING, "humidity": 0.03}, 3000
+    )
+    assert again["log_determinant"] == pytest.approx(result["log_determinant"], rel=1e-8)
+
+
+@pytest.mark.slow
 def test_two_stresses_lose_nothing_against_the_plan_on_one_line() -> None:
     """A plan on a line through the use conditions cannot estimate both stresses; the plan built matches it.
 
