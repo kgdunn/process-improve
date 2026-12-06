@@ -60,7 +60,7 @@ differ in what they hold out and what they cost.
      - Nothing directly: a score comes from a model without the cell's
        column, a loading from a model without its row
      - ``2 * n_folds`` decompositions
-     - A number has to line up with Simca-P or with ``pcaMethods::Q2``.
+     - A number has to line up with commercial chemometrics software or with ``pcaMethods::Q2``.
    * - ``"sacv"``
      - Nothing. Each residual is inflated by the leverage of the cell that
        produced it, approximating leave-one-cell-out
@@ -86,8 +86,8 @@ both schemes report ``NaN`` rather than a number there.
 
 They also lean on the residual having something left in it. On the LDPE data
 of 54 rows and 19 variables, whose fit reaches 99.98% by eleven components,
-``"ekf"`` and ``"ek"`` both turn over at two components, which is where Simca-P
-turns over on the same data. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
+``"ekf"`` and ``"ek"`` both turn over at two components, which is where commercial
+chemometrics software turns over on the same data. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
 within the first five: their curves rise at every count, so the number they
 return is the largest one evaluated rather than an optimum. Any scheme that
 does that now says so, through a :class:`SpecificationWarning`. Treat the

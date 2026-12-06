@@ -2797,8 +2797,7 @@ def optimize_responses(  # noqa: PLR0913
           ``ValueError``. When either side omits a name, goals are taken in
           list order, with a warning.
         - ``"goal"`` (str) - ``"maximize"``, ``"minimize"``, ``"target"``
-          or ``"in_range"``. An ``"in_range"`` goal (Design-Expert's "is in
-          range") holds the predicted response between ``low`` and ``high``:
+          or ``"in_range"``. An ``"in_range"`` goal holds the predicted response between ``low`` and ``high``:
           the search keeps to settings where it does, its individual
           desirability is 1 there, and it is left out of the composite. At
           least one goal must be of another kind. ``"pareto_front"`` takes

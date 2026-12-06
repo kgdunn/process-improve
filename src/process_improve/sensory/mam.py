@@ -398,7 +398,7 @@ def _term_label(columns: Sequence[str]) -> str:
 def _term_columns(frame: pd.DataFrame, factors: Sequence[str]) -> np.ndarray:
     """Model columns of a product term, coded as lmerTest codes them.
 
-    Each factor gets an indicator column for every level but the last (SAS coding);
+    Each factor gets an indicator column for every level but the last (the last level is the reference);
     an interaction is the products of its factors' columns, the first factor varying
     fastest, as in R's ``model.matrix``.
     """

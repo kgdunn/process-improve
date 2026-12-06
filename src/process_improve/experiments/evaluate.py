@@ -964,8 +964,8 @@ def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
 def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     """I-criterion: the prediction variance ``f(x)'(X'X)^-1 f(x)`` averaged over the design region.
 
-    In units of the error variance, and lower is better. This is what JMP reports as the
-    "average variance of prediction" and what an I-optimal design minimizes.
+    In units of the error variance, and lower is better. This is the average variance of
+    prediction, which an I-optimal design minimizes.
     """
     if ctx.is_singular:
         return {"average_prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
@@ -1039,8 +1039,7 @@ def _compute_information_matrix(ctx: _EvalContext) -> dict[str, Any]:
     ``inverse``, whose entries are the coefficients' variances and covariances in units of
     sigma^2, its trace, the A-criterion ``a_criterion``, that trace over ``p``
     (``a_criterion_per_parameter``), each term's ``coefficient_variances``, and the
-    correlations of the estimates, ``estimate_correlations`` (term by term, JMP's
-    "Correlation of Estimates"), with the largest in size off the diagonal,
+    correlations of the estimates, ``estimate_correlations`` (term by term), with the largest in size off the diagonal,
     ``max_abs_estimate_correlation``, and the number of pairs of terms whose estimates are
     correlated at all, ``n_correlated_pairs``.
     """
@@ -1222,7 +1221,7 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
 
     Where ``correlation`` compares the second-order *columns* of the design, this compares the
     *estimates* the fit makes of them: ``r_ij = c_ij / sqrt(c_ii c_jj)`` with ``c = (X'X)^-1``,
-    the correlations JMP prints as the "correlation of estimates". A large ``|r_ij|`` means the
+    the correlations of the estimates. A large ``|r_ij|`` means the
     data cannot tell the two effects apart: an active square can show up as an interaction, or
     the reverse. ``by_pair`` summarizes them by kind of pair (see :func:`_by_pair`), as
     ``correlation`` does for the columns. A model of every main effect and every square gives
@@ -1535,7 +1534,7 @@ def _compute_vif(ctx: _EvalContext) -> dict[str, Any]:
     intercept this is the classical ``1 / (1 - R_j^2)``, with ``R_j^2`` from regressing
     column ``j`` on the other columns. A Scheffé mixture model has no intercept, and its
     linear blending columns sum to one, so the classical form (which centers the columns)
-    is undefined for them; the same expression is reported, as JMP does: it is finite
+    is undefined for them; the same expression is reported, as commercial software does: it is finite
     whenever the model is estimable, and the cross-product terms read as usual.
     """
     if ctx.is_singular:
@@ -1603,9 +1602,8 @@ def _multi_column_terms(ctx: _EvalContext) -> dict[str, list[int]]:
 def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     """Power of the t-test (an F-test on 1 df) of each model coefficient against zero.
 
-    ``effect_size`` is the anticipated *coefficient* in coded units (what JMP calls the
-    anticipated coefficient), not the high-minus-low effect: for a two-level factor
-    coded -1 / +1 a high-minus-low effect of ``delta`` is a coefficient of ``delta / 2``.
+    ``effect_size`` is the anticipated *coefficient* in coded units, not the high-minus-low
+    effect: for a two-level factor coded -1 / +1 a high-minus-low effect of ``delta`` is a coefficient of ``delta / 2``.
     The noncentrality is ``effect_size**2 / (sigma**2 c_jj)``, with ``c = (X'X)^-1``.
 
     For a Scheffé mixture model the linear blending coefficients are left out: they are
@@ -2705,7 +2703,7 @@ def evaluate_design(  # noqa: PLR0913
         ``"a_optimality"``); the result is keyed under the canonical name.
     effect_size : float or None
         Anticipated size of a model *coefficient* in coded units, for the power
-        calculation (JMP's "anticipated coefficient").  For a two-level factor
+        calculation.  For a two-level factor
         coded -1 / +1 this is half the high-minus-low effect.  When *None*, a
         power curve over coefficients from ``0.5 * sigma`` to ``3 * sigma`` is
         returned instead.
@@ -2793,7 +2791,7 @@ def evaluate_design(  # noqa: PLR0913
         are not factors. Every metric then uses the generalized least squares information
         ``X' V^-1 X``, with ``V = I + sum_k eta_k Z_k Z_k'`` and ``Z_k`` the indicators of
         effect ``k``'s groups, in place of ``X'X``: the variances are in units of the run
-        variance, as JMP reports them for split-plot and two-way split-plot designs, and
+        variance, as commercial software reports them for split-plot and two-way split-plot designs, and
         ratios of 0 give back the ordinary least squares metrics. The degrees of freedom and
         the power keep the run-level residual degrees of freedom ``N - p``. ``None`` (default)
         treats the runs as independent.

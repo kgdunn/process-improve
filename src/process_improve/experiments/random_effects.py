@@ -100,7 +100,7 @@ def variance_components(
         each ``a``, so labels may repeat from one ``a`` to the next).
     bounded : bool
         Keep every component at or above zero, as lme4 does (the default). ``False`` lets a
-        component go negative, as JMP's unbounded estimates do: in a balanced design they are
+        component go negative, as unbounded estimates do: in a balanced design they are
         then the analysis-of-variance estimates.
     significance_level : float
         For the intervals and the tests' ``significant`` flags.
@@ -111,17 +111,17 @@ def variance_components(
         - ``components``: each random term's variance, and the ``"residual"``'s; ``percent``,
           each one's fraction of their total;
         - ``std_errors`` and ``intervals``: the asymptotic standard error of each component and its
-          Wald interval, estimate :math:`\pm z\,` standard error (JMP's, for a random term), and for
+          Wald interval, estimate :math:`\pm z\,` standard error (for a random term), and for
           the residual the chi-squared interval :math:`\nu s^2 / \chi^2` on its degrees of freedom;
-        - ``reml_criterion``: minus twice the restricted log-likelihood (JMP's "-2 LogLikelihood");
+        - ``reml_criterion``: minus twice the restricted log-likelihood;
         - ``fixed_effects``: each fixed column's ``estimate``, ``std_error``, Satterthwaite degrees of
           freedom ``df``, ``t_value`` and two-sided ``p_value``; ``tests``: each fixed term's F test on
           Satterthwaite's denominator degrees of freedom (``f_value``, ``df_num``, ``df_den``,
           ``p_value``, ``significant``);
         - ``blups``: each random term's best linear unbiased predictions, by level;
         - ``r_squared`` and ``r_squared_adj``: one less the residual sum of squares about the
-          fitted values with the random effects predicted, over the total about the mean, as JMP
-          reports them for a REML fit, the adjusted one on the fixed parameters' count.
+          fitted values with the random effects predicted, over the total about the mean, as commercial
+          software reports them for a REML fit, the adjusted one on the fixed parameters' count.
 
     Raises
     ------
@@ -272,7 +272,7 @@ def _ems_row(
                 continue  # it sums to zero over a fixed factor of its own the term does not carry
             row[other] = coefficient(other_carried)
         elif not restricted and not is_random[name]:
-            forms.append(other)  # Minitab's Q[1,4]: the fixed terms that carry this one
+            forms.append(other)  # Q[1,4] in Montgomery's notation: the fixed terms that carry this one
     row[ERROR] = 1
     return row, forms
 
@@ -302,7 +302,7 @@ def expected_mean_squares(
     *restricted* model, whose random interactions with a fixed factor sum to zero over it, a
     component is left out wherever it carries a fixed factor the term does not; under the
     *unrestricted* model it is kept, and a fixed term's quadratic form takes in those of the fixed
-    terms that carry it, as Minitab writes ``Q[1,4]``. A factor a component is nested in does not
+    terms that carry it, written ``Q[1,4]`` in Montgomery's tables. A factor a component is nested in does not
     count: its subscript is not free to sum over.
 
     Parameters

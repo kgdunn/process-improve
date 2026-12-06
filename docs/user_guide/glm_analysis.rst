@@ -65,10 +65,10 @@ Packages differ in two choices, and both are offered:
 
 - ``dispersion``: the binomial and Poisson families fix it at 1. For the others it is
   estimated by Pearson's statistic over the residual degrees of freedom by default, as R's
-  ``glm`` does, or by maximum likelihood with ``dispersion="ml"``, as SAS's GENMOD does.
+  ``glm`` does, or by maximum likelihood with ``dispersion="ml"``, as some commercial software does.
 - ``information``: the covariance of the coefficients inverts the expected information by
-  default, as R does, or the observed information with ``information="observed"``, as GENMOD
-  does. The two agree under the canonical link, and differ otherwise.
+  default, as R does, or the observed information with ``information="observed"``, as some commercial
+  software does. The two agree under the canonical link, and differ otherwise.
 
 Montgomery's gamma model of the worsted yarn (Table 15.6) is reproduced, interval for interval,
 with ``family="gamma", link="log", dispersion="ml", information="observed"``.

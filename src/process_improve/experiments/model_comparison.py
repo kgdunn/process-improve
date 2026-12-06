@@ -48,7 +48,7 @@ def compare_models(reduced: Fitted, full: Fitted, error: Fitted | None = None) -
     The sum of squares is the reduced model's residual sum of squares less the full model's, on
     the difference of their residual degrees of freedom. It is tested against the full model's
     residual mean square, or against that of ``error``, a third model that contains the full
-    one, as Design-Expert tests a mixture's linear blending against the residual of the
+    one, as commercial software tests a mixture's linear blending against the residual of the
     quadratic model. With the full model saturated in the design's factors, the test is the
     test of lack of fit against pure error.
 

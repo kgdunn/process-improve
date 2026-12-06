@@ -104,9 +104,9 @@ def _run_residual_diagnostics(
 
     Each run's residual is also given studentized: ``studentized_residuals`` divides it
     by its own standard error, ``s * sqrt(1 - h)`` with ``h`` its leverage (internally
-    studentized, as Design-Expert's "Student Residual"), and
+    studentized), and
     ``externally_studentized_residuals`` takes ``s`` from the fit without that run
-    (R's ``rstudent``, Design-Expert's "Outlier t"), which is t-distributed on one
+    (R's ``rstudent``), which is t-distributed on one
     degree of freedom fewer than the residual's.
 
     ``durbin_watson`` is worked on the residuals in the rows' order, which is the run

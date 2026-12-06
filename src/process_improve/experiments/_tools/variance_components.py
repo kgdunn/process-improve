@@ -46,7 +46,7 @@ class VarianceComponentsInput(BaseModel):
     bounded: bool = Field(
         True,
         description=(
-            "Keep every component at or above zero, as lme4 does. False lets one go negative, as JMP's unbounded "
+            "Keep every component at or above zero, as lme4 does. False lets one go negative, as unbounded "
             "estimates do: in a balanced design they are then the analysis-of-variance estimates."
         ),
     )

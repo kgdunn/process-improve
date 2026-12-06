@@ -16,8 +16,7 @@ Two quantities in this module are easy to confuse, so they are named apart:
     and it has no effect on any individual ramp.
 
 *in range*
-    A goal that limits a response instead of scoring it, as Design-Expert's
-    "is in range" goal does: its desirability is 1 inside the limits and 0
+    A goal that limits a response instead of scoring it: its desirability is 1 inside the limits and 0
     outside. It makes the composite 0 when it is not met, and it is left out
     of the geometric mean when it is (see :func:`overall_desirability`).
 
@@ -292,7 +291,7 @@ def overall_desirability(
 
     An ``"in_range"`` goal limits its response: the composite is 0 where it lies outside the
     limits, and where it lies inside, the goal is left out of the geometric mean, so it does not
-    change the composite. This is Design-Expert's convention, which Montgomery's printed
+    change the composite. This is the convention of commercial software, which Montgomery's printed
     composites follow (Section 11.3.4).
 
     Parameters
