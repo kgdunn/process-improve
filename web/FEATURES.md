@@ -1399,6 +1399,7 @@ takes for it and what the app takes:
 | `sobol` | 1 factor or more | 2 to 8 factors |
 | `halton` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=halton). |
 | `maximin` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maximin). |
+| `minimum_potential` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=minimum_potential). |
 | `maxpro` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=maxpro). |
 | `fast_flexible_filling` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=fast_flexible_filling). |
 

@@ -61,7 +61,8 @@ sets the number of runs; the default is ``10 * k``.
 .. code-block:: python
 
    box = [Factor(name=n, low=0, high=10) for n in "ABC"]
-   for design_type in ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin"]:
+   methods = ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "minimum_potential"]
+   for design_type in methods:
        m = generate_design(box, design_type=design_type, budget=20, random_state=0).metadata
        print(design_type, round(m["min_distance"], 2), round(m["centered_l2_discrepancy"], 4))
 
@@ -89,6 +90,9 @@ sets the number of runs; the default is ``10 * k``.
    * - ``maximin``
      - 1.00
      - 0.1025
+   * - ``minimum_potential``
+     - 1.00
+     - 0.1636
 
 The two columns measure different things. A maximin design keeps runs as far apart as
 possible, which pushes them to the faces and corners of the region; in 8 or more factors
@@ -100,11 +104,21 @@ centered L2 discrepancy, ``CD^2``, the value ``scipy.stats.qmc.discrepancy`` ret
 hypercube types also guarantee that each factor's range is cut into ``n`` slices with
 one run in each, which the maximin and sequence designs do not.
 
+``"minimum_potential"`` treats the runs as charges that repel each other, and gives the
+design of least potential energy: the sum over the pairs of runs of
+:math:`1 / d_{ij}^2`, with :math:`d_{ij}` the distance between two runs (Audze and Eglais,
+1977). ``"maximin"`` looks only at the closest pair, so many arrangements tie and the runs
+away from that pair are placed loosely. The energy counts every pair, so each run is
+placed against all the others: nine runs in two factors are the 3 by 3 grid, and the
+twenty runs in the table have an energy of 60.9 against 69.4 for the maximin design. Like
+``"maximin"`` it puts runs on the faces and corners. ``metadata["potential_energy"]``
+reports the energy.
+
 Constrained regions and mixtures
 --------------------------------
 
-``"sobol"``, ``"halton"`` and ``"maximin"`` also work inside a constrained region or a
-constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
+``"sobol"``, ``"halton"``, ``"maximin"`` and ``"minimum_potential"`` also work inside a
+constrained region or a constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
 
 .. code-block:: python
 
@@ -119,6 +133,8 @@ constrained mixture, through :class:`~process_improve.experiments.DesignRegion`:
   points.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
   boundary points, by a farthest-point build followed by exchanges.
+* ``"minimum_potential"`` chooses them from the same sample, by exchanges that lower the
+  energy. Six blends of three components are the pure components and the 50:50 blends.
 
 The Latin hypercube types refuse a constrained or mixture region: their guarantee is
 about each factor's range, which a constraint cuts into pieces of unequal length.

@@ -364,6 +364,7 @@ _SPACE_FILLING = (
     "sobol",
     "halton",
     "maximin",
+    "minimum_potential",
     "maxpro",
     "fast_flexible_filling",
 )
@@ -1120,7 +1121,8 @@ def generate_design(  # noqa: PLR0913
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
-        ``"halton"``, ``"maximin"``, ``"maxpro"`` and ``"fast_flexible_filling"`` (``budget`` runs,
+        ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maxpro"`` and
+        ``"fast_flexible_filling"`` (``budget`` runs,
         default ``10 * k``; the last also takes categorical factors).
         If ``None``, the design type is chosen automatically based on the
         factor count, budget, and constraints, so that the design, center points
@@ -1254,7 +1256,7 @@ def generate_design(  # noqa: PLR0913
         ``"k_optimal"``), whose runs are selected
         from a candidate set of feasible points; by ``"mixture"`` (linear constraints
         in the proportions); and by the ``"sobol"``, ``"halton"``, ``"maximin"``,
-        ``"maxpro"`` and ``"fast_flexible_filling"`` space-filling designs. Other design
+        ``"minimum_potential"``, ``"maxpro"`` and ``"fast_flexible_filling"`` space-filling designs. Other design
         types do not enforce them and set ``metadata["constraints_enforced"] = False``.
     hard_to_change : list[str] or None
         Names of hard-to-change factors, for a split-plot design: they are set once for
