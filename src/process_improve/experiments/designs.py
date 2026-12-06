@@ -27,7 +27,7 @@ import itertools
 import logging
 import math
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -324,7 +324,12 @@ def _dispatch_space_filling(
     from process_improve.experiments.designs_space_filling import space_filling_design  # noqa: PLC0415
 
     return space_filling_design(
-        factors, kwargs.get("budget"), method, kwargs.get("constraints"), kwargs.get("random_state")
+        factors,
+        kwargs.get("budget"),
+        method,
+        kwargs.get("constraints"),
+        kwargs.get("random_state"),
+        kwargs.get("theta"),
     )
 
 
@@ -365,6 +370,7 @@ _SPACE_FILLING = (
     "halton",
     "maximin",
     "minimum_potential",
+    "maximum_entropy",
     "maxpro",
     "fast_flexible_filling",
 )
@@ -1101,6 +1107,7 @@ def generate_design(  # noqa: PLR0913
     tau: float = 1.0,
     alias_terms: str | Sequence[str] | None = None,
     min_d_efficiency: float = 0.9,
+    theta: Mapping[str, float] | None = None,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1121,8 +1128,8 @@ def generate_design(  # noqa: PLR0913
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
-        ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maxpro"`` and
-        ``"fast_flexible_filling"`` (``budget`` runs,
+        ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maximum_entropy"``,
+        ``"maxpro"`` and ``"fast_flexible_filling"`` (``budget`` runs,
         default ``10 * k``; the last also takes categorical factors).
         If ``None``, the design type is chosen automatically based on the
         factor count, budget, and constraints, so that the design, center points
@@ -1256,7 +1263,8 @@ def generate_design(  # noqa: PLR0913
         ``"k_optimal"``), whose runs are selected
         from a candidate set of feasible points; by ``"mixture"`` (linear constraints
         in the proportions); and by the ``"sobol"``, ``"halton"``, ``"maximin"``,
-        ``"minimum_potential"``, ``"maxpro"`` and ``"fast_flexible_filling"`` space-filling designs. Other design
+        ``"minimum_potential"``, ``"maximum_entropy"``, ``"maxpro"`` and
+        ``"fast_flexible_filling"`` space-filling designs. Other design
         types do not enforce them and set ``metadata["constraints_enforced"] = False``.
     hard_to_change : list[str] or None
         Names of hard-to-change factors, for a split-plot design: they are set once for
@@ -1356,6 +1364,16 @@ def generate_design(  # noqa: PLR0913
         a fraction of the D-optimal design's for the same model, runs and candidates
         (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
         fraction reached.
+    theta : mapping of str to float, or None
+        For ``design_type="maximum_entropy"``, the correlation parameter of each factor, by
+        name, in 1 / (the factor's units squared): the responses of two runs that differ by
+        ``d`` in that factor alone have correlation ``exp(-theta * d^2)`` under the
+        Gaussian-process model the design is made for, so a larger ``theta`` says the
+        response changes over a shorter distance. ``dict(zip(fit.inputs, fit.theta))`` passes
+        the values :func:`~process_improve.experiments.gaussian_process.fit_gaussian_process`
+        estimated from earlier runs. ``None`` uses ``4 / (k range^2)`` for each of the ``k``
+        factors: a correlation of 0.37 between two runs half a range apart in every factor.
+        ``metadata["theta"]`` reports the values used.
 
     Returns
     -------
@@ -1425,7 +1443,7 @@ def generate_design(  # noqa: PLR0913
     if design_type not in _DESIGN_REGISTRY:
         raise ValueError(f"Unknown design_type={design_type!r}.  Choose from: {', '.join(sorted(_DESIGN_REGISTRY))}.")
     _refuse_optimal_only_arguments(
-        design_type, candidates, fixed_runs, hard_to_change, factors, (potential_terms, alias_terms)
+        design_type, candidates, fixed_runs, hard_to_change, factors, (potential_terms, alias_terms, theta)
     )
     _refuse_duplicate_names(factors)
     refuse_reserved_names(factors)
@@ -1475,6 +1493,7 @@ def generate_design(  # noqa: PLR0913
         "tau": tau,
         "alias_terms": alias_terms,
         "min_d_efficiency": min_d_efficiency,
+        "theta": theta,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
@@ -1580,8 +1599,10 @@ def _refuse_traces(
         )
 
 
-def _refuse_terms_beyond_the_model(design_type: str, potential_terms: object, alias_terms: object) -> None:
-    """Raise when potential terms or alias terms are given to a design type that does not use them."""
+def _refuse_one_types_arguments(
+    design_type: str, potential_terms: object, alias_terms: object, theta: object = None
+) -> None:
+    """Raise when potential terms, alias terms or ``theta`` are given to a design type that does not use them."""
     if potential_terms is not None and design_type != "d_optimal":
         raise ValueError(
             "potential_terms give a Bayesian D-optimal design, so they need design_type='d_optimal'; "
@@ -1589,6 +1610,11 @@ def _refuse_terms_beyond_the_model(design_type: str, potential_terms: object, al
         )
     if alias_terms is not None and design_type != "alias_optimal":
         raise ValueError(f"alias_terms need design_type='alias_optimal'; got design_type={design_type!r}.")
+    if theta is not None and design_type != "maximum_entropy":
+        raise ValueError(
+            "theta is the correlation parameter of design_type='maximum_entropy'; "
+            f"got design_type={design_type!r}, which has no correlation to set."
+        )
 
 
 def _refuse_optimal_only_arguments(
@@ -1597,18 +1623,19 @@ def _refuse_optimal_only_arguments(
     fixed_runs: pd.DataFrame | None,
     hard_to_change: list[str] | None,
     factors: list[Factor],
-    terms_beyond_the_model: tuple = (None, None),
+    one_types_arguments: tuple = (None, None),
 ) -> None:
     """Raise when an argument only the optimal families honor is given to another design type.
 
     ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments; an
-    alias-optimal design takes ``candidates`` too. ``terms_beyond_the_model`` are the
-    potential terms, for the D-optimal design alone, and the alias terms, for the
-    alias-optimal one. Only the optimal families build split-plot structure; any other
-    design type would drop ``hard_to_change`` and randomize every run, resetting the
-    hard-to-change factors from run to run.
+    alias-optimal design takes ``candidates`` too. ``one_types_arguments`` are the
+    potential terms, for the D-optimal design alone, the alias terms, for the
+    alias-optimal one, and ``theta``, for the maximum entropy one. Only the optimal
+    families build split-plot structure; any other design type would drop
+    ``hard_to_change`` and randomize every run, resetting the hard-to-change factors from
+    run to run.
     """
-    _refuse_terms_beyond_the_model(design_type, *terms_beyond_the_model)
+    _refuse_one_types_arguments(design_type, *one_types_arguments)
     families = ", ".join(sorted(_OPTIMAL_FAMILIES))
     if hard_to_change and design_type not in _OPTIMAL_FAMILIES:
         if all(f.type == FactorType.mixture for f in factors):
