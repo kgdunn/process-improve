@@ -591,6 +591,16 @@ def _dispatch_mixture_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.
 
     if req.hard_to_change:
         raise ValueError("hard_to_change is not supported for mixture designs.")
+    if "*" in req.model_type:  # a crossed model, one Scheffé model per group of components
+        from process_improve.experiments.designs_mixture_of_mixtures import (  # noqa: PLC0415
+            mixture_of_mixtures_design,
+        )
+
+        given = [name for name in ("fixed_runs", "candidates") if getattr(req, name) is not None]
+        if given:
+            raise ValueError(f"Mixture-of-mixtures designs do not take {', '.join(given)} yet.")
+        options = ConstrainedOptions(model_type=req.model_type, criterion=criterion)
+        return mixture_of_mixtures_design(req.factors, req.budget, req.constraints, options, req.random_state)
     n_terms = scheffe_matrix(np.ones((1, len(req.factors))), req.model_type).shape[1]
     options = ConstrainedOptions(
         model_type=req.model_type, criterion=criterion, candidates=req.candidates, fixed_runs=req.fixed_runs

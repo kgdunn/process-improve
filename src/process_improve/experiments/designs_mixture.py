@@ -70,6 +70,11 @@ def dispatch_mixture(
         Scheffé model the design is built for: ``"scheffe_linear"`` (``"main_effects"``
         maps here), ``"scheffe_quadratic"`` (``"interactions"`` and ``"quadratic"`` map
         here), ``"scheffe_special_cubic"`` or ``"scheffe_cubic"`` (``"cubic"`` maps here).
+        For components in groups (``Factor(group=...)``), each group held to a fixed
+        total, one Scheffé model per group joined by ``*`` is the crossed model of
+        :func:`~process_improve.experiments.designs_mixture_of_mixtures.mixture_of_mixtures_design`,
+        which builds the design: D-optimal, of the model's number of terms plus 3 runs
+        without a budget.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange of a D-optimal design.
 
@@ -84,6 +89,13 @@ def dispatch_mixture(
         raise ValueError("Mixture designs require at least 2 components.")
     if any(f.type != FactorType.mixture for f in factors):
         raise ValueError("A mixture design needs every factor to be a mixture component (type='mixture').")
+    if "*" in model_type:  # a crossed model, one Scheffé model per group of components
+        from process_improve.experiments.designs_constrained import ConstrainedOptions  # noqa: PLC0415
+        from process_improve.experiments.designs_mixture_of_mixtures import (  # noqa: PLC0415
+            mixture_of_mixtures_design,
+        )
+
+        return mixture_of_mixtures_design(factors, budget, constraints, ConstrainedOptions(model_type), random_state)
     model = scheffe_model(model_type)
     bounded = any(
         (f.low or 0.0) > 0.0 or (f.high if f.high is not None else 1.0) < 1.0 or f.min_when_used is not None

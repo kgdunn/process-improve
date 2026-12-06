@@ -59,6 +59,14 @@ class Factor(BaseModel):
         outside the region, and ``optimize_responses`` returns an optimum that leaves the factor
         out or uses at least the minimum. Default None: every amount from ``low`` to ``high``
         can be run.
+    group : str or None
+        The major component a mixture component is part of, when the major components of a
+        formulation (a fat phase, a sugar phase) are blends themselves. The component's ``low``,
+        ``high`` and values stay fractions of the whole formulation, and constraints hold each
+        group to its total. A crossed Scheffé model (``model_type="scheffe_quadratic * scheffe_linear"``)
+        then takes one Scheffé model per group (see
+        :mod:`~process_improve.experiments.designs_mixture_of_mixtures`). Default None: the
+        component is in no group.
 
     Examples
     --------
@@ -67,6 +75,7 @@ class Factor(BaseModel):
     >>> Factor(name="Vanillin", low=0, high=50, units="ppm", min_when_used=5)
     >>> Factor(name="Catalyst", type="categorical", levels=["A", "B", "C"])
     >>> Factor(name="x1", type="mixture", low=0.0, high=1.0)
+    >>> Factor(name="Butter", type="mixture", group="Fat")
     """
 
     name: str
@@ -77,9 +86,15 @@ class Factor(BaseModel):
     units: str = ""
     hard_limits: bool = False
     min_when_used: float | None = None
+    group: str | None = None
 
     @model_validator(mode="after")
     def _validate_factor(self) -> Factor:
+        if self.group is not None and (self.type != FactorType.mixture or not self.group.strip()):
+            raise ValueError(
+                f"Factor '{self.name}': 'group' names the major component a mixture component is part of, so it "
+                f"is a name, on a factor of type 'mixture'; got group={self.group!r} on a {self.type.value} factor."
+            )
         if self.min_when_used is not None:
             self._check_min_when_used()
         if self.type == FactorType.continuous:

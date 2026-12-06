@@ -51,10 +51,17 @@ from process_improve.experiments._moment_aberration import NotTwoLevelError, mom
 from process_improve.experiments._polytope_quadrature import box_rule
 from process_improve.experiments._words import joined
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
+from process_improve.experiments.designs_mixture_of_mixtures import (
+    blending_products,
+    component_groups,
+    crossed_scheffe_model,
+    group_totals,
+    names_crossed_model,
+)
 from process_improve.experiments.designs_mixture_process import ReducedRank, category_levels, mixture_process_model
 from process_improve.experiments.designs_three_level import MODULUS
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL, orthogonal_contrasts
-from process_improve.experiments.factor import DesignResult, FactorType
+from process_improve.experiments.factor import DesignResult, Factor, FactorType
 from process_improve.experiments.region import DesignRegion
 from process_improve.experiments.true_process import _canonical
 
@@ -127,7 +134,7 @@ class _EvalContext:
     random_state: int | np.random.Generator | None = 42
     fds_resolution: int | None = None
     design_type: str | None = None
-    is_scheffe: bool = False  # a Scheffé mixture model (no intercept; linear blending terms)
+    is_scheffe: bool = False  # a Scheffé mixture model, or a crossed one (no intercept; blending terms)
     blending_terms: frozenset[str] = frozenset()  # the linear blending terms of a mixture or mixture-process model
     reduced_rank: bool = False  # every categorical in L - 1 columns: a mixture-process model has no intercept
     categorical_coding: str = "effect"
@@ -393,7 +400,7 @@ def _random_effects_information(X: np.ndarray, random_effects: dict[str, tuple[n
     return X.T @ X - sums.T @ np.linalg.solve(np.diag(np.concatenate(ratios)) + Z.T @ Z, sums)
 
 
-def _blending_terms(req: _EvalRequest) -> frozenset[str]:
+def _blending_terms(req: _EvalRequest, column_names: list[str]) -> frozenset[str]:
     """Return the model's linear blending terms: a Scheffé model's factors, a mixture-process model's components.
 
     The components sum to 1, so these terms are not tested against zero.
@@ -402,7 +409,29 @@ def _blending_terms(req: _EvalRequest) -> frozenset[str]:
         return frozenset(req.factor_names)
     if isinstance(req.region, DesignRegion) and req.region.kind == "mixture_process":
         return frozenset(f.name for f in req.region.factors if f.type == FactorType.mixture)
+    if isinstance(req.region, DesignRegion) and req.region.kind == "mixture":
+        return _crossed_blending_terms(req.design_df, req.region.factors, column_names)
     return frozenset()
+
+
+def _crossed_blending_terms(design_df: pd.DataFrame, factors: list[Factor], column_names: list[str]) -> frozenset[str]:
+    """Return a crossed model's blending terms: the products of one component from each group.
+
+    They hold the model's intercept when every group's total is the same in every run,
+    since their sum is then the product of those totals. So they are the blending terms
+    when ``column_names``, the columns the evaluation keeps, hold all of them, in a design
+    that holds every total fixed. A model with lower-order terms before them loses some
+    products as inestimable, and has none.
+    """
+    names = [f.name for f in factors]
+    if len(component_groups(factors)) < 2 or any(f.group is None for f in factors) or set(names) - set(design_df):
+        return frozenset()
+    products = {frozenset(product.split(":")) for product in blending_products(factors)}
+    blends = design_df[names].to_numpy(dtype=float)
+    if any(high - low > 1e-9 for low, high in group_totals(factors, blends).values()):
+        return frozenset()
+    written = {frozenset(name.split(":")): name for name in column_names}
+    return frozenset(written[product] for product in products) if products <= set(written) else frozenset()
 
 
 def _build_context(req: _EvalRequest) -> _EvalContext:
@@ -433,6 +462,8 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
     if not is_singular:
         XtX_inv = np.linalg.inv(information(scaled)) / np.outer(lengths, lengths)
 
+    blending = _blending_terms(req, column_names)
+    crossed = isinstance(req.region, DesignRegion) and req.region.kind == "mixture" and bool(blending)
     return _EvalContext(
         X=X,
         column_names=column_names,
@@ -457,8 +488,8 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         random_state=req.random_state,
         fds_resolution=req.fds_resolution,
         design_type=req.design_type,
-        is_scheffe=req.model in SCHEFFE_MODELS,
-        blending_terms=_blending_terms(req),
+        is_scheffe=req.model in SCHEFFE_MODELS or crossed,
+        blending_terms=blending,
         reduced_rank=reduced_rank,
         categorical_coding=req.categorical_coding,
         integration=req.integration,
@@ -1035,17 +1066,20 @@ def _resolve_region(
     return "cuboidal"
 
 
-def _mixture_model(model: str | None, design_matrix: pd.DataFrame | DesignResult) -> str:
+def _mixture_model(model: str | None, design_matrix: pd.DataFrame | DesignResult, region: DesignRegion) -> str:
     """Name the Scheffé model to evaluate a mixture design with.
 
     The process-model names that ``generate_design`` accepts for a mixture
     (``"quadratic"``, ``"special_cubic"``, ...) map to their Scheffé models, as they do
-    there; an explicit formula is kept. Without a model, the one the design was
-    generated for is used, else the Scheffé quadratic model.
+    there, and a crossed model of components in groups (``"scheffe_quadratic * scheffe_linear"``)
+    becomes its formula; an explicit formula is kept. Without a model, the one the design
+    was generated for is used, else the Scheffé quadratic model.
     """
     if model is None:
         recorded = design_matrix.metadata.get("model_type") if isinstance(design_matrix, DesignResult) else None
         model = recorded or "scheffe_quadratic"
+    if names_crossed_model(model):
+        return crossed_scheffe_model(region.factors, model).formula_rhs()
     with contextlib.suppress(ValueError):  # not a model name: an explicit formula
         return scheffe_model(model)
     return model
@@ -3011,7 +3045,7 @@ def evaluate_design(  # noqa: PLR0913
     # --- Region, and the Scheffé default for mixtures (an intercept is redundant there) ---
     region = _resolve_region(region, design_matrix, factor_names)
     if isinstance(region, DesignRegion) and region.kind == "mixture":
-        model = _mixture_model(model, design_matrix)
+        model = _mixture_model(model, design_matrix, region)
     elif isinstance(region, DesignRegion) and region.kind == "mixture_process":
         model = _mixture_process_formula(model, design_matrix, region)
 

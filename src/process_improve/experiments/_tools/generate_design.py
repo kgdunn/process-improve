@@ -24,7 +24,9 @@ class GenerateDesignInput(BaseModel):
             "when low and high are limits of the process (a safety limit, an instrument's range): a CCD is then "
             "face-centered by default, and a design that would set the factor past them is refused. Add "
             "'min_when_used' to an ingredient with low 0 that is either left out or used at no less than that "
-            "amount: no run then sets it between 0 and the minimum."
+            "amount: no run then sets it between 0 and the minimum. Add 'group' to a mixture component that is "
+            "part of a major component which is a blend itself (a fat phase, a sugar phase): the name of that "
+            "major component."
         ),
     )
     design_type: (
@@ -132,7 +134,9 @@ class GenerateDesignInput(BaseModel):
             "'quadratic' (mixtures also accept 'linear', 'special_cubic', 'cubic' and the 'scheffe_*' names). "
             "With mixture components beside process factors these name the polynomial of that order in all of "
             "them ('quadratic' is the Kowalski-Cornell-Vining model); 'scheffe_quadratic + main_effects' adds a "
-            "Scheffe model and a process model, and 'scheffe_quadratic * interactions' crosses them."
+            "Scheffe model and a process model, and 'scheffe_quadratic * interactions' crosses them. For mixture "
+            "components in groups, each group held to a fixed total by a constraint, "
+            "'scheffe_quadratic * scheffe_linear' crosses one Scheffe model per group, in the groups' order."
         ),
     )
     constraints: list[str] | None = Field(

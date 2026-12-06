@@ -1299,7 +1299,10 @@ def generate_design(  # noqa: PLR0913
         ``"quadratic"`` builds a partial response-surface model (quadratics on
         the continuous factors only; the categorical enters as a main effect
         plus its interactions), since a categorical factor has no square.
-        Ignored by the classical (non-optimal) design families.
+        Ignored by the classical (non-optimal) design families. For mixture components it
+        names a Scheffé model, and for components in groups (``Factor(group=...)``) one Scheffé
+        model per group joined by ``*`` (see
+        :func:`~process_improve.experiments.designs_mixture.dispatch_mixture`).
     fixed_runs : pandas.DataFrame or None
         Runs to hold fixed while the optimizer fills the rest (design augmentation), for the
         optimal families only (``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``,
