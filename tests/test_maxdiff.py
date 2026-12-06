@@ -308,7 +308,8 @@ def test_the_scores_maximize_the_likelihood_written_from_its_definition(study):
         return -log_likelihood(np.append(free, -free.sum()), tasks)
 
     best = minimize(negative, np.zeros(5), method="BFGS", options={"gtol": 1e-9})
-    assert scores == pytest.approx(np.append(best.x, -best.x.sum()), abs=1e-6)
+    expected = np.append(best.x, -best.x.sum())
+    assert scores == pytest.approx(expected, abs=1e-6)
     assert found["log_likelihood"] == pytest.approx(-best.fun, abs=1e-9)
 
 
@@ -374,7 +375,8 @@ def test_sets_of_different_sizes_are_fitted_together(study):
         return -log_likelihood(np.append(free, -free.sum()), tasks)
 
     best = minimize(negative, np.zeros(5), method="BFGS", options={"gtol": 1e-9})
-    assert found["scores"]["score"].to_numpy() == pytest.approx(np.append(best.x, -best.x.sum()), abs=1e-6)
+    expected = np.append(best.x, -best.x.sum())
+    assert found["scores"]["score"].to_numpy() == pytest.approx(expected, abs=1e-6)
     assert found["log_likelihood_null"] == pytest.approx(-125 * math.log(6) - 125 * math.log(12))
 
 
