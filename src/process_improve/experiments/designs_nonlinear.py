@@ -94,6 +94,8 @@ _GAIN = 1e-9
 #: The largest ``d(x)`` is searched from the best ``_N_PEAKS`` of this many random settings.
 _BOUND_SAMPLE = 2048
 _N_PEAKS = 4
+#: The number of multiplicative steps that move the runs' fractions towards the best ones on the same settings.
+_REWEIGHTS = 200
 #: What a singular design scores in the joint search, in place of minus infinity.
 _SINGULAR = 1e8
 #: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
@@ -323,7 +325,7 @@ def nonlinear_design(
         "design": pd.DataFrame(low + rng.permutation(coded) * ranges, columns=names),
         "support_points": pd.DataFrame(low + support * ranges, columns=names).assign(n_runs=counts),
         "expected_log_determinant": float(_expected_log_determinant(information)),
-        "d_efficiency_lower_bound": _efficiency_bound(problem, gradients, information, rng),
+        "d_efficiency_lower_bound": _efficiency_bound(problem, coded, fixed_information, rng),
         "parameters": parameters,
     }
 
@@ -608,24 +610,42 @@ def _check_estimable(information: np.ndarray, parameters: list[str]) -> None:
 
 
 def _efficiency_bound(
-    problem: _Problem, gradients: np.ndarray, information: np.ndarray, rng: np.random.Generator
+    problem: _Problem, coded: np.ndarray, fixed_information: np.ndarray, rng: np.random.Generator
 ) -> float:
     """Bound the D-efficiency of the chosen runs from below, by the general equivalence theorem.
 
-    With ``d(x)`` the mean over the prior of ``g' M^-1 g``, the expected log-determinant can rise
-    by at most ``n * (max d - mean of d over the chosen runs)``, because it is concave in the
-    fraction of the runs placed at each point.
+    The criterion is concave in the fraction of the runs placed at each setting. So for any such fractions
+    ``w``, with ``d(x)`` the mean over the prior of ``g' M^-1 g``, no ``n`` runs can have a criterion above
+    that of ``w`` plus ``n * (max d - sum of w * d over its settings)``. The limit is computed for the chosen
+    runs' own fractions and for fractions re-weighted towards the best ones on the same settings, which is the
+    tighter of the two when the runs cannot be divided evenly.
     """
-    inverse = np.linalg.inv(information)
-
-    def variance(coded: np.ndarray) -> np.ndarray:
-        rows = problem.gradients(np.atleast_2d(coded))
-        return np.einsum("nqi,qij,nqj->n", rows, inverse, rows) / len(inverse)
-
-    chosen = np.einsum("nqi,qij,nqj->n", gradients, inverse, gradients) / len(inverse)
-    # The largest d(x): climb from the best of a dense sample, which finds a peak between the runs or at an edge.
+    support, counts = np.unique(coded, axis=0, return_counts=True)
+    rows = problem.gradients(support)
     sample = rng.random((_BOUND_SAMPLE, len(problem.factors)))
-    values = variance(sample)
-    peaks = [_climbed(lambda coded: float(variance(coded)[0]), sample[i])[0] for i in np.argsort(values)[-_N_PEAKS:]]
-    gap = len(chosen) * (max(*peaks, float(chosen.max())) - float(chosen.mean()))
+    sample_rows = problem.gradients(sample)
+    n_runs, n_values = len(coded), len(problem.values)
+
+    def variances(weights: np.ndarray) -> tuple[float, np.ndarray, Callable[[np.ndarray], np.ndarray]]:
+        information = fixed_information + n_runs * _information(rows, weights)
+        inverse = np.linalg.inv(information)
+
+        def variance(of: np.ndarray) -> np.ndarray:
+            return np.einsum("nqi,qij,nqj->n", of, inverse, of) / n_values
+
+        return float(_expected_log_determinant(information)), variance(rows), variance
+
+    def limit(weights: np.ndarray) -> float:
+        value, at_support, variance = variances(weights)
+        # The largest d(x): climb from the best of a dense sample, which finds a peak between the runs or at an edge.
+        starts = sample[np.argsort(variance(sample_rows))[-_N_PEAKS:]]
+        peaks = [_climbed(lambda at: float(variance(problem.gradients(np.atleast_2d(at)))[0]), x)[0] for x in starts]
+        return value + n_runs * (max(*peaks, float(at_support.max())) - float(weights @ at_support))
+
+    own = counts / n_runs
+    weights = own.copy()
+    for _ in range(_REWEIGHTS):
+        at_support = variances(weights)[1]
+        weights = weights * at_support / (weights @ at_support)
+    gap = min(limit(own), limit(weights)) - variances(own)[0]
     return float(math.exp(-max(gap, 0.0) / len(problem.parameters)))

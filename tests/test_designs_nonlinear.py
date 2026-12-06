@@ -17,13 +17,19 @@ import pandas as pd
 import pytest
 from scipy.optimize import brentq
 
-from process_improve.experiments import Factor, nonlinear_design
+from process_improve.experiments import Factor
 from process_improve.experiments import designs_nonlinear as nonlinear
 
 MICHAELIS_MENTEN = "v_max * substrate / (k_m + substrate)"
 LOGISTIC = "1 / (1 + exp(-(intercept + slope * dose)))"
 SUBSTRATE = [Factor(name="substrate", low=0, high=10)]
 DOSE = [Factor(name="dose", low=-10, high=10)]
+
+
+def nonlinear_design(*args: object, **kwargs: object) -> dict:
+    """Call the function with a seed unless the test gives one, so that no test depends on the starts drawn."""
+    kwargs.setdefault("random_state", 0)
+    return nonlinear.nonlinear_design(*args, **kwargs)  # type: ignore[arg-type]
 
 
 def _support(result: dict) -> np.ndarray:
@@ -264,18 +270,34 @@ def test_the_design_for_a_prior_against_the_best_design_measure() -> None:
 def test_the_bound_is_below_the_efficiency_of_a_poor_design() -> None:
     """For exponential decay the efficiency of runs at ``time`` is ``(rate * time)**2 * exp(2 - 2 * rate * time)``."""
     names, low, high = nonlinear._region([Factor(name="time", low=0, high=40)])
-    problem = nonlinear._Problem(
-        names, low, high, ["rate"], np.array([[0.25]]), nonlinear._mean("exp(-rate * time)", names, ["rate"]), "normal"
+    mean = nonlinear._mean("exp(-rate * time)", names, ["rate"])
+    problem = nonlinear._with_exact_slopes(
+        nonlinear._Problem(names, low, high, ["rate"], np.array([[0.25]]), mean, "normal")
     )
     rng = np.random.default_rng(0)
 
     for time in (1.0, 2.5, 4.0, 9.0):
-        gradients = problem.gradients(np.full((3, 1), time / 40))
-        bound = nonlinear._efficiency_bound(problem, gradients, nonlinear._information(gradients), rng)
+        bound = nonlinear._efficiency_bound(problem, np.full((3, 1), time / 40), np.zeros((1, 1, 1)), rng)
         efficiency = (0.25 * time) ** 2 * math.exp(2 - 2 * 0.25 * time)
 
         assert bound <= efficiency + 1e-9
         assert (bound == pytest.approx(1.0, abs=1e-9)) == (time == 4.0)
+
+
+def test_the_bound_of_runs_that_cannot_be_divided_evenly_is_their_efficiency() -> None:
+    """Seven runs of a quadratic in one factor sit at -1, 0 and 1, divided 3, 2 and 2.
+
+    With as many settings as parameters the determinant is proportional to the product of the fractions at
+    the settings, which is largest when they are equal. The efficiency against equal fractions is therefore
+    the cube root of ``27 * (3/7) * (2/7) * (2/7)``, and the bound reaches it.
+    """
+    result = nonlinear_design(
+        "b0 + b1 * x + b2 * x ** 2", [Factor(name="x", low=-1, high=1)], {"b0": 3.0, "b1": -2.0, "b2": 0.5}, n_runs=7
+    )
+
+    assert _support(result).ravel() == pytest.approx([-1.0, 0.0, 1.0], abs=1e-7)
+    assert sorted(result["support_points"]["n_runs"]) == [2, 2, 3]
+    assert result["d_efficiency_lower_bound"] == pytest.approx((27 * 12 / 343) ** (1 / 3), abs=1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -314,23 +336,42 @@ def test_fixed_runs_may_lie_outside_the_region_and_make_up_the_number() -> None:
     assert result["expected_log_determinant"] == pytest.approx(2 * math.log(determinant.max()), abs=1e-8)
 
 
-def test_the_bound_with_fixed_runs_is_below_the_true_efficiency() -> None:
-    """One fixed run and one added run of exponential decay: every place for the added run is on a grid."""
-    fixed = pd.DataFrame({"time": [1.0]})
-    result = nonlinear_design(
-        "top * exp(-rate * time)", [Factor(name="time", low=0, high=20)], {"top": 5.0, "rate": 0.25}, n_runs=1,
-        fixed_runs=fixed,
-    )  # fmt: skip
+def test_no_measure_beats_the_bound_when_runs_are_fixed() -> None:
+    """Three runs made, three to add, a prior on both parameters: the bound against 4000 other choices.
 
-    def row(time: np.ndarray) -> np.ndarray:
-        return np.stack([np.exp(-0.25 * time), -5.0 * time * np.exp(-0.25 * time)], axis=-1)
+    The bound says that no division of the three added runs over any settings has a criterion more than
+    ``-2 * log(bound)`` above the design's. Each trial divides them over up to four random concentrations,
+    in random fractions, and is scored with the model's analytic derivatives.
+    """
+    prior = {
+        "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
+        "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": 0.8},
+    }
+    fixed = pd.DataFrame({"substrate": [0.2, 4.0, 7.0]})
+    _, values = nonlinear._parameter_values(prior)
 
-    grid = np.linspace(0, 20, 200_001)
-    determinant = np.abs(row(np.array(1.0))[0] * row(grid)[:, 1] - row(np.array(1.0))[1] * row(grid)[:, 0])
+    def information(concentration: np.ndarray, weights: np.ndarray) -> np.ndarray:
+        s, v, k = concentration[:, None], values[None, :, 0], values[None, :, 1]
+        rows = np.stack([np.broadcast_to(s / (k + s), (len(s), len(values))), -v * s / (k + s) ** 2], axis=2)
+        return np.einsum("n,nqi,nqj->qij", weights, rows, rows)
 
-    assert result["expected_log_determinant"] == pytest.approx(2 * math.log(determinant.max()), abs=1e-8)
-    # One run cannot be split between two places, so the best single run is below the best measure's bound.
-    assert result["d_efficiency_lower_bound"] <= 1.0
+    made = information(fixed["substrate"].to_numpy(), np.ones(3))
+
+    def criterion(concentration: np.ndarray, weights: np.ndarray) -> float:
+        return float(np.linalg.slogdet(made + 3 * information(concentration, weights))[1].mean())
+
+    result = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=3, fixed_runs=fixed, random_state=0)
+    own = criterion(result["design"]["substrate"].to_numpy(), np.full(3, 1 / 3))
+    rng = np.random.default_rng(1)
+    others = [criterion(rng.uniform(0, 10, 4), rng.dirichlet(np.full(4, 0.5))) for _ in range(4000)]
+    # The design's own settings with every division of the runs in steps of a tenth are tried too.
+    support = result["support_points"]["substrate"].to_numpy()
+    if len(support) == 2:
+        others += [criterion(support, np.array([w, 1 - w])) for w in np.linspace(0.05, 0.95, 19)]
+
+    assert result["expected_log_determinant"] == pytest.approx(own, abs=1e-9)
+    assert 0.9 < result["d_efficiency_lower_bound"] <= 1
+    assert max(others) <= own - 2 * math.log(result["d_efficiency_lower_bound"]) + 1e-9
 
 
 # ---------------------------------------------------------------------------
@@ -440,6 +481,20 @@ def test_the_result() -> None:
     assert 0 < first["d_efficiency_lower_bound"] <= 1
     assert first["parameters"] == ["v_max", "k_m"]
     pd.testing.assert_frame_equal(first["design"], second["design"])
+
+
+def test_a_search_from_a_singular_design_reports_it() -> None:
+    value, place = nonlinear._climbed(lambda _coded: -math.inf, np.array([[0.25, 0.5]]))
+
+    assert value == -math.inf
+    assert place.tolist() == [[0.25, 0.5]]
+
+
+def test_the_function_is_exported() -> None:
+    from process_improve import experiments
+
+    assert experiments.nonlinear_design is nonlinear.nonlinear_design
+    assert "nonlinear_design" in experiments.__all__
 
 
 def test_runs_that_end_at_one_place_are_one_support_point() -> None:
