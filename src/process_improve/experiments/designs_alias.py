@@ -1,0 +1,304 @@
+"""Alias-optimal designs: least aliasing of the terms left out of the model, at a D-efficiency floor.
+
+A term that is active but not in the model biases the estimates of the terms that are.
+For a design with model matrix ``X1`` and the left-out terms' columns ``X2``, the bias of
+the coefficients is ``A`` times the left-out coefficients, where ``A = (X1'X1)^-1 X1'X2``
+is the alias matrix. Jones and Nachtsheim (2011) choose the runs that minimize the sum of
+squares of ``A``, which is ``tr(A'A)``, among the designs whose D-efficiency for the
+model is at least a given fraction of the D-optimal design's.
+
+References
+----------
+Jones, B. and Nachtsheim, C. J. (2011). Efficient designs with minimal aliasing.
+*Technometrics*, 53(1), 62-71.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from numbers import Real
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from process_improve._random import check_random_state
+from process_improve.experiments.designs_constrained import (
+    ConstrainedOptions,
+    Criterion,
+    _assemble_design,
+    _candidate_pool,
+    _candidate_rows,
+    _check_candidates_support_model,
+    _check_factors_and_model,
+    _climbed_starts,
+    extra_term_names,
+    grown_model_type,
+    region_with_rules,
+    selection_counts,
+    split_extra_columns,
+)
+from process_improve.experiments.designs_utils import refuse_budget_below_model
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import pandas as pd
+
+    from process_improve.experiments.factor import Constraint, Factor
+
+#: Two designs whose measures differ by less than this are taken as equal.
+_TOL = 1e-9
+
+
+@dataclass
+class AliasOptions:
+    """What an alias-optimal design is asked for, beside its factors, runs and constraints.
+
+    Attributes
+    ----------
+    model_type : str
+        The model the runs must estimate: ``"main_effects"`` or ``"interactions"``.
+    alias_terms : str, sequence of str or None
+        The terms left out of the model whose aliasing is made small: a larger model type,
+        for all of its terms that ``model_type`` lacks, or the terms by name, an interaction
+        as ``"A:B"`` and a square as ``"A^2"``. ``None`` is the next larger model type: the
+        interactions beside a main-effects model, the squares beside an interactions model.
+    min_d_efficiency : float
+        The least D-efficiency the design may have, as a fraction of the D-optimal
+        design's for ``model_type`` in the same number of runs from the same candidates:
+        ``(det(X1'X1) / det of the D-optimal design) ** (1 / p)`` for ``p`` coefficients.
+    candidates : pandas.DataFrame or None
+        The settings the runs are chosen from, in place of the generated grid.
+    """
+
+    model_type: str = "main_effects"
+    alias_terms: str | Sequence[str] | None = None
+    min_d_efficiency: float = 0.9
+    candidates: pd.DataFrame | None = None
+
+
+def alias_measures(primary: np.ndarray, alias: np.ndarray) -> tuple[float, float]:
+    """Return ``log det(X1'X1)`` and ``tr(A'A)`` for a design's primary rows ``X1`` and alias rows ``X2``.
+
+    A design that cannot estimate the primary model has the measures ``(-inf, inf)``.
+    """
+    info = primary.T @ primary
+    sign, log_det = np.linalg.slogdet(info)
+    if sign <= 0 or not np.isfinite(log_det) or np.linalg.matrix_rank(primary) < primary.shape[1]:
+        return -np.inf, np.inf
+    return float(log_det), float((np.linalg.solve(info, primary.T @ alias) ** 2).sum())
+
+
+def _swap_measures(
+    design: tuple[np.ndarray, np.ndarray], run: int, candidates: tuple[np.ndarray, np.ndarray], floor: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the measures of the design with ``run`` replaced by each candidate in turn.
+
+    A replacement that leaves ``log det(X1'X1)`` under ``floor`` has ``tr(A'A)`` infinite.
+
+    With the run taken out, the other runs have the information ``M``, its inverse ``N`` and
+    the alias matrix ``A``. Adding a candidate with primary row ``f`` and alias row ``g``
+    multiplies ``det M`` by ``1 + f'Nf`` and changes the alias matrix to
+    ``A + N f (g - A'f)' / (1 + f'Nf)``, so every candidate is scored without a new
+    factorization. When the other runs cannot estimate the model alone there is no ``N``,
+    and :func:`_refactored_swap_measures` scores the candidates one factorization each.
+    """
+    rest1, rest2 = (np.delete(rows, run, axis=0) for rows in design)
+    c1, c2 = candidates
+    if np.linalg.matrix_rank(rest1) < c1.shape[1]:
+        return _refactored_swap_measures((rest1, rest2), candidates, floor)
+    info = rest1.T @ rest1
+    inverse = np.linalg.inv(info)
+    aliases = inverse @ rest1.T @ rest2
+    moved = c1 @ inverse
+    gain = 1 + np.einsum("cp,cp->c", moved, c1)
+    unexplained = c2 - c1 @ aliases
+    cross = np.einsum("cq,cq->c", moved @ aliases, unexplained)
+    sums = (aliases**2).sum() + 2 * cross / gain + (moved**2).sum(axis=1) * (unexplained**2).sum(axis=1) / gain**2
+    log_det = np.linalg.slogdet(info)[1] + np.log(gain)
+    return log_det, np.where(log_det >= floor, sums, np.inf)
+
+
+def _refactored_swap_measures(
+    rest: tuple[np.ndarray, np.ndarray], candidates: tuple[np.ndarray, np.ndarray], floor: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the measures of the runs ``rest`` with each candidate added in turn, each from its own factorization."""
+    (x1, x2), (c1, c2) = rest, candidates
+    info = x1.T @ x1 + c1[:, :, None] * c1[:, None, :]
+    cross = x1.T @ x2 + c1[:, :, None] * c2[:, None, :]
+    estimable = np.linalg.matrix_rank(info, hermitian=True) == x1.shape[1]
+    log_det = np.where(estimable, np.linalg.slogdet(info)[1], -np.inf)
+    allowed = estimable & (log_det >= floor)
+    sums = np.full(len(c1), np.inf)
+    sums[allowed] = (np.linalg.solve(info[allowed], cross[allowed]) ** 2).sum(axis=(1, 2))
+    return log_det, sums
+
+
+def _least_aliased(
+    rows: np.ndarray, candidates: tuple[np.ndarray, np.ndarray], floor: float
+) -> tuple[np.ndarray, float, float]:
+    """Exchange runs for candidates while ``tr(A'A)`` falls, never taking ``log det(X1'X1)`` under ``floor``.
+
+    Between replacements with the same ``tr(A'A)`` the one with the larger determinant is
+    taken, so the design returned is the most efficient of the least aliased ones it reaches.
+
+    Returns
+    -------
+    tuple
+        The candidate indices of the runs, ``log det(X1'X1)`` and ``tr(A'A)``.
+    """
+    c1, c2 = candidates
+    rows = rows.copy()
+    log_det, total = alias_measures(c1[rows], c2[rows])
+    improved = True
+    while improved:
+        improved = False
+        for run in range(len(rows)):
+            log_dets, sums = _swap_measures((c1[rows], c2[rows]), run, candidates, floor)
+            least = sums.min()
+            best = int(np.argmax(np.where(sums <= least + _TOL, log_dets, -np.inf)))
+            if least < total - _TOL or (least <= total + _TOL and log_dets[best] > log_det + _TOL):
+                rows[run], log_det, total, improved = best, float(log_dets[best]), float(least), True
+    return rows, log_det, total
+
+
+#: The search starts from this many locally D-optimal designs and as many random ones: more for a small
+#: problem, so long as their total work (runs x candidates x model terms x alias terms) stays near ``_START_WORK``.
+_MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
+
+#: The search also runs with the floor lowered by these factors, keeping what still meets the floor asked for.
+_LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
+
+
+def _search(
+    candidates: tuple[np.ndarray, np.ndarray], budget: int, min_d_efficiency: float, rng: np.random.Generator
+) -> tuple[np.ndarray, dict[str, float]]:
+    """Return the least aliased design found, and its measures beside the D-optimal design's.
+
+    The starts are locally D-optimal designs, the best of which is the D-optimal design the
+    floor is set from, and as many random designs, which reach the least aliased designs
+    when the floor is far below the D-optimal design. :func:`_least_aliased` changes one
+    run at a time, and the way from one efficient design to a less aliased one can pass
+    through designs under the floor, so each start is also exchanged under looser floors
+    (``_LOOSER_FLOORS``). Of all the designs reached, the least aliased one that meets the
+    floor asked for is returned. When an exchange comes upon a design more efficient than
+    the D-optimal search found, the floor is set from that design and the search repeated.
+    """
+    primary, alias = candidates
+    n_coefficients = primary.shape[1]
+    climbed = list(_climbed_starts(primary, budget, primary[:0], rng, Criterion.d()))
+    climbed.sort(key=lambda rows: -alias_measures(primary[rows], alias[rows])[0])
+    n_starts = int(np.clip(_START_WORK // (budget * primary.size * alias.shape[1]), _MIN_STARTS, _MAX_STARTS))
+    starts = climbed[:n_starts] + list(rng.integers(len(primary), size=(n_starts, budget)))
+    measured = [alias_measures(primary[rows], alias[rows]) for rows in starts]
+    d_optimal = measured[0]
+    while True:
+        floor = d_optimal[0] + n_coefficients * np.log(min_d_efficiency) - _TOL
+        found = [(rows, *measures) for rows, measures in zip(starts, measured, strict=True)]
+        for looser in _LOOSER_FLOORS:
+            lowered = floor + n_coefficients * np.log(looser)
+            found += [
+                _least_aliased(rows, candidates, lowered)
+                for rows, (log_det, _) in zip(starts, measured, strict=True)
+                if log_det >= lowered
+            ]
+        most_efficient = max(found, key=lambda design: design[1])
+        if most_efficient[1] <= d_optimal[0] + _TOL:
+            break
+        # an exchange came upon a more efficient design than the D-optimal search had: set the floor from it
+        d_optimal = most_efficient[1:]
+    allowed = [design for design in found if design[1] >= floor]
+    rows, log_det, total = min(allowed, key=lambda design: (round(design[2] / _TOL), -design[1]))
+    return rows, {
+        "alias_sum_of_squares": max(total, 0.0),
+        "d_efficiency_relative_to_d_optimal": float(np.exp((log_det - d_optimal[0]) / n_coefficients)),
+        "log_det_information": log_det,
+        "alias_sum_of_squares_of_d_optimal": d_optimal[1],
+    }
+
+
+def alias_optimal_design(
+    factors: list[Factor],
+    budget: int,
+    constraints: list[Constraint] | None = None,
+    options: AliasOptions | None = None,
+    random_state: int | np.random.Generator | None = None,
+) -> tuple[np.ndarray, dict]:
+    """Generate the design of ``budget`` runs that aliases the left-out terms least, at a D-efficiency floor.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Continuous and categorical factors.
+    budget : int
+        The number of runs, at least the number of the model's coefficients.
+    constraints : list[Constraint] or None
+        Constraints every run satisfies.
+    options : AliasOptions or None
+        The model, the alias terms, the D-efficiency floor and any candidate set.
+    random_state : int, numpy.random.Generator or None
+        Seeds the search's starts.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The coded design and its metadata. ``metadata["alias_sum_of_squares"]`` is
+        ``tr(A'A)`` and ``metadata["d_efficiency_relative_to_d_optimal"]`` the D-efficiency
+        as a fraction of the D-optimal design's, whose own ``tr(A'A)`` is
+        ``metadata["alias_sum_of_squares_of_d_optimal"]``.
+
+    Raises
+    ------
+    ValueError
+        If ``min_d_efficiency`` is not in (0, 1], the alias terms are not terms beyond the
+        model, or the budget or the candidates cannot estimate the model.
+
+    Notes
+    -----
+    A generated grid for a model and alias terms without squares holds the corners of the
+    region only. Supply ``candidates`` with a middle setting to let a run use it.
+
+    The search is a row exchange from many starts: exact on the small cases the tests
+    enumerate, a heuristic on large ones, where two seeds can give designs whose
+    ``tr(A'A)`` differ by a few percent.
+    """
+    rng = check_random_state(random_state)
+    opts = options if options is not None else AliasOptions()
+    constraints = constraints or []
+    _check_factors_and_model(factors, opts.model_type)
+    floor = opts.min_d_efficiency
+    if isinstance(floor, bool) or not isinstance(floor, Real) or not 0 < floor <= 1:
+        raise ValueError(f"min_d_efficiency must be a fraction above 0 and at most 1; got {floor!r}.")
+    alias_terms = opts.alias_terms
+    if alias_terms is None:
+        alias_terms = "interactions" if opts.model_type == "main_effects" else "quadratic"
+    grown = grown_model_type(opts.model_type, alias_terms, "alias_terms")
+
+    region = region_with_rules(factors, constraints)
+    pool = ConstrainedOptions(model_type=grown, candidates=opts.candidates)
+    coded, cats, counts, labels, _ = _candidate_pool(region, pool, rng)
+    f_cand, inestimable = _candidate_rows(region, coded, cats, grown)
+    f_cand, extra = split_extra_columns(region, f_cand, (opts.model_type, grown), alias_terms, "alias_terms")
+    primary, alias = f_cand[:, ~extra], f_cand[:, extra]
+    _check_candidates_support_model(counts, primary[:0], primary, opts.model_type)
+    refuse_budget_below_model(budget, primary.shape[1], opts.model_type)
+
+    rows, measures = _search((primary, alias), budget, float(floor), rng)
+    meta = {
+        "backend": "candidate_exchange",
+        "optimality_criterion": "alias_optimal",
+        "model_type": opts.model_type,
+        "alias_terms": extra_term_names(region, grown, extra),
+        "min_d_efficiency": float(floor),
+        **measures,
+        **counts,
+    }
+    if constraints:
+        meta["constraints"] = [c.expression for c in constraints]
+        meta["constraints_enforced"] = True
+    if inestimable:
+        meta["inestimable_columns"] = inestimable
+    if labels is not None:
+        meta["candidate_source"] = "user"
+        meta["selected_candidates"] = selection_counts(labels, rows)
+    return _assemble_design(region, factors, coded[rows], cats[rows], None), meta

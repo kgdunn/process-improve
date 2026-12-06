@@ -665,6 +665,70 @@ D-optimal design. Blocks, ``hard_to_change`` and mixture components are refused 
 DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to
 reduce dependence on an assumed model. *Technometrics*, 36(1), 37-47.
 
+Least aliasing at a D-efficiency floor: alias-optimal designs
+-------------------------------------------------------------
+
+A Bayesian D-optimal design weighs the precision of the model's terms against the bias
+from the terms left out, through ``tau``. An alias-optimal design states the trade as a
+limit instead: of the designs that keep at least a given fraction of the D-optimal
+design's efficiency, it is the one whose left-out terms bias the estimates least (Jones and
+Nachtsheim, 2011).
+
+The bias of the coefficients is ``A`` times the left-out coefficients, where
+``A = (X1'X1)^-1 X1'X2`` is the alias matrix, ``X1`` the model's columns and ``X2`` those of
+the left-out terms. The design minimizes the sum of squares of ``A``, which is
+``tr(A'A)``:
+
+.. code-block:: python
+
+   six = [Factor(name=name, low=-1, high=1) for name in "ABCDEF"]
+   for design_type in ("d_optimal", "alias_optimal"):
+       screening = generate_design(six, design_type=design_type, budget=12, model_type="main_effects")
+       found = evaluate_design(
+           screening, model="main_effects", metric=["d_efficiency", "alias_matrix"], alias_terms="interactions"
+       )
+       aliases = found["alias_matrix"]
+       print(
+           design_type,
+           round(found["d_efficiency"], 1),
+           round(aliases["frobenius_norm"] ** 2, 2),
+           round(aliases["max_abs_main_effect_rows"], 2),
+       )
+   # d_optimal 100.0 6.67 0.33
+   # alias_optimal 91.8 0.67 0.0
+
+For six factors in twelve runs the D-optimal design is a Plackett-Burman design: its main
+effects are uncorrelated, and each two-factor interaction biases four of them by a third
+of its size. The alias-optimal design gives up 8% of the D-efficiency. No interaction then
+biases a main effect, the main effects are correlated with each other, and what is left
+of ``tr(A'A)`` is the bias of the intercept.
+
+``min_d_efficiency`` is the floor, 0.9 by default, as a fraction of the D-optimal design's
+efficiency for the same model, runs and candidates. ``alias_terms`` are the left-out terms:
+a larger model type or the terms by name, and by default the next larger model (the
+interactions beside a main-effects model, the squares beside an interactions model).
+``metadata["alias_sum_of_squares"]`` is ``tr(A'A)``,
+``metadata["d_efficiency_relative_to_d_optimal"]`` the efficiency reached, and
+``metadata["alias_sum_of_squares_of_d_optimal"]`` what the D-optimal design would have
+given.
+
+A generated grid without squares among the model and alias terms holds the corners of the
+region only. Candidates with a middle setting let a run use it: four factors in nine runs
+chosen from three levels have no aliasing of the interactions at 94.9% of the D-optimal
+design's efficiency. Constraints, a candidate set and categorical factors work as for a
+D-optimal design; blocks, ``fixed_runs``, ``hard_to_change`` and mixture components are
+refused.
+
+The search exchanges one run at a time from many starts. It is checked against every
+possible design on small cases, and it is a heuristic on large ones: for ten factors or
+more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
+few values of ``random_state``. The generated grid has ``2^k`` corners for ``k`` two-level
+factors, which sets the time: seconds up to twelve factors, minutes beyond. A smaller
+``candidates`` set shortens it.
+
+Jones, B. and Nachtsheim, C. J. (2011). Efficient designs with minimal aliasing.
+*Technometrics*, 53(1), 62-71.
+
 Choosing runs from a list: candidate sets
 -----------------------------------------
 

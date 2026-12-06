@@ -285,6 +285,28 @@ def _dispatch_optimal_family(
     return _dispatch_optimal(criterion, request)
 
 
+def _dispatch_alias_optimal(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_alias import AliasOptions, alias_optimal_design  # noqa: PLC0415
+    from process_improve.experiments.designs_optimal import _floor_budget_at_model_size  # noqa: PLC0415
+
+    if (kwargs.get("n_blocks") or 1) > 1:
+        raise ValueError("design_type='alias_optimal' does not build blocks yet.")
+    model_type = kwargs.get("model_type", "main_effects")
+    budget = kwargs.get("budget")
+    if budget is None:
+        budget = _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
+    options = AliasOptions(
+        model_type=model_type,
+        alias_terms=kwargs.get("alias_terms"),
+        min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
+        candidates=kwargs.get("candidates"),
+    )
+    return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
+
+
 def _dispatch_supersaturated(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -344,7 +366,7 @@ _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal
 #: Design types that accept categorical factors: the optimal families with any number of
 #: levels, the full factorial and Taguchi arrays with the levels the design provides,
 #: and the two-level designs with two-level categorical factors.
-_CATEGORICAL_ANY_LEVELS = frozenset({"full_factorial", "taguchi", *_OPTIMAL_FAMILIES})
+_CATEGORICAL_ANY_LEVELS = frozenset({"full_factorial", "taguchi", "alias_optimal", *_OPTIMAL_FAMILIES})
 _CATEGORICAL_TWO_LEVELS = frozenset({"fractional_factorial", "plackett_burman", "dsd"})
 
 
@@ -474,6 +496,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "e_optimal": functools.partial(_dispatch_optimal_family, "e_optimal"),
     "g_optimal": functools.partial(_dispatch_optimal_family, "g_optimal"),
     "k_optimal": functools.partial(_dispatch_optimal_family, "k_optimal"),
+    "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
     "taguchi": _dispatch_taguchi,
     "supersaturated": _dispatch_supersaturated,
@@ -1064,6 +1087,8 @@ def generate_design(  # noqa: PLR0913
     orthogonal_array: str | None = None,
     potential_terms: str | Sequence[str] | None = None,
     tau: float = 1.0,
+    alias_terms: str | Sequence[str] | None = None,
+    min_d_efficiency: float = 0.9,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1080,7 +1105,8 @@ def generate_design(  # noqa: PLR0913
         ``"plackett_burman"``, ``"box_behnken"``, ``"ccd"``, ``"dsd"``,
         ``"omars"``, ``"omars_ilp"``, ``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
-        variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"mixture"``,
+        variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
+        (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"taguchi"``, ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
         ``"halton"``, ``"maximin"`` and ``"maxpro"`` (``budget`` runs, default ``10 * k``).
@@ -1303,6 +1329,19 @@ def generate_design(  # noqa: PLR0913
         of 1 over the candidates (default 1.0). A smaller value says the potential terms
         are less likely to matter, and near 0 the design is the D-optimal one for
         ``model_type`` alone.
+    alias_terms : str, sequence of str or None
+        For ``design_type="alias_optimal"``, the terms left out of ``model_type`` whose
+        aliasing with its terms is made as small as possible (Jones and Nachtsheim 2011): a
+        larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
+        ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
+        for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
+        ``candidates`` and ``constraints`` are honored; blocks, ``fixed_runs`` and
+        ``hard_to_change`` are refused.
+    min_d_efficiency : float
+        For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
+        a fraction of the D-optimal design's for the same model, runs and candidates
+        (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
+        fraction reached.
 
     Returns
     -------
@@ -1371,7 +1410,9 @@ def generate_design(  # noqa: PLR0913
 
     if design_type not in _DESIGN_REGISTRY:
         raise ValueError(f"Unknown design_type={design_type!r}.  Choose from: {', '.join(sorted(_DESIGN_REGISTRY))}.")
-    _refuse_optimal_only_arguments(design_type, candidates, fixed_runs, hard_to_change, factors, potential_terms)
+    _refuse_optimal_only_arguments(
+        design_type, candidates, fixed_runs, hard_to_change, factors, (potential_terms, alias_terms)
+    )
     _refuse_duplicate_names(factors)
     refuse_reserved_names(factors)
     _refuse_mixture_process(factors, design_type)
@@ -1418,6 +1459,8 @@ def generate_design(  # noqa: PLR0913
         "orthogonal_array": orthogonal_array,
         "potential_terms": potential_terms,
         "tau": tau,
+        "alias_terms": alias_terms,
+        "min_d_efficiency": min_d_efficiency,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
@@ -1523,13 +1566,15 @@ def _refuse_traces(
         )
 
 
-def _refuse_potential_terms(design_type: str, potential_terms: str | Sequence[str] | None) -> None:
-    """Raise when potential terms are given to a design type other than the D-optimal one."""
+def _refuse_terms_beyond_the_model(design_type: str, potential_terms: object, alias_terms: object) -> None:
+    """Raise when potential terms or alias terms are given to a design type that does not use them."""
     if potential_terms is not None and design_type != "d_optimal":
         raise ValueError(
             "potential_terms give a Bayesian D-optimal design, so they need design_type='d_optimal'; "
             f"got design_type={design_type!r}."
         )
+    if alias_terms is not None and design_type != "alias_optimal":
+        raise ValueError(f"alias_terms need design_type='alias_optimal'; got design_type={design_type!r}.")
 
 
 def _refuse_optimal_only_arguments(
@@ -1538,16 +1583,18 @@ def _refuse_optimal_only_arguments(
     fixed_runs: pd.DataFrame | None,
     hard_to_change: list[str] | None,
     factors: list[Factor],
-    potential_terms: str | Sequence[str] | None = None,
+    terms_beyond_the_model: tuple = (None, None),
 ) -> None:
     """Raise when an argument only the optimal families honor is given to another design type.
 
-    ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments, and
-    ``potential_terms`` is for the D-optimal one alone. Only the optimal families build
-    split-plot structure; any other design type would drop ``hard_to_change`` and randomize
-    every run, resetting the hard-to-change factors from run to run.
+    ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments; an
+    alias-optimal design takes ``candidates`` too. ``terms_beyond_the_model`` are the
+    potential terms, for the D-optimal design alone, and the alias terms, for the
+    alias-optimal one. Only the optimal families build split-plot structure; any other
+    design type would drop ``hard_to_change`` and randomize every run, resetting the
+    hard-to-change factors from run to run.
     """
-    _refuse_potential_terms(design_type, potential_terms)
+    _refuse_terms_beyond_the_model(design_type, *terms_beyond_the_model)
     families = ", ".join(sorted(_OPTIMAL_FAMILIES))
     if hard_to_change and design_type not in _OPTIMAL_FAMILIES:
         if all(f.type == FactorType.mixture for f in factors):
@@ -1558,7 +1605,7 @@ def _refuse_optimal_only_arguments(
             f"hard_to_change={list(hard_to_change)} asks for a split-plot design, which only the optimal design "
             f"families ({families}) build; design_type={design_type!r} would randomize every run. {hint}"
         )
-    if candidates is not None and design_type not in _OPTIMAL_FAMILIES:
+    if candidates is not None and design_type not in {*_OPTIMAL_FAMILIES, "alias_optimal"}:
         raise ValueError(
             f"candidates is only supported for the optimal design families ({families}); "
             f"got design_type={design_type!r}."

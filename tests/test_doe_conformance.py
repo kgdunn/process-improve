@@ -228,6 +228,35 @@ class TestBayesianDOptimal:
         assert all(tuple(-np.array(row)) in others for row in others)
 
 
+class TestAliasOptimal:
+    """Jones and Nachtsheim (2011): the least aliased design that keeps a fraction of the D-optimal efficiency."""
+
+    @staticmethod
+    def _design(k: int, budget: int) -> tuple[np.ndarray, dict]:
+        factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEF"[:k]]
+        result = generate_design(factors, "alias_optimal", budget=budget, model_type="main_effects", random_state=1)
+        return result.design[list("ABCDEF"[:k])].to_numpy(dtype=float), result.metadata
+
+    @staticmethod
+    def _main_effect_aliases(x: np.ndarray) -> np.ndarray:
+        model = np.column_stack([np.ones(len(x)), x])
+        interactions = np.column_stack([x[:, i] * x[:, j] for i, j in itertools.combinations(range(x.shape[1]), 2)])
+        return np.linalg.solve(model.T @ model, model.T @ interactions)[1:]
+
+    def test_six_factors_in_twelve_runs_have_main_effects_clear_of_interactions(self) -> None:
+        x, meta = self._design(6, 12)
+        assert self._main_effect_aliases(x) == pytest.approx(0, abs=1e-12)
+        assert meta["d_efficiency_relative_to_d_optimal"] == pytest.approx(0.917829, abs=1e-6)
+        assert meta["alias_sum_of_squares"] == pytest.approx(2 / 3, abs=1e-9)
+        assert meta["alias_sum_of_squares_of_d_optimal"] == pytest.approx(20 / 3, abs=1e-9)
+
+    def test_four_factors_in_eight_runs_are_the_resolution_four_half_fraction(self) -> None:
+        x, meta = self._design(4, 8)
+        assert abs(x.prod(axis=1).sum()) == 8
+        assert meta["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+        assert meta["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
+
+
 class TestBoxBehnken:
     """Box and Behnken (1960): published run counts, three levels, no corner runs."""
 

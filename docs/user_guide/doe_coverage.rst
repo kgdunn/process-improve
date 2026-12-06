@@ -86,6 +86,11 @@ with one ``generate_design`` call.
      - The designs DuMouchel and Jones (1994) report for four factors in nine runs: a
        three-level orthogonal array, a two-level design, a center run with four foldover pairs
      - ``TestBayesianDOptimal``
+   * - Alias-optimal
+     - ``"alias_optimal"``
+     - Six factors in twelve runs: no main effect biased by an interaction, at 91.8% of
+       the D-optimal design's efficiency; the resolution IV half fraction in eight runs
+     - ``TestAliasOptimal``
    * - G- and K-optimal
      - ``"g_optimal"``, ``"k_optimal"``
      - Best G-efficiency and smallest condition number; the :math:`2^k`
