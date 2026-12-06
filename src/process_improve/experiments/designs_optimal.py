@@ -35,7 +35,7 @@ from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from process_improve.experiments.factor import Constraint, Factor
 
@@ -563,6 +563,22 @@ class _OptimalRequest:
     candidates: pd.DataFrame | None = None
     backend: str = "auto"
     n_blocks: int | None = None
+    potential_terms: str | Sequence[str] | None = None
+    tau: float = 1.0
+
+
+def _check_potential_terms(req: _OptimalRequest) -> None:
+    """Refuse potential terms where the search that would run does not take them."""
+    from process_improve.experiments.factor import FactorType  # noqa: PLC0415
+
+    asked = {
+        "mixture components": any(f.type == FactorType.mixture for f in req.factors),
+        "hard_to_change": bool(req.hard_to_change),
+        "backend='pyoptex'": req.backend == "pyoptex",
+    }
+    given = [name for name, used in asked.items() if used]
+    if req.potential_terms is not None and given:
+        raise ValueError(f"potential_terms are not supported with {', '.join(given)} yet.")
 
 
 def _dispatch_mixture_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.ndarray, dict]:
@@ -649,6 +665,8 @@ def _candidate_exchange(
         fixed_runs=prior,
         candidates=req.candidates,
         n_blocks=req.n_blocks,
+        potential_terms=req.potential_terms,
+        tau=req.tau,
     )
     matrix, meta = constrained_optimal_design(req.factors, budget, req.constraints or [], options, req.random_state)
     if req.hard_to_change:
@@ -693,6 +711,7 @@ def _dispatch_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.ndarray,
     """
     from process_improve.experiments.factor import FactorType  # noqa: PLC0415
 
+    _check_potential_terms(req)
     if req.factors and all(f.type == FactorType.mixture for f in req.factors):
         return _dispatch_mixture_optimal(criterion, req)
     if any(f.type == FactorType.mixture for f in req.factors):

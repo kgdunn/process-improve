@@ -609,6 +609,62 @@ package is installed. A split-plot design (``hard_to_change``) comes from the bu
 coordinate exchange. pyoptex is used only when asked for with ``backend="pyoptex"``,
 which is deprecated since 2.7.0 and will be removed in 3.0.
 
+Terms that may be active: Bayesian D-optimal designs
+----------------------------------------------------
+
+A D-optimal design is the best one for the model it is given, and says nothing about a term
+left out of that model. With a budget for the main effects only, the interactions are left
+out, and an interaction that is active then biases the main effects by an amount the design
+did not control.
+
+``potential_terms`` names the terms that may be active although the runs cannot estimate
+them all. The runs still estimate the ``model_type`` terms, the primary ones, and are
+placed so that a potential term biases those estimates little and can be detected
+(DuMouchel and Jones, 1994):
+
+.. code-block:: python
+
+   from process_improve.experiments import Factor, evaluate_design, generate_design
+
+   four = [Factor(name=name, low=-1, high=1) for name in "ABCD"]
+   for potential in (None, "interactions"):
+       guarded = generate_design(
+           four, design_type="d_optimal", budget=9, model_type="main_effects", potential_terms=potential
+       )
+       found = evaluate_design(
+           guarded, model="main_effects", metric=["d_efficiency", "alias_matrix"], alias_terms="interactions"
+       )
+       print(potential, round(found["d_efficiency"], 1), round(found["alias_matrix"]["max_abs"], 3))
+   # None 98.0 0.846
+   # interactions 98.0 0.077
+
+Both designs estimate the main effects equally well. In the first, an interaction of size 1
+moves a main effect by up to 0.85; in the second, by at most 0.08. Where the two aims pull
+apart, the design gives up some precision on the primary terms for the smaller bias.
+
+Give ``potential_terms`` a larger model type (``"interactions"`` or ``"quadratic"``), for
+every term of it that ``model_type`` lacks, or the terms by name: ``["A:B", "A^2"]``. With
+the squares as potential terms the same four factors in nine runs take three levels each,
+in an orthogonal array.
+
+The design maximizes ``det(X'X + K / tau^2)``, where ``K`` is diagonal with 1 for a
+potential term and 0 for a primary one. That is the determinant of the posterior precision
+of the coefficients when each potential coefficient has a normal prior with mean 0 and
+standard deviation ``tau`` (in units of the error standard deviation) and the primary
+coefficients have a flat prior. A potential column is first taken as its residual from a
+regression on the primary columns over the candidates, and scaled to a range of 1, so
+``tau`` means the same for every term. ``tau=1.0`` is the default, a smaller value says the
+potential terms are less likely to matter, and near 0 the design is the D-optimal one for
+the primary model. ``metadata["log_det_posterior_precision"]`` is the value reached, and
+``metadata["potential_terms"]`` lists the terms.
+
+Constraints, a candidate set, categorical factors and ``fixed_runs`` work as for any
+D-optimal design. Blocks, ``hard_to_change`` and mixture components are refused with
+``potential_terms``.
+
+DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to
+reduce dependence on an assumed model. *Technometrics*, 36(1), 37-47.
+
 Choosing runs from a list: candidate sets
 -----------------------------------------
 

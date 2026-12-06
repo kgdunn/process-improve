@@ -198,6 +198,36 @@ class TestOptimal:
         assert max(lam_min, key=lam_min.get) == "e_optimal"
 
 
+class TestBayesianDOptimal:
+    """The designs DuMouchel and Jones (1994) report: four factors at three levels in nine runs, for main effects."""
+
+    @staticmethod
+    def _design(potential_terms: str | list[str]) -> np.ndarray:
+        factors = [Factor(name=name, low=-1, high=1) for name in "ABCD"]
+        candidates = pd.DataFrame(list(itertools.product([-1.0, 0.0, 1.0], repeat=4)), columns=list("ABCD"))
+        kwargs = {"budget": 9, "model_type": "main_effects", "potential_terms": potential_terms, "random_state": 1}
+        result = generate_design(factors, "d_optimal", candidates=candidates, **kwargs)
+        return result.design[list("ABCD")].to_numpy(dtype=float)
+
+    def test_potential_squares_give_the_orthogonal_three_level_array(self) -> None:
+        x = self._design(["A^2", "B^2", "C^2", "D^2"])
+        assert all(sorted(np.unique(column, return_counts=True)[1]) == [3, 3, 3] for column in x.T)
+        assert x.T @ x == pytest.approx(6 * np.eye(4), abs=1e-12)
+        for i, j in itertools.combinations(range(4), 2):  # every pair of levels of two factors, once
+            assert len({(a, b) for a, b in zip(x[:, i], x[:, j], strict=True)}) == 9
+
+    def test_potential_interactions_give_a_two_level_design(self) -> None:
+        assert set(np.unique(self._design("interactions"))) == {-1.0, 1.0}
+
+    def test_potential_interactions_and_squares_give_a_center_run_and_four_foldover_pairs(self) -> None:
+        x = self._design("quadratic")
+        center = (x == 0).all(axis=1)
+        assert center.sum() == 1
+        others = {tuple(row) for row in x[~center]}
+        assert len(others) == 8
+        assert all(tuple(-np.array(row)) in others for row in others)
+
+
 class TestBoxBehnken:
     """Box and Behnken (1960): published run counts, three levels, no corner runs."""
 
