@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
     from process_improve.experiments.functional import FunctionalFit, analyze_functional_experiment
     from process_improve.experiments.gaussian_process import GaussianProcessFit, fit_gaussian_process
-    from process_improve.experiments.incomplete_blocks import bibd_analysis
+    from process_improve.experiments.incomplete_blocks import balanced_incomplete_block_design, bibd_analysis
     from process_improve.experiments.knowledge import doe_knowledge
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
@@ -124,7 +124,7 @@ _WHERE = {
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
-    "incomplete_blocks": ("bibd_analysis",),
+    "incomplete_blocks": ("balanced_incomplete_block_design", "bibd_analysis"),
     "knowledge": ("doe_knowledge",),
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
     "least_squares_means": ("Comparisons", "least_squares_means"),
@@ -240,6 +240,7 @@ __all__ = [
     "analyze_functional_experiment",
     "analyze_omars",
     "augment_design",
+    "balanced_incomplete_block_design",
     "bibd_analysis",
     "box_behnken_runs",
     "c",
