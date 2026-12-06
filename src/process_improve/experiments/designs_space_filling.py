@@ -35,6 +35,10 @@ Seven methods, in two groups:
 
 Distances are measured in design units: coded ``[-1, 1]`` for a box, proportions for
 a mixture.
+
+:func:`space_filling_runs` places new runs beside runs already made, which stay where
+they are: by ``"maximin"`` or by ``"maxpro"``, with the criterion taken over the pairs
+of runs that hold a new one.
 """
 
 from __future__ import annotations
@@ -60,6 +64,8 @@ BOX_ONLY = ("latin_hypercube", "maximin_lhs", "uniform")
 #: Methods that also work in constrained and mixture regions.
 ANY_REGION = ("sobol", "halton", "maximin", "maxpro")
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
+#: Methods that place new runs beside runs already made.
+AUGMENT_METHODS = ("maximin", "maxpro")
 
 _MORRIS_MITCHELL_P = 15
 _LHS_STARTS = 20
@@ -173,19 +179,38 @@ def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.rando
     return np.vstack(kept)[:n]
 
 
-def _maximin_in_region(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
+def smallest_distance(new: np.ndarray, fixed: np.ndarray) -> float:
+    """Return the smallest distance from a run of ``new`` to any other run, of ``new`` or of ``fixed``.
+
+    The distances between two runs of ``fixed`` do not count: no choice of the new runs changes them.
+    """
+    found = [float(pdist(new).min())] if len(new) > 1 else []
+    found += [float(cdist(new, fixed).min())] if len(new) and len(fixed) else []
+    return min(found, default=np.inf)
+
+
+def _maximin_in_region(
+    region: DesignRegion, n: int, rng: np.random.Generator, fixed: np.ndarray | None = None
+) -> np.ndarray:
     """``n`` points from a dense sample of the region, chosen to make the smallest distance large.
 
-    Farthest-point build: start from a random point, then repeatedly add the pool
-    point farthest from those chosen. Then exchange: replace a run by a pool point
-    whenever that raises the smallest distance in the design.
+    Farthest-point build: start from a random point, or with runs ``fixed`` from the pool
+    point farthest from them, then repeatedly add the pool point farthest from the runs so
+    far. Then exchange: replace a run by a pool point whenever that raises the smallest
+    distance from a chosen run to any other run (:func:`smallest_distance`). The ``fixed``
+    runs stay as they are.
     """
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
-    chosen = [int(rng.integers(len(pool)))]
-    nearest = cdist(pool, pool[chosen]).ravel()
-    for _ in range(n - 1):
+    fixed = pool[:0] if fixed is None else fixed
+    if len(fixed):
+        chosen: list[int] = []
+        nearest = cdist(pool, fixed).min(axis=1)
+    else:
+        chosen = [int(rng.integers(len(pool)))]
+        nearest = cdist(pool, pool[chosen]).ravel()
+    while len(chosen) < n:
         chosen.append(int(np.argmax(nearest)))
         nearest = np.minimum(nearest, cdist(pool, pool[[chosen[-1]]]).ravel())
 
@@ -194,11 +219,11 @@ def _maximin_in_region(region: DesignRegion, n: int, rng: np.random.Generator) -
         improved = False
         for i in range(n):
             others = np.delete(rows, i)
-            current = pdist(pool[rows]).min()
-            gap = cdist(pool, pool[others]).min(axis=1)  # each pool point's distance to the other runs
-            within = pdist(pool[others]).min() if len(others) > 1 else np.inf
+            current = smallest_distance(pool[rows], fixed)
+            # each pool point's distance to the other runs
+            gap = cdist(pool, np.vstack([fixed, pool[others]])).min(axis=1)
             candidate = int(np.argmax(gap))
-            if min(gap[candidate], within) > current + 1e-12:
+            if min(gap[candidate], smallest_distance(pool[others], fixed)) > current + 1e-12:
                 rows[i], improved = candidate, True
         if not improved:
             break
@@ -213,23 +238,46 @@ def _maximin_in_region(region: DesignRegion, n: int, rng: np.random.Generator) -
 _MAXPRO_FLOOR = 1e-12
 
 
-def maxpro_criterion(points: np.ndarray) -> float:
+def _pairs_with_a_new_run(n_runs: int, n_fixed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the pairs ``i < j`` of ``n_runs`` runs, less those between two of the first ``n_fixed`` runs."""
+    i, j = np.triu_indices(n_runs, 1)
+    return i[j >= n_fixed], j[j >= n_fixed]
+
+
+def maxpro_criterion(points: np.ndarray, n_fixed: int = 0) -> float:
     """Joseph, Gul and Ba's (2015) maximum projection criterion (lower is better).
 
     ``psi(D) = [ (1 / C(n, 2)) * sum_{i<j} 1 / prod_l (x_il - x_jl)^2 ]^(1/k)``. A pair of
     runs that nearly coincide in any one factor makes its term large, so a small value
     means the runs are spread in every projection. Computed in log space.
+
+    With ``n_fixed`` above 0 the first ``n_fixed`` runs were made before the others were
+    chosen, and the sum and its count leave out the pairs between two of them: no choice of
+    the new runs changes those, and two runs of a factorial share a level, which would make
+    the sum infinite.
     """
     n, k = points.shape
-    i, j = np.triu_indices(n, 1)
-    log_terms = -np.log(np.maximum((points[i] - points[j]) ** 2, _MAXPRO_FLOOR)).sum(axis=1)
-    return float(np.exp((logsumexp(log_terms) - np.log(len(i))) / k))
+    n_pairs = n * (n - 1) // 2 - n_fixed * (n_fixed - 1) // 2
+    return float(np.exp((_log_maxpro_sum(points, n_fixed) - np.log(n_pairs)) / k))
 
 
-def _log_maxpro_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np.ndarray]:
-    """``log`` of the sum in the MaxPro criterion and its gradient, for a continuous search on [0, 1]^k."""
-    x = flat.reshape(n, k)
-    i, j = np.triu_indices(n, 1)
+def _log_maxpro_sum(points: np.ndarray, n_fixed: int = 0) -> float:
+    """Return the log of the sum in :func:`maxpro_criterion`, over the pairs that hold a run past the fixed ones."""
+    i, j = _pairs_with_a_new_run(len(points), n_fixed)
+    return float(logsumexp(-np.log(np.maximum((points[i] - points[j]) ** 2, _MAXPRO_FLOOR)).sum(axis=1)))
+
+
+def _log_maxpro_and_gradient(
+    flat: np.ndarray, n: int, k: int, fixed: np.ndarray | None = None
+) -> tuple[float, np.ndarray]:
+    """``log`` of the sum in the MaxPro criterion and its gradient, for a continuous search on a box.
+
+    ``flat`` holds the ``n`` runs being placed. Runs ``fixed`` count in the sum through
+    their pairs with those ``n`` runs, and have no gradient.
+    """
+    n_fixed = 0 if fixed is None else len(fixed)
+    x = flat.reshape(n, k) if fixed is None else np.vstack([fixed, flat.reshape(n, k)])
+    i, j = _pairs_with_a_new_run(n_fixed + n, n_fixed)
     diff = x[i] - x[j]
     sq = np.maximum(diff**2, _MAXPRO_FLOOR)
     log_terms = -np.log(sq).sum(axis=1)
@@ -239,7 +287,7 @@ def _log_maxpro_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, n
     grad = np.zeros_like(x)
     np.add.at(grad, i, pair_grad)
     np.add.at(grad, j, -pair_grad)
-    return float(total), grad.ravel()
+    return float(total), grad[n_fixed:].ravel()
 
 
 def _maxpro_box(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
@@ -291,9 +339,139 @@ def _maxpro_in_region(region: DesignRegion, n: int, rng: np.random.Generator) ->
     return pool[rows]
 
 
+#: The MaxPro search beside fixed runs starts from the greedy build and from this many random sets of runs.
+_MAXPRO_RANDOM_STARTS = 9
+
+
+def _maxpro_beside(region: DesignRegion, n: int, rng: np.random.Generator, fixed: np.ndarray) -> np.ndarray:
+    """``n`` MaxPro runs beside the runs ``fixed``: exchanges over a sample of the region, then a search.
+
+    The first start is a greedy build, each run the pool point with the smallest sum of
+    ``1 / prod (difference squared)`` against the runs so far; the others are random pool
+    points. From each start an exchange replaces a run by the pool point that lowers the
+    criterion most, every pool point being scored, until no replacement lowers it. On the
+    plain box a bounded continuous search (L-BFGS-B) then moves the new runs off the pool's
+    points. The best of the starts is returned: one start alone can stop well short of it,
+    as the greedy build's first run is the center beside a factorial.
+    """
+    pool = region.sample(max(2000, 50 * n), rng)
+    on_box = region.kind == "box" and not region.is_constrained
+
+    def log_terms(points: np.ndarray) -> np.ndarray:
+        """Return, for each pool point and each of ``points``, the log of their pair's term in the sum."""
+        return -np.log(np.maximum((pool[:, None, :] - points[None, :, :]) ** 2, _MAXPRO_FLOOR)).sum(axis=2)
+
+    def log_sum(new: np.ndarray) -> float:
+        """Return the log of the criterion's sum for the runs ``new`` beside the fixed runs (lower is better)."""
+        return _log_maxpro_sum(np.vstack([fixed, new]), len(fixed))
+
+    def exchanged(rows: np.ndarray) -> np.ndarray:
+        """Return the runs reached from the pool rows ``rows`` by exchanges, and on the plain box a search."""
+        current, k = log_sum(pool[rows]), pool.shape[1]
+        for _ in range(_EXCHANGE_PASSES):
+            improved = False
+            for i in range(n):
+                kept = pool[np.delete(rows, i)]
+                rest = log_sum(kept) if n > 1 else -np.inf  # the pairs that do not hold run i
+                trial = np.logaddexp(rest, logsumexp(log_terms(np.vstack([fixed, kept])), axis=1))
+                candidate = int(np.argmin(trial))
+                if trial[candidate] < current - 1e-12:
+                    rows[i], current, improved = candidate, float(trial[candidate]), True
+            if not improved:
+                break
+        new = pool[rows]
+        if not on_box:
+            # shortcut: in a constrained or mixture region the runs stay on the sample's points; add a
+            # constrained continuous search if the sample's spacing is seen to limit the criterion.
+            return new
+        result = minimize(
+            _log_maxpro_and_gradient,
+            new.ravel(),
+            args=(n, k, fixed),
+            jac=True,
+            method="L-BFGS-B",
+            bounds=[(-1.0, 1.0)] * (n * k),
+        )
+        refined = np.clip(result.x.reshape(n, k), -1.0, 1.0)
+        return refined if log_sum(refined) < log_sum(new) else new
+
+    terms = log_terms(fixed)
+    greedy: list[int] = []
+    for _ in range(n):
+        greedy.append(int(np.argmin(logsumexp(terms, axis=1))))
+        terms = np.hstack([terms, log_terms(pool[[greedy[-1]]])])
+    starts = [np.array(greedy), *rng.integers(len(pool), size=(_MAXPRO_RANDOM_STARTS, n))]
+    return min((exchanged(rows) for rows in starts), key=log_sum)
+
+
 # ---------------------------------------------------------------------------
-# Public entry point
+# Public entry points
 # ---------------------------------------------------------------------------
+
+
+def space_filling_runs(
+    region: DesignRegion,
+    existing: np.ndarray,
+    n_runs: int,
+    method: str = "maximin",
+    random_state: int | np.random.Generator | None = None,
+) -> tuple[np.ndarray, dict]:
+    """Return ``n_runs`` new runs that fill the gaps the ``existing`` runs leave in the region.
+
+    The existing runs stay where they are, and count as runs the new ones keep away from.
+
+    Parameters
+    ----------
+    region : DesignRegion
+        The region the new runs lie in: a box of continuous factors, with or without
+        constraints, or a mixture simplex.
+    existing : np.ndarray
+        The runs already made, one row each, in design units: coded ``[-1, 1]`` for a box,
+        proportions for a mixture. They may lie outside the region.
+    n_runs : int
+        The number of new runs, 1 or more.
+    method : str
+        ``"maximin"`` makes the smallest distance from a new run to any other run as large
+        as it can (Johnson, Moore and Ylvisaker 1990). ``"maxpro"`` minimizes the maximum
+        projection criterion over the pairs of runs that hold a new one (Joseph, Gul and Ba
+        2015), which keeps the new runs away from the existing runs' levels in every factor.
+    random_state : int, numpy.random.Generator or None
+        Seeds the sample of the region the runs are chosen from.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The new runs, in design units, and metadata: ``method``, ``min_distance`` (the
+        smallest distance from a new run to any other run) and, for ``"maxpro"``,
+        ``maxpro_criterion`` (:func:`maxpro_criterion` with the existing runs fixed).
+
+    Raises
+    ------
+    ValueError
+        For a method other than the two, a categorical factor or mixture components beside
+        process factors, no existing run, existing runs whose columns are not the region's
+        factors, or fewer than 1 new run.
+    """
+    if method not in AUGMENT_METHODS:
+        raise ValueError(
+            f"New runs beside existing ones are placed by {' or '.join(map(repr, AUGMENT_METHODS))}; got {method!r}."
+        )
+    _refuse_unfillable(region.factors)
+    fixed = np.asarray(existing, dtype=float)
+    if fixed.ndim != 2 or len(fixed) < 1 or fixed.shape[1] != len(region.names):
+        raise ValueError(
+            f"The existing runs must be one row or more of the region's {len(region.names)} factor(s), in "
+            f"their order; got an array of shape {fixed.shape}."
+        )
+    if isinstance(n_runs, bool) or not float(n_runs).is_integer() or n_runs < 1:
+        raise ValueError(f"The number of new runs must be a whole number, 1 or more; got {n_runs!r}.")
+    n, rng = int(n_runs), check_random_state(random_state)
+    place = _maximin_in_region if method == "maximin" else _maxpro_beside
+    new = place(region, n, rng, fixed)
+    meta: dict = {"method": method, "min_distance": smallest_distance(new, fixed)}
+    if method == "maxpro":
+        meta["maxpro_criterion"] = maxpro_criterion(np.vstack([fixed, new]), len(fixed))
+    return new, meta
 
 
 def _run_count(n_runs: float | None, default: int) -> int:

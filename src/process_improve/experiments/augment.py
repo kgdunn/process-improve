@@ -51,7 +51,7 @@ from process_improve.experiments.evaluate import (
     _signed_word_str,
     evaluate_design,
 )
-from process_improve.experiments.factor import FactorType
+from process_improve.experiments.factor import Factor, FactorType
 from process_improve.experiments.region import DesignRegion
 
 if TYPE_CHECKING:
@@ -81,6 +81,7 @@ class _AugmentContext:
     region: DesignRegion | None = None
     axial_distance: float | None = None
     new_runs_block: bool = False
+    method: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +467,7 @@ def _auto_select_fold_factor(ctx: _AugmentContext) -> str:
 _BLEND_TOL = 1e-3
 
 #: The augmentations a mixture design takes. The others would add runs that are not blends.
-_FOR_BLENDS = frozenset({"add_axial_points", "add_center_points", "replicate"})
+_FOR_BLENDS = frozenset({"add_axial_points", "add_center_points", "add_runs_space_filling", "replicate"})
 
 
 def _are_blends(design: pd.DataFrame) -> bool:
@@ -1064,6 +1065,61 @@ def _augment_add_runs_optimal(ctx: _AugmentContext) -> dict[str, Any]:
     }
 
 
+def _augment_add_runs_space_filling(ctx: _AugmentContext) -> dict[str, Any]:
+    """Add runs that fill the gaps the existing runs leave, with no model in mind.
+
+    The new runs lie in the box of coded factors, in ``ctx.region`` when one is given, or
+    for mixture blends in the simplex the blends span. ``ctx.method`` is ``"maximin"`` (the
+    default) or ``"maxpro"``: see
+    :func:`~process_improve.experiments.designs_space_filling.space_filling_runs`.
+    """
+    from process_improve.experiments.designs_space_filling import space_filling_runs  # noqa: PLC0415
+
+    if ctx.n_additional_runs is None:
+        raise ValueError("n_additional_runs is required for add_runs_space_filling.")
+    df = ctx.existing_design[ctx.factor_names].astype(float)
+    blends = _are_blends(df)
+    if blends:
+        low, span = _simplex(df)
+        bounds = zip(ctx.factor_names, low.tolist(), (low + span).tolist(), strict=True)
+        region = DesignRegion([Factor(name=n, type=FactorType.mixture, low=lo, high=hi) for n, lo, hi in bounds])
+    else:
+        region = ctx.region or DesignRegion([Factor(name=n, low=-1, high=1) for n in ctx.factor_names])
+    new, measures = space_filling_runs(
+        region, df.to_numpy(), ctx.n_additional_runs, ctx.method or "maximin", ctx.random_state
+    )
+    new_runs_df = pd.DataFrame(new, columns=ctx.factor_names)
+    augmented = pd.concat([df, new_runs_df], ignore_index=True)
+
+    units = "proportions" if blends else "coded units"
+    criterion = {
+        "maximin": "making the smallest distance from a new run to any other run as large as possible",
+        "maxpro": "keeping the runs apart in every projection onto a subset of the factors (maximum projection)",
+    }[measures["method"]]
+    notes = [
+        f"Added {len(new)} run(s) that fill the gaps the existing runs leave, {criterion}.",
+        f"The smallest distance from a new run to any other run is {measures['min_distance']:.3g}, in {units}.",
+        "Existing runs were preserved; the new runs assume no model.",
+    ]
+    if ctx.region is not None and ctx.region.constraints:
+        limits = "; ".join(c.expression for c in ctx.region.constraints)
+        notes.append(f"The new runs keep to the region's limits: {limits}.")
+    explanation, before_m, after_m = _explain_changes(
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+    )
+
+    return {
+        "augmented_design": augmented.to_dict(orient="records"),
+        "new_runs": new_runs_df.to_dict(orient="records"),
+        "n_runs_before": len(ctx.existing_design),
+        "n_runs_after": len(augmented),
+        "explanation": explanation,
+        "before_metrics": before_m,
+        "after_metrics": after_m,
+        **measures,
+    }
+
+
 #: upgrade_to_rsm tops the center runs up to this many, the usual three to five for a CCD, unless
 #: n_additional_runs sets the second stage's center runs.
 _RSM_CENTER_RUNS = 5
@@ -1333,6 +1389,7 @@ _AUGMENT_REGISTRY: dict[str, Callable[[_AugmentContext], dict[str, Any]]] = {
     "add_center_points": _augment_add_center_points,
     "add_axial_points": _augment_add_axial_points,
     "add_runs_optimal": _augment_add_runs_optimal,
+    "add_runs_space_filling": _augment_add_runs_space_filling,
     "upgrade_to_rsm": _augment_upgrade_to_rsm,
     "add_blocks": _augment_add_blocks,
     "replicate": _augment_replicate,
@@ -1548,6 +1605,20 @@ def _blocks_new_runs(new_runs_block: bool | None, augmentation_type: str, factor
     return bool(new_runs_block)
 
 
+def _space_filling_method(method: str | None, augmentation_type: str) -> str | None:
+    """Return *method*, refusing one given to an augmentation that is not space-filling.
+
+    Raises
+    ------
+    ValueError
+        If *method* is given and *augmentation_type* is not ``"add_runs_space_filling"``.
+    """
+    if method is not None and augmentation_type != "add_runs_space_filling":
+        msg = f"method is for 'add_runs_space_filling' only; got augmentation_type={augmentation_type!r}."
+        raise ValueError(msg)
+    return method
+
+
 def augment_design(  # noqa: PLR0913
     existing_design: pd.DataFrame,
     augmentation_type: str,
@@ -1562,6 +1633,7 @@ def augment_design(  # noqa: PLR0913
     region: DesignRegion | dict[str, Any] | None = None,
     axial_distance: float | None = None,
     new_runs_block: bool | None = None,
+    method: str | None = None,
 ) -> dict[str, Any]:
     """Extend or modify an existing experimental design.
 
@@ -1579,12 +1651,16 @@ def augment_design(  # noqa: PLR0913
         raise.
     augmentation_type : str
         One of ``"foldover"``, ``"semifold"``, ``"add_center_points"``,
-        ``"add_axial_points"``, ``"add_runs_optimal"``, ``"upgrade_to_rsm"``,
-        ``"add_blocks"``, ``"replicate"``. A mixture design, whose runs are blends
-        (proportions that sum to 1), takes three of them: ``"add_axial_points"`` adds
-        its axial check blends, each midway between the centroid of the simplex and a
-        vertex, ``"add_center_points"`` adds runs at the centroid, and ``"replicate"``
-        copies the runs.
+        ``"add_axial_points"``, ``"add_runs_optimal"``, ``"add_runs_space_filling"``,
+        ``"upgrade_to_rsm"``, ``"add_blocks"``, ``"replicate"``.
+        ``"add_runs_space_filling"`` adds runs that fill the gaps the existing runs
+        leave, with no model in mind (see *method*): for example after a factorial,
+        before a Gaussian-process model is fitted. A mixture design, whose runs are
+        blends (proportions that sum to 1), takes four of them: ``"add_axial_points"``
+        adds its axial check blends, each midway between the centroid of the simplex
+        and a vertex, ``"add_center_points"`` adds runs at the centroid,
+        ``"add_runs_space_filling"`` fills the simplex the blends span, and
+        ``"replicate"`` copies the runs.
     target_model : str or None
         Desired model after augmentation: ``"main_effects"``,
         ``"interactions"``, ``"quadratic"``. ``"add_runs_optimal"`` chooses
@@ -1594,7 +1670,7 @@ def augment_design(  # noqa: PLR0913
     n_additional_runs : int or None
         Budget for additional runs, a positive whole number. Interpretation
         depends on the augmentation type (number of center points, number of
-        D-optimal runs, number of blocks, ...). For ``"upgrade_to_rsm"`` it is
+        D-optimal or space-filling runs, number of blocks, ...). For ``"upgrade_to_rsm"`` it is
         the number of center runs in the second stage, beside the axial runs;
         the default of ``None`` brings the center runs to five. A regular two-level design
         splits into 2, 4, 8, ... blocks; another count raises. For ``"replicate"``, this is the
@@ -1619,8 +1695,9 @@ def augment_design(  # noqa: PLR0913
         Generator strings from the original design (e.g. ``["D=ABC"]``).
         Needed for meaningful alias analysis in foldover/semifold.
     random_state : int, numpy.random.Generator or None, default 42
-        Seeds the exchange's random starts for ``"add_runs_optimal"``; the default
-        keeps the result reproducible, and ``None`` draws fresh starts.
+        Seeds the exchange's random starts for ``"add_runs_optimal"``, and the sample of
+        the region that ``"add_runs_space_filling"`` chooses from; the default keeps the
+        result reproducible, and ``None`` draws afresh.
     factor_names : list[str] or None
         The factor columns. ``None`` takes every column except ``RunOrder`` and
         ``Block``, and then refuses a column that does not look like a factor:
@@ -1639,8 +1716,8 @@ def augment_design(  # noqa: PLR0913
         factors (see :class:`~process_improve.experiments.region.DesignRegion`), or its
         dict form, such as ``metadata["region"]`` of the design ``generate_design`` made.
         The region's factors give the coding: their ``low`` and ``high`` are the design's
-        -1 and +1. ``"add_runs_optimal"`` then chooses its runs among the settings the
-        limits allow, and ``"add_center_points"`` puts the center runs at the region's
+        -1 and +1. ``"add_runs_optimal"`` and ``"add_runs_space_filling"`` then choose their
+        runs among the settings the limits allow, and ``"add_center_points"`` puts the center runs at the region's
         central setting when the center of the box breaks a limit. The ranges are limits
         too, so axial runs sit on the faces of the cube, as with *hard_limits*. Any other
         new run that breaks a limit (a folded run, an axial or center run, a copy) is
@@ -1664,6 +1741,16 @@ def augment_design(  # noqa: PLR0913
         chooses its runs with the block effects in the model. ``None`` is True for
         ``"upgrade_to_rsm"``, whose two stages are run at different times, and False for the
         others. ``"add_blocks"``, which adds no runs, refuses True.
+    method : str or None
+        For ``"add_runs_space_filling"`` only: how the new runs are placed. ``"maximin"``
+        (the default) makes the smallest distance from a new run to any other run, new or
+        existing, as large as it can (Johnson, Moore and Ylvisaker 1990). ``"maxpro"``
+        minimizes the maximum projection criterion of Joseph, Gul and Ba (2015) over the
+        pairs of runs that hold a new one: the new runs then avoid the levels the existing
+        runs use, in every factor, so the runs stay apart when only some factors matter.
+        Distances are in coded units, or proportions for blends. The runs lie in the box
+        of coded -1 to +1, in *region* when one is given, or for blends in the simplex they
+        span. Any other augmentation raises.
 
     Returns
     -------
@@ -1675,7 +1762,9 @@ def augment_design(  # noqa: PLR0913
         augmentation-specific keys (a foldover's ``"fold_on"`` lists the factors
         folded). With a *region*, ``"existing_runs_outside_region"`` lists the index
         labels of the existing runs outside it. With *new_runs_block*, every run
-        carries its ``"Block"``.
+        carries its ``"Block"``. ``"add_runs_space_filling"`` adds ``"method"``,
+        ``"min_distance"`` (the smallest distance from a new run to any other run) and,
+        for ``"maxpro"``, ``"maxpro_criterion"`` (over the pairs that hold a new run).
 
     Raises
     ------
@@ -1687,12 +1776,14 @@ def augment_design(  # noqa: PLR0913
         augmentation that folds no runs, names a factor twice or one that is not in
         the design, or names more than one for ``"semifold"``, if *new_runs_block*
         is True for ``"add_blocks"`` or for a design with a factor named ``Block``,
+        if *method* is given for an augmentation other than ``"add_runs_space_filling"``
+        or is not one of its two,
         if a categorical factor is given to an augmentation that does not take one,
         is folded with other than two levels, or has center runs that do not spread
         evenly over its levels, if axial runs would pass a hard
         limit, if *region* does not hold exactly the design's numeric factors or
         leaves no setting, or if a new run would break one of its limits. For a
-        mixture design, also if the augmentation is not one of the three it takes,
+        mixture design, also if the augmentation is not one of the four it takes,
         if *alpha* is given for its axial points, or if its blends do not reach
         every vertex of the simplex they span (the region is then not a simplex).
 
@@ -1726,7 +1817,8 @@ def augment_design(  # noqa: PLR0913
         msg = (
             f"augmentation_type={augmentation_type!r} is for factors in coded units, and the runs are mixture "
             "blends (the proportions of each run sum to 1). A mixture design takes 'add_axial_points' (its axial "
-            "check blends), 'add_center_points' (its centroid) or 'replicate'. For more blends chosen for a model "
+            "check blends), 'add_center_points' (its centroid), 'add_runs_space_filling' (blends that fill the "
+            "gaps) or 'replicate'. For more blends chosen for a model "
             "beside these, pass them to generate_design(..., design_type='d_optimal', fixed_runs=...)."
         )
         raise ValueError(msg)
@@ -1761,6 +1853,7 @@ def augment_design(  # noqa: PLR0913
         region=checked,
         axial_distance=axial_distance,
         new_runs_block=_blocks_new_runs(new_runs_block, augmentation_type, factor_names),
+        method=_space_filling_method(method, augmentation_type),
     )
 
     outside = _existing_outside(ctx)

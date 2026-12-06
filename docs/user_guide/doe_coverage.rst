@@ -102,6 +102,11 @@ with one ``generate_design`` call.
      - One run per slice (Latin hypercube), spread, discrepancy, Sobol balance,
        MaxPro projections in constrained and mixture regions
      - ``TestSpaceFilling``, ``TestMaxPro``
+   * - Space-filling runs added to a design
+     - ``augment_design(..., "add_runs_space_filling")``
+     - The center beside a factorial, the 3 by 3 grid beside its corners, the best pair of
+       a grid, an independent search of the MaxPro criterion, blends beside a lattice
+     - ``tests/test_augment_space_filling.py``
 
 Blocking (``n_blocks``) is checked separately in ``tests/test_blocking.py``: a
 two-level factorial is blocked by confounding high-order interactions, so main
