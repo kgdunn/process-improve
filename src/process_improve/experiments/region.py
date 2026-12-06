@@ -256,9 +256,10 @@ class DesignRegion:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly description, as stored in ``DesignResult.metadata["region"]``."""
         factors = [f.model_dump(mode="json") for f in self.factors]
-        for spec in factors:  # a factor without a minimum is written as it was before the option existed
-            if spec["min_when_used"] is None:
-                del spec["min_when_used"]
+        for spec in factors:  # a factor without a minimum or a group is written as it was before those existed
+            for option in ("min_when_used", "group"):
+                if spec[option] is None:
+                    del spec[option]
         return {
             "kind": self.kind,
             "factors": factors,

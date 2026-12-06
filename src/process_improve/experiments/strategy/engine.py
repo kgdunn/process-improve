@@ -1035,7 +1035,8 @@ def _compute_strategy_id(spec: DOEProblemSpec) -> str:
     """
     canonical = json.dumps(
         {
-            "factors": [f.model_dump(mode="json") for f in spec.factors],
+            # A factor in no group is written as before the option existed, so its strategy keeps its ID.
+            "factors": [f.model_dump(mode="json", exclude=None if f.group else {"group"}) for f in spec.factors],
             "responses": sorted(
                 (r.model_dump(mode="json") for r in spec.responses), key=lambda r: json.dumps(r, sort_keys=True)
             ),

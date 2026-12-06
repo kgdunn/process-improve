@@ -1056,6 +1056,58 @@ the one the first blends were chosen for.
    print(more.metadata["n_fixed_runs"], len(more.design_actual))  # 10 14
    print(more.design_actual[["x1", "x2", "x3"]].iloc[:10].equals(made))  # True
 
+.. _constrained-mixture-of-mixtures:
+
+Major components that are blends themselves
+-------------------------------------------
+
+The major components of a formulation are often blends themselves: a fat phase of three
+fats that is 40% of a product, beside a sugar phase of two sugars that is the other 60%.
+Give each component the name of its major component as ``group``, and hold each group to
+its total with a constraint. A component's value stays its fraction of the whole
+formulation, so the fractions of a run sum to one.
+
+The model for such a region is *crossed*: one Scheffé model per group, joined by ``*``
+in the order the groups first appear among the factors, and every term of one multiplied
+by every term of the others. A quadratic model in the three fats (6 terms) crossed with
+a linear model in the two sugars (2 terms) has 12 terms.
+
+.. code-block:: python
+
+   fats = [Factor(name=name, type="mixture", group="fat") for name in ("butter", "palm", "shea")]
+   sugars = [Factor(name=name, type="mixture", group="sugar") for name in ("sucrose", "glucose")]
+   phases = generate_design(
+       fats + sugars,
+       constraints=["0.4 <= butter + palm + shea <= 0.4"],
+       model_type="scheffe_quadratic * scheffe_linear",
+       budget=12,
+       random_state=1,
+   )
+   print(phases.metadata["group_totals"])  # {'fat': 0.4, 'sugar': 0.6}
+   print(phases.metadata["n_parameters"])  # 12
+   print(phases.metadata["formula"].split(" + ")[1:4])  # ['butter:sucrose', 'butter:glucose', 'palm:sucrose']
+   print(sorted(set(phases.design_actual["butter"].round(6))))  # [0.0, 0.2, 0.4]
+   print(sorted(set(phases.design_actual["sucrose"].round(6))))  # [0.0, 0.6]
+
+With one run per term, the design is every blend of the fats' ``{3, 2}`` simplex lattice
+(each fat alone, and each pair of fats half and half) with each sugar alone: the product
+of the groups' lattices. Without a budget the design is D-optimal with three runs more
+than the model has terms, and ``design_type="i_optimal"`` and the other optimal families
+choose the blends by their own criterion.
+
+The model has no intercept. The products of one component from each group
+(``butter:sucrose``, ``butter:glucose``, ...) add up to the product of the totals,
+``0.4 x 0.6``, in every blend, so they hold it, as the components of a Scheffé model do.
+``evaluate_design`` uses the model the design was built for, and ``analyze_experiment``
+takes ``metadata["formula"]`` as its ``model``; both treat those products as the blending
+terms.
+
+A crossed model needs every group's total fixed. Its terms are products of fractions of
+the whole formulation, so it predicts zero for a blend that leaves a group out. Where a
+total varies, ``generate_design`` refuses the crossed model and names the totals that
+vary; a Scheffé model in all the components (``model_type="scheffe_quadratic"``) fits
+that region. A crossed-model design does not take ``fixed_runs`` or ``candidates`` yet.
+
 Mixture components with process factors
 ---------------------------------------
 
