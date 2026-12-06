@@ -18,6 +18,7 @@ Example
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import itertools
 import logging
@@ -47,6 +48,7 @@ from process_improve.experiments._formula import (
     with_stand_ins,
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
+from process_improve.experiments._polytope_quadrature import box_rule
 from process_improve.experiments._words import joined
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
 from process_improve.experiments.designs_mixture_process import ReducedRank, category_levels, mixture_process_model
@@ -653,6 +655,9 @@ def _check_options(max_alias_order: object, **options: str) -> None:
 _QUADRATURE_NODES = 5
 #: The largest quadrature grid worked: five points per quantitative factor, times the categorical levels.
 _QUADRATURE_MOST_POINTS = 250_000
+#: The highest degree of a model whose average over a mixture or constrained region is exact: the
+#: degree that five Gauss-Legendre points for each factor are exact for on the cube.
+_MOST_DEGREE = 4
 #: Starting points of the compass search for the region maximum, and the step it stops at.
 _SEARCH_STARTS = 8
 _SEARCH_TOLERANCE = 1e-6
@@ -667,6 +672,25 @@ def _categorical_levels(ctx: _EvalContext) -> dict[str, list[Any]]:
     }
 
 
+def _moments_of_rule(
+    ctx: _EvalContext, names: list[str], points: np.ndarray, weights: np.ndarray, levels: dict[str, list[Any]]
+) -> np.ndarray:
+    """Return the average of ``f(x) f(x)'`` over a quadrature rule's points, at every combination of ``levels``.
+
+    ``points`` hold the factors ``names`` and ``weights`` add up to 1. Each factor of ``levels``
+    takes each of its values, every combination weighted equally.
+    """
+    combinations = list(itertools.product(*levels.values()))
+    frame = pd.DataFrame(np.repeat(points, len(combinations), axis=0), columns=names)
+    for j, name in enumerate(levels):
+        numeric = pd.api.types.is_numeric_dtype(ctx.design_df[name])
+        values = np.array([combination[j] for combination in combinations], dtype=float if numeric else object)
+        frame[name] = np.tile(values, len(points))
+    expanded = ctx.model_rows(frame)
+    weight = np.repeat(weights, len(combinations)) / len(combinations)
+    return (expanded * weight[:, None]).T @ expanded
+
+
 def _cube_moment_matrix(ctx: _EvalContext) -> np.ndarray | None:
     """Return the cube's moment matrix ``W``, the average of ``f(x) f(x)'`` over ``[-1, 1]^k``.
 
@@ -676,35 +700,143 @@ def _cube_moment_matrix(ctx: _EvalContext) -> np.ndarray | None:
     """
     categorical = _categorical_levels(ctx)
     continuous = [f for f in ctx.factor_names if f not in categorical]
-    n_points = _QUADRATURE_NODES ** len(continuous) * int(np.prod([len(v) for v in categorical.values()] or [1]))
-    if n_points > _QUADRATURE_MOST_POINTS:
+    n_combinations = int(np.prod([len(v) for v in categorical.values()] or [1]))
+    rule = box_rule(len(continuous), _QUADRATURE_NODES - 1, _QUADRATURE_MOST_POINTS // n_combinations)
+    return None if rule is None else _moments_of_rule(ctx, continuous, *rule, categorical)
+
+
+def _names_a_factor(node: ast.AST, names: set[str]) -> bool:
+    """Return whether a node of an expression is one of ``names``: bare, or quoted as in patsy's ``Q("A")``."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Q":
+        return any(isinstance(quoted, ast.Constant) and quoted.value in names for quoted in node.args)
+    return isinstance(node, ast.Name) and node.id in names
+
+
+def _expression_degree(node: ast.expr, names: set[str]) -> int | None:
+    """Return an upper bound on the degree of a Python expression as a polynomial in ``names``, or None.
+
+    Sums, differences, products, whole powers, a division by something that holds none of the
+    names, and patsy's ``I(...)`` and ``Q("name")`` are followed. Anything else that holds one of
+    the names (a function call, a fractional power) gives None: the expression may be no polynomial.
+    """
+    if not any(_names_a_factor(part, names) for part in ast.walk(node)):
+        return 0
+    if isinstance(node, ast.Name):
+        return 1
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd | ast.USub):
+        return _expression_degree(node.operand, names)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and len(node.args) == 1 and not node.keywords:
+        inside = node.args[0]
+        if node.func.id == "I":
+            return _expression_degree(inside, names)
+        return 1 if node.func.id == "Q" and isinstance(inside, ast.Constant) else None
+    return _operation_degree(node, names) if isinstance(node, ast.BinOp) else None
+
+
+def _operation_degree(node: ast.BinOp, names: set[str]) -> int | None:
+    """Return the degree bound of :func:`_expression_degree` for ``left <operator> right``."""
+    left = _expression_degree(node.left, names)
+    if isinstance(node.op, ast.Pow):
+        power = node.right.value if isinstance(node.right, ast.Constant) else None
+        if left is None or not isinstance(power, int) or isinstance(power, bool) or power < 0:
+            return None
+        return left * power
+    right = _expression_degree(node.right, names)
+    if left is None or right is None:
         return None
-    nodes, weights = np.polynomial.legendre.leggauss(_QUADRATURE_NODES)
-    weights = weights / 2.0  # average over [-1, 1] rather than integrate
-    axes = [nodes] * len(continuous) + [np.arange(len(v)) for v in categorical.values()]
-    grid = np.array(list(itertools.product(*axes)), dtype=float).reshape(-1, len(axes))
-    weight = np.prod([weights[np.searchsorted(nodes, grid[:, j])] for j in range(len(continuous))], axis=0)
-    weight = np.broadcast_to(weight, (len(grid),)) / np.prod([len(v) for v in categorical.values()] or [1])
-    frame = {f: grid[:, j] for j, f in enumerate(continuous)}
-    for j, (f, levels) in enumerate(categorical.items(), start=len(continuous)):
-        frame[f] = np.asarray(levels, dtype=object)[grid[:, j].astype(int)]
-    expanded = ctx.model_rows(pd.DataFrame(frame))
-    return (expanded * weight[:, None]).T @ expanded
+    if isinstance(node.op, ast.Add | ast.Sub):
+        return max(left, right)
+    if isinstance(node.op, ast.Mult):
+        return left + right
+    return left if isinstance(node.op, ast.Div) and right == 0 else None
+
+
+def _model_degree(design_info: DesignInfo, names: set[str]) -> int | None:
+    """Return an upper bound on the model's degree as a polynomial in the factors ``names``, or None.
+
+    Read from the model's formula, so it does not depend on the numbers: a term's degree is the
+    sum over its factors (``A:B`` has two), and each factor's is :func:`_expression_degree`.
+    """
+    highest = 0
+    for term in design_info.terms:
+        degree = 0
+        for factor in term.factors:
+            code = getattr(factor, "code", None)
+            part = _expression_degree(ast.parse(code, mode="eval").body, names) if isinstance(code, str) else None
+            if part is None:
+                return None
+            degree += part
+        highest = max(highest, degree)
+    return highest
+
+
+def _model_names(design_info: DesignInfo) -> set[str]:
+    """Return every name and quoted text in the model's formula: a factor that is not among them is in no column."""
+    found: set[str] = set()
+    for term in design_info.terms:
+        for factor in term.factors:
+            for part in ast.walk(ast.parse(factor.code, mode="eval")):
+                if isinstance(part, ast.Name):
+                    found.add(part.id)
+                elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                    found.add(part.value)
+    return found
+
+
+def _polytope_moment_matrix(ctx: _EvalContext, region: DesignRegion) -> tuple[np.ndarray | None, str | None]:
+    """Return the moment matrix ``W`` of a mixture or constrained region, or None and what the exact average lacks.
+
+    The model's degree ``d`` in the region's factors is read from its formula
+    (:func:`_model_degree`), and the region's quadrature of index ``d`` is used
+    (:meth:`DesignRegion.quadrature`): it is exact to degree ``2 d + 1``, and the prediction
+    variance has degree ``2 d``. A factor of the model that the region does not hold takes each
+    of its values in the design, as the sample does.
+    """
+    if any(name not in ctx.factor_names for name in region.names):
+        return None, None  # the sample says which factors the design lacks
+    degree = _model_degree(ctx.design_info, set(region.names))
+    if degree is None or degree > _MOST_DEGREE:
+        return None, (
+            "The exact average needs a model whose formula is a polynomial of degree four or less "
+            "(sums, products and whole powers of the factors): sampled."
+        )
+    in_model = _model_names(ctx.design_info)
+    levels = {  # a factor in no column of the model needs one value only
+        f: list(ctx.design_df[f].unique())[: None if f in in_model else 1]
+        for f in ctx.factor_names
+        if f not in region.names
+    }
+    most_points = _QUADRATURE_MOST_POINTS // int(np.prod([len(v) for v in levels.values()] or [1]))
+    rule = region.quadrature(degree, most_points)
+    if rule is None:
+        return None, (
+            "The exact average needs a region with straight limits only, no factor that can be left out, "
+            "no rule on a categorical factor, a simplex or at most six dimensions (seven mixture components), "
+            "a cut into simplices that fills it, and a quadrature of at most 250,000 points: sampled."
+        )
+    return _moments_of_rule(ctx, region.names, *rule, levels), None
 
 
 def _region_average(ctx: _EvalContext) -> tuple[float, str | None]:
     """Return the prediction variance averaged over the region (the I-criterion), and a note when exactness fell back.
 
-    With ``integration="exact"`` over the cuboidal region it is ``trace((X'X)^-1 W)``, ``W`` the
-    cube's moment matrix; otherwise, and when that is not possible, the mean over the sample.
+    With ``integration="exact"`` it is ``trace((X'X)^-1 W)``, ``W`` the region's moment matrix:
+    of the cube (:func:`_cube_moment_matrix`), or of a mixture or constrained region
+    (:func:`_polytope_moment_matrix`). Otherwise, and when that is not possible, it is the mean
+    over the sample.
     """
     assert ctx.XtX_inv is not None
     note = None
     if ctx.integration == "exact" and not isinstance(ctx.region, pd.DataFrame):
-        moments = _cube_moment_matrix(ctx) if _is_cube(ctx.region) else None
+        if isinstance(ctx.region, DesignRegion):
+            moments, note = _polytope_moment_matrix(ctx, ctx.region)
+        else:
+            moments = _cube_moment_matrix(ctx) if _is_cube(ctx.region) else None
+            note = (
+                "The exact average needs the cuboidal region and a quadrature grid of at most 250,000 points: sampled."
+            )
         if moments is not None:
             return float(np.trace(ctx.XtX_inv @ moments)), None
-        note = "The exact average needs the cuboidal region and a quadrature grid of at most 250,000 points: sampled."
     interior, _boundary = _region_prediction_variance(ctx)
     return float(np.mean(interior)), note
 
@@ -2771,11 +2903,20 @@ def evaluate_design(  # noqa: PLR0913
     integration : {"sample", "exact"}
         How the region average of the prediction variance (the I-criterion, in
         ``average_prediction_variance``) is worked out. ``"sample"``
-        (default) averages it over the uniform sample. ``"exact"`` integrates it over the
-        cuboidal region by Gauss-Legendre quadrature, ``trace((X'X)^-1 W)`` with ``W`` the
-        region's moment matrix: exact for a model of degree up to four in each factor, a
-        categorical factor averaged over its levels. It falls back to the sample, with a
-        note, for another region or a quadrature grid of more than 250,000 points.
+        (default) averages it over the uniform sample. ``"exact"`` integrates it by
+        quadrature, ``trace((X'X)^-1 W)`` with ``W`` the region's moment matrix, a
+        categorical factor averaged over its levels. Over the cuboidal region the
+        quadrature is Gauss-Legendre: exact for a model of degree up to four in each
+        factor. Over a ``DesignRegion`` with straight limits (a mixture, a box with linear
+        constraints, or a mixture with process factors) the region is cut into simplices,
+        each with the rule of Grundmann and Moeller (1978): exact for a model of degree up
+        to four. The degree is read from the model's formula: sums, products and whole
+        powers of the factors. It falls back to the sample, with a note, for a spherical
+        region, a region with a curved constraint, a rule on a categorical factor or a
+        factor that can be left out, a formula that is no polynomial of degree four or
+        less, a region of seven or more dimensions that is no simplex (a mixture of eight
+        or more components with upper bounds), or a quadrature of more than 250,000
+        points.
     max_search : {"sample", "optimize"}
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary

@@ -60,6 +60,7 @@ from scipy.optimize import linprog
 from scipy.stats import qmc
 
 from process_improve.experiments._count_rules import count_rules, is_count_rule, used_sets, without_count_rules
+from process_improve.experiments._polytope_quadrature import box_rule, polytope_rule
 from process_improve.experiments._region_geometry import (
     box_share,
     box_vertices,
@@ -836,6 +837,71 @@ class DesignRegion:
         points[:, mixture_columns] = np.repeat(blends, len(settings), axis=0)
         points[:, process_columns] = np.tile(settings, (len(blends), 1))
         return points
+
+    def quadrature(self, index: int, most_points: int) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return points and weights that average a polynomial over the region exactly, or None.
+
+        The region must be a convex polytope: a mixture region, a box with linear constraints
+        or none, or a mixture-process region made of the two. The weighted sum of a polynomial
+        at the points is then its average under the uniform distribution on the region.
+
+        Parameters
+        ----------
+        index : int
+            The rule is exact for a polynomial of degree up to ``2 index + 1``: in the
+            factors together for a mixture or a constrained box (the rule of Grundmann and
+            Moeller on each simplex of a triangulation), and in each factor for a box
+            without constraints (``index + 1`` Gauss-Legendre points for each factor).
+        most_points : int
+            The most points the rule may have.
+
+        Returns
+        -------
+        tuple[np.ndarray, np.ndarray] or None
+            The points in design units, one column for each of :attr:`names`, and their
+            weights, which add up to 1. None when the region has rules on categorical
+            factors, a factor that can be left out (a ``min_when_used``, or a limit on how
+            many are used), a curved constraint, no point, more vertices than are listed,
+            seven or more dimensions unless it is a simplex, no cut into simplices that
+            fills it, or a rule of more than ``most_points`` points.
+        """
+        if self.rules is not None or self._sets is not None or self._gaps:
+            return None
+        if self.kind == "mixture_process":
+            return self._crossed_quadrature(index, most_points)
+        if self.kind == "box" and not self._linear().nonlinear and not len(self._linear().a):
+            return box_rule(len(self.names), index, most_points)
+        vertices = self._polytope_vertices()
+        return None if vertices is None else polytope_rule(vertices, index, most_points)
+
+    def _polytope_vertices(self) -> np.ndarray | None:
+        """Return the vertices of a mixture region or a box with constraints, in design units.
+
+        None when a constraint of the box is curved, or the vertices are too many to list.
+        """
+        if self.kind == "mixture":
+            from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
+                TooManyVertices,
+                extreme_vertices,
+            )
+
+            try:
+                return extreme_vertices(self._a, self._b)
+            except TooManyVertices:
+                return None
+        return None if self._linear().nonlinear else self._vertices_coded()
+
+    def _crossed_quadrature(self, index: int, most_points: int) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return each point of the mixture part's rule at each point of the process part's, or None."""
+        blends = self._parts[0].quadrature(index, most_points)
+        settings = self._parts[1].quadrature(index, most_points // len(blends[1])) if blends else None
+        if blends is None or settings is None:
+            return None
+        points = np.empty((len(blends[0]) * len(settings[0]), len(self.names)))
+        mixture_columns, process_columns = self._part_columns
+        points[:, mixture_columns] = np.repeat(blends[0], len(settings[0]), axis=0)
+        points[:, process_columns] = np.tile(settings[0], (len(blends[0]), 1))
+        return points, np.repeat(blends[1], len(settings[1])) * np.tile(settings[1], len(blends[1]))
 
     # -- diagnostics of a box region (actual units in, actual units out) -------
 

@@ -247,10 +247,14 @@ this same region machinery, so they are consistent with the ``fds`` payload.
 
 Two options make the region average and maximum exact rather than sampled:
 
-- ``integration="exact"`` works out the average prediction variance over the cube as
-  :math:`\operatorname{trace}((X^\top X)^{-1} W)`, with :math:`W` the cube's moment
-  matrix, by Gauss-Legendre quadrature. It is exact for a model of degree up to four in
-  each factor, and independent of the random sample.
+- ``integration="exact"`` works out the average prediction variance as
+  :math:`\operatorname{trace}((X^\top X)^{-1} W)`, with :math:`W` the region's moment
+  matrix, by quadrature. It is exact for a model of degree up to four, and independent
+  of the random sample. Over the cube the quadrature is Gauss-Legendre. Over a mixture
+  region, or a region with linear constraints, the region is cut into simplices and
+  each takes a rule that is exact for polynomials (Grundmann and Moeller, 1978). The
+  model's degree is read from its formula, and the smallest rule that is exact for it is
+  used.
 - ``max_search="optimize"`` climbs from the best sampled and corner points by a compass
   search inside the cube. The largest prediction variance of a design's projection often
   lies inside a face or an edge, where a sample can miss it and overstate the
@@ -265,6 +269,36 @@ Two options make the region average and maximum exact rather than sampled:
        integration="exact",
        max_search="optimize",
    )
+
+A mixture design carries its region, so the same option gives the exact average over
+the blends the components' bounds allow:
+
+.. code-block:: python
+
+   blend_factors = [Factor(name=name, type="mixture", low=0.0, high=0.7) for name in ("resin", "filler", "solvent")]
+   blend_design = generate_design(blend_factors, design_type="mixture", model_type="quadratic", budget=9, random_state=1)
+   blend_exact = evaluate_design(
+       blend_design, model="quadratic", metric="average_prediction_variance", integration="exact"
+   )
+   print(round(blend_exact["average_prediction_variance"], 4))   # 0.4381
+
+The sample gives 0.4379 to 0.4386 for this design over six seeds. The exact
+average is the one to compare two designs by when they differ in the third decimal.
+
+The average is sampled, and a note says why, when it cannot be exact:
+
+- the region has a curved constraint, a rule on a categorical factor, or a factor that
+  can be left out;
+- the model's formula is no polynomial of degree four or less: it has an inverse term,
+  a fractional power or a function such as ``np.log``;
+- the region has seven or more dimensions and is no simplex, as a mixture of eight or
+  more components with upper bounds is; it could not be cut into simplices that fill
+  it, which happens for some boxes of six factors with several constraints; or the
+  quadrature would take more than 250,000 points.
+
+A mixture with upper bounds on up to seven components gets the exact average in under a
+second. So does a mixture of any number of components with lower bounds only, which is
+a simplex.
 
 Projections
 ~~~~~~~~~~~
