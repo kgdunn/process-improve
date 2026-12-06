@@ -15,7 +15,9 @@ The public entry points are :func:`validate_descriptive` and
 ``process_improve.sensory.tools``.
 
 Best-worst (MaxDiff) studies are apart from that pipeline: :func:`maxdiff_design`
-makes the sets and :func:`maxdiff_analysis` scores the items.
+makes the sets and :func:`maxdiff_analysis` scores the items. So are choice
+experiments: :func:`choice_design` makes the choice sets and
+:func:`choice_analysis` estimates the part-worths.
 """
 
 from process_improve.sensory._conditional_logit import NoFiniteEstimateError
@@ -29,6 +31,7 @@ from process_improve.sensory.analysis import (
     relate_designed,
     relate_observational,
 )
+from process_improve.sensory.choice import choice_analysis, choice_d_error, choice_design
 from process_improve.sensory.designed import (
     ComparisonResult,
     compare_products,
@@ -74,6 +77,9 @@ __all__ = [
     "apply_correction",
     "assessor_variance_equality",
     "boundary_occupancy",
+    "choice_analysis",
+    "choice_d_error",
+    "choice_design",
     "compare_products",
     "detection_rate",
     "dunnett_vs_control",

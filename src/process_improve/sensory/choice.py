@@ -1,0 +1,705 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+r"""Discrete choice experiments: the design of the choice sets, and the conditional logit fit.
+
+A respondent sees a set of product profiles and picks one. Under the conditional (multinomial)
+logit model (McFadden, 1974), profile :math:`j` of a set, with coded attributes :math:`x_j`, is
+picked with probability :math:`p_j \propto \exp(x_j^\top \beta)`, and one answer to that set adds
+
+.. math::
+
+    M(\beta) = \sum_j p_j x_j x_j^\top - \Big(\sum_j p_j x_j\Big) \Big(\sum_j p_j x_j\Big)^\top
+
+to the information on the part-worths :math:`\beta`. The D-error of a design is
+:math:`\det(\sum_{\text{sets}} M)^{-1/K}` for :math:`K` part-worths: the geometric mean of the
+variances an efficient estimate would have from one answer to each set (Huber and Zwerina, 1996).
+The information depends on :math:`\beta`, so a design is made for the part-worths expected: for
+one guess (a *local* design; *utility-neutral* when the guess is zero), or on average over a prior
+distribution on them, the Bayesian D-error (Sandor and Wedel, 2001).
+
+An attribute given as categorical has one part-worth per level, adding to zero (effects coding);
+one given as continuous has one part-worth per unit.
+
+References
+----------
+Huber, J. and Zwerina, K. (1996), The importance of utility balance in efficient choice designs,
+*Journal of Marketing Research* 33(3), 307-317.
+
+Kessels, R., Goos, P. and Vandebroek, M. (2006), A comparison of criteria to design efficient
+choice experiments, *Journal of Marketing Research* 43(3), 409-419.
+
+McFadden, D. (1974), Conditional logit analysis of qualitative choice behavior, in *Frontiers in
+Econometrics* (ed. P. Zarembka), Academic Press, 105-142.
+
+Sandor, Z. and Wedel, M. (2001), Designing conjoint choice experiments using managers' prior
+beliefs, *Journal of Marketing Research* 38(4), 430-444.
+
+Zwerina, K., Huber, J. and Kuhfeld, W. F. (1996), A general method for constructing efficient
+choice designs, working paper, Fuqua School of Business, Duke University.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import numbers
+import warnings
+from collections.abc import Mapping, Sequence
+from typing import Any, NamedTuple
+
+import numpy as np
+import pandas as pd
+from scipy.stats import qmc
+
+from process_improve._random import check_random_state
+from process_improve._warnings import user_stacklevel
+from process_improve.experiments.factor import Factor, FactorType
+from process_improve.sensory._conditional_logit import NoFiniteEstimateError, fit_conditional_logit, is_determined
+from process_improve.sensory.maxdiff import _check_columns, _clusters, _task_numbers
+from process_improve.univariate.metrics import _check_probability
+
+#: Random starts of the search: for one guess of the part-worths, and for a prior distribution on them.
+_STARTS_LOCAL, _STARTS_BAYES = 100, 10
+#: Points of the prior the search averages over, and the fresh points the D-error returned is averaged over.
+_DRAWS, _CHECK_DRAWS = 128, 4096
+#: An exchange must lower the D-error by more than this fraction to be made.
+_GAIN = 1e-9
+#: A Bayesian D-error is flagged when its standard error over the sample is above this fraction of it.
+_UNSTEADY = 0.05
+#: Tries at drawing a profile that is allowed and not yet in its set.
+_TRIES = 1000
+
+_Attributes = Sequence[Factor | Mapping[str, Any]]
+_Rules = list[tuple[np.ndarray, np.ndarray]]
+
+
+class _Model(NamedTuple):
+    """The attributes: names, levels, whether continuous, each level's coded row; and the part-worths' names."""
+
+    names: list[str]
+    levels: list[list[Any]]
+    continuous: list[bool]
+    codes: list[np.ndarray]
+    parameters: list[str]
+
+
+# --------------------------------------------------------------------------- the design
+def choice_design(
+    attributes: _Attributes,
+    n_choice_sets: int,
+    profiles_per_set: int,
+    prior_mean: pd.Series | Sequence[float] | None = None,
+    prior_covariance: pd.DataFrame | np.ndarray | None = None,
+    forbidden: Sequence[Mapping[str, Any]] = (),
+    random_state: int | np.random.Generator | None = None,
+) -> dict[str, Any]:
+    """Make the choice sets of a discrete choice experiment, with a low D-error for the part-worths expected.
+
+    The search is a coordinate exchange. From sets drawn at random, one attribute of one profile at
+    a time is set to the level that gives the lowest D-error, until no change lowers it; the best
+    of several starts is returned. The result is a good design, not a proven optimum. On the
+    design of Zwerina, Huber and Kuhfeld (1996), three attributes of three levels in nine sets of
+    three, whose least D-error is known, one start in 400 finds the least and 97 in 100 are within
+    4% of it; the best of the 100 starts used is within 1% of it.
+
+    With ``prior_covariance`` the D-error is averaged over the prior distribution of the
+    part-worths, normal with that mean and covariance: the search uses a fixed quasi-random sample
+    of it, and the D-error returned is from a fresh, larger sample, since the search fits its own.
+
+    Parameters
+    ----------
+    attributes : sequence of Factor or dict
+        The attributes of a profile, as :class:`~process_improve.experiments.factor.Factor` or the
+        dicts that make one. A categorical attribute has a part-worth per level, named
+        ``"name[level]"`` for every level but the last (the part-worths of an attribute add to
+        zero). A continuous attribute, such as a price, has one part-worth per unit, named
+        ``"name"``, and takes its ``levels``, or ``low`` and ``high`` when it has none.
+    n_choice_sets : int
+        The choice sets one respondent sees.
+    profiles_per_set : int
+        The profiles in each set, 2 or more.
+    prior_mean : pandas.Series or sequence of float, optional
+        The part-worths expected, by name or in the order above. Zero when not given: every
+        profile is then taken as equally likely to be picked.
+    prior_covariance : pandas.DataFrame or numpy.ndarray, optional
+        The covariance of the prior distribution on the part-worths. When not given the design is
+        made for ``prior_mean`` alone.
+    forbidden : sequence of dict, optional
+        Combinations no profile may have: each dict names one level for each of one or more
+        attributes, and a profile with all of them is left out.
+    random_state : int, numpy.random.Generator or None
+        Seed or generator for the search and for the samples of the prior.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``sets``, a DataFrame with ``set`` and ``profile``, numbered from 1, and a column per
+        attribute; ``d_error``, the D-error at ``prior_mean``, or its average over the prior;
+        ``probabilities``, each profile's chance of being picked at ``prior_mean``, in the order of
+        ``sets``; ``prior_mean``, by part-worth; ``parameters``, the part-worths' names; and
+        ``n_choice_sets`` and ``profiles_per_set``.
+
+    Raises
+    ------
+    TypeError
+        If a size is not a whole number.
+    ValueError
+        If the attributes, the sizes, the prior or the forbidden combinations cannot be used, the
+        sets are too few for the part-worths, or the part-worths expected are so far from zero
+        that a choice is certain to the precision of the arithmetic.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the average over a wide prior rests on a few points far from its mean: the ``d_error``
+        is then uncertain, and so is the design made for it.
+
+    See Also
+    --------
+    choice_d_error : The D-error of any design, for any part-worths.
+    choice_analysis : Fit the answers. Its ``coefficients`` and ``covariance`` are the prior of the next design.
+
+    Examples
+    --------
+    Three attributes of three levels in nine sets of three, every profile equally likely. The
+    least D-error such a design can have is 27 ** -0.5 = 0.1925.
+
+    >>> attributes = [{"name": name, "type": "categorical", "levels": [1, 2, 3]} for name in "ABC"]
+    >>> design = choice_design(attributes, n_choice_sets=9, profiles_per_set=3, random_state=1)
+    >>> design["sets"].shape
+    (27, 5)
+    >>> bool(0.1924 < design["d_error"] < 0.2)
+    True
+    """
+    rng = check_random_state(random_state)
+    model = _model(attributes)
+    n_sets, per_set = _check_sizes(n_choice_sets, profiles_per_set, len(model.parameters))
+    mean, covariance = _prior(model, prior_mean, prior_covariance)
+    rules = _rules(model, forbidden)
+    betas = _draws(mean, covariance, _DRAWS, rng)
+    starts = range(_STARTS_LOCAL if covariance is None else _STARTS_BAYES)
+    found = [_exchange(model, _start(model, (n_sets, per_set), rules, rng), betas, rules) for _ in starts]
+    by_value = sorted(found, key=lambda pair: pair[1])  # the least D-error first
+    design = next((d for d, _ in by_value if _determines(list(_coded(d, model.codes)))), None)
+    if design is None:
+        raise ValueError(
+            f"No design found in {n_sets} sets of {per_set} determines all {len(model.parameters)} part-worths: "
+            "use more sets, or forbid fewer combinations."
+        )
+    x = _coded(design, model.codes)
+    value = _d_error_of(list(x), betas if covariance is None else _draws(mean, covariance, _CHECK_DRAWS, rng))
+    sets = pd.DataFrame(
+        {
+            "set": np.repeat(np.arange(1, n_sets + 1), per_set),
+            "profile": np.tile(np.arange(1, per_set + 1), n_sets),
+            **{name: np.array(own, dtype=object)[design[..., a].ravel()] for a, (name, own) in _named(model)},
+        }
+    ).infer_objects()
+    return {
+        "sets": sets,
+        "d_error": value,
+        "probabilities": pd.Series(_probabilities(x, mean[None])[0].ravel(), index=sets.index, name="probability"),
+        "prior_mean": pd.Series(mean, index=model.parameters, name="prior_mean"),
+        "parameters": list(model.parameters),
+        "n_choice_sets": n_sets,
+        "profiles_per_set": per_set,
+    }
+
+
+def choice_d_error(
+    sets: pd.DataFrame,
+    attributes: _Attributes,
+    prior_mean: pd.Series | Sequence[float] | None = None,
+    prior_covariance: pd.DataFrame | np.ndarray | None = None,
+    task: str | Sequence[str] = "set",
+    random_state: int | np.random.Generator | None = None,
+) -> float:
+    """Return the D-error of a choice design, for the part-worths expected.
+
+    Parameters
+    ----------
+    sets : pandas.DataFrame
+        One row per profile shown, with a column per attribute, as :func:`choice_design` returns.
+    attributes : sequence of Factor or dict
+        The attributes, as for :func:`choice_design`.
+    prior_mean, prior_covariance : optional
+        The part-worths expected and the covariance of their prior, as for :func:`choice_design`.
+        With a covariance the D-error is the average over a quasi-random sample of the prior.
+    task : str or sequence of str, default "set"
+        The column or columns that name the choice set.
+    random_state : int, numpy.random.Generator or None
+        Seed or generator for the sample of the prior.
+
+    Returns
+    -------
+    float
+        The D-error, infinite when the sets do not determine every part-worth.
+
+    Raises
+    ------
+    ValueError
+        If the part-worths expected are so far from zero that a choice is certain to the precision
+        of the arithmetic.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the average over a wide prior rests on a few points far from its mean, so that the
+        value is uncertain.
+
+    Examples
+    --------
+    One attribute with two levels and a price, in two sets of two:
+
+    >>> import pandas as pd
+    >>> sets = pd.DataFrame({
+    ...     "set": [1, 1, 2, 2], "size": ["small", "large", "small", "large"], "price": [2.0, 3.0, 3.0, 2.0],
+    ... })
+    >>> attributes = [
+    ...     {"name": "size", "type": "categorical", "levels": ["small", "large"]},
+    ...     {"name": "price", "low": 2.0, "high": 3.0},
+    ... ]
+    >>> round(choice_d_error(sets, attributes), 4)
+    1.0
+    """
+    model = _model(attributes)
+    mean, covariance = _prior(model, prior_mean, prior_covariance)
+    x, groups, _ = _rows(sets, model, task)
+    shown = [x[rows] for rows in groups]
+    if not _determines(shown):
+        return np.inf
+    return _d_error_of(shown, _draws(mean, covariance, _CHECK_DRAWS, check_random_state(random_state)))
+
+
+def _model(attributes: _Attributes) -> _Model:
+    """Return the attributes' names, levels, coded rows and part-worth names, checked."""
+    if isinstance(attributes, (str, Mapping)) or len(attributes) == 0:
+        raise ValueError("attributes must be a sequence of one or more Factor objects, or the dicts that make them.")
+    factors = [a if isinstance(a, Factor) else Factor(**a) for a in attributes]
+    names = [factor.name for factor in factors]
+    if len(set(names)) < len(names):
+        raise ValueError(f"The attributes' names must differ; got {names}.")
+    levels: list[list[Any]] = []
+    codes, parameters = [], []
+    for factor in factors:
+        if factor.type == FactorType.categorical:
+            own = list(factor.levels or [])
+            codes.append(np.vstack([np.eye(len(own) - 1), -np.ones(len(own) - 1)]))  # the last is minus the others
+            parameters += [f"{factor.name}[{level}]" for level in own[:-1]]
+        elif factor.type == FactorType.continuous:
+            own = np.asarray(factor.levels or [factor.low, factor.high], dtype=float).tolist()
+            if len(set(own)) < max(2, len(own)) or not np.all(np.isfinite(own)):
+                raise ValueError(f"Attribute {factor.name!r} needs two or more different finite levels; got {own}.")
+            codes.append(np.array(own)[:, None])
+            parameters.append(factor.name)
+        else:
+            raise ValueError(f"Attribute {factor.name!r} must be categorical or continuous, not a mixture component.")
+        levels.append(own)
+    return _Model(names, levels, [factor.type == FactorType.continuous for factor in factors], codes, parameters)
+
+
+def _named(model: _Model) -> list[tuple[int, tuple[str, list[Any]]]]:
+    """Return each attribute's number with its name and levels."""
+    return list(enumerate(zip(model.names, model.levels, strict=True)))
+
+
+def _check_sizes(n_choice_sets: int, profiles_per_set: int, n_parameters: int) -> tuple[int, int]:
+    """Return the two sizes as integers, or refuse them."""
+    for name, value in (("n_choice_sets", n_choice_sets), ("profiles_per_set", profiles_per_set)):
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+            raise TypeError(f"{name} must be a whole number, not {value!r}.")
+    n_sets, per_set = int(n_choice_sets), int(profiles_per_set)
+    if per_set < 2:
+        raise ValueError(f"profiles_per_set must be at least 2, not {per_set}.")
+    if n_sets * (per_set - 1) < n_parameters:  # an answer to a set of J profiles carries J - 1 contrasts
+        raise ValueError(
+            f"{n_sets} sets of {per_set} profiles cannot determine {n_parameters} part-worths: at least "
+            f"{-(-n_parameters // (per_set - 1))} sets are needed."
+        )
+    return n_sets, per_set
+
+
+def _prior(
+    model: _Model, prior_mean: pd.Series | Sequence[float] | None, prior_covariance: pd.DataFrame | np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Return the prior's mean and covariance in the order of the part-worths, checked."""
+    names = model.parameters
+    mean = np.zeros(len(names)) if prior_mean is None else _labelled(prior_mean, names, "prior_mean")
+    if prior_covariance is None:
+        return mean, None
+    covariance = _labelled(prior_covariance, names, "prior_covariance")
+    tolerance = 1e-10 * max(1.0, float(np.abs(covariance).max()))
+    if not np.allclose(covariance, covariance.T, atol=tolerance) or np.linalg.eigvalsh(covariance).min() < -tolerance:
+        raise ValueError("prior_covariance must be a covariance matrix: symmetric, with no negative eigenvalue.")
+    return mean, (covariance + covariance.T) / 2
+
+
+def _labelled(
+    values: pd.Series | pd.DataFrame | np.ndarray | Sequence[float], names: list[str], what: str
+) -> np.ndarray:
+    """Return a vector or a square matrix over the part-worths as an array in their order, checked."""
+    ndim = 2 if what == "prior_covariance" else 1
+    if isinstance(values, (pd.Series, pd.DataFrame)):
+        for labels in values.axes:
+            if set(labels) != set(names):
+                raise ValueError(f"{what} must be labelled by the part-worths {names}; got {list(labels)}.")
+        values = values.loc[names] if isinstance(values, pd.Series) else values.loc[names, names]
+    array = np.asarray(values, dtype=float)
+    if array.shape != (len(names),) * ndim or not np.all(np.isfinite(array)):
+        raise ValueError(f"{what} must hold a finite number for each of the {len(names)} part-worths {names}.")
+    return array
+
+
+def _draws(mean: np.ndarray, covariance: np.ndarray | None, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Return the points the D-error is averaged over: the mean alone, or a scrambled Sobol sample of the prior."""
+    if covariance is None:
+        return mean[None]
+    return qmc.MultivariateNormalQMC(mean=mean, cov=covariance, rng=rng).random(n)
+
+
+def _rules(model: _Model, forbidden: Sequence[Mapping[str, Any]]) -> _Rules:
+    """Return each forbidden combination as the numbers of its attributes and of their levels."""
+    if isinstance(forbidden, Mapping):
+        forbidden = [forbidden]
+    rules = []
+    for combination in forbidden:
+        if not isinstance(combination, Mapping) or not combination:
+            raise ValueError(f"Each forbidden combination must be a dict of attribute to level; got {combination!r}.")
+        which, at = [], []
+        for name, level in combination.items():
+            if name not in model.names:
+                raise ValueError(f"A forbidden combination names {name!r}; the attributes are {model.names}.")
+            own = model.levels[model.names.index(name)]
+            if level not in own:
+                raise ValueError(f"A forbidden combination gives {name!r} the level {level!r}; its levels are {own}.")
+            which.append(model.names.index(name))
+            at.append(own.index(level))
+        rules.append((np.array(which), np.array(at)))
+    return rules
+
+
+def _is_allowed(profiles: np.ndarray, rules: _Rules) -> np.ndarray:
+    """Return which profiles, rows of level numbers, have no forbidden combination."""
+    allowed = np.ones(len(profiles), dtype=bool)
+    for which, at in rules:
+        allowed &= ~(profiles[:, which] == at).all(axis=1)
+    return allowed
+
+
+def _start(model: _Model, shape: tuple[int, int], rules: _Rules, rng: np.random.Generator) -> np.ndarray:
+    """Return sets drawn at random: each profile allowed, and no profile twice in a set."""
+    n_sets, per_set = shape
+    sizes = [len(own) for own in model.levels]
+    design = np.empty((n_sets, per_set, len(sizes)), dtype=int)
+    for s, j in itertools.product(range(n_sets), range(per_set)):
+        for _ in range(_TRIES):
+            profile = rng.integers(0, sizes)
+            if _is_allowed(profile[None], rules)[0] and not (design[s, :j] == profile).all(axis=1).any():
+                break
+        else:
+            raise ValueError(
+                f"Could not draw {per_set} different allowed profiles for a set: too few profiles are allowed."
+            )
+        design[s, j] = profile
+    return design
+
+
+def _coded(design: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
+    """Return the model's rows for profiles given as level numbers, the attribute on the last axis."""
+    return np.concatenate([code[design[..., a]] for a, code in enumerate(codes)], axis=-1)
+
+
+def _probabilities(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
+    """Return each profile's chance of being picked from its set (the last two axes of ``x``), for each point."""
+    utility = np.einsum("...jk,rk->r...j", x - x[..., :1, :], betas)  # from the set's first profile, as in _information
+    weight = np.exp(utility - utility.max(axis=-1, keepdims=True))
+    return weight / weight.sum(axis=-1, keepdims=True)
+
+
+def _information(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
+    """Return the information of one answer to each set, for each point of ``betas`` (the first axis)."""
+    # only differences within a set matter: taken from its first profile, a large common level costs no digits
+    x = x - x[..., :1, :]
+    p = _probabilities(x, betas)
+    mean = np.einsum("r...j,...jk->r...k", p, x)
+    return np.einsum("r...j,...jk,...jl->r...kl", p, x, x) - mean[..., :, None] * mean[..., None, :]
+
+
+def _d_errors(information: np.ndarray) -> np.ndarray:
+    """Return the D-error at each point (the first axis): infinite where a matrix is singular."""
+    sign, log_determinant = np.linalg.slogdet(information)
+    with np.errstate(over="ignore"):
+        return np.where(sign > 0, np.exp(-log_determinant / information.shape[-1]), np.inf)
+
+
+def _d_error(information: np.ndarray) -> np.ndarray:
+    """Return the D-error averaged over the points (the first axis)."""
+    return _d_errors(information).mean(axis=0)
+
+
+def _determines(sets: list[np.ndarray]) -> bool:
+    """Return whether sets, given as their coded rows, determine every part-worth."""
+    return is_determined(np.vstack([rows[1:] - rows[0] for rows in sets]))
+
+
+def _d_error_of(sets: list[np.ndarray], betas: np.ndarray) -> float:
+    """Return the D-error of sets that determine every part-worth, set by set so that many points fit in memory.
+
+    Two things can make the average over a prior untrustworthy, and neither passes in silence.
+    Where the part-worths make a choice certain to the precision of the arithmetic, the
+    information is lost to rounding: refused. And the D-error grows so fast with the part-worths
+    that a few far points of a wide prior can give most of the average: a warning, with the
+    standard error of the average over the sample.
+    """
+    total = np.zeros((len(betas), betas.shape[1], betas.shape[1]))
+    for rows in sets:
+        total += _information(rows, betas)
+    each = _d_errors(total)
+    if not np.isfinite(each).all():
+        raise ValueError(
+            "At part-worths this far from zero some choices are certain, to the precision of the arithmetic, and "
+            "the D-error cannot be computed: give a prior_mean or a prior_covariance nearer zero."
+        )
+    value = float(each.mean())
+    error = float(each.std(ddof=1)) / math.sqrt(len(each)) if len(each) > 1 else 0.0
+    if error > _UNSTEADY * value:
+        warnings.warn(
+            f"The D-error averaged over the prior is uncertain: a few part-worths far from the prior mean give most "
+            f"of it, and its standard error over the {len(each)} points sampled is {error / value:.0%} of it. A "
+            f"prior_covariance nearer zero gives a steadier average.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return value
+
+
+def _exchange(model: _Model, design: np.ndarray, betas: np.ndarray, rules: _Rules) -> tuple[np.ndarray, float]:
+    """Lower the D-error of ``design`` one coordinate at a time until no change of one level helps."""
+    n_sets, per_set, n_attributes = design.shape
+    information = _information(_coded(design, model.codes), betas)  # points by sets
+    total = information.sum(axis=1)
+    value = float(_d_error(total))
+    improved = True
+    while improved:
+        improved = False
+        for s, j, a in itertools.product(range(n_sets), range(per_set), range(n_attributes)):
+            trial = np.repeat(design[s][None], len(model.levels[a]), axis=0)  # the set, once per level
+            trial[:, j, a] = np.arange(len(trial))
+            twice = (trial[:, j][:, None] == np.delete(design[s], j, axis=0)[None]).all(axis=2).any(axis=1)
+            new = _information(_coded(trial, model.codes), betas)  # points by levels
+            values = _d_error(total[:, None] - information[:, s][:, None] + new)
+            values[twice | ~_is_allowed(trial[:, j], rules)] = np.inf
+            level = int(values.argmin())
+            if values[level] < value * (1 - _GAIN):
+                improved = True
+                total = total - information[:, s] + new[:, level]
+                design[s], information[:, s], value = trial[level], new[:, level], float(values[level])
+    return design, value
+
+
+# --------------------------------------------------------------------------- the analysis
+def choice_analysis(
+    data: pd.DataFrame,
+    attributes: _Attributes,
+    choice: str = "choice",
+    task: str | Sequence[str] = ("respondent", "set"),
+    respondent: str | None = "respondent",
+    price: str | None = None,
+    conflevel: float = 0.95,
+) -> dict[str, Any]:
+    r"""Fit the conditional logit model to the answers of a choice experiment.
+
+    The part-worths are estimated by maximum likelihood, as one set of part-worths for all
+    respondents. Respondents differ, and the standard errors must allow one respondent's answers
+    to be alike: they are clustered on the respondent by default, as in
+    :func:`~process_improve.sensory.maxdiff.maxdiff_analysis`.
+
+    With a ``price``, the willingness to pay for a level is minus its part-worth, less that of the
+    attribute's first level, over the part-worth of a unit of price: the rise in price that leaves
+    a respondent as likely to pick the profile as before the change of level. Its interval is
+    Fieller's, the prices for which the data do not refuse that ratio. When the part-worth of
+    price cannot be told from zero at the confidence level, those prices are not a finite
+    interval (they are every price, or every price outside a finite interval), and the limits are
+    given as minus and plus infinity.
+
+    Parameters
+    ----------
+    data : pandas.DataFrame
+        One row per profile shown to a respondent, with a column per attribute.
+    attributes : sequence of Factor or dict
+        The attributes, as for :func:`choice_design`. A continuous attribute may take any value.
+    choice : str, default "choice"
+        The column marking the profile picked: 1 or True on that row, 0 or False on the others.
+    task : str or sequence of str
+        The column or columns that together name one showing of a set to one respondent.
+    respondent : str or None, default "respondent"
+        The column naming the respondent, on which the standard errors are clustered, with
+        intervals from Student's t on the respondents less one degrees of freedom. ``None`` gives
+        the model's own standard errors, with intervals from the normal distribution.
+    price : str, optional
+        The continuous attribute that is the price, for the willingness to pay.
+    conflevel : float, default 0.95
+        The confidence level of the intervals.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``part_worths``, a DataFrame by attribute and level with the ``part_worth``, its
+        ``std_error``, and ``ci_low`` and ``ci_high`` (a continuous attribute has the one level
+        ``"per unit"``); ``coefficients`` and ``covariance``, the part-worths the model estimates
+        and their covariance, which :func:`choice_design` takes as ``prior_mean`` and
+        ``prior_covariance``; ``willingness_to_pay``, a DataFrame by attribute and level with the
+        ``estimate``, ``ci_low`` and ``ci_high``, or ``None`` with no ``price``; ``n_tasks``;
+        ``log_likelihood``; and ``log_likelihood_null``, with every part-worth zero.
+
+    Raises
+    ------
+    ValueError
+        If a column is missing, a level is not one of its attribute's, a task does not have two or
+        more profiles with one picked, ``price`` is not a continuous attribute, or there are too
+        few respondents to cluster on: the clustered standard errors need more respondents than
+        part-worths.
+    numpy.linalg.LinAlgError
+        If the answers do not determine every part-worth, as when an attribute never differs
+        within a set.
+    NoFiniteEstimateError
+        If the part-worths have no finite estimate: some weighting of the attributes puts the
+        profile picked first in every set.
+
+    Examples
+    --------
+    Twenty respondents choose between two brands; 15 pick the first. The part-worths of the two
+    brands add to zero and differ by the log of the odds, log(15 / 5).
+
+    >>> import pandas as pd
+    >>> data = pd.DataFrame({
+    ...     "respondent": [r for r in range(20) for _ in range(2)],
+    ...     "set": 1,
+    ...     "brand": ["ours", "theirs"] * 20,
+    ...     "choice": [1, 0] * 15 + [0, 1] * 5,
+    ... })
+    >>> found = choice_analysis(data, [{"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]}])
+    >>> found["part_worths"]["part_worth"].round(4).to_dict()
+    {('brand', 'ours'): 0.5493, ('brand', 'theirs'): -0.5493}
+    """
+    _check_probability("conflevel", conflevel)
+    model = _model(attributes)
+    if price is not None and not (price in model.names and model.continuous[model.names.index(price)]):
+        raise ValueError(f"price must be one of the continuous attributes, not {price!r}.")
+    if price is not None and len(model.names) == 1:
+        raise ValueError(f"{price!r} is the only attribute: there is no other whose levels a price can be put on.")
+    x, groups, tasks = _rows(data, model, task)
+    _check_columns(data, [choice])
+    picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
+    if not np.all(np.isin(picked, (0.0, 1.0))):
+        raise ValueError(f"Each value of {choice!r} must be 0 or 1 (or False or True).")
+    wrong = [rows for rows in groups if len(rows) < 2 or picked[rows].sum() != 1]
+    if wrong:
+        by = [task] if isinstance(task, str) else list(task)
+        raise ValueError(
+            f"{len(wrong)} of the {len(groups)} tasks do not show two or more profiles with one picked; the first "
+            f"is {data.iloc[wrong[0][0]][by].to_dict()}."
+        )
+    order = np.concatenate(groups)
+    clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel, len(model.parameters))
+    starts = np.r_[0, np.cumsum([len(rows) for rows in groups])[:-1]]
+    try:
+        fit = fit_conditional_logit(x[order], starts, picked[order] == 1, clusters)
+    except NoFiniteEstimateError as error:
+        raise NoFiniteEstimateError(
+            "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
+            "first in every task (a level picked every time it was shown does this)."
+        ) from error
+    beta, covariance = np.asarray(fit["coefficients"]), np.asarray(fit["covariance"])
+    contrasts, index = _contrasts(model)
+    worth, std_error = contrasts @ beta, np.sqrt(np.einsum("ik,kl,il->i", contrasts, covariance, contrasts))
+    return {
+        "part_worths": pd.DataFrame(
+            {
+                "part_worth": worth,
+                "std_error": std_error,
+                "ci_low": worth - quantile * std_error,
+                "ci_high": worth + quantile * std_error,
+            },
+            index=index,
+        ),
+        "coefficients": pd.Series(beta, index=model.parameters, name="coefficient"),
+        "covariance": pd.DataFrame(covariance, index=model.parameters, columns=model.parameters),
+        "willingness_to_pay": None if price is None else _willingness(model, price, (beta, covariance), quantile),
+        "n_tasks": len(groups),
+        "log_likelihood": float(fit["log_likelihood"]),
+        "log_likelihood_null": -float(sum(math.log(len(rows)) for rows in groups)),
+    }
+
+
+def _rows(
+    data: pd.DataFrame, model: _Model, task: str | Sequence[str]
+) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+    """Return the model's row for each row of ``data``, the rows of each task, and each row's task number."""
+    by = [task] if isinstance(task, str) else list(task)
+    _check_columns(data, [*model.names, *by])
+    columns = []
+    for name, own, continuous, code in zip(model.names, model.levels, model.continuous, model.codes, strict=True):
+        if continuous:  # the value itself, whether or not it is one of the design's levels
+            values = pd.to_numeric(data[name], errors="coerce").to_numpy(dtype=float)
+            if not np.all(np.isfinite(values)):
+                raise ValueError(f"The continuous attribute {name!r} must be a finite number on every row.")
+            columns.append(values[:, None])
+            continue
+        at = pd.Index(own).get_indexer(data[name])
+        if (at < 0).any():
+            unknown = sorted(set(data[name][at < 0].astype(str)))
+            raise ValueError(f"Attribute {name!r} has values that are not among its levels {own}: {unknown}.")
+        columns.append(code[at])
+    tasks = _task_numbers(data, by)
+    groups = np.split(np.argsort(tasks, kind="stable"), np.cumsum(np.bincount(tasks))[:-1])
+    return np.hstack(columns), groups, tasks
+
+
+def _contrasts(model: _Model) -> tuple[np.ndarray, pd.MultiIndex]:
+    """Return the rows that turn the model's part-worths into one per level of every attribute, and their labels."""
+    rows: list[np.ndarray] = []
+    labels: list[tuple[str, Any]] = []
+    start = 0
+    for name, own, continuous, code in zip(model.names, model.levels, model.continuous, model.codes, strict=True):
+        part = np.ones((1, 1)) if continuous else code
+        wide = np.zeros((len(part), len(model.parameters)))
+        wide[:, start : start + code.shape[1]] = part
+        rows.append(wide)
+        labels += [(name, "per unit")] if continuous else [(name, level) for level in own]
+        start += code.shape[1]
+    return np.vstack(rows), pd.MultiIndex.from_tuples(labels, names=["attribute", "level"])
+
+
+def _willingness(model: _Model, price: str, estimate: tuple[np.ndarray, np.ndarray], quantile: float) -> pd.DataFrame:
+    """Return the willingness to pay for each level over its attribute's first, with Fieller's interval.
+
+    The ratio is -a / b for a change of part-worth a and the part-worth b of a unit of price. Fieller's
+    interval holds the ratios w with (a + w b)^2 <= q^2 var(a + w b): the roots of a quadratic in w. When b is
+    not distinct from zero that set is not a finite interval, and the limits are given as infinite.
+    """
+    beta, covariance = estimate
+    contrasts, index = _contrasts(model)
+    of = index.get_level_values("attribute")
+    rows: list[np.ndarray] = []
+    labels: list[tuple[str, Any]] = []
+    for name, own, continuous in zip(model.names, model.levels, model.continuous, strict=True):
+        block = contrasts[of == name]
+        if name != price:
+            rows += [block[0]] if continuous else list(block[1:] - block[0])
+            labels += [(name, "per unit")] if continuous else [(name, level) for level in own[1:]]
+    at = model.parameters.index(price)
+    change = np.array(rows)
+    a, b = change @ beta, beta[at]
+    var_a = np.einsum("ik,kl,il->i", change, covariance, change)
+    cov_ab, var_b = change @ covariance[:, at], covariance[at, at]
+    # (a + w b)^2 - q^2 (var_a + 2 w cov_ab + w^2 var_b) <= 0
+    square, linear, constant = b**2 - quantile**2 * var_b, a * b - quantile**2 * cov_ab, a**2 - quantile**2 * var_a
+    root = np.sqrt(np.maximum(linear**2 - square * constant, 0.0))
+    finite = square > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        low = np.where(finite, (-linear - root) / square, -np.inf)
+        high = np.where(finite, (-linear + root) / square, np.inf)
+    return pd.DataFrame(
+        {"estimate": -a / b, "ci_low": low, "ci_high": high},
+        index=pd.MultiIndex.from_tuples(labels, names=["attribute", "level"]),
+    )

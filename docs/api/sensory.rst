@@ -69,6 +69,19 @@ Each respondent sees a few items at a time and picks the best and the worst.
 .. autoexception:: process_improve.sensory._conditional_logit.NoFiniteEstimateError
    :show-inheritance:
 
+Discrete choice experiments
+---------------------------
+
+Each respondent sees sets of product profiles and picks one from each.
+:func:`~process_improve.sensory.choice.choice_design` makes the sets for the part-worths expected,
+:func:`~process_improve.sensory.choice.choice_d_error` gives the D-error of any design, and
+:func:`~process_improve.sensory.choice.choice_analysis` fits the conditional logit model. The
+estimates of a pilot study are the prior of the main study's design.
+
+.. automodule:: process_improve.sensory.choice
+   :members:
+   :show-inheritance:
+
 Recipes and agent-callable tools
 --------------------------------
 
