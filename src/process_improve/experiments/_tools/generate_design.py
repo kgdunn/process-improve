@@ -54,6 +54,7 @@ class GenerateDesignInput(BaseModel):
             "halton",
             "maximin",
             "maxpro",
+            "fast_flexible_filling",
         ]
         | None
     ) = Field(
@@ -205,7 +206,8 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
         "Supports full factorial, fractional factorial, Plackett-Burman, Box-Behnken, "
         "Central Composite (CCD), Definitive Screening (DSD), D/I/A/E/G/K-optimal, mixture, "
         "OMARS, Taguchi, supersaturated (fewer runs than factors) and space-filling designs "
-        "(Latin hypercube, maximin, MaxPro, uniform, Sobol, Halton). Constraints in actual units, a candidate set, "
+        "(Latin hypercube, maximin, MaxPro, uniform, Sobol, Halton, and fast flexible filling, which also "
+        "places categorical factors). Constraints in actual units, a candidate set, "
         "fixed runs and blocks are supported. "
         "Each factor needs a name and type ('continuous', 'categorical', or 'mixture'); mixture components "
         "beside continuous or categorical process factors get an optimal mixture-process design. "

@@ -7,7 +7,7 @@ space-filling design assumes no model: it spreads the runs out, which suits comp
 experiments, Gaussian-process or machine-learning surrogates, and exploratory work
 where the shape of the response is unknown.
 
-Seven methods, in two groups:
+Eight methods, in two groups:
 
 - **On the factor box only** (projections onto each factor are what they control):
 
@@ -32,6 +32,11 @@ Seven methods, in two groups:
     space. On the box: the best of several Latin hypercubes, improved by swapping
     values within a column and then by a bounded continuous search. In a constrained
     or mixture region: runs chosen from a uniform sample of the region by exchange.
+  - ``"fast_flexible_filling"``: a uniform sample of the region is cut into ``n``
+    clusters by Ward's method, and one sample point is taken from each cluster, the
+    set that does best on the maximum projection criterion (Lekivetz and Jones 2015).
+    Quick for many runs, and the one method that takes categorical factors: a pair of
+    runs then counts by whether its levels differ (Joseph, Gul and Ba 2020).
 
 Distances are measured in design units: coded ``[-1, 1]`` for a box, proportions for
 a mixture.
@@ -47,25 +52,31 @@ import contextlib
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.cluster.hierarchy import cut_tree, linkage
 from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
 from scipy.special import logsumexp
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
+from process_improve.experiments.designs_utils import categorical_codes
 from process_improve.experiments.factor import FactorType
 from process_improve.experiments.region import DesignRegion
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from process_improve.experiments.factor import Constraint, Factor
 
 #: Methods that work only on the plain factor box.
 BOX_ONLY = ("latin_hypercube", "maximin_lhs", "uniform")
 #: Methods that also work in constrained and mixture regions.
-ANY_REGION = ("sobol", "halton", "maximin", "maxpro")
+ANY_REGION = ("sobol", "halton", "maximin", "maxpro", "fast_flexible_filling")
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
 #: Methods that place new runs beside runs already made.
 AUGMENT_METHODS = ("maximin", "maxpro")
+#: Methods that place categorical factors.
+WITH_CATEGORICAL = ("fast_flexible_filling",)
 
 _MORRIS_MITCHELL_P = 15
 _LHS_STARTS = 20
@@ -244,7 +255,22 @@ def _pairs_with_a_new_run(n_runs: int, n_fixed: int) -> tuple[np.ndarray, np.nda
     return i[j >= n_fixed], j[j >= n_fixed]
 
 
-def maxpro_criterion(points: np.ndarray, n_fixed: int = 0) -> float:
+def _log_pair_terms(difference: np.ndarray, n_levels: np.ndarray | None) -> np.ndarray:
+    """Return the log of each pair's term in the MaxPro sum, from the pair's differences along the last axis.
+
+    ``n_levels`` holds, per factor, 0 for a continuous factor and the number of levels of a
+    categorical one, whose column holds a code per level; ``None`` is every factor continuous.
+    """
+    if n_levels is None:
+        return -np.log(np.maximum(difference**2, _MAXPRO_FLOOR)).sum(axis=-1)
+    continuous = n_levels == 0
+    terms = -np.log(np.maximum(difference[..., continuous] ** 2, _MAXPRO_FLOOR)).sum(axis=-1)
+    for column in np.flatnonzero(~continuous):
+        terms -= 2.0 * np.log((difference[..., column] != 0) + 1.0 / n_levels[column])
+    return terms
+
+
+def maxpro_criterion(points: np.ndarray, n_fixed: int = 0, n_levels: Sequence[int] | np.ndarray | None = None) -> float:
     """Joseph, Gul and Ba's (2015) maximum projection criterion (lower is better).
 
     ``psi(D) = [ (1 / C(n, 2)) * sum_{i<j} 1 / prod_l (x_il - x_jl)^2 ]^(1/k)``. A pair of
@@ -255,16 +281,27 @@ def maxpro_criterion(points: np.ndarray, n_fixed: int = 0) -> float:
     chosen, and the sum and its count leave out the pairs between two of them: no choice of
     the new runs changes those, and two runs of a factorial share a level, which would make
     the sum infinite.
+
+    With categorical factors the criterion is that of Joseph, Gul and Ba (2020, equation 9).
+    ``n_levels`` gives, per column, 0 for a continuous factor and the number of levels ``L``
+    of a categorical one, whose column holds a code per level. A categorical factor puts
+    ``(1 + 1/L)^2`` in a pair's product when the two runs differ in its level and
+    ``(1/L)^2`` when they share it, so two runs at one level count ``(L + 1)^2`` times as
+    much as two at different levels, and the runs at one level are kept apart most. The
+    power is 1 over the number of factors of both kinds. The paper scales a continuous
+    factor to ``[0, 1]``; here it is in design units, which multiplies the criterion by a
+    constant and leaves the order of any two designs as it is.
     """
     n, k = points.shape
     n_pairs = n * (n - 1) // 2 - n_fixed * (n_fixed - 1) // 2
-    return float(np.exp((_log_maxpro_sum(points, n_fixed) - np.log(n_pairs)) / k))
+    levels = None if n_levels is None else np.asarray(n_levels)
+    return float(np.exp((_log_maxpro_sum(points, n_fixed, levels) - np.log(n_pairs)) / k))
 
 
-def _log_maxpro_sum(points: np.ndarray, n_fixed: int = 0) -> float:
+def _log_maxpro_sum(points: np.ndarray, n_fixed: int = 0, n_levels: np.ndarray | None = None) -> float:
     """Return the log of the sum in :func:`maxpro_criterion`, over the pairs that hold a run past the fixed ones."""
     i, j = _pairs_with_a_new_run(len(points), n_fixed)
-    return float(logsumexp(-np.log(np.maximum((points[i] - points[j]) ** 2, _MAXPRO_FLOOR)).sum(axis=1)))
+    return float(logsumexp(_log_pair_terms(points[i] - points[j], n_levels)))
 
 
 def _log_maxpro_and_gradient(
@@ -404,6 +441,91 @@ def _maxpro_beside(region: DesignRegion, n: int, rng: np.random.Generator, fixed
     return min((exchanged(rows) for rows in starts), key=log_sum)
 
 
+#: Fast flexible filling clusters a uniform sample of the region of this many points: the least and the most.
+_FFF_SAMPLE = (2000, 5000)
+#: The most runs fast flexible filling places: a cluster then holds 5 sample points on average.
+_FFF_MAX_RUNS = _FFF_SAMPLE[1] // 5
+#: Sample points times runs that the random sets of fast flexible filling may cost in all, which sets their number.
+_FFF_START_WORK = 2_000_000
+#: The most random sets fast flexible filling starts from.
+_FFF_MOST_STARTS = 40
+
+
+def _fast_flexible_filling(region: DesignRegion, n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """``n`` runs, one from each of ``n`` clusters of a uniform sample of the region (Lekivetz and Jones 2015).
+
+    The sample holds 50 points per run, 2000 at least and 5000 at most. Ward's method cuts it
+    into ``n`` clusters by the settings of the continuous factors (or the proportions of the
+    components): the levels of the categorical factors play no part, as a level has no
+    distance. One sample point is then taken from each cluster. The first set is the point
+    nearest each cluster's mean, the others are random points; from each set, a cluster's
+    point is replaced by the one of its points that lowers the maximum projection criterion
+    most, cluster after cluster, until no replacement lowers it. The best of the sets is
+    returned: one set alone stops 5% to 10% above the best of twenty. There are 40 random
+    sets up to 25 runs and fewer beyond, one at least, to keep the method quick.
+
+    Every run is a sample point, so it lies in the region, and its levels are a combination
+    the constraints allow.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        The runs, a column per factor in the factors' order (a categorical factor's column
+        holds its level codes), and per factor 0 or its number of levels.
+
+    Raises
+    ------
+    ValueError
+        For more runs than a fifth of the largest sample.
+    """
+    least, most = _FFF_SAMPLE
+    if n > _FFF_MAX_RUNS:
+        raise ValueError(
+            f"'fast_flexible_filling' places {_FFF_MAX_RUNS} runs at most, each from its own cluster of a sample "
+            f"of {most} points; got {n}. 'sobol' and 'halton' place any number."
+        )
+    # shortcut: Ward's method takes memory with the square of the sample's size, so the sample is capped; cluster
+    # by a method that scales (k-means on the same sum of squares) if designs beyond _FFF_MAX_RUNS runs are wanted.
+    frame = region.sample_frame(min(max(least, 50 * n), most), rng)
+    n_levels = np.array([len(f.levels or []) if f.type == FactorType.categorical else 0 for f in region.factors])
+    pool = np.empty(frame.shape)
+    for column, (factor, levels) in enumerate(zip(region.factors, n_levels, strict=True)):
+        values = frame[factor.name]
+        if levels:
+            position = {level: i for i, level in enumerate(factor.levels or [])}
+            pool[:, column] = categorical_codes(levels)[[position[v] for v in values]]
+        else:
+            pool[:, column] = values.to_numpy(dtype=float)
+
+    settings = pool[:, n_levels == 0]
+    cluster = cut_tree(linkage(settings, "ward"), n_clusters=n).ravel()
+    members = [np.flatnonzero(cluster == c) for c in range(n)]
+
+    def exchanged(rows: np.ndarray) -> np.ndarray:
+        """Return the pool rows reached from ``rows``, one per cluster, by replacing a cluster's point at a time."""
+        for _ in range(_EXCHANGE_PASSES):
+            improved = False
+            for c, own in enumerate(members):
+                others = pool[np.delete(rows, c)]
+                # The pairs between the other runs do not change, so the best point has the least sum against them.
+                score = logsumexp(_log_pair_terms(pool[own][:, None, :] - others[None, :, :], n_levels), axis=1)
+                best = int(np.argmin(score))
+                if score[best] < score[int(np.flatnonzero(own == rows[c])[0])] - 1e-12:
+                    rows[c], improved = own[best], True
+            if not improved:
+                break
+        return rows
+
+    means = [settings[own].mean(axis=0) for own in members]
+    nearest = [
+        own[np.argmin(((settings[own] - mean) ** 2).sum(axis=1))] for own, mean in zip(members, means, strict=True)
+    ]
+    n_random = int(np.clip(_FFF_START_WORK // (len(pool) * n), 1, _FFF_MOST_STARTS))
+    starts = [np.array(nearest), *(np.array([rng.choice(own) for own in members]) for _ in range(n_random))]
+    best = min((exchanged(rows) for rows in starts), key=lambda rows: _log_maxpro_sum(pool[rows], 0, n_levels))
+    return pool[best], n_levels
+
+
 # ---------------------------------------------------------------------------
 # Public entry points
 # ---------------------------------------------------------------------------
@@ -482,11 +604,25 @@ def _run_count(n_runs: float | None, default: int) -> int:
     return int(n)
 
 
-def _refuse_unfillable(factors: list[Factor]) -> None:
-    """Raise for factors no space-filling design here can fill: a categorical factor, or components beside others."""
-    if any(f.type == FactorType.categorical for f in factors):
+def _refuse_unfillable(factors: list[Factor], method: str | None = None) -> None:
+    """Raise for factors ``method`` cannot fill: a categorical factor (but for one method), or components beside others.
+
+    Raises
+    ------
+    ValueError
+        For a categorical factor and a method not in :data:`WITH_CATEGORICAL`, for categorical
+        factors only, and for mixture components beside other factors.
+    """
+    categorical = [f.type == FactorType.categorical for f in factors]
+    if any(categorical) and method not in WITH_CATEGORICAL:
         raise ValueError(
-            "Space-filling designs need continuous or mixture factors; a categorical level has no distance."
+            "Space-filling designs need continuous or mixture factors; a categorical level has no distance. "
+            "'fast_flexible_filling' places categorical factors beside continuous ones."
+        )
+    if factors and all(categorical):
+        raise ValueError(
+            f"{method!r} spreads the runs over the settings of the continuous factors, and all {len(factors)} "
+            "factor(s) here are categorical. A 'full_factorial' design lists every combination of their levels."
         )
     is_mixture = [f.type == FactorType.mixture for f in factors]
     if any(is_mixture) and not all(is_mixture):
@@ -509,16 +645,20 @@ def space_filling_design(
     Parameters
     ----------
     factors : list[Factor]
-        Continuous factors, or mixture components. Categorical factors are refused:
+        Continuous factors, or mixture components. ``"fast_flexible_filling"`` also takes
+        categorical factors beside continuous ones; the other methods refuse them, as
         distance between levels has no meaning.
     n_runs : int or None
         Number of runs. ``None`` uses ``10 * k``, the usual starting size for fitting a
         Gaussian-process surrogate (Loeppky, Sacks and Welch 2009).
+        ``"fast_flexible_filling"`` places 1000 runs at most.
     method : str
         One of :data:`SPACE_FILLING_METHODS`; see the module docstring.
     constraints : list[Constraint] or None
         Inequalities in actual units (proportions for a mixture). Only the
-        ``"sobol"``, ``"halton"``, ``"maximin"`` and ``"maxpro"`` methods accept them.
+        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"maxpro"`` and
+        ``"fast_flexible_filling"`` methods accept them. With categorical factors a
+        constraint may name their levels, as in ``"not (catalyst == 'B' and T > 180)"``.
     random_state : int, numpy.random.Generator or None
         Seed for the scrambling, the sampling and the swaps.
 
@@ -529,15 +669,21 @@ def space_filling_design(
         mean nearest-neighbor distance between runs, and on the plain box
         ``centered_l2_discrepancy``, Hickernell's *squared* centered L2 discrepancy
         ``CD^2`` of the points mapped to ``[0, 1]^k`` (lower is more uniform), as
-        :func:`scipy.stats.qmc.discrepancy` computes it.
+        :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
+        ``"fast_flexible_filling"`` add ``maxpro_criterion``. A categorical factor's
+        column holds its level codes
+        (:func:`~process_improve.experiments.designs_utils.categorical_codes`); the
+        distances are then over the continuous factors only, and there is no discrepancy.
 
     Raises
     ------
     ValueError
-        For an unknown method, a categorical factor, fewer than 2 runs or a fractional
-        run count, a box-only method asked for a constrained or mixture region, or a
-        ``"sobol"`` / ``"halton"`` request in a region too thin to fill from the first
-        ``2**22`` points of the sequence.
+        For an unknown method, a categorical factor (but for
+        ``"fast_flexible_filling"``, which refuses categorical factors alone and more
+        than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
+        asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
+        request in a region too thin to fill from the first ``2**22`` points of the
+        sequence.
 
     Notes
     -----
@@ -549,17 +695,18 @@ def space_filling_design(
     """
     if method not in SPACE_FILLING_METHODS:
         raise ValueError(f"Unknown space-filling method {method!r}; choose from {', '.join(SPACE_FILLING_METHODS)}.")
-    _refuse_unfillable(factors)
+    _refuse_unfillable(factors, method)
     rng = check_random_state(random_state)
     region = DesignRegion(factors, constraints)
-    on_box = region.kind == "box" and not region.is_constrained
+    n_levels = None
+    on_box = region.kind == "box" and not region.is_constrained and len(region.names) == len(factors)
     if method in BOX_ONLY and not on_box:
         raise ValueError(
             f"{method!r} works on the plain factor box only; for a constrained or mixture region use "
             "'maximin', 'sobol' or 'halton'."
         )
     k = len(region.names)
-    n = _run_count(n_runs, 10 * k)
+    n = _run_count(n_runs, 10 * len(factors))
 
     if method in BOX_ONLY:
         points = 2.0 * _unit_cube_design(method, n, k, rng) - 1.0
@@ -567,10 +714,13 @@ def space_filling_design(
         points = _maximin_in_region(region, n, rng)
     elif method == "maxpro":
         points = 2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)
+    elif method == "fast_flexible_filling":
+        points, n_levels = _fast_flexible_filling(region, n, rng)
     else:
         points = _sequence_in_region(region, n, method, rng)
 
-    distances = cdist(points, points) + np.diag(np.full(n, np.inf))
+    settings = points if n_levels is None else points[:, n_levels == 0]
+    distances = cdist(settings, settings) + np.diag(np.full(n, np.inf))
     meta: dict = {
         "method": method,
         "min_distance": float(distances.min()),
@@ -578,8 +728,8 @@ def space_filling_design(
     }
     if on_box:
         meta["centered_l2_discrepancy"] = float(qmc.discrepancy((points + 1.0) / 2.0, method="CD"))
-    if method == "maxpro":
-        meta["maxpro_criterion"] = maxpro_criterion(points)
+    if method in ("maxpro", "fast_flexible_filling"):
+        meta["maxpro_criterion"] = maxpro_criterion(points, n_levels=n_levels)
     if constraints:
         meta["constraints"] = [c.expression for c in constraints]
         meta["constraints_enforced"] = True

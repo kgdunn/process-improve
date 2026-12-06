@@ -251,7 +251,16 @@ def _made_by_the_library(design: str, k: int) -> object:
 
 
 #: The library's designs that are made for no model, so take a number of runs.
-SPACE_FILLING_IN_THE_LIBRARY = ("latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "maxpro")
+SPACE_FILLING_IN_THE_LIBRARY = (
+    "latin_hypercube",
+    "maximin_lhs",
+    "uniform",
+    "sobol",
+    "halton",
+    "maximin",
+    "maxpro",
+    "fast_flexible_filling",
+)
 
 
 def test_the_library_takes_for_each_design_the_factors_the_document_says():

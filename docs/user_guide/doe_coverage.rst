@@ -102,6 +102,12 @@ with one ``generate_design`` call.
      - One run per slice (Latin hypercube), spread, discrepancy, Sobol balance,
        MaxPro projections in constrained and mixture regions
      - ``TestSpaceFilling``, ``TestMaxPro``
+   * - Fast flexible filling
+     - ``"fast_flexible_filling"``
+     - One run from each Ward cluster of a sample of the region; the best set of
+       runs on a small sample; the MaxPro criterion with categorical factors, from
+       its definition
+     - ``tests/test_fast_flexible_filling.py``
    * - Space-filling runs added to a design
      - ``augment_design(..., "add_runs_space_filling")``
      - The center beside a factorial, the 3 by 3 grid beside its corners, the best pair of
