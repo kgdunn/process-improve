@@ -1,0 +1,594 @@
+r"""Covering arrays: every combination of the levels of any few factors, in at least one run.
+
+A covering array of strength :math:`t` holds every combination of the levels of every set of
+:math:`t` factors in at least one run. It is a plan for finding a failure that a combination of
+settings causes (software configurations, the parts of an assembly, the ingredients of a recipe):
+any run that holds the combination fails. It is not a plan for estimating effects, so it needs
+far fewer runs than a design does, and their number grows only slowly with the number of factors.
+
+**Constructions.** :func:`covering_array` starts from the smallest of up to three arrays:
+
+- For two-level factors and strength 2, the array of Katona (1973) and of Kleitman and Spencer
+  (1973). One run holds the first level of every factor. In the other :math:`n - 1` runs, each
+  factor holds its second level in its own set of :math:`\lceil n/2 \rceil` runs. Two such sets
+  always meet and neither holds the other, so each pair of factors shows all four combinations.
+  No array of :math:`n` runs covers more factors than the
+  :math:`\binom{n-1}{\lceil n/2 \rceil}` this one does.
+- For up to :math:`q + 1` factors of at most :math:`q` levels, :math:`q` a prime power, the
+  orthogonal array of Bush (1952) with :math:`q^t` runs. Its runs are the polynomials of degree
+  below :math:`t` over the field of :math:`q` elements; a factor's level is the polynomial's
+  value at that factor's element, and the last factor's is its leading coefficient. A factor
+  with fewer levels takes the value modulo its number of levels.
+- For any factors, with or without disallowed combinations, a greedy array. Each new run starts
+  from a combination that no run holds yet, is completed at random several times, and the
+  completion that adds the most new combinations is improved one factor at a time.
+
+**Reduction.** The array then loses one run at a time. The run that is alone in holding the
+fewest combinations goes, and simulated annealing rewrites the others until every combination
+is held again: a move writes a missing combination into a run, and is taken if it does not
+raise the number missing, or with a probability that falls as the search cools. The reduction
+stops at the first run count the annealing cannot reach, or at the lower bound.
+
+**The lower bound.** Each run holds one combination of each set of :math:`t` factors, so the
+array needs as many runs as the largest number of combinations any one set has. For two-level
+factors and strength 2 the bound is the run count of the first construction, which is the best
+possible.
+
+**Disallowed combinations.** A run never holds a disallowed combination. A combination of
+:math:`t` levels that no allowed run can hold, because it contains a disallowed one or because
+every completion of it does, is not counted.
+
+References
+----------
+Bush, K. A. (1952), "Orthogonal arrays of index unity", *Annals of Mathematical Statistics*
+23(3), 426-434.
+Cohen, D. M., Dalal, S. R., Fredman, M. L. and Patton, G. C. (1997), "The AETG system: an
+approach to testing based on combinatorial design", *IEEE Transactions on Software Engineering*
+23(7), 437-444.
+Katona, G. O. H. (1973), "Two applications (for search theory and truth functions) of Sperner
+type theorems", *Periodica Mathematica Hungarica* 3, 19-26.
+Kleitman, D. J. and Spencer, J. (1973), "Families of k-independent sets", *Discrete
+Mathematics* 6(3), 255-262.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections import Counter
+from collections.abc import Hashable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from process_improve._random import check_random_state
+from process_improve.experiments._finite_fields import _field_tables, prime_power
+
+#: The most combinations of ``strength`` levels an array is asked to cover.
+_MAX_COMBINATIONS = 2_000_000
+#: The most runs an orthogonal array is built with.
+_MAX_ORTHOGONAL_RUNS = 20_000
+#: The number of random completions a new run of the greedy array is chosen from.
+_N_COMPLETIONS = 20
+#: The annealing moves for one run count: this many for each cell of the array, up to the limit.
+_MOVES_PER_CELL = 1000
+_MAX_MOVES = 100_000
+#: The temperature of the annealing at its first and at its last move.
+_HOT = 1.0
+_COLD = 0.05
+
+
+def covering_array(
+    levels: Mapping[str, Sequence[Hashable]],
+    strength: int = 2,
+    disallowed: Sequence[Mapping[str, Hashable]] | None = None,
+    random_state: int | np.random.Generator | None = None,
+) -> dict[str, Any]:
+    """Build runs that hold every combination of the levels of any ``strength`` factors.
+
+    Parameters
+    ----------
+    levels : mapping
+        The levels of each factor, by its name: ``{"browser": ["chrome", "firefox"], ...}``.
+        Every factor has at least two levels, and the factors may differ in their number.
+    strength : int, default 2
+        The number of factors whose every combination of levels is in at least one run. With 2,
+        every pair of levels of every two factors is covered.
+    disallowed : sequence of mapping, optional
+        Combinations of levels that cannot be run together, each a mapping from factor to
+        level: ``[{"browser": "safari", "system": "linux"}]``. No run holds one.
+    random_state : int or numpy.random.Generator, optional
+        The seed of the search. The same seed gives the same array.
+
+    Returns
+    -------
+    dict
+        ``"design"``
+            A DataFrame with one row per run and one column per factor.
+        ``"lower_bound"``
+            A number of runs that no covering array for these factors is below. The design is
+            the smallest there is when it has this many runs.
+
+    Raises
+    ------
+    ValueError
+        When an argument is not one of those above, when there are more than 2,000,000
+        combinations to cover, or when ``disallowed`` leaves no run that is allowed.
+    TypeError
+        When ``disallowed`` is not a list.
+
+    See Also
+    --------
+    combination_coverage : The fraction of the combinations that a set of runs holds.
+    failing_combinations : The combinations found only in runs that failed.
+
+    Notes
+    -----
+    The design is a covering array for certain: the search ends only when every combination is
+    held. Its run count is the smallest the search found. That is the smallest possible where
+    it equals ``"lower_bound"``. Elsewhere the bound may be a run count that no array reaches,
+    and the design may have more runs than the smallest array.
+
+    Examples
+    --------
+    >>> from process_improve.experiments import covering_array
+    >>> levels = {name: ["off", "on"] for name in "abcdefghij"}
+    >>> result = covering_array(levels, strength=2, random_state=0)
+    >>> len(result["design"]), result["lower_bound"]
+    (6, 6)
+    """
+    names, values, n_levels = _factors(levels)
+    if isinstance(strength, bool) or not isinstance(strength, int) or not 1 <= strength <= len(names):
+        raise ValueError(
+            f"strength must be a whole number from 1 to the number of factors, {len(names)}. Got {strength!r}."
+        )
+    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    rng = check_random_state(random_state)
+    starts = [_greedy(coverage, rng)]
+    if not len(starts[0]):
+        raise ValueError("disallowed leaves no run that is allowed. Remove one of its combinations.")
+    lower_bound = coverage.lower_bound()
+    if not coverage.disallowed:
+        pairs = _two_level_pairs(n_levels, strength)
+        if pairs is not None:
+            # No smaller array holds every pair of levels of this many two-level factors.
+            lower_bound = len(pairs)
+            starts.append(pairs)
+        orthogonal = _bush(n_levels, strength)
+        if orthogonal is not None:
+            starts.append(orthogonal)
+    runs = _reduced(coverage, min(starts, key=len), lower_bound, rng)
+    design = pd.DataFrame(
+        {name: [values[column][level] for level in runs[:, column]] for column, name in enumerate(names)}
+    )
+    return {"design": design, "lower_bound": int(lower_bound)}
+
+
+def combination_coverage(
+    design: pd.DataFrame,
+    strength: int = 2,
+    levels: Mapping[str, Sequence[Hashable]] | None = None,
+    disallowed: Sequence[Mapping[str, Hashable]] | None = None,
+) -> float:
+    """Return the fraction of the combinations of any ``strength`` factors' levels that the runs hold.
+
+    Parameters
+    ----------
+    design : pandas.DataFrame
+        One row per run and one column per factor.
+    strength : int, default 2
+        The number of factors in a combination.
+    levels : mapping, optional
+        The levels of each factor, by its name. The default is the levels found in ``design``,
+        so a level that no run holds is not missed unless it is given here.
+    disallowed : sequence of mapping, optional
+        Combinations of levels that cannot be run together. A combination that no allowed run
+        can hold is not counted.
+
+    Returns
+    -------
+    float
+        The combinations held, over the combinations that an allowed run can hold. A covering
+        array of this strength gives 1.0.
+
+    Raises
+    ------
+    ValueError
+        When an argument is not one of those above, or when a run holds a level that is not in
+        ``levels``.
+    TypeError
+        When ``disallowed`` is not a list.
+
+    See Also
+    --------
+    covering_array : Runs with a coverage of 1.0.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from process_improve.experiments import combination_coverage
+    >>> runs = pd.DataFrame({"a": [0, 0, 1, 1], "b": [0, 1, 0, 1], "c": [0, 1, 1, 0]})
+    >>> combination_coverage(runs, strength=2), combination_coverage(runs, strength=3)
+    (1.0, 0.5)
+    """
+    if not isinstance(design, pd.DataFrame) or design.empty:
+        raise ValueError("design must be a DataFrame with at least one run.")
+    design = design.set_axis([str(name) for name in design.columns], axis=1)
+    found = {name: list(dict.fromkeys(design[name])) for name in design.columns}
+    names, values, n_levels = _factors(found if levels is None else levels, at_least=1)
+    if sorted(names) != sorted(found):
+        raise ValueError(f"levels must name the columns of design: {', '.join(found)}. Got {', '.join(names)}.")
+    if isinstance(strength, bool) or not isinstance(strength, int) or not 1 <= strength <= len(names):
+        raise ValueError(
+            f"strength must be a whole number from 1 to the number of factors, {len(names)}. Got {strength!r}."
+        )
+    unknown = [
+        (name, level)
+        for name, column in zip(names, values, strict=True)
+        for level in found[name]
+        if level not in column
+    ]
+    if unknown:
+        raise ValueError(
+            f"The factor {unknown[0][0]!r} has the level {unknown[0][1]!r} in design, which is not in levels."
+        )
+    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    runs = np.column_stack(
+        [[column.index(level) for level in design[name]] for name, column in zip(names, values, strict=True)]
+    )
+    held = coverage.counts(runs) > 0
+    rng = np.random.default_rng(0)
+    for index in np.flatnonzero(coverage.required & ~held) if coverage.disallowed else ():
+        if coverage.completed(coverage.combination(int(index)), rng) is None:
+            coverage.required[index] = False
+    return float((held & coverage.required).sum() / coverage.required.sum())
+
+
+def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength: int = 2) -> pd.DataFrame:
+    """List the combinations of levels that are found only in the runs that failed.
+
+    A failure caused by one combination of levels shows in every run that holds it, and in no
+    run that passed. The combinations of up to ``strength`` factors that are in a failing run
+    and in no passing run are the candidates for the cause.
+
+    Parameters
+    ----------
+    design : pandas.DataFrame
+        One row per run and one column per factor.
+    passed : sequence of bool
+        Whether each run passed, in the order of the runs.
+    strength : int, default 2
+        The most factors in a combination.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per candidate, those of the fewest factors and the most failing runs first:
+        ``"combination"`` (a mapping from factor to level), ``"n_factors"`` and
+        ``"n_failing_runs"``, the number of failing runs that hold it. A combination that
+        contains a smaller candidate is left out. The frame is empty when no run failed.
+
+    Raises
+    ------
+    ValueError
+        When an argument is not one of those above.
+
+    See Also
+    --------
+    covering_array : Runs in which a failing combination of ``strength`` factors must show.
+
+    Notes
+    -----
+    A candidate is not proof. A covering array shows that a failing combination exists, and it
+    does not always say which one it is: in the example, the failing run holds three pairs that
+    no passing run holds. Run each candidate again with the other factors changed to confirm it.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from process_improve.experiments import failing_combinations
+    >>> runs = pd.DataFrame({"a": [0, 0, 1, 1], "b": [0, 1, 0, 1], "c": [0, 1, 1, 0]})
+    >>> failing_combinations(runs, passed=[True, True, True, False])
+            combination  n_factors  n_failing_runs
+    0  {'a': 1, 'b': 1}          2               1
+    1  {'a': 1, 'c': 0}          2               1
+    2  {'b': 1, 'c': 0}          2               1
+    """
+    if not isinstance(design, pd.DataFrame) or design.empty:
+        raise ValueError("design must be a DataFrame with at least one run.")
+    outcome = np.asarray(passed)
+    if outcome.shape != (len(design),) or outcome.dtype != bool:
+        raise ValueError(f"passed must hold one True or False for each of the {len(design)} runs.")
+    if isinstance(strength, bool) or not isinstance(strength, int) or not 1 <= strength <= design.shape[1]:
+        raise ValueError(
+            f"strength must be a whole number from 1 to the number of factors, {design.shape[1]}. Got {strength!r}."
+        )
+    candidates: list[dict[str, Any]] = []
+    n_failing: list[int] = []
+    for size in range(1, strength + 1):
+        for columns in itertools.combinations(design.columns, size):
+            held = list(zip(*(design[column] for column in columns), strict=True))
+            in_passing = {combination for combination, ok in zip(held, outcome, strict=True) if ok}
+            failing = Counter(combination for combination, ok in zip(held, outcome, strict=True) if not ok)
+            for combination, count in failing.items():
+                candidate = dict(zip(columns, combination, strict=True))
+                if combination not in in_passing and not any(c.items() <= candidate.items() for c in candidates):
+                    candidates.append(candidate)
+                    n_failing.append(count)
+    found = pd.DataFrame(
+        {"combination": candidates, "n_factors": [len(c) for c in candidates], "n_failing_runs": n_failing},
+        columns=["combination", "n_factors", "n_failing_runs"],
+    ).astype({"n_factors": int, "n_failing_runs": int})
+    return found.sort_values(["n_factors", "n_failing_runs"], ascending=[True, False], kind="stable").reset_index(
+        drop=True
+    )
+
+
+@dataclass
+class _Coverage:
+    """The combinations of ``strength`` levels to hold, each with a place in one flat array."""
+
+    n_levels: np.ndarray
+    #: The factors of each set of ``strength`` factors.
+    columns: np.ndarray
+    #: A combination's place is its set's offset plus the sum of its levels times the multipliers.
+    multipliers: np.ndarray
+    offsets: np.ndarray
+    #: Whether an allowed run can hold each combination, as far as is known.
+    required: np.ndarray
+    #: The disallowed combinations: the factors of each, and their levels.
+    disallowed: list[tuple[np.ndarray, np.ndarray]]
+    #: The sets that share a factor with each set, kept once found.
+    sharing: dict[int, np.ndarray] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, n_levels: np.ndarray, strength: int, disallowed: list[tuple[np.ndarray, np.ndarray]]) -> _Coverage:
+        """Return the combinations of the factors' levels, less those that hold a disallowed one."""
+        n_sets = math.comb(len(n_levels), strength)
+        if n_sets * int(n_levels.min()) ** strength > _MAX_COMBINATIONS:
+            raise ValueError(
+                f"There are more than {_MAX_COMBINATIONS:,} combinations of {strength} levels to cover. Lower strength "
+                "or leave out factors."
+            )
+        columns = np.array(list(itertools.combinations(range(len(n_levels)), strength)))
+        sizes = n_levels[columns]
+        multipliers = np.concatenate(
+            [np.cumprod(sizes[:, :0:-1], axis=1)[:, ::-1], np.ones((n_sets, 1), dtype=int)], axis=1
+        )
+        totals = sizes.prod(axis=1)
+        if totals.sum() > _MAX_COMBINATIONS:
+            raise ValueError(
+                f"There are {totals.sum():,} combinations of {strength} levels to cover, more than "
+                f"{_MAX_COMBINATIONS:,}. Lower strength or leave out factors."
+            )
+        coverage = cls(
+            n_levels,
+            columns,
+            multipliers,
+            np.concatenate([[0], np.cumsum(totals)]),
+            np.ones(totals.sum(), bool),
+            disallowed,
+        )
+        for factors, held in disallowed:
+            for index in np.flatnonzero((columns[:, :, None] == factors).any(axis=1).all(axis=1)):
+                combinations = np.array(np.unravel_index(np.arange(totals[index]), sizes[index])).T
+                inside = np.searchsorted(columns[index], factors)
+                coverage.required[
+                    coverage.offsets[index] + np.flatnonzero((combinations[:, inside] == held).all(axis=1))
+                ] = False
+        return coverage
+
+    def indices(self, runs: np.ndarray, sets: np.ndarray | slice = slice(None)) -> np.ndarray:
+        """Return the place of the combination that each run holds of each set of factors."""
+        return (runs[:, self.columns[sets]] * self.multipliers[sets]).sum(axis=2) + self.offsets[:-1][sets]
+
+    def sets_sharing(self, index: int) -> np.ndarray:
+        """Return the sets with a factor of the combination at a place: those a change to it can alter."""
+        which = int(np.searchsorted(self.offsets, index, side="right")) - 1
+        if which not in self.sharing:
+            self.sharing[which] = np.flatnonzero(np.isin(self.columns, self.columns[which]).any(axis=1))
+        return self.sharing[which]
+
+    def counts(self, runs: np.ndarray) -> np.ndarray:
+        """Return the number of runs that hold each combination."""
+        return np.bincount(self.indices(runs).ravel(), minlength=len(self.required))
+
+    def combination(self, index: int) -> dict[int, int]:
+        """Return the factors and the levels of the combination at a place."""
+        which = int(np.searchsorted(self.offsets, index, side="right")) - 1
+        held = (index - self.offsets[which]) // self.multipliers[which] % self.n_levels[self.columns[which]]
+        return dict(zip(self.columns[which].tolist(), held.tolist(), strict=True))
+
+    def allowed(self, run: np.ndarray) -> bool:
+        """Return whether a run, complete or not, holds no disallowed combination."""
+        return not any((run[factors] == held).all() for factors, held in self.disallowed)
+
+    def completed(self, fixed: Mapping[int, int], rng: np.random.Generator) -> np.ndarray | None:
+        """Return an allowed run with the fixed levels and random others, or None if there is none.
+
+        The other factors take their levels in a random order. A factor with no level that is allowed sends
+        the search back to the factor before it, so None says that no allowed run holds the fixed levels.
+        """
+        run = np.full(len(self.n_levels), -1)
+        run[list(fixed)] = list(fixed.values())
+        if not self.allowed(run):
+            return None
+        free = [int(column) for column in rng.permutation(len(run)) if column not in fixed]
+        untried: list[list[int]] = [rng.permutation(self.n_levels[column]).tolist() for column in free]
+        position = 0
+        while 0 <= position < len(free):
+            column = free[position]
+            run[column] = -1
+            while untried[position]:
+                run[column] = untried[position].pop()
+                if self.allowed(run):
+                    break
+                run[column] = -1
+            if run[column] < 0:
+                untried[position] = rng.permutation(self.n_levels[column]).tolist()
+                position -= 1
+            else:
+                position += 1
+        return run if position == len(free) else None
+
+    def lower_bound(self) -> int:
+        """Return the most combinations that one set of factors has to show, each in a run of its own."""
+        return int(np.add.reduceat(self.required.astype(int), self.offsets[:-1]).max())
+
+
+def _factors(levels: object, at_least: int = 2) -> tuple[list[str], list[list[Hashable]], np.ndarray]:
+    """Check the factors' levels; return the names, each factor's levels, and their numbers."""
+    if not isinstance(levels, Mapping) or not levels:
+        raise ValueError("levels is a mapping from each factor's name to its levels.")
+    names = [str(name) for name in levels]
+    values = []
+    for name, column in levels.items():
+        if (
+            isinstance(column, str)
+            or not isinstance(column, Sequence)
+            or len(set(column)) != len(column)
+            or len(column) < at_least
+        ):
+            raise ValueError(
+                f"The factor {name!r} needs a list of at least {at_least} levels, each different. Got {column!r}."
+            )
+        values.append(list(column))
+    if len(set(names)) != len(names):
+        raise ValueError("Every factor needs a different name.")
+    return names, values, np.array([len(column) for column in values])
+
+
+def _coded(disallowed: object, names: list[str], values: list[list[Hashable]]) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Check the disallowed combinations; return the factors and the levels of each as numbers."""
+    if disallowed is None:
+        return []
+    if isinstance(disallowed, Mapping) or not isinstance(disallowed, Sequence):
+        raise TypeError("disallowed is a list of combinations, each a mapping from factor to level.")
+    coded = []
+    for combination in disallowed:
+        if not isinstance(combination, Mapping) or not combination:
+            raise ValueError(f"Each disallowed combination is a mapping from factor to level. Got {combination!r}.")
+        for name, level in combination.items():
+            if name not in names or level not in values[names.index(name)]:
+                raise ValueError(
+                    f"The disallowed combination {dict(combination)!r} holds {name!r}: {level!r}, which is not a "
+                    "level in levels."
+                )
+        factors = sorted(names.index(name) for name in combination)
+        coded.append(
+            (np.array(factors), np.array([values[column].index(combination[names[column]]) for column in factors]))
+        )
+    return coded
+
+
+def _greedy(coverage: _Coverage, rng: np.random.Generator) -> np.ndarray:
+    """Return runs that hold every combination an allowed run can hold, built one run at a time."""
+    counts = np.zeros(len(coverage.required), dtype=int)
+    runs: list[np.ndarray] = []
+
+    def gains(candidates: np.ndarray) -> np.ndarray:
+        places = coverage.indices(candidates)
+        return (coverage.required[places] & (counts[places] == 0)).sum(axis=1)
+
+    while True:
+        missing = np.flatnonzero(coverage.required & (counts == 0))
+        if not len(missing):
+            return np.array(runs).reshape(len(runs), len(coverage.n_levels))
+        fixed = coverage.combination(int(missing[0]))
+        first = coverage.completed(fixed, rng)
+        if first is None:
+            # No allowed run holds this combination, so it is not one to cover.
+            coverage.required[missing[0]] = False
+            continue
+        completions = np.array([first, *(coverage.completed(fixed, rng) for _ in range(_N_COMPLETIONS - 1))])
+        run = completions[int(np.argmax(gains(completions)))]
+        for column in rng.permutation([column for column in range(len(run)) if column not in fixed]):
+            changed = np.repeat(run[None, :], coverage.n_levels[column], axis=0)
+            changed[:, column] = np.arange(coverage.n_levels[column])
+            value = np.where([coverage.allowed(candidate) for candidate in changed], gains(changed), -1)
+            if value.max() > value[run[column]]:
+                run = changed[int(np.argmax(value))]
+        runs.append(run)
+        counts[coverage.indices(run[None, :])[0]] += 1
+
+
+def _two_level_pairs(n_levels: np.ndarray, strength: int) -> np.ndarray | None:
+    """Return the smallest array that holds every pair of levels of two-level factors, or None for other factors."""
+    if strength != 2 or (n_levels != 2).any():
+        return None
+    n_runs = 4
+    while math.comb(n_runs - 1, math.ceil(n_runs / 2)) < len(n_levels):
+        n_runs += 1
+    array = np.zeros((n_runs, len(n_levels)), dtype=int)
+    subsets = itertools.combinations(range(1, n_runs), math.ceil(n_runs / 2))
+    for column, subset in zip(range(len(n_levels)), subsets, strict=False):
+        array[list(subset), column] = 1
+    return array
+
+
+def _bush(n_levels: np.ndarray, strength: int) -> np.ndarray | None:
+    """Return Bush's orthogonal array with its levels folded onto the factors', or None if it is too large."""
+    order = int(n_levels.max())
+    while prime_power(order) is None:
+        order += 1
+    if len(n_levels) > order + 1 or order**strength > _MAX_ORTHOGONAL_RUNS:
+        return None
+    multiply, subtract = _field_tables(order)
+    add = subtract[:, subtract[0]]
+    coefficients = np.array(list(itertools.product(range(order), repeat=strength)))
+    columns = []
+    for element in range(order):
+        value = coefficients[:, -1]
+        for power in range(strength - 2, -1, -1):
+            value = add[multiply[value, element], coefficients[:, power]]
+        columns.append(value)
+    columns.append(coefficients[:, -1])
+    return np.column_stack(columns)[:, : len(n_levels)] % n_levels
+
+
+def _reduced(coverage: _Coverage, runs: np.ndarray, lower_bound: int, rng: np.random.Generator) -> np.ndarray:
+    """Return a covering array with as few runs as the annealing reaches, from one that covers."""
+    while len(runs) > lower_bound:
+        fewer = _one_run_fewer(coverage, runs, rng)
+        if fewer is None:
+            break
+        runs = fewer
+    return runs
+
+
+def _one_run_fewer(coverage: _Coverage, runs: np.ndarray, rng: np.random.Generator) -> np.ndarray | None:
+    """Return a covering array with one run fewer, or None if the annealing does not find one."""
+    places, counts = coverage.indices(runs), coverage.counts(runs)
+    alone = (coverage.required[places] & (counts[places] == 1)).sum(axis=1)
+    drop = int(np.argmin(alone))
+    counts[places[drop]] -= 1
+    runs, places = np.delete(runs, drop, axis=0), np.delete(places, drop, axis=0)
+    missing = set(np.flatnonzero(coverage.required & (counts == 0)).tolist())
+    n_moves = min(_MAX_MOVES, _MOVES_PER_CELL * runs.size)
+    for move in range(n_moves):
+        if not missing:
+            break
+        ordered = sorted(missing)
+        target = ordered[int(rng.integers(len(ordered)))]
+        fixed = coverage.combination(target)
+        row = int(rng.integers(len(runs)))
+        changed = runs[row].copy()
+        changed[list(fixed)] = list(fixed.values())
+        if not coverage.allowed(changed):
+            continue
+        sets = coverage.sets_sharing(target)
+        before, after = places[row, sets], coverage.indices(changed[None, :], sets)[0]
+        differ = before != after
+        lost, won = before[differ], after[differ]
+        lost = lost[coverage.required[lost] & (counts[lost] == 1)]
+        won = won[coverage.required[won] & (counts[won] == 0)]
+        rise = len(lost) - len(won)
+        if rise <= 0 or rng.random() < math.exp(-rise / (_HOT * (_COLD / _HOT) ** (move / n_moves))):
+            counts[before] -= 1
+            counts[after] += 1
+            runs[row], places[row, sets] = changed, after
+            missing.difference_update(won.tolist())
+            missing.update(lost.tolist())
+    return None if missing else runs

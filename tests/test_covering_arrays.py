@@ -1,0 +1,507 @@
+"""Covering arrays: every combination is held, the run counts against what is known, and the refusals.
+
+The checks here do not use the module's own bookkeeping. Whether an array covers is decided from the
+full factorial with ``itertools``, and the smallest binary arrays are confirmed by a search over every
+array of that many runs.
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from process_improve import experiments
+from process_improve.experiments import combination_coverage, covering_array, failing_combinations
+from process_improve.experiments import covering_arrays as module
+
+BROWSERS = {
+    "browser": ["chrome", "firefox", "safari"],
+    "system": ["linux", "mac", "windows"],
+    "screen": ["small", "large"],
+    "locale": ["en", "de", "fr", "ja"],
+}
+NOT_TOGETHER = [
+    {"browser": "safari", "system": "linux"},
+    {"browser": "safari", "system": "windows"},
+    {"system": "linux", "locale": "ja", "screen": "small"},
+]
+
+
+@pytest.fixture(autouse=True)
+def short_search(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the annealing short, except in the slow tests, which run the whole search."""
+    if "slow" not in request.keywords:
+        monkeypatch.setattr(module, "_MAX_MOVES", 2000)
+
+
+def numbered(n_factors: int, n_levels: int) -> dict[str, list[int]]:
+    """Return factors with the same number of levels each."""
+    return {f"x{index}": list(range(n_levels)) for index in range(n_factors)}
+
+
+def allowed_runs(levels: dict, disallowed: list[dict] | None = None) -> pd.DataFrame:
+    """Return every run of the full factorial that holds no disallowed combination."""
+    full = pd.DataFrame(list(itertools.product(*levels.values())), columns=list(levels))
+    bad = np.zeros(len(full), dtype=bool)
+    for combination in disallowed or []:
+        bad |= np.all([full[name] == level for name, level in combination.items()], axis=0)
+    return full[~bad]
+
+
+def combinations_of(frame: pd.DataFrame, strength: int) -> set:
+    """Return every combination of ``strength`` factors' levels that a run of the frame holds."""
+    return {
+        (columns, levels)
+        for columns in itertools.combinations(frame.columns, strength)
+        for levels in set(map(tuple, frame[list(columns)].itertuples(index=False)))
+    }
+
+
+def assert_covers(design: pd.DataFrame, levels: dict, strength: int, disallowed: list[dict] | None = None) -> None:
+    """Fail unless the runs are allowed and hold every combination an allowed run can hold."""
+    assert list(design.columns) == list(levels)
+    if disallowed is None:
+        # Every combination is wanted, so the full factorial, which can be large, is not written out.
+        for name, column in levels.items():
+            assert set(design[name]) <= set(column)
+        wanted = {
+            (columns, held)
+            for columns in itertools.combinations(levels, strength)
+            for held in itertools.product(*(levels[name] for name in columns))
+        }
+    else:
+        allowed = allowed_runs(levels, disallowed)
+        assert set(map(tuple, design.itertuples(index=False))) <= set(map(tuple, allowed.itertuples(index=False)))
+        wanted = combinations_of(allowed, strength)
+    assert wanted <= combinations_of(design, strength)
+
+
+# --------------------------------------------------------------------------- the array covers
+
+
+@pytest.mark.parametrize(
+    ("levels", "strength"),
+    [
+        (numbered(2, 2), 1),
+        (numbered(2, 2), 2),
+        (numbered(7, 2), 2),
+        (numbered(6, 3), 2),
+        (numbered(4, 6), 2),
+        (numbered(5, 2), 3),
+        (numbered(4, 3), 3),
+        (numbered(5, 2), 4),
+        (numbered(5, 2), 5),
+        ({"a": [0, 1, 2], "b": [0, 1, 2], "c": [0, 1], "d": [0, 1], "e": [0, 1]}, 2),
+        ({"a": list(range(5)), "b": [0, 1], "c": [0, 1, 2], "d": [0, 1]}, 3),
+        (BROWSERS, 2),
+        (BROWSERS, 3),
+        (BROWSERS, 4),
+    ],
+)
+def test_every_combination_is_in_a_run(levels: dict, strength: int) -> None:
+    """Every combination of ``strength`` factors' levels is held, by the full factorial's own count."""
+    result = covering_array(levels, strength, random_state=3)
+    assert_covers(result["design"], levels, strength)
+    assert result["lower_bound"] <= len(result["design"])
+    assert isinstance(result["lower_bound"], int)
+    assert combination_coverage(result["design"], strength, levels) == 1.0
+
+
+@pytest.mark.parametrize("strength", [1, 2, 3, 4])
+def test_disallowed_combinations_are_in_no_run(strength: int) -> None:
+    """With disallowed combinations, the runs are allowed and hold all that an allowed run can."""
+    result = covering_array(BROWSERS, strength, NOT_TOGETHER, random_state=1)
+    assert_covers(result["design"], BROWSERS, strength, NOT_TOGETHER)
+    assert result["lower_bound"] <= len(result["design"])
+    assert combination_coverage(result["design"], strength, BROWSERS, NOT_TOGETHER) == 1.0
+
+
+def test_a_combination_that_no_allowed_run_holds_is_not_asked_for() -> None:
+    """A level that every run would need a disallowed combination for is in no run, and is not missed."""
+    levels = {"a": [0, 1, 2], "b": [0, 1], "c": [0, 1]}
+    no_first_level = [{"a": 0, "b": 0}, {"a": 0, "b": 1}]
+    result = covering_array(levels, 2, no_first_level, random_state=0)
+    assert_covers(result["design"], levels, 2, no_first_level)
+    assert 0 not in set(result["design"]["a"])
+    assert (len(result["design"]), result["lower_bound"]) == (4, 4)
+    assert combination_coverage(result["design"], 2, levels, no_first_level) == 1.0
+    # Without the disallowed combinations, the same runs miss the pairs of the first level.
+    assert combination_coverage(result["design"], 2, levels) == pytest.approx(12 / 16)
+
+
+def test_a_disallowed_level_and_a_disallowed_combination_of_more_factors() -> None:
+    """A disallowed combination may have fewer factors than ``strength``, or more."""
+    levels = numbered(4, 3)
+    disallowed = [{"x0": 2}, {"x1": 0, "x2": 0, "x3": 0}]
+    result = covering_array(levels, 2, disallowed, random_state=0)
+    assert_covers(result["design"], levels, 2, disallowed)
+    assert 2 not in set(result["design"]["x0"])
+
+
+def test_the_search_keeps_to_the_allowed_runs() -> None:
+    """The annealing passes over a change that would write a disallowed combination into a run."""
+    levels = numbered(6, 3)
+    disallowed = [{"x0": 0, "x1": 0}, {"x2": 1, "x3": 1}, {"x4": 2, "x5": 2}, {"x0": 1, "x5": 1}]
+    result = covering_array(levels, 2, disallowed, random_state=5)
+    assert_covers(result["design"], levels, 2, disallowed)
+
+
+def test_the_levels_are_the_callers_own() -> None:
+    """The design holds the levels as they were given, and the same seed gives the same design."""
+    first = covering_array(BROWSERS, 2, random_state=11)["design"]
+    again = covering_array(BROWSERS, 2, random_state=11)["design"]
+    pd.testing.assert_frame_equal(first, again)
+    from_generator = covering_array(BROWSERS, 2, random_state=np.random.default_rng(11))["design"]
+    pd.testing.assert_frame_equal(first, from_generator)
+    for name, column in BROWSERS.items():
+        assert set(first[name]) == set(column)
+    assert list(first.index) == list(range(len(first)))
+
+
+# --------------------------------------------------------------------------- run counts that are known
+
+
+def most_factors(n_runs: int) -> int:
+    """Return the most two-level factors that an array of ``n_runs`` runs holds every pair of levels of.
+
+    Every column of the array is tried. A column and its complement serve alike, so the first run is
+    set to the first level. The search adds one column at a time and keeps those that show all four
+    pairs with each column taken before.
+    """
+    columns = [np.array(bits) for bits in itertools.product([0, 1], repeat=n_runs) if bits[0] == 0]
+    shows_all = np.array([[len(set(zip(a.tolist(), b.tolist(), strict=True))) == 4 for b in columns] for a in columns])
+
+    def largest(chosen: list[int], candidates: list[int]) -> int:
+        best = len(chosen)
+        for position, column in enumerate(candidates):
+            rest = [other for other in candidates[position + 1 :] if shows_all[column, other]]
+            if len(chosen) + 1 + len(rest) > best:
+                best = max(best, largest([*chosen, column], rest))
+        return best
+
+    return largest([], list(range(len(columns))))
+
+
+@pytest.mark.parametrize(("n_runs", "n_factors"), [(4, 3), (5, 4), (6, 10)])
+def test_the_most_two_level_factors_for_a_run_count(n_runs: int, n_factors: int) -> None:
+    """A search over every array confirms the most factors that 4, 5 and 6 runs hold all pairs of."""
+    assert most_factors(n_runs) == n_factors
+
+
+@pytest.mark.parametrize(
+    ("n_factors", "n_runs"),
+    [(2, 4), (3, 4), (4, 5), (5, 6), (10, 6), (11, 7), (15, 7), (16, 8), (35, 8), (36, 9), (56, 9), (57, 10)],
+)
+def test_two_level_pairs_take_the_fewest_runs(n_factors: int, n_runs: int) -> None:
+    """For two-level factors and strength 2, the run count is the smallest there is."""
+    levels = {f"x{index}": ["off", "on"] for index in range(n_factors)}
+    result = covering_array(levels, 2, random_state=0)
+    assert (len(result["design"]), result["lower_bound"]) == (n_runs, n_runs)
+    codes = result["design"].eq("on").to_numpy().astype(int)
+    for a, b in itertools.combinations(range(n_factors), 2):
+        assert len(set(zip(codes[:, a].tolist(), codes[:, b].tolist(), strict=True))) == 4
+
+
+@pytest.mark.parametrize(
+    ("order", "strength"), [(2, 2), (2, 3), (3, 2), (3, 3), (3, 4), (4, 2), (4, 3), (5, 2), (7, 2), (8, 2), (9, 2)]
+)
+def test_the_orthogonal_array_shows_each_combination_once(order: int, strength: int) -> None:
+    """Bush's array has ``order + 1`` factors, and every ``strength`` of them show each combination once."""
+    array = module._bush(np.full(order + 1, order), strength)
+    assert array is not None
+    assert array.shape == (order**strength, order + 1)
+    for columns in itertools.combinations(range(order + 1), strength):
+        held = set(map(tuple, array[:, columns].tolist()))
+        assert len(held) == order**strength
+
+
+@pytest.mark.parametrize(
+    ("levels", "strength", "n_runs"),
+    [
+        (numbered(4, 3), 2, 9),
+        (numbered(5, 4), 2, 16),
+        (numbered(6, 5), 2, 25),
+        (numbered(9, 8), 2, 64),
+        (numbered(4, 3), 3, 27),
+        (numbered(5, 4), 3, 64),
+        (numbered(3, 2), 3, 8),
+        ({"a": [0, 1, 2], "b": [0, 1, 2], "c": [0, 1], "d": [0, 1], "e": [0, 1]}, 2, 9),
+        ({"a": list(range(5)), "b": list(range(5)), "c": [0, 1, 2], "d": [0, 1], "e": [0, 1, 2, 3]}, 2, 25),
+    ],
+)
+def test_a_prime_power_of_levels_takes_the_fewest_runs(levels: dict, strength: int, n_runs: int) -> None:
+    """With at most ``q + 1`` factors of at most ``q`` levels, the run count is the lower bound."""
+    result = covering_array(levels, strength, random_state=0)
+    assert_covers(result["design"], levels, strength)
+    assert (len(result["design"]), result["lower_bound"]) == (n_runs, n_runs)
+
+
+def test_the_orthogonal_array_is_not_built_when_it_does_not_fit() -> None:
+    """Bush's array holds at most ``q + 1`` factors, and is not built with more than 20,000 runs."""
+    assert module._bush(np.full(5, 3), 2) is None
+    assert module._bush(np.full(6, 5), 2) is not None
+    assert module._bush(np.full(4, 29), 3) is None
+    # Six levels are folded from the array of seven.
+    assert module._bush(np.full(4, 6), 2).shape == (49, 4)
+    assert module._two_level_pairs(np.full(4, 2), 3) is None
+    assert module._two_level_pairs(np.array([2, 2, 3]), 2) is None
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("levels", "strength", "reached"),
+    [
+        (numbered(5, 3), 2, 11),
+        (numbered(8, 3), 2, 13),
+        (numbered(8, 2), 3, 12),
+        (numbered(5, 3), 3, 33),
+    ],
+)
+def test_the_whole_search_keeps_its_run_counts(levels: dict, strength: int, reached: int) -> None:
+    """Where no construction applies, the whole search gives the run count it gave when it was written.
+
+    One run more is let through, since the count depends on the random numbers. The counts are above
+    the lower bound, and were not compared with the published tables of the smallest arrays known.
+    """
+    result = covering_array(levels, strength, random_state=0)
+    assert_covers(result["design"], levels, strength)
+    assert result["lower_bound"] < len(result["design"]) <= reached + 1
+
+
+def test_the_search_removes_runs_from_the_greedy_array() -> None:
+    """The reduction gives fewer runs than the array it starts from, and stops when it finds no fewer."""
+    levels = numbered(8, 3)
+    coverage = module._Coverage.of(np.full(8, 3), 2, [])
+    greedy = module._greedy(coverage, np.random.default_rng(0))
+    reduced = module._reduced(coverage, greedy, coverage.lower_bound(), np.random.default_rng(0))
+    assert coverage.lower_bound() < len(reduced) < len(greedy)
+    assert_covers(pd.DataFrame(reduced, columns=list(levels)), levels, 2)
+    # No search of this length takes the nine-run bound: the smallest array has more runs.
+    assert module._one_run_fewer(coverage, reduced[:10].copy(), np.random.default_rng(0)) is None
+
+
+# --------------------------------------------------------------------------- the pieces
+
+
+def test_a_combinations_place_and_its_levels_agree() -> None:
+    """Each combination has one place, and the place gives the combination back."""
+    coverage = module._Coverage.of(np.array([3, 2, 4, 2]), 3, [])
+    runs = np.array(list(itertools.product(range(3), range(2), range(4), range(2))))
+    places = coverage.indices(runs)
+    assert sorted(set(places.ravel().tolist())) == list(range(len(coverage.required)))
+    for run, row in zip(runs[::7], places[::7], strict=True):
+        for place in row:
+            assert all(run[factor] == level for factor, level in coverage.combination(int(place)).items())
+    assert (coverage.counts(runs) == np.repeat([48 // 24, 48 // 12, 48 // 24, 48 // 16], [24, 12, 24, 16])).all()
+    assert coverage.lower_bound() == 24
+    assert coverage.sets_sharing(0).tolist() == [0, 1, 2, 3]
+    pairs = module._Coverage.of(np.full(5, 2), 2, [])
+    # The pair of the last two factors shares a factor with every pair but the three of the first three factors.
+    assert len(pairs.sets_sharing(len(pairs.required) - 1)) == 7
+    assert pairs.sets_sharing(len(pairs.required) - 1) is pairs.sets_sharing(len(pairs.required) - 2)
+
+
+def test_a_run_is_completed_only_when_an_allowed_run_exists() -> None:
+    """The completion goes back over its choices, and gives None when every completion is disallowed."""
+    rng = np.random.default_rng(0)
+    names, values = ["a", "b", "c"], [[0, 1], [0, 1], [0, 1]]
+    # With a at 0, b must be 1 and then c must be 0, so one run is left.
+    one_left = module._coded([{"a": 0, "b": 0}, {"b": 1, "c": 1}, {"a": 0, "c": 1}], names, values)
+    coverage = module._Coverage.of(np.full(3, 2), 2, one_left)
+    for _ in range(10):
+        assert coverage.completed({0: 0}, rng).tolist() == [0, 1, 0]
+    assert coverage.completed({0: 0, 1: 0}, rng) is None
+    none_left = module._coded([{"a": 0, "b": 0}, {"a": 0, "b": 1}], names, values)
+    coverage = module._Coverage.of(np.full(3, 2), 2, none_left)
+    for _ in range(10):
+        assert coverage.completed({0: 0}, rng) is None
+    assert not coverage.allowed(np.array([0, 1, -1]))
+    assert coverage.allowed(np.array([0, -1, -1]))
+
+
+# --------------------------------------------------------------------------- coverage of a set of runs
+
+
+def test_coverage_of_arrays_that_are_known() -> None:
+    """The fraction held is what the definition gives for arrays that can be counted by hand."""
+    half = pd.DataFrame({"a": [0, 0, 1, 1], "b": [0, 1, 0, 1], "c": [0, 1, 1, 0]})
+    assert combination_coverage(half, 1) == 1.0
+    assert combination_coverage(half, 2) == 1.0
+    assert combination_coverage(half, 3) == pytest.approx(4 / 8)
+    nine = pd.DataFrame(module._bush(np.full(4, 3), 2), columns=list("abcd"))
+    assert combination_coverage(nine, 2) == 1.0
+    assert combination_coverage(nine, 3) == pytest.approx(9 / 27)
+    assert combination_coverage(nine, 4) == pytest.approx(9 / 81)
+    one_run = nine.iloc[[0]]
+    assert combination_coverage(one_run, 2) == 1.0
+    assert combination_coverage(one_run, 2, {name: [0, 1, 2] for name in "abcd"}) == pytest.approx(6 / 54)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_coverage_agrees_with_a_count_over_the_full_factorial(seed: int) -> None:
+    """For random runs, with and without disallowed combinations, the fraction is the direct count."""
+    rng = np.random.default_rng(seed)
+    allowed = allowed_runs(BROWSERS, NOT_TOGETHER)
+    runs = allowed.sample(6, random_state=seed).reset_index(drop=True)
+    strength = int(rng.integers(1, 5))
+    direct = len(combinations_of(runs, strength)) / len(combinations_of(allowed, strength))
+    assert combination_coverage(runs, strength, BROWSERS, NOT_TOGETHER) == pytest.approx(direct)
+    every = allowed_runs(BROWSERS)
+    direct = len(combinations_of(runs, strength)) / len(combinations_of(every, strength))
+    assert combination_coverage(runs, strength, BROWSERS) == pytest.approx(direct)
+
+
+def test_coverage_takes_columns_that_are_not_text_and_levels_in_any_order() -> None:
+    """Column names of any type serve, and ``levels`` may name the factors in another order."""
+    runs = pd.DataFrame({0: [0, 0, 1, 1], 1: ["u", "v", "u", "v"]})
+    assert combination_coverage(runs, 2) == 1.0
+    assert combination_coverage(runs, 2, {"1": ["u", "v", "w"], "0": [0, 1]}) == pytest.approx(4 / 6)
+
+
+# --------------------------------------------------------------------------- the combinations that fail
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_cause_of_the_failures_is_a_candidate(seed: int) -> None:
+    """When one combination makes a run fail, it is listed, with the number of runs that hold it."""
+    rng = np.random.default_rng(seed)
+    levels = numbered(6, 3)
+    design = covering_array(levels, 2, random_state=seed)["design"]
+    first, second = rng.choice(6, size=2, replace=False).tolist()
+    cause = {f"x{first}": int(rng.integers(3)), f"x{second}": int(rng.integers(3))}
+    fails = np.all([design[name] == level for name, level in cause.items()], axis=0)
+    assert fails.any()
+    found = failing_combinations(design, ~fails, strength=2)
+    assert list(found.columns) == ["combination", "n_factors", "n_failing_runs"]
+    assert found[found["combination"] == cause]["n_failing_runs"].tolist() == [int(fails.sum())]
+    # Every candidate is in a failing run and in no passing run, and none contains another.
+    for held in found["combination"]:
+        holds = np.all([design[name] == level for name, level in held.items()], axis=0)
+        assert holds.any()
+        assert not (holds & ~fails).any()
+    for one, other in itertools.permutations(found["combination"], 2):
+        assert not one.items() < other.items()
+    assert found["n_factors"].is_monotonic_increasing
+    assert found["n_factors"].tolist() == [len(held) for held in found["combination"]]
+
+
+def test_a_level_that_fails_alone_hides_the_combinations_that_hold_it() -> None:
+    """A level that is in failing runs only is listed, and no pair with that level is."""
+    design = covering_array(numbered(5, 3), 2, random_state=2)["design"]
+    fails = (design["x2"] == 1).to_numpy()
+    found = failing_combinations(design, ~fails, strength=3)
+    assert found.iloc[0].to_dict() == {"combination": {"x2": 1}, "n_factors": 1, "n_failing_runs": int(fails.sum())}
+    assert all("x2" not in held or held == {"x2": 1} for held in found["combination"])
+    by_runs = found[found["n_factors"] == 2]["n_failing_runs"]
+    assert by_runs.is_monotonic_decreasing
+
+
+def test_no_failure_gives_no_candidate() -> None:
+    """With every run passed the list is empty, and it keeps its columns."""
+    design = pd.DataFrame({"a": [0, 0, 1, 1], "b": [0, 1, 0, 1]})
+    found = failing_combinations(design, [True] * 4)
+    assert found.empty
+    assert list(found.columns) == ["combination", "n_factors", "n_failing_runs"]
+    assert found["n_failing_runs"].dtype == int
+    every = failing_combinations(design, [False] * 4, strength=1)
+    assert every["combination"].tolist() == [{"a": 0}, {"a": 1}, {"b": 0}, {"b": 1}]
+    assert every["n_failing_runs"].tolist() == [2, 2, 2, 2]
+
+
+# --------------------------------------------------------------------------- the public names and the refusals
+
+
+def test_the_names_are_exported() -> None:
+    """The three functions are public names of the experiments package."""
+    assert {"covering_array", "combination_coverage", "failing_combinations"} <= set(experiments.__all__)
+    assert experiments.covering_array is module.covering_array
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"levels": [["a", "b"]]}, "levels is a mapping"),
+        ({"levels": {}}, "levels is a mapping"),
+        ({"levels": {"a": [0, 1], "b": [0]}}, "The factor 'b' needs a list of at least 2 levels"),
+        ({"levels": {"a": [0, 1], "b": [0, 0, 1]}}, "The factor 'b' needs a list of at least 2 levels"),
+        ({"levels": {"a": [0, 1], "b": "on"}}, "The factor 'b' needs a list of at least 2 levels"),
+        ({"levels": {"a": [0, 1], "b": 3}}, "The factor 'b' needs a list of at least 2 levels"),
+        ({"levels": {1: [0, 1], "1": [0, 1]}}, "Every factor needs a different name"),
+        (
+            {"levels": numbered(3, 2), "strength": 0},
+            "strength must be a whole number from 1 to the number of factors, 3",
+        ),
+        (
+            {"levels": numbered(3, 2), "strength": 4},
+            "strength must be a whole number from 1 to the number of factors, 3",
+        ),
+        ({"levels": numbered(3, 2), "strength": 2.0}, "strength must be a whole number"),
+        ({"levels": numbered(3, 2), "strength": True}, "strength must be a whole number"),
+        ({"levels": numbered(3, 2), "disallowed": [["x0", 0]]}, "Each disallowed combination is a mapping"),
+        ({"levels": numbered(3, 2), "disallowed": [{}]}, "Each disallowed combination is a mapping"),
+        ({"levels": numbered(3, 2), "disallowed": [{"x9": 0}]}, "holds 'x9': 0, which is not a level in levels"),
+        ({"levels": numbered(3, 2), "disallowed": [{"x0": 2}]}, "holds 'x0': 2, which is not a level in levels"),
+        ({"levels": numbered(3, 2), "disallowed": [{"x0": 0}, {"x0": 1}]}, "disallowed leaves no run that is allowed"),
+        ({"levels": numbered(2000, 2), "strength": 4}, "more than 2,000,000 combinations of 4 levels"),
+        (
+            {"levels": {"a": [0, 1]} | numbered(19, 30), "strength": 3},
+            "There are 26,470,800 combinations of 3 levels to cover, more than 2,000,000",
+        ),
+    ],
+)
+def test_arguments_that_are_refused(arguments: dict, message: str) -> None:
+    """Each argument that cannot be used is refused, with what is wrong."""
+    with pytest.raises(ValueError, match=message):
+        covering_array(**arguments)
+
+
+@pytest.mark.parametrize("disallowed", [{"x0": 0}, 5, "x0"])
+def test_disallowed_that_is_not_a_list(disallowed: object) -> None:
+    """Disallowed combinations are given as a list."""
+    with pytest.raises((TypeError, ValueError), match="disallowed"):
+        covering_array(numbered(3, 2), disallowed=disallowed)
+    with pytest.raises((TypeError, ValueError), match="disallowed"):
+        combination_coverage(pd.DataFrame(numbered(3, 2)), disallowed=disallowed)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"design": [[0, 1], [1, 0]]}, "design must be a DataFrame with at least one run"),
+        ({"design": pd.DataFrame({"a": []})}, "design must be a DataFrame with at least one run"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "strength": 4}, "strength must be a whole number from 1 to"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "strength": False}, "strength must be a whole number"),
+        (
+            {"design": pd.DataFrame(numbered(3, 2)), "levels": numbered(2, 2)},
+            "levels must name the columns of design: x0, x1, x2. Got x0, x1",
+        ),
+        (
+            {"design": pd.DataFrame(numbered(3, 2)), "levels": numbered(2, 2) | {"x2": [1, 2]}},
+            "The factor 'x2' has the level 0 in design, which is not in levels",
+        ),
+        ({"design": pd.DataFrame(numbered(3, 2)), "levels": numbered(2, 2) | {"x2": []}}, "at least 1 levels"),
+    ],
+)
+def test_coverage_arguments_that_are_refused(arguments: dict, message: str) -> None:
+    """The coverage of runs is refused when the runs or the levels cannot be used."""
+    with pytest.raises(ValueError, match=message):
+        combination_coverage(**arguments)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"design": [[0, 1]], "passed": [True]}, "design must be a DataFrame with at least one run"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "passed": [True]}, "one True or False for each of the 2 runs"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "passed": [1, 0]}, "one True or False for each of the 2 runs"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "passed": [True, False], "strength": 0}, "strength must be a whole"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "passed": [True, False], "strength": 4}, "number of factors, 3"),
+    ],
+)
+def test_failure_arguments_that_are_refused(arguments: dict, message: str) -> None:
+    """The failing combinations are refused when the runs or the outcomes cannot be used."""
+    with pytest.raises(ValueError, match=message):
+        failing_combinations(**arguments)
