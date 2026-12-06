@@ -102,6 +102,12 @@ with one ``generate_design`` call.
      - One run per slice (Latin hypercube), spread, discrepancy, Sobol balance,
        MaxPro projections in constrained and mixture regions
      - ``TestSpaceFilling``, ``TestMaxPro``
+   * - Minimum potential
+     - ``"minimum_potential"``
+     - The energy from its definition; the corners, the 3 by 3 grid, the cube and
+       the simplex lattice with their energies worked by hand; no bounded search
+       of the definition does better; the same energy at every seed
+     - ``tests/test_minimum_potential.py``
    * - Fast flexible filling
      - ``"fast_flexible_filling"``
      - One run from each Ward cluster of a sample of the region; the best set of

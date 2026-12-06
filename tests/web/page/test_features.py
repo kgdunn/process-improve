@@ -258,6 +258,7 @@ SPACE_FILLING_IN_THE_LIBRARY = (
     "sobol",
     "halton",
     "maximin",
+    "minimum_potential",
     "maxpro",
     "fast_flexible_filling",
 )

@@ -7,7 +7,7 @@ space-filling design assumes no model: it spreads the runs out, which suits comp
 experiments, Gaussian-process or machine-learning surrogates, and exploratory work
 where the shape of the response is unknown.
 
-Eight methods, in two groups:
+Nine methods, in two groups:
 
 - **On the factor box only** (projections onto each factor are what they control):
 
@@ -27,6 +27,12 @@ Eight methods, in two groups:
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
     smallest distance between runs.
+  - ``"minimum_potential"``: the runs repel each other like charges, and the design
+    has the least potential energy, the sum over pairs of runs of ``1 / distance^2``
+    (Audze and Eglais 1977). Every pair counts, not only the closest one as in
+    ``"maximin"``, so the runs are evenly spread through the region and not only far
+    apart. Runs chosen from a sample of the region by exchange; on the plain box a
+    bounded continuous search follows.
   - ``"maxpro"``: maximum projection designs (Joseph, Gul and Ba 2015), which keep the
     runs apart in every projection onto a subset of the factors, not only in the full
     space. On the box: the best of several Latin hypercubes, improved by swapping
@@ -71,7 +77,7 @@ if TYPE_CHECKING:
 #: Methods that work only on the plain factor box.
 BOX_ONLY = ("latin_hypercube", "maximin_lhs", "uniform")
 #: Methods that also work in constrained and mixture regions.
-ANY_REGION = ("sobol", "halton", "maximin", "maxpro", "fast_flexible_filling")
+ANY_REGION = ("sobol", "halton", "maximin", "minimum_potential", "maxpro", "fast_flexible_filling")
 SPACE_FILLING_METHODS = BOX_ONLY + ANY_REGION
 #: Methods that place new runs beside runs already made.
 AUGMENT_METHODS = ("maximin", "maxpro")
@@ -239,6 +245,95 @@ def _maximin_in_region(
         if not improved:
             break
     return pool[rows]
+
+
+# ---------------------------------------------------------------------------
+# Minimum potential designs
+# ---------------------------------------------------------------------------
+
+#: Floor on a squared distance, so two runs at one point give a large finite energy.
+_POTENTIAL_FLOOR = 1e-12
+#: The minimum potential search starts from a greedy build and from this many random sets of runs.
+_POTENTIAL_RANDOM_STARTS = 9
+
+
+def potential_energy(points: np.ndarray) -> float:
+    """Audze and Eglais's (1977) potential energy of a design (lower is better).
+
+    ``U(D) = sum_{i<j} 1 / d_ij^2``, with ``d_ij`` the distance between runs ``i`` and
+    ``j``: the energy of equal charges that repel each other with a force that falls with
+    the square of the distance. Two runs close together make it large, so a small value
+    means no pair of runs is close. Unlike the smallest distance, it counts every pair.
+    """
+    return float((1.0 / np.maximum(pdist(points, "sqeuclidean"), _POTENTIAL_FLOOR)).sum())
+
+
+def _potential_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np.ndarray]:
+    """Return the potential energy of ``n`` runs in ``k`` factors and its gradient, for a continuous search."""
+    x = flat.reshape(n, k)
+    difference = x[:, None, :] - x[None, :, :]
+    squared = np.maximum((difference**2).sum(axis=2), _POTENTIAL_FLOOR)
+    np.fill_diagonal(squared, np.inf)
+    gradient = (-2.0 * difference / squared[:, :, None] ** 2).sum(axis=1)
+    return float((1.0 / squared).sum() / 2.0), gradient.ravel()
+
+
+def _minimum_potential(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
+    """``n`` runs of least potential energy: exchanges over a sample of the region, then a search on the plain box.
+
+    The sample is that of the ``"maximin"`` design: uniform points and the region's
+    boundary points. The first start is a greedy build, each run the sample point with the
+    least energy against the runs so far; the others are random sample points. From each
+    start, a run is replaced by the sample point that lowers the energy most, every sample
+    point being scored, until no replacement lowers it. On the plain box a bounded
+    continuous search (L-BFGS-B) then moves the runs off the sample's points. The best of
+    the starts is returned.
+    """
+    pool = region.sample(max(4000, 100 * n), rng)
+    with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
+        pool = np.vstack([pool, region.support_points()])
+    on_box = region.kind == "box" and not region.is_constrained
+
+    def repulsion(rows: np.ndarray | list[int]) -> np.ndarray:
+        """Return each sample point's energy against each of the sample points ``rows``."""
+        return 1.0 / np.maximum(cdist(pool, pool[rows], "sqeuclidean"), _POTENTIAL_FLOOR)
+
+    def exchanged(rows: np.ndarray) -> np.ndarray:
+        """Return the runs reached from the sample points ``rows`` by exchanges, and on the plain box a search."""
+        energy = repulsion(rows).sum(axis=1)  # of each sample point against all the runs
+        for _ in range(_EXCHANGE_PASSES):
+            improved = False
+            for i in range(n):
+                without = energy - repulsion([rows[i]]).ravel()
+                candidate = int(np.argmin(without))
+                if without[candidate] < without[rows[i]] - 1e-12:
+                    rows[i], improved = candidate, True
+                    energy = without + repulsion([candidate]).ravel()
+            if not improved:
+                break
+        new = pool[rows]
+        if not on_box:
+            # shortcut: in a constrained or mixture region the runs stay on the sample's points; add a
+            # constrained continuous search if the sample's spacing is seen to limit the energy.
+            return new
+        result = minimize(
+            _potential_and_gradient,
+            new.ravel(),
+            args=new.shape,
+            jac=True,
+            method="L-BFGS-B",
+            bounds=[(-1.0, 1.0)] * new.size,
+        )
+        refined = np.clip(result.x.reshape(new.shape), -1.0, 1.0)
+        return refined if potential_energy(refined) < potential_energy(new) else new
+
+    greedy = [int(rng.integers(len(pool)))]
+    energy = repulsion(greedy).ravel()
+    while len(greedy) < n:
+        greedy.append(int(np.argmin(energy)))
+        energy = energy + repulsion([greedy[-1]]).ravel()
+    starts = [np.array(greedy), *rng.integers(len(pool), size=(_POTENTIAL_RANDOM_STARTS, n))]
+    return min((exchanged(rows) for rows in starts), key=potential_energy)
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +691,19 @@ def space_filling_runs(
     return new, meta
 
 
+#: The methods that choose the runs from a sample of the region by one criterion over all the factors.
+_FROM_A_SAMPLE = {"maximin": _maximin_in_region, "minimum_potential": _minimum_potential}
+
+
+def _own_criterion(method: str, points: np.ndarray, n_levels: np.ndarray | None) -> dict[str, float]:
+    """Return the value of the criterion ``method`` makes small, for the design's metadata; none for most methods."""
+    if method in ("maxpro", "fast_flexible_filling"):
+        return {"maxpro_criterion": maxpro_criterion(points, n_levels=n_levels)}
+    if method == "minimum_potential":
+        return {"potential_energy": potential_energy(points)}
+    return {}
+
+
 def _run_count(n_runs: float | None, default: int) -> int:
     """Return ``n_runs`` (``default`` when None) as an int, refusing fewer than 2 runs or a fractional count."""
     n = default if n_runs is None else n_runs
@@ -656,8 +764,8 @@ def space_filling_design(
         One of :data:`SPACE_FILLING_METHODS`; see the module docstring.
     constraints : list[Constraint] or None
         Inequalities in actual units (proportions for a mixture). Only the
-        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"maxpro"`` and
-        ``"fast_flexible_filling"`` methods accept them. With categorical factors a
+        ``"sobol"``, ``"halton"``, ``"maximin"``, ``"minimum_potential"``, ``"maxpro"``
+        and ``"fast_flexible_filling"`` methods accept them. With categorical factors a
         constraint may name their levels, as in ``"not (catalyst == 'B' and T > 180)"``.
     random_state : int, numpy.random.Generator or None
         Seed for the scrambling, the sampling and the swaps.
@@ -670,7 +778,8 @@ def space_filling_design(
         ``centered_l2_discrepancy``, Hickernell's *squared* centered L2 discrepancy
         ``CD^2`` of the points mapped to ``[0, 1]^k`` (lower is more uniform), as
         :func:`scipy.stats.qmc.discrepancy` computes it. ``"maxpro"`` and
-        ``"fast_flexible_filling"`` add ``maxpro_criterion``. A categorical factor's
+        ``"fast_flexible_filling"`` add ``maxpro_criterion``, and ``"minimum_potential"``
+        adds ``potential_energy``. A categorical factor's
         column holds its level codes
         (:func:`~process_improve.experiments.designs_utils.categorical_codes`); the
         distances are then over the continuous factors only, and there is no discrepancy.
@@ -710,8 +819,8 @@ def space_filling_design(
 
     if method in BOX_ONLY:
         points = 2.0 * _unit_cube_design(method, n, k, rng) - 1.0
-    elif method == "maximin":
-        points = _maximin_in_region(region, n, rng)
+    elif method in _FROM_A_SAMPLE:
+        points = _FROM_A_SAMPLE[method](region, n, rng)
     elif method == "maxpro":
         points = 2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)
     elif method == "fast_flexible_filling":
@@ -728,8 +837,7 @@ def space_filling_design(
     }
     if on_box:
         meta["centered_l2_discrepancy"] = float(qmc.discrepancy((points + 1.0) / 2.0, method="CD"))
-    if method in ("maxpro", "fast_flexible_filling"):
-        meta["maxpro_criterion"] = maxpro_criterion(points, n_levels=n_levels)
+    meta.update(_own_criterion(method, points, n_levels))
     if constraints:
         meta["constraints"] = [c.expression for c in constraints]
         meta["constraints_enforced"] = True
