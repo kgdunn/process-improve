@@ -154,13 +154,42 @@ def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: 
 
 
 def _check_hard_to_change(req: _OptimalRequest) -> None:
-    """Refuse ``hard_to_change`` names that are not factors of the design."""
-    unknown = sorted(set(req.hard_to_change or []) - {f.name for f in req.factors})
-    if unknown:
+    """Refuse ``hard_to_change`` names that are not factors of the design, and two kinds of plot that cannot be built.
+
+    Raises
+    ------
+    ValueError
+        If a name is not a factor; if ``very_hard_to_change`` or ``crossed`` is given without two
+        kinds of plot; if a factor is in both lists; or if the request has an argument that a
+        design with two kinds of plot does not take.
+    """
+    hard, very_hard = list(req.hard_to_change or []), list(req.very_hard_to_change or [])
+    for argument, names in (("hard_to_change", hard), ("very_hard_to_change", very_hard)):
+        unknown = sorted(set(names) - {f.name for f in req.factors})
+        if unknown:
+            raise ValueError(
+                f"{argument} names {unknown} are not factors of the design; use names from "
+                f"{[f.name for f in req.factors]}."
+            )
+    if not very_hard and not req.crossed:
+        return
+    if not hard or not very_hard:
         raise ValueError(
-            f"hard_to_change names {unknown} are not factors of the design; use names from "
-            f"{[f.name for f in req.factors]}."
+            "very_hard_to_change and crossed=True are for a design with two kinds of plot, so they need both "
+            "hard_to_change and very_hard_to_change. For one kind of plot, give its factors as hard_to_change."
         )
+    if both := sorted(set(hard) & set(very_hard)):
+        raise ValueError(f"{both} are in hard_to_change and in very_hard_to_change; a factor is in one of them.")
+    asked = {
+        "fixed_runs": req.fixed_runs is not None,
+        "candidates": req.candidates is not None,
+        "constraints": bool(req.constraints),
+        "n_blocks": bool(req.n_blocks and req.n_blocks > 1),
+        "backend='pyoptex'": req.backend == "pyoptex",
+    }
+    if given := [name for name, used in asked.items() if used]:
+        kind = "strip-plot" if req.crossed else "split-split-plot"
+        raise ValueError(f"A {kind} design does not take {', '.join(given)} yet.")
 
 
 def _settled_budget(req: _OptimalRequest) -> int | None:
@@ -565,6 +594,8 @@ class _OptimalRequest:
     n_blocks: int | None = None
     potential_terms: str | Sequence[str] | None = None
     tau: float = 1.0
+    very_hard_to_change: list[str] | None = None
+    crossed: bool = False
 
 
 def _check_potential_terms(req: _OptimalRequest) -> None:
@@ -630,9 +661,19 @@ def _dispatch_mixture_process_optimal(criterion: str, req: _OptimalRequest) -> t
 
 
 def _split_plot_refusal(criterion: str, req: _OptimalRequest) -> str | None:
-    """Why the built-in split-plot search cannot build this request, or ``None`` when it can."""
+    """Why the built-in split-plot search cannot build this request, or ``None`` when it can.
+
+    Raises
+    ------
+    ValueError
+        If the request has two kinds of plot and a criterion the search does not have: such a
+        design is not built without its plots.
+    """
     from process_improve.experiments.designs_split_plot import CRITERIA  # noqa: PLC0415
 
+    if req.very_hard_to_change and criterion not in CRITERIA:
+        kind = "strip-plot" if req.crossed else "split-split-plot"
+        raise ValueError(f"A {kind} design is D-, I- or A-optimal; got design_type={criterion!r}.")
     asked = {
         "a candidate set is given": req.candidates is not None,
         "blocks are asked for": bool(req.n_blocks and req.n_blocks > 1),
@@ -657,6 +698,77 @@ def _native_split_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         fixed_runs=req.fixed_runs,
     )
     return split_plot_design(req.factors, hard_to_change, budget, options, req.random_state)
+
+
+def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tuple[np.ndarray, dict]:
+    """Build a split-split-plot design, or a strip-plot design when the two kinds of plot are crossed.
+
+    **Nested.** The subplots are counted as the whole plots of a split-plot design are, for the
+    factors set by whole plot or by subplot (:func:`_whole_plot_count`). The whole plots are half as
+    many, and at least one more than the model terms in the very-hard-to-change factors, which
+    leaves a degree of freedom for the whole-plot variance. The subplots are then at least the whole
+    plots, plus the model terms that the hard-to-change factors add, plus one, which leaves a degree
+    of freedom for the subplot variance. A budget too small for these counts gets fewer plots. The
+    runs fill the subplots, and the subplots the whole plots, in order and as evenly as they go.
+
+    **Crossed.** Every row meets every column in one run, so ``budget`` is rows times columns. The
+    very-hard-to-change factors are set by row and the hard-to-change factors by column. Each
+    count is more than the model terms in its factors; of the counts that fit, the two nearest to
+    each other are taken.
+
+    Raises
+    ------
+    ValueError
+        If a factor has the name of a column the design adds; or, for a strip-plot design, if no grid
+        of ``budget`` runs has enough rows and columns.
+    """
+    from process_improve.experiments import designs_split_plot as search  # noqa: PLC0415
+    from process_improve.experiments.designs_utils import COLUMN_COL, ROW_COL, SUB_PLOT_COL  # noqa: PLC0415
+
+    hard, very_hard = list(req.hard_to_change or []), list(req.very_hard_to_change or [])
+    kind, added = ("strip-plot", (ROW_COL, COLUMN_COL)) if req.crossed else ("split-split-plot", (SUB_PLOT_COL,))
+    if clash := [f.name for f in req.factors if f.name in added]:
+        raise ValueError(f"A {kind} design adds the column(s) {list(added)}, so rename the factor(s) {clash}.")
+    ratio = _WHOLE_PLOT_VARIANCE_RATIO
+    n_terms = {
+        key: _n_model_parameters([f for f in req.factors if f.name in names], req.model_type)
+        for key, names in (("hard", hard), ("very_hard", very_hard))
+    }
+    if not req.crossed:
+        both = [f for f in req.factors if f.name in {*hard, *very_hard}]
+        n_subplots = _whole_plot_count(req.factors, [*hard, *very_hard], budget, req.model_type)
+        n_whole_plots = max(n_terms["very_hard"] + 1, n_subplots // 2)
+        added_by_hard = _n_model_parameters(both, req.model_type) - n_terms["very_hard"]
+        n_subplots = min(budget, max(n_subplots, n_whole_plots + added_by_hard + 1))
+        n_whole_plots = min(n_subplots, n_whole_plots)
+        subplot = np.arange(budget) * n_subplots // budget
+        whole_plot = (np.arange(n_subplots) * n_whole_plots // n_subplots)[subplot]
+        nested = search.SplitSplitPlotLayout(
+            tuple(very_hard), tuple(hard), tuple(zip(whole_plot.tolist(), subplot.tolist(), strict=True))
+        )
+        options = search.SplitSplitPlotOptions(criterion, req.model_type, ratio, ratio)
+        design, meta = search.split_split_plot_design(req.factors, nested, options, req.random_state)
+    else:
+        least = {key: count + 1 for key, count in n_terms.items()}
+        grids = [
+            (rows, budget // rows)
+            for rows in range(least["very_hard"], budget // least["hard"] + 1)
+            if budget % rows == 0
+        ]
+        if not grids:
+            raise ValueError(
+                f"A strip-plot design has a run where each row meets each column, with at least "
+                f"{least['very_hard']} rows for the very-hard-to-change factors and at least {least['hard']} "
+                f"columns for the hard-to-change factors. budget={budget} is not such a product; the smallest is "
+                f"{least['very_hard'] * least['hard']}."
+            )
+        n_rows, n_columns = min(grids, key=lambda grid: (abs(grid[0] - grid[1]), grid[0]))
+        cells = tuple((row, column) for row in range(n_rows) for column in range(n_columns))
+        crossed = search.StripPlotLayout(tuple(very_hard), tuple(hard), cells)
+        design, meta = search.strip_plot_design(
+            req.factors, crossed, search.StripPlotOptions(criterion, req.model_type, ratio, ratio), req.random_state
+        )
+    return design, {**meta, "hard_to_change": hard, "very_hard_to_change": very_hard}
 
 
 def _candidate_exchange(
@@ -754,7 +866,8 @@ def _dispatch_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.ndarray,
         # are installed: the coordinate exchange for split-plot structure, the candidate exchange otherwise.
         refusal = _split_plot_refusal(criterion, req) if req.hard_to_change else None
         if req.hard_to_change and refusal is None:
-            return _native_split_plot(criterion, req, budget)
+            build = _two_kinds_of_plot if req.very_hard_to_change else _native_split_plot
+            return build(criterion, req, budget)
         return _candidate_exchange(criterion, req, budget, refusal)
     blocker = _pyoptex_blocker(criterion, req)
     if blocker is not None:

@@ -49,7 +49,7 @@ from scipy.optimize import minimize
 from process_improve._random import check_random_state
 from process_improve.experiments._region_geometry import MAX_VERTICES
 from process_improve.experiments._uniform_sampling import _TOL, _Inequality
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL
+from process_improve.experiments.designs_utils import PLOT_COLUMNS, RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL
 from process_improve.experiments.evaluate import _coefficient_power, _random_effects_information
 from process_improve.experiments.factor import DesignResult, Factor, FactorType
 from process_improve.experiments.region import DesignRegion
@@ -763,42 +763,62 @@ def _coded_runs(design: object, levels: Mapping[str, list[str]] | None = None) -
 
 
 def _whole_plots(design: object) -> tuple[dict[str, tuple[np.ndarray, float]] | None, str | None]:
-    """Return the random effect of a design's whole plots, as the design records them, and a note.
+    """Return the random effects of a design's plots, as the design records them, and a note.
 
     A split-plot :class:`DesignResult` records the variance ratio it was made for in
     ``metadata["whole_plot_variance_ratio"]``; a DataFrame can carry one in
     ``attrs["whole_plot_variance_ratio"]``. Either way the whole plots are the ``WholePlot``
     column. Without a ratio the runs are scored as independent, and the note says so.
 
+    A :class:`DesignResult` with two kinds of plot records a ratio for each: ``SubPlot`` beside
+    ``WholePlot`` for a split-split-plot design, ``Row`` and ``Column`` for a strip-plot design.
+    In a DataFrame those three names are factors, as in any other design.
+
     Raises
     ------
     ValueError
-        If the ratio is not a finite number of at least 0.
+        If a ratio is not a finite number of at least 0.
     """
     frame: pd.DataFrame
+    recorded: Mapping[Any, Any]
     if isinstance(design, DesignResult):
-        frame, ratio = design.design, design.metadata.get("whole_plot_variance_ratio")
+        frame, recorded, plots = design.design, design.metadata, PLOT_COLUMNS
     elif isinstance(design, pd.DataFrame):
-        frame, ratio = design, design.attrs.get("whole_plot_variance_ratio")
+        frame, recorded, plots = design, design.attrs, {"whole_plot": WHOLE_PLOT_COL}
     else:
         return None, None
-    if WHOLE_PLOT_COL not in frame.columns:
+    groups: dict[str, tuple[np.ndarray, float]] = {}
+    counts = []
+    for key, column in plots.items():
+        ratio = recorded.get(f"{key}_variance_ratio")
+        if column not in frame.columns or (column != WHOLE_PLOT_COL and f"{key}_variance_ratio" not in recorded):
+            continue
+        labels = frame[column].to_numpy()
+        counts.append(f"{len(pd.unique(labels))} {key.replace('_', ' ')}s")
+        if column == WHOLE_PLOT_COL and ratio is None:
+            return None, (
+                f"Its runs share {counts[0]}, but the design records no whole-plot variance ratio, so the "
+                "measures treat every run as set on its own; give one as whole_plot_variance_ratio."
+            )
+        if not isinstance(ratio, (int, float)) or not np.isfinite(ratio) or ratio < 0:
+            raise ValueError(
+                f"The {key.replace('_', '-')} variance ratio must be a finite number of at least 0; got {ratio!r}."
+            )
+        groups[column] = (labels, float(ratio))
+    if not groups:
         return None, None
-    labels = frame[WHOLE_PLOT_COL].to_numpy()
-    count = len(pd.unique(labels))
-    if ratio is None:
-        return None, (
-            f"Its runs share {count} whole plots, but the design records no whole-plot variance ratio, so the "
-            "measures treat every run as set on its own; give one as whole_plot_variance_ratio."
-        )
-    if not isinstance(ratio, (int, float)) or not np.isfinite(ratio) or ratio < 0:
-        raise ValueError(f"The whole-plot variance ratio must be a finite number of at least 0; got {ratio!r}.")
-    note = (
-        f"Its runs share {count} whole plots, with a whole-plot variance {float(ratio):g} times the run "
-        "variance, as the design records it: the measures use X'V^-1 X, and the power keeps the run-level "
-        "residual degrees of freedom."
+    ratios = [f"{ratio:g}" for _, ratio in groups.values()]
+    variances = (
+        f"a whole-plot variance {ratios[0]}"
+        if list(groups) == [WHOLE_PLOT_COL]
+        else (f"variances {' and '.join(ratios)}")
     )
-    return {WHOLE_PLOT_COL: (labels, float(ratio))}, note
+    note = (
+        f"Its runs share {' and '.join(counts)}, with {variances} times the run "
+        f"variance, as the design records {'it' if len(groups) == 1 else 'them'}: the measures use X'V^-1 X, and "
+        "the power keeps the run-level residual degrees of freedom."
+    )
+    return groups, note
 
 
 def _labelled(designs: Mapping[str, Any] | Sequence[Any]) -> list[tuple[str, Any]]:
@@ -1239,6 +1259,10 @@ def compare_designs(
     indicators of the ``WholePlot`` column, as :func:`evaluate_design` does with
     ``random_effects``: :math:`A/p`, :math:`I` and :math:`G` are then in units of the run
     variance, and the power keeps the run-level :math:`N - p`. The design's note says so.
+
+    A :class:`DesignResult` with two kinds of plot records a ratio for each, and
+    :math:`\mathbf{V}` has a term for each: ``WholePlot`` and ``SubPlot`` for a
+    split-split-plot design, ``Row`` and ``Column`` for a strip-plot design.
 
     Parameters
     ----------

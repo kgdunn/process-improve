@@ -177,6 +177,23 @@ class GenerateDesignInput(BaseModel):
             "Only the optimal design types build one; any other design_type raises an error."
         ),
     )
+    very_hard_to_change: list[str] | None = Field(
+        None,
+        description=(
+            "With hard_to_change, names of a second set of factors that are set for a group of runs, for a design "
+            "with two kinds of plot. With crossed=false, a split-split-plot design: these factors are set once for "
+            "each whole plot, and the hard_to_change factors once for each subplot inside it. D-, I- or A-optimal "
+            "design types only; constraints, fixed_runs, candidates and blocks raise an error."
+        ),
+    )
+    crossed: bool = Field(
+        False,
+        description=(
+            "true, with hard_to_change and very_hard_to_change, gives a strip-plot (two-way split-plot) design: "
+            "the very_hard_to_change factors are set once for each row, the hard_to_change factors once for each "
+            "column, and every row meets every column in one run, so budget is rows times columns."
+        ),
+    )
     orthogonal_array: str | None = Field(
         None,
         description=(
@@ -276,6 +293,8 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             categorical_method=spec.categorical_method,
             constraints=[Constraint(expression=e) for e in spec.constraints] if spec.constraints else None,
             hard_to_change=spec.hard_to_change,
+            very_hard_to_change=spec.very_hard_to_change,
+            crossed=spec.crossed,
             model_type=spec.model_type,
             fixed_runs=pd.DataFrame(spec.fixed_runs) if spec.fixed_runs else None,
             candidates=pd.DataFrame(spec.candidates) if spec.candidates else None,

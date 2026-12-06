@@ -36,6 +36,14 @@ BLOCK_COL = "Block"
 #: whole plot share its hard-to-change factor settings, and so share that whole plot's error.
 WHOLE_PLOT_COL = "WholePlot"
 
+#: The design columns that name each run's other plots: the subplot of a split-split-plot design, and
+#: the row and the column of a strip-plot design. A factor may use these names in any other design.
+SUB_PLOT_COL = "SubPlot"
+ROW_COL = "Row"
+COLUMN_COL = "Column"
+#: The metadata entry that holds each run's plot, for each column a design with plots adds.
+PLOT_COLUMNS = {"whole_plot": WHOLE_PLOT_COL, "subplot": SUB_PLOT_COL, "row": ROW_COL, "column": COLUMN_COL}
+
 #: Columns that ``build_design_result`` adds to a design, so no factor may use these names:
 #: ``RunOrder`` on every design, ``Block`` on a blocked one and ``WholePlot`` on a split-plot one.
 RESERVED_COLUMN_NAMES = ("RunOrder", BLOCK_COL, WHOLE_PLOT_COL)
@@ -484,11 +492,25 @@ def _whole_plot_labels(whole_plot: list[int], n_replicates: int, perm: np.ndarra
 
     ``whole_plot`` numbers the whole plots of one replicate from 0. A replicate is run
     again from scratch, so its whole plots are new ones: replicate ``r`` continues the
-    numbering where replicate ``r - 1`` stopped.
+    numbering where replicate ``r - 1`` stopped. The subplots of a split-split-plot design,
+    and the rows and the columns of a strip-plot design, are numbered in the same way.
     """
     labels = np.asarray(whole_plot, dtype=int)
     n_plots = int(labels.max()) + 1
     return np.concatenate([labels + r * n_plots for r in range(n_replicates)])[perm] + 1
+
+
+def _with_plot_columns(
+    frames: tuple[pd.DataFrame, pd.DataFrame], metadata: dict | None, n_replicates: int, perm: np.ndarray
+) -> dict | None:
+    """Add each run's plots to the design's frames; return the metadata with them numbered as the frames have them."""
+    for key, column in PLOT_COLUMNS.items():
+        if metadata and key in metadata:
+            plots = _whole_plot_labels(metadata[key], n_replicates, perm)
+            for frame in frames:
+                frame[column] = plots
+            metadata = {**metadata, key: (plots - 1).tolist(), f"n_{key}s": int(plots.max())}
+    return metadata
 
 
 def build_design_result(  # noqa: PLR0913
@@ -640,12 +662,8 @@ def build_design_result(  # noqa: PLR0913
         design_actual["Block"] = block_assignments
         metadata["blocking"] = _blocking_metadata(blocking)
 
-    # 6. Whole plots: a split-plot design's runs carry their whole plot, as Block does.
-    if metadata and "whole_plot" in metadata:
-        whole_plots = _whole_plot_labels(metadata["whole_plot"], n_replicates, perm)
-        design_coded[WHOLE_PLOT_COL] = whole_plots
-        design_actual[WHOLE_PLOT_COL] = whole_plots
-        metadata = {**metadata, "whole_plot": (whole_plots - 1).tolist(), "n_whole_plots": int(whole_plots.max())}
+    # 6. Plots: the runs of a design with plots carry their whole plot (and subplot), or row and column, as Block does.
+    metadata = _with_plot_columns((design_coded, design_actual), metadata, n_replicates, perm)
 
     return DesignResult(
         design=design_coded,

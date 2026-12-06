@@ -40,6 +40,14 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
     from process_improve.experiments.designs_screening import defining_relation
+    from process_improve.experiments.designs_split_plot import (
+        SplitSplitPlotLayout,
+        SplitSplitPlotOptions,
+        StripPlotLayout,
+        StripPlotOptions,
+        split_split_plot_design,
+        strip_plot_design,
+    )
     from process_improve.experiments.evaluate import evaluate_all, evaluate_design
     from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
@@ -129,6 +137,14 @@ _WHERE = {
     "designs_omars": ("is_omars", "omars_properties"),
     "designs_omars_ilp": ("generate_omars",),
     "designs_screening": ("defining_relation",),
+    "designs_split_plot": (
+        "split_split_plot_design",
+        "SplitSplitPlotLayout",
+        "SplitSplitPlotOptions",
+        "strip_plot_design",
+        "StripPlotLayout",
+        "StripPlotOptions",
+    ),
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
@@ -242,6 +258,10 @@ __all__ = [
     "OmarsTradeOffTableEntry",
     "Response",
     "ResponseGoal",
+    "SplitSplitPlotLayout",
+    "SplitSplitPlotOptions",
+    "StripPlotLayout",
+    "StripPlotOptions",
     "SuggestedRuns",
     "TradeOffTableEntry",
     "TrueProcess",
@@ -316,8 +336,10 @@ __all__ = [
     "separating_constraint",
     "signal_to_noise",
     "simulate_design_performance",
+    "split_split_plot_design",
     "stationary_point_region",
     "steepest_path",
+    "strip_plot_design",
     "suggest_next_runs",
     "summary",
     "supplement",
