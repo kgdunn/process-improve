@@ -1,0 +1,177 @@
+.. _nonlinear-designs:
+
+Designs for a nonlinear model: runs that depend on the parameters
+=================================================================
+
+A factorial or response-surface design is chosen before anything is known about the coefficients,
+because for a model that is linear in its coefficients the best runs do not depend on them. A rate
+law, a dose-response curve or a logistic model for a pass/fail response is different: how much a run
+tells about the parameters depends on the values of the parameters. The design therefore starts
+from what is known about them.
+
+:func:`~process_improve.experiments.nonlinear_design` takes the model, the factors, and a prior for
+each parameter. It returns the runs that maximise the expected log-determinant of the information
+matrix over the prior, which is the Bayesian D-criterion.
+
+A best guess for each parameter
+-------------------------------
+
+The Michaelis-Menten model gives a reaction rate from the substrate concentration. With a best
+guess for each parameter, the design is the *locally D-optimal* design for those values.
+
+.. code-block:: python
+
+   from process_improve.experiments import Factor, nonlinear_design
+
+   model = "v_max * substrate / (k_m + substrate)"
+   substrate = [Factor(name="substrate", low=0, high=10, units="mM")]
+
+   local = nonlinear_design(model, substrate, {"v_max": 2.0, "k_m": 1.5}, n_runs=6, random_state=0)
+   print(local["support_points"].round(3))
+   #    substrate  n_runs
+   # 0      1.154       3
+   # 1     10.000       3
+
+Half the runs are at the highest concentration, where the rate is closest to ``v_max``. The other
+half are at ``k_m * high / (2 * k_m + high)``, on the rising part of the curve. A design with two
+settings estimates two parameters and cannot show that the model is wrong; add runs at other
+concentrations if the form of the model is in doubt.
+
+The model is the mean of the response, written with the factors' and parameters' names, numbers,
+``+ - * / **`` and the functions ``abs``, ``sqrt``, ``exp``, ``log`` and ``log10``. A Python
+function that takes the factors and parameters as keyword arguments, each a numpy array, serves a
+model that an expression cannot hold. A constant that is known goes in the model as a number: only
+the parameters with a prior are estimated.
+
+A prior for a parameter that is not well known
+----------------------------------------------
+
+A parameter's prior is a number, or one of three distributions:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 60 40
+
+   * - Prior
+     - For
+   * - ``{"distribution": "normal", "mean": ..., "sd": ...}``
+     - An estimate with a standard error
+   * - ``{"distribution": "lognormal", "median": ..., "sd_log": ...}``
+     - A positive parameter known to within a factor; ``sd_log`` is the standard deviation of its
+       natural logarithm
+   * - ``{"distribution": "uniform", "low": ..., "high": ...}``
+     - A parameter known only to lie in a range
+
+The priors are independent. When ``k_m`` is known to within a factor of about 1.3
+(``sd_log=0.3``), the design is close to the local one. When it is known only to within a factor
+of about 4.5 (``sd_log=1.5``), the runs on the rising part of the curve spread out, so that some of
+them are informative whichever value is the true one.
+
+.. code-block:: python
+
+   for sd_log in (0.3, 1.5):
+       prior = {"v_max": 2.0, "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": sd_log}}
+       robust = nonlinear_design(model, substrate, prior, n_runs=6, random_state=0)
+       print(sd_log, robust["support_points"].round(3).to_dict("list"))
+   # 0.3 {'substrate': [1.149, 10.0], 'n_runs': [3, 3]}
+   # 1.5 {'substrate': [0.371, 1.807, 10.0], 'n_runs': [1, 2, 3]}
+
+A pass/fail response or a count
+-------------------------------
+
+For ``response="binomial"`` the model is the probability of a success, and for
+``response="poisson"`` it is the expected count. The variance of such a response changes with its
+mean, and the criterion allows for that. For a logistic dose-response curve with a best guess for
+each parameter, the runs are at the doses where the probability of a success is 0.176 and 0.824:
+
+.. code-block:: python
+
+   logistic = "1 / (1 + exp(-(intercept + slope * dose)))"
+   dose = [Factor(name="dose", low=0, high=100, units="mg")]
+
+   guess = {"intercept": -4.0, "slope": 0.1}
+   print(
+       nonlinear_design(logistic, dose, guess, n_runs=12, response="binomial", random_state=0)[
+           "support_points"
+       ].round(1)
+   )
+   #    dose  n_runs
+   # 0  24.6       6
+   # 1  55.4       6
+
+   prior = {
+       "intercept": {"distribution": "normal", "mean": -4.0, "sd": 1.0},
+       "slope": {"distribution": "uniform", "low": 0.05, "high": 0.2},
+   }
+   spread = nonlinear_design(logistic, dose, prior, n_runs=12, response="binomial", random_state=0)
+   print(spread["support_points"].round(1).to_dict("list"))
+   # {'dose': [13.4, 27.2, 36.9, 54.0, 80.4], 'n_runs': [4, 2, 3, 2, 1]}
+
+How good the design is
+----------------------
+
+The search is a coordinate exchange from several random designs, followed by a joint adjustment of
+all the settings. It finds a local optimum. ``d_efficiency_lower_bound`` says how far from the best
+design that can be: it is a lower bound on the D-efficiency of the runs against the best choice of
+that many runs, from the general equivalence theorem.
+
+.. code-block:: python
+
+   print(round(local["d_efficiency_lower_bound"], 3), round(spread["d_efficiency_lower_bound"], 3))
+   # 1.0 0.987
+
+Two things keep the bound below 1 for a design that is the best there is. The bound compares with a
+design that may place any fraction of the runs at a setting, which a few whole runs cannot match.
+And it is a first-order bound: for a wide prior it can be several percent below the true
+efficiency.
+
+Adding runs to a design
+-----------------------
+
+Once the first runs are made, the fit replaces the first prior, and the runs that are made count
+towards the information. Pass them as ``fixed_runs``, and the estimates with their uncertainty as
+the prior. A table of parameter values, one row per value, is a prior too; draws from the
+approximate distribution of the estimates keep the correlation between them, which the three
+distributions above cannot.
+
+.. code-block:: python
+
+   import numpy as np
+   import pandas as pd
+   from scipy.optimize import curve_fit
+
+   # Simulated rates stand in for the measurements here.
+   rng = np.random.default_rng(7)
+   runs = local["design"].copy()
+   runs["rate"] = 2.2 * runs["substrate"] / (2.4 + runs["substrate"]) + rng.normal(0, 0.03, len(runs))
+
+
+   def rate(substrate, v_max, k_m):
+       return v_max * substrate / (k_m + substrate)
+
+
+   estimates, covariance = curve_fit(rate, runs["substrate"], runs["rate"], p0=[2.0, 1.5])
+   draws = pd.DataFrame(
+       rng.multivariate_normal(estimates, covariance, size=256), columns=["v_max", "k_m"]
+   )
+
+   more = nonlinear_design(model, substrate, draws, n_runs=4, fixed_runs=runs, random_state=0)
+   print(more["support_points"].round(3))
+   #    substrate  n_runs
+   # 0      1.659       2
+   # 1     10.000       2
+
+The first guess of ``k_m`` was 1.5 and the fit gives 2.4, so the added runs on the rising part of
+the curve move to a higher concentration.
+
+Limits
+------
+
+- The factors are continuous, each between its ``low`` and ``high``, with no constraint between
+  them.
+- There is one response.
+- A distribution is integrated over 256 parameter values. Pass a table of parameter values to use
+  more, or to use an integration rule of your own.
+- The criterion is the expected log-determinant of the information matrix. It does not add the
+  information of the prior itself, so a prior narrows where the runs go but does not stand in for
+  runs.

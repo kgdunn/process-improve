@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
     from process_improve.experiments.designs_factorial import full_factorial
+    from process_improve.experiments.designs_nonlinear import nonlinear_design
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
     from process_improve.experiments.designs_screening import defining_relation
@@ -116,6 +117,7 @@ _WHERE = {
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
     "designs_factorial": ("full_factorial",),
+    "designs_nonlinear": ("nonlinear_design",),
     "designs_omars": ("is_omars", "omars_properties"),
     "designs_omars_ilp": ("generate_omars",),
     "designs_screening": ("defining_relation",),
@@ -281,6 +283,7 @@ __all__ = [
     "msa_design",
     "multistratum_anova",
     "next_design",
+    "nonlinear_design",
     "omars_anchor_entry",
     "omars_minimum_runs",
     "omars_properties",
