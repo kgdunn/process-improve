@@ -115,7 +115,7 @@ with one ``generate_design`` call.
        bounded search of the definition does better; the maximin design as ``theta``
        grows, against the known packings of 6, 7 and 8 points in a square
      - ``tests/test_maximum_entropy.py``
-   * - Gaussian-process IMSE
+   * - Integrated mean squared error (IMSE)
      - ``"imse"``
      - The integrated error from its definition, by quadrature, and from the fitted
        model's standard errors; the pair, the square and each with its center, by

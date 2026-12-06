@@ -712,7 +712,7 @@ interactions beside a main-effects model, the squares beside an interactions mod
 ``metadata["alias_sum_of_squares_of_d_optimal"]`` what the D-optimal design would have
 given.
 
-A generated grid without squares among the model and alias terms holds the corners of the
+When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
 region only. Candidates with a middle setting let a run use it: four factors in nine runs
 chosen from three levels have no aliasing of the interactions at 94.9% of the D-optimal
 design's efficiency. Constraints, a candidate set and categorical factors work as for a

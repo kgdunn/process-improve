@@ -144,7 +144,7 @@ class AugmentDesignInput(BaseModel):
         "effects aliased through words containing the fold factor, leaving them correlated), "
         "adding center points (test for curvature), adding axial/star points (upgrade to CCD "
         "for response surface modeling), D-optimal augmentation (add runs to maximize information), "
-        "space-filling augmentation (add runs that fill the gaps between the existing runs, with no model in "
+        "adding space-filling runs (they fill the gaps between the existing runs, with no model in "
         "mind: before a Gaussian-process or machine-learning model), "
         "upgrade to RSM (convert screening design to response surface design), add blocks "
         "(retroactively confound block effects with high-order interactions), and replication "
