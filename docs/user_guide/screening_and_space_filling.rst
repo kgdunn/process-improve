@@ -63,6 +63,7 @@ sets the number of runs; the default is ``10 * k``.
    box = [Factor(name=n, low=0, high=10) for n in "ABC"]
    methods = ["latin_hypercube", "maximin_lhs", "uniform", "sobol", "halton", "maximin", "minimum_potential"]
    methods.append("maximum_entropy")
+   methods.append("imse")
    for design_type in methods:
        m = generate_design(box, design_type=design_type, budget=20, random_state=0).metadata
        print(design_type, round(m["min_distance"], 2), round(m["centered_l2_discrepancy"], 4))
@@ -97,6 +98,9 @@ sets the number of runs; the default is ``10 * k``.
    * - ``maximum_entropy``
      - 1.00
      - 0.1376
+   * - ``imse``
+     - 0.71
+     - 0.0195
 
 The two columns measure different things. A maximin design keeps runs as far apart as
 possible, which pushes them to the faces and corners of the region; in 8 or more factors
@@ -181,6 +185,97 @@ continuous search, from up to 31 starts. The determinant has several local optim
 the best one, so two seeds can differ in the last half percent of the determinant to the
 power ``1 / n``.
 
+The design that predicts best: IMSE
+-----------------------------------
+
+A surrogate is built to predict the response where no run was made. Under the
+Gaussian-process model above, the prediction at a point :math:`x` has an error variance
+that is this fraction of the process variance:
+
+.. math::
+
+   1 - r^T R^{-1} r + \frac{(1 - 1^T R^{-1} r)^2}{1^T R^{-1} 1},
+
+with :math:`r` the correlations between the response at :math:`x` and at the runs. It is 0
+at a run and grows away from the runs. ``"imse"`` gives the design that makes its average
+over the box, the integrated mean squared error, as small as it can be (Sacks, Welch,
+Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
+``fit.predict`` reports, averaged over the box and divided by ``fit.sigma2``.
+
+.. code-block:: python
+
+   from process_improve.experiments.designs_space_filling import integrated_mse
+
+   predicting = generate_design(box, design_type="imse", budget=20, random_state=0)
+   print(round(predicting.metadata["integrated_mse"], 3))  # 0.068
+   settings = predicting.design_actual[["A", "B", "C"]]
+   print(round(float(settings.min().min()), 1), round(float(settings.max().max()), 1))  # 1.0 9.0
+
+   for design_type in [*methods, "maxpro"]:
+       runs = generate_design(box, design_type=design_type, budget=20, random_state=0).design_actual
+       coded = (runs[["A", "B", "C"]].to_numpy() - 5) / 5
+       print(design_type, round(integrated_mse(coded, theta=1.0), 3))
+
+.. list-table:: Twenty runs in three factors: the integrated mean squared error, as a fraction of the process variance
+   :header-rows: 1
+
+   * - Design type
+     - Integrated mean squared error (lower predicts better)
+   * - ``imse``
+     - 0.068
+   * - ``maximin_lhs``
+     - 0.093
+   * - ``maxpro``
+     - 0.103
+   * - ``uniform``
+     - 0.110
+   * - ``sobol``
+     - 0.118
+   * - ``halton``
+     - 0.122
+   * - ``latin_hypercube``
+     - 0.131
+   * - ``maximin``
+     - 0.198
+   * - ``maximum_entropy``
+     - 0.269
+   * - ``minimum_potential``
+     - 0.377
+
+* **The runs stay off the faces of the box.** A run on a face spends half of what it tells
+  on points outside the box. The twenty runs above have settings from 1.0 to 9.0 in
+  factors that go from 0 to 10, and the three designs that put runs on the faces and
+  corners are at the bottom of the table.
+* **Without** ``theta`` each factor takes ``4 / range^2``: a correlation of 0.37 between
+  two runs half a range apart in one factor, whatever the number of factors. That differs
+  from ``"maximum_entropy"``, whose default shrinks with the number of factors.
+  ``theta`` is given in the same way for both.
+* **The value says what the runs are worth.** ``metadata["integrated_mse"]`` is the
+  fraction of the response's variance that the prediction misses, on average over the box:
+  0 for a perfect prediction, and ``1 + 1 / n`` for ``n`` runs that tell nothing about the
+  rest of the box. At the default ``theta`` ten runs per factor leave 0.0007 in 2
+  factors, 0.12 in 4, 0.42 in 6 and 0.87 in 10: a response that changes that fast in every
+  one of 10 factors is not predicted from 100 runs, whatever the design.
+* **Small designs are not the usual shapes.** Nine runs in two factors are not the 3 by 3
+  grid, whose best spacing leaves 0.0292 against the design's 0.0287. Eight runs in three
+  factors are not a cube: they are four corners of one cube and the other four corners of
+  a smaller one.
+* **The runs gather when** ``theta`` **is small in many factors.** A response that changes
+  slowly is predicted well from its slopes at one point, and runs close together tell the
+  slopes. Forty runs in 10 factors at a ``theta`` of 0.05 per coded unit squared all end
+  within 0.15 of the center in every factor. No experiment can use such runs, so the
+  design is refused when the runs are that strongly correlated (the least eigenvalue of
+  their correlation matrix is under ``1e-5``), and the message says to give a larger
+  ``theta``. Ten runs in one factor at the default are refused for the same reason. A
+  ``theta`` at which no two runs are correlated is refused too.
+* **The plain box only.** A constrained region and mixture components are refused: the
+  average over the box has a closed form, which the search relies on.
+
+The search moves the runs by a bounded continuous method, with the exact criterion and its
+gradient, from up to 8 Latin hypercubes, fewer for a large design. In the tests every seed
+reaches the same value to 7 digits for up to 50 runs in 5 factors. Twenty runs in 3 factors
+take 0.1 s, 60 runs in 6 factors 1 s, and 100 runs in 10 factors 12 s.
+
 Constrained regions and mixtures
 --------------------------------
 
@@ -208,6 +303,7 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
 
 The Latin hypercube types refuse a constrained or mixture region: their guarantee is
 about each factor's range, which a constraint cuts into pieces of unequal length.
+``"imse"`` refuses one too.
 
 Categorical factors, or many runs: fast flexible filling
 --------------------------------------------------------

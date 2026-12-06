@@ -11,6 +11,7 @@ from process_improve.experiments import Constraint, DesignRegion, Factor, genera
 from process_improve.experiments.designs_space_filling import (
     ANY_REGION,
     BOX_ONLY,
+    LATIN_HYPERCUBES,
     _to_simplex,
     space_filling_design,
 )
@@ -34,7 +35,7 @@ def _is_latin_hypercube(points: np.ndarray) -> bool:
 
 
 class TestBoxMethods:
-    @pytest.mark.parametrize("method", BOX_ONLY)
+    @pytest.mark.parametrize("method", LATIN_HYPERCUBES)
     def test_latin_hypercube_property(self, method: str) -> None:
         points, _ = space_filling_design(BOX, 15, method, random_state=0)
         assert points.shape == (15, 3)
