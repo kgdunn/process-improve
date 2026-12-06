@@ -15,7 +15,6 @@ the others held. Two plots draw a Scheffe model of a blend instead:
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, _cox_span, cox_reference
+from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
@@ -41,13 +41,10 @@ if TYPE_CHECKING:
 # The model of a blend
 # ---------------------------------------------------------------------------
 
-#: The full cubic Scheffe model's term in two components, as ``cubic_difference_term`` writes it.
-_CUBIC_DIFFERENCE = re.compile(r"I\((\w+) \* (\w+) \* \(\1 - \2\)\)")
-
 
 def _components_of(term: str) -> tuple[str, ...]:
     """Return the components a Scheffe term multiplies: ``("A", "B")`` for ``A:B`` and for ``I(A * B * (A - B))``."""
-    cubic = _CUBIC_DIFFERENCE.fullmatch(term)
+    cubic = CUBIC_DIFFERENCE.fullmatch(term)
     return cubic.groups() if cubic else tuple(term.split(":"))
 
 
@@ -74,7 +71,7 @@ def blend_response(coefficients: list[dict[str, Any]], blends: pd.DataFrame) -> 
     for entry in coefficients:
         parts = [blends[name].to_numpy(dtype=float) for name in _components_of(entry["term"])]
         value = np.prod(parts, axis=0)
-        if _CUBIC_DIFFERENCE.fullmatch(entry["term"]):
+        if CUBIC_DIFFERENCE.fullmatch(entry["term"]):
             value = value * (parts[0] - parts[1])
         total += entry["coefficient"] * value
     return total

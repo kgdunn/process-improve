@@ -56,6 +56,7 @@ from process_improve.experiments._desirability import (
 )
 from process_improve.experiments._exact_optimum import StraightRegion, exact_optimum
 from process_improve.experiments._uniform_sampling import UniformSampler, _affine_form
+from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
 
 if TYPE_CHECKING:
     from process_improve.experiments._count_rules import UsedSets
@@ -115,13 +116,31 @@ def _parse_term(term: str) -> tuple[str, ...]:
     return tuple(components)
 
 
-def _parsed_terms(
+def _monomials(term: str) -> list[tuple[tuple[str, ...], int]]:
+    """Return a term as a sum of signed products of factors.
+
+    One product with sign +1 for every term :func:`_parse_term` reads. The full cubic Scheffe
+    model's ``I(A * B * (A - B))`` is two: ``A * A * B`` with +1 and ``A * B * B`` with -1.
+    Multiplied by other factors, as in ``I(A * B * (A - B)):z``, each of the two takes them.
+    """
+    parts = [part.strip() for part in term.split(":")]
+    pairs = [match.groups() for part in parts if (match := CUBIC_DIFFERENCE.fullmatch(part))]
+    rest = [part for part in parts if not CUBIC_DIFFERENCE.fullmatch(part)]
+    monomials = [(_parse_term(":".join(rest)) if rest else (), 1)]
+    for a, b in pairs:
+        monomials = [
+            (have + more, sign * s) for have, sign in monomials for more, s in (((a, a, b), 1), ((a, b, b), -1))
+        ]
+    return monomials
+
+
+def _term_monomials(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
     *,
     max_order: int | None = None,
-) -> list[tuple[tuple[str, ...], float]]:
-    """Parse every coefficient's term, refusing terms the model evaluation cannot represent.
+) -> list[list[tuple[tuple[str, ...], int]]]:
+    """Return the signed products of factors of each coefficient's term, refusing a term that is not such a sum.
 
     Parameters
     ----------
@@ -136,30 +155,41 @@ def _parsed_terms(
 
     Returns
     -------
-    list[tuple[tuple[str, ...], float]]
-        The parsed components of each term, with its coefficient.
+    list[list[tuple[tuple[str, ...], int]]]
+        For each coefficient, in order, the products of its term with their signs: see
+        :func:`_monomials`.
 
     Raises
     ------
     ValueError
         If a term names something other than a product of whole powers of the
-        factors (a categorical ``C(A)[T.1]``, a misspelt factor), or has more than
+        factors and of cubic differences ``I(A * B * (A - B))`` (a categorical
+        ``C(A)[T.1]``, a misspelt factor), or has a product of more than
         *max_order* components (``A:B:C`` or ``I(A ** 3)`` in a second-order
         analysis, which would otherwise be dropped and the analysis run on a
         truncated model).
     """
-    parsed = [(_parse_term(entry["term"]), float(entry["coefficient"])) for entry in coefficients]
+    terms = [_monomials(entry["term"]) for entry in coefficients]
     known = set(factor_names)
-    unknown = [e["term"] for e, (parts, _) in zip(coefficients, parsed, strict=True) if not set(parts) <= known]
+    unknown = [
+        e["term"]
+        for e, term in zip(coefficients, terms, strict=True)
+        if any(not set(parts) <= known for parts, _ in term)
+    ]
     if unknown:
         msg = (
             f"Cannot evaluate the model term(s) {unknown}: a term must be the intercept, a factor, or a product of "
-            "factors and their whole powers such as 'A:B', 'I(A ** 2)' or 'A:I(B ** 2)', over the factors "
+            "factors and their whole powers such as 'A:B', 'I(A ** 2)' or 'A:I(B ** 2)', or the full cubic "
+            "Scheffe model's 'I(A * B * (A - B))', over the factors "
             f"{factor_names}."
         )
         raise ValueError(msg)
     if max_order is not None:
-        too_high = [e["term"] for e, (parts, _) in zip(coefficients, parsed, strict=True) if len(parts) > max_order]
+        too_high = [
+            e["term"]
+            for e, term in zip(coefficients, terms, strict=True)
+            if any(len(parts) > max_order for parts, _ in term)
+        ]
         if too_high:
             msg = (
                 f"This analysis needs a second-order model, with linear, two-factor interaction and squared "
@@ -167,7 +197,27 @@ def _parsed_terms(
                 "which evaluate any polynomial, or refit without those terms."
             )
             raise ValueError(msg)
-    return parsed
+    return terms
+
+
+def _parsed_terms(
+    coefficients: list[dict[str, Any]],
+    factor_names: list[str],
+    *,
+    max_order: int | None = None,
+) -> list[tuple[tuple[str, ...], float]]:
+    """Return a model as products of factors with their coefficients, whose sum is the model.
+
+    A term that is one product gives one entry. The full cubic Scheffe model's
+    ``I(A * B * (A - B))`` gives two, with the coefficient and its negative. The arguments and
+    the refusals are those of :func:`_term_monomials`.
+    """
+    terms = _term_monomials(coefficients, factor_names, max_order=max_order)
+    return [
+        (parts, sign * float(entry["coefficient"]))
+        for entry, term in zip(coefficients, terms, strict=True)
+        for parts, sign in term
+    ]
 
 
 def _build_model_evaluator(
@@ -1576,7 +1626,7 @@ def _no_optimum(region: DesignRegion | None, limits: list[dict[str, Any]]) -> Ex
 
 
 #: An alternative's composite desirability is at least this fraction of the best's.
-_ALTERNATIVE_SHARE = 0.95
+_ALTERNATIVE_FRACTION = 0.95
 
 #: An alternative lies at least this far, in coded units, from the best and from every other alternative.
 _ALTERNATIVE_DISTANCE = 0.5
@@ -1615,14 +1665,14 @@ def _alternatives(results: list[optimize.OptimizeResult], n_alternatives: int) -
     """Return up to ``n_alternatives`` other optima of a search: nearly as good as the best, and far from it.
 
     The results are taken best first. One is kept when its composite desirability is at least
-    :data:`_ALTERNATIVE_SHARE` of the best's and it lies at least :data:`_ALTERNATIVE_DISTANCE`
+    :data:`_ALTERNATIVE_FRACTION` of the best's and it lies at least :data:`_ALTERNATIVE_DISTANCE`
     from the best and from every alternative kept before it, so each is a different choice.
     """
     if n_alternatives == 0 or not results or -results[0].fun <= 0.0:
         return []
     kept = [results[0].x]
     for res in results[1:]:
-        if -res.fun < _ALTERNATIVE_SHARE * -results[0].fun or len(kept) > n_alternatives:
+        if -res.fun < _ALTERNATIVE_FRACTION * -results[0].fun or len(kept) > n_alternatives:
             break
         if min(float(np.linalg.norm(res.x - x)) for x in kept) >= _ALTERNATIVE_DISTANCE:
             kept.append(res.x)
@@ -2201,8 +2251,8 @@ def _simplex_weights(n_objectives: int, n_points: int) -> np.ndarray:
     if n_objectives == 1:
         return np.ones((1, 1))
     if n_objectives == 2:
-        share = np.linspace(0.0, 1.0, max(n_points, 2))
-        return np.column_stack([share, 1.0 - share])
+        fraction = np.linspace(0.0, 1.0, max(n_points, 2))
+        return np.column_stack([fraction, 1.0 - fraction])
 
     divisions = 1
     while math.comb(divisions + n_objectives - 1, n_objectives - 1) < n_points:
@@ -3090,7 +3140,7 @@ def optimize_responses(  # noqa: PLR0913
 # ---------------------------------------------------------------------------
 
 
-def _shares_below(
+def _chances_below(
     predicted: np.ndarray, standard_error: np.ndarray, df: float, low: float | None, high: float | None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the chance that one new run falls below ``low``, and below ``high``; an end of None is open.
@@ -3099,10 +3149,10 @@ def _shares_below(
     degrees of freedom, scaled by the standard error of a new observation. The chance that it
     falls inside the window is the second less the first.
     """
-    share = lambda end, open_end: (  # noqa: E731
+    chance = lambda end, open_end: (  # noqa: E731
         np.full(len(predicted), open_end) if end is None else stats.t.cdf((end - predicted) / standard_error, df)
     )
-    return share(low, 0.0), share(high, 1.0)
+    return chance(low, 0.0), chance(high, 1.0)
 
 
 #: How many settings of the earlier responses' errors each later response is averaged over, when the responses'
@@ -3114,7 +3164,7 @@ def _joint_probability(below_low: np.ndarray, below_high: np.ndarray, correlatio
     """Return the chance that every response's new run is inside its window, their errors correlated.
 
     ``below_low`` and ``below_high`` hold a row for each setting and a column for each response: the chance
-    that its new run falls below its window's low end, and below its high end (:func:`_shares_below`).
+    that its new run falls below its window's low end, and below its high end (:func:`_chances_below`).
     Each response keeps that distribution of its own, and the responses are joined as normal variables
     with a correlation are: a Gaussian copula. The chance is worked by Genz's method (1992): the first
     response's error is drawn inside its window, the second's window is then judged given the first, and so
@@ -3197,10 +3247,14 @@ def _matrix_over(model: dict[str, Any], points: pd.DataFrame, name: str) -> tupl
     if missing:
         msg = f"The points have no column for the factor(s) {missing} of the model of {name!r}."
         raise ValueError(msg)
-    parsed = _parsed_terms(model["coefficients"], model["factor_names"])
-    columns = [np.prod([points[part].to_numpy(dtype=float) for part in parts], axis=0) for parts, _ in parsed]
+    # One column for each term, in the order of the model's covariance: a term of two products is their signed sum.
+    terms = _term_monomials(model["coefficients"], model["factor_names"])
+    columns = [
+        sum(sign * np.prod([points[part].to_numpy(dtype=float) for part in parts], axis=0) for parts, sign in term)
+        for term in terms
+    ]
     matrix = np.column_stack([np.broadcast_to(column, len(points)) for column in columns])
-    return matrix, np.array([coefficient for _, coefficient in parsed])
+    return matrix, np.array([float(entry["coefficient"]) for entry in model["coefficients"]])
 
 
 def _new_run_scatter(model: dict[str, Any], matrix: np.ndarray) -> tuple[np.ndarray, float] | None:
@@ -3365,7 +3419,7 @@ def feasible_region(
         raise ValueError(msg)
     out = pd.DataFrame(index=points.index)
     feasible = np.ones(len(points), dtype=bool)
-    shares: list[tuple[np.ndarray, np.ndarray]] | None = []  # each response's, or None once one has no scatter
+    chances: list[tuple[np.ndarray, np.ndarray]] | None = []  # each response's, or None once one has no scatter
     for name, model in zip(names, fitted_models, strict=True):
         low, high = windows[name]
         if low is not None and high is not None and low > high:
@@ -3376,17 +3430,17 @@ def feasible_region(
         out[name] = predicted
         feasible &= (low is None or predicted >= low) & (high is None or predicted <= high)
         scatter = _new_run_scatter(model, matrix)
-        if scatter is None or shares is None:
-            shares = None
+        if scatter is None or chances is None:
+            chances = None
         else:
-            shares.append(_shares_below(predicted, *scatter, low, high))
+            chances.append(_chances_below(predicted, *scatter, low, high))
     out["feasible"] = feasible
-    if shares is None:
+    if chances is None:
         out["probability"] = np.nan
     elif correlation is None:
-        out["probability"] = np.prod([high - low for low, high in shares], axis=0)
+        out["probability"] = np.prod([high - low for low, high in chances], axis=0)
     else:
-        below_low, below_high = (np.column_stack(ends) for ends in zip(*shares, strict=True))
+        below_low, below_high = (np.column_stack(ends) for ends in zip(*chances, strict=True))
         drawn = _correlations(correlation, correlation_degrees_of_freedom, random_state)
         out["probability"] = _joint_probability(below_low, below_high, drawn)
     return out

@@ -33,6 +33,7 @@ import ast
 import itertools
 import logging
 import math
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeGuard, cast
 
@@ -126,6 +127,10 @@ def scheffe_formula_rhs(names: list[str], model: str) -> str:
 def cubic_difference_term(a: str, b: str) -> str:
     """Return the full cubic Scheffé model's term in components ``a`` and ``b``: ``I(a * b * (a - b))``."""
     return f"I({a} * {b} * ({a} - {b}))"
+
+
+#: Reads what :func:`cubic_difference_term` writes: its two groups are the components ``a`` and ``b``.
+CUBIC_DIFFERENCE = re.compile(r"I\((\w+) \* (\w+) \* \(\1 - \2\)\)")
 
 
 # ---------------------------------------------------------------------------
