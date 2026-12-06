@@ -13,8 +13,12 @@ runs, analyzed as factor effects) is stubbed and planned for a later release.
 The public entry points are :func:`validate_descriptive` and
 :func:`analyze_descriptive`. Agent-callable wrappers live in
 ``process_improve.sensory.tools``.
+
+Best-worst (MaxDiff) studies are apart from that pipeline: :func:`maxdiff_design`
+makes the sets and :func:`maxdiff_analysis` scores the items.
 """
 
+from process_improve.sensory._conditional_logit import NoFiniteEstimateError
 from process_improve.sensory.analysis import (
     AnalysisResult,
     aggregate_to_product,
@@ -45,6 +49,7 @@ from process_improve.sensory.mam import (
     mixed_assessor_model,
     mixed_assessor_model_reml,
 )
+from process_improve.sensory.maxdiff import maxdiff_analysis, maxdiff_counts, maxdiff_design
 from process_improve.sensory.panel import PanelScorecard, apply_correction, panel_scorecard
 from process_improve.sensory.recipes import SENSORY_RECIPES
 from process_improve.sensory.validation import (
@@ -60,6 +65,7 @@ __all__ = [
     "ComparisonResult",
     "MAMRemlResult",
     "MAMResult",
+    "NoFiniteEstimateError",
     "PanelScorecard",
     "ValidationResult",
     "aggregate_to_product",
@@ -73,6 +79,9 @@ __all__ = [
     "dunnett_vs_control",
     "factorial_anova",
     "find_predictive_descriptors",
+    "maxdiff_analysis",
+    "maxdiff_counts",
+    "maxdiff_design",
     "mixed_assessor_model",
     "mixed_assessor_model_reml",
     "panel_scorecard",

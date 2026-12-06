@@ -54,6 +54,21 @@ Relating the panel to the product
    :members:
    :show-inheritance:
 
+Best-worst scaling (MaxDiff)
+----------------------------
+
+Each respondent sees a few items at a time and picks the best and the worst.
+:func:`~process_improve.sensory.maxdiff.maxdiff_design` makes the sets,
+:func:`~process_improve.sensory.maxdiff.maxdiff_counts` counts the picks, and
+:func:`~process_improve.sensory.maxdiff.maxdiff_analysis` fits the maximum-difference model.
+
+.. automodule:: process_improve.sensory.maxdiff
+   :members:
+   :show-inheritance:
+
+.. autoexception:: process_improve.sensory._conditional_logit.NoFiniteEstimateError
+   :show-inheritance:
+
 Recipes and agent-callable tools
 --------------------------------
 

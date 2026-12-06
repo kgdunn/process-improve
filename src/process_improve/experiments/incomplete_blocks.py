@@ -733,28 +733,33 @@ def _is_bibd(blocks: _Blocks, v: int, k: int, concurrences: int) -> bool:
 
 
 def _in_positions(blocks: _Blocks) -> _Blocks:
-    """Order each block's treatments so that each treatment is equally often in each position.
+    """Order each block's treatments so that each treatment is as equally often in each position as its runs allow.
 
-    Each treatment's appearances are split into groups of k, one node of a bipartite graph per
-    group: every block and every group then has k edges, and a k-regular bipartite graph is k
-    perfect matchings (Konig, 1916). Each matching found and taken out leaves the graph regular,
-    so the next one exists; the j-th gives each block its treatment in position j.
+    Each treatment's appearances are split into groups of at most k, one node of a bipartite graph per
+    group, so every block has k edges and every group at most k. A bipartite graph of largest degree k
+    splits into k matchings (Konig, 1916), and each of them covers every node of degree k. So a matching
+    that covers the blocks and the full groups exists; taking it out leaves the largest degree k - 1, so
+    the next one exists. The j-th matching gives each block its treatment in position j. A treatment run r
+    times is then in each position floor(r / k) or ceil(r / k) times: r / k times each when k divides r.
     """
     k = len(blocks[0])
     groups: list[int] = []  # the treatment of each group
-    edges = np.zeros((len(blocks), len(blocks)), dtype=int)  # block by group
     count: dict[int, int] = {}  # each treatment's appearances so far
     group_of: dict[int, int] = {}  # each treatment's group being filled
+    pairs: list[tuple[int, int]] = []  # block and group of each appearance
     for i, block in enumerate(blocks):
         for t in block:
             if count.get(t, 0) % k == 0:
                 group_of[t] = len(groups)
                 groups.append(t)
-            edges[i, group_of[t]] = 1
+            pairs.append((i, group_of[t]))
             count[t] = count.get(t, 0) + 1
+    edges = np.zeros((len(blocks), len(groups)), dtype=int)  # block by group; at least as many groups as blocks
+    edges[tuple(zip(*pairs, strict=True))] = 1
     ordered: list[list[int]] = [[] for _ in blocks]
-    for _ in range(k):
-        rows, columns = linear_sum_assignment(edges, maximize=True)
+    for degree in range(k, 0, -1):  # the largest degree left
+        full = edges.sum(axis=0) == degree
+        rows, columns = linear_sum_assignment(edges * (1 + full), maximize=True)  # most edges, then most full groups
         for i, j in zip(rows, columns, strict=True):
             ordered[i].append(groups[j])
         edges[rows, columns] = 0
