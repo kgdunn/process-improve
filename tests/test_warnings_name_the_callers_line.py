@@ -482,6 +482,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         r"zero range and substituted 1\.0",
     ),
     # Designed experiments: generating and reading a design
+    "Design: a fraction replaced by one that splits into the blocks": (
+        lambda: generate_design(_coded("ABCDE"), "fractional_factorial", n_blocks=8),
+        r"cannot be split into 8 blocks",
+    ),
     "Design: blocks of a CCD's cube that confound an interaction": (
         lambda: generate_design(_coded("ABCD"), "ccd", n_blocks=5),
         r"confounds .+ with blocks",
