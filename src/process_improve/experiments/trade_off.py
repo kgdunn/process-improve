@@ -26,8 +26,10 @@ process_improve.experiments.evaluate.evaluate_design : evaluates one you have.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
+import operator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from string import ascii_lowercase, ascii_uppercase
@@ -226,6 +228,88 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
     return _search_minimum_aberration(n_base, n_factors)
 
 
+@lru_cache(maxsize=256)
+def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks: int) -> tuple[str, ...]:
+    """Find the generators of least aberration among the ``2^(k-p)`` designs that split into ``n_blocks`` blocks.
+
+    A design of ``2^m`` runs splits into ``2^b`` blocks, with no main effect confounded with them, when
+    ``2^b - 1`` of its columns hold no factor and are closed under multiplication: the block contrasts. Those
+    are the words on which ``r = m - b`` sums of base factors (modulo 2) all vanish. Up to the order of the base
+    factors, the first ``r`` of them each appear in one sum of their own, and each of the other ``b`` in a
+    set of the sums that is not empty. For each such choice, an extra factor can take any word on which the
+    sums do not all vanish, and the minimum-aberration search of :func:`minimum_aberration_generators` runs
+    over those words. The best fraction over the choices is returned, the first of them when several tie.
+
+    The fraction is chosen for its aberration alone. The words to confound with blocks are then chosen
+    within it, as for any fraction (:func:`~process_improve.experiments._blocking.confounding_blocks`).
+
+    Parameters
+    ----------
+    n_runs : int
+        Number of runs; must be a power of two.
+    n_factors : int
+        Number of factors, greater than ``log2(n_runs)``.
+    n_blocks : int
+        Number of blocks, a power of two.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Generators such as ``("E=ABC",)``.
+
+    Raises
+    ------
+    ValueError
+        If *n_runs* or *n_blocks* is not a power of two, if the design is not fractional, or if no fraction
+        splits so: the block contrasts take ``n_blocks - 1`` columns, which leaves ``n_runs - n_blocks`` for
+        the factors.
+    SearchLimitError
+        A subclass of ``ValueError``: such fractions exist, but there are too many to score.
+
+    Examples
+    --------
+    Five factors in 16 runs are a resolution V design, which does not split into 8 blocks of 2 runs.
+    The resolution IV fraction does:
+
+    >>> minimum_aberration_generators(16, 5)
+    ('E=ABCD',)
+    >>> blocked_minimum_aberration_generators(16, 5, 8)
+    ('E=ABC',)
+    """
+    n_base = _check_runs(n_runs)
+    n_extra = n_factors - n_base
+    if n_extra <= 0:
+        raise ValueError(f"{n_factors} factors in {n_runs} runs is not a fractional factorial.")
+    if n_blocks < 2 or n_blocks & (n_blocks - 1):
+        raise ValueError(f"A two-level factorial splits into 2, 4, 8, ... blocks; got n_blocks={n_blocks}.")
+    if n_factors > n_runs - n_blocks:
+        raise ValueError(
+            f"No fraction of {n_factors} factors in {n_runs} runs splits into {n_blocks} blocks without confounding "
+            f"a main effect with blocks: the blocks take {n_blocks - 1} of the {n_runs - 1} columns, which leaves "
+            f"{n_runs - n_blocks} for the factors. Use fewer blocks or a larger design."
+        )
+    b = n_blocks.bit_length() - 1
+    r = n_base - b
+    letters = _factor_names(n_base)
+    words = _candidate_words(n_base)
+    choices = []  # each leaves n_runs - n_blocks words clear, the base factors among them: enough for the factors
+    for sums in itertools.combinations_with_replacement(range(1, 2**r), b):
+        tails = dict(zip(letters, [*(1 << i for i in range(r)), *sums], strict=True))
+        choices.append([word for word in words if functools.reduce(operator.xor, (tails[c] for c in word))])
+    n_sets = sum(math.comb(len(clear), n_extra) for clear in choices)
+    if n_sets > _MAX_CANDIDATE_SETS:
+        raise SearchLimitError(
+            f"Fractions of {n_factors} factors in {n_runs} runs that split into {n_blocks} blocks exist, but the "
+            f"search for the best of them would have to score {n_sets:,} generator sets, above the limit of "
+            f"{_MAX_CANDIDATE_SETS:,}. Supply the generators and the block generators yourself, via the "
+            "`generators` and `block_generators` arguments of `generate_design`."
+        )
+    # shortcut: fractions that tie on aberration are not compared by the blocks they allow; upgrade when a
+    # case is found where two such fractions differ in the interactions their best blocks confound.
+    found = [_search_minimum_aberration(n_base, n_factors, clear) for clear in choices]
+    return min(found, key=lambda generators: _word_counts(n_base, generators))
+
+
 def _krawtchouk(n_factors: int) -> np.ndarray:
     """Return ``K[w, j]``, the Krawtchouk polynomial of degree ``j`` at ``w`` for length ``n_factors``.
 
@@ -256,8 +340,10 @@ def _word_counts(n_base: int, generators: Sequence[str]) -> list[int]:
     return [sum(int(kraw[w, j]) for w in weights) >> n_base for j in range(len(masks) + 1)]
 
 
-def _search_minimum_aberration(n_base: int, n_factors: int) -> tuple[str, ...]:
+def _search_minimum_aberration(n_base: int, n_factors: int, candidates: list[str] | None = None) -> tuple[str, ...]:
     """Score every generator set of ``2^(k-p)`` with ``k = n_factors`` and ``k - p = n_base``; return the best.
+
+    The extra factors take their words from ``candidates``, or from every interaction of the base factors.
 
     The columns of the design are vectors of ``n_base`` bits, one per base factor, and its defining words are the
     words of the dual of the code they span. By the MacWilliams identities the number of words of each length
@@ -268,7 +354,7 @@ def _search_minimum_aberration(n_base: int, n_factors: int) -> tuple[str, ...]:
     ``itertools.combinations`` over :func:`_candidate_words`, and the first set with the smallest word-length
     pattern is kept, so ties go to the shorter, alphabetically earlier generators.
     """
-    candidates = _candidate_words(n_base)
+    candidates = _candidate_words(n_base) if candidates is None else candidates
     letters = _factor_names(n_base)
     n_extra = n_factors - n_base
     vectors = np.arange(1, 2**n_base)

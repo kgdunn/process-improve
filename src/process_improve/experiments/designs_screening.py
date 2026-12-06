@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._blocking import block_tails
 from process_improve.experiments._classical import fracfact, pbdesign
 from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
@@ -281,6 +282,7 @@ def dispatch_fractional_factorial(
     resolution: int | None = None,
     generators: list[str] | None = None,
     n_runs: int | None = None,
+    n_blocks: int | None = None,
 ) -> tuple[np.ndarray, dict]:
     """Generate a 2-level fractional factorial design.
 
@@ -300,13 +302,20 @@ def dispatch_fractional_factorial(
     n_runs : int or None
         Runs of the fraction, a power of two: the minimum-aberration fraction of that size
         (#956). With *resolution*, the fraction must reach it. Ignored with *generators*.
+    n_blocks : int or None
+        Blocks the design is to be split into, 2, 4, 8, ... (#1593). When the fraction chosen
+        above cannot be split so without confounding a main effect with blocks, and another
+        fraction of its size can, the design is the one of least aberration among those, and
+        a ``UserWarning`` names both. Its resolution can be lower; with *resolution* it must
+        still reach it. Ignored with *generators*.
 
     Returns
     -------
     tuple[np.ndarray, dict]
         Coded design matrix (-1 / +1) and metadata dict with keys
         ``"generators_used"``, ``"defining_relation"`` and ``"resolution"``, the
-        resolution the design achieves. A word of the defining relation that is -1 on
+        resolution the design achieves, and ``"fraction_note"`` when the fraction was chosen
+        for the blocks. A word of the defining relation that is -1 on
         every run (from a negated generator such as ``"D=-AB"``) is written ``"I=-ABD"``.
         A defining relation of more than 1023 words (more than ten generators) is not
         listed: ``"defining_relation_note"`` says so, and :func:`defining_relation` lists it.
@@ -315,12 +324,13 @@ def dispatch_fractional_factorial(
     ------
     ValueError
         If fewer than 3 factors are given without generators, if *resolution* is below 3
-        or above the number of factors, if *generators* or the *n_runs* fraction fall short
-        of *resolution*, or if no minimum-aberration fraction of *n_runs* runs is tabulated or
-        quick to search.
+        or above the number of factors, if *generators*, the *n_runs* fraction or the fraction
+        that splits into *n_blocks* blocks fall short of *resolution*, or if no minimum-aberration
+        fraction of *n_runs* runs is tabulated or quick to search.
     """
     factor_names = [f.name for f in factors]
     k = len(factors)
+    note = None
 
     if generators:
         derived_idx, rhs_indices = _parse_generators(factor_names, generators)
@@ -332,36 +342,22 @@ def dispatch_fractional_factorial(
             for lhs, (rhs, negated) in zip(derived_idx, rhs_indices, strict=True)
         ]
     else:
-        if k < 3:
-            raise ValueError(f"A fractional factorial needs at least 3 factors, got {k}; use a full factorial.")
-        if resolution is not None and not 3 <= resolution <= k:
-            raise ValueError(
-                f"A fractional factorial in {k} factors has a resolution from 3 to {k} (the half fraction); "
-                f"got resolution={resolution}. Use a full factorial for more."
-            )
-        if n_runs is not None:
-            parsed = _fraction_of_size(k, n_runs)
-        elif resolution is None:  # the half fraction
-            parsed = [(k - 1, list(range(k - 1)))]
-        else:
-            parsed = _minimum_aberration_generators(k, resolution)
+        parsed = _fraction_without_generators(k, resolution, n_runs)
+        if n_blocks is not None:
+            parsed, note = _fraction_for_blocks(parsed, factor_names, n_blocks)
         signs = [1] * len(parsed)
         coded_matrix = _fracfact_from_indices(k, [lhs for lhs, _ in parsed], [(rhs, False) for _, rhs in parsed])
         generators_used = [_written_generator(lhs, rhs, False, factor_names) for lhs, rhs in parsed]
 
     words = _defining_word_masks(parsed, signs)
     achieved = min(mask.bit_count() for mask, _ in words)
-    if not generators and n_runs is not None and resolution is not None and achieved < resolution:
-        raise ValueError(
-            f"The {n_runs}-run fraction of {k} factors reaches resolution {achieved}, below the "
-            f"resolution={resolution} asked for. Give a larger budget or a lower resolution."
-        )
-    if generators and resolution is not None and achieved < resolution:
-        raise ValueError(
-            f"The generators {list(generators)} give a resolution-{achieved} design, below the resolution={resolution} "
-            "asked for. Pass either generators or resolution, or generators that reach the resolution."
-        )
+    if resolution is not None and achieved < resolution:  # a fraction sized by its resolution alone reaches it
+        blocks = None if note is None else n_blocks
+        raise ValueError(_short_of_resolution(k, len(coded_matrix), (resolution, achieved), generators, blocks))
     meta: dict = {"generators_used": generators_used, "resolution": achieved}
+    if note is not None:
+        warnings.warn(note, UserWarning, stacklevel=user_stacklevel())
+        meta["fraction_note"] = note
     if len(words) <= _MAX_LISTED_WORDS:
         meta["defining_relation"] = _listed_words(words, factor_names)
     else:
@@ -370,6 +366,83 @@ def dispatch_fractional_factorial(
             "defining_relation(design) lists them all."
         )
     return coded_matrix, meta
+
+
+def _fraction_without_generators(k: int, resolution: int | None, n_runs: int | None) -> list[_Generator]:
+    """Return the fraction of *k* factors that *n_runs* or *resolution* sizes; the half fraction with neither."""
+    if k < 3:
+        raise ValueError(f"A fractional factorial needs at least 3 factors, got {k}; use a full factorial.")
+    if resolution is not None and not 3 <= resolution <= k:
+        raise ValueError(
+            f"A fractional factorial in {k} factors has a resolution from 3 to {k} (the half fraction); "
+            f"got resolution={resolution}. Use a full factorial for more."
+        )
+    if n_runs is not None:
+        return _fraction_of_size(k, n_runs)
+    if resolution is None:
+        return [(k - 1, list(range(k - 1)))]
+    return _minimum_aberration_generators(k, resolution)
+
+
+def _short_of_resolution(
+    k: int, n_runs: int, resolutions: tuple[int, int], generators: list[str] | None, n_blocks: int | None
+) -> str:
+    """Say why a design reaches less than the resolution asked for: *resolutions* holds both, asked then reached.
+
+    The cause is the *generators* that were given, the *n_blocks* the fraction was chosen for, or the
+    number of runs.
+    """
+    resolution, achieved = resolutions
+    if generators:
+        return (
+            f"The generators {list(generators)} give a resolution-{achieved} design, below the resolution={resolution} "
+            "asked for. Pass either generators or resolution, or generators that reach the resolution."
+        )
+    if n_blocks is not None:
+        return (
+            f"No {n_runs}-run fraction of {k} factors both reaches resolution={resolution} and splits "
+            f"into {n_blocks} blocks without confounding a main effect with blocks: those that split reach "
+            f"resolution {achieved}. Give fewer blocks, a larger budget or a lower resolution."
+        )
+    return (
+        f"The {n_runs}-run fraction of {k} factors reaches resolution {achieved}, below the "
+        f"resolution={resolution} asked for. Give a larger budget or a lower resolution."
+    )
+
+
+def _fraction_for_blocks(
+    parsed: list[_Generator], factor_names: list[str], n_blocks: int
+) -> tuple[list[_Generator], str | None]:
+    """Return a fraction that splits into *n_blocks* blocks, and a note when it is not *parsed*.
+
+    *parsed* is kept when it splits with every main effect clear of the blocks, when *n_blocks* is not
+    2, 4, 8, ..., and when no fraction of its size splits so: the blocking then refuses the design in
+    its own words. Otherwise the fraction is the one of least aberration among those that split
+    (:func:`~process_improve.experiments.trade_off.blocked_minimum_aberration_generators`).
+    """
+    k = len(factor_names)
+    n_base = k - len(parsed)
+    n_runs = 2**n_base
+    words = [sum(1 << i for i in (lhs, *rhs)) for lhs, rhs in parsed]  # tails add up, so the generators' words do
+    if (
+        n_blocks < 2
+        or n_blocks & (n_blocks - 1)
+        or k > n_runs - n_blocks
+        or block_tails(k, n_base - n_blocks.bit_length() + 1, words) is not None
+    ):
+        return parsed, None
+    chosen = _as_indices(_trade_off().blocked_minimum_aberration_generators(n_runs, k, n_blocks))
+    was, now = (
+        ", ".join(_written_generator(lhs, rhs, False, factor_names) for lhs, rhs in fraction)
+        for fraction in (parsed, chosen)
+    )
+    resolutions = [min(mask.bit_count() for mask, _ in _defining_word_masks(fraction)) for fraction in (parsed, chosen)]
+    return chosen, (
+        f"The {n_runs}-run fraction of least aberration ({was}; resolution {resolutions[0]}) cannot be split into "
+        f"{n_blocks} blocks without confounding a main effect with blocks. The design is the fraction of least "
+        f"aberration among those that can: {now}; resolution {resolutions[1]}. Give fewer blocks or a larger "
+        "budget to keep the first fraction."
+    )
 
 
 def defining_relation(design: DesignResult) -> list[str]:

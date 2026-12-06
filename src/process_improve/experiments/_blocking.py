@@ -10,7 +10,10 @@ Two methods, chosen by the design:
   (the block contrasts) are then confounded with blocks, together with their aliases
   in a fraction. The words are chosen so that no block contrast is a main effect or
   aliased with one, then so that as few as possible are two-factor interactions, then
-  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997).
+  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). Where
+  the words are too many to score them all and those scored hold no such set, any set
+  that leaves the main effects clear is taken (:func:`block_tails`), so a design is
+  refused only when it has none.
 - **Portions** (central composite designs). The axial runs are a block of their own
   and the cube runs fill the others, split by confounding as above, each portion with
   its own center runs (Box and Hunter 1957). The blocks are then orthogonal to every
@@ -94,6 +97,77 @@ def _span(masks: list[int]) -> list[int]:
     return sorted(group)
 
 
+def _tail(word: int, tails: list[int]) -> int:
+    """Return the sum (modulo 2) of the tails of a word's letters."""
+    total = 0
+    for i in range(word.bit_length()):
+        if word >> i & 1:
+            total ^= tails[i]
+    return total
+
+
+def block_tails(k: int, r: int, relation: list[int]) -> list[int] | None:
+    """Give each of ``k`` factors a tail of ``r`` bits that defines blocks with every main effect clear, or None.
+
+    A regular two-level design of ``2**m`` runs splits into ``2**b`` blocks, with no main effect confounded
+    with them, when ``2**b - 1`` of its columns hold no factor and are closed under multiplication: the block
+    contrasts. Such a set is the columns on which ``r = m - b`` sums of factors (modulo 2) all vanish. A
+    factor's *tail* holds its coefficient in each sum, and a word's tail is the sum of its letters' tails. The
+    sums are those of columns when every word of ``relation`` (bit masks over the factors: the defining
+    relation, or its generators) has tail zero, and no factor is a block contrast when no tail is zero. The
+    block contrasts are then the words with tail zero that are not in the defining relation.
+
+    The search gives the factors their tails in turn and checks a word once its last letter has one. Any
+    change of the ``r`` sums into ``r`` others with the same common zeros keeps the blocks, so a tail is taken
+    from those the earlier tails span, or is the next unit tail: every set of blocks is then met once, and
+    None says that there is none.
+    """
+    due = [[word for word in relation if word.bit_length() - 1 == i] for i in range(k)]
+    tails: list[int] = []
+
+    def assign(i: int, rank: int) -> bool:
+        if i == k:
+            return True
+        for new in [*range(1, 2**rank), *([1 << rank] if rank < r else [])]:
+            tails.append(new)
+            if not any(_tail(word, tails) for word in due[i]) and assign(i + 1, max(rank, new.bit_length())):
+                return True
+            tails.pop()
+        return False
+
+    return tails if assign(0, 0) else None
+
+
+def _any_clear_words(pool: list[int], n_runs: int, k: int, n_blocks: int, subgroup: list[int]) -> list[int]:
+    """Return words of ``pool`` that split a design of ``n_runs`` runs into ``n_blocks`` blocks, main effects clear.
+
+    They are the first words of the pool, independent of each other and of the defining relation, among the
+    block contrasts that :func:`block_tails` finds. With blocks of two runs there is one such set of
+    contrasts; with larger blocks there can be several, and this one is not chosen for the interactions it
+    confounds.
+
+    Raises
+    ------
+    ValueError
+        If no set of words splits the design so.
+    """
+    b = n_blocks.bit_length() - 1
+    n_base = k - (len(subgroup).bit_length() - 1)
+    tails = block_tails(k, n_base - b, subgroup[1:])
+    if tails is None:
+        raise ValueError(
+            f"Every way of splitting this {n_runs}-run design into {n_blocks} blocks confounds a main effect "
+            "with blocks; use fewer blocks or a larger design."
+        )
+    words: list[int] = []
+    spanned = set(subgroup)
+    for word in pool:
+        if len(words) < b and word not in spanned and not _tail(word, tails):
+            words.append(word)
+            spanned |= {s ^ word for s in spanned}
+    return words
+
+
 def defining_subgroup(signs: np.ndarray) -> list[int]:
     """Words (bit masks over the columns) whose product is constant over every run of a two-level design."""
     n, k = signs.shape
@@ -149,8 +223,9 @@ def confounding_blocks(
     if generators is not None:
         return _blocking_from_words(design, _given_generators(generators, names, b, subgroup), names, subgroup)
 
-    pool = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
-    pool.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
+    clear = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
+    clear.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
+    pool = clear
     while len(pool) > b and _n_choose(len(pool), b) > _MAX_GENERATOR_SETS:
         pool = pool[: max(b, int(len(pool) * 0.8))]
 
@@ -165,13 +240,9 @@ def confounding_blocks(
         key = (lengths.count(2), [-length for length in lengths])
         if best_key is None or key < best_key:
             best, best_key = candidate, key
-    if best is None:
-        raise ValueError(
-            f"Every way of splitting this {len(corners)}-run design into {n_blocks} blocks confounds a main effect "
-            "with blocks; use fewer blocks or a larger design."
-        )
-
-    return _blocking_from_words(design, list(best), names, subgroup)
+    # The scored words are not every word when there are many: with no set among them, look for any split.
+    words = _any_clear_words(clear, len(corners), k, n_blocks, subgroup) if best is None else list(best)
+    return _blocking_from_words(design, words, names, subgroup)
 
 
 def _blocking_from_words(design: np.ndarray, words: list[int], names: list[str], subgroup: list[int]) -> Blocking:

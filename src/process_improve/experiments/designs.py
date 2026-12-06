@@ -116,6 +116,7 @@ def _dispatch_fractional_factorial(
         resolution=kwargs.get("resolution"),
         generators=kwargs.get("generators"),
         n_runs=kwargs.get("fraction_runs"),
+        n_blocks=kwargs.get("blocks"),
     )
 
 
@@ -1211,7 +1212,12 @@ def generate_design(  # noqa: PLR0913
     n_blocks : int or None
         Number of blocks the runs are made in (days, batches, raw-material lots), with
         a ``Block`` column on the design. A regular two-level factorial confounds chosen
-        interactions with the blocks. A CCD puts its axial runs in a block of their own
+        interactions with the blocks. A fractional factorial whose fraction cannot be split
+        so, with every main effect clear of the blocks, takes the fraction of least
+        aberration, of the same number of runs, that can: five factors in 16 runs and 8
+        blocks are ``E=ABC``, of resolution IV. A ``UserWarning`` and
+        ``metadata["fraction_note"]`` name both fractions; with *resolution*, the fraction
+        must still reach it, and *generators* are never replaced. A CCD puts its axial runs in a block of their own
         and its cube runs in the others (``n_blocks`` 2, 3, 5, ...), the cube split by
         confounding as a factorial is; without *alpha* it takes the axial distance at
         which the blocks are orthogonal to every model term, squares included
