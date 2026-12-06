@@ -11,9 +11,8 @@ that maximise the *expected log-determinant* of the information matrix, the Baye
 of Chaloner and Verdinelli (1995). A prior that is one number per parameter gives the locally
 D-optimal design for those values.
 
-The information of one run
---------------------------
-With mean :math:`\mu(x, \theta)` and variance function :math:`v(\mu)`, a run at :math:`x` adds
+**The information of one run.** With mean :math:`\mu(x, \theta)` and variance function
+:math:`v(\mu)`, a run at :math:`x` adds
 
 .. math::
 
@@ -22,17 +21,18 @@ With mean :math:`\mu(x, \theta)` and variance function :math:`v(\mu)`, a run at 
 to the information matrix: :math:`v = 1` for a normal response with constant variance (the
 variance multiplies every design's determinant alike, so it does not change the design),
 :math:`v = \mu (1 - \mu)` for a binomial response and :math:`v = \mu` for a Poisson response.
-The derivatives are central differences, exact to about ten digits.
+The derivatives are complex-step derivatives, exact to rounding; a model that does not take
+complex numbers gets central differences.
 
-How good the design is
-----------------------
-The criterion is concave in the fraction of the runs placed at each point, so the general
-equivalence theorem bounds how far any design is from the best one: with
+**How good the design is.** The criterion is concave in the fraction of the runs placed at each
+point, so the general equivalence theorem bounds how far any design is from the best one. With
 :math:`d(x) = \mathrm{E}_\theta[g^{\mathsf T} M(\theta)^{-1} g]`, where :math:`g` is the
-derivative divided by :math:`\sqrt{v}` and :math:`M` the information of all the runs, the
-expected log-determinant is within :math:`n (\max_x d(x) - \bar d)` of the best possible, with
-:math:`\bar d` the mean of :math:`d` over the :math:`n` runs the function chose. The function
-reports that bound as a D-efficiency.
+derivative divided by :math:`\sqrt{v}` and :math:`M` the information of all the runs, no
+:math:`n` runs have an expected log-determinant more than :math:`n (\max_x d(x) - \bar d)` above
+that of the chosen runs, with :math:`\bar d` the mean of :math:`d` over them. The same holds
+from any other division of the runs over their settings, and the function takes the smaller of
+two such limits: from the runs as they are, and from fractions re-weighted towards the best ones
+on the same settings. It reports the result as a D-efficiency.
 
 References
 ----------
