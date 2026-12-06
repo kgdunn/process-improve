@@ -584,6 +584,9 @@ def test_whole_units_empty_a_setting_that_holds_almost_nothing() -> None:
     assert counts.sum() == 12
     assert (counts >= 1).all()
     assert len(settings) == len(counts) < 5
+    # The settings that the search moved to the same place are one setting of the plan.
+    gaps = np.abs(settings[:, None, 0] - settings[None, :, 0])[~np.eye(len(settings), dtype=bool)]
+    assert gaps.min() > 0.01
     # More settings than units: the three that hold the most.
     settings, counts = life._whole_units(test, coded, fractions, 3, "quantile_variance")
     assert counts.sum() == 3

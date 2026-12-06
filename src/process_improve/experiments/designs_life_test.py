@@ -738,7 +738,8 @@ def _whole_units(
     """Return the settings and the whole number of units at each, from the best fractions.
 
     Each setting starts with one unit and the rest are divided by largest remainders. Then one unit at a time
-    moves between two settings, and the settings move, while that lowers the loss.
+    moves between two settings, and the settings move, while that lowers the loss. Settings that have moved to
+    the same place are joined.
     """
     order = np.argsort(-fractions)[:n_units]
     coded, fractions = coded[order], fractions[order] / fractions[order].sum()
@@ -764,7 +765,8 @@ def _whole_units(
                 moves.append((loss(coded, trial), giver, taker))
         after, giver, taker = min(moves, default=(math.inf, 0, 0))
         if not after < loss(coded, counts) - _GAIN:
-            return coded[counts > 0], counts[counts > 0]
+            settings, fractions = _joined(coded, counts / n_units)
+            return settings, np.rint(fractions * n_units).astype(int)
         counts[giver] -= 1
         counts[taker] += 1
 
