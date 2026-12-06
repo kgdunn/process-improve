@@ -1,0 +1,651 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+r"""Optimal designs for a model that is nonlinear in its parameters.
+
+For a model such as a rate law, a dose-response curve or a logistic model for a pass/fail
+response, how much a run tells about the parameters depends on the parameters themselves. The
+runs that are best for one set of parameter values are poor for another, so a design needs a
+statement of what is known about the parameters before the first run.
+
+:func:`nonlinear_design` takes that statement as a prior for each parameter and chooses the runs
+that maximise the *expected log-determinant* of the information matrix, the Bayesian D-criterion
+of Chaloner and Verdinelli (1995). A prior that is one number per parameter gives the locally
+D-optimal design for those values.
+
+**The information of one run.** With mean :math:`\mu(x, \theta)` and variance function
+:math:`v(\mu)`, a run at :math:`x` adds
+
+.. math::
+
+    \frac{1}{v(\mu)} \frac{\partial \mu}{\partial \theta} \frac{\partial \mu}{\partial \theta}^{\mathsf T}
+
+to the information matrix: :math:`v = 1` for a normal response with constant variance (the
+variance multiplies every design's determinant alike, so it does not change the design),
+:math:`v = \mu (1 - \mu)` for a binomial response and :math:`v = \mu` for a Poisson response.
+The derivatives are complex-step derivatives, exact to rounding; a model that does not take
+complex numbers gets central differences.
+
+**How good the design is.** The criterion is concave in the fraction of the runs placed at each
+point, so the general equivalence theorem bounds how far any design is from the best one. With
+:math:`d(x) = \mathrm{E}_\theta[g^{\mathsf T} M(\theta)^{-1} g]`, where :math:`g` is the
+derivative divided by :math:`\sqrt{v}` and :math:`M` the information of all the runs, no
+:math:`n` runs have an expected log-determinant more than :math:`n (\max_x d(x) - \bar d)` above
+that of the chosen runs, with :math:`\bar d` the mean of :math:`d` over them. The same holds
+from any other division of the runs over their settings, and the function takes the smaller of
+two such limits: from the runs as they are, and from fractions re-weighted towards the best ones
+on the same settings. It reports the result as a D-efficiency.
+
+References
+----------
+Atkinson, A. C., Donev, A. N. and Tobias, R. D. (2007), *Optimum Experimental Designs, with SAS*,
+Oxford University Press.
+Chaloner, K. and Verdinelli, I. (1995), "Bayesian experimental design: a review", *Statistical
+Science* 10(3), 273-304.
+"""
+
+from __future__ import annotations
+
+import ast
+import itertools
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from numbers import Real
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize
+from scipy.special import ndtri
+from scipy.stats import qmc
+
+from process_improve._random import check_random_state
+from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH
+from process_improve.experiments.designs_constrained import _FUNCTIONS, _compile, _shown, factor_lookup
+from process_improve.experiments.factor import Factor, FactorType
+
+#: The variance of each response as a function of its mean.
+RESPONSES: dict[str, Callable[[np.ndarray], np.ndarray]] = {
+    "normal": np.ones_like,
+    "binomial": lambda mean: mean * (1.0 - mean),
+    "poisson": lambda mean: mean,
+}
+
+#: The quantile function of each prior, as a function of its two numbers and a probability.
+DISTRIBUTIONS: dict[str, tuple[tuple[str, str], Callable[[float, float, np.ndarray], np.ndarray]]] = {
+    "normal": (("mean", "sd"), lambda mean, sd, u: mean + sd * ndtri(u)),
+    "lognormal": (("median", "sd_log"), lambda median, sd_log, u: median * np.exp(sd_log * ndtri(u))),
+    "uniform": (("low", "high"), lambda low, high, u: low + (high - low) * u),
+}
+
+#: The prior is integrated over ``2 ** _QUADRATURE_POWER`` parameter values, each with the same weight.
+_QUADRATURE_POWER = 8
+#: The number of random designs the search starts from, and the number of parameter values they are climbed on.
+_N_STARTS = 8
+_COARSE = 32
+#: A line search evaluates this many values, then the same number between the best one's neighbours.
+_GRID = 17
+_ROUNDS = 2
+#: The exchange stops when a pass over the runs raises the criterion by less than this.
+_COARSE_GAIN = 1e-6
+#: Runs within this fraction of each factor's range are one support point, if moving them as one loses less
+#: than ``_GAIN`` of the criterion.
+_SAME_SETTING = 1e-3
+_GAIN = 1e-9
+#: The largest ``d(x)`` is searched from the best ``_N_PEAKS`` of this many random settings.
+_BOUND_SAMPLE = 2048
+_N_PEAKS = 4
+#: The number of multiplicative steps that move the runs' fractions towards the best ones on the same settings.
+_REWEIGHTS = 200
+#: What a singular design scores in the joint search, in place of minus infinity.
+_SINGULAR = 1e8
+#: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
+#: the machine precision for a central difference, and a step too small to round for the complex-step derivative.
+_STEP = float(np.finfo(float).eps) ** (1.0 / 3.0)
+_TINY = 1e-20
+#: The two derivatives are compared at ``2 ** _PROBE_POWER`` settings spread over the region.
+_PROBE_POWER = 4
+#: The largest condition number of a scaled information matrix whose parameters all count as estimable.
+_MAX_CONDITION = 1e12
+
+_Mean = Callable[[np.ndarray, np.ndarray], np.ndarray]
+
+
+@dataclass(frozen=True)
+class _Problem:
+    """What the search needs: the region, the parameter values of the prior, and the model."""
+
+    factors: list[str]
+    low: np.ndarray
+    high: np.ndarray
+    parameters: list[str]
+    values: np.ndarray  # one row per parameter value of the prior, each with the same weight
+    mean: _Mean
+    response: str
+    complex_step: bool = False
+
+    def gradients(self, coded: np.ndarray) -> np.ndarray:
+        """Return, per setting and parameter value, the mean's derivatives over the square root of the variance.
+
+        ``coded`` holds one setting per row, each factor from 0 at its low to 1 at its high. The outer product of
+        one row of the result is the information that one run at that setting adds.
+        """
+        settings = self.low + coded * (self.high - self.low)
+        mean = self.mean(settings, self.values)
+        self._check_means(settings, mean)
+        slopes = self.slopes(settings)
+        if not np.isfinite(slopes).all():
+            raise ValueError(self._at(settings, ~np.isfinite(slopes).all(axis=2), "has no finite derivative"))
+        return slopes / np.sqrt(RESPONSES[self.response](mean))[:, :, None]
+
+    def slopes(self, settings: np.ndarray) -> np.ndarray:
+        """Return the derivative of the mean with respect to each parameter, per setting and parameter value.
+
+        The complex-step derivative, the imaginary part of the mean at a parameter moved by a tiny imaginary
+        amount, has no subtraction and so no rounding error. Central differences serve a model that does not
+        take complex numbers.
+        """
+        size = np.abs(self.values).max(axis=0)
+        size[size == 0.0] = 1.0
+        slopes = np.empty((len(settings), len(self.values), len(self.parameters)))
+        for j in range(len(self.parameters)):
+            if self.complex_step:
+                moved = self.values.astype(complex)
+                moved[:, j] += 1j * _TINY * size[j]
+                slopes[:, :, j] = self.mean(settings, moved).imag / (_TINY * size[j])
+            else:
+                shift = np.zeros_like(self.values)
+                shift[:, j] = _STEP * size[j]
+                up, down = self.mean(settings, self.values + shift), self.mean(settings, self.values - shift)
+                slopes[:, :, j] = (up - down) / (2.0 * _STEP * size[j])
+        return slopes
+
+    def _check_means(self, settings: np.ndarray, mean: np.ndarray) -> None:
+        bad = ~np.isfinite(mean)
+        needs = ""
+        if self.response == "binomial":
+            bad |= (mean <= 0.0) | (mean >= 1.0)
+            needs = " A binomial response needs a probability between 0 and 1."
+        elif self.response == "poisson":
+            bad |= mean <= 0.0
+            needs = " A Poisson response needs a mean above 0."
+        if bad.any():
+            row, column = np.argwhere(bad)[0]
+            raise ValueError(self._at(settings, bad, f"gives a mean of {mean[row, column]:g}", needs))
+
+    def _at(self, settings: np.ndarray, bad: np.ndarray, problem: str, needs: str = "") -> str:
+        row, column = np.argwhere(bad)[0]
+        where = ", ".join(f"{name}={value:g}" for name, value in zip(self.factors, settings[row], strict=True))
+        values = ", ".join(
+            f"{name}={value:g}" for name, value in zip(self.parameters, self.values[column], strict=True)
+        )
+        return (
+            f"The model {problem} at {where} with the parameters {values}.{needs} Change the factors' ranges, the "
+            "priors or the model so that it is defined over the whole region and prior."
+        )
+
+
+def nonlinear_design(
+    model: str | Callable[..., Any],
+    factors: Sequence[Factor],
+    parameter_priors: Mapping[str, float | Mapping[str, Any]] | pd.DataFrame,
+    n_runs: int,
+    response: str = "normal",
+    fixed_runs: pd.DataFrame | None = None,
+    random_state: int | np.random.Generator | None = None,
+) -> dict[str, Any]:
+    r"""Choose the runs that tell the most about the parameters of a nonlinear model.
+
+    The runs maximise the expected log-determinant of the information matrix over the prior for
+    the parameters: the Bayesian D-criterion. One number per parameter gives the locally D-optimal
+    design for those values.
+
+    Parameters
+    ----------
+    model : str or callable
+        The mean of the response. A string is an expression in the factors' and parameters' names,
+        such as ``"v_max * substrate / (k_m + substrate)"``, with numbers, ``+ - * / **`` and the
+        functions ``abs``, ``sqrt``, ``exp``, ``log`` and ``log10``. A callable is called with one
+        keyword argument per factor and per parameter, each a numpy array, and returns the mean as
+        an array that broadcasts against them; it must use numpy's functions. For a binomial
+        response the mean is the probability of a success; for a Poisson response it is the
+        expected count. A constant that is known goes in the model as a number.
+    factors : sequence of Factor
+        The continuous factors, each with its ``low`` and ``high``. The runs lie between them.
+    parameter_priors : mapping or pandas.DataFrame
+        What is known about each parameter the runs are to estimate, by name:
+
+        - a number: the best guess of the value, taken as exact;
+        - ``{"distribution": "normal", "mean": ..., "sd": ...}``;
+        - ``{"distribution": "lognormal", "median": ..., "sd_log": ...}``, for a parameter that is
+          positive, where ``sd_log`` is the standard deviation of its natural logarithm;
+        - ``{"distribution": "uniform", "low": ..., "high": ...}``.
+
+        The priors are independent of each other. A ``DataFrame`` gives the prior as a table of
+        parameter values instead, one column per parameter and one row per value, each row with
+        the same weight: draws from a prior whose parameters are correlated, or from the
+        approximate posterior distribution of a fit.
+    n_runs : int
+        The number of runs to choose. With ``fixed_runs``, the two together number at least the
+        parameters.
+    response : {"normal", "binomial", "poisson"}
+        The distribution of the response. ``"normal"`` has the same variance at every run.
+    fixed_runs : pandas.DataFrame, optional
+        Runs that are made already, with one column per factor; other columns are not read. The
+        design adds ``n_runs`` to them, and the criterion is that of all the runs together. To
+        augment a design, fit the model to its runs, give the estimates and their uncertainty as
+        ``parameter_priors``, and the runs as ``fixed_runs``.
+    random_state : int, numpy.random.Generator or None
+        Seeds the designs the search starts from, and the run order.
+
+    Returns
+    -------
+    dict
+        ``design``
+            The ``n_runs`` chosen runs, one column per factor, in a random order.
+        ``support_points``
+            The distinct settings of ``design``, with the number of runs at each in ``n_runs``.
+        ``expected_log_determinant``
+            The criterion: the mean, over the prior, of the log-determinant of the information
+            matrix of ``fixed_runs`` and ``design`` together. For a normal response it is in units
+            of the response's variance.
+        ``d_efficiency_lower_bound``
+            A lower bound on the D-efficiency of ``design`` against the best choice of the
+            ``n_runs``: ``exp(-gap / p)``, with ``p`` the number of parameters and ``gap`` the
+            most that the expected log-determinant could still rise. It compares with a design
+            that may place any fraction of the runs at a point, so a design of a few runs can be
+            the best there is and still be below 1.
+        ``parameters``
+            The names of the parameters.
+
+    Raises
+    ------
+    ValueError
+        For a model that cannot be read, a name used twice, a factor that is not continuous, a
+        prior that is not one of the forms above, a mean that is not finite (or not a valid
+        probability or count) somewhere in the region, too few runs, or parameters that the runs
+        cannot tell apart.
+
+    Notes
+    -----
+    A distribution is integrated over 256 parameter values with equal weights, at the points of a
+    Sobol sequence passed through the prior's quantile function. Pass a ``DataFrame`` of parameter
+    values to use an integration rule of your own.
+
+    The search is a coordinate exchange from several random designs. It finds a local optimum;
+    ``d_efficiency_lower_bound`` says how far from the best design that can be.
+
+    Examples
+    --------
+    The Michaelis-Menten model has its locally D-optimal runs at the highest concentration and at
+    ``k_m * high / (2 * k_m + high)``:
+
+    >>> from process_improve.experiments import Factor, nonlinear_design
+    >>> result = nonlinear_design(
+    ...     "v_max * substrate / (k_m + substrate)",
+    ...     [Factor(name="substrate", low=0, high=10)],
+    ...     {"v_max": 2.0, "k_m": 1.5},
+    ...     n_runs=4,
+    ...     random_state=0,
+    ... )
+    >>> result["support_points"].round(3)
+       substrate  n_runs
+    0      1.154       2
+    1     10.000       2
+    >>> round(result["d_efficiency_lower_bound"], 3)
+    1.0
+    """
+    if response not in RESPONSES:
+        raise ValueError(f"response must be one of {', '.join(map(repr, RESPONSES))}; got {response!r}.")
+    names, low, high = _region(factors)
+    parameters, values = _parameter_values(parameter_priors)
+    clash = sorted(set(names) & set(parameters))
+    if clash:
+        raise ValueError(f"{', '.join(map(_shown, clash))} names both a factor and a parameter. Rename one of them.")
+    problem = _with_exact_slopes(
+        _Problem(names, low, high, parameters, values, _mean(model, names, parameters), response)
+    )
+    fixed = _fixed_settings(fixed_runs, names)
+    n_runs = _check_n_runs(n_runs, len(fixed), len(parameters))
+    rng = check_random_state(random_state)
+
+    ranges = high - low
+    fixed_coded = (fixed - low) / ranges
+    fixed_information = (
+        _information(problem.gradients(fixed_coded))
+        if len(fixed)
+        else np.zeros((len(values), len(parameters), len(parameters)))
+    )
+    coded = _search(problem, n_runs, fixed_information, rng)
+    gradients = problem.gradients(coded)
+    information = fixed_information + _information(gradients)
+    _check_estimable(information, parameters)
+
+    support, counts = np.unique(coded, axis=0, return_counts=True)
+    return {
+        "design": pd.DataFrame(low + rng.permutation(coded) * ranges, columns=names),
+        "support_points": pd.DataFrame(low + support * ranges, columns=names).assign(n_runs=counts),
+        "expected_log_determinant": float(_expected_log_determinant(information)),
+        "d_efficiency_lower_bound": _efficiency_bound(problem, coded, fixed_information, rng),
+        "parameters": parameters,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 1. The inputs
+# ---------------------------------------------------------------------------
+
+
+def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Return the factors' names and their low and high settings."""
+    if not factors:
+        raise ValueError("Give at least one factor.")
+    for factor in factors:
+        if factor.type != FactorType.continuous or factor.levels is not None:
+            raise ValueError(
+                f"Factor {factor.name!r} is not a continuous factor with a low and a high; a nonlinear design "
+                "varies continuous factors only."
+            )
+    names = [factor.name for factor in factors]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Two factors have the same name: {names}.")
+    return names, np.array([f.low for f in factors], dtype=float), np.array([f.high for f in factors], dtype=float)
+
+
+def _parameter_values(priors: Mapping[str, float | Mapping[str, Any]] | pd.DataFrame) -> tuple[list[str], np.ndarray]:
+    """Return the parameters' names and the table of values that stands for their prior."""
+    if isinstance(priors, pd.DataFrame):
+        values = priors.to_numpy(dtype=float)
+        names = [str(name) for name in priors.columns]
+        if values.size == 0 or not np.isfinite(values).all() or len(set(names)) != len(names):
+            raise ValueError(
+                "A table of parameter values needs at least one row, a different name on each column, and finite "
+                "numbers only."
+            )
+        return names, values
+    if not isinstance(priors, Mapping) or not priors:
+        raise ValueError("parameter_priors is a mapping from each parameter's name to its prior, or a DataFrame.")
+    spread = [name for name, prior in priors.items() if not _is_number(prior)]
+    n_values = 2**_QUADRATURE_POWER if spread else 1
+    # The Sobol points, moved to the middle of their cells: no probability is 0 or 1, and one prior alone
+    # is integrated by the midpoint rule.
+    probabilities = (
+        qmc.Sobol(len(spread), scramble=False).random_base2(_QUADRATURE_POWER) + 0.5 / n_values if spread else None
+    )
+    columns = []
+    for name, prior in priors.items():
+        if _is_number(prior):
+            columns.append(np.full(n_values, float(prior)))  # type: ignore[arg-type]
+        else:
+            columns.append(_quantiles(str(name), prior, probabilities[:, spread.index(name)]))  # type: ignore[index]
+    return [str(name) for name in priors], np.column_stack(columns)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _quantiles(name: str, prior: object, probabilities: np.ndarray) -> np.ndarray:
+    """Return the values of one parameter's prior at the given probabilities."""
+    forms = "; ".join(
+        f"{{'distribution': {kind!r}, {first!r}: ..., {second!r}: ...}}"
+        for kind, ((first, second), _) in DISTRIBUTIONS.items()
+    )
+    refusal = f"The prior of {name!r} must be a finite number or one of: {forms}. Got {prior!r}."
+    if not isinstance(prior, Mapping) or prior.get("distribution") not in DISTRIBUTIONS:
+        raise ValueError(refusal)
+    keys, quantile = DISTRIBUTIONS[prior["distribution"]]
+    if set(prior) != {"distribution", *keys} or not all(_is_number(prior[key]) for key in keys):
+        raise ValueError(refusal)
+    first, second = (float(prior[key]) for key in keys)
+    if prior["distribution"] == "uniform":
+        valid = first < second
+    else:
+        valid = second > 0.0 and (prior["distribution"] == "normal" or first > 0.0)
+    if not valid:
+        raise ValueError(
+            f"The prior of {name!r} needs a positive spread (and, for a lognormal prior, a positive median; for a "
+            f"uniform prior, low below high). Got {dict(prior)!r}."
+        )
+    return quantile(first, second, probabilities)
+
+
+def _mean(model: str | Callable[..., Any], factors: list[str], parameters: list[str]) -> _Mean:
+    """Return the model as a function of settings (one row each) and parameter values (one row each)."""
+    if not isinstance(model, str) and not callable(model):
+        raise TypeError("model is an expression in the factors and parameters, as a string, or a callable.")
+    evaluate = _parsed(model, factors, parameters) if isinstance(model, str) else lambda env: model(**env)
+
+    def mean(settings: np.ndarray, values: np.ndarray) -> np.ndarray:
+        env = {name: settings[:, [j]] for j, name in enumerate(factors)}
+        env.update({name: values[None, :, j] for j, name in enumerate(parameters)})
+        with np.errstate(all="ignore"):
+            result = np.asarray(evaluate(env), dtype=values.dtype)
+        try:
+            return np.broadcast_to(result, (len(settings), len(values))).copy()
+        except ValueError:
+            raise ValueError(
+                f"The model returned an array of shape {result.shape} for factor arrays of shape "
+                f"{(len(settings), 1)} and parameter arrays of shape {(1, len(values))}; it must broadcast "
+                "against both."
+            ) from None
+
+    return mean
+
+
+def _with_exact_slopes(problem: _Problem) -> _Problem:
+    """Use the complex-step derivative when the model takes complex numbers and it agrees with central differences.
+
+    A model with ``abs``, or a callable that compares or branches on its arguments, can return a derivative of
+    zero or raise for a complex parameter; it then keeps the central differences.
+    """
+    k = len(problem.factors)
+    probe = qmc.Sobol(k, scramble=False).random_base2(_PROBE_POWER) + 0.5 / 2**_PROBE_POWER
+    settings = problem.low + probe * (problem.high - problem.low)
+    central = problem.slopes(settings)
+    if not np.isfinite(central).all():
+        return problem  # the model is not defined over the region, which the first design's derivatives report
+    exact = replace(problem, complex_step=True)
+    try:
+        agree = np.allclose(exact.slopes(settings), central, rtol=1e-4, atol=1e-6 * np.abs(central).max())
+    except (TypeError, ValueError, ArithmeticError):
+        return problem
+    return exact if agree else problem
+
+
+def _parsed(model: str, factors: list[str], parameters: list[str]) -> Callable[[Mapping[str, np.ndarray]], Any]:
+    """Compile a model expression, with the arithmetic and the functions a constraint may use."""
+    if len(model) > MAX_EXPRESSION_LENGTH:
+        raise ValueError(f"The model is longer than {MAX_EXPRESSION_LENGTH} characters; give it as a callable.")
+    try:
+        tree = ast.parse(model, mode="eval").body
+    except SyntaxError as err:
+        raise ValueError(f"The model {model!r} is not a valid expression: {err.msg}.") from err
+    lookup = factor_lookup([*factors, *parameters])
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} - set(_FUNCTIONS)
+    unknown = sorted(used - set(lookup))
+    if unknown:
+        raise ValueError(
+            f"The model uses {', '.join(map(_shown, unknown))}, which is not a factor ({', '.join(factors)}), a "
+            f"parameter with a prior ({', '.join(parameters)}) or one of the functions {', '.join(_FUNCTIONS)}."
+        )
+    unused = sorted(name for parsed, name in lookup.items() if parsed not in used)
+    if unused:
+        raise ValueError(
+            f"The model does not use {', '.join(map(_shown, unused))}. Leave out a factor the model does not "
+            "depend on, and a parameter it does not have."
+        )
+    return _compile(tree, lookup, "the model")
+
+
+def _fixed_settings(fixed_runs: pd.DataFrame | None, factors: list[str]) -> np.ndarray:
+    """Return the settings of the runs that are made already, one row each."""
+    if fixed_runs is None:
+        return np.zeros((0, len(factors)))
+    missing = [name for name in factors if name not in fixed_runs.columns]
+    if missing:
+        raise ValueError(f"fixed_runs has no column for {', '.join(map(repr, missing))}.")
+    settings = fixed_runs[factors].to_numpy(dtype=float)
+    if not np.isfinite(settings).all():
+        raise ValueError("fixed_runs holds a setting that is missing or not finite.")
+    return settings
+
+
+def _check_n_runs(n_runs: int, n_fixed: int, n_parameters: int) -> int:
+    if isinstance(n_runs, bool) or not isinstance(n_runs, int | np.integer) or n_runs < 1:
+        raise ValueError(f"n_runs must be a whole number of at least 1; got {n_runs!r}.")
+    if n_runs + n_fixed < n_parameters:
+        raise ValueError(
+            f"{n_runs + n_fixed} runs cannot estimate {n_parameters} parameters; ask for at least "
+            f"{n_parameters - n_fixed} runs."
+        )
+    return int(n_runs)
+
+
+# ---------------------------------------------------------------------------
+# 2. The criterion and the search
+# ---------------------------------------------------------------------------
+
+
+def _information(gradients: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    """Return the information matrix of the runs, one per parameter value; ``weights`` counts the runs at each row."""
+    if weights is None:
+        return np.einsum("nqi,nqj->qij", gradients, gradients)
+    return np.einsum("n,nqi,nqj->qij", weights, gradients, gradients)
+
+
+def _expected_log_determinant(information: np.ndarray) -> np.ndarray:
+    """Return the mean log-determinant over the parameter values; minus infinity when a matrix is singular."""
+    sign, logdet = np.linalg.slogdet(information)
+    return np.where(sign > 0, logdet, -np.inf).mean(axis=-1)
+
+
+def _exchange(problem: _Problem, coded: np.ndarray, fixed_information: np.ndarray) -> np.ndarray:
+    """Climb the criterion from ``coded`` by a coordinate exchange; return the settings reached.
+
+    Each factor of each run is moved in turn to the best of a grid over its whole range, so a run can cross from
+    one support point to another, which a search that only follows the slope cannot do.
+    """
+    gradients = problem.gradients(coded)
+    information = fixed_information + _information(gradients)
+    value = float(_expected_log_determinant(information))
+    while True:  # it ends: the criterion is bounded over the region, and each further pass raises it by a set amount
+        before = value
+        for i, j in itertools.product(range(coded.shape[0]), range(coded.shape[1])):
+            rest = information - _information(gradients[[i]])
+            grid = np.linspace(0.0, 1.0, _GRID)
+            for _ in range(_ROUNDS):
+                trial = np.tile(coded[i], (_GRID, 1))
+                trial[:, j] = grid
+                rows = problem.gradients(trial)
+                values = _expected_log_determinant(rest[None] + rows[:, :, :, None] * rows[:, :, None, :])
+                best = int(np.argmax(values))
+                if values[best] > value:
+                    value, coded[i, j], gradients[i] = float(values[best]), grid[best], rows[best]
+                grid = np.linspace(grid[max(best - 1, 0)], grid[min(best + 1, _GRID - 1)], _GRID)
+            information = rest + _information(gradients[[i]])
+        if not value > max(before, -_SINGULAR) + _COARSE_GAIN:
+            return coded
+
+
+def _climbed(function: Callable[[np.ndarray], float], start: np.ndarray) -> tuple[float, np.ndarray]:
+    """Raise ``function`` from ``start`` inside the unit cube, all coordinates together; return the value and place."""
+    if not math.isfinite(function(start)):
+        return -math.inf, start
+    result = minimize(
+        # A singular design counts as a very poor one, so that the line search steps back from it.
+        lambda flat: -max(function(flat.reshape(start.shape)), -_SINGULAR),
+        start.ravel(),
+        method="L-BFGS-B",
+        jac="3-point",
+        bounds=[(0.0, 1.0)] * start.size,
+        options={"ftol": 1e-15, "gtol": 1e-10, "maxiter": 500},
+    )
+    return -float(result.fun), result.x.reshape(start.shape)
+
+
+def _search(problem: _Problem, n_runs: int, fixed_information: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Return the coded settings of the best ``n_runs`` runs found."""
+
+    def value_of(weights: np.ndarray) -> Callable[[np.ndarray], float]:
+        return lambda coded: float(
+            _expected_log_determinant(fixed_information + _information(problem.gradients(coded), weights))
+        )
+
+    # shortcut: the starts are climbed on the first _COARSE parameter values only, so a start can be ranked
+    # wrongly when the prior is wide; upgrade to the whole prior if a design's efficiency bound is poor.
+    coarse = replace(problem, values=problem.values[:_COARSE])
+    one_each = np.ones(n_runs)
+    starts = [
+        _exchange(coarse, rng.random((n_runs, len(problem.factors))), fixed_information[:_COARSE])
+        for _ in range(_N_STARTS)
+    ]
+    value, coded = _climbed(value_of(one_each), max(starts, key=value_of(one_each)))
+    # Runs that ended at one place become one support point, which is then moved as a whole.
+    support, counts = _merged(coded)
+    merged_value, support = _climbed(value_of(counts.astype(float)), support)
+    return np.repeat(support, counts, axis=0) if merged_value >= value - _GAIN else coded
+
+
+def _merged(coded: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the distinct settings and the number of runs at each; runs within ``_SAME_SETTING`` are one setting."""
+    group = np.full(len(coded), -1)
+    for i in range(len(coded)):
+        if group[i] < 0:
+            group[(group < 0) & (np.abs(coded - coded[i]) <= _SAME_SETTING).all(axis=1)] = i
+    first, counts = np.unique(group, return_counts=True)
+    return np.array([coded[group == i].mean(axis=0) for i in first]), counts
+
+
+def _check_estimable(information: np.ndarray, parameters: list[str]) -> None:
+    """Refuse a design whose information matrix is singular for some parameter value."""
+    scale = np.sqrt(np.einsum("qii->qi", information))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scaled = information / (scale[:, :, None] * scale[:, None, :])
+    if not np.isfinite(scaled).all() or np.linalg.cond(scaled).max() > _MAX_CONDITION:
+        raise ValueError(
+            f"The runs cannot tell the parameters {', '.join(parameters)} apart anywhere in this region: the "
+            "information matrix is singular. Two parameters may enter the model only as a product or a sum, or a "
+            "parameter may not change the mean over the factors' ranges."
+        )
+
+
+def _efficiency_bound(
+    problem: _Problem, coded: np.ndarray, fixed_information: np.ndarray, rng: np.random.Generator
+) -> float:
+    """Bound the D-efficiency of the chosen runs from below, by the general equivalence theorem.
+
+    The criterion is concave in the fraction of the runs placed at each setting. So for any such fractions
+    ``w``, with ``d(x)`` the mean over the prior of ``g' M^-1 g``, no ``n`` runs can have a criterion above
+    that of ``w`` plus ``n * (max d - sum of w * d over its settings)``. The limit is computed for the chosen
+    runs' own fractions and for fractions re-weighted towards the best ones on the same settings, which is the
+    tighter of the two when the runs cannot be divided evenly.
+    """
+    support, counts = np.unique(coded, axis=0, return_counts=True)
+    rows = problem.gradients(support)
+    sample = rng.random((_BOUND_SAMPLE, len(problem.factors)))
+    sample_rows = problem.gradients(sample)
+    n_runs, n_values = len(coded), len(problem.values)
+
+    def variances(weights: np.ndarray) -> tuple[float, np.ndarray, Callable[[np.ndarray], np.ndarray]]:
+        information = fixed_information + n_runs * _information(rows, weights)
+        inverse = np.linalg.inv(information)
+
+        def variance(of: np.ndarray) -> np.ndarray:
+            return np.einsum("nqi,qij,nqj->n", of, inverse, of) / n_values
+
+        return float(_expected_log_determinant(information)), variance(rows), variance
+
+    def limit(weights: np.ndarray) -> float:
+        value, at_support, variance = variances(weights)
+        # The largest d(x): climb from the best of a dense sample, which finds a peak between the runs or at an edge.
+        starts = sample[np.argsort(variance(sample_rows))[-_N_PEAKS:]]
+        peaks = [_climbed(lambda at: float(variance(problem.gradients(np.atleast_2d(at)))[0]), x)[0] for x in starts]
+        return value + n_runs * (max(*peaks, float(at_support.max())) - float(weights @ at_support))
+
+    own = counts / n_runs
+    weights = own.copy()
+    for _ in range(_REWEIGHTS):
+        at_support = variances(weights)[1]
+        weights = weights * at_support / (weights @ at_support)
+    gap = min(limit(own), limit(weights)) - variances(own)[0]
+    return float(math.exp(-max(gap, 0.0) / len(problem.parameters)))

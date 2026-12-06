@@ -147,12 +147,13 @@ def factor_lookup(names: Iterable[str]) -> dict[str, str]:
     return lookup
 
 
-def _compile(node: ast.expr, names: Mapping[str, str]) -> _Evaluator:
+def _compile(node: ast.expr, names: Mapping[str, str], where: str = "constraint") -> _Evaluator:
     """Turn one arithmetic node into a function of the factor values.
 
     Only numbers, factor names, ``+ - * / **``, unary signs and the functions in
     ``_FUNCTIONS`` are accepted; anything else raises ``ValueError``. ``names`` is
     :func:`factor_lookup`'s map, from the parsed spelling of a factor's name to its name.
+    ``where`` names the expression in the refusal of a syntax.
     """
     if isinstance(node, ast.Constant) and isinstance(node.value, int | float) and not isinstance(node.value, bool):
         number = float(node.value)
@@ -164,10 +165,11 @@ def _compile(node: ast.expr, names: Mapping[str, str]) -> _Evaluator:
             raise ValueError(f"Unknown name {_shown(node.id)}; constraints may use the continuous factors [{known}].")
         return lambda env: env[name]
     if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPS:
-        fn, lhs, rhs = _BINARY_OPS[type(node.op)], _compile(node.left, names), _compile(node.right, names)
+        lhs, rhs = _compile(node.left, names, where), _compile(node.right, names, where)
+        fn = _BINARY_OPS[type(node.op)]
         return lambda env: fn(lhs(env), rhs(env))
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
-        unary, operand = _UNARY_OPS[type(node.op)], _compile(node.operand, names)
+        unary, operand = _UNARY_OPS[type(node.op)], _compile(node.operand, names, where)
         return lambda env: unary(operand(env))
     if (
         isinstance(node, ast.Call)
@@ -176,9 +178,9 @@ def _compile(node: ast.expr, names: Mapping[str, str]) -> _Evaluator:
         and len(node.args) == 1
         and not node.keywords
     ):
-        func, argument = _FUNCTIONS[node.func.id], _compile(node.args[0], names)
+        func, argument = _FUNCTIONS[node.func.id], _compile(node.args[0], names, where)
         return lambda env: func(argument(env))
-    raise ValueError(f"Unsupported syntax in constraint: {ast.unparse(node)!r}.")
+    raise ValueError(f"Unsupported syntax in {where}: {ast.unparse(node)!r}.")
 
 
 def _difference(lhs: _Evaluator, rhs: _Evaluator) -> _Evaluator:
