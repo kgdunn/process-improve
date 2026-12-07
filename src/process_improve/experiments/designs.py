@@ -282,6 +282,8 @@ def _dispatch_optimal_family(
         n_blocks=kwargs.get("n_blocks"),
         potential_terms=kwargs.get("potential_terms"),
         tau=kwargs.get("tau", 1.0),
+        very_hard_to_change=kwargs.get("very_hard_to_change"),
+        crossed=kwargs.get("crossed", False),
     )
     return _dispatch_optimal(criterion, request)
 
@@ -1127,6 +1129,8 @@ def generate_design(  # noqa: PLR0913
     alias_terms: str | Sequence[str] | None = None,
     min_d_efficiency: float = 0.9,
     theta: Mapping[str, float] | None = None,
+    very_hard_to_change: list[str] | None = None,
+    crossed: bool = False,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1405,6 +1409,20 @@ def generate_design(  # noqa: PLR0913
         runs half a range apart in every factor. For ``"imse"`` it uses ``4 / range^2``: that
         correlation between two runs half a range apart in one factor.
         ``metadata["theta"]`` reports the values used.
+    very_hard_to_change : list[str] or None
+        With ``hard_to_change``, the names of a second set of factors that are set for a group
+        of runs, for a design with two kinds of plot. With ``crossed=False`` the design is a
+        split-split-plot design: these factors are set once for each whole plot, the
+        ``hard_to_change`` factors once for each subplot inside it, and the other factors for
+        each run. The design has ``WholePlot`` and ``SubPlot`` columns. Each of the two
+        variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
+        and ``constraints``, ``fixed_runs``, ``candidates`` and blocks are refused.
+    crossed : bool
+        ``True``, with ``hard_to_change`` and ``very_hard_to_change``, gives a strip-plot
+        (two-way split-plot) design: the ``very_hard_to_change`` factors are set once for each
+        row, the ``hard_to_change`` factors once for each column, and every row meets every
+        column in one run, so ``budget`` is the rows times the columns. The design has ``Row``
+        and ``Column`` columns.
 
     Returns
     -------
@@ -1455,7 +1473,7 @@ def generate_design(  # noqa: PLR0913
             {
                 "budget": budget,
                 "constraints": constraints,
-                "hard_to_change": hard_to_change,
+                "hard_to_change": hard_to_change or very_hard_to_change or crossed,
                 "candidates": candidates,
                 "resolution": resolution,
                 "generators": generators,
@@ -1474,7 +1492,12 @@ def generate_design(  # noqa: PLR0913
     if design_type not in _DESIGN_REGISTRY:
         raise ValueError(f"Unknown design_type={design_type!r}.  Choose from: {', '.join(sorted(_DESIGN_REGISTRY))}.")
     _refuse_optimal_only_arguments(
-        design_type, candidates, fixed_runs, hard_to_change, factors, (potential_terms, alias_terms, theta)
+        design_type,
+        candidates,
+        fixed_runs,
+        {"hard_to_change": hard_to_change, "very_hard_to_change": very_hard_to_change, "crossed": crossed},
+        factors,
+        (potential_terms, alias_terms, theta),
     )
     _refuse_duplicate_names(factors)
     refuse_reserved_names(factors)
@@ -1525,6 +1548,8 @@ def generate_design(  # noqa: PLR0913
         "alias_terms": alias_terms,
         "min_d_efficiency": min_d_efficiency,
         "theta": theta,
+        "very_hard_to_change": very_hard_to_change,
+        "crossed": crossed,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
@@ -1573,7 +1598,7 @@ def generate_design(  # noqa: PLR0913
         )
 
     # A split-plot optimal design keeps its run order: the whole plots are part of the solution.
-    split_plot = design_type in _OPTIMAL_FAMILIES and "whole_plot" in meta
+    split_plot = design_type in _OPTIMAL_FAMILIES and ("whole_plot" in meta or "row" in meta)
 
     result = build_design_result(
         coded_matrix=coded_matrix,
@@ -1652,13 +1677,14 @@ def _refuse_optimal_only_arguments(
     design_type: str,
     candidates: pd.DataFrame | None,
     fixed_runs: pd.DataFrame | None,
-    hard_to_change: list[str] | None,
+    plots: dict[str, Any],
     factors: list[Factor],
     one_types_arguments: tuple = (None, None),
 ) -> None:
     """Raise when an argument only the optimal families honor is given to another design type.
 
-    ``candidates``, ``fixed_runs`` and ``hard_to_change`` are those arguments; an
+    ``candidates``, ``fixed_runs`` and the arguments in ``plots`` (``hard_to_change``,
+    ``very_hard_to_change`` and ``crossed``) are those arguments; an
     alias-optimal design takes ``candidates`` too. ``one_types_arguments`` are the
     potential terms, for the D-optimal design alone, the alias terms, for the
     alias-optimal one, and ``theta``, for the maximum entropy one. Only the optimal
@@ -1668,13 +1694,14 @@ def _refuse_optimal_only_arguments(
     """
     _refuse_one_types_arguments(design_type, *one_types_arguments)
     families = ", ".join(sorted(_OPTIMAL_FAMILIES))
-    if hard_to_change and design_type not in _OPTIMAL_FAMILIES:
+    given = [f"{name}={list(value) if isinstance(value, list) else value}" for name, value in plots.items() if value]
+    if given and design_type not in _OPTIMAL_FAMILIES:
         if all(f.type == FactorType.mixture for f in factors):
             hint = "Split-plot mixture designs are not supported."
         else:
             hint = "Use design_type='d_optimal' or 'i_optimal', or leave design_type unset to choose one."
         raise ValueError(
-            f"hard_to_change={list(hard_to_change)} asks for a split-plot design, which only the optimal design "
+            f"{', '.join(given)} asks for a split-plot design, which only the optimal design "
             f"families ({families}) build; design_type={design_type!r} would randomize every run. {hint}"
         )
     if candidates is not None and design_type not in {*_OPTIMAL_FAMILIES, "alias_optimal"}:

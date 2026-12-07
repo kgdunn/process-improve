@@ -407,7 +407,9 @@ class CrossedFit(_WaldTests):
         the order of their first run.
     error_df : np.ndarray of shape (K + 1,)
         Each grouping's error degrees of freedom, ``rank([X Z_k]) - rank(X)``, then the
-        residual's, ``n - rank([X Z_1 ... Z_K])``.
+        residual's, ``n - rank([X Z_1 ... Z_K])``. A grouping with others nested in its groups
+        (subplots, with their whole plots) has ``rank([X Z_k]) - rank([X Z_j ...])``, over
+        those others ``j``: the whole plots' degrees of freedom are not counted again.
     """
 
     beta: np.ndarray
@@ -427,7 +429,12 @@ class CrossedFit(_WaldTests):
 
 
 def _crossed_error_df(X: np.ndarray, indicators: list[np.ndarray]) -> np.ndarray:
-    """Return each grouping's and the residual's error df, raising when one of them has none."""
+    """Return each grouping's and the residual's error df, raising when one of them has none.
+
+    The groups of one grouping can lie inside those of another, as subplots lie inside whole plots.
+    The differences between the whole plots are then among the differences between the subplots, so
+    the subplots' error df is counted beyond the whole plots'.
+    """
     n, p = X.shape
     rank_x = np.linalg.matrix_rank(X)
     if rank_x < p:
@@ -435,7 +442,14 @@ def _crossed_error_df(X: np.ndarray, indicators: list[np.ndarray]) -> np.ndarray
             f"The model matrix has {p} columns but rank {rank_x}, so some terms are aliased and cannot be "
             "estimated. The split-plot analysis needs every term estimable: fit fewer terms."
         )
-    found = [int(np.linalg.matrix_rank(np.hstack([X, Z])) - rank_x) for Z in indicators]
+    found = []
+    for k, Z in enumerate(indicators):
+        coarser = [
+            other
+            for j, other in enumerate(indicators)
+            if j != k and other.shape[1] < Z.shape[1] and np.linalg.matrix_rank(np.hstack([Z, other])) == Z.shape[1]
+        ]
+        found.append(int(np.linalg.matrix_rank(np.hstack([X, Z])) - np.linalg.matrix_rank(np.hstack([X, *coarser]))))
     found.append(int(n - np.linalg.matrix_rank(np.hstack([X, *indicators]))))
     if min(found) == 0:
         raise ValueError(
@@ -891,17 +905,20 @@ def _whole_plot_blups(fit: RemlFit, y: np.ndarray, X: np.ndarray, labels: np.nda
 def _run_crossed(
     df: pd.DataFrame, y: np.ndarray, X: pd.DataFrame, spec: SplitPlotSpec, new_points: pd.DataFrame | None
 ) -> dict[str, Any]:
-    """Analyze runs with several crossed random effects, as :func:`run_split_plot` does with one.
+    """Analyze runs with several random effects, crossed or nested, as :func:`run_split_plot` does with one.
 
     The result has one variance component, one error df and one set of BLUPs per grouping,
-    named by its column, beside the residual's; a term's stratum is the first grouping within
-    whose groups its columns are constant (``"residual"`` for none, as a row-by-column
-    interaction of a two-way split-plot design).
+    named by its column, beside the residual's; a term's stratum is the grouping of the fewest
+    groups within whose groups its columns are constant (``"residual"`` for none, as a
+    row-by-column interaction of a two-way split-plot design). For subplots inside whole plots,
+    a term that is constant in each whole plot is so in each subplot too, and is in the whole
+    plots' stratum.
     """
     names = tuple(spec.whole_plot)
     groupings = [df[name].to_numpy() for name in names]
     fit = fit_crossed_reml(y, X.to_numpy(dtype=float), groupings, spec.information)
-    constant = {name: _constant_within(X, labels) for name, labels in zip(names, groupings, strict=True)}
+    coarsest_first = sorted(zip(names, groupings, strict=True), key=lambda pair: len(pd.unique(pair[1])))
+    constant = {name: _constant_within(X, labels) for name, labels in coarsest_first}
     kenward_roger = spec.df_method == "kenward_roger"
     tests = _term_tests(_tested(fit, to_sum_coding(X, df)), X, constant, spec.blocks, kenward_roger=kenward_roger)
     factor_tests = [row for row in tests if row["source"] != "Block"]

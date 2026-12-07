@@ -97,7 +97,7 @@ from process_improve.experiments._formula import (
 )
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs
 from process_improve.experiments.designs_mixture_process import ReducedRankFormula
-from process_improve.experiments.designs_utils import BLOCK_COL, WHOLE_PLOT_COL
+from process_improve.experiments.designs_utils import BLOCK_COL, COLUMN_COL, ROW_COL, SUB_PLOT_COL, WHOLE_PLOT_COL
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 
 logger = logging.getLogger(__name__)
@@ -629,11 +629,16 @@ def _add_block_term(df: pd.DataFrame, formula: str, model: str) -> tuple[pd.Data
 
 
 def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None, types: list[str]) -> tuple[str, ...]:
-    """Name the columns of whole-plot labels: one, or several crossed groupings (a two-way split-plot design).
+    """Name the columns of whole-plot labels: one, or several groupings (a design with two kinds of plot).
 
-    A single name, or ``None``, is :func:`_whole_plot_column`'s. Several names must each be a
-    column of the data, once each.
+    A single name is :func:`_whole_plot_column`'s, and so is ``None``, unless the data has the
+    two columns of a design with two kinds of plot (:func:`_two_plot_columns`). Several names must
+    each be a column of the data, once each.
     """
+    if whole_plot is None and (found := _two_plot_columns(df)):
+        if "split_plot" not in types:
+            _warn_of_ignored_plots(found, types)
+        return found
     if whole_plot is None or isinstance(whole_plot, str):
         return (_whole_plot_column(df, whole_plot, types),)
     names = tuple(whole_plot)
@@ -644,6 +649,38 @@ def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None
             f"{', '.join(map(repr, missing)) or 'none'} missing."
         )
     return names
+
+
+def _two_plot_columns(df: pd.DataFrame) -> tuple[str, str] | None:
+    """Name the two plot columns that ``generate_design`` adds to a design with two kinds of plot, or ``None``.
+
+    ``SubPlot`` beside ``WholePlot`` is a split-split-plot design's when each subplot is in one
+    whole plot. ``Row`` and ``Column`` are a strip-plot design's when one other column changes
+    only from row to row, and another only from column to column: as factors, ``Row`` and
+    ``Column`` would be aliased with those. In any other data these three names are factors.
+    """
+    if {WHOLE_PLOT_COL, SUB_PLOT_COL} <= set(df.columns):
+        nested = df.groupby(SUB_PLOT_COL)[WHOLE_PLOT_COL].nunique().max() == 1
+        return (WHOLE_PLOT_COL, SUB_PLOT_COL) if nested else None
+    if {ROW_COL, COLUMN_COL} <= set(df.columns) and WHOLE_PLOT_COL not in df.columns:
+        others = df.drop(columns=[ROW_COL, COLUMN_COL])
+        varies = (others != others.iloc[0]).any()
+        set_by = [(others.groupby(df[c]).nunique(dropna=False).max() == 1) & varies for c in (ROW_COL, COLUMN_COL)]
+        return (ROW_COL, COLUMN_COL) if all(found.any() for found in set_by) else None
+    return None
+
+
+def _warn_of_ignored_plots(columns: tuple[str, ...], types: list[str]) -> None:
+    """Warn that an analysis by ordinary least squares treats the runs of a plot as independent."""
+    named = f"{' and '.join(map(repr, columns))} column{'s' if len(columns) > 1 else ''}"
+    warnings.warn(
+        f"The runs are grouped into whole plots by the {named}, but analysis_type={types} fits "
+        "ordinary least squares, which treats every run as independent: whole-plot (hard-to-change) effects "
+        "then look more significant than they are, and subplot effects less. Add 'split_plot' to "
+        "analysis_type for the REML analysis, or drop the column to silence this.",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str]) -> str:
@@ -666,14 +703,7 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
             )
         return column
     if "split_plot" not in types:
-        warnings.warn(
-            f"The runs are grouped into whole plots by the {column!r} column, but analysis_type={types} fits "
-            "ordinary least squares, which treats every run as independent: whole-plot (hard-to-change) effects "
-            "then look more significant than they are, and subplot effects less. Add 'split_plot' to "
-            "analysis_type for the REML analysis, or drop the column to silence this.",
-            category=UserWarning,
-            stacklevel=user_stacklevel(),
-        )
+        _warn_of_ignored_plots((column,), types)
     return column
 
 
@@ -1457,10 +1487,15 @@ def analyze_experiment(  # noqa: PLR0913
     whole_plot : str, sequence of str, or None
         The column labeling each run's whole plot, for ``"split_plot"``. ``None``
         (default) uses the ``WholePlot`` column when there is one. The column is never
-        a factor. Several columns are several crossed random effects: the rows and the
-        columns of a two-way split-plot (strip-plot) design, whose runs share a row's
-        first-stage setting and a column's second-stage processing. The result then has
-        one variance component, error df and set of BLUPs per column, named by it.
+        a factor. Several columns are several random effects. They can be crossed: the
+        rows and the columns of a two-way split-plot (strip-plot) design, whose runs share
+        a row's first-stage setting and a column's second-stage processing. They can be
+        nested: the whole plots of a split-split-plot design and the subplots inside them.
+        The result then has one variance component, error df and set of BLUPs per column,
+        named by it. ``None`` also finds the two columns that ``generate_design`` adds to
+        such a design: ``SubPlot`` beside ``WholePlot`` when each subplot is in one whole
+        plot, and ``Row`` and ``Column`` when one other column changes only from row to
+        row and another only from column to column.
     family : str or None
         For ``"glm"``: ``"binomial"``, ``"poisson"``, ``"gamma"``, ``"gaussian"`` or
         ``"inverse_gaussian"``.

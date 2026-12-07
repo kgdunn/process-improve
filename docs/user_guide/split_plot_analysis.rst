@@ -148,6 +148,108 @@ frame with a ``WholePlot`` column warns that least squares ignores the whole plo
 For data from elsewhere, name the column that labels the whole plots with
 ``whole_plot="Heat"``; it is never treated as a factor.
 
+Two kinds of plot
+-----------------
+
+Some experiments have two sets of slow factors. A furnace temperature is set once for a
+day; a coating thickness is set once for a tray of parts; the other factors are set for
+each part. ``very_hard_to_change`` names the first set and ``hard_to_change`` the second.
+
+In a *split-split-plot* design the two are nested: the very-hard-to-change factors are set
+once for each whole plot, and the hard-to-change factors once for each *subplot* inside
+it. The design has a ``WholePlot`` and a ``SubPlot`` column:
+
+.. code-block:: python
+
+   factors = [
+       Factor(name="Furnace", low=800, high=900, units="degC"),
+       Factor(name="Coating", low=10, high=30, units="um"),
+       Factor(name="Time", low=5, high=15, units="min"),
+       Factor(name="Speed", low=1, high=2, units="m/min"),
+   ]
+   nested = generate_design(
+       factors,
+       budget=24,
+       model_type="main_effects",
+       very_hard_to_change=["Furnace"],
+       hard_to_change=["Coating"],
+       random_state=1,
+   )
+   runs = nested.design
+   print(nested.metadata["n_whole_plots"], nested.metadata["n_subplots"])
+   # 4 8
+   print(runs.head(7).to_string())
+
+::
+
+      RunOrder  Furnace  Coating  Time  Speed  WholePlot  SubPlot
+   1         1     -1.0     -1.0  -1.0    1.0          1        1
+   2         2     -1.0     -1.0   1.0   -1.0          1        1
+   3         3     -1.0     -1.0   1.0    1.0          1        1
+   4         4     -1.0      1.0   1.0   -1.0          1        2
+   5         5     -1.0      1.0  -1.0   -1.0          1        2
+   6         6     -1.0      1.0  -1.0    1.0          1        2
+   7         7     -1.0     -1.0   1.0   -1.0          2        3
+
+Run the experiment in this order. There are now three sources of error: the whole plots,
+the subplots and the runs. ``analysis_type="split_plot"`` finds both columns and gives each
+term the error of its own stratum. Here the responses are simulated:
+
+.. code-block:: python
+
+   rng = np.random.default_rng(1)
+   plots = rng.normal(0, 2.0, 5)[runs["WholePlot"]] + rng.normal(0, 1.0, 9)[runs["SubPlot"]]
+   y = 50 + 3 * runs["Furnace"] + 2 * runs["Coating"] + runs["Time"] + plots + rng.normal(0, 0.5, len(runs))
+   analysis = analyze_experiment(
+       runs.assign(y=y), response_column="y", analysis_type="split_plot", model="main_effects"
+   )
+   for row in analysis["split_plot"]["tests"]:
+       print(f"{row['source']:<10}{row['stratum']:<11}{row['df_denominator']:>6.1f}{row['p_value']:>9.4f}")
+   print(analysis["split_plot"]["error_df"])
+
+::
+
+   Furnace   WholePlot     2.0   0.1433
+   Coating   SubPlot       2.8   0.0024
+   Time      residual     15.4   0.0000
+   Speed     residual     15.4   0.3914
+   {'WholePlot': 2, 'SubPlot': 3, 'residual': 14}
+
+Furnace is judged on the 2 degrees of freedom that 4 whole plots leave, so its effect of 3
+is not found: a factor that is set only 4 times is the least precisely known. A larger
+budget gives more whole plots.
+
+In a *strip-plot* (two-way split-plot) design the two sets are crossed, with
+``crossed=True``. The parts of a furnace load are then spread over the trays, and each
+furnace load meets each tray in one run. The very-hard-to-change factors are set once for
+each row, the hard-to-change factors once for each column, and the budget is the rows
+times the columns:
+
+.. code-block:: python
+
+   crossed = generate_design(
+       factors,
+       budget=24,
+       model_type="main_effects",
+       very_hard_to_change=["Furnace"],
+       hard_to_change=["Coating"],
+       crossed=True,
+       random_state=1,
+   )
+   print(crossed.metadata["n_rows"], crossed.metadata["n_columns"])
+   # 4 6
+   print(list(crossed.design.columns))
+   # ['RunOrder', 'Furnace', 'Coating', 'Time', 'Speed', 'Row', 'Column']
+
+The analysis is the same call: it finds the ``Row`` and ``Column`` columns of such a
+design. For data from elsewhere, name the columns: ``whole_plot=["Lot", "Cycle"]``.
+
+Both designs are D-optimal by default (``design_type="i_optimal"`` or ``"a_optimal"`` for
+the others), for a variance of each kind of plot that is half the run-to-run variance.
+``evaluate_design(design, random_effects={"WholePlot": 0.5, "SubPlot": 0.5})`` and
+``compare_designs`` score them with those variances. Constraints, fixed runs, a candidate
+set and blocks are not yet taken with two kinds of plot.
+
 How the analysis works
 ----------------------
 

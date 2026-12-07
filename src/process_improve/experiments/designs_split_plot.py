@@ -30,6 +30,11 @@ A two-way split-plot (strip-plot) design has two such groupings, crossed: rows, 
 set once for the runs of a row, and columns, whose factors are set once for the runs of a column
 (:func:`strip_plot_design`). Then :math:`V = I + \eta_r Z_r Z_r^T + \eta_c Z_c Z_c^T`, and the
 search updates :math:`M` by the runs a change touches.
+
+A split-split-plot design has two groupings, nested: whole plots, whose factors are the hardest to
+change, and subplots inside them, whose factors are set once for the runs of a subplot
+(:func:`split_split_plot_design`). Then :math:`V = I + \eta_w Z_w Z_w^T + \eta_s Z_s Z_s^T`, and the
+search is that of the strip-plot design on these groups.
 """
 
 from __future__ import annotations
@@ -661,22 +666,12 @@ def strip_plot_design(
     >>> design.shape, round(meta["log_det_information"], 3)
     ((12, 3), 3.767)
     """
-    cells = _check_strip(factors, layout, options)
+    ratios = (options.row_variance_ratio, options.column_variance_ratio)
+    staged = {"row": layout.row_factors, "column": layout.column_factors}
+    cells = _check_groupings(factors, options, ratios, staged, (layout.cells, "two-way split-plot", "cells"))
     model = _build_model(factors, options.model_type)
-    if len(cells) < len(model.parts):
-        msg = f"{len(cells)} runs cannot estimate the {len(model.parts)} terms of the {options.model_type} model."
-        raise ValueError(msg)
-    grid = _grid(factors, layout, cells, options)
-    rng = check_random_state(random_state)
-    best_levels, best_score = None, np.inf
-    for _ in range(options.n_starts):
-        start = _estimable_start(model, lambda: _grid_start(model, grid, len(cells), rng))
-        levels, score = _climb_grid(model, start, grid, options.criterion, rng)
-        if score < best_score:
-            best_levels, best_score = levels, score
-    assert best_levels is not None  # n_starts >= 1, checked above
-    rows = model.rows(best_levels)
-    information = rows.T @ grid.weight @ rows
+    grid = _grid(factors, dict(zip(staged.values(), cells.T, strict=True)), list(zip(cells.T, ratios, strict=True)))
+    best_levels, information = _best_on_grid(model, grid, options, check_random_state(random_state))
     if np.linalg.matrix_rank(information) < len(model.parts):
         msg = f"No design on this grid of {len(cells)} runs estimates the {options.model_type} model."
         raise ValueError(msg)
@@ -696,47 +691,213 @@ def strip_plot_design(
     return _settings(model, best_levels, factors), meta
 
 
-def _check_strip(factors: list[Factor], layout: StripPlotLayout, options: StripPlotOptions) -> np.ndarray:
-    """Refuse options, factors or cells the search cannot work with; return the cells as an array."""
-    if options.criterion not in CRITERIA:
-        msg = f"A two-way split-plot design is searched for on {list(CRITERIA)}; got criterion={options.criterion!r}."
+# --------------------------------------------------------------------------- split-split-plot designs
+@dataclass(frozen=True)
+class SplitSplitPlotLayout:
+    """The structure of a split-split-plot design.
+
+    Attributes
+    ----------
+    whole_plot_factors, subplot_factors : tuple of str
+        The factors set once for each whole plot, which are the hardest to change, and the
+        factors set once for each subplot. Any other factor is set for each run.
+    plots : tuple of (int, int)
+        Each run's whole plot and its subplot, from 0. A subplot is in one whole plot, so the
+        subplots of each whole plot may be numbered from 0 again.
+    """
+
+    whole_plot_factors: tuple[str, ...]
+    subplot_factors: tuple[str, ...]
+    plots: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
+class SplitSplitPlotOptions:
+    r"""How a split-split-plot design is searched for.
+
+    Attributes
+    ----------
+    criterion : str
+        One of :data:`CRITERIA`.
+    model_type : str
+        ``"main_effects"``, ``"interactions"`` or ``"quadratic"``.
+    whole_plot_variance_ratio, subplot_variance_ratio : float
+        :math:`\eta_w` and :math:`\eta_s`: the whole-plot and the subplot variance over the
+        run-to-run variance.
+    n_starts : int
+        Random starts; the best design of them is kept.
+    """
+
+    criterion: str = "d_optimal"
+    model_type: str = "main_effects"
+    whole_plot_variance_ratio: float = 1.0
+    subplot_variance_ratio: float = 1.0
+    n_starts: int = 10
+
+
+def split_split_plot_design(
+    factors: list[Factor],
+    layout: SplitSplitPlotLayout,
+    options: SplitSplitPlotOptions,
+    random_state: int | np.random.Generator | None = None,
+) -> tuple[np.ndarray, dict]:
+    r"""Search for a split-split-plot design that is optimal on :math:`X^T V^{-1} X`.
+
+    The runs are in subplots, and the subplots in whole plots. A whole plot's factors are set
+    once for all its runs, a subplot's once for the runs of the subplot, and any other factor
+    for each run. The whole plots and the subplots are nested random effects,
+    :math:`V = I + \eta_w Z_w Z_w^T + \eta_s Z_s Z_s^T` in units of the run-to-run variance. The
+    search is the coordinate exchange of :func:`strip_plot_design`, on these groups of runs.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Continuous factors (coded from -1 to +1) and categorical factors.
+    layout : SplitSplitPlotLayout
+        The whole-plot factors, the subplot factors, and the whole plot and subplot of each run.
+    options : SplitSplitPlotOptions
+        The criterion, the model, the two variance ratios and the number of starts.
+    random_state : int, numpy.random.Generator or None
+        Seeds the random starts.
+
+    Returns
+    -------
+    tuple[numpy.ndarray, dict]
+        The design, one run per row in the order of ``layout.plots`` (continuous factors coded,
+        categorical factors as their labels), and metadata: ``optimality_criterion``,
+        ``model_type``, ``backend`` (``"split_split_plot_exchange"``), ``whole_plot_factors``,
+        ``subplot_factors``, ``whole_plot`` and ``subplot`` (each run's, the subplots numbered
+        from 0 over the whole design), ``whole_plot_variance_ratio``,
+        ``subplot_variance_ratio``, ``n_starts``, and ``log_det_information`` for D or
+        ``trace_criterion`` for A and I, on :math:`M = X^T V^{-1} X`.
+
+    Raises
+    ------
+    ValueError
+        If the criterion is not one of :data:`CRITERIA`, a variance ratio is not a finite number of
+        at least 0, a whole-plot or subplot factor is not a factor or is both, a plot is not a
+        pair of whole numbers from 0, there are fewer runs than model terms, or no design of this
+        structure can estimate the model.
+
+    Examples
+    --------
+    Sixteen runs in four whole plots of two subplots, each of two runs: ``x1`` is set by whole
+    plot, ``x2`` by subplot and ``x3`` by run.
+
+    >>> from process_improve.experiments import Factor
+    >>> plots = tuple((w, s) for w in range(4) for s in range(2) for _ in range(2))
+    >>> layout = SplitSplitPlotLayout(("x1",), ("x2",), plots)
+    >>> factors = [Factor(name=n, low=-1, high=1) for n in ("x1", "x2", "x3")]
+    >>> design, meta = split_split_plot_design(factors, layout, SplitSplitPlotOptions(), random_state=1)
+    >>> design.shape, round(meta["log_det_information"], 3)
+    ((16, 3), 6.1)
+    """
+    ratios = (options.whole_plot_variance_ratio, options.subplot_variance_ratio)
+    staged = {"whole-plot": layout.whole_plot_factors, "subplot": layout.subplot_factors}
+    plots = _check_groupings(factors, options, ratios, staged, (layout.plots, "split-split-plot", "plots"))
+    whole_plot = plots[:, 0]
+    # A subplot is its whole plot and its number in it.
+    subplot = np.unique(plots, axis=0, return_inverse=True)[1].ravel()
+    model = _build_model(factors, options.model_type)
+    shared = dict(zip(staged.values(), (whole_plot, subplot), strict=True))
+    grid = _grid(factors, shared, list(zip((whole_plot, subplot), ratios, strict=True)))
+    best_levels, information = _best_on_grid(model, grid, options, check_random_state(random_state))
+    if np.linalg.matrix_rank(information) < len(model.parts):
+        msg = (
+            f"No split-split-plot design of {len(plots)} runs (whole plots: {len(np.unique(whole_plot))}; subplots: "
+            f"{len(np.unique(subplot))}) estimates the {options.model_type} model; give more runs or more plots."
+        )
         raise ValueError(msg)
-    for ratio in (options.row_variance_ratio, options.column_variance_ratio):
+    meta = {
+        "optimality_criterion": options.criterion,
+        "model_type": options.model_type,
+        "backend": "split_split_plot_exchange",
+        "whole_plot_factors": list(layout.whole_plot_factors),
+        "subplot_factors": list(layout.subplot_factors),
+        "whole_plot": whole_plot.tolist(),
+        "subplot": subplot.tolist(),
+        "whole_plot_variance_ratio": options.whole_plot_variance_ratio,
+        "subplot_variance_ratio": options.subplot_variance_ratio,
+        "n_starts": options.n_starts,
+        **_criterion_value(information, model.moments, options.criterion),
+    }
+    return _settings(model, best_levels, factors), meta
+
+
+def _check_groupings(
+    factors: list[Factor],
+    options: StripPlotOptions | SplitSplitPlotOptions,
+    ratios: tuple[float, float],
+    staged: dict[str, tuple[str, ...]],
+    pairs: tuple[object, str, str],
+) -> np.ndarray:
+    """Refuse options, factors or groups the search cannot work with; return each run's two groups as an array.
+
+    ``staged`` gives the two kinds of group, by name, with the factors set once for a group of each.
+    ``pairs`` is each run's two groups, the design's name and the pairs' name, for the messages.
+    """
+    (first, first_factors), (second, second_factors) = staged.items()
+    groups, design, plural = pairs
+    if options.criterion not in CRITERIA:
+        msg = f"A {design} design is searched for on {list(CRITERIA)}; got criterion={options.criterion!r}."
+        raise ValueError(msg)
+    for ratio in ratios:
         if not isinstance(ratio, (int, float)) or not np.isfinite(ratio) or ratio < 0:
             msg = f"A variance ratio must be a finite number of at least 0; got {ratio!r}."
             raise ValueError(msg)
     names = {f.name for f in factors}
-    staged = [*layout.row_factors, *layout.column_factors]
-    if not factors or options.n_starts < 1 or not set(staged) <= names or len(set(staged)) < len(staged):
+    named = [*first_factors, *second_factors]
+    if not factors or options.n_starts < 1 or not set(named) <= names or len(set(named)) < len(named):
         msg = (
-            f"The row factors {list(layout.row_factors)} and the column factors {list(layout.column_factors)} must "
+            f"The {first} factors {list(first_factors)} and the {second} factors {list(second_factors)} must "
             f"be different factors of {sorted(names)}, and the search needs at least one start."
         )
         raise ValueError(msg)
-    cells = np.asarray(layout.cells)
+    cells = np.asarray(groups)
     if cells.ndim != 2 or cells.shape[1:] != (2,) or len(cells) == 0 or cells.dtype.kind not in "iu" or cells.min() < 0:
-        msg = "The cells must be (row, column) pairs of whole numbers from 0, one for each run."
+        msg = f"The {plural} must be ({first}, {second}) pairs of whole numbers from 0, one for each run."
         raise ValueError(msg)
     return cells
 
 
-def _grid(factors: list[Factor], layout: StripPlotLayout, cells: np.ndarray, options: StripPlotOptions) -> _Grid:
-    """Return the runs that share each factor's setting, and V^-1 for the rows and columns as random effects."""
+def _grid(
+    factors: list[Factor], shared: dict[tuple[str, ...], np.ndarray], effects: list[tuple[np.ndarray, float]]
+) -> _Grid:
+    """Return the runs that share each factor's setting, and V^-1 for the random effects.
 
-    def by(column: int) -> tuple[np.ndarray, ...]:
-        return tuple(np.flatnonzero(cells[:, column] == value) for value in np.unique(cells[:, column]))
-
-    each_run = tuple(np.array([i]) for i in range(len(cells)))
+    ``shared`` gives, for the factors that are not set run by run, each run's group. ``effects`` gives
+    each random effect's group of each run, and its variance over the run-to-run variance.
+    """
+    n_runs = len(effects[0][0])
+    each_run = tuple(np.array([i]) for i in range(n_runs))
+    of = {name: labels for names, labels in shared.items() for name in names}
     groups = tuple(
-        by(0) if f.name in layout.row_factors else by(1) if f.name in layout.column_factors else each_run
+        tuple(np.flatnonzero(of[f.name] == value) for value in np.unique(of[f.name])) if f.name in of else each_run
         for f in factors
     )
-    same_row = (cells[:, 0][:, None] == cells[:, 0][None, :]).astype(float)
-    same_column = (cells[:, 1][:, None] == cells[:, 1][None, :]).astype(float)
-    covariance = (
-        np.eye(len(cells)) + options.row_variance_ratio * same_row + options.column_variance_ratio * same_column
-    )
+    covariance = np.eye(n_runs)
+    for labels, ratio in effects:
+        covariance = covariance + ratio * (labels[:, None] == labels[None, :]).astype(float)
     return _Grid(groups, np.linalg.inv(covariance))
+
+
+def _best_on_grid(
+    model: _Model, grid: _Grid, options: StripPlotOptions | SplitSplitPlotOptions, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the best levels of several starts of the exchange on the grid, and their information matrix."""
+    n_runs = len(grid.weight)
+    if n_runs < len(model.parts):
+        msg = f"{n_runs} runs cannot estimate the {len(model.parts)} terms of the {options.model_type} model."
+        raise ValueError(msg)
+    best_levels, best_score = None, np.inf
+    for _ in range(options.n_starts):
+        start = _estimable_start(model, lambda: _grid_start(model, grid, n_runs, rng))
+        levels, score = _climb_grid(model, start, grid, options.criterion, rng)
+        if score < best_score:
+            best_levels, best_score = levels, score
+    assert best_levels is not None  # n_starts >= 1, checked before
+    rows = model.rows(best_levels)
+    return best_levels, rows.T @ grid.weight @ rows
 
 
 def _grid_start(model: _Model, grid: _Grid, n_runs: int, rng: np.random.Generator) -> np.ndarray:
