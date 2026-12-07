@@ -1007,7 +1007,9 @@ def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[F
 
     The staged analysis estimates the error variance from what the full second-order model in the
     continuous factors, and the blocks of a blocked design, cannot fit. The default design for an
-    even number of factors has none left, so the analysis would fail once the responses are in.
+    even number of factors has none left, so the analysis has no t-test of each main effect: it judges
+    them by their size and against the second-order terms, which misses main effects when
+    second-order effects are active (the module documentation of ``omars`` has the numbers).
     """
     columns = [f.name for f in factors if f.type != FactorType.categorical]
     if design_type not in _OWN_CENTER_RUNS or not columns:
@@ -1021,8 +1023,9 @@ def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[F
     fitted, center_runs = ("is", 3) if result.blocks is None else ("and the blocks are", 1 + len(set(result.blocks)))
     warnings.warn(
         f"This {design_type!r} design leaves no degrees of freedom for error once the full second-order model {fitted} "
-        f"fitted, so analyze_omars cannot test any effect. Add center runs (for example n_center_points={center_runs}) "
-        "or give a larger budget.",
+        f"fitted, so analyze_omars has no t-test of each main effect: it judges them by their size and against the "
+        "second-order terms, which misses main effects when second-order effects are active. "
+        f"Add center runs (for example n_center_points={center_runs}) or give a larger budget.",
         category=UserWarning,
         stacklevel=user_stacklevel(),
     )
@@ -1198,8 +1201,8 @@ def generate_design(  # noqa: PLR0913
         categorical factors, four for the ORTH-augment method with two or more). A DSD
         or OMARS design that leaves the full second-order
         model no error degrees of freedom (the default for an even number of factors)
-        warns, since :func:`analyze_omars` could not test its effects; extra center runs
-        fix that. Any other design type takes no center points, so a positive value
+        warns, since :func:`analyze_omars` then has no t-test of each main effect; extra
+        center runs fix that. Any other design type takes no center points, so a positive value
         raises ``ValueError``. For a CCD, ``"uniform_precision"`` or ``"orthogonal"``
         sets the number by Box and Hunter's rule for a rotatable design in one block
         (:func:`~process_improve.experiments.designs_response_surface.ccd_center_points`),

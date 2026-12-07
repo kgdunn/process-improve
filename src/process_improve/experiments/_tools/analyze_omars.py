@@ -98,8 +98,11 @@ def _model_formula(response: str, result: Any) -> str | None:  # noqa: ANN401
         "stepwise search for these designs. Returns the active main effects with their p-values, the active "
         "interactions and squares, and 'model_formula', the selected model with its factors' main effects, to "
         "pass to analyze_experiment (analysis_type='coefficients', coding='coded') and then optimize_responses. "
-        "success is False when the design leaves no degrees of freedom for error (a DSD of an even number of "
-        "factors with one center run, or a blocked DSD with one center run in each block): add center runs. "
+        "A design that leaves no degrees of freedom for error (a DSD of an even number of factors with one "
+        "center run, or a blocked DSD with one center run in each block) has no t-test of each main effect: "
+        "'initial_error_df' is 0, the main effects are judged by their size and against the second-order space "
+        "(details has each test), which misses main effects when second-order effects are active, so add center "
+        "runs where the budget allows. "
         "A 'Block' column is fitted as a fixed effect, so a difference between blocks is neither counted as "
         "error nor found as an interaction or a square."
     ),
