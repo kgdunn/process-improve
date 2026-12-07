@@ -593,6 +593,28 @@ def test_whole_units_empty_a_setting_that_holds_almost_nothing() -> None:
     assert len(settings) <= 3
 
 
+def test_whole_units_take_nothing_from_an_empty_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A setting that the search has emptied gives no more units.
+
+    The loss here is a function of the counts alone, so the moves are the same on every platform.
+    """
+    test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
+    wanted = np.array([0, 4, 2]) / 6
+
+    class _Distance:
+        def __init__(self, fractions: np.ndarray) -> None:
+            self.fractions = fractions
+
+        def loss(self, _criterion: str) -> float:
+            return float(((self.fractions - wanted) ** 2).sum())
+
+    monkeypatch.setattr(life, "_precision", lambda _test, _settings, fractions: _Distance(fractions))
+    coded = np.array([[0.1], [0.5], [0.9]])
+    settings, counts = life._whole_units(test, coded, np.array([0.34, 0.33, 0.33]), 6, "quantile_variance")
+    assert settings[:, 0].tolist() == [0.5, 0.9]
+    assert counts.tolist() == [4, 2]
+
+
 def test_settings_that_meet_are_joined() -> None:
     coded = np.array([[0.5, 0.5], [0.9, 0.1], [0.5004, 0.4996], [0.2, 0.2]])
     settings, fractions = life._joined(coded, np.array([0.3, 0.4, 0.3 - 1e-12, 1e-12]))
