@@ -1501,6 +1501,29 @@ def test_a_run_count_keeps_the_runs_above_or_at_least_a_value():
     assert _run_count(experiment, {"at": {"A": "High"}, "at_least": {"y": 5.5}}) == 0
 
 
+def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printed_ones():
+    """Jones and Nachtsheim (2017), Table 2: 17 runs, six factors and two fake factors, with strong heredity."""
+    from process_improve.experiments.omars import analyze_omars
+    from process_improve.experiments.reference_catalogue import _coded_runs, _omars_terms
+
+    (entry,) = reference_catalogue._selected("jones-nachtsheim-2017")[0]["experiments"]
+    heredity = {"quadratic_heredity": "strong", "interaction_heredity": "strong"}
+    printed = ["A", "B", "C", "E", "A·B", "A·C", "B·C", "A²"]
+    found = "A, B, C, E, A:B, A:C, B:C, A^2"
+    assert _omars_terms(entry, {"terms": printed, "options": heredity}, "") == (found, True)
+    either_order = ["A", "B", "C", "E", "B·A", "C·A", "C·B", "A²"]
+    assert _omars_terms(entry, {"terms": either_order, "options": heredity, "response": "Time"}, "") == (found, True)
+    assert _omars_terms(entry, {"terms": printed[:-1], "options": heredity}, "") == (found, False)
+    assert _omars_terms(entry, {"terms": printed}, "")[1]  # the same eight without the heredity assumption
+    assert _omars_terms(entry, {"terms": printed, "options": {"second_order": False}}, "") == ("A, B, C, E", False)
+
+    # The two fake factors leave two degrees of freedom for error; the inactive D and F are pooled into four.
+    settings, responses = _coded_runs(entry, None)
+    result = analyze_omars(settings, responses["Time"], **heredity)
+    assert (result.initial_error_df, result.updated_error_df) == (2, 4)
+    assert result.active_main_effects == ["A", "B", "C", "E"]
+
+
 def test_a_library_label_or_a_line_it_displays_is_compared_word_for_word():
     from process_improve.experiments.reference_catalogue import _library_text
 

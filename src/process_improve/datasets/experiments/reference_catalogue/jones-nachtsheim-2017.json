@@ -1,0 +1,309 @@
+{
+ "schema": 1,
+ "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Jones and Nachtsheim (2017) give a method of analysis for definitive screening designs that uses their structure: the main effects are tested first, against an error estimated from fake factors or centre runs, and the second-order terms are then selected from the part of the response the main effects leave. experiments: the timing study of Section 5, a 17-run design in six factors (Table 2), with the effects the method finds active and the prediction equation. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."],
+ "source": {
+  "key": "jones-nachtsheim-2017",
+  "authors": ["Bradley Jones", "Christopher J. Nachtsheim"],
+  "title": "Effective Design-Based Model Selection for Definitive Screening Designs",
+  "work": "Technometrics",
+  "volume": "59",
+  "issue": "3",
+  "pages": "319-329",
+  "year": 2017,
+  "publisher": "American Statistical Association and the American Society for Quality",
+  "doi": "10.1080/00401706.2016.1234979",
+  "url": "https://doi.org/10.1080/00401706.2016.1234979",
+  "cite": "Jones and Nachtsheim (2017), \"Effective Design-Based Model Selection for Definitive Screening Designs\", Technometrics 59(3), 319-329",
+  "read": "2026-12-07, the article, pp. 319-329, without its supplementary material",
+  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
+ },
+ "experiments": [
+  {
+   "name": "jones-nachtsheim-2017-timing-study",
+   "title": "Time to analyse a simulated model, in a 17-run definitive screening design of six factors built with two fake factors: the active effects and the prediction equation",
+   "topics": ["computing"],
+   "kind": "example",
+   "where": {
+    "section": "5. Example: Timing Study",
+    "pages": "327-328",
+    "tables": ["Table 2"],
+    "figures": []
+   },
+   "factors": [
+    {
+     "name": "A",
+     "description": "number of active main effects: 4, 5 and 6",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "B",
+     "description": "number of active two-factor interactions: 1, 2 and 3",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "C",
+     "description": "number of active quadratic effects: 1, 2 and 3",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "D",
+     "description": "a factor with no true effect",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "E",
+     "description": "a factor with no true effect",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "F",
+     "description": "a factor with no true effect",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    }
+   ],
+   "responses": [
+    {
+     "name": "Time",
+     "description": "time the method takes to analyse the simulated models",
+     "units": "s"
+    }
+   ],
+   "design": {
+    "type": "definitive screening design",
+    "details": "eight fold-over pairs and a centre run, from a conference matrix of order eight; six of its columns are the factors and the other two are fake factors, which leave two degrees of freedom for error",
+    "n_runs": 17
+   },
+   "runs": {
+    "columns": ["Run", "A", "B", "C", "D", "E", "F", "Time"],
+    "rows": [
+     [1, 0, 1, 1, 1, 1, 1, 15.783],
+     [2, 0, -1, -1, -1, -1, -1, 4.167],
+     [3, 1, 0, 1, 1, -1, 1, 43.1],
+     [4, -1, 0, -1, -1, 1, -1, 3.633],
+     [5, 1, -1, 0, 1, 1, -1, 17.333],
+     [6, -1, 1, 0, -1, -1, 1, 4.567],
+     [7, 1, -1, -1, 0, 1, 1, 7.717],
+     [8, -1, 1, 1, 0, -1, -1, 4.767],
+     [9, 1, 1, -1, -1, 0, 1, 42.8],
+     [10, -1, -1, 1, 1, 0, -1, 3.983],
+     [11, 1, -1, 1, -1, -1, 0, 33.367],
+     [12, -1, 1, -1, 1, 1, 0, 4.6],
+     [13, 1, 1, -1, 1, -1, -1, 42.8],
+     [14, -1, -1, 1, -1, 1, 1, 3.983],
+     [15, 1, 1, 1, -1, 1, -1, 48.167],
+     [16, -1, -1, -1, 1, -1, 1, 2.367],
+     [17, 0, 0, 0, 0, 0, 0, 13.783]
+    ],
+    "coded": true,
+    "notes": "Table 2, in the printed order"
+   },
+   "expected": [
+    {
+     "what": "design",
+     "term": "Table 2",
+     "value": "a DSD constructed using eight factors but treating two of these factors as fake factors",
+     "analysis": "runs 1 and 2, 3 and 4, up to 15 and 16 are each a run and its fold-over, and run 17 is the centre run: the eight pairs of a conference matrix of order eight, six of its columns printed",
+     "where": {
+      "page": 327,
+      "source_kind": "prose",
+      "quote": "Table 2 is a DSD constructed using eight factors but treating two of these factors as fake factors."
+     },
+     "check": {
+      "kind": "fold_over_pairs",
+      "pairs": 8,
+      "printed": "0"
+     }
+    },
+    {
+     "what": "active effects",
+     "term": "Time",
+     "value": "A, B, C, E, AB, AC, BC, and A2",
+     "analysis": "the paper's procedure with strong heredity: t-tests of the main effects at 0.05 on the two degrees of freedom of the fake factors, then F-tests of subsets of the second-order terms at 0.20",
+     "where": {
+      "page": 328,
+      "source_kind": "prose",
+      "quote": "Applying our analytical procedure under the model heredity assumption to the data in Table 2, we obtain the following active effects: A, B, C, E, AB, AC, BC, and A2."
+     },
+     "check": {
+      "kind": "omars_terms",
+      "terms": ["A", "B", "C", "E", "A·B", "A·C", "B·C", "A²"],
+      "options": {
+       "quadratic_heredity": "strong",
+       "interaction_heredity": "strong"
+      }
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "Intercept",
+     "value": "13.1",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A",
+     "value": "14.8",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B",
+     "value": "6.6",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B",
+      "disagreement": "the printed runs give 6.47: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model, and none gives 6.6; the other main effects and the four second-order coefficients but one agree, so the printed runs are the paper's",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "C",
+     "value": "3.2",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "E",
+     "value": "2.4",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "E",
+      "disagreement": "the printed runs give -2.42, the printed size with the other sign: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model; E is the factor the paper calls a Type I error, so the sign of its coefficient has no meaning to check it against",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "AB",
+     "value": "6.2",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "AC",
+     "value": "3.2",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C",
+      "disagreement": "the printed runs give 3.93 in the model of the eight active effects, and 3.60 in the full quadratic model of A, B and C; the printed 3.2 is also the coefficient of C",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "BC",
+     "value": "-2.8",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A2",
+     "value": "5.3",
+     "analysis": "least squares on the printed runs, with the eight effects the paper finds active",
+     "where": {
+      "page": 328,
+      "source_kind": "math",
+      "quote": "t̂ = 13.1 + 14.8A + 6.6B + 3.2C + 2.4E + 6.2AB + 3.2AC − 2.8BC + 5.3A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    }
+   ],
+   "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine printed coefficients follow from the printed runs."
+  }
+ ],
+ "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The 27-run factorial of the timing study, its fitted equation (11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2) and its predictions of 2.4 s and 50.8 s (p. 327): the data are Table S1 of the supplementary material, which was not read. The two predictions are the equation at every factor low and at every factor high.", "Figure S3 of the supplementary material, the result of each phase of the model selection for Table 2: not read."]
+}

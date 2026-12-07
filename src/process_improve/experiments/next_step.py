@@ -641,8 +641,8 @@ def _omars(data: pd.DataFrame, names: list[str], alpha: float) -> dict[str, Any]
             alpha_second_subset=alpha,
             interaction_heredity="strong",  # a DSD's A:B is partly aliased with C:D and E:F; heredity picks A:B
         )
-    if not result.success:
-        return None
+    if not result.success or not result.initial_error_df:
+        return None  # with no error degrees of freedom its p-values are not those of a t-test of each main effect
     judged = {name: float(p) for name, p in result.main_effect_p_values.items()}
     judged.update(dict.fromkeys(result.active_interactions, 0.0))
     judged.update({f"I({q[:-2]} ** 2)": 0.0 for q in result.active_quadratics})

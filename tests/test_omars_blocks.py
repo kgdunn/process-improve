@@ -125,11 +125,21 @@ def test_a_center_run_in_each_block_alone_leaves_no_error() -> None:
     assert len(design) == 14
     y = np.random.default_rng(4).normal(size=14)
     result = analyze_omars(design, y)
-    assert not result.success
-    assert (
-        result.details["reason"] == "full second-order model leaves no error degrees of freedom, with the blocks fitted"
-    )
+    assert result.success
+    assert result.initial_error_df == 0
+    assert result.active_main_effects == []  # pure noise
+    assert result.details["no_main_effect_p_value"] > 0.05
     assert analyze_omars(design[NAMES], y).initial_error_df == 1  # what was read as error before: the block difference
+
+
+def test_without_error_the_blocks_are_still_fitted() -> None:
+    """The analysis by the size of the main effects finds them, and no result changes with the block difference."""
+    design = _blocked_design(n_center_points=2)
+    plain, shifted = (analyze_omars(design, _response(design, seed=2, block_difference=d)) for d in (0.0, 25.0))
+    assert plain.initial_error_df == 0
+    assert plain.active_main_effects == ["A", "C"]
+    assert plain.details["full_second_order_rank"] == 14 - 1 - 1 - 6  # less the mean, the block and the main effects
+    assert repr(plain) == repr(shifted)  # as text: the error estimate of step 2 is nan in both
 
 
 def test_main_effects_that_are_not_orthogonal_to_the_blocks_warn(eighteen_runs: pd.DataFrame) -> None:

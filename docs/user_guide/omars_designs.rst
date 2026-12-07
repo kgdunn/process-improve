@@ -74,6 +74,32 @@ factors that give the error.
    analysis = analyze_omars(runs, y)
    print(analysis.details["n_blocks"], analysis.active_main_effects)  # 2 ['A', 'B']
 
+A design can leave no degrees of freedom for error: a definitive screening design of an
+even number of factors with one center run fills every degree of freedom of the full
+second-order model, and ``generate_design`` warns when it builds one. ``analyze_omars``
+then has no t-test of each main effect. It judges the main effects by their size (Jones
+and Nachtsheim, 2017) and against the second-order space, and the main effects it finds
+inactive are its error estimate for the second-order terms. ``initial_error_df`` is zero,
+and ``details`` holds each test. This misses main effects when second-order effects are
+active, so add center runs or fake factors where the budget allows. The documentation of
+:mod:`process_improve.experiments.omars` gives the steps, where they differ from the
+paper, and how often they are right.
+
+.. code-block:: python
+
+   import warnings
+
+   six = [Factor(name=n, low=-1, high=1) for n in "ABCDEF"]
+   with warnings.catch_warnings():
+       warnings.simplefilter("ignore")  # the warning that nothing is left for error
+       smallest = generate_design(six, design_type="dsd", n_center_points=1)
+   runs = smallest.design[smallest.factor_names]
+   rng = np.random.default_rng(1)
+   y = 3 * runs["A"] - 2 * runs["B"] + rng.normal(0, 0.5, len(runs))
+   analysis = analyze_omars(runs, y)
+   print(len(runs), analysis.initial_error_df, analysis.active_main_effects)  # 13 0 ['A', 'B']
+   print(analysis.details["no_main_effect_p_value"] < 0.05)  # True
+
 You can pin an exact run size or search a window:
 
 .. code-block:: python

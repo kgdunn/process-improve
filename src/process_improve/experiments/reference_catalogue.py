@@ -97,6 +97,7 @@ from process_improve.experiments.layouts import estimate_missing, tukey_nonaddit
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
 from process_improve.experiments.multistratum import multistratum_anova
+from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimization import optimize_responses
 from process_improve.experiments.projections import evaluate_projections
@@ -2468,6 +2469,21 @@ def _active(out: dict, check: dict) -> tuple[str, bool]:
     return ", ".join(sorted(found)), same
 
 
+def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
+    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+
+    The entry's runs go to :func:`~process_improve.experiments.omars.analyze_omars` with
+    ``check["options"]``, such as the heredity the source assumes. The terms are written A, A·B and A²,
+    and an interaction agrees with its factors in either order.
+    """
+    settings, responses = _coded_runs(experiment, check.get("runs"))
+    response = responses[check.get("response") or _first_scalar_response(experiment)]
+    result = analyze_omars(settings, response, **check.get("options", {}))
+    found = [*result.active_main_effects, *result.active_interactions, *result.active_quadratics]
+    wanted = {frozenset(term.replace("²", "^2").split("·")) for term in check["terms"]}
+    return ", ".join(found), {frozenset(term.split(":")) for term in found} == wanted
+
+
 def _difference_of_means(experiment: dict, check: dict) -> float:
     """Return the average of the runs ``check["runs"]`` less the average of the runs ``check["minus"]``.
 
@@ -3580,6 +3596,7 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
     "same_runs": _same_runs,
     "generator_holds": _generator_holds,
     "library_text": _library_text,
+    "omars_terms": _omars_terms,
     "limit_through": _limit_through,
     "generalized_interactions": _generalized_interactions,
     "product_column": _product_column,
