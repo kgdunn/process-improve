@@ -961,7 +961,7 @@ def test_eight_continuous_factors_screen_with_a_dsd_that_leaves_error_degrees_of
     assert screening["design_type"] == "dsd"
     assert screening["design_params"] == {"n_center_points": 5}
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # no "analyze_omars cannot test any effect" warning
+        warnings.simplefilter("error")  # no "leaves no degrees of freedom for error" warning
         assert _build(factors, screening).n_runs == screening["estimated_runs"] == 21
 
 

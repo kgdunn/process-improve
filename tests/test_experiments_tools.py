@@ -349,11 +349,23 @@ class TestAnalyzeOmars:
         )
         assert best["desirability"]["optimal_coded"] == pytest.approx({"A": 1, "C": 1, "F": 1}, abs=1e-6)
 
-    def test_a_dsd_without_error_degrees_of_freedom_reports_failure(self) -> None:
+    def test_a_dsd_without_error_degrees_of_freedom_is_judged_by_the_size_of_its_main_effects(self) -> None:
         """The 17-run DSD of eight factors fills every degree of freedom of the full second-order model."""
         result = execute_tool_call("analyze_omars", {"design_matrix": _dsd_rows(None), "response_column": "y"})
-        assert result["success"] is False
+        assert result["success"] is True
         assert result["initial_error_df"] == 0
+        assert result["initial_rmse"] is None  # nothing estimates the error before the main effects are judged
+        assert result["details"]["found_by_size"] == ["A", "F", "C"]
+        assert result["model_formula"] == "y ~ A + C + F + A:C"  # the model the response was made from
+        json.dumps(result)
+
+    def test_a_design_without_error_and_without_the_structure_reports_failure(self) -> None:
+        """Ten runs of three factors fill the full second-order model, and the main effects are not orthogonal."""
+        runs = [(0, 1, -1), (1, 0, -1), (0, 0, -1), (0, -1, 0), (-1, 0, 1)]
+        runs += [(-1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, 0, 0), (-1, -1, 0)]
+        rows = [{"A": a, "B": b, "C": c, "y": float(i % 4)} for i, (a, b, c) in enumerate(runs)]
+        result = execute_tool_call("analyze_omars", {"design_matrix": rows, "response_column": "y"})
+        assert result["success"] is False
         assert result["model_formula"] is None
 
     def test_run_order_and_block_columns_are_not_factors(self) -> None:

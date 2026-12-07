@@ -523,7 +523,7 @@ class TestDSD2011OddFactors:
 
 
 class TestNoErrorDegreesOfFreedom:
-    """A DSD or OMARS design with nothing left for error warns when built, not when analyze_omars fails."""
+    """A DSD or OMARS design with nothing left for error warns when built: analyze_omars then has no t-tests."""
 
     @pytest.mark.parametrize("design_type", ["dsd", "omars"])
     def test_even_factor_default_warns(self, design_type: str) -> None:
@@ -544,5 +544,6 @@ class TestNoErrorDegreesOfFreedom:
         with pytest.warns(UserWarning, match="no degrees of freedom for error"):
             design = generate_design(_factors(4), "dsd").design[[f"x{i}" for i in range(4)]]
         result = analyze_omars(design, np.random.default_rng(0).normal(size=len(design)))
-        assert not result.success
-        assert result.details["reason"] == "full second-order model leaves no error degrees of freedom"
+        assert result.success
+        assert result.initial_error_df == 0
+        assert result.details["main_effect_test"].endswith("the design leaves no degrees of freedom for error")
