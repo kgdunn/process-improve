@@ -35,6 +35,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_nonlinear
    :members: nonlinear_design
 
+.. automodule:: process_improve.experiments.designs_life_test
+   :members: accelerated_life_test_plan, evaluate_life_test_plan
+
 .. automodule:: process_improve.experiments.designs_mixture
    :members: dispatch_mixture
 

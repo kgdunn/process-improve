@@ -18,6 +18,7 @@ User Guide
    region_limits
    screening_and_space_filling
    nonlinear_designs
+   life_test_plans
    factorial_tables
    split_plot_analysis
    blocked_models
