@@ -1,0 +1,165 @@
+.. _covering-arrays:
+
+Covering arrays: every combination of a few factors, in at least one run
+========================================================================
+
+Some failures need two or three settings together: a browser with one operating system, a seal
+with one grade of oil, an ingredient with one supplier's batch. Each setting alone works. To find
+such a failure, a set of runs must hold every combination of the levels of every two factors, or
+of every three.
+
+A *covering array* of strength 2 does that for every two factors, and one of strength 3 for every
+three. It is a plan for finding a failure, not for estimating effects, so it needs far fewer runs
+than a factorial design. :func:`~process_improve.experiments.covering_array` builds one.
+
+Ten settings in six runs
+------------------------
+
+Ten options are each on or off. There are 1024 combinations of all ten. Six runs hold all four
+on/off pairs of every two options:
+
+.. code-block:: python
+
+   from process_improve.experiments import covering_array
+
+   names = ["cache", "compress", "encrypt", "log", "retry", "batch", "async", "proxy", "trace", "debug"]
+   options = {name: ["off", "on"] for name in names}
+
+   result = covering_array(options, strength=2, random_state=0)
+   print(len(result["design"]), result["lower_bound"])
+   # 6 6
+   print(result["design"].T.to_string())
+   #             0    1    2    3    4    5
+   # cache     off   on   on   on  off  off
+   # compress  off   on   on  off   on  off
+   # encrypt   off   on   on  off  off   on
+   # log       off   on  off   on   on  off
+   # retry     off   on  off   on  off   on
+   # batch     off   on  off  off   on   on
+   # async     off  off   on   on   on  off
+   # proxy     off  off   on   on  off   on
+   # trace     off  off   on  off   on   on
+   # debug     off  off  off   on   on   on
+
+``lower_bound`` is a number of runs that no covering array for these factors is below. Here the
+design has that many runs, so no smaller one exists.
+
+Factors with different numbers of levels
+----------------------------------------
+
+The factors may differ in their number of levels, and the levels are your own values. A higher
+``strength`` covers the combinations of more factors, and takes more runs.
+
+.. code-block:: python
+
+   levels = {
+       "browser": ["chrome", "firefox", "safari"],
+       "system": ["linux", "mac", "windows"],
+       "screen": ["small", "large"],
+       "locale": ["en", "de", "fr", "ja"],
+   }
+   for strength in (2, 3):
+       result = covering_array(levels, strength=strength, random_state=0)
+       print(strength, len(result["design"]), result["lower_bound"])
+   # 2 12 12
+   # 3 36 36
+
+The full factorial has 72 runs.
+
+Combinations that cannot be run
+-------------------------------
+
+Give the combinations that cannot be run together as ``disallowed``. No run holds one, and a
+combination that no allowed run can hold is not asked for.
+
+.. code-block:: python
+
+   not_together = [
+       {"browser": "safari", "system": "linux"},
+       {"browser": "safari", "system": "windows"},
+   ]
+   result = covering_array(levels, strength=2, disallowed=not_together, random_state=0)
+   design = result["design"]
+   print(len(design), result["lower_bound"])
+   # 14 12
+
+The bound is not always a run count that can be reached. Here ``safari`` runs on ``mac`` only, so
+its four locales take four ``mac`` runs, and ``chrome`` and ``firefox`` need a ``mac`` run each.
+With four runs for the locales on each of the other two systems, 14 runs is the smallest array.
+
+How much a set of runs covers
+-----------------------------
+
+:func:`~process_improve.experiments.combination_coverage` gives the fraction of the combinations
+that a set of runs holds, for the runs of this function or for a test plan of your own. The 14
+runs hold every pair that can be run, and over half of the combinations of three factors:
+
+.. code-block:: python
+
+   from process_improve.experiments import combination_coverage
+
+   print(combination_coverage(design, strength=2, levels=levels, disallowed=not_together))
+   # 1.0
+   print(round(combination_coverage(design, strength=3, levels=levels, disallowed=not_together), 3))
+   # 0.578
+
+Pass ``levels`` when a level may be in no run at all. Without it, the levels are those found in
+the runs, and a level that is missing from every run is not counted as missed.
+
+From the failed runs to the cause
+---------------------------------
+
+After the runs, :func:`~process_improve.experiments.failing_combinations` lists the combinations
+that are in failing runs and in no passing run. Suppose that ``firefox`` with the ``ja`` locale
+fails:
+
+.. code-block:: python
+
+   from process_improve.experiments import failing_combinations
+
+   passed = ~((design["browser"] == "firefox") & (design["locale"] == "ja"))
+   print(failing_combinations(design, passed, strength=2).to_string())
+   #                                combination  n_factors  n_failing_runs
+   # 0   {'browser': 'firefox', 'locale': 'ja'}          2               2
+   # 1  {'browser': 'firefox', 'system': 'mac'}          2               1
+   # 2   {'system': 'linux', 'screen': 'large'}          2               1
+   # 3      {'system': 'linux', 'locale': 'ja'}          2               1
+   # 4      {'screen': 'small', 'locale': 'ja'}          2               1
+
+The cause is first in the list, because it is in both failing runs. The other four are each in
+one failing run and in no passing run, so these runs alone cannot rule them out. A covering array
+shows that a failing combination exists; it does not always say which one. Run each candidate
+again, with the other factors changed, to confirm it.
+
+How the array is built
+----------------------
+
+The function starts from the smallest of up to three arrays, and then removes runs.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Factors
+     - Runs
+   * - Two-level factors, strength 2
+     - The smallest there is: 6 runs for up to 10 factors, 7 for up to 15, 8 for up to 35
+   * - At most ``q + 1`` factors of at most ``q`` levels, ``q`` a prime power
+     - ``q ** strength``, the smallest there is when a set of ``strength`` factors has ``q`` levels each
+   * - Any others, and all factors with ``disallowed``
+     - A greedy array, which a search then makes smaller
+
+The search removes one run and rewrites the others until every combination is held again, and
+repeats until it finds no array with one run fewer. Its arrays are not always the smallest that
+are known: for eight three-level factors at strength 2 it gives 13 or 14 runs against a bound of
+9, and with many factors it can be further from the smallest.
+
+Limits
+------
+
+- The design is a covering array for certain. Its run count is the smallest only where it equals
+  ``lower_bound``, or where an argument such as the one above shows it.
+- At most 2,000,000 combinations are covered. Lower ``strength`` or leave out factors for more.
+- Every level has the same weight: there is no way to ask for some combinations more than once.
+- A covering array does not estimate the effect of a factor. Use
+  :func:`~process_improve.experiments.generate_design` for that.

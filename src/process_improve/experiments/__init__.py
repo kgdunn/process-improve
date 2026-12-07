@@ -26,6 +26,11 @@ if TYPE_CHECKING:
     from process_improve.experiments.analysis import analyze_experiment
     from process_improve.experiments.augment import augment_design
     from process_improve.experiments.compare import DesignComparison, compare_designs
+    from process_improve.experiments.covering_arrays import (
+        combination_coverage,
+        covering_array,
+        failing_combinations,
+    )
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
@@ -114,6 +119,7 @@ _WHERE = {
     "analysis": ("analyze_experiment",),
     "augment": ("augment_design",),
     "compare": ("compare_designs", "DesignComparison"),
+    "covering_arrays": ("covering_array", "combination_coverage", "failing_combinations"),
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
@@ -249,9 +255,11 @@ __all__ = [
     "bibd_analysis",
     "box_behnken_runs",
     "c",
+    "combination_coverage",
     "compare_designs",
     "compare_models",
     "constraint_through_cuts",
+    "covering_array",
     "cross_arrays",
     "defining_relation",
     "definitive_screening_runs",
@@ -263,6 +271,7 @@ __all__ = [
     "evaluate_projections",
     "expand_grid",
     "expected_mean_squares",
+    "failing_combinations",
     "feasible_region",
     "fit_across_blocks",
     "fit_gaussian_process",

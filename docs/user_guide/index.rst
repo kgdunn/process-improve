@@ -19,6 +19,7 @@ User Guide
    screening_and_space_filling
    nonlinear_designs
    life_test_plans
+   covering_arrays
    factorial_tables
    split_plot_analysis
    blocked_models
