@@ -2776,9 +2776,9 @@ def _desirability_result(  # noqa: PLR0913
         The optimum from :func:`_optimize_desirability`, plus
         ``"response_intervals"`` when *fitted_results* is supplied, plus
         ``"responses"``, which pairs each model's coefficients with its
-        specification limits, and with what the model holds of the scatter of
-        its predictions, so the result can be passed straight to the overlay
-        plot and the profiler.
+        specification limits and importance, with what the model holds of the
+        scatter of its predictions, and with its factor coding, so the result
+        can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
     for goal in aligned_goals:
@@ -2812,7 +2812,9 @@ def _desirability_result(  # noqa: PLR0913
             "name": model.get("response_name", f"Response {i + 1}"),
             "coefficients": model.get("coefficients", []),
             **{key: goal[key] for key in carried if key in goal},
+            "importance": importances[i],  # response_importance, when given, in place of the goal's
             **_scatter_of(model),
+            **({"factor_coding": model["factor_coding"]} if model.get("factor_coding") else {}),
         }
         for i, (model, goal) in enumerate(zip(fitted_models, aligned_goals, strict=True))
     ]

@@ -415,6 +415,8 @@ class EChartsAdapter(AbstractAdapter):
             "data": data,
             "symbolSize": size,
         }
+        if str(layer.style.get("symbol", "")).startswith("line-ew"):  # Plotly's tick across: ECharts has no such symbol
+            series |= {"symbol": "rect", "symbolSize": [size, 2]}
         if colors:
             _check_per_point_style(layer, "colors", colors, len(data))
             series["data"] = [{"value": d, "itemStyle": {"color": c}} for d, c in zip(data, colors, strict=True)]

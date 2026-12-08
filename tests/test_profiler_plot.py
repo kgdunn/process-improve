@@ -96,10 +96,10 @@ def test_a_fit_without_its_covariance_has_no_band() -> None:
 def test_a_factor_in_its_own_units_has_its_axis_in_them() -> None:
     df = _runs(scale=5.0)
     spec = create_plot(
-        "profiler", analysis_results=_fit(df), design_data=df.to_dict("records"), hold_values={"A": 0.5}
+        "profiler", analysis_results=_fit(df), design_data=_runs().to_dict("records"), hold_values={"A": 0.5}
     ).to_spec()
     line = _layer(spec.panels[0], "Prediction").data
-    # The runs are at 195 to 205, which the fit coded to -1 to +1: the trace spans them, not 195 coded units.
+    # The fit coded A's 195 to 205 to -1 to +1, and the runs (coded) reach +-1: the axis is in A's own units.
     assert (line[0]["x"], line[-1]["x"]) == (195.0, 205.0)
     assert _layer(spec.panels[0], "The point").data[0]["x"] == 202.5
     reference = _reference(df, {"A": 202.5, "B": 0.0, "C": 0.0})
@@ -213,3 +213,111 @@ def test_mean_scatter_leaves_out_the_new_runs_own_error() -> None:
     matrix = np.array([[1.0]])
     assert _new_run_scatter(model, matrix)[0] == pytest.approx([np.sqrt(4.0 * 1.25)])
     assert _new_run_scatter(model, matrix, new_run=False)[0] == pytest.approx([1.0])
+
+
+def test_fits_it_cannot_sweep_in_coded_units_are_refused() -> None:
+    actual = analyze_experiment(
+        _runs(scale=5.0), response_column="y", model="quadratic", analysis_type="coefficients", coding="actual"
+    )
+    with pytest.raises(ValueError, match="actual units"):
+        create_plot("profiler", analysis_results=actual).to_spec()
+    blends = pd.DataFrame([(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)] * 2)
+    blends = blends.set_axis(["x1", "x2", "x3"], axis=1).assign(y=lambda d: 10 * d.x1 + 20 * d.x2 + 15 * d.x3)
+    blends["y"] += np.random.default_rng(0).normal(0, 0.3, len(blends))
+    mixture = analyze_experiment(blends, response_column="y", model="scheffe_quadratic", analysis_type="coefficients")
+    with pytest.raises(ValueError, match="cox_trace"):
+        create_plot("profiler", analysis_results=mixture).to_spec()
+
+
+def test_hold_values_must_suit_the_factor() -> None:
+    fit = _fit(_runs())
+    for held, match in (({"A": float("nan")}, "finite"), ({"A": "x"}, "a number, in coded units")):
+        with pytest.raises(ValueError, match=match):
+            create_plot("profiler", analysis_results=fit, hold_values=held).to_spec()
+
+
+def test_a_subset_of_factors_is_profiled_through_the_whole_point() -> None:
+    df = _runs()
+    spec = create_plot(
+        "profiler", analysis_results=_fit(df), factors_to_plot=["B"], hold_values={"A": 0.5, "C": -1.0}
+    ).to_spec()
+    assert [panel.title for panel in spec.panels] == ["B"]
+    reference = _reference(df, {"A": 0.5, "B": 0.0, "C": -1.0})
+    assert spec.metadata["predicted"]["y"] == pytest.approx(reference["predicted"])
+
+
+def test_a_blocked_fit_is_profiled_at_the_average_block() -> None:
+    df = _runs().assign(Block=[1, 2, 3] * 9)
+    df["y"] += df["Block"]
+    fit = analyze_experiment(df, response_column="y", model="interactions", analysis_type="coefficients")
+    spec = create_plot("profiler", analysis_results=fit).to_spec()
+    blocks = analyze_experiment(
+        df,
+        response_column="y",
+        model="interactions",
+        analysis_type="prediction",
+        new_points=pd.DataFrame({"A": 0.0, "B": 0.0, "C": 0.0, "Block": [1, 2, 3]}),
+    )["predictions"]
+    assert spec.metadata["predicted"]["y"] == pytest.approx(np.mean([p["predicted"] for p in blocks]))
+
+
+def test_treatment_contrasts_of_an_explicit_formula() -> None:
+    df = _runs(labels=("x", "y", "w"))
+    formula = "y ~ A + B + C + A:B"
+    fit = analyze_experiment(df, response_column="y", model=formula, analysis_type="coefficients")
+    spec = create_plot("profiler", analysis_results=fit, design_data=df.to_dict("records")).to_spec()
+    assert spec.metadata["point"]["C"] == "w"  # the reference level, which treatment contrasts leave out, is first
+    levels = _layer(spec.panels[2], "Prediction").data
+    found = analyze_experiment(
+        df,
+        response_column="y",
+        model=formula,
+        analysis_type="prediction",
+        new_points=pd.DataFrame({"A": 0.0, "B": 0.0, "C": [row["x"] for row in levels]}),
+    )["predictions"]
+    assert [row["y"] for row in levels] == pytest.approx([p["predicted"] for p in found])
+
+
+def test_an_optimizers_factor_of_two_labels_and_its_importance() -> None:
+    df = _runs(labels=("lo", "hi"), scale=5.0)
+    df["z"] = 10 - df["B"] + np.random.default_rng(2).normal(0, 0.3, len(df))
+    fits = [_fit(df.drop(columns="z")), _fit(df.drop(columns="y"), "z")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 40, "high": 55},
+        {"response": "z", "goal": "maximize", "low": 8, "high": 12},
+    ]
+    found = optimize_responses(fits, goals=goals, method="desirability", response_importance=[1.0, 3.0])
+    best = found["desirability"]
+    spec = create_plot("profiler", analysis_results=found).to_spec()
+    coding = fits[0]["factor_coding"]["C"]
+    assert spec.metadata["point"]["C"] == coding["low" if best["optimal_coded"]["C"] < 0 else "high"]
+    assert [row["x"] for row in _layer(spec.panels[0], "Prediction").data][::40] == [195.0, 205.0]
+    desirability = spec.panels[6].y_title.split(" = ")[1]
+    assert float(desirability) == pytest.approx(best["composite_desirability"], abs=1e-4)
+
+
+def test_the_upper_limit_has_no_legend_entry_of_its_own() -> None:
+    spec = create_plot("profiler", analysis_results=_fit(_runs())).to_spec()
+    shown = [layer.name for layer in spec.panels[0].layers if layer.style["show_legend"]]
+    assert shown == ["Prediction", "95% confidence interval", "The point"]
+
+
+def test_echarts_draws_a_labels_limits_as_ticks() -> None:
+    df = _runs(labels=("x", "y", "w"))
+    option = create_plot("profiler", analysis_results=_fit(df), design_data=df.to_dict("records")).to_echarts()
+    limits = [s for s in option["series"] if s["name"] == "95% confidence interval" and s["type"] == "scatter"]
+    limit = limits[0]  # C's: A's and B's are lines
+    assert (limit["symbol"], limit["symbolSize"]) == ("rect", [14, 2])
+
+
+def test_a_transformed_fit_names_its_scale() -> None:
+    df = _runs().assign(y=lambda d: np.exp(d["y"] / 20))
+    fit = analyze_experiment(df, response_column="y", model="quadratic", analysis_type="coefficients", transform="log")
+    spec = create_plot("profiler", analysis_results=fit).to_spec()
+    assert spec.panels[0].y_title.startswith("log(y) = ")
+
+
+def test_the_tool_holds_a_factor_of_labels_at_a_label() -> None:
+    from process_improve.experiments._tools.visualize_doe import VisualizeDoeInput
+
+    assert VisualizeDoeInput(plot_type="profiler", hold_values={"C": "hi"}).hold_values == {"C": "hi"}

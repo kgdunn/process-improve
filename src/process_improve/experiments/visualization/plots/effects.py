@@ -16,6 +16,7 @@ from scipy import stats
 
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.visualization.plots.design_quality import _BLOCK_CONTRAST
 from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
@@ -393,10 +394,11 @@ class ProfilerPlot(BasePlot):
     band. The point is marked on every panel, and each trace passes through its prediction, which
     the response's axis title gives. A response's panels share its axis, so the slopes compare.
 
-    A numeric factor is swept across the runs in ``design_data`` (see ``extent``), and its axis is
-    in its own units when ``analysis_results["factor_coding"]`` or the ``region`` gives its range,
-    else in coded units. A factor of labels is a point at each level: its two labels from
-    ``factor_coding``, or its three or more levels from the terms and ``design_data``.
+    A numeric factor is swept across the runs in ``design_data``, coded (see ``extent``), and its
+    axis is in its own units when ``analysis_results["factor_coding"]`` or the ``region`` gives its
+    range, else in coded units. A factor of labels is a point at each level: its two labels from
+    ``factor_coding``, or its three or more levels from the terms and ``design_data``. A blocked
+    fit is profiled at the average block. A fit in actual units, or of a mixture, is refused.
 
     Data sources
     ------------
@@ -418,24 +420,34 @@ class ProfilerPlot(BasePlot):
         Raises
         ------
         ValueError
-            If a factor of three or more labels has no ``design_data`` to name its levels, or a
-            ``hold_values`` entry of a factor of labels is not one of its levels.
+            If the fit is in actual units or of a mixture, a factor of three or more labels has no
+            ``design_data`` to name its levels, or a ``hold_values`` entry of a factor of labels is
+            not one of its levels.
         """
         responses, best = _asked(self, **self.analysis_results)
         if not responses:
             return ChartSpec(title="Prediction Profiler - no coefficients")
-        factors = self.factors_to_plot or self.analysis_results.get("factor_names") or self._get_factor_names()
+        _refuse_unprofiled(responses)
+        names = list(self.analysis_results.get("factor_names") or self._get_factor_names())
+        factors = self.factors_to_plot or names
         if not factors:
             return ChartSpec(title="Prediction Profiler - no factors")
+        every = list(dict.fromkeys([*names, *factors]))  # the model needs a setting of each factor, plotted or not
+        coding = {f: how for r in responses for f, how in (r.get("factor_coding") or {}).items()}
+        coding |= self.analysis_results.get("factor_coding") or {}
         terms = [entry["term"] for response in responses for entry in response.get("coefficients", [])]
-        levels = {f: found for f in factors if (found := self._levels(f, terms))}
-        point = {f: levels[f][0] if f in levels else 0.0 for f in factors} | best | self.hold_values
-        for factor, named in levels.items():
-            if point[factor] not in named:
-                raise ValueError(f"The factor {factor!r} is held at {point[factor]!r}; hold it at one of {named}.")
-        traces = {f: self._trace(f, point, levels.get(f)) for f in factors}
-        names = [str(r.get("name") or self.analysis_results.get("response_name") or "Response") for r in responses]
-        profiles = [self._profile(r, n, traces, point) for r, n in zip(responses, names, strict=True)]
+        labels = {f: found for f in every if (found := self._levels(f, terms, coding))[0]}
+        # An optimizer sets a factor of two labels at -1 or +1: its low or its high label.
+        best = {f: labels[f][0][int(v > 0)] if f in labels and not isinstance(v, str) else v for f, v in best.items()}
+        point = {f: labels[f][0][0] if f in labels else 0.0 for f in every} | best | self.hold_values
+        for factor in every:
+            named = labels.get(factor, ([], False))[0]
+            if (point[factor] not in named) if named else isinstance(point[factor], str):
+                wanted = f"one of {named}" if named else "a number, in coded units"
+                raise ValueError(f"The factor {factor!r} is held at {point[factor]!r}; hold it at {wanted}.")
+        traces = {f: self._trace(f, point, labels.get(f, ([], False))[0], coding) for f in factors}
+        names = [_response_label(r, self.analysis_results.get("response_name")) for r in responses]
+        profiles = [self._profile(r, n, traces, point, labels) for r, n in zip(responses, names, strict=True)]
         panels = [
             self._panel(f, traces[f], profile, row, column)
             for row, profile in enumerate(profiles)
@@ -459,39 +471,39 @@ class ProfilerPlot(BasePlot):
             },
         )
 
-    def _levels(self, factor: str, terms: list[str]) -> list[Any]:
-        """Return the levels of a factor of labels, in the order the analysis codes them, or [] for a number.
+    def _levels(self, factor: str, terms: list[str], coding: dict[str, Any]) -> tuple[list[Any], bool]:
+        """Return the levels of a factor of labels, in the order the analysis codes them ([] for a number).
 
-        Two labels are in ``factor_coding`` (or the runs), low then high. Three or more are coded
-        ``A[S.x]``, a column for each level but the last: those levels in the terms' order, then the
-        one the runs show beside them.
+        The second item is whether its terms are treatment contrasts. Two labels are in ``coding``,
+        low then high. Three or more are sum contrasts ``A[S.x]``, a column for each level but the
+        last, or, from an explicit formula, treatment contrasts ``A[T.x]``, a column for each but the
+        first: the levels in the terms, and the one the runs show beside them.
         """
-        coding = (self.analysis_results.get("factor_coding") or {}).get(factor) or {}
-        if isinstance(coding.get("low"), str):
-            return [coding["low"], coding["high"]]
-        named = list(
-            dict.fromkeys(m.group(1) for t in terms for m in re.finditer(rf"\b{re.escape(factor)}\[S\.([^\]]+)\]", t))
-        )
-        shown = [r[factor] for r in self.design_data if r.get(factor) is not None]
+        how = coding.get(factor) or {}
+        if isinstance(how.get("low"), str):
+            return [how["low"], how["high"]], False
+        found = [m.groups() for t in terms for m in re.finditer(rf"\b{re.escape(factor)}\[([ST])\.([^\]]+)\]", t)]
+        named = list(dict.fromkeys(level for _, level in found))
+        treatment = any(kind == "T" for kind, _ in found)
+        shown = [r[factor] for r in self.design_data if pd.notna(r.get(factor))]
         if not named:
-            return sorted(set(shown), key=str) if any(isinstance(v, str) for v in shown) else []
-        last = [level for level in dict.fromkeys(map(str, shown)) if level not in named]
-        if len(last) != 1:
+            return (sorted(set(shown), key=str) if any(isinstance(v, str) for v in shown) else []), False
+        other = [level for level in dict.fromkeys(map(str, shown)) if level not in named]
+        if len(other) != 1:
             raise ValueError(
                 f"The factor {factor!r} has three or more levels, coded {named} and one more: pass design_data, "
-                "whose runs name that last level."
+                "whose runs name that level."
             )
-        return [*named, last[0]]
+        return ([other[0], *named] if treatment else [*named, other[0]]), treatment
 
-    def _trace(self, factor: str, point: dict[str, Any], levels: list[Any] | None) -> dict[str, Any]:
+    def _trace(self, factor: str, point: dict[str, Any], levels: list[Any], coding: dict[str, Any]) -> dict[str, Any]:
         """Return a factor's settings along its trace, and where its axis puts them and the point."""
-        if levels is not None:
+        if levels:
             return {"settings": levels, "shown": [str(v) for v in levels], "at": str(point[factor]), "label": True}
-        found = _factor_range(self, factor)
+        how = coding.get(factor)
+        found = (float(how["low"]), float(how["high"])) if how else _factor_range(self, factor)
         centre, half = ((found[0] + found[1]) / 2, (found[1] - found[0]) / 2) if found else (0.0, 1.0)
-        # The runs are those the fit was given: in the factor's own units where the fit coded it, else coded.
-        coded = factor in (self.analysis_results.get("factor_coding") or {})
-        reach = max(_extent(self, factor, *((centre, half) if coded else ())), abs(float(point[factor])))
+        reach = max(_extent(self, factor), abs(float(point[factor])))
         settings = np.linspace(-reach, reach, _PROFILE_POINTS)
         return {
             "settings": settings.tolist(),
@@ -501,14 +513,25 @@ class ProfilerPlot(BasePlot):
         }
 
     def _profile(
-        self, response: dict[str, Any], name: str, traces: dict[str, dict[str, Any]], point: dict[str, Any]
+        self,
+        response: dict[str, Any],
+        name: str,
+        traces: dict[str, dict[str, Any]],
+        point: dict[str, Any],
+        labels: dict[str, tuple[list[Any], bool]],
     ) -> dict[str, Any]:
         """Return a response's prediction and confidence limits along each trace, and at the point."""
         from process_improve.experiments.optimization import _matrix_over, _new_run_scatter  # noqa: PLC0415
 
+        # A blocked fit's contrasts are 0 at the average block, which the prediction is for.
+        blocks = dict.fromkeys(
+            (e["term"] for e in response.get("coefficients", []) if _BLOCK_CONTRAST.fullmatch(e["term"])), 0.0
+        )
+
         def predict(settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray | None]:
             """Return the prediction at each of some settings, and the half-width of its interval (or None)."""
-            coded = _coded_settings(settings, traces)
+            coded = _coded_settings(settings, labels)
+            coded = coded.assign(**{term: 0.0 for term in blocks if term not in coded.columns})
             model = {**response, "factor_names": list(coded.columns)}
             matrix, coefficients = _matrix_over(model, coded, name)
             scatter = _new_run_scatter(model, matrix, new_run=False)
@@ -540,7 +563,7 @@ class ProfilerPlot(BasePlot):
             """Return a layer of values along the trace, shown in the legend from the first panel only."""
             data = [{"x": s, "y": float(v)} for s, v in zip(trace["shown"], values, strict=True)]
             group = {"show_legend": row == 0 and column == 0, "legend_group": name}
-            return LayerSpec(mark=mark, data=data, x=x, y=y, name=name, color=color, style={**style, **group})
+            return LayerSpec(mark=mark, data=data, x=x, y=y, name=name, color=color, style={**group, **style})
 
         layers = [layer(along["predicted"], "Prediction", line_style)]
         if along["half"] is not None:
@@ -570,20 +593,50 @@ class ProfilerPlot(BasePlot):
         )
 
 
-def _coded_settings(settings: pd.DataFrame, traces: dict[str, dict[str, Any]]) -> pd.DataFrame:
+def _coded_settings(settings: pd.DataFrame, labels: dict[str, tuple[list[Any], bool]]) -> pd.DataFrame:
     """Return settings as the model's columns: a factor of labels as the analysis codes it, a number as it is."""
     from process_improve.experiments.true_process import _label_columns  # noqa: PLC0415
 
     columns: dict[str, np.ndarray] = {}
     for factor in settings.columns:
-        trace = traces.get(factor)
-        if trace is not None and trace["label"]:
-            columns |= _label_columns(
-                pd.Series(pd.Categorical(settings[factor], categories=trace["settings"]), name=factor)
-            )
+        levels, treatment = labels.get(factor, ([], False))
+        if treatment:  # an explicit formula's treatment contrasts: 1 at the level each names, else 0
+            columns |= {f"{factor}[T.{level}]": (settings[factor] == level).to_numpy(float) for level in levels[1:]}
+        elif levels:
+            columns |= _label_columns(pd.Series(pd.Categorical(settings[factor], categories=levels), name=factor))
         else:
             columns[factor] = settings[factor].to_numpy(dtype=float)
     return pd.DataFrame(columns)
+
+
+def _refuse_unprofiled(responses: list[dict[str, Any]]) -> None:
+    """Refuse a fit the profiler cannot sweep one factor at a time in coded units: a mixture's, or one in actual units.
+
+    Raises
+    ------
+    ValueError
+        If a response's model is a Scheffe mixture model, or its coefficients are in actual units.
+    """
+    from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
+
+    for response in responses:
+        if (response.get("model_summary") or {}).get("model") in SCHEFFE_MODELS:
+            raise ValueError(
+                "A mixture's components add up to 1, so one cannot move while the others stay: use the "
+                "'cox_trace' plot, which moves the others in proportion."
+            )
+        if response.get("coding") == "actual":
+            raise ValueError(
+                "The coefficients are in actual units, but the profiler evaluates the model at coded settings: "
+                "fit it with analyze_experiment(..., coding='coded') and pass that result."
+            )
+
+
+def _response_label(response: dict[str, Any], fallback: str | None) -> str:
+    """Return a response's name, as the scale its model is fitted on: ``log(y)`` for a fit of the logarithm."""
+    name = str(response.get("name") or fallback or "Response")
+    transform = (response.get("model_summary") or {}).get("transform")
+    return f"{transform}({name})" if transform and transform != "none" else name
 
 
 def _desirability_profile(

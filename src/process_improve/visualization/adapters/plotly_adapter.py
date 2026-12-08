@@ -313,6 +313,7 @@ class PlotlyAdapter(AbstractAdapter):
             opacity=layer.opacity,
             hoverinfo=layer.style.get("hoverinfo"),  # None leaves it to Plotly: the point's x and y
             showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
+            legendgroup=layer.style.get("legend_group"),
         )
 
     def _scatter_trace(

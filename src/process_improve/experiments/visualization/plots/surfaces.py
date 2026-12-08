@@ -126,14 +126,12 @@ def _model_factors(coef_map: dict[str, float]) -> set[str]:
     return names - {"Intercept"}
 
 
-def _extent(plot: BasePlot, factor: str, centre: float = 0.0, half: float = 1.0) -> float:
+def _extent(plot: BasePlot, factor: str) -> float:
     """Return how far the grid reaches along ``factor`` from the center, in coded units (#799).
 
     It is ``plot.extent`` when given (one number, or one per factor), else the largest
     absolute coded value of the factor over ``design_data``, and at least 1: a composite
     design's axial runs at plus or minus alpha, which carry its curvature, stay in view.
-    ``design_data`` holds the factor coded, unless ``centre`` and ``half`` say how it is
-    coded from the units it is in.
     """
     given = plot.extent.get(factor) if isinstance(plot.extent, dict) else plot.extent
     if given is not None:
@@ -141,7 +139,7 @@ def _extent(plot: BasePlot, factor: str, centre: float = 0.0, half: float = 1.0)
             raise ValueError(f"The extent of {factor!r} must be a positive number of coded units; got {given!r}.")
         return float(given)
     values = [r[factor] for r in plot.design_data if isinstance(r.get(factor), int | float) and np.isfinite(r[factor])]
-    return max([1.0, *(abs((float(v) - centre) / half) for v in values)])
+    return max([1.0, *(abs(float(v)) for v in values)])
 
 
 def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:

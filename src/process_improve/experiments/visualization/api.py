@@ -37,7 +37,7 @@ def visualize_doe(  # noqa: PLR0913
     design_data: list[dict[str, Any]] | None = None,
     response_column: str | None = None,
     factors_to_plot: list[str] | None = None,
-    hold_values: dict[str, float] | None = None,
+    hold_values: dict[str, float | str] | None = None,
     highlight_significant: bool = True,
     confidence_level: float = 0.95,
     factor_labels: dict[str, str] | None = None,
