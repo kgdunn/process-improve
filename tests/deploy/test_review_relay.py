@@ -880,10 +880,9 @@ def test_a_stored_example_replayed_through_the_relay_passes_its_checker(outbox, 
                 return gave(
                     said, error=code != 0, outcome=line["outcome"], seconds=line["seconds"], refused_parts=parts
                 )
-            case _, {"review": given}:
-                written.write_text(json.dumps(given), encoding="utf-8")
-                code, said = printed("check", str(written), str(trace), str(example / "report.md"))
-                return gave(said, error=code != 0, outcome="passed" if code == 0 else "failed", passed=code == 0)
+        written.write_text(json.dumps(asked["input"]["review"]), encoding="utf-8")  # the third tool: check
+        code, said = printed("check", str(written), str(trace), str(example / "report.md"))
+        return gave(said, error=code != 0, outcome="passed" if code == 0 else "failed", passed=code == 0)
 
     path = tmp_path / "reviewer.json"
     path.write_text(json.dumps(package_brief()), encoding="utf-8")

@@ -20,8 +20,8 @@ from typing import Any, Literal, get_args, get_origin
 
 import pytest
 
-import process_improve.review as review_package
 from process_improve.review import __main__ as command
+from process_improve.review import brief as package_brief
 from process_improve.review import calls as recorder
 from process_improve.review import link as factorial_link
 from process_improve.review import render, reproduce, schema, stats
@@ -554,7 +554,7 @@ def test_the_command_lists_and_describes_the_tools(capsys: pytest.CaptureFixture
 
 def test_the_brief_holds_what_the_commands_print_and_every_fixed_word(capsys: pytest.CaptureFixture[str]) -> None:
     """A reviewer with no shell is given the brief in place of ``instructions`` and ``list``."""
-    brief = json.loads(json.dumps(review_package.brief()))  # it is sent as JSON
+    brief = json.loads(json.dumps(package_brief()))  # it is sent as JSON
     assert command.main(["instructions"]) == 0
     assert capsys.readouterr().out == brief["instructions"] + "\n"
     assert command.main(["list"]) == 0
