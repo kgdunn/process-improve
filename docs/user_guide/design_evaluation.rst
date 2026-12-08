@@ -818,3 +818,27 @@ those cosines to zero, starting with the main effects against the linear trend.
    found["order"], found["trends"]["total_level_changes"]
 
 The search is a heuristic: it does not prove that a better order does not exist.
+
+A run order within a budget for changing costly factors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some factors cost time or money each time their level changes, such as an oven's temperature. The
+runs made between two changes of such a factor share its setting without a reset, so they share an
+error, as the runs of a whole plot do. An order that changes the factor once is the cheapest, and its
+effect is then judged against almost nothing.
+:func:`~process_improve.experiments.cost_aware_run_order` takes each costly factor's stretches of
+unchanged runs as a random effect. Among the orders whose changes cost no more than the budget, it
+searches for the one whose estimates of the model's terms hold the most information.
+
+.. code-block:: python
+
+   import pandas as pd
+   from process_improve.experiments import cost_aware_run_order
+
+   runs = pd.DataFrame(list(itertools.product((-1, 1), repeat=3)) * 2, columns=["T", "P", "C"])
+   found = cost_aware_run_order(runs, {"T": 10.0}, budget=30.0, model="interactions", random_state=1)
+   found["cost"], found["changes"], found["cheapest_cost"]
+   found["design"]   # the runs in order, with T_stretch: the column to analyse T's stretches with
+
+A budget below the cost of the cheapest order is refused, and the message gives that cost. With no
+costly factor, the order is the trend-robust one above.

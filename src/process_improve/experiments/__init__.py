@@ -88,7 +88,12 @@ if TYPE_CHECKING:
         variance_components,
     )
     from process_improve.experiments.region import DesignRegion
-    from process_improve.experiments.run_order import run_order_trends, time_trends, trend_robust_run_order
+    from process_improve.experiments.run_order import (
+        cost_aware_run_order,
+        run_order_trends,
+        time_trends,
+        trend_robust_run_order,
+    )
     from process_improve.experiments.run_sheet import read_run_sheet, run_sheet
     from process_improve.experiments.separating import (
         NotSeparableError,
@@ -182,7 +187,7 @@ _WHERE = {
         "variance_components",
     ),
     "region": ("DesignRegion",),
-    "run_order": ("run_order_trends", "time_trends", "trend_robust_run_order"),
+    "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
     "sequential": ("next_design", "NoSteepestDirectionError", "steepest_path"),
@@ -282,6 +287,7 @@ __all__ = [
     "compare_designs",
     "compare_models",
     "constraint_through_cuts",
+    "cost_aware_run_order",
     "covering_array",
     "cross_arrays",
     "defining_relation",
