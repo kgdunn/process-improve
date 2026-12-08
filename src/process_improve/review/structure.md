@@ -15,7 +15,7 @@ This part says why the structure is what it is.
 | Kind | What it is | How it is written | On the page |
 |---|---|---|---|
 | Stated | What the document says | `{"text": "<quotation>", "page": 3}` | In quotation marks, with its page |
-| Computed | A number a tool returned | `{"value": 6.0, "call": "T2", "data": "D1"}` | In a fixed-width face, with the tags of its call and its table |
+| Computed | A number or a text a tool returned | `{"value": 6.0, "call": "T2", "data": "D1"}` | In a fixed-width face, with the tags of its call and its table |
 | Judged | The reviewer's opinion | The plain text fields: `reason`, `detail`, `consequence`, `action` | Plain text, with the evidence it rests on |
 
 A Stated text is the document's own words. Given the document's text, the
@@ -23,8 +23,12 @@ checker refuses a quotation that is not in it (line breaks, ligatures and a
 table's rules aside).
 
 A number can enter a review only as a Computed value. The checker looks for it
-in the output of the call it names, at the precision it is written with: `6.0`
-matches 5.95 to 6.05, and `6.00` matches 5.995 to 6.005.
+in the output of the call it names. The two must agree to the last decimal the
+value is written with, and to two significant figures at least: `6.04` matches
+6.035 to 6.045, `6.0` and `6` both match 5.95 to 6.05, `0.3` matches 0.295 to
+0.305, and `0` matches only a zero. JSON keeps no trailing zero, so `6.00` is
+`6.0` to the checker: write the figures that matter. A Computed text (an alias
+chain, the name of a design) must be in that output word for word.
 
 ## The sections, always in this order
 
@@ -42,14 +46,15 @@ matches 5.95 to 6.05, and `6.00` matches 5.995 to 6.005.
 8. **Can you check it yourself?** The link to Factorial and the Python code.
 
 The headline is not written by the reviewer. It follows from the most serious
-finding:
+finding, and from what the document is: a finished analysis has conclusions,
+and a plan (of the runs, or of the analysis of results) does not yet.
 
-| Most serious finding | Headline |
-|---|---|
-| `changes_conclusion` | Do not rely on the conclusions as written |
-| `limits_conclusion` | The conclusions hold, with limits |
-| `presentation` | The conclusions hold; the document has errors to fix |
-| none | The conclusions hold |
+| Most serious finding | A finished analysis | A plan, or results with no analysis |
+|---|---|---|
+| `changes_conclusion` | Do not rely on the conclusions as written | Do not go on as planned |
+| `limits_conclusion` | The conclusions hold, with limits | The plan holds, with limits |
+| `presentation` | The conclusions hold; the document has errors to fix | The plan holds; the document has errors to fix |
+| none | The conclusions hold | No conclusions to check yet; the design is sound |
 
 ## The 13 checks
 

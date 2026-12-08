@@ -106,7 +106,8 @@ def _read_input(source: str) -> dict[str, Any]:
     try:
         tool_input = json.loads(text)
     except json.JSONDecodeError as error:
-        sys.exit(f"the input is not JSON: {error}")
+        what = "the input is not JSON, and no file has that name" if text is source else f"{source} is not JSON"
+        sys.exit(f"{what}: {error}")
     if not isinstance(tool_input, dict):
         sys.exit("the input must be a JSON object")
     return tool_input

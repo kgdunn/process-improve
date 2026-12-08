@@ -37,6 +37,8 @@ SITE = "https://factori.al/"
 #: that the study builder is absent.
 REPOSITORY = Path(__file__).resolve().parents[3]
 BLOCK_NAMES = {"block", "blocks", "day", "replicate", "rep"}
+#: Columns the tools read as the order of the runs or their whole plots, and never as a factor.
+NOT_FACTORS = {"RunOrder", "WholePlot"}
 
 
 def load(path: Path) -> ModuleType:
@@ -87,15 +89,20 @@ def factor_of(column: str, values: list[Any], read: dict[str, Any] | None) -> tu
 
 
 def runs_to_open(review: dict[str, Any], calls: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None] | None:
-    """Return the runs a link opens and the column of their results: the main fit's, else the last design checked.
+    """Return the runs a link opens and the column of their results: the main fit's, else the widest design checked.
 
     A plan has no results, so no fit: its runs are those of the design the review evaluated, and the column is None.
+    The widest table is the whole design; a call that probes one column of it is not. The later call wins a tie.
     """
     if fit := main_fit(review, calls):
         return fit["input"]["design_matrix"], fit["input"]["response_column"]
-    designs = [c for c in calls if c["tool"] == "evaluate_design" and c.get("outcome", "ok") == "ok"]
-    designs = [c for c in designs if isinstance(c["input"].get("design_matrix"), list) and c["input"]["design_matrix"]]
-    return (designs[-1]["input"]["design_matrix"], None) if designs else None
+    tables = [
+        c["input"].get("design_matrix")
+        for c in calls
+        if c["tool"] == "evaluate_design" and c.get("outcome", "ok") == "ok"
+    ]
+    tables = [t for t in tables if isinstance(t, list) and t and isinstance(t[0], dict)]
+    return (max(reversed(tables), key=lambda t: len(t[0])), None) if tables else None
 
 
 def given_design(
@@ -106,7 +113,7 @@ def given_design(
     ``response`` is the column of the results, which is no factor; ``named`` is what the app calls the response.
     """
     read = {f.get("column") or f["name"]: f for f in factors_read}
-    columns = [k for k in rows[0] if k != response]
+    columns = [k for k in rows[0] if k != response and k not in NOT_FACTORS]
     block = next((k for k in columns if k.lower() in BLOCK_NAMES), None)
     made = [factor_of(k, [row[k] for row in rows], read.get(k)) for k in columns if k != block]
     asked: dict[str, Any] = {

@@ -26,6 +26,8 @@ from pathlib import Path
 from pprint import pformat
 from typing import Any
 
+from process_improve.review.schema import same, within
+
 HEAD = '''"""Reproduce a review of a designed experiment.
 
 Every number the review gives as computed comes from one of the calls below.
@@ -42,10 +44,9 @@ discover_tools()
 results = []
 
 
-def check(what, got, printed):
-    """Compare a number the review prints with the number the call gives, at the printed precision."""
-    decimals = len(repr(float(printed)).partition(".")[2].rstrip("0"))
-    same = abs(got - printed) <= 0.5 * 10**-decimals + 1e-12
+def check(what, got, printed, within):
+    """Compare a number the review prints with the number the call gives: the same when within ``within`` of it."""
+    same = abs(got - printed) <= within + 1e-12
     results.append(same)
     print("ok  " if same else "DIFF", what, "| review:", printed, "| computed:", got)
 
@@ -60,8 +61,7 @@ def matches(value: float, output: object, path: str = "") -> list[tuple[float, s
         return [m for k, v in items for m in matches(value, v, f"{path}[{k!r}]")]
     if isinstance(output, bool) or not isinstance(output, int | float):
         return []
-    decimals = len(repr(float(value)).partition(".")[2].rstrip("0"))  # the checker's own rounding rule
-    if not abs(output - value) <= 0.5 * 10**-decimals + 1e-12:  # written so that a NaN matches nothing
+    if not same(output, value):
         return []
     # A count that happens to equal the value (6 degrees of freedom, for an effect of 6.0) is the less likely source.
     return [(abs(output - value) + (1e-9 if isinstance(output, int) else 0), path)]
@@ -110,7 +110,7 @@ def script(review: dict[str, Any], calls: list[dict[str, Any]]) -> str:
     for what, item in computed(review):
         value, call_id = item["value"], item["call"]
         if isinstance(value, int | float) and (where := find(value, outputs.get(call_id))):
-            out.append(f"check({what!r}, {call_id}{where}, {value!r})")
+            out.append(f"check({what!r}, {call_id}{where}, {value!r}, {within(value):.3g})")
     out.append('\nprint(TITLE)\nprint(f"{sum(results)} of {len(results)} numbers reproduced")')
     return "\n".join(out) + "\n"
 

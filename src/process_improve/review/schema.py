@@ -232,11 +232,15 @@ class Review(Part):
     not_checked: list[Text] = Field(max_length=20)
 
 
-RATINGS = {  # the headline is derived from the findings, never written by the reviewer
-    "changes_conclusion": "Do not rely on the conclusions as written",
-    "limits_conclusion": "The conclusions hold, with limits",
-    "presentation": "The conclusions hold; the document has errors to fix",
-    None: "The conclusions hold",
+#: The headline, by the most serious finding: for a finished analysis, then for a plan (of runs or of an analysis).
+RATINGS = {  # derived from the findings, never written by the reviewer
+    "changes_conclusion": ("Do not rely on the conclusions as written", "Do not go on as planned"),
+    "limits_conclusion": ("The conclusions hold, with limits", "The plan holds, with limits"),
+    "presentation": (
+        "The conclusions hold; the document has errors to fix",
+        "The plan holds; the document has errors to fix",
+    ),
+    None: ("The conclusions hold", "No conclusions to check yet; the design is sound"),
 }
 STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
     "mean": statistics.fmean,
@@ -248,18 +252,36 @@ STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
 
 
 def rating(review: Review) -> str:
-    """Return the one-line verdict: it is set by the most serious finding."""
-    order = list(RATINGS)
-    worst = min((f.severity for f in review.findings), key=order.index, default=None)
-    if review.reading.state != "analysis_done" and worst is None:
-        return "No conclusions to check yet; the design is sound"
-    return RATINGS[worst]
+    """Return the one-line verdict: it is set by the most serious finding, and worded for what the document is."""
+    worst = min((f.severity for f in review.findings), key=list(RATINGS).index, default=None)
+    return RATINGS[worst][review.reading.state != "analysis_done"]
+
+
+def within(printed: float) -> float:
+    """Return how far a tool's number may be from ``printed`` and still be the number the review gives.
+
+    Half a unit of the last decimal ``printed`` is written with, and of its second significant figure at most.
+    JSON keeps no trailing zero, so ``6.0`` arrives as ``6``: the second part is what stops it matching 5.5 to 6.5.
+    """
+    if not math.isfinite(printed):
+        return math.nan  # nothing is within it
+    written = len(f"{abs(printed):.12f}".rstrip("0").partition(".")[2])
+    two_figures = 1 - math.floor(math.log10(abs(printed))) if printed else 9  # a zero is a zero, float noise aside
+    return 0.5 * 10 ** -max(written, two_figures) + 1e-12
 
 
 def same(got: float, printed: float) -> bool:
-    """Return whether ``got`` rounds to ``printed`` at the precision ``printed`` is written in."""
-    decimals = len(repr(float(printed)).partition(".")[2].rstrip("0"))
-    return abs(got - printed) <= 0.5 * 10**-decimals + 1e-12
+    """Return whether ``got`` is ``printed``, rounded. A NaN is no number, so it is the same as nothing."""
+    return abs(got - printed) <= within(printed)
+
+
+def _texts(node: object) -> list[str]:
+    """Return every text anywhere in a tool's output: a name of a term is a key as often as a value."""
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [*map(str, node), *_texts(list(node.values()))]
+    return [x for item in node for x in _texts(item)] if isinstance(node, list) else []
 
 
 def _numbers(node: object) -> list[float]:
@@ -291,6 +313,13 @@ def anchor_problems(dataset: Dataset) -> list[str]:
     return problems
 
 
+def _given(value: float | str, output: object) -> bool:
+    """Return whether a call's output holds ``value``: a number as rounded, a text word for word."""
+    if isinstance(value, str):
+        return value in _texts(output)
+    return any(same(x, value) for x in _numbers(output))
+
+
 def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     """Return each computed value that no tool call gave, or that names a call or a table that is not there."""
     problems = []
@@ -300,9 +329,7 @@ def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     for where, item in computed:
         if item.call not in trace:
             problems.append(f"{where}: no tool call {item.call} in the trace")
-        elif isinstance(item.value, float) and not any(
-            same(x, item.value) for x in _numbers(trace[item.call]["output"])
-        ):
+        elif not _given(item.value, trace[item.call]["output"]):
             problems.append(f"{where}: {item.value} is not in the output of {item.call}")
         if item.data and item.data not in datasets:
             problems.append(f"{where}: no dataset {item.data}")

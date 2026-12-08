@@ -58,6 +58,26 @@ def test_the_example_passes_and_its_verdict_is_derived(review: dict, calls: list
     assert schema.rating(parsed) == "Do not rely on the conclusions as written"
 
 
+@pytest.mark.parametrize(
+    ("example", "headline"),
+    [
+        ("milk-powder", "Do not go on as planned"),
+        ("moulded-cover", "Do not go on as planned"),
+        ("seal-strength", "Do not rely on the conclusions as written"),
+    ],
+)
+def test_every_example_passes_the_checker_with_its_document(example: str, headline: str) -> None:
+    """A plan, results with no analysis and a finished analysis: numbers, texts, anchors and quotations all hold."""
+    folder = EXAMPLE.parent / example
+    review = schema.Review.model_validate_json((folder / "review.json").read_text(encoding="utf-8"))
+    trace = schema.load_trace(folder / "trace.jsonl")
+    assert schema.check_review(review, trace, (folder / "report.md").read_text(encoding="utf-8")) == []
+    assert schema.rating(review) == headline
+    inputs = [json.loads(path.read_text(encoding="utf-8")) for path in (folder / "inputs").glob("*.json")]
+    assert inputs, "the example keeps the input of each call"
+    assert all(given in [call["input"] for call in trace.values()] for given in inputs)
+
+
 def test_a_number_no_tool_gave_is_refused(review: dict, calls: list) -> None:
     """A computed value must be in the output of the call it names."""
     claim = next(c for c in review["claims"] if c["recomputed"])
@@ -113,6 +133,44 @@ def test_a_plan_with_no_findings_has_its_own_verdict(review: dict) -> None:
     review["findings"] = []
     review["reading"]["state"] = "plan_only"
     assert schema.rating(schema.Review.model_validate(review)) == "No conclusions to check yet; the design is sound"
+
+
+@pytest.mark.parametrize("state", ["plan_only", "data_no_analysis"])
+def test_a_plan_with_findings_is_told_not_to_go_on(review: dict, state: str) -> None:
+    """A plan has no conclusions to rely on yet, so its headline speaks of the plan."""
+    review["reading"]["state"] = state
+    assert schema.rating(schema.Review.model_validate(review)) == "Do not go on as planned"
+
+
+@pytest.mark.parametrize(
+    ("written", "matches", "does_not"),
+    [
+        (6.04, [6.036, 6.044], [6.03, 6.05]),
+        (6.0, [5.96, 6.04], [5.6, 6.4]),  # JSON keeps no trailing zero: two significant figures at least
+        (0.3, [0.296, 0.304], [0.26, 0.34]),
+        (18.0, [17.97, 18.4], [17.4, 18.6]),
+        (1200.0, [1199.6, 1200.4], [1234.5]),
+        (1.5e-05, [1.52e-05], [1.6e-05, 0.0]),
+        (0.0, [0.0, 1e-17], [0.004, -0.004]),
+        (-9.6, [-9.64], [-9.7, 9.6]),
+        (float("nan"), [], [float("nan"), 0.0]),
+        (float("inf"), [], [float("inf")]),
+    ],
+)
+def test_a_number_is_the_same_to_the_figures_it_is_written_with(written: float, matches: list, does_not: list) -> None:
+    """The checker's rounding rule, on which every computed number and every anchor rests."""
+    assert all(schema.same(got, written) for got in matches)
+    assert not any(schema.same(got, written) for got in does_not)
+
+
+def test_a_text_no_tool_gave_is_refused(review: dict, calls: list) -> None:
+    """A computed text is checked as a number is: it must be in the output of its call, word for word."""
+    check = next(c for c in review["checks"] if c["evidence"])
+    name = next(iter(calls[0]["output"]))  # a key of the output is a text the call gave
+    check["evidence"][0] = {"value": name, "call": calls[0]["id"]}
+    assert problems(review, calls) == []
+    check["evidence"][0]["value"] = "A = BC + DE"
+    assert problems(review, calls) == [f"check {check['id']}: A = BC + DE is not in the output of T1"]
 
 
 def test_an_error_in_the_document_needs_a_confirmed_table(review: dict, calls: list) -> None:
@@ -324,6 +382,12 @@ def test_the_link_keeps_the_blocks_of_the_runs() -> None:
     assert asked["runs"] == [[-1], [1], [-1]]
 
 
+def test_the_link_leaves_out_the_order_of_the_runs() -> None:
+    """``RunOrder`` and ``WholePlot`` are no factors to the tools, so they are none in the study."""
+    rows = [{"RunOrder": 2, "WholePlot": 1, "A": -1, "y": 1.0}, {"RunOrder": 1, "WholePlot": 2, "A": 1, "y": 2.0}]
+    assert [f["name"] for f in factorial_link.given_design(rows, "y", [])["factors"]] == ["A"]
+
+
 def test_runs_the_app_refuses_have_no_link(review: dict, calls: list, tmp_path: Path) -> None:
     """The app says why it does not open a table of runs, and the reason stands in place of the link."""
     fit = next(c for c in calls if c["tool"] == "analyze_experiment")
@@ -343,6 +407,15 @@ def test_a_plan_opens_its_runs_with_no_results(review: dict, calls: list) -> Non
     study = json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15))
     assert study["responses"] == [None] * 12
     assert study["design"]["spec"]["response"] == "Strength"
+
+
+def test_a_plan_opens_its_whole_design_and_not_a_probe_of_one_column(calls: list) -> None:
+    """Of the designs a plan's review evaluated, the link opens the widest; the later call wins a tie."""
+    whole = calls[0]["input"]["design_matrix"]
+    probe = {**calls[0], "id": "T2", "input": {"design_matrix": [{"A": row["Temperature"]} for row in whole]}}
+    again = {**calls[0], "id": "T3", "input": {"design_matrix": [dict(row) for row in whole]}}
+    runs, response = factorial_link.runs_to_open({"claims": []}, [calls[0], again, probe])
+    assert (runs is again["input"]["design_matrix"], response) == (True, None)
 
 
 def test_no_link_says_why(review: dict, calls: list, tmp_path: Path) -> None:
@@ -486,7 +559,13 @@ def test_the_command_records_a_call(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert capsys.readouterr().out.startswith("T1 ok ")
     assert command.main(["call", trace, "evaluate_design", '{"design_matrix": "x"}']) == recorder.EXIT_TOOL_ERROR
     assert capsys.readouterr().out.startswith("T2 invalid ")
-    for source, said in (("not json", "the input is not JSON"), ("[1]", "must be a JSON object")):
+    (tmp_path / "bad.json").write_text("{", encoding="utf-8")
+    refused = (
+        ("inputs/missing.json", "the input is not JSON, and no file has that name"),
+        (str(tmp_path / "bad.json"), "bad.json is not JSON"),
+        ("[1]", "must be a JSON object"),
+    )
+    for source, said in refused:
         with pytest.raises(SystemExit, match=said):
             command.main(["call", trace, "evaluate_design", source])
 
