@@ -24,6 +24,20 @@ first.
 :func:`trend_robust_run_order` searches for an order of the runs that makes these cosines as
 small as possible, the main effects against the linear trend first.
 
+Some factors cost time or money each time their level changes: an oven's temperature, a lot of raw
+material. :func:`cost_aware_run_order` keeps the cost of those changes within a budget. An order that
+changes a factor rarely is cheap, and it costs information: the runs made between two changes of a
+factor share its setting without a reset, so they share an error, and an effect is estimated poorly
+from few such stretches. Each costly factor's stretches of unchanged runs are taken as a random effect,
+
+.. math::
+
+    V = \sigma^2 \Bigl(I + \eta \sum_f Z_f Z_f^\top\Bigr),
+
+with :math:`Z_f` the indicator of factor :math:`f`'s stretches and :math:`\eta` the ratio of a
+stretch's variance to a run's, and the order chosen is the one of largest information
+:math:`\log\lvert X^\top V^{-1} X\rvert` among the orders whose changes cost no more than the budget.
+
 Examples
 --------
 >>> import numpy as np
@@ -39,6 +53,8 @@ True
 from __future__ import annotations
 
 import itertools
+from collections.abc import Mapping
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -329,4 +345,221 @@ def trend_robust_run_order(
         "order": chosen,
         "design": frame.iloc[chosen].reset_index(drop=True),
         "trends": run_order_trends(frame, model=model, degree=degree, order=chosen),
+    }
+
+
+#: The most runs :func:`cost_aware_run_order` orders: each exchange solves a system of the runs' size, and 64 runs
+#: with two costly factors take a few seconds.
+MAX_COSTED_RUNS = 64
+
+#: Starts of the search: cheapest orders with their ties broken at random, and random orders that keep the budget.
+_COST_STARTS = 5
+
+
+def cost_aware_run_order(
+    design: pd.DataFrame,
+    change_cost: Mapping[str, float],
+    budget: float,
+    *,
+    model: str = "quadratic",
+    variance_ratio: float = 1.0,
+    random_state: int | np.random.Generator | None = None,
+) -> dict[str, Any]:
+    """Search for the order of a design's runs that holds the most information, its changes within a budget.
+
+    Each change of a costly factor's level, from one run to the next, costs its ``change_cost``; the
+    first run's settings cost nothing. The runs between two changes of a factor share its setting without
+    a reset, and so share an error: the order is scored by the information of the model's terms under
+    those shared errors (see the module's text), not by its cost, which is a limit. The cheapest order
+    changes each costly factor as few times as it can, the costliest first, and leaves its effect with
+    almost nothing to be judged against; a larger budget buys more stretches and more information.
+
+    The search starts from cheapest orders, their ties broken at random, and from random orders within the
+    budget, and exchanges two runs at a time
+    while an exchange keeps the cost within the budget and adds information. It is a heuristic: it does
+    not prove that no better order exists. With no costly factor every order holds the same information,
+    and the order is that of :func:`trend_robust_run_order`.
+
+    Parameters
+    ----------
+    design : DataFrame
+        The runs in coded units, one row per run and one column per factor, in any order; at most
+        :data:`MAX_COSTED_RUNS` runs.
+    change_cost : mapping of str to float
+        The cost of one change of each costly factor's level, by its column; a factor not named, or of
+        cost 0, may change freely.
+    budget : float
+        The most that the changes may cost, in the units of ``change_cost``.
+    model : {"main_effects", "interactions", "quadratic"}
+        The model whose terms the order should estimate well, as for :func:`trend_robust_run_order`.
+    variance_ratio : float
+        The ratio of a stretch's variance to a run's (eta in the module's text), the same for every costly factor.
+    random_state : int, numpy.random.Generator or None
+        Seeds the ties of the starting orders; see :doc:`/development/reproducibility`.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``order``, the 0-based row positions of *design* in the order to run them; ``design``, the runs
+        in that order, with a column ``<factor>_stretch`` for each costly factor numbering its stretches
+        of unchanged runs from 1, the column to analyse it with as a random effect; ``cost``, what the
+        changes cost; ``changes``, how many times each costly factor changes; ``cheapest_cost``, the cost
+        of the cheapest order found; and ``log_information``, the log-determinant of the information.
+
+    Raises
+    ------
+    ValueError
+        If the design is not a frame of finite numbers with 2 to :data:`MAX_COSTED_RUNS` runs, a cost
+        names no column or is not a number of 0 or more, the budget or the variance ratio is not a
+        positive number (0 is a budget), the design cannot estimate the model, or the budget is below the
+        cost of the cheapest order found (the message gives that cost).
+
+    Examples
+    --------
+    >>> import itertools
+    >>> import pandas as pd
+    >>> from process_improve.experiments import cost_aware_run_order
+    >>> cube = pd.DataFrame(list(itertools.product((-1, 1), repeat=3)) * 2, columns=["T", "P", "C"])
+    >>> found = cost_aware_run_order(cube, {"T": 10.0}, budget=30.0, model="interactions", random_state=1)
+    >>> found["cheapest_cost"], found["cost"] <= 30.0, found["changes"]["T"] <= 3
+    (10.0, True, True)
+    """
+    frame, costly = _costed(design, change_cost, budget, variance_ratio)
+    _, _, columns = model_columns(frame, model)
+    x = np.column_stack([np.ones(len(frame)), columns])
+    if not costly:
+        order = np.array(trend_robust_run_order(frame, model=model, random_state=random_state)["order"])
+        return _ordered(frame, order, x, {}, variance_ratio, budget=0.0)
+    rng = check_random_state(random_state)
+    levels, costs = frame[list(costly)].to_numpy(), np.array(list(costly.values()))
+    starts = [_cheapest(levels, rng) for _ in range(_COST_STARTS)]
+    cheapest = min(_change_cost(levels[order], costs) for order in starts)
+    # A loose budget leaves room far from the cheapest orders, which their exchanges may not reach.
+    drawn = [rng.permutation(len(frame)) for _ in range(_COST_STARTS)]
+    starts += [order for order in drawn if _change_cost(levels[order], costs) <= budget + _ZERO]
+    if budget < cheapest - _ZERO:
+        raise ValueError(
+            f"A budget of {budget:g} is below the cost of the cheapest order found, {cheapest:g}: give a budget "
+            f"of {cheapest:g} or more."
+        )
+    if not np.isfinite(_log_information(x, levels, variance_ratio)):
+        raise ValueError(f"The design cannot estimate the {model!r} model: it has too few distinct runs.")
+    found = [_exchanged(order, x, levels, costs, (budget, variance_ratio), rng) for order in starts]
+    best = max(found, key=lambda order: _log_information(x[order], levels[order], variance_ratio))
+    return _ordered(frame, best, x, costly, variance_ratio, budget=cheapest)
+
+
+def _costed(
+    design: pd.DataFrame, change_cost: Mapping[str, float], budget: float, variance_ratio: float
+) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Check the arguments; return the design as floats and the costly factors, the costliest first."""
+    if not isinstance(design, pd.DataFrame) or not 2 <= len(design) <= MAX_COSTED_RUNS:
+        raise ValueError(f"design must be a DataFrame of 2 to {MAX_COSTED_RUNS} runs.")
+    frame = design.apply(pd.to_numeric, errors="coerce").astype(float)
+    if not np.isfinite(frame.to_numpy()).all():
+        raise ValueError("Every setting of the design must be a finite number, in coded units.")
+
+    def number(value: object) -> bool:
+        return isinstance(value, Real) and not isinstance(value, bool) and bool(np.isfinite(float(value)))
+
+    if not isinstance(change_cost, Mapping) or not all(
+        name in frame.columns and number(cost) and cost >= 0 for name, cost in change_cost.items()
+    ):
+        raise ValueError(
+            f"change_cost maps each costly factor, a column of the design, to a cost of 0 or more. Got {change_cost!r}."
+        )
+    if not number(budget) or budget < 0:
+        raise ValueError(f"budget must be a number of 0 or more. Got {budget!r}.")
+    if not number(variance_ratio) or variance_ratio <= 0:
+        raise ValueError(f"variance_ratio must be a positive number. Got {variance_ratio!r}.")
+    costly = {name: float(cost) for name, cost in change_cost.items() if cost > 0}
+    return frame, dict(sorted(costly.items(), key=lambda item: -item[1]))
+
+
+def _stretches(levels: np.ndarray) -> np.ndarray:
+    """Return, for each costly factor (column), the stretch of unchanged runs each run is in, from 0."""
+    changed = np.vstack([np.zeros((1, levels.shape[1]), dtype=bool), levels[1:] != levels[:-1]])
+    return np.cumsum(changed, axis=0)
+
+
+def _change_cost(levels: np.ndarray, costs: np.ndarray) -> float:
+    """Return what the changes of the costly factors' levels cost, in run order."""
+    return float(_stretches(levels)[-1] @ costs)
+
+
+def _log_information(x: np.ndarray, levels: np.ndarray, variance_ratio: float) -> float:
+    """Return log|X' V^-1 X| of the runs in order, each costly factor's stretches sharing an error."""
+    groups = _stretches(levels)
+    shared = sum((g[:, None] == g[None, :]).astype(float) for g in groups.T)
+    v = np.eye(len(x)) + variance_ratio * shared
+    sign, log_det = np.linalg.slogdet(x.T @ np.linalg.solve(v, x))
+    return float(log_det) if sign > 0 else -np.inf
+
+
+def _cheapest(levels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Return an order that changes the costliest factor least, then the next within it, and so on.
+
+    The levels of each factor run up within one level of the factor before it and down within the next
+    (a snake), so that a factor keeps its level across a change of the factor before it.
+    """
+
+    def place(rows: np.ndarray, depth: int, down: bool) -> list[int]:
+        if depth == levels.shape[1]:
+            return [int(row) for row in rng.permutation(rows)]
+        values = np.unique(levels[rows, depth])
+        placed: list[int] = []
+        for i, value in enumerate(values[::-1] if down else values):
+            placed += place(rows[levels[rows, depth] == value], depth + 1, bool(i % 2))
+        return placed
+
+    return np.array(place(np.arange(len(levels)), 0, bool(rng.integers(2))))
+
+
+def _exchanged(
+    order: np.ndarray,
+    x: np.ndarray,
+    levels: np.ndarray,
+    costs: np.ndarray,
+    limits: tuple[float, float],
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Exchange two runs at a time, in a random sequence, while an exchange within the budget adds information."""
+    budget, ratio = limits
+    order, score = order.copy(), _log_information(x[order], levels[order], ratio)
+    improved = True
+    while improved:
+        improved = False
+        for i, j in rng.permutation(list(itertools.combinations(range(len(order)), 2))):
+            trial = order.copy()
+            trial[[i, j]] = trial[[j, i]]
+            if _change_cost(levels[trial], costs) > budget + _ZERO:
+                continue
+            trial_score = _log_information(x[trial], levels[trial], ratio)
+            if trial_score > score + 1e-9:
+                order, score, improved = trial, trial_score, True
+    return order
+
+
+def _ordered(
+    frame: pd.DataFrame,
+    order: np.ndarray,
+    x: np.ndarray,
+    costly: dict[str, float],
+    variance_ratio: float,
+    *,
+    budget: float,
+) -> dict[str, Any]:
+    """Return the order, the runs in it with their stretches, and what it costs and holds."""
+    names = list(costly)
+    levels = frame[names].to_numpy()[order]
+    stretches = _stretches(levels) if names else np.zeros((len(order), 0), dtype=int)
+    runs = frame.iloc[order].reset_index(drop=True)
+    runs = runs.assign(**{f"{name}_stretch": stretches[:, k] + 1 for k, name in enumerate(names)})
+    return {
+        "order": [int(i) for i in order],
+        "design": runs,
+        "cost": _change_cost(levels, np.array(list(costly.values()))) if names else 0.0,
+        "changes": {name: int(stretches[-1, k]) for k, name in enumerate(names)},
+        "cheapest_cost": budget,
+        "log_information": _log_information(x[order], levels, variance_ratio),
     }
