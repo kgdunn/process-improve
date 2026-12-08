@@ -199,7 +199,7 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     today = reviewed("f", "2026-10-18", ("generate_design", "ok"))
     server.journal.write_text("\n".join([*EARLIER, *today, '{"review": "g", "step": 1, "na']) + "\n", encoding="utf-8")
     assert counts_of(server) == {
-        "through": "2026-10-17",
+        "since": "2026-10-14",
         "reviews": 5,
         "dollars": 3.6,
         "recomputed": 6,
@@ -216,7 +216,7 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     assert counts_of(server)["reviews"] == 5, "the journal is counted once a day"
     clock.now += 24 * 3600
     counted = counts_of(server)
-    assert (counted["through"], counted["reviews"], counted["tools"][1]) == ("2026-10-18", 7, ["analyze_experiment", 2])
+    assert (counted["since"], counted["reviews"], counted["tools"][1]) == ("2026-10-14", 7, ["analyze_experiment", 2])
     assert ["generate_design", 2] in counted["tools"]
 
 

@@ -80,7 +80,7 @@ describe("the rows of the histogram of the calls' times", () => {
 });
 
 describe("the four numbers over the charts", () => {
-  const counts = { reviews: 1200, dollars: 512.4, recomputed: 43210, through: "2026-10-17", milliseconds: { median: 1234.5 } };
+  const counts = { reviews: 1200, dollars: 512.4, recomputed: 43210, since: "2026-10-17", milliseconds: { median: 1234.5 } };
   const third = (median) => totals({ ...counts, milliseconds: { median } }, "en-US")[2];
 
   test("the reports, their cost in dollars, the median time of a tool call, and the numbers computed again", () => {
@@ -92,7 +92,7 @@ describe("the four numbers over the charts", () => {
   });
 
   test("the last day counted, in words: the day, the month, the year, whatever the reader's language", () => {
-    assert.equal(dayOf(counts.through), "17 October 2026");
+    assert.equal(dayOf(counts.since), "17 October 2026");
     assert.equal(dayOf("2026-01-02"), "2 January 2026");
   });
 });

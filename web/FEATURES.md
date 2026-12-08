@@ -1351,7 +1351,8 @@ What a careful reader, or an organization, asks before using a tool.
     milliseconds, and how many of the reports' numbers the tools recomputed. Three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
-    tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. The form is off,
+    tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
+    statistics start from, and says that they are recorded only on our server, with no report. The form is off,
     under "Not open yet", until the site's server takes reports. At its
     side are three made-up reports with faults put there on purpose: a plan, a set of results,
     and a finished analysis. Each opens as it was stored, at once: the report, the record of the

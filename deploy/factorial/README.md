@@ -380,7 +380,7 @@ What it keeps, in `/var/lib/factorial-review`:
   the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
   The page shows its counts to everyone: the reviews, their cost in dollars, the median time of a call and
   the numbers of the reports that the tools computed again as numbers, the calls of each tool and the calls by how they ended as two Pareto charts, and the calls' times
-  as a histogram of ten bins. The relay counts the file once a day, takes the reviews that ended before today
+  as a histogram of ten bins, with the first day counted. The relay counts the file once a day, takes the reviews that ended before today
   (UTC), and gives no counts until there are 5 of them.
 - `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
   ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with

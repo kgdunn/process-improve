@@ -507,7 +507,7 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     """Return what the journal says of the reviews that ended before a day, for the page to draw.
 
     How many reviews, what they cost in dollars, how many numbers of the reports the tools computed again, the
-    last day counted, and their tool calls: ranked by tool and by how they ended, and their times as a median and
+    first day counted, and their tool calls: ranked by tool and by how they ended, and their times as a median and
     as how many fall in each bin of ``MILLISECONDS``. Each word
     given is the relay's own (a tool of the build, an outcome, or ``UNKNOWN``), so the page shows nothing that a
     browser sent. A day late, and None until ``COUNTED_FROM`` reviews with a call among them are counted, so that
@@ -535,7 +535,7 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     for each in counted.values():
         claims.update(each.get("claims", {}))
     return {
-        "through": max(each["day"] for each in counted.values()),
+        "since": min(each["day"] for each in counted.values()),
         "reviews": len(counted),
         "dollars": round(sum(each["dollars"] for each in counted.values()), 2),
         "recomputed": sum(n for words, n in claims.items() if any(f"/{status}/" in words for status in RECOMPUTED)),

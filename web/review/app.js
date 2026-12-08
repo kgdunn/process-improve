@@ -317,7 +317,7 @@ function drawCounts() {
     return pair;
   };
   $("counts-totals").replaceChildren(...totals(counts).map(total));
-  Object.assign($("counts-through"), { dateTime: counts.through, textContent: dayOf(counts.through) });
+  Object.assign($("counts-since"), { dateTime: counts.since, textContent: dayOf(counts.since) });
   drawBars($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
   drawBars($("counts-endings"), pareto(counts.outcomes), endingName);
   drawBars($("counts-times"), histogram(counts.milliseconds), (row) => row.name);

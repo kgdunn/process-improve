@@ -73,5 +73,5 @@ export function totals({ reviews, dollars, recomputed, milliseconds }, locale) {
   ];
 }
 
-/** The last day the counts hold, in words, as the page writes every date: the day, the month, the year. */
-export const dayOf = (through) => day(new Date(`${through}T00:00:00`));
+/** The first day the counts hold, in words, as the page writes every date: the day, the month, the year. */
+export const dayOf = (since) => day(new Date(`${since}T00:00:00`));
