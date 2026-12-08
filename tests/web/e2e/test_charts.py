@@ -414,12 +414,13 @@ def test_a_chart_of_a_few_lines_names_each_where_it_ends_beside_the_legend(page)
                  .map((note) => [note.text, note.font.color])"""
     lines = """(plot) => plot.data.filter((t) => t.name && t.meta === undefined && t.showlegend !== false)
                  .map((t) => [t.name, t.line.color])"""
-    for chart in ("perturbation", "main_effects"):
-        plot = page.locator(f"figure[data-chart={chart}] .plot")
-        assert sorted(plot.evaluate(named)) == sorted(plot.evaluate(lines)), chart
-        assert plot.evaluate("(plot) => plot._fullLayout.showlegend"), "the legend stays"
+    plot = page.locator("figure[data-chart=perturbation] .plot")
+    assert sorted(plot.evaluate(named)) == sorted(plot.evaluate(lines))
+    assert plot.evaluate("(plot) => plot._fullLayout.showlegend"), "the legend stays"
     # "Temperature = 150" would cover a third of a card's plot: the legend alone names the interaction's lines.
     assert page.locator("figure[data-chart=interaction] .plot").evaluate(named) == []
+    # Each factor's averages are in a panel of their own, named by its axis (#1577): no line is named on the plot.
+    assert page.locator("figure[data-chart=main_effects] .plot").evaluate(named) == []
 
 
 def test_a_figure_saved_on_a_dark_background_is_in_the_dark_theme_s_colors(page, tmp_path):

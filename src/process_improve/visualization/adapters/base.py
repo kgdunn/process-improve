@@ -8,6 +8,27 @@ from typing import Any
 from process_improve.visualization.spec import ChartSpec, PanelSpec
 
 
+def category_order(panel: PanelSpec) -> list[Any]:
+    """Return the categories of a panel's x axis, each once: by value when all are numbers, else as first reached.
+
+    A panel's layers can reach the categories in different orders (a line that skips a level, a layer of runs that
+    repeats them), and both Plotly and ECharts otherwise place each category where it first appears.
+    """
+    seen = list(
+        dict.fromkeys(
+            row[layer.x.field]
+            for layer in panel.layers
+            if layer.x is not None and layer.x.scale.value == "category"
+            for row in layer.data
+            if layer.x.field in row
+        )
+    )
+    try:
+        return sorted(seen, key=float)
+    except (TypeError, ValueError):
+        return seen
+
+
 class AbstractAdapter(ABC):
     """Convert a :class:`ChartSpec` to a backend-native representation.
 

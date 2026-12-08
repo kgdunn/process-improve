@@ -60,6 +60,9 @@ def test_the_further_charts_are_in_the_reader_s_words_and_units(api, held, simul
     assert figures["surface_3d"]["layout"]["scene"]["xaxis"]["ticktext"] == ["150", "175", "200"]
     assert figures["perturbation"]["layout"]["yaxis"]["title"]["text"] == "Predicted Yield [%]"
     assert lines_of(figures["main_effects"])[0]["x"] == ["Low", "Middle", "High"]
+    layout = figures["main_effects"]["layout"]
+    axes = [layout[key]["title"]["text"] for key in sorted(k for k in layout if k.startswith("xaxis"))]
+    assert all(axis.endswith(" *") for axis in axes), "a Box-Behnken design's middle averages hold the others' squares"
     assert figures["interaction"]["data"][0]["x"] == ["1", "2", "3"], "the settings of P, in bar"
     corners = next(t for t in figures["cube"]["data"] if t["name"] == "Vertices")
     assert corners["mode"] == "markers+text"
@@ -92,8 +95,8 @@ def test_the_charts_read_on_a_light_page_and_a_dark_one_and_without_their_colour
 
 
 def lines_of(figure: dict) -> list[dict]:
-    """Return the lines the library drew in a figure: not the bands the page draws around them, nor their key."""
-    return [trace for trace in figure["data"] if trace.get("meta") != "interval"]
+    """Return the lines the library drew in a figure: not the runs behind them, the page's bands, nor their key."""
+    return [trace for trace in figure["data"] if trace.get("meta") != "interval" and trace.get("mode") != "markers"]
 
 
 def test_each_factor_s_effect_has_its_95_percent_confidence_interval_as_a_band(api, held, simulated):
@@ -368,7 +371,9 @@ def test_each_average_has_the_model_s_interval_for_the_mean_at_its_setting(api):
     fit = statsmodels.OLS(np.asarray(y, dtype=float), statsmodels.add_constant(x)).fit()
     words = {"Low": -1.0, "Middle": 0.0, "High": 1.0}
     assert set(bars) == {f["name"] for f in FACTORS}
+    lines = {trace["name"]: trace for trace in lines_of(figure)}
     for name, bar in bars.items():
+        assert (bar["xaxis"], bar["yaxis"]) == (lines[name]["xaxis"], lines[name]["yaxis"]), "in its factor's panel"
         for at, (low, high) in zip(bar["x"][::3], zip(bar["y"][::3], bar["y"][1::3], strict=True), strict=True):
             row = statsmodels.add_constant(x.assign(**{name: words[at]}), has_constant="add").mean().to_frame().T
             expected = fit.get_prediction(row).conf_int(alpha=0.05)[0]

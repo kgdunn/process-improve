@@ -465,6 +465,12 @@ describe("a card's layout", () => {
     assert.equal(layout.xaxis.constrain, "domain", "equal axes keep their range and shrink the plot");
   });
 
+  test("every axis of a chart of panels takes the page's colors, not the first two alone", () => {
+    const layout = pageLayout({ xaxis: {}, yaxis: {}, xaxis2: { type: "category" }, yaxis3: { matches: "y" } }, 300, COLOURS);
+    for (const key of ["xaxis", "yaxis", "xaxis2", "yaxis3"]) assert.equal(layout[key].linecolor, COLOURS.line, key);
+    assert.deepEqual([layout.xaxis2.type, layout.yaxis3.matches], ["category", "y"], "what the library set is kept");
+  });
+
   test("no box around the legend, which the library's figures draw in black", () => {
     assert.equal(pageLayout({}, 300, COLOURS).legend.borderwidth, 0);
     assert.equal(pageLayout({ legend: { y: 1.02 } }, 300, COLOURS).legend.borderwidth, 0);
