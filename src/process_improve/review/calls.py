@@ -45,7 +45,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from process_improve import tool_spec
+import process_improve.tool_spec as tools  # the module itself: the package gives its names lazily, under a lock
 
 EXIT_USAGE = 1
 EXIT_TOOL_ERROR = 2
@@ -53,8 +53,8 @@ EXIT_TOOL_ERROR = 2
 
 def _registry() -> ModuleType:
     """Return the tool registry, with every tool of the package in it."""
-    tool_spec.discover_tools()
-    return tool_spec
+    tools.discover_tools()
+    return tools
 
 
 def _where(error: BaseException) -> str | None:
