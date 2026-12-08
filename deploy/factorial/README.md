@@ -378,9 +378,16 @@ What it keeps, in `/var/lib/factorial-review`:
 - `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
   for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
   the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
+- `cases/`: a folder for each review whose reader left "Keep my report as a test case" ticked, which it is
+  until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
+  its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
+  of `reviews.jsonl`). No address and no network. A case is kept however its review ended, so the reports
+  the reviewer failed on are there too. The folder's name is the review's name in `reviews.jsonl`, and the
+  page gives it to the reader. All cases together stay under 1 GiB: past that, no more are kept.
 
 A report's text and the conversation about it are held in memory while the review runs, and dropped when it
-ends or after 30 minutes with no word from the browser. The model's provider receives both.
+ends or after 30 minutes with no word from the browser: a kept case is all that stays. The model's provider
+receives both.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
@@ -418,6 +425,21 @@ uv run python scripts/review_trial.py report.pdf     # a report of your own
 ```bash
 sudo cat /var/lib/factorial-review/reviews.jsonl    # what the reviews say of the tools
 sudo cat /var/lib/factorial-review/day.json         # what today has cost
+```
+
+A case has the files of a stored example (`skills/doe-reviewer/examples/`), so the package's commands read
+it, and the trial script reviews its report again. Copy the cases to where your own user can read them first:
+
+```bash
+sudo cp -r /var/lib/factorial-review/cases ~/cases && sudo chown -R "$USER": ~/cases
+uv run python -m process_improve.review stats ~/cases              # each tool's calls, times and outcomes
+uv run python scripts/review_trial.py ~/cases/*/report.txt         # review each report again: this costs
+```
+
+A reader who asks for a case to be deleted sends its name, twelve characters, through Feedback:
+
+```bash
+sudo rm -r /var/lib/factorial-review/cases/0123456789ab    # and the same folder of any copy you made
 ```
 
 To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review

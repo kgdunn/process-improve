@@ -190,6 +190,12 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     assert "hashlib.blake2b(mailbox(to).encode(), key=self.key" in relay
     assert "a keyed hash of the address in that day's count" in said
     assert "def log_message(self, *_: object) -> None:" in relay, "no request line in the relay's own log"
+    box = re.search(r'<label for="keep"><input type="checkbox" id="keep" name="keep" checked[^>]*> (.+?)</label>', form)
+    assert f'The form\'s box, "{box[1]}", is ticked until you untick it.' in said
+    assert f'keeps a copy only if "{box[1]}" is ticked' in text
+    kept = re.search(r'holds = \{"report.txt": session.document, "case.json": .+\n +holds\["trace.jsonl"\]', relay)
+    assert kept, "what a case holds: the text, the calls, and the review's line of the log"
+    assert "the report's text, each calculation with its result, and the review, with no address" in said
     assert f'<a href="{REPOSITORY}blob/main/deploy/factorial/review_relay.py"' in said
     assert "Read the code" in said
 
