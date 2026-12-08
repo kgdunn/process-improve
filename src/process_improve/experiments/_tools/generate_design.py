@@ -202,6 +202,55 @@ class GenerateDesignInput(BaseModel):
             "of one level count take the array's least aliased columns of that count."
         ),
     )
+    block_generators: list[str] | None = Field(
+        None,
+        description=(
+            'The interaction words that define the blocks of a two-level full or fractional factorial, e.g. ["ADE", '
+            '"BCE"] for four blocks (join names longer than one letter with "*"), in place of the words the library '
+            "would choose. n_blocks, when given, must be 2 to the power of their number."
+        ),
+    )
+    potential_terms: str | list[str] | None = Field(
+        None,
+        description=(
+            "For design_type 'd_optimal': terms beyond model_type that may be active although the runs cannot "
+            "estimate them all, for a Bayesian D-optimal design. A larger model type ('interactions' or "
+            "'quadratic') or the terms by name, an interaction as 'A:B' and a square as 'A^2'. The budget must "
+            "cover the model_type terms only. Not with blocks, hard_to_change or mixture components."
+        ),
+    )
+    tau: float = Field(
+        1.0,
+        gt=0,
+        description=(
+            "With potential_terms, the prior standard deviation of a potential term's coefficient in units of the "
+            "error standard deviation (default 1.0); near 0 the design is the D-optimal one for model_type alone."
+        ),
+    )
+    alias_terms: str | list[str] | None = Field(
+        None,
+        description=(
+            "For design_type 'alias_optimal': the terms left out of model_type whose aliasing with its terms is "
+            "made as small as possible, as a larger model type or the terms by name ('A:B', 'A^2'). Default: the "
+            "next larger model type. metadata['alias_sum_of_squares'] reports tr(A'A)."
+        ),
+    )
+    min_d_efficiency: float = Field(
+        0.9,
+        gt=0,
+        le=1,
+        description=(
+            "For design_type 'alias_optimal': the least D-efficiency the design may have, as a fraction of the "
+            "D-optimal design's for the same model, runs and candidates (default 0.9)."
+        ),
+    )
+    theta: dict[str, float] | None = Field(
+        None,
+        description=(
+            "For design_type 'maximum_entropy' and 'imse': the correlation parameter of each factor, by name, in "
+            "1 / (the factor's units squared); a larger value says the response changes faster along that factor."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
@@ -300,6 +349,12 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             candidates=pd.DataFrame(spec.candidates) if spec.candidates else None,
             random_state=spec.random_state,
             orthogonal_array=spec.orthogonal_array,
+            block_generators=spec.block_generators,
+            potential_terms=spec.potential_terms,
+            tau=spec.tau,
+            alias_terms=spec.alias_terms,
+            min_d_efficiency=spec.min_d_efficiency,
+            theta=spec.theta,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")
