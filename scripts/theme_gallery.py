@@ -9,8 +9,8 @@ Usage
     python scripts/theme_gallery.py [output_dir]
 
 Writes ``index.html`` (always) and one PNG per theme-plot combination (when
-the optional ``kaleido`` package is installed) into ``output_dir`` - by
-default ``./theme_gallery``.
+``kaleido`` 1 and a Chrome are installed; ``uv run kaleido_get_chrome`` fetches
+one) into ``output_dir`` - by default ``./theme_gallery``.
 """
 
 from __future__ import annotations
