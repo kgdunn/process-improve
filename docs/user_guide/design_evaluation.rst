@@ -859,10 +859,19 @@ of a split-plot design.
    from process_improve.experiments import Factor, cost_aware_design
 
    factors = [Factor(name=name, low=-1, high=1) for name in ("T", "P", "C")]
-   found = cost_aware_design(factors, {"T": 10.0, "P": 3.0}, budget=60.0, model="interactions", random_state=1)
-   found["n_runs"], found["cost"], found["changes"], found["cheapest_cost"]
+   found = cost_aware_design(
+       factors, {"T": 10.0, "P": 3.0}, budget=60.0, n_runs=16, model="interactions", random_state=1
+   )
+   found["n_runs"], found["cost"], found["changes"]   # (16, 51.0, {'T': 2, 'P': 5})
    found["design"]   # the runs in order, with T_stretch and P_stretch, the strata to analyse them with
 
-A budget below the cost of the cheapest design that estimates the model is refused, and the message
-gives that cost. With no costly factor, the design is the D-optimal one of
+The criterion takes the variance ratio as known, so it may spend the budget on runs and change a
+costly factor only once. That leaves the factor's stratum no residual to test it against when the
+ratio is estimated from the data. Fixing ``n_runs`` leaves more of the budget for changes: here T
+changes twice, and its stratum keeps one residual degree of freedom, which
+:func:`~process_improve.experiments.multistratum_anova` with ``strata="T_stretch + P_stretch"``
+shows. Without ``n_runs``, the same budget buys 32 runs and changes T once.
+
+A budget below the cost of the cheapest design that estimates the model, of ``n_runs`` runs when
+that is given, is refused, and the message gives that cost. With no costly factor, the design is the D-optimal one of
 :func:`~process_improve.experiments.generate_design`, in the trend-robust order.

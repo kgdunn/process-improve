@@ -12,16 +12,17 @@ stays within the budget. The runs between two changes of a costly factor share i
 so share an error (see :mod:`~process_improve.experiments.run_order`): each costly factor has its own stretches
 of unchanged runs, :math:`V = \sigma^2 (I + \eta \sum_f Z_f Z_f^\top)`, and the stretches of two costly factors
 cross when they change at different runs (a staggered-level design). A design and its order are judged together
-on :math:`\log\lvert X^\top V^{-1} X\rvert`, which has no closed form for crossed stretches: each candidate is
-scored by a solve of the runs' size.
+on :math:`\log\lvert X^\top V^{-1} X\rvert`, which has no closed form for crossed stretches: a candidate that
+moves the stretches is scored by a solve of the stretches' size, and one that leaves them as they are by a
+rank-two update, with no solve.
 
 The search is a coordinate exchange over the ordered runs, as for a split-plot design
-(:mod:`~process_improve.experiments.designs_split_plot`): each stretch's setting of each costly factor, then each
-run's setting of each factor, is replaced by the level that adds the most information while the total cost keeps
-the budget. A run's setting of a costly factor moves where that factor changes, so the stretches move during the
-search. It starts from runs that go through the cheapest estimable settings of the costly factors once, twice or
-more, back and forth, and it is repeated for a few numbers of runs between the fewest the model needs and the
-most the budget pays for.
+(:mod:`~process_improve.experiments.designs_split_plot`): each stretch's setting of each costly factor, and each run's
+setting of each factor, taken in a random order, is replaced by the level that adds the most information while the total
+cost keeps the budget. A run's setting of a costly factor moves where that factor changes, so the stretches move during
+the search. It starts from runs that go through the cheapest estimable settings of the costly factors once, twice or
+more, back and forth, and it is repeated for a few numbers of runs between the fewest the model needs and the most the
+budget pays for.
 """
 
 from __future__ import annotations
@@ -99,7 +100,8 @@ def cost_aware_design(  # noqa: PLR0913
     the order of :func:`~process_improve.experiments.trend_robust_run_order`. With one costly factor its stretches
     are the whole plots of a split-plot design, of sizes the search chooses.
 
-    It is a heuristic: it does not prove that no better design exists.
+    It is a heuristic: it does not prove that no better design exists. A search that reaches 64 runs with several
+    costly factors takes tens of seconds, and with no costly factor, the trend-robust order of 64 runs as long.
 
     Parameters
     ----------
@@ -109,7 +111,8 @@ def cost_aware_design(  # noqa: PLR0913
         The cost of one change of each costly factor's level, by its name; a factor not named, or of cost 0, may
         change freely.
     budget : float
-        The most that the runs and the changes may cost together.
+        The most that the runs and the changes may cost together. A cost within a relative 1e-9 of it keeps it, so
+        that a budget equal to a cost summed in another order is not refused.
     run_cost : float
         The cost of one run, in the units of ``change_cost``; 0 when only the changes cost.
     n_runs : int or None
@@ -118,7 +121,7 @@ def cost_aware_design(  # noqa: PLR0913
     model : {"main_effects", "interactions", "quadratic"}
         The model whose terms the design should estimate well.
     variance_ratio : float
-        The ratio of a stretch's variance to a run's, the same for every costly factor.
+        The ratio of a stretch's variance to a run's, the same for every costly factor, from above 0 to 1e6.
     random_state : int, numpy.random.Generator or None
         Seeds the starts and the sequence of exchanges; see :doc:`/development/reproducibility`.
 
@@ -128,7 +131,8 @@ def cost_aware_design(  # noqa: PLR0913
         ``design``, the runs in the order to make them, in coded units, with a column ``<factor>_stretch`` for each
         costly factor numbering its stretches of unchanged runs from 1, the column to analyse it with as a random
         effect; ``n_runs``; ``cost``, what the runs and the changes cost; ``changes``, how many times each costly
-        factor changes; ``cheapest_cost``, the cost of the cheapest design that estimates the model (the cheapest
+        factor changes; ``cheapest_cost``, the cost of the cheapest design, of ``n_runs`` runs when that is given,
+        that estimates the model (the cheapest
         there is when the costly factors have no interaction or square among them, or up to 9 settings between
         them, and otherwise that of a path of settings chosen one at a time); and ``log_information``, the
         log-determinant of the information.
@@ -137,9 +141,9 @@ def cost_aware_design(  # noqa: PLR0913
     ------
     ValueError
         If a factor is not continuous or two share a name, a cost names no factor or is not a number of 0 or more,
-        the budget, the run cost or the variance ratio is not a finite number in its range, ``n_runs`` is not a
-        whole number from the model's terms to
-        :data:`~process_improve.experiments.run_order.MAX_COSTED_RUNS`, the budget is below the cost of the
+        the budget, the run cost or the variance ratio is not a finite number in its range, the model has more terms
+        than :data:`~process_improve.experiments.run_order.MAX_COSTED_RUNS`, ``n_runs`` is not a whole number from
+        the model's terms to that number, the budget is below the cost of the
         cheapest design (the message gives that cost), or no design the search finds estimates the model.
 
     Examples
@@ -157,12 +161,7 @@ def cost_aware_design(  # noqa: PLR0913
     if model not in RUN_ORDER_MODELS:
         raise ValueError(f"model must be one of {RUN_ORDER_MODELS}; got {model!r}.")
     terms = _build_model(factors, model)
-    n_terms = len(terms.parts)
-    whole = isinstance(n_runs, (int, np.integer)) and not isinstance(n_runs, bool)
-    if n_runs is not None and not (whole and n_terms <= n_runs <= MAX_COSTED_RUNS):
-        raise ValueError(
-            f"n_runs must be a whole number from the model's {n_terms} terms to {MAX_COSTED_RUNS}. Got {n_runs!r}."
-        )
+    n_terms = _checked_terms(len(terms.parts), model, n_runs)
     rng = check_random_state(random_state)
     columns = [names.index(name) for name in costly]
     costs = np.array(list(costly.values()))
@@ -171,9 +170,10 @@ def cost_aware_design(  # noqa: PLR0913
     fewest = n_runs or max(n_terms, len(path))
     cheapest = run_cost * fewest + path_cost
     if not _within(cheapest, budget):
+        of = f"of {n_runs} runs " if n_runs else ""
         raise ValueError(
-            f"A budget of {budget:.12g} is below the cost of the cheapest design that estimates the {model!r} model, "
-            f"{cheapest:.12g}: give a budget of {cheapest:.12g} or more."
+            f"A budget of {budget:.12g} is below the cost of the cheapest design {of}that estimates the {model!r} "
+            f"model, {cheapest:.12g}: give a budget of {cheapest:.12g} or more."
         )
     most = n_runs or _most_runs(budget - path_cost, run_cost)
     if not costly:
@@ -222,6 +222,21 @@ def _check_factors(factors: list[Factor]) -> list[str]:
     return names
 
 
+def _checked_terms(n_terms: int, model: str, n_runs: int | None) -> int:
+    """Return the number of the model's terms; refuse more than a design may have runs, or ``n_runs`` out of range."""
+    if n_terms > MAX_COSTED_RUNS:
+        raise ValueError(
+            f"The {model!r} model of these factors has {n_terms} terms, more than the {MAX_COSTED_RUNS} runs a design "
+            "may have here: use fewer factors or a smaller model."
+        )
+    whole = isinstance(n_runs, (int, np.integer)) and not isinstance(n_runs, bool)
+    if n_runs is not None and not (whole and n_terms <= n_runs <= MAX_COSTED_RUNS):
+        raise ValueError(
+            f"n_runs must be a whole number from the model's {n_terms} terms to {MAX_COSTED_RUNS}. Got {n_runs!r}."
+        )
+    return n_terms
+
+
 def _most_runs(spend: float, run_cost: float) -> int:
     """Return the most runs a budget pays for, to a tolerance relative to it, at most MAX_COSTED_RUNS."""
     if run_cost == 0:
@@ -253,11 +268,11 @@ def _cheapest_settings(terms: _Model, columns: list[int], costs: np.ndarray) -> 
     """Return the path of the costly factors' settings (as level indices) of least change cost that estimates them.
 
     The terms of the costly factors alone need distinct settings of them that estimate those terms; the path goes
-    through such settings once each. Two levels of each costly factor are enough for a model without squares,
-    three with them, and which levels does not change the cost. A main-effects model needs each factor to change
-    once, so the path raises them one at a time. Otherwise, for up to :data:`_EXACT_GRID` settings, the cheapest
-    path whose settings estimate the terms is found by Dijkstra's search over the settings visited so far; above,
-    the path takes the settings one at a time (see :func:`_greedy_path`).
+    through such settings once each. Two levels of each costly factor are enough for a model without squares, three with
+    them, and which levels does not change the cost. With no interaction or square among the costly factors, each needs
+    only to change once, so the path raises them one at a time. Otherwise, for up to :data:`_EXACT_GRID` settings, the
+    cheapest path whose settings estimate the terms is found by Dijkstra's search over the settings visited so far;
+    above, the path takes the settings one at a time (see :func:`_greedy_path`).
     """
     squares = bool((terms.parts[:, columns] == 2).any())
     levels = np.array([_levels_of(terms, j, (-1.0, 0.0, 1.0) if squares else (-1.0, 1.0)) for j in columns])
@@ -360,10 +375,11 @@ def _climb(
 ) -> np.ndarray:
     r"""Exchange coordinates while one adds information and the changes keep within ``spend``; return the runs.
 
-    The coordinates are each stretch's setting of each costly factor, then each run's setting of each factor. A
-    change of a free factor's setting in one run leaves the stretches, and so :math:`W = V^{-1}`, as they are: with
-    :math:`d` the change of the run's model row and :math:`a` the run's row of :math:`W X`, the information becomes
-    :math:`M + a d^\top + d a^\top + W_{rr} d d^\top`, which scores its candidates without a solve.
+    The coordinates are each stretch's setting of each costly factor and each run's setting of each factor, taken in a
+    random order on each pass. A change of a free factor's setting in one run leaves the stretches, and so :math:`W =
+    V^{-1}`, as they are: with :math:`d` the change of the run's model row and :math:`a` the run's row of :math:`W X`,
+    the information becomes :math:`M + a d^\top + d a^\top + W_{rr} d d^\top`, which scores its candidates without a
+    solve.
     """
     ridge = _RIDGE * len(levels) * np.eye(len(terms.parts))
     free = [j for j in range(levels.shape[1]) if j not in columns]
@@ -395,8 +411,8 @@ def _climb(
                 scores = np.where(sign > 0, log_det, -np.inf)
             else:
                 kept = _stretches(trial[..., columns])[:, -1] @ costs <= spend + 1e-9 * max(spend, 1.0)
-                held = _log_information(terms.rows(trial), trial[..., columns], ratio, ridge[0, 0])
-                scores = np.where(kept, held, -np.inf)
+                scores = np.full(len(trial), -np.inf)  # a candidate over the budget is not scored
+                scores[kept] = _log_information(terms.rows(trial[kept]), trial[kept][..., columns], ratio, ridge[0, 0])
             best = int(np.argmax(scores))
             if scores[best] > score + _IMPROVEMENT * max(1.0, abs(score)):
                 levels, score, improved = trial[best], float(scores[best]), True

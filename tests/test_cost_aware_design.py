@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 import numpy as np
@@ -42,13 +43,17 @@ def test_with_no_costly_factor_the_design_is_generate_designs_in_the_trend_robus
     ("model", "n_runs", "whole_plots"), [("main_effects", 12, 3), ("interactions", 16, 4), ("quadratic", 20, 5)]
 )
 def test_with_one_costly_factor_it_holds_as_much_as_the_split_plot_search(model, n_runs, whole_plots):
-    """Its stretches are whole plots: the criterion is within 1% of the split-plot design's of as many (#1372)."""
+    """Its stretches are whole plots: in these cases its D-efficiency to the split-plot design is 0.99 or more.
+
+    The search does not promise this for every case (#1372).
+    """
     found = cost_aware_design(
         FACTORS, {"T": 1.0}, budget=whole_plots - 1, run_cost=0.0, n_runs=n_runs, model=model, random_state=0
     )
     options = SplitPlotOptions(criterion="d_optimal", model_type=model, n_whole_plots=whole_plots, variance_ratio=1.0)
     _, split_plot = split_plot_design(FACTORS, ["T"], n_runs, options, random_state=0)
-    assert found["log_information"] >= 0.99 * split_plot["log_det_information"]
+    n_terms = {"main_effects": 4, "interactions": 7, "quadratic": 10}[model]
+    assert math.exp((found["log_information"] - split_plot["log_det_information"]) / n_terms) >= 0.99
     assert found["changes"]["T"] <= whole_plots - 1
 
 
@@ -104,14 +109,30 @@ def test_a_bigger_budget_buys_more_information():
 
 
 def test_each_costly_factor_is_tested_against_its_own_stretches():
-    """With its stretch columns as strata, T's effect falls in T's stretches and P's in P's (#1372)."""
+    """The user guide's example: T's effect falls in T's stretches and P's in P's, each with a residual (#1372)."""
     found = cost_aware_design(
-        FACTORS, {"T": 2.0, "P": 1.0}, budget=12.0, run_cost=0.0, n_runs=16, model="main_effects", random_state=4
+        FACTORS, {"T": 10.0, "P": 3.0}, budget=60.0, n_runs=16, model="interactions", random_state=1
     )
-    strata = multistratum_anova(found["design"], model="T + P + C", strata="T_stretch + P_stretch")["df"]
-    assert "T" in strata["T_stretch"]
+    model = "T + P + C + T:P + T:C + P:C"
+    strata = multistratum_anova(found["design"], model=model, strata="T_stretch + P_stretch")["df"]
+    assert (strata["T_stretch"]["T"], strata["T_stretch"]["Residual"]) == (1, 1)
     assert "P" in strata["P_stretch"]
+    assert strata["P_stretch"]["Residual"] >= 1
     assert strata["Within"]["C"] == 1
+
+
+def test_tied_costs_give_the_same_design_in_either_order():
+    one, two = (
+        cost_aware_design(FACTORS, costs, budget=40.0, model="interactions", random_state=0)
+        for costs in ({"T": 2.0, "P": 2.0}, {"P": 2.0, "T": 2.0})
+    )
+    pd.testing.assert_frame_equal(one["design"], two["design"])
+    assert list(one["changes"]) == list(two["changes"]) == ["T", "P"]
+
+
+def test_the_refusal_of_a_budget_names_the_runs_given():
+    with pytest.raises(ValueError, match="cheapest design of 40 runs that estimates"):
+        cost_aware_design(FACTORS, {np.str_("T"): 1.0}, budget=30.0, n_runs=40, model="interactions")
 
 
 def test_the_same_seed_gives_the_same_design():
@@ -137,7 +158,16 @@ def test_a_search_that_finds_no_estimable_design_says_so(monkeypatch):
         ({"factors": [*FACTORS, Factor(name="lot", type="categorical", levels=["a", "b"])]}, "takes continuous"),
         ({"change_cost": {"oven": 1.0}}, "change_cost maps each costly factor, a factor, to a cost"),
         ({"budget": -1.0}, "budget must be a finite number of 0 or more"),
-        ({"variance_ratio": 0.0}, "variance_ratio must be a positive number"),
+        ({"variance_ratio": 0.0}, "variance_ratio must be a number above 0 and at most 1e"),
+        ({"variance_ratio": 1e7}, "variance_ratio must be a number above 0 and at most 1e"),
+        (
+            {
+                "factors": [Factor(name=f"x{i}", low=-1, high=1) for i in range(10)],
+                "change_cost": {"x0": 1.0},
+                "model": "quadratic",
+            },
+            "has 66 terms, more than the 64 runs",
+        ),
         ({"run_cost": -1.0}, "run_cost must be a finite number of 0 or more"),
         ({"run_cost": True}, "run_cost must be a finite number of 0 or more"),
         ({"model": "cubic"}, "model must be one of"),

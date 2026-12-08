@@ -359,6 +359,9 @@ _COST_STARTS = 5
 #: The most distinct settings of the costly factors whose cheapest order is found exactly.
 _EXACT_SETTINGS = 15
 
+#: The largest ratio of a stretch's variance to a run's that the costs take.
+_LARGEST_RATIO = 1e6
+
 
 def cost_aware_run_order(
     design: pd.DataFrame,
@@ -398,7 +401,8 @@ def cost_aware_run_order(
     model : {"main_effects", "interactions", "quadratic"}
         The model whose terms the order should estimate well, as for :func:`trend_robust_run_order`.
     variance_ratio : float
-        The ratio of a stretch's variance to a run's (eta in the module's text), the same for every costly factor.
+        The ratio of a stretch's variance to a run's (eta in the module's text), the same for every costly factor, from
+        above 0 to 1e6.
     random_state : int, numpy.random.Generator or None
         Seeds the ties of the starting orders; see :doc:`/development/reproducibility`.
 
@@ -492,6 +496,8 @@ def _checked_costs(
 ) -> dict[str, float]:
     """Check the costs of changes, the budget and the variance ratio; return the costly factors, the costliest first.
 
+    Factors of the same cost keep the order of ``names``.
+
     ``of`` says what a factor is to the caller (``"a column of the design"``), for the refusal of a cost.
     """
     if not isinstance(change_cost, Mapping) or not all(
@@ -500,9 +506,13 @@ def _checked_costs(
         raise ValueError(f"change_cost maps each costly factor, {of}, to a cost of 0 or more. Got {change_cost!r}.")
     if not _number(budget) or budget < 0:
         raise ValueError(f"budget must be a finite number of 0 or more. Got {budget!r}.")
-    if not _number(variance_ratio) or variance_ratio <= 0:
-        raise ValueError(f"variance_ratio must be a positive number. Got {variance_ratio!r}.")
-    costly = {name: float(cost) for name, cost in change_cost.items() if cost > 0}
+    # Above a million, I + ratio * Z Z' is too ill-conditioned to invert reliably.
+    if not _number(variance_ratio) or not 0 < variance_ratio <= _LARGEST_RATIO:
+        raise ValueError(
+            f"variance_ratio must be a number above 0 and at most {_LARGEST_RATIO:g}. Got {variance_ratio!r}."
+        )
+    # In the factors' order, with their names: tied costs, given in another order, give the same result.
+    costly = {name: float(change_cost[name]) for name in names if name in change_cost and change_cost[name] > 0}
     taken = [f"{name}_stretch" for name in costly if f"{name}_stretch" in names]
     if taken:
         raise ValueError(f"{taken[0]!r} is the name of a stretch column in the result: rename the factor that has it.")
@@ -527,18 +537,24 @@ def _log_information(x: np.ndarray, levels: np.ndarray, variance_ratio: float, r
     r"""Return log|X' V^-1 X| of the runs in order, each costly factor's stretches sharing an error.
 
     ``x`` holds the runs' model columns and ``levels`` their costly factors' levels; any leading axes are designs,
-    scored together. With :math:`Z` every costly factor's stretch indicators side by side,
-    :math:`V^{-1} = I - Z (I / \eta + Z^\top Z)^{-1} Z^\top` (Woodbury), so the solve is of the stretches' size,
-    not the runs'. ``ridge`` is added to the information's diagonal, so a design that cannot estimate the model
-    still has a finite score to improve on; without it such a design scores minus infinity.
+    scored together. With :math:`Z` every costly factor's stretch indicators side by side, :math:`V^{-1} = I - Z (I /
+    \eta + Z^\top Z)^{-1} Z^\top` (Woodbury), so the solve is of the stretches' size when they are fewer than the runs,
+    and of the runs' size, :math:`V = I + \eta Z Z^\top`, otherwise. ``ridge`` is added to the information's diagonal,
+    so a design that cannot estimate the model still has a finite score to improve on; without it such a design scores
+    minus infinity.
     """
     information = np.swapaxes(x, -1, -2) @ x
     if levels.shape[-1]:
         groups = np.moveaxis(_stretches(levels), -1, 0)
-        z = np.concatenate([group[..., None] == np.arange(group.max() + 1) for group in groups], axis=-1).astype(float)
-        totals = np.swapaxes(z, -1, -2) @ x  # each stretch's sum of the model columns
-        inner = np.eye(z.shape[-1]) / variance_ratio + np.swapaxes(z, -1, -2) @ z
-        information = information - np.swapaxes(totals, -1, -2) @ np.linalg.solve(inner, totals)
+        if sum(int(group.max()) + 1 for group in groups) < x.shape[-2]:
+            z = np.concatenate([group[..., None] == np.arange(group.max() + 1) for group in groups], axis=-1)
+            totals = np.swapaxes(z, -1, -2) @ x  # each stretch's sum of the model columns
+            inner = np.eye(z.shape[-1]) / variance_ratio + np.swapaxes(z, -1, -2) @ z.astype(float)
+            information = information - np.swapaxes(totals, -1, -2) @ np.linalg.solve(inner, totals)
+        else:  # more stretches than runs: the runs' own solve is the smaller; Z Z' says which runs share a stretch
+            shared = sum(group[..., :, None] == group[..., None, :] for group in groups)
+            covariance = np.eye(x.shape[-2]) + variance_ratio * shared
+            information = np.swapaxes(x, -1, -2) @ np.linalg.solve(covariance, x)
     sign, log_det = np.linalg.slogdet(information + ridge * np.eye(x.shape[-1]))
     return np.where(sign > 0, log_det, -np.inf)
 
