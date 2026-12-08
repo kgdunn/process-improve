@@ -606,6 +606,23 @@ def test_the_room_the_cases_take_outlives_a_restart(server, outbox, model, clock
         again.shutdown()
 
 
+def test_half_a_case_is_not_kept(server, outbox, model, monkeypatch, capsys):
+    """A disk that fills while a case is written leaves nothing of the report, and the journal says so."""
+    model.script.append(says(stop="end_turn"))
+    write = Path.write_text
+
+    def full(path: Path, *given: object, **named: object) -> int:
+        if path.name == "trace.jsonl":
+            raise OSError(28, "No space left on device")
+        return write(path, *given, **named)
+
+    monkeypatch.setattr(Path, "write_text", full)
+    reply = start(server, outbox, keep=True)[1]
+    assert (reply["done"], journal(server)[-1]["kept"], server.held) == ("stopped", False, 0)
+    assert list(server.cases.iterdir()) == [], "the report was written before the disk filled: it is gone again"
+    assert "a case was not kept (OSError)" in capsys.readouterr().err
+
+
 def test_a_case_that_cannot_be_written_ends_its_review_all_the_same(server, outbox, model, capsys):
     model.script.append(says(stop="end_turn"))
     server.cases.write_text("a file stands where the folder should", encoding="utf-8")

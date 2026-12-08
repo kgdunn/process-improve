@@ -69,6 +69,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import socket
 import ssl
@@ -894,17 +895,22 @@ class Server(http.server.ThreadingHTTPServer):
 
         Its files are those of a stored example of ``process_improve.review``: the report, the trace, and the
         review if one passed. So that package's commands read a case as they read an example. ``case.json`` is
-        the review's line of the journal. A case that cannot be written is not kept: the review ends as it would.
+        the review's line of the journal. A case that cannot be written whole is not kept, and nothing of it is
+        left: the review ends as it would.
         """
         holds = {"report.txt": session.document, "case.json": json.dumps(line, indent=1) + "\n"}
         holds["trace.jsonl"] = "".join(json.dumps(call) + "\n" for call in session.trace)
         if review is not None:
             holds["review.json"] = json.dumps(review, indent=1) + "\n"
+        folder, made = self.cases / session.name, False
         try:
-            (self.cases / session.name).mkdir(parents=True)
+            folder.mkdir(parents=True)
+            made = True
             for name, words in holds.items():
-                (self.cases / session.name / name).write_text(words, encoding="utf-8")
+                (folder / name).write_text(words, encoding="utf-8")
         except OSError as error:
+            if made:  # half a case is no case; a folder this review did not make is another's, and stays
+                shutil.rmtree(folder, ignore_errors=True)
             log(f"a case was not kept ({type(error).__name__})")
             return False
         with self.lock:
