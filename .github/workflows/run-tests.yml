@@ -165,7 +165,7 @@ jobs:
       with:
         path: ~/.cache/process-improve/cdn
         key: web-app-cdn-${{ hashFiles('web/runtime.json') }}-plotly-${{ steps.plotly.outputs.version }}
-        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}-
+        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}
     - name: Install Chromium for Playwright
       if: steps.select.outputs.run == 'true'
       uses: ./.github/actions/install-chromium
@@ -225,7 +225,7 @@ jobs:
       with:
         path: ~/.cache/process-improve/cdn
         key: web-app-cdn-${{ hashFiles('web/runtime.json') }}-plotly-${{ steps.plotly.outputs.version }}
-        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}-
+        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}
     - name: Install WebKit for Playwright
       # The image holds the browsers and their packages; this finds them there and downloads nothing.
       run: uv run --with playwright==1.64.1 playwright install webkit
