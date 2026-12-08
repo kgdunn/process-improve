@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from process_improve.visualization.adapters.base import AbstractAdapter
+from process_improve.visualization.adapters.base import AbstractAdapter, category_order
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
     DOE_PALETTE,
@@ -264,6 +264,22 @@ class EChartsAdapter(AbstractAdapter):
                 s["xAxisIndex"] = idx
                 s["yAxisIndex"] = idx
             all_series.extend(panel_series)
+
+        shared = [idx for idx, panel in enumerate(spec.panels) if panel.backend_hints.get("share_y")]
+        if shared:  # one response axis: the panels' slopes compare
+            values = [
+                row[layer.y.field]
+                for idx in shared
+                for layer in spec.panels[idx].layers
+                if layer.y
+                for row in layer.data
+                if isinstance(row.get(layer.y.field), (int, float)) and math.isfinite(row[layer.y.field])
+            ]
+            if values:
+                low, high = min(values), max(values)
+                pad = 0.05 * (high - low) or 1.0
+                for idx in shared:
+                    y_axes[idx].update(min=low - pad, max=high + pad)
 
         return {
             "title": {"text": spec.title, "left": "center"},
@@ -711,7 +727,7 @@ class EChartsAdapter(AbstractAdapter):
             first = panel.layers[0]
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
-                axis["data"] = [row[first.x.field] for row in first.data]
+                axis["data"] = category_order(panel)  # each once: a layer of runs repeats them
                 if "x" in panel.backend_hints.get("label_every_category", ""):
                     axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
             else:

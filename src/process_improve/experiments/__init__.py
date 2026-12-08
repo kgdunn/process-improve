@@ -49,6 +49,7 @@ if TYPE_CHECKING:
         split_split_plot_design,
         strip_plot_design,
     )
+    from process_improve.experiments.effect_estimates import aberrant_run, lenth, normal_plot_line
     from process_improve.experiments.evaluate import evaluate_all, evaluate_design
     from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
     from process_improve.experiments.life_test_analysis import analyze_life_test
     from process_improve.experiments.marginal_means import marginal_means_prediction
-    from process_improve.experiments.model_comparison import compare_models, group_test
+    from process_improve.experiments.model_comparison import compare_models, compare_to_values, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
     from process_improve.experiments.msa import msa_design
     from process_improve.experiments.multistratum import multistratum_anova
@@ -153,6 +154,7 @@ _WHERE = {
         "StripPlotLayout",
         "StripPlotOptions",
     ),
+    "effect_estimates": ("aberrant_run", "lenth", "normal_plot_line"),
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
@@ -164,7 +166,7 @@ _WHERE = {
     "least_squares_means": ("Comparisons", "least_squares_means"),
     "life_test_analysis": ("analyze_life_test",),
     "marginal_means": ("marginal_means_prediction",),
-    "model_comparison": ("compare_models", "group_test"),
+    "model_comparison": ("compare_models", "compare_to_values", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
     "msa": ("msa_design",),
     "multistratum": ("multistratum_anova",),
@@ -274,6 +276,7 @@ __all__ = [
     "SuggestedRuns",
     "TradeOffTableEntry",
     "TrueProcess",
+    "aberrant_run",
     "accelerated_life_test_plan",
     "allocate_runs",
     "analyze_experiment",
@@ -288,6 +291,7 @@ __all__ = [
     "combination_coverage",
     "compare_designs",
     "compare_models",
+    "compare_to_values",
     "constraint_through_cuts",
     "cost_aware_design",
     "cost_aware_run_order",
@@ -320,6 +324,7 @@ __all__ = [
     "intraclass_correlation_interval",
     "is_omars",
     "least_squares_means",
+    "lenth",
     "lm",
     "main_effects_plot",
     "manufacture",
@@ -329,6 +334,7 @@ __all__ = [
     "multistratum_anova",
     "next_design",
     "nonlinear_design",
+    "normal_plot_line",
     "omars_anchor_entry",
     "omars_minimum_runs",
     "omars_properties",

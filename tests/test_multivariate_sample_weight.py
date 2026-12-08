@@ -135,6 +135,37 @@ def test_sample_weights_count_relative_to_each_other() -> None:
     assert other.spe_limit() == pytest.approx(one.spe_limit())
 
 
+@pytest.mark.parametrize("units", [1e-10, 1e10])
+def test_weighted_y_scores_do_not_depend_on_the_units_of_y(units: float) -> None:
+    """The Y-loading floor is relative, so Y in other units gives the same y_scores_ (#1149)."""
+    X, Y = _latent_xy(n_samples=30, n_features=5, n_factors=2, seed=3)
+    w = np.linspace(0.5, 2.0, len(X))
+    base = PLS(n_components=2, scale=False).fit(X, Y, sample_weight=w)
+    scaled = PLS(n_components=2, scale=False).fit(X, Y * units, sample_weight=w)
+    np.testing.assert_allclose(scaled.y_scores_, base.y_scores_, rtol=1e-8)
+
+
+def test_weighted_y_scores_are_rebuilt_for_y_columns_in_different_units() -> None:
+    """A component that carries only the small column of Y is rebuilt, rows of weight zero included (#1149)."""
+    rng = np.random.default_rng(0)
+    w = np.linspace(0.2, 3.0, 40)
+    w[:5] = 0.0
+    a = rng.standard_normal(40)
+    a -= a.mean()
+    b = rng.standard_normal(40)
+    b -= b.mean()
+    b -= (w @ (a * b)) / (w @ (a * a)) * a  # orthogonal to a in the weights
+    X = pd.DataFrame({"a": a, "b": b})
+    Y = pd.DataFrame({"pressure_Pa": 1e4 * a, "yield": b})
+    model = PLS(n_components=2, scale=False, warn_on_uncentered=False).fit(X, Y, sample_weight=w)
+    loadings, scores = model.y_loadings_.to_numpy(), model.scores_.to_numpy()
+    assert np.sum(loadings[:, 1] ** 2) < 1e-6 * np.sum(loadings[:, 0] ** 2)
+    deflated = Y.to_numpy() - scores[:, [0]] @ loadings[:, [0]].T
+    expected = deflated @ loadings[:, 1] / np.sum(loadings[:, 1] ** 2)
+    np.testing.assert_allclose(model.y_scores_.to_numpy()[:, 1], expected, rtol=1e-8)
+    assert np.all(model.y_scores_.to_numpy()[:5, 1] != 0)
+
+
 def test_rmse_is_the_root_of_the_weighted_mean_squared_residual() -> None:
     """Each row's squared residual counts in its weight: ``sqrt(sum(w e^2) / sum(w))``, in Y's units (#1114).
 

@@ -549,6 +549,88 @@ class TestDefiningRelation:
         assert metrics["defining_relation"] is None
 
 
+class TestDefiningRelationFromTheRuns:
+    """#1679 item 2: a fraction given as its runs, without generators, has its defining relation found from them."""
+
+    @staticmethod
+    def _runs(**columns: str) -> pd.DataFrame:
+        """Return the 8 runs of A, B and C, with each further factor the product of the factors named."""
+        base = pd.DataFrame(list(itertools.product((-1, 1), repeat=3)), columns=list("ABC"))
+        for name, word in columns.items():
+            sign = -1 if word.startswith("-") else 1
+            base[name] = sign * base[list(word.lstrip("-"))].prod(axis=1)
+        return base
+
+    @pytest.mark.parametrize(
+        ("columns", "words", "resolution"),
+        [
+            ({"D": "ABC"}, ["I=ABCD"], 4),
+            ({"D": "-ABC"}, ["I=-ABCD"], 4),
+            ({"D": "AB", "E": "AC"}, ["I=ABD", "I=ACE", "I=BCDE"], 3),
+        ],
+    )
+    def test_a_fraction_given_as_runs(self, columns: dict, words: list[str], resolution: int) -> None:
+        found = evaluate_design(self._runs(**columns), metric=["defining_relation", "resolution"])
+        assert (found["defining_relation"], found["resolution"]) == (words, resolution)
+        assert "notes" not in found
+
+    def test_the_same_relation_as_the_generators_give(self) -> None:
+        factors = [Factor(name=n, low=0, high=10) for n in "ABCDEFG"]
+        result = generate_design(factors, design_type="fractional_factorial", generators=["E=ABC", "F=-BCD", "G=ACD"])
+        runs = result.design[[f.name for f in factors]]
+        assert evaluate_design(runs, metric="defining_relation") == evaluate_design(result, metric="defining_relation")
+        assert evaluate_design(runs, metric="resolution")["resolution"] == 4
+
+    def test_center_runs_units_and_a_two_level_label_are_read(self) -> None:
+        runs = self._runs(D="ABC")
+        centres = pd.DataFrame(0, index=range(3), columns=list("ABCD"))
+        assert evaluate_design(pd.concat([runs, centres]), metric="resolution")["resolution"] == 4
+        runs["A"] = 150 + 25 * runs["A"]
+        runs["C"] = runs["C"].map({-1: "x", 1: "y"})
+        assert evaluate_design(runs, metric="defining_relation")["defining_relation"] == ["I=ABCD"]
+
+    @pytest.mark.parametrize(
+        ("design_type", "says"),
+        [("plackett_burman", "not a regular fraction"), ("ccd", "two levels")],
+    )
+    def test_runs_that_are_not_a_regular_fraction_say_why(self, design_type: str, says: str) -> None:
+        names = "ABCDEFGHIJK" if design_type == "plackett_burman" else "ABC"
+        result = generate_design([Factor(name=n, low=-1, high=1) for n in names], design_type=design_type)
+        found = evaluate_design(result.design[list(names)], metric=["resolution", "defining_relation"])
+        assert (found["resolution"], found["defining_relation"]) == (None, None)
+        assert says in found["notes"]["resolution"]
+
+    def test_a_relation_too_long_to_list_still_gives_the_resolution(self) -> None:
+        """31 factors in 32 runs have 2 to the 26 words: too many to list, yet the shortest has three letters."""
+        base = pd.DataFrame(list(itertools.product((-1, 1), repeat=5)), columns=list("ABCDE"))
+        words = [w for r in range(1, 6) for w in itertools.combinations("ABCDE", r)]
+        runs = pd.DataFrame({f"x{i}": base[list(w)].prod(axis=1) for i, w in enumerate(words)})
+        found = evaluate_design(runs, metric=["resolution", "defining_relation"])
+        assert (found["resolution"], found["defining_relation"]) == (3, None)
+        assert "2^26 words" in found["notes"]["defining_relation"]
+
+    @pytest.mark.parametrize(
+        ("column", "model"), [("Block", "A + B + C + D + E + Block"), ("RunOrder", "A + B + RunOrder")]
+    )
+    def test_a_block_or_run_order_in_the_model_is_not_a_factor_of_the_relation(self, column: str, model: str) -> None:
+        """Blocks on ABC, or the run order, would otherwise add words such as ABC*Block to I = ABCDE."""
+        base = pd.DataFrame(list(itertools.product((-1, 1), repeat=4)), columns=list("ABCD"))
+        runs = base.assign(E=base.prod(axis=1))
+        runs[column] = (base[list("ABC")].prod(axis=1) + 3) // 2 if column == "Block" else range(1, 17)
+        found = evaluate_design(runs, model=model, metric=["resolution", "defining_relation", "minimum_aberration"])
+        assert (found["resolution"], found["defining_relation"]) == (5, ["I=ABCDE"])
+        assert found["minimum_aberration"]["wordlength_pattern"] == [0, 0, 1]
+
+    def test_center_runs_beside_a_two_level_label(self) -> None:
+        """A center run has every numeric factor at its center; a label factor has no center, so it is at a level."""
+        runs = self._runs(D="ABC")
+        runs["C"] = runs["C"].map({-1: "x", 1: "y"})
+        centres = pd.DataFrame({"A": 0, "B": 0, "C": ["x", "y"], "D": 0})
+        found = evaluate_design(pd.concat([runs, centres]), metric=["resolution", "minimum_aberration"])
+        assert found["resolution"] == 4
+        assert found["minimum_aberration"]["wordlength_pattern"] == [0, 1]
+
+
 # ---------------------------------------------------------------------------
 # Clear effects
 # ---------------------------------------------------------------------------

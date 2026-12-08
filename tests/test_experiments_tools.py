@@ -253,6 +253,23 @@ class TestGenerateDesign:
 
 
 class TestEvaluateDesign:
+    def test_a_fraction_given_as_runs_has_its_resolution(self) -> None:
+        """#1679: resolution and defining_relation were null for a half fraction given as runs, without generators."""
+        rows = [{"A": a, "B": b, "C": c, "D": a * b * c} for c, b, a in itertools.product((-1, 1), repeat=3)]
+        asked = {"design_matrix": rows, "model": "main_effects", "metric": ["resolution", "defining_relation"]}
+        out = execute_tool_call("evaluate_design", asked)
+        assert (out["resolution"], out["roman"], out["defining_relation"]) == (4, "IV", ["I=ABCD"])
+
+    def test_each_coefficient_s_standard_error_per_sigma_and_at_sigma(self) -> None:
+        """#1679: a plan states each coefficient's standard error; 2^3 runs give sigma / sqrt(8)."""
+        rows = [{"A": a, "B": b, "C": c} for c, b, a in itertools.product((-1, 1), repeat=3)]
+        asked = {"design_matrix": rows, "model": "main_effects", "metric": "estimation_efficiency"}
+        per_sigma = execute_tool_call("evaluate_design", asked)["estimation_efficiency"]["A"]
+        at_sigma = execute_tool_call("evaluate_design", asked | {"sigma": 2.0})["estimation_efficiency"]["A"]
+        assert per_sigma["relative_standard_error"] == pytest.approx(8**-0.5)
+        assert "standard_error" not in per_sigma
+        assert at_sigma["standard_error"] == pytest.approx(2 * 8**-0.5)
+
     def test_d_efficiency_of_simple_factorial(self) -> None:
         """Evaluate D-efficiency on a 2^2 factorial via the tool wrapper."""
         result = execute_tool_call(

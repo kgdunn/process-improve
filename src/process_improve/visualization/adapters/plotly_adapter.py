@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - exercised via env-without-plotly
     go = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
     make_subplots = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
 
-from process_improve.visualization.adapters.base import AbstractAdapter
+from process_improve.visualization.adapters.base import AbstractAdapter, category_order
 from process_improve.visualization.colors import (
     DOE_PALETTE,
     SURFACE_COLORSCALE,
@@ -33,7 +33,7 @@ from process_improve.visualization.spec import (
     PanelSpec,
 )
 from process_improve.visualization.themes import DEFAULT_THEME, ensure_themes
-from process_improve.visualization.types import AnnotationType, MarkType
+from process_improve.visualization.types import AnnotationType, MarkType, ScaleType
 
 # ``SURFACE_COLORSCALE`` is a ``list[list[float | str]]`` (e.g. ``[[0.0, "#fff"], ...]``),
 # which plotly accepts at runtime. The plotly stubs type the ``colorscale`` argument more
@@ -42,6 +42,17 @@ _SURFACE_COLORSCALE = cast("list[tuple[float, str]]", SURFACE_COLORSCALE)
 
 #: The marks drawn in three dimensions, whose axes are ``layout.scene``'s.
 _THREE_D = (MarkType.surface, MarkType.wireframe)
+
+
+def _category_axis(panel: PanelSpec) -> dict[str, Any]:
+    """Return the x axis settings of a panel whose x holds categories, else none.
+
+    Plotly reads text that looks like numbers as numbers, so the type is set; and it orders categories as the
+    traces first reach them, so the order is given (:func:`category_order`).
+    """
+    if not any(layer.x is not None and layer.x.scale == ScaleType.category for layer in panel.layers):
+        return {}
+    return {"type": "category", "categoryorder": "array", "categoryarray": category_order(panel)}
 
 
 class PlotlyAdapter(AbstractAdapter):
@@ -127,6 +138,8 @@ class PlotlyAdapter(AbstractAdapter):
             fig.update_layout(yaxis=dict(title=panel.y_title))
 
         self._apply_hints(fig, panel.backend_hints)
+        if axis := _category_axis(panel):
+            fig.update_xaxes(**axis)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -172,6 +185,7 @@ class PlotlyAdapter(AbstractAdapter):
         subtitles = [p.title for p in spec.panels]
         fig = make_subplots(rows=rows, cols=cols, subplot_titles=subtitles)
 
+        shared_with: str | None = None  # the y axis of the first panel that shares its response axis
         for idx, panel in enumerate(spec.panels):
             row = idx // cols + 1
             col = idx % cols + 1
@@ -182,6 +196,13 @@ class PlotlyAdapter(AbstractAdapter):
 
             fig.update_xaxes(title_text=panel.x_title, row=row, col=col)
             fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
+            if axis := _category_axis(panel):
+                fig.update_xaxes(**axis, row=row, col=col)
+            if panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
+                if shared_with is None:
+                    shared_with = "y" if idx == 0 else f"y{idx + 1}"
+                else:
+                    fig.update_yaxes(matches=shared_with, row=row, col=col)
 
             for ann in panel.annotations:
                 self._add_annotation(fig, ann, row=row, col=col)
@@ -191,6 +212,8 @@ class PlotlyAdapter(AbstractAdapter):
             template=DEFAULT_THEME,
             showlegend=True,
         )
+        if rows > 1:  # Plotly's default height squeezes a second row of panels and more into half of it each
+            fig.update_layout(height=300 * rows)
 
         return fig
 
@@ -279,7 +302,7 @@ class PlotlyAdapter(AbstractAdapter):
         return go.Scatter(
             x=x_vals,
             y=y_vals,
-            mode="lines",
+            mode="lines+markers" if layer.style.get("show_points") else "lines",  # as ECharts draws its symbols
             name=layer.name,
             line=dict(
                 color=layer.color or DOE_PALETTE["primary"],
