@@ -33,7 +33,7 @@ from process_improve.visualization.spec import (
     PanelSpec,
 )
 from process_improve.visualization.themes import DEFAULT_THEME, ensure_themes
-from process_improve.visualization.types import AnnotationType, MarkType
+from process_improve.visualization.types import AnnotationType, MarkType, ScaleType
 
 # ``SURFACE_COLORSCALE`` is a ``list[list[float | str]]`` (e.g. ``[[0.0, "#fff"], ...]``),
 # which plotly accepts at runtime. The plotly stubs type the ``colorscale`` argument more
@@ -42,6 +42,11 @@ _SURFACE_COLORSCALE = cast("list[tuple[float, str]]", SURFACE_COLORSCALE)
 
 #: The marks drawn in three dimensions, whose axes are ``layout.scene``'s.
 _THREE_D = (MarkType.surface, MarkType.wireframe)
+
+
+def _on_categories(panel: PanelSpec) -> bool:
+    """Say whether a panel's x axis holds categories: Plotly reads text that looks like numbers as numbers."""
+    return any(layer.x is not None and layer.x.scale == ScaleType.category for layer in panel.layers)
 
 
 class PlotlyAdapter(AbstractAdapter):
@@ -127,6 +132,8 @@ class PlotlyAdapter(AbstractAdapter):
             fig.update_layout(yaxis=dict(title=panel.y_title))
 
         self._apply_hints(fig, panel.backend_hints)
+        if _on_categories(panel):
+            fig.update_xaxes(type="category")
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -182,6 +189,10 @@ class PlotlyAdapter(AbstractAdapter):
 
             fig.update_xaxes(title_text=panel.x_title, row=row, col=col)
             fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
+            if _on_categories(panel):
+                fig.update_xaxes(type="category", row=row, col=col)
+            if idx and panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
+                fig.update_yaxes(matches="y", row=row, col=col)
 
             for ann in panel.annotations:
                 self._add_annotation(fig, ann, row=row, col=col)
@@ -279,7 +290,7 @@ class PlotlyAdapter(AbstractAdapter):
         return go.Scatter(
             x=x_vals,
             y=y_vals,
-            mode="lines",
+            mode="lines+markers" if layer.style.get("show_points") else "lines",  # as ECharts draws its symbols
             name=layer.name,
             line=dict(
                 color=layer.color or DOE_PALETTE["primary"],

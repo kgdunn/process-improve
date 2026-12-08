@@ -463,8 +463,9 @@ class TestMainEffectsPlot:
         plot = create_plot("main_effects", design_data=design_data_2f, response_column="y")
         spec = plot.to_spec()
         assert spec.plot_type == "main_effects"
-        # One line per factor
-        assert len(spec.panels[0].layers) == 2
+        # One panel per factor, each with its runs behind the line through its averages
+        assert [panel.title for panel in spec.panels] == ["A", "B"]
+        assert [layer.name for layer in spec.panels[0].layers] == ["Runs", "A"]
 
     def test_no_data(self) -> None:
         plot = create_plot("main_effects")
@@ -2281,9 +2282,8 @@ class TestMainEffectsPlotEdgeCases:
             factors_to_plot=["A", "Z"],
         )
         spec = plot.to_spec()
-        # Z is not a data column: only the A layer is produced
-        assert len(spec.panels[0].layers) == 1
-        assert spec.panels[0].layers[0].name == "A"
+        # Z is not a data column: only A's panel is produced
+        assert [panel.title for panel in spec.panels] == ["A"]
 
     def test_intercept_only_formula_falls_back_to_columns(self, design_data_2f: list) -> None:
         """A 'y ~ 1' formula yields no factor names; columns are used instead."""
@@ -2294,8 +2294,61 @@ class TestMainEffectsPlotEdgeCases:
             analysis_results={"model_summary": {"formula": "y ~ 1"}},
         )
         spec = plot.to_spec()
-        names = sorted(layer.name for layer in spec.panels[0].layers)
-        assert names == ["A", "B"]
+        assert sorted(panel.title for panel in spec.panels) == ["A", "B"]
+
+
+class TestMainEffectsPanels:
+    """#1577: one panel per factor, on its own axis, the runs drawn, and a note where a middle average misleads."""
+
+    @staticmethod
+    def _dsd(n_center_points: int = 1) -> pd.DataFrame:
+        """Return a six-factor definitive screening design, T in its own units, and a categorical factor."""
+        factors = [Factor(name="T", low=195, high=205)] + [Factor(name=n, low=-1, high=1) for n in "BCDEF"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # its error degrees of freedom: not tested here
+            design = generate_design(factors, design_type="dsd", n_center_points=n_center_points).design
+        runs = design[[f.name for f in factors]].astype(float)
+        runs["T"] = 200 + 5 * runs["T"]
+        runs["S"] = (["x", "y"] * len(runs))[: len(runs)]
+        runs["y"] = 3 + runs["B"] ** 2 + 0.1 * np.arange(len(runs))
+        return runs
+
+    def test_each_factor_has_its_own_category_axis_and_the_panels_share_the_response_axis(self) -> None:
+        plot = create_plot("main_effects", design_data=self._dsd().to_dict("records"), response_column="y")
+        layout = plot.to_plotly()["layout"]
+        assert layout["xaxis"]["type"] == "category"  # 195, 200 and 205 as three settings, not a number line
+        assert layout["xaxis7"]["type"] == "category"
+        assert all(layout[f"yaxis{i}"]["matches"] == "y" for i in range(2, 8))
+        lines = [trace for trace in plot.to_plotly()["data"] if trace["mode"] == "lines+markers"]
+        assert lines[0]["x"] == ["195.0", "200.0", "205.0"]
+        assert lines[-1]["x"] == ["x", "y"]
+
+    def test_the_runs_are_drawn_behind_the_averages_and_named_once(self) -> None:
+        runs = self._dsd()
+        data = create_plot("main_effects", design_data=runs.to_dict("records"), response_column="y").to_plotly()["data"]
+        points = [trace for trace in data if trace["name"] == "Runs"]
+        assert len(points) == 7
+        assert all(len(trace["y"]) == len(runs) for trace in points)
+        assert [trace.get("showlegend") for trace in points] == [True] + [False] * 6
+        assert data[0]["name"] == "Runs"  # first in each panel: drawn under its line
+
+    def test_a_middle_average_that_holds_other_factors_squares_is_named(self) -> None:
+        """With one center run, a DSD's middle runs hold more of the other factors' squares than its end runs."""
+        spec = create_plot("main_effects", design_data=self._dsd().to_dict("records"), response_column="y").to_spec()
+        assert [panel.title for panel in spec.panels] == ["T *", "B *", "C *", "D *", "E *", "F *", "S"]
+        assert "* the middle average holds other factors' squares" in spec.title
+
+    def test_a_full_three_level_factorial_has_no_note(self) -> None:
+        grid = [{"A": a, "B": b, "y": a + b * b} for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        spec = create_plot("main_effects", design_data=grid, response_column="y").to_spec()
+        assert ([panel.title for panel in spec.panels], spec.title) == (["A", "B"], "Main Effects Plot")
+
+    def test_echarts_names_each_category_once_and_shares_the_response_range(self) -> None:
+        option = create_plot(
+            "main_effects", design_data=self._dsd().to_dict("records"), response_column="y"
+        ).to_echarts()
+        assert option["xAxis"][0]["data"] == ["195.0", "200.0", "205.0"]
+        assert len({(axis["min"], axis["max"]) for axis in option["yAxis"]}) == 1
 
 
 class TestInteractionPlotEdgeCases:

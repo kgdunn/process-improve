@@ -28,20 +28,25 @@ from process_improve.visualization.types import AnnotationType, MarkType, ScaleT
 
 @register_plot("main_effects")
 class MainEffectsPlot(BasePlot):
-    """Main-effects plot: mean response at each factor level.
+    """Main-effects plot: the average response at each level of each factor, one panel per factor.
 
-    For each factor, plots the average response at the low (-1) and
-    high (+1) levels.  A flat line indicates no effect; a steep line
-    indicates a large effect.
+    Each panel has its factor's own axis, in its own units, with its levels as categories, so a
+    factor at 195 to 205 does not crowd one at -1 to 1, and a categorical factor's levels are
+    drawn by name. The runs are drawn behind the averages, and the panels share the response
+    axis, so the slopes compare. A flat line indicates no effect; a steep line a large effect.
+
+    The average at a factor's middle level holds whatever the other factors' squares are in
+    those runs. Where they differ between its levels, as in a definitive screening design or a
+    central composite design, a bend in the line need not be this factor's own curvature: the
+    panel's title is marked with an asterisk, and the chart's title says why.
 
     Data sources
     ------------
-    Requires ``design_data`` with ``response_column``, or
-    ``analysis_results`` containing ``effects``.
+    Requires ``design_data`` with ``response_column``.
     """
 
     def to_spec(self) -> ChartSpec:
-        """Build a main-effects ChartSpec.
+        """Build a main-effects ChartSpec, one panel per factor.
 
         Returns
         -------
@@ -55,61 +60,70 @@ class MainEffectsPlot(BasePlot):
         if response is None or response not in df.columns:
             return ChartSpec(title="Main Effects Plot - no response column")
 
-        factors = self.factors_to_plot or self._get_factor_names()
-        if not factors:
-            factor_cols = [c for c in df.columns if c != response]
-            factors = factor_cols
-
-        # Calculate means at each level per factor
-        layers: list[LayerSpec] = []
-        for i, factor in enumerate(factors):
-            if factor not in df.columns:
-                continue
-            levels = sorted(df[factor].unique())
-            means = [float(df[df[factor] == lv][response].mean()) for lv in levels]
-            level_strs = [str(lv) for lv in levels]
-
-            data = [
-                {"level": ls, "mean_response": m, "factor": factor}
-                for ls, m in zip(level_strs, means)  # noqa: B905
-            ]
-
-            color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
-            layer = LayerSpec(
-                mark=MarkType.line,
-                data=data,
-                x=Encoding(field="level", title="Factor Level", scale=ScaleType.category),
-                y=Encoding(field="mean_response", title=f"Mean {response}"),
-                name=factor,
-                color=color,
-                style={"show_points": True, "width": 2},
-            )
-            layers.append(layer)
-
-        # Grand mean reference line
+        # The factors, without the response, which is among the columns found when it was not named.
+        found = [f for f in self._get_factor_names() or df.columns if f in df.columns and f != response]
+        factors = [f for f in self.factors_to_plot or found if f in df.columns and f != response]
+        squares = _coded_squares(df, found)
         grand_mean = float(df[response].mean())
-        annotations = [
-            Annotation(
-                annotation_type=AnnotationType.reference_line,
-                axis="y",
-                value=grand_mean,
-                label=f"Grand Mean = {grand_mean:.2f}",
-                style={"color": DOE_PALETTE["zero_line"], "dash": "dot", "width": 1},
-            ),
+        panels = [
+            self._factor_panel(df, factor, response, i, grand_mean, squares.drop(columns=factor, errors="ignore"))
+            for i, factor in enumerate(factors)
         ]
-
-        panel = PanelSpec(
-            layers=layers,
-            annotations=annotations,
-            title="Main Effects Plot",
-            x_title="Factor Level",
-            y_title=f"Mean {response}",
+        marked = any(panel.title.endswith(_MIDDLE_MARK) for panel in panels)
+        return ChartSpec(
+            panels=panels,
+            title=f"Main Effects Plot ({_MIDDLE_NOTE})" if marked else "Main Effects Plot",
+            plot_type="main_effects",
+            layout="grid" if len(panels) > 1 else "single",
+            columns=min(len(panels), 4) or 1,
         )
 
-        return ChartSpec(
-            panels=[panel],
-            title="Main Effects Plot",
-            plot_type="main_effects",
+    def _factor_panel(
+        self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, squares: pd.DataFrame
+    ) -> PanelSpec:
+        """Return one factor's panel: its runs, the line through its averages, and the grand mean."""
+        runs = df[[factor, response]].dropna().sort_values(factor, kind="stable")
+        levels = list(dict.fromkeys(runs[factor]))  # sorted, so the runs reach the categories in level order
+        averages = runs.groupby(factor, sort=True)[response].mean()
+        label = self.factor_labels.get(factor, factor)
+        title = label
+        if len(levels) > 2 and _middle_holds_squares(df[factor], squares):
+            title = f"{label}{_MIDDLE_MARK}"
+        x = Encoding(field="level", title=label, scale=ScaleType.category)
+        y = Encoding(field="mean_response", title=f"Mean {response}")
+        points = LayerSpec(
+            mark=MarkType.scatter,
+            data=[{"level": str(lv), "mean_response": float(v)} for lv, v in runs.itertuples(index=False)],
+            x=x,
+            y=y,
+            name="Runs",
+            color=DOE_PALETTE["neutral"],
+            opacity=0.5,
+            style={"size": 6, "show_legend": index == 0},
+        )
+        line = LayerSpec(
+            mark=MarkType.line,
+            data=[{"level": str(lv), "mean_response": float(averages[lv]), "factor": factor} for lv in levels],
+            x=x,
+            y=y,
+            name=label,
+            color=FACTOR_COLORS[index % len(FACTOR_COLORS)],
+            style={"show_points": True, "width": 2},
+        )
+        grand = Annotation(
+            annotation_type=AnnotationType.reference_line,
+            axis="y",
+            value=grand_mean,
+            label=f"Grand Mean = {grand_mean:.2f}" if index == 0 else "",
+            style={"color": DOE_PALETTE["zero_line"], "dash": "dot", "width": 1},
+        )
+        return PanelSpec(
+            layers=[points, line],
+            annotations=[grand],
+            title=title,
+            x_title=label,
+            y_title=f"Mean {response}" if index == 0 else "",
+            backend_hints={"share_y": True},
         )
 
     def _get_design_df(self) -> pd.DataFrame | None:
@@ -124,6 +138,31 @@ class MainEffectsPlot(BasePlot):
             return "y"
         # Last column that isn't a typical factor name
         return df.columns[-1]
+
+
+#: The mark on the title of a factor whose middle average holds other factors' squares, and what it says.
+_MIDDLE_MARK = " *"
+_MIDDLE_NOTE = "* the middle average holds other factors' squares: a bend need not be the factor's own"
+
+
+def _coded_squares(df: pd.DataFrame, factors: list[str]) -> pd.DataFrame:
+    """Return the square of each numeric factor with three or more levels, coded to -1 to +1 by its range."""
+    numeric = df[[f for f in factors if f in df.columns]].apply(pd.to_numeric, errors="coerce")
+    numeric = numeric.loc[:, (numeric.nunique() > 2) & numeric.notna().all()]
+    low, high = numeric.min(), numeric.max()
+    return ((numeric - (low + high) / 2) / ((high - low) / 2)) ** 2
+
+
+def _middle_holds_squares(levels: pd.Series, squares: pd.DataFrame) -> bool:
+    """Say whether the average of another factor's square differs between this factor's levels.
+
+    Then the average at each level holds a different amount of that factor's curvature, and
+    the line through the averages bends where this factor may have none of its own.
+    """
+    if squares.empty:
+        return False
+    by_level = squares.groupby(levels.to_numpy()).mean()
+    return not np.allclose(by_level, by_level.iloc[0], atol=1e-9)
 
 
 # ---------------------------------------------------------------------------

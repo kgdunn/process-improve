@@ -206,9 +206,13 @@ def main_effects_plot(
     """Generate a main-effects plot from a fitted model or a design DataFrame.
 
     For each factor, the mean response at every observed level is drawn
-    as a line.  A flat line indicates no main effect; a steep line
-    indicates a strong one.  The grand mean is shown as a horizontal
-    dotted reference line.
+    as a line, in a panel of its own with the runs behind it, its levels
+    as categories, and the response axis shared with the other panels.
+    A flat line indicates no main effect; a steep line indicates a strong
+    one.  The grand mean is shown as a horizontal dotted reference line.
+    A panel whose middle average holds other factors' squares (a
+    definitive screening or central composite design) is marked with an
+    asterisk: a bend there need not be that factor's own.
 
     Parameters
     ----------

@@ -722,8 +722,9 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **Each factor's effect on the prediction.** One line for each factor, with a 95% band.
   *More charts.*
   ![](chart-pictures/perturbation.webp)
-- **Average result at each setting.** With the model's interval for the mean at each setting,
-  the other factors averaged over the runs. *More charts.*
+- **Average result at each setting.** A panel for each factor, its runs drawn behind the
+  averages, with the model's interval for the mean at each setting, the other factors averaged
+  over the runs. *More charts.*
   ![](chart-pictures/main_effects.webp)
 - **Interaction of the two factors.** Whether one factor's effect depends on the other.
   *More charts.*

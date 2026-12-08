@@ -265,6 +265,22 @@ class EChartsAdapter(AbstractAdapter):
                 s["yAxisIndex"] = idx
             all_series.extend(panel_series)
 
+        shared = [idx for idx, panel in enumerate(spec.panels) if panel.backend_hints.get("share_y")]
+        if shared:  # one response axis: the panels' slopes compare
+            values = [
+                row[layer.y.field]
+                for idx in shared
+                for layer in spec.panels[idx].layers
+                if layer.y
+                for row in layer.data
+                if isinstance(row.get(layer.y.field), (int, float)) and math.isfinite(row[layer.y.field])
+            ]
+            if values:
+                low, high = min(values), max(values)
+                pad = 0.05 * (high - low) or 1.0
+                for idx in shared:
+                    y_axes[idx].update(min=low - pad, max=high + pad)
+
         return {
             "title": {"text": spec.title, "left": "center"},
             "tooltip": {"trigger": "axis"},
@@ -711,7 +727,11 @@ class EChartsAdapter(AbstractAdapter):
             first = panel.layers[0]
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
-                axis["data"] = [row[first.x.field] for row in first.data]
+                # Each category once, in the order the layers first reach it: a layer of runs repeats them.
+                on_axis = [
+                    (layer, layer.x.field) for layer in panel.layers if layer.x and layer.x.scale.value == "category"
+                ]
+                axis["data"] = list(dict.fromkeys(row[field] for layer, field in on_axis for row in layer.data))
                 if "x" in panel.backend_hints.get("label_every_category", ""):
                     axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
             else:

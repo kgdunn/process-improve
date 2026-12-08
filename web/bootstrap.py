@@ -6665,12 +6665,15 @@ def _average_intervals(figure: dict, fitted: _FittedModel, runs: pd.DataFrame) -
     codes = {word: code for code, word in SETTING_WORDS.items()}  # each setting's coded value, from its word
     bars = []
     for line in figure["data"]:  # each a factor with numeric settings: one of several levels is not drawn
+        if line.get("mode") == "markers":  # the runs behind the line
+            continue
         means = [fitted.averaged(line["name"], float(codes.get(x, x)), runs) for x in line["x"]]
         if any(half is None for _, half in means):
             return
         xs = [part for x in line["x"] for part in (x, x, None)]
         ys = [part for mean, half in means for part in (mean - half, mean + half, None)]
         bar = {"type": "scatter", "mode": "lines", "x": xs, "y": ys, "meta": INTERVAL, "hoverinfo": "skip"}
+        bar.update(xaxis=line.get("xaxis", "x"), yaxis=line.get("yaxis", "y"))  # in the line's own panel
         bar.update(
             showlegend=False,
             legendgroup=line["name"],
@@ -7161,12 +7164,18 @@ def _dress_perturbation(figure: dict, w: dict) -> None:
 
 def _dress_main_effects(figure: dict, w: dict) -> None:
     layout = figure["layout"]
-    layout["meta"] = NAME_LINES
     for trace in figure["data"]:
         trace["x"] = [SETTING_WORDS.get(float(v), v) for v in trace["x"]]
-    for note in layout.get("annotations", []):
-        note["text"] = note["text"].replace("Grand Mean", "All runs")
-    _titled(layout, "xaxis", "Setting", categoryorder="array", categoryarray=list(SETTING_WORDS.values()))
+        if trace.get("mode") != "markers":  # a factor's line, which its panel's axis names: not in the legend
+            trace["showlegend"] = False
+    # The line of all runs' average, named once; the panels' titles repeat their axes' names, so they go.
+    notes = [note for note in layout.get("annotations", []) if "Grand Mean" in note.get("text", "")]
+    layout["annotations"] = [{**note, "text": note["text"].replace("Grand Mean", "All runs")} for note in notes]
+    # A panel for each factor, in the order drawn: its axis is its settings, named with the factor's units.
+    axes = sorted((key for key in layout if key.startswith("xaxis")), key=lambda key: int(key[5:] or 1))
+    for axis, factor in zip(axes, w["drawn"], strict=False):
+        order = {"categoryorder": "array", "categoryarray": list(SETTING_WORDS.values())}
+        _titled(layout, axis, _with_units(factor["name"], factor["units"]), **order)
     _titled(layout, "yaxis", _with_units(f"Average {w['scaled']}", w["scale_units"]))
 
 
@@ -7242,7 +7251,8 @@ def _dressed_more(figure: dict, kind: str, spec: dict, drawn: list[str], transfo
         figure["layout"].update(LEGEND_ABOVE)
         # Each line has a pattern of its own as well as a color, so the lines are told apart in print and by a
         # reader who does not see the colors apart; and a mark at each average, which is all the runs give.
-        for trace, dash in zip(figure["data"], itertools.cycle(LINE_DASHES), strict=False):
+        lines = [trace for trace in figure["data"] if trace.get("mode") != "markers"]  # not the runs behind them
+        for trace, dash in zip(lines, itertools.cycle(LINE_DASHES), strict=False):
             trace["line"] = {**trace.get("line", {}), "dash": dash}
             trace["hovertemplate"] = "%{y:.4g}"
             if len(trace["x"]) <= MAX_AVERAGED_SETTINGS:

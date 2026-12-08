@@ -1601,7 +1601,8 @@ export const CHARTS = {
     title: "Average result at each setting",
     more: true,
     caption: (_, { averaged = false } = {}) =>
-      "The average of the runs made at each setting of a factor, whatever the others were at: these are your results." +
+      "The average of the runs made at each setting of a factor, whatever the others were at: these are your results. " +
+      "Each factor has a panel of its own, with its runs as grey points behind the averages." +
       (averaged
         ? " The bar at each is the model's interval for the mean at that setting, with the other factors averaged over " +
           "the runs: an average far outside its bar is one the model does not account for."
