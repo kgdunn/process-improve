@@ -43,7 +43,7 @@ import numpy as np
 from process_improve._random import check_random_state
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 Model = Literal["main_effects", "interactions", "quadratic"]
 
@@ -372,12 +372,19 @@ def projectivity(coded: np.ndarray, most: int = MOST_SUBSETS) -> int | None:
     if len(cube) < 2 or any(len(np.unique(column)) != 2 for column in cube.T):
         return None
     k = cube.shape[1]
+    # Each factor's two levels as 0 and 1, as found: two settings within isclose of one another are still two.
+    bits = np.stack([np.unique(column, return_inverse=True)[1] for column in cube.T], axis=1).astype(np.int64)
     best = 0
     for p in range(1, k + 1):
         if math.comb(k, p) > most:
             break
-        for subset in itertools.combinations(range(k), p):
-            if len({tuple(row) for row in cube[:, list(subset)]}) < 2**p:
+        if 2**p > len(cube):  # fewer runs than combinations
+            return best
+        subsets = np.array(list(itertools.combinations(range(k), p)), dtype=int)
+        for chunk in _in_chunks(subsets, len(cube)):
+            # Each run's levels in the factors of a subset, as the bits of one number, and how many differ.
+            codes = np.sort((bits.T[chunk] << np.arange(p)[:, None]).sum(axis=1), axis=1)
+            if (1 + (np.diff(codes, axis=1) != 0).sum(axis=1) < 2**p).any():
                 return best
         best = p
     return best
@@ -415,6 +422,12 @@ def relabelling(
         For each column of ``first``, the column of ``second`` and the sign (1 or -1); ``None`` when
         no relabeling makes the runs one, or none was found within ``most`` steps.
     """
+    if not (len(first) == len(second) and first.shape[1] <= second.shape[1]):
+        return None
+    targets, columns = _setting_codes(first, second)
+    # Each prefix of first's columns, its runs sorted, is compared at every step: sort it once.
+    wanted = [_sorted_runs(targets[:, : j + 1]) for j in range(first.shape[1])]
+    relabelled = np.empty_like(targets)
     chosen: list[tuple[int, int]] = []
     steps = 0
 
@@ -428,14 +441,31 @@ def relabelling(
             if column in used or steps > most:
                 continue
             chosen.append((column, sign))
-            relabelled = np.column_stack([second[:, c] * s for c, s in chosen])
-            if run_counts(first[:, : j + 1]) == run_counts(relabelled) and search(j + 1):
+            relabelled[:, j] = columns[column, 0 if sign == 1 else 1]
+            if np.array_equal(_sorted_runs(relabelled[:, : j + 1]), wanted[j]) and search(j + 1):
                 return True
             chosen.pop()
         return False
 
-    fits = len(first) == len(second) and first.shape[1] <= second.shape[1]
-    return list(chosen) if fits and search(0) else None
+    return list(chosen) if search(0) else None
+
+
+def _setting_codes(first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the settings of ``first``, and of each column of ``second`` and its negative, as integer codes.
+
+    The settings are rounded to 6 decimals, as :func:`run_counts` rounds them, and equal settings
+    share a code. A missing setting matches no other, as ``nan`` does not.
+    """
+    a, b = np.round(np.asarray(first, dtype=float), 6), np.round(np.asarray(second, dtype=float), 6)
+    levels = np.unique(np.concatenate([a.ravel(), b.ravel(), -b.ravel()]))
+    targets = np.where(np.isnan(a), -1, np.searchsorted(levels, a))
+    columns = np.stack([np.searchsorted(levels, b.T), np.searchsorted(levels, -b.T)], axis=1)
+    return targets, np.where(np.isnan(b.T)[:, None, :], -2, columns)
+
+
+def _sorted_runs(codes: np.ndarray) -> np.ndarray:
+    """Return the runs (rows) in lexical order: two designs have the same runs when these are equal."""
+    return codes[np.lexsort(codes.T[::-1])]
 
 
 def same_design(first: np.ndarray, second: np.ndarray) -> bool:
@@ -455,7 +485,34 @@ def same_design(first: np.ndarray, second: np.ndarray) -> bool:
     first, second = np.asarray(first, dtype=float), np.asarray(second, dtype=float)
     if first.shape != second.shape or np.isnan(first).any() or np.isnan(second).any():
         return False
-    return relabelling(first, second) is not None
+    return _same_high_order_sums(first, second) and relabelling(first, second) is not None
+
+
+def _same_high_order_sums(first: np.ndarray, second: np.ndarray) -> bool:
+    """Say whether the sizes of the sums of products of five or more columns agree, sorted, as they do for one design.
+
+    :func:`fingerprint` stops at four columns, so two fractions that differ only in a longer word share it,
+    and the search for a relabelling of one into the other then tries every assignment before it fails.
+    Past :data:`MOST_SUBSETS` sets of columns this says ``True``, and the search decides.
+    """
+    k = first.shape[1]
+    orders = range(5, k + 1)
+    if sum(math.comb(k, order) for order in orders) > MOST_SUBSETS:
+        return True
+    a, b = np.round(first, 6), np.round(second, 6)
+    largest = np.abs(np.concatenate([a.ravel(), b.ravel()])).max(initial=0.0)
+    for order in orders:
+        # A sum that is zero for one design is left with rounding of the size of its terms, which differs with
+        # the order of the runs: the tolerance is that of the largest the sum of their sizes can be. A loose one
+        # only leaves more to the search, which decides; so does a bound too large to hold.
+        with np.errstate(over="ignore"):
+            bound = len(a) * largest**order
+        if not np.isfinite(bound):
+            return True
+        one, other = (np.sort(np.abs(_product_sums(x, order))) for x in (a, b))
+        if not np.allclose(one, other, rtol=1e-9, atol=1e-9 * max(1.0, float(bound))):
+            return False
+    return True
 
 
 def fingerprint(coded: np.ndarray) -> str | None:
@@ -492,12 +549,25 @@ def fingerprint(coded: np.ndarray) -> str | None:
     for order in range(1, min(k, 4) + 1):
         if math.comb(k, order) > MOST_SUBSETS:
             break
-        sums = (np.prod(x[:, list(s)], axis=1).sum() for s in itertools.combinations(range(k), order))
-        parts.append(sorted(round(abs(float(v)), 4) for v in sums))
-    for order in range(1, min(k, 2) + 1):
-        sums = (np.prod(x[:, list(s)] ** 2, axis=1).sum() for s in itertools.combinations(range(k), order))
-        parts.append(sorted(round(float(v), 4) for v in sums))
+        parts.append(sorted(round(abs(v), 4) for v in _product_sums(x, order)))
+    parts.extend(sorted(round(v, 4) for v in _product_sums(x**2, order)) for order in range(1, min(k, 2) + 1))
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def _product_sums(x: np.ndarray, order: int) -> list[float]:
+    """Return, for every set of ``order`` columns, the sum over the runs of the product of their settings."""
+    subsets = np.array(list(itertools.combinations(range(x.shape[1]), order)), dtype=int)
+    sums: list[float] = []
+    for chunk in _in_chunks(subsets, len(x)):
+        sums += np.prod(x.T[chunk], axis=1).sum(axis=1).tolist()
+    return sums
+
+
+def _in_chunks(subsets: np.ndarray, n_runs: int) -> Iterator[np.ndarray]:
+    """Yield the sets of columns a few at a time, so that their settings over the runs take some 32 MB at most."""
+    size = max(1, 2**22 // max(n_runs * subsets.shape[-1], 1))
+    for start in range(0, len(subsets), size):
+        yield subsets[start : start + size]
 
 
 def design_classes(designs: dict[str, np.ndarray]) -> dict[str, str]:
