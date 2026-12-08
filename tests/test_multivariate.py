@@ -7680,6 +7680,11 @@ def test_t2_plot_accepts_valid_conf_level(fixture_pca_for_plots: PCA) -> None:
             {"n_components": 4},
             r"^`n_components` must be <= the number of components fitted \(3\); got 4\.$",
         ),
+        (
+            "spe_plot",
+            {"n_components": -4},
+            r"^`n_components` counts back at most 3 components from the last; got -4\.$",
+        ),
         ("spe_plot", {"settings": {"conf_level": 1.0}}, r"0\.0 < `conf_level` < 1\.0"),
         ("spe_plot", {"settings": {"conf_level": 0.0}}, r"0\.0 < `conf_level` < 1\.0"),
     ],
@@ -7692,6 +7697,7 @@ def test_t2_plot_accepts_valid_conf_level(fixture_pca_for_plots: PCA) -> None:
         "score-ellipse-at-0-percent",
         "spe-after-0-components",
         "spe-after-more-components-than-fitted",
+        "spe-counted-back-past-the-first",
         "spe-limit-at-100-percent",
         "spe-limit-at-0-percent",
     ],
@@ -8394,12 +8400,13 @@ def test_response_selector_counts_positions_from_0_and_refuses_in_full() -> None
         target_projection(pls, X, response="y9")
 
 
-def _two_feature_tp_model(direct_weights: list[float]) -> SimpleNamespace:
+def _two_feature_tp_model(direct_weights: list[float], r2y: float = 1.0) -> SimpleNamespace:
     """Return a one-response PLS stand-in whose regression vector is ``direct_weights``; it has no X scaler."""
     return SimpleNamespace(
         beta_coefficients_=pd.DataFrame({"y": [0.0, 0.0]}, index=["a", "b"]),
         direct_weights_=pd.DataFrame([[weight] for weight in direct_weights], index=["a", "b"]),
         y_loadings_=pd.DataFrame([[1.0]], index=["y"]),
+        r2y_per_variable_=pd.DataFrame([[r2y]], index=["y"]),
     )
 
 
@@ -8488,6 +8495,7 @@ def test_the_selectivity_ratio_s_f_critical_value_counts_each_feature_s_observed
         beta_coefficients_=pd.DataFrame({"y": [0.0, 0.0, 0.0]}, index=["a", "b", "c"]),
         direct_weights_=pd.DataFrame([[1.0], [2.0], [-1.0]], index=["a", "b", "c"]),
         y_loadings_=pd.DataFrame([[1.0]], index=["y"]),
+        r2y_per_variable_=pd.DataFrame([[1.0]], index=["y"]),
     )
     critical = selectivity_ratio(model, gaps, conf_level=0.9).attrs["f_critical"]
     expected = pd.Series([f_dist.ppf(0.9, n - 2, n - 3) for n in (10, 9, 8)], index=["a", "b", "c"], name="f_critical")
@@ -8541,16 +8549,69 @@ def test_target_projection_reads_object_data_as_numbers() -> None:
     pd.testing.assert_series_equal(selectivity_ratio(model, as_objects), selectivity_ratio(model, _TP_X))
 
 
-def test_target_projection_counts_a_norm_of_exactly_epsqrt_as_0() -> None:
-    """A regression vector, or TP scores, of norm exactly epsqrt (``2**-26``) count as ~0."""
+def test_target_projection_counts_an_r2y_of_epsqrt_or_cancelled_scores_as_0() -> None:
+    """An R2Y of at most epsqrt is a response X does not predict, and scores rounding could give are no spread.
+
+    A constant response has b = 0 and an R2Y of NaN. With w = (1, 1) / sqrt(2) the row (1, -1)
+    scores 0, as its two terms cancel, so the floor on the scores is set by their size, about 1,
+    not by the size of the second row's score alone.
+    """
     assert epsqrt == 2.0**-26
     message = "The regression vector for response 'y' is ~0; it is not predicted by X."
-    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        target_projection(_two_feature_tp_model([2.0**-26, 0.0]), _TP_X)
-    flat = pd.DataFrame([[2.0**-13, 5.0], [0.0, 3.0]], columns=["a", "b"])  # scores (2**-13, 0)
+    for weights, r2y in [([2.0**-26, 0.0], 2.0**-26), ([0.0, 0.0], np.nan)]:
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            target_projection(_two_feature_tp_model(weights, r2y), _TP_X)
+    assert target_projection(_two_feature_tp_model([2.0**-26, 0.0], 2.0**-25), _TP_X).weights.tolist() == [1.0, 0.0]
+
     message = "The target-projected scores have ~0 variance; cannot form the TP loading."
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        target_projection(_two_feature_tp_model([1.0, 0.0]), flat)
+        target_projection(_two_feature_tp_model([1.0, 1.0]), pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]))
+    spread = pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]])
+    assert target_projection(_two_feature_tp_model([1.0, 1.0]), spread).scores.iloc[1] > 0.0
+
+
+def test_target_projection_refuses_what_rounding_leaves_of_nothing() -> None:
+    """Rows at the mean, and a response orthogonal to X, leave rounding residue that is still refused.
+
+    Summed in the other order, the mean leaves the scaled rows at about 2e-15, not 0. The second
+    response is orthogonal to the constant and to every column of X, so its R2Y is rounding of 1 - SSE / SST.
+    """
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.standard_normal((30, 4)) * [1.0, 5.0, 10.0, 2.0] + 7.0, columns=list("abcd"))
+    noise = rng.standard_normal(30) * 10
+    basis, _ = np.linalg.qr(np.column_stack([np.ones(30), X]))
+    Y = pd.DataFrame({"y": X.to_numpy() @ [1.0, 0.2, 0.1, -0.5] + rng.standard_normal(30)})
+    Y["orthogonal"] = noise - basis @ (basis.T @ noise)
+    model = PLS(n_components=2).fit(X, Y)
+    at_the_mean = pd.DataFrame(np.tile(X.iloc[::-1].mean().to_numpy(), (5, 1)), columns=X.columns)
+    assert np.abs(model._x_scaler.transform(at_the_mean).to_numpy()).max() > 0.0
+    with pytest.raises(ValueError, match="have ~0 variance"):
+        target_projection(model, at_the_mean, response="y")
+    with pytest.raises(ValueError, match="'orthogonal' is ~0; it is not predicted by X"):
+        target_projection(model, X, response="orthogonal")
+
+
+def test_target_projection_of_scores_past_1e154_is_not_called_0() -> None:
+    """The squares of such scores overflow to inf, which once compared as ~0 against an infinite floor."""
+    huge = pd.DataFrame([[1e200, 0.0], [0.0, 1.0], [-1.0, 0.0]], columns=["a", "b"])
+    scores = target_projection(_two_feature_tp_model([1.0, 0.0]), huge).scores
+    np.testing.assert_array_equal(scores.to_numpy(), [1e200, 0.0, -1.0])
+
+
+def test_target_projection_and_selectivity_ratio_do_not_depend_on_the_units() -> None:
+    """Without scaling, X in units of 1e-5 and Y in units of 1e-9 give the same TP weights and ratios.
+
+    Floors fixed in absolute terms refused both as ~0 (#1149).
+    """
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.standard_normal((30, 4)) * [1.0, 5.0, 10.0, 2.0], columns=list("abcd"))
+    y = pd.DataFrame({"y": X.to_numpy() @ [1.0, 0.2, 0.1, -0.5] + rng.standard_normal(30)})
+    model = PLS(n_components=2, scale=False).fit(X, y)
+    for x_unit, y_unit in [(1e-5, 1.0), (1.0, 1e-9), (1e-5, 1e-9)]:
+        small = PLS(n_components=2, scale=False).fit(X * x_unit, y * y_unit)
+        tp = target_projection(small, X * x_unit)
+        np.testing.assert_allclose(tp.weights, target_projection(model, X).weights, rtol=1e-9)
+        np.testing.assert_allclose(selectivity_ratio(small, X * x_unit), selectivity_ratio(model, X), rtol=1e-8)
 
 
 def test_selectivity_ratio_is_inf_with_no_residual_and_0_with_no_signal() -> None:

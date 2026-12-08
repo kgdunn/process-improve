@@ -692,6 +692,8 @@ describe("words and numbers", () => {
     assert.match(CAPTIONS.interaction(["T", "P"]), /the effect of P depends on T/);
     assert.match(CAPTIONS.perturbation([], { banded: true }), /inside its range\. The band around a line is how well the model knows it/);
     assert.match(CAPTIONS.perturbation([]), /inside its range\.$/, "a fit with no error left draws no band, and says nothing of one");
+    assert.match(CAPTIONS.main_effects([], { middle: true }), /A factor marked \* .* need not be its own\.$/);
+    assert.match(CAPTIONS.main_effects([]), /behind the averages\.$/, "no factor starred: nothing said of the star");
   });
 
   test("a mixture's captions say what the star marks once the best blend is found", () => {

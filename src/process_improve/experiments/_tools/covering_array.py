@@ -1,0 +1,117 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+"""MCP tool wrapper: ``covering_array``, runs that hold every combination of the levels of any few factors (#1553)."""
+
+from __future__ import annotations
+
+import itertools
+import math
+from typing import Annotated, Any
+
+import pandas as pd
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, StrictInt
+
+from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.tool_spec import clean, tool_spec
+
+#: The most combinations the tool covers: the search takes up to about 15 s at this many.
+MAX_TOOL_COMBINATIONS = 5000
+
+#: A factor's level, as JSON gives it.
+Level = StrictBool | StrictInt | FiniteFloat | str
+
+
+def combination_count(sizes: list[int], strength: int) -> int:
+    """Return the number of combinations of the levels of any ``strength`` factors with these numbers of levels."""
+    return sum(math.prod(subset) for subset in itertools.combinations(sizes, strength))
+
+
+class CoveringArrayInput(BaseModel):
+    """Input contract for ``covering_array``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    levels: dict[str, Annotated[list[Level], Field(min_length=2, max_length=10)]] = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description=(
+            "The levels of each factor, by its name, 2 to 10 levels each: "
+            "{'browser': ['chrome', 'firefox', 'safari'], 'system': ['linux', 'mac', 'windows'], ...}."
+        ),
+    )
+    strength: int = Field(
+        2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least one run."
+    )
+    disallowed: list[dict[str, Level]] | None = Field(
+        None,
+        max_length=100,
+        description="Combinations that cannot be run, each a mapping from factor to level: "
+        "[{'browser': 'safari', 'system': 'linux'}]. No run holds one.",
+    )
+    existing_runs: list[dict[str, Level]] | None = Field(
+        None,
+        max_length=500,
+        description="Runs already made, one dict per run with every factor. The array keeps them first and adds "
+        "runs for the combinations they do not hold.",
+    )
+    random_state: int = Field(42, description="Seed of the search. The same seed gives the same runs.")
+
+
+@tool_spec(
+    name="covering_array",
+    description=(
+        "Build the runs of a covering array: every combination of the levels of any `strength` factors is in at "
+        "least one run, in far fewer runs than a factorial. It is a plan for finding a failure that a combination "
+        "of settings causes (software configurations, the parts of an assembly, a recipe's ingredients), not for "
+        "estimating effects: use generate_design for that. Returns 'design' (one dict per run: existing_runs "
+        "first, then the runs added), 'n_runs' and 'lower_bound', a run count that no such array is below; the "
+        "design is the smallest there is when n_runs equals it. After the runs, combination_coverage with "
+        "`passed` lists the combinations found only in failing runs."
+    ),
+    input_model=CoveringArrayInput,
+    rng={"uses_rng": True, "seed_param": "random_state", "default_seed": 42},
+    examples="""
+    # "Test every pair of browser, system and locale settings in few runs"
+        -> ``covering_array(levels={"browser": ["chrome", "firefox", "safari"],
+                "system": ["linux", "mac", "windows"], "locale": ["en", "de", "ja"]})``
+
+    # "Safari only runs on the mac"
+        -> ``covering_array(..., disallowed=[{"browser": "safari", "system": "linux"},
+                {"browser": "safari", "system": "windows"}])``
+
+    # "We already ran these six configurations: what more is needed?"
+        -> ``covering_array(..., existing_runs=[{"browser": "chrome", "system": "linux", "locale": "en"}, ...])``
+    """,
+    category="experiments",
+)
+def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
+    """Build a covering array of the given strength."""
+    try:
+        from process_improve.experiments.covering_arrays import covering_array  # noqa: PLC0415
+
+        n_combinations = combination_count([len(column) for column in spec.levels.values()], spec.strength)
+        if n_combinations > MAX_TOOL_COMBINATIONS:
+            return {
+                "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to cover; the tool "
+                f"covers at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
+            }
+        found = covering_array(
+            spec.levels,
+            strength=spec.strength,
+            disallowed=spec.disallowed,
+            existing_runs=pd.DataFrame(spec.existing_runs, dtype=object) if spec.existing_runs else None,
+            random_state=spec.random_state,
+        )
+        return clean(
+            {
+                "design": found["design"].to_dict("records"),
+                "n_runs": len(found["design"]),
+                "lower_bound": found["lower_bound"],
+            }
+        )
+    except _TOOL_EXPECTED_EXCEPTIONS as e:
+        logger.exception("Tool covering_array failed")
+        return {"error": str(e)}
+
+
+_register("covering_array")

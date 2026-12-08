@@ -1076,6 +1076,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
             If every column of X is constant or has no observed value, as :meth:`PLS.fit` raises (#1144).
         """
         self._validate_params()
+        check_at_least_one("n_components", self.n_components)  # before the data, as AdaptivePCA (#1149)
         X_df = X if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X))
         # np.asarray of a 1-D Series / array yields a single-column frame, so Y is
         # always 2-D here.

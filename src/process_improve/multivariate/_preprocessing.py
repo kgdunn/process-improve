@@ -408,11 +408,9 @@ def _uncentred_columns(X: DataMatrix, ratio: float = _UNCENTRED_MEAN_RATIO) -> l
     """
     frame = pd.DataFrame(X)
     means, sds = _column_moments(frame)
-    # A tiny spread is treated as no spread, mirroring MCUVScaler's constant-column
-    # guard, so the division below cannot overflow.
-    tiny = float(np.finfo(float).tiny) ** 0.5
-    degenerate = ~np.isfinite(sds) | (sds <= tiny)
-    flagged = np.where(degenerate, np.isfinite(means) & (np.abs(means) > tiny), np.abs(means) > ratio * sds)
+    # No floor: a mean and its spread are compared in the column's own units (#1149). A column with
+    # no spread that can be measured (one value, or an sd that overflows) is reported unless its mean is 0.
+    flagged = np.where(np.isfinite(sds), np.abs(means) > ratio * sds, np.isfinite(means) & (means != 0))
     return list(frame.columns[flagged])
 
 

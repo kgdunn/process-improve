@@ -7,6 +7,7 @@ import pytest
 from process_improve.batch._batch_pls import BatchPLS
 from process_improve.batch.datasets import load_dryer
 from process_improve.batch.preprocessing import resample_to_reference
+from process_improve.multivariate.methods import selectivity_ratio
 
 
 @pytest.fixture
@@ -55,6 +56,22 @@ def test_predictions_in_original_units(aligned_dryer: dict, dryer_quality: pd.Da
 
 
 @pytest.mark.dataset
+def test_the_selectivity_ratio_reads_the_r2y_of_the_inner_model() -> None:
+    """``target_projection`` reads each response's R2Y, so BatchPLS forwards it as it forwards the weights."""
+    rng = np.random.default_rng(0)
+    batches = {
+        f"b{i}": pd.DataFrame({"T": rng.standard_normal(5).cumsum(), "P": rng.standard_normal(5)}) for i in range(12)
+    }
+    quality = pd.DataFrame(
+        {"q": [b["T"].sum() + 0.1 * rng.standard_normal() for b in batches.values()]}, index=list(batches)
+    )
+    model = BatchPLS(n_components=2).fit(batches, quality)
+    pd.testing.assert_frame_equal(model.r2y_per_variable_, model._pls.r2y_per_variable_)
+    ratio = selectivity_ratio(model, model._scaled_wide(batches, None))
+    assert ratio.notna().all()
+    assert len(ratio) == model.n_tags_ * model.n_timesteps_
+
+
 def test_scaler_attributes_are_public(aligned_dryer: dict, dryer_quality: pd.DataFrame) -> None:
     """The X and Y centering/scaling constants are public fitted attributes."""
     model = BatchPLS(n_components=2).fit(aligned_dryer, dryer_quality)

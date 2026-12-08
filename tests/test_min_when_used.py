@@ -177,6 +177,54 @@ class TestRegion:
         coded = np.array([[-0.9, -1.0, 0.0], [-0.8, -1.0, 0.0]])
         np.testing.assert_array_equal(again.feasible(coded), [False, True])
 
+    def test_a_region_with_no_setting_outside_the_gaps_is_empty(self) -> None:
+        """B is 0 or at least 30, so 1 to 20 ppm holds no setting; the gap was taken as part of the region (#1259)."""
+        assert DesignRegion(FACTORS, ["B >= 1", "B <= 20"]).is_empty() is True
+        assert DesignRegion(FACTORS, ["A <= 3"]).is_empty() is False  # A left out
+        assert DesignRegion(FACTORS, ["B >= 1", "B <= 20"]).implied_bounds() is None
+
+    def test_the_bounds_leave_out_the_gaps(self) -> None:
+        """With A at most 10, B makes up the 20 ppm, so B is 30 or more: not 10, which is in its gap."""
+        bounds = DesignRegion(FACTORS, ["A + B >= 20", "A <= 10"]).implied_bounds()
+        assert bounds == {"A": (0.0, 10.0), "B": (30.0, 50.0), "C": (10.0, 20.0)}
+        assert DesignRegion(FACTORS, ["A <= 3"]).implied_bounds() == {
+            "A": (0.0, 0.0),
+            "B": (0.0, 50.0),
+            "C": (10.0, 20.0),
+        }
+
+    def test_the_bounds_are_the_exact_corners_of_the_pieces(self) -> None:
+        """The program's own point misses a corner by about 1e-6 of a range; the piece is solved again exactly."""
+        factors = [
+            Factor(name="X0", low=0, high=100),
+            Factor(name="X1", low=0, high=10, min_when_used=6),
+            Factor(name="X2", low=0, high=100, min_when_used=70),
+        ]
+        region = DesignRegion(factors, ["-2*X0 - 2*X1 + 2*X2 <= -71.8", "-2*X0 - 2*X1 - 3*X2 <= -86.9"])
+        assert region.implied_bounds()["X0"] == (33.45, 100.0)
+
+    def test_a_factor_used_only_near_its_zero_is_judged_from_a_sample(self) -> None:
+        """Within the solver's tolerance of a zero (about 1e-6 of a range) the pieces are sampled, as before."""
+        dose = [Factor(name="Dose", low=0, high=100000), Factor(name="B", low=0, high=10)]
+        assert not DesignRegion(dose, ["Dose <= 4", "count_nonzero(Dose, B) >= 2"]).is_empty()  # Dose = 3 is used
+        pair = [Factor(name="A", low=0, high=10), Factor(name="B", low=0, high=10)]
+        assert DesignRegion(pair, ["count_nonzero(A, B) <= 1", "A >= 0.000005", "B >= 0.000005"]).is_empty()
+
+    def test_a_curved_limit_that_keeps_a_factor_in_its_gap_leaves_no_setting(self) -> None:
+        factors = [Factor(name="A", low=0, high=10, min_when_used=5), Factor(name="B", low=0, high=10)]
+        assert DesignRegion(factors, ["A >= 1", "A * A <= 4"]).is_empty()  # A is 1 to 2, between 0 and 5
+
+    def test_a_search_out_of_time_judges_the_region_without_its_gaps(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Each factor is 0 or about 100, so none or one is short of 151 and two pass 151.5: no setting."""
+        factors = [Factor(name=f"X{i}", low=0, high=1000, min_when_used=100 + 2 * i) for i in range(4)]
+        total = " + ".join(f.name for f in factors)
+        limits = [f"X{i} <= {100.001 + 2 * i}" for i in range(4)] + [f"{total} >= 151", f"{total} <= 151.5"]
+        assert DesignRegion(factors, limits).is_empty()
+        assert DesignRegion(factors, limits).implied_bounds() is None
+        monkeypatch.setattr("process_improve.experiments.region._PIECES_SECONDS", 0.0)
+        assert not DesignRegion(factors, limits).is_empty()
+        assert DesignRegion(factors, limits).implied_bounds() == {f"X{i}": (0.0, 100.001 + 2 * i) for i in range(4)}
+
     def test_a_design_is_judged_on_its_determinant(self) -> None:
         result = generate_design(FACTORS, budget=8, model_type="main_effects", random_state=1)
         assert evaluate_design(result, model="main_effects", metric="d_efficiency")["d_efficiency"] > 50

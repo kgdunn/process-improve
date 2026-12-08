@@ -81,7 +81,10 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
   sees spread. Each main effect of the 15-run three-factor Box-Behnken design has a VIF
   of 1, yet a confidence interval 37% longer than ideal, because each factor is at its
   low or high setting in only 8 of the 15 runs: :math:`1 / c_{jj} = 8`, so the design
-  estimates each main effect as well as an ideal 8-run design would.
+  estimates each main effect as well as an ideal 8-run design would. With ``sigma`` given,
+  ``standard_error`` is the relative standard error times it. A label factor of three or more
+  levels is in orthogonal contrasts here, not the effect coding a fit reports; pass
+  ``categorical_coding="effect"`` for the standard errors of those coefficients.
 - ``condition_number`` - conditioning of the model matrix.
 - ``scaled_condition_number`` - the same with each column scaled to unit length, so
   the factors' units do not count: 1 for orthogonal columns.
@@ -353,7 +356,14 @@ Fractional-factorial structure
 
 For two-level fractional factorials the tool also reports ``alias_structure``,
 ``confounding``, ``resolution``, ``defining_relation``, ``clear_effects``, and
-``minimum_aberration`` from the generators.
+``minimum_aberration`` from the generators. A fraction given as its runs, without
+generators, has its ``defining_relation`` and ``resolution`` found from them: the words
+whose product column is constant over the runs (center runs aside), each with its sign. A
+design that is not a regular two-level fraction, such as a Plackett-Burman design or one
+with axial runs, has a note that says why there is none. The relation is read from the
+distinct runs, so a fraction with some runs repeated more often than others has the
+relation of its distinct runs, while ``moment_aberration``, which counts every run, can
+give a different resolution.
 
 ``alias_structure`` lists each set of aliased effects once, under its lowest-order member,
 with each alias signed against that effect. A word of one-letter factors is written as
@@ -818,3 +828,27 @@ those cosines to zero, starting with the main effects against the linear trend.
    found["order"], found["trends"]["total_level_changes"]
 
 The search is a heuristic: it does not prove that a better order does not exist.
+
+A run order within a budget for changing costly factors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some factors cost time or money each time their level changes, such as an oven's temperature. The
+runs made between two changes of such a factor share its setting without a reset, so they share an
+error, as the runs of a whole plot do. An order that changes the factor once is the cheapest, and its
+effect is then judged against almost nothing.
+:func:`~process_improve.experiments.cost_aware_run_order` takes each costly factor's stretches of
+unchanged runs as a random effect. Among the orders whose changes cost no more than the budget, it
+searches for the one whose estimates of the model's terms hold the most information.
+
+.. code-block:: python
+
+   import pandas as pd
+   from process_improve.experiments import cost_aware_run_order
+
+   runs = pd.DataFrame(list(itertools.product((-1, 1), repeat=3)) * 2, columns=["T", "P", "C"])
+   found = cost_aware_run_order(runs, {"T": 10.0}, budget=30.0, model="interactions", random_state=1)
+   found["cost"], found["changes"], found["cheapest_cost"]
+   found["design"]   # the runs in order, with T_stretch: the column to analyse T's stretches with
+
+A budget below the cost of the cheapest order is refused, and the message gives that cost. With no
+costly factor, the order is the trend-robust one above.

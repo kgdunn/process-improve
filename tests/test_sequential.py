@@ -185,6 +185,155 @@ class TestSteepestPathRefusals:
             steepest_path({"factor_names": ["A"]})
 
 
+#: Box and Draper (2007), Exercise 6.4: the slopes b, rebuilt from the printed c, e and lambda0 (b = e + c a), and
+#: the coding x1 = X1 - 8, x2 = X2 - 14, x3 = 2(X3 - 7).
+_EXERCISE_6_4 = _model({"X1": -4.1, "X2": -9.25, "X3": 4.9}, {"X1": (7, 9), "X2": (13, 15), "X3": (6.5, 7.5)})
+
+
+class TestSteepestPathAlongLimits:
+    def test_box_draper_exercise_6_4_turns_along_the_limit_it_meets(self) -> None:
+        """The path meets X1 + X2 + X3 = 26.4 at lambda0 = 0.23853 and goes on along e = b - c a, c = -4.8444."""
+        path = steepest_path(_EXERCISE_6_4, 0.1, 30, constraints=["X1 + X2 + X3 >= 26.4"])
+        first, second = path["legs"]
+        assert first["limits"] == []
+        assert first["meets"] == ["X1 + X2 + X3 >= 26.4"]
+        assert first["theta_end"] == pytest.approx(0.23853, abs=5e-6)
+        assert list(second["start"]["coded"].values()) == pytest.approx([-0.978, -2.206, 1.169], abs=5e-4)
+        # The book writes the limit as a = (1, 1, 1/2) in coded units; as "<=" its normal is -a, so c = -multiple.
+        (limit,) = second["limits"]
+        assert limit["normal"] == pytest.approx({"X1": -1.0, "X2": -1.0, "X3": -0.5})
+        assert limit["multiple"] == pytest.approx(4.8444, abs=5e-5)
+        assert list(second["direction"]["coded"].values()) == pytest.approx([0.7444, -4.4056, 7.3222], abs=5e-5)
+        assert second["theta_end"] is None
+        assert path["end"] is None
+        # At mu = 0.114 the book's point is (7.107, 11.291, 8.002) in actual units.
+        start = np.array(list(second["start"]["coded"].values()))
+        at = start + 0.114 * np.array(list(second["direction"]["coded"].values()))
+        actual = at + np.array([8, 14, 0]) + np.array([0, 0, 7 - at[2] / 2])
+        assert actual == pytest.approx([7.107, 11.291, 8.002], abs=5e-4)
+
+    def test_box_draper_section_19_6_dog_leg_meets_a_second_limit(self) -> None:
+        """Exercise 19.6: the second leg reaches x3 = 2 at (-0.894, -2.707, 2), lambda = 4.40567 there."""
+        path = steepest_path(_EXERCISE_6_4, 0.1, 30, constraints=["X1 + X2 + X3 >= 26.4", "X3 <= 8"])
+        second, third = path["legs"][1:]
+        assert second["meets"] == ["X3 <= 8"]
+        # The book works from f and e rounded to three and four figures: -0.894 is -0.8935 here.
+        assert list(second["end"]["coded"].values()) == pytest.approx([-0.894, -2.707, 2.0], abs=1e-3)
+        # The book writes the leg as f + (2 lambda)^-1 e.
+        assert 1 / (2 * second["theta_end"]) == pytest.approx(4.40567, abs=2e-3)
+        assert [limit["limit"] for limit in third["limits"]] == ["X1 + X2 + X3 >= 26.4", "X3 <= 8"]
+        assert third["direction"]["coded"]["X3"] == pytest.approx(0.0, abs=1e-12)
+
+    def test_steps_keep_their_length_round_the_turns(self) -> None:
+        path = steepest_path(_EXERCISE_6_4, 0.1, 40, constraints=["X1 + X2 + X3 >= 26.4", "X3 <= 8"])
+        coded = np.array([list(row["coded"].values()) for row in path["steps"]])
+        along = np.linalg.norm(np.diff(coded, axis=0), axis=1)
+        # A step that cuts a corner is shorter than 0.1 in a straight line; every other is 0.1.
+        assert np.sum(~np.isclose(along, 0.1)) == 2
+        assert {row["leg"] for row in path["steps"]} == {0, 1, 2}
+        for row in path["steps"]:
+            leg = path["legs"][row["leg"]]
+            start, way = (np.array(list(leg[key]["coded"].values())) for key in ("start", "direction"))
+            assert list(row["coded"].values()) == pytest.approx(start + row["theta"] * way)
+
+    def test_the_path_stops_at_a_corner_where_nothing_within_the_limits_improves(self) -> None:
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 10, constraints=["A <= 1", "B <= 1"])
+        assert [leg["meets"] for leg in path["legs"]] == [["A <= 1"], ["B <= 1"]]
+        assert path["end"] == {"coded": {"A": 1.0, "B": 1.0}}
+        # 1.118 to the first turn and 0.5 to the corner: steps 0 to 3 are on the path, step 4 is past its end.
+        assert [row["step"] for row in path["steps"]] == [0, 1, 2, 3]
+
+    def test_two_limits_met_at_once_are_both_named(self) -> None:
+        path = steepest_path(_model({"A": 1.0, "B": 1.0}), 0.5, 10, constraints=["A <= 1", "B <= 1"])
+        (leg,) = path["legs"]
+        assert leg["meets"] == ["A <= 1", "B <= 1"]
+        assert path["end"] == {"coded": {"A": 1.0, "B": 1.0}}
+
+    def test_a_limit_the_path_moves_away_from_is_never_met(self) -> None:
+        free = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 4)
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 4, constraints=["A >= -5", "-3 <= B"])
+        assert len(path["legs"]) == 1
+        assert path["steps"] == free["steps"]
+
+    def test_a_base_on_a_limit_the_path_leaves_holds_no_multiple_of_it(self) -> None:
+        path = steepest_path(_model({"A": -1.0, "B": 1.0}), 0.5, 2, base={"A": 0.0}, constraints=["A <= 0"])
+        (leg,) = path["legs"]
+        assert leg["limits"] == []
+        assert leg["direction"]["coded"] == {"A": -1.0, "B": 1.0}
+
+    def test_a_base_on_a_limit_starts_along_it_and_the_lead_steps_that_leg(self) -> None:
+        model = _model({"A": 2.0, "B": 1.0}, {"A": (100, 120), "B": (1, 3)})
+        path = steepest_path(model, step={"B": 0.5}, n_steps=2, base={"A": 120}, constraints=["A <= 120"])
+        assert path["legs"][0]["limits"][0]["limit"] == "A <= 120"
+        assert [row["actual"] for row in path["steps"]] == [
+            {"A": 120.0, "B": 2.0},
+            {"A": 120.0, "B": 2.5},
+            {"A": 120.0, "B": 3.0},
+        ]
+        with pytest.raises(ValueError, match="does not move 'A'"):
+            steepest_path(model, step={"A": 5}, base={"A": 120}, constraints=["A <= 120"])
+
+    def test_descent_turns_along_its_limits_too(self) -> None:
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 4, goal="minimize", constraints=["A >= -1"])
+        assert path["legs"][1]["direction"]["coded"] == pytest.approx({"A": 0.0, "B": -1.0})
+
+    def test_the_gradient_and_its_multiple_at_each_step(self) -> None:
+        """Box and Draper write the path as theta b, and quote the length of b (#798 S5)."""
+        path = steepest_path(_EXERCISE_6_4, 0.5, 3)
+        assert path["gradient"] == {"X1": -4.1, "X2": -9.25, "X3": 4.9}
+        assert path["gradient_norm"] == pytest.approx(math.sqrt(4.1**2 + 9.25**2 + 4.9**2))
+        for row in path["steps"]:
+            assert row["leg"] == 0
+            assert list(row["coded"].values()) == pytest.approx(row["theta"] * np.array([-4.1, -9.25, 4.9]))
+        descent = steepest_path(_EXERCISE_6_4, 0.5, 1, goal="minimize")
+        assert descent["gradient"] == path["gradient"]
+
+    @pytest.mark.parametrize(
+        ("constraints", "base", "message"),
+        [
+            ("A <= 1", None, "must be a list"),
+            ([1.0], None, "must be a list"),
+            (["A * B <= 1"], None, "linear limits only; 'A \\* B <= 1'"),
+            (["C <= 1"], None, "Unknown name"),
+            (["A <= -0.5"], None, "breaks a limit"),
+            (["A <= 0.5", "B <= 0"], {"A": 0.5}, "no direction within them follows the gradient"),
+            ((), None, "must be a list"),
+            ("", None, "must be a list"),
+        ],
+    )
+    def test_limits_the_path_cannot_take_are_refused(
+        self, constraints: object, base: dict | None, message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            steepest_path(_model({"A": 2.0, "B": 1.0}), base=base, constraints=constraints)
+
+    def test_a_limit_linear_over_the_ranges_only_is_refused(self) -> None:
+        """With A from 1 to 3, abs(A) <= 5 reads as A <= 5 there; the path, which leaves the ranges, may not use it."""
+        model = _model({"A": -2.0, "B": 1.0}, {"A": (1, 3), "B": (0, 1)})
+        for limit in ("abs(A) <= 5", "abs(A) + B <= 5"):
+            with pytest.raises(ValueError, match=r"linear limits only; 'abs\(A\)"):
+                steepest_path(model, constraints=[limit])
+
+    def test_a_path_without_limits_needs_no_region(self) -> None:
+        """A coding with its low end above its high makes no region; a path without limits went on as before."""
+        model = _model({"A": 2.0}, {"A": (120, 100)})
+        expected = steepest_path(model, n_steps=2)["steps"]
+        assert steepest_path(model, n_steps=2, constraints=[])["steps"] == expected
+        assert [row["actual"]["A"] for row in expected] == pytest.approx([110.0, 105.0, 100.0])
+
+    def test_a_limit_held_along_a_long_leg_is_held_at_its_end(self) -> None:
+        """Legs 1e8 coded units long left rounding in the slack of the limit they ran along.
+
+        The limit, dropped at the end of the leg, was taken again on the next: the legs alternated
+        between the two without end.
+        """
+        model = _model({"B": 3.0}, dict.fromkeys("ABC", (-1e-08, 1e-08)))
+        model["factor_names"] = ["A", "B", "C"]
+        path = steepest_path(model, 0.5, 5, constraints=["2*C <= A", "A + B >= 0", "A + B - C <= 1"])
+        assert len(path["legs"]) == 2
+        assert list(path["end"]["actual"].values()) == pytest.approx([-2.0, 2.0, -1.0], abs=1e-9)
+
+
 class TestNextDesign:
     def test_the_next_design_is_centred_on_a_step_with_its_ranges_kept_or_scaled(self) -> None:
         model = _model({"time": 2.35, "temperature": 4.50}, {"time": (70, 80), "temperature": (127.5, 132.5)})

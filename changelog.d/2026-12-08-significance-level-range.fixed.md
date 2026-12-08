@@ -1,0 +1,1 @@
+- `analyze_experiment` and `box_cox_profile` raise `ValueError` for a significance level that is not between 0 and 1. A level of 0 gave the Box-Cox interval -3 to 3, and one outside 0 to 1 an interval of the estimate alone.

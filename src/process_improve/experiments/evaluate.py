@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import itertools
 import logging
+import operator
 import re
 import warnings
 from collections.abc import Callable, Mapping
@@ -1676,7 +1678,10 @@ def _compute_estimation_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     runs (orthogonal, every column at -1 or +1) has ``c_jj = 1 / N``; the increase in the
     length of the confidence interval over it is ``sqrt(N c_jj) - 1``, 0 for the ideal design.
     Unlike the VIF, which sees only the correlation between terms, it also counts a column
-    that is not always at -1 or +1, such as a factor at its centre in some runs.
+    that is not always at -1 or +1, such as a factor at its centre in some runs. With ``sigma``
+    given, ``standard_error`` is the relative standard error times sigma. A label factor of three or
+    more levels is in orthogonal contrasts unless ``categorical_coding`` says otherwise, so its standard
+    errors are not those of the effect-coded coefficients a fit reports.
     """
     if ctx.is_singular:
         return {"estimation_efficiency": None, "note": "Design is rank-deficient for the specified model."}
@@ -1687,6 +1692,7 @@ def _compute_estimation_efficiency(ctx: _EvalContext) -> dict[str, Any]:
             name: {
                 "relative_standard_error": float(np.sqrt(variance)),
                 "ci_length_increase": float(np.sqrt(ctx.N * variance) - 1.0),
+                **({"standard_error": float(np.sqrt(variance) * ctx.sigma)} if ctx.sigma is not None else {}),
             }
             for name, variance in zip(ctx.column_names, variances, strict=True)
         }
@@ -2166,22 +2172,140 @@ def _defining_relation_strings(generators: list[str], factor_names: list[str]) -
     return [f"I={_signed_word_str(w, s, factor_names)}" for w, s in _signed_defining_relation(generators, factor_names)]
 
 
+#: The most words a defining relation found from the runs may have: 2 to the power of the factors less the
+#: runs' log 2. A saturated design of 31 factors in 32 runs has 2**26 words, which would not fit in memory.
+_MOST_WORDS_FROM_RUNS = 2**16
+
+
+def _gf2_reduced(vectors: list[int], n_bits: int) -> tuple[list[int], list[int]]:
+    """Return the reduced row echelon form over GF(2) of bit vectors, and the bit of each row's pivot."""
+    rows, pivots = list(vectors), list[int]()
+    for bit in range(n_bits):
+        pivot = next((i for i in range(len(pivots), len(rows)) if rows[i] >> bit & 1), None)
+        if pivot is None:
+            continue
+        top = len(pivots)
+        rows[top], rows[pivot] = rows[pivot], rows[top]
+        rows = [row ^ rows[top] if i != top and row >> bit & 1 else row for i, row in enumerate(rows)]
+        pivots.append(bit)
+    return rows[: len(pivots)], pivots
+
+
+def _coset_from_runs(ctx: _EvalContext) -> tuple[int, list[int], list[int]] | str:
+    """Return the runs of a regular two-level fraction as a coset ``first + V``, or why they are not one.
+
+    A run is a bit vector with a 1 where a factor is at its low level. The runs, the center runs
+    aside (every numeric factor at the middle of its range), are a regular fraction when their
+    distinct settings are a coset ``first + V`` of a subspace ``V`` of GF(2)^k. Returns ``first``,
+    the reduced basis of ``V``, and the bit of each basis vector's pivot.
+    """
+    names = _treatment_names(ctx)
+    numeric = np.array([pd.api.types.is_numeric_dtype(ctx.design_df[name]) for name in names])
+    signs = []
+    for name, is_numeric in zip(names, numeric, strict=True):
+        values = ctx.design_df[name]
+        if is_numeric:
+            low, high = float(values.min()), float(values.max())
+            signs.append(
+                np.zeros(len(values)) if high == low else (2 * values.to_numpy(float) - low - high) / (high - low)
+            )
+        elif (column := _two_level_signs(values)) is not None:
+            signs.append(column)
+        else:
+            return "A factor has more than two levels: not a two-level fraction."
+    coded = np.column_stack(signs)
+    center = np.all(np.isclose(coded[:, numeric], 0), axis=1) if numeric.any() else np.zeros(len(coded), dtype=bool)
+    runs = coded[~center]  # the center runs take no part in the aliasing
+    if len(runs) == 0 or not np.allclose(np.abs(runs), 1):
+        return "The runs are not all at the two levels of each factor, besides center runs."
+    settings = sorted({int(sum(1 << i for i in range(len(names)) if run[i] < 0)) for run in runs})
+    first = settings[0]
+    basis, pivots = _gf2_reduced([s ^ first for s in settings], len(names))
+    if len(settings) != 2 ** len(basis):
+        return "The runs are not a regular fraction: their settings are not a coset of a subspace of GF(2)."
+    return first, basis, pivots
+
+
+_FULL_FACTORIAL = "A full factorial, not a fractional factorial: no word of the factors is constant over the runs."
+
+
+def _signed_words_from_runs(ctx: _EvalContext) -> tuple[list[_SignedWord] | None, str]:
+    """Find the defining relation of a regular two-level fraction from its runs, with each word's sign.
+
+    The words whose product column is constant over the runs are the dual of ``V`` (see
+    :func:`_coset_from_runs`), and a word's sign is its product at any run. Returns the words,
+    or None and why not.
+    """
+    found = _coset_from_runs(ctx)
+    if isinstance(found, str):
+        return None, found
+    first, basis, pivots = found
+    k = len(_treatment_names(ctx))
+    if len(basis) == k:
+        return [], _FULL_FACTORIAL
+    if 2 ** (k - len(basis)) > _MOST_WORDS_FROM_RUNS:
+        return None, f"The defining relation has 2^{k - len(basis)} words, more than are listed."
+    dual = [
+        1 << f | sum(1 << p for p, row in zip(pivots, basis, strict=True) if row >> f & 1)
+        for f in range(k)
+        if f not in pivots
+    ]
+    words = [0]
+    for generator in dual:
+        words += [word ^ generator for word in words]
+    signed = [
+        (frozenset(i for i in range(k) if word >> i & 1), -1 if (word & first).bit_count() % 2 else 1)
+        for word in words[1:]
+    ]
+    return sorted(signed, key=lambda ws: (len(ws[0]), sorted(ws[0]))), ""
+
+
+def _shortest_word_from_runs(ctx: _EvalContext) -> tuple[int | None, str]:
+    """Return the length of the shortest word of the defining relation found from the runs, or None and why not.
+
+    A word is in the relation when it has an even number of factors in each basis vector of ``V``:
+    when its factors' columns of the basis, each an integer with a bit per basis vector, add to 0.
+    Searching the words by length finds the resolution even when the relation is too long to list.
+    """
+    found = _coset_from_runs(ctx)
+    if isinstance(found, str):
+        return None, found
+    _first, basis, _pivots = found
+    k = len(_treatment_names(ctx))
+    if len(basis) == k:
+        return None, _FULL_FACTORIAL
+    columns = [sum((row >> j & 1) << i for i, row in enumerate(basis)) for j in range(k)]
+    return next(
+        size
+        for size in range(1, k + 1)
+        for subset in itertools.combinations(columns, size)
+        if not functools.reduce(operator.xor, subset)
+    ), ""
+
+
 def _compute_defining_relation(ctx: _EvalContext) -> dict[str, Any]:
-    """Compute the defining relation from the generators, else return the recorded one."""
+    """Compute the defining relation from the generators, else return the recorded one, else find it from the runs."""
     if ctx.generators:
         return {"defining_relation": _defining_relation_strings(ctx.generators, ctx.factor_names)}
     if ctx.defining_relation:
         return {"defining_relation": ctx.defining_relation}
-    return {"defining_relation": None, "note": "No generators available. Not a fractional factorial design."}
+    words, why = _signed_words_from_runs(ctx)
+    if not words:
+        return {"defining_relation": None, "note": why}
+    names = _treatment_names(ctx)
+    return {"defining_relation": [f"I={_signed_word_str(w, s, names)}" for w, s in words]}
 
 
 def _compute_resolution(ctx: _EvalContext) -> dict[str, Any]:
-    """Design resolution = minimum word length in the defining relation."""
+    """Design resolution = minimum word length in the defining relation, found from the runs without generators."""
     if ctx.resolution is not None:
         return {"resolution": ctx.resolution, "roman": _roman(ctx.resolution)}
 
     if not ctx.generators:
-        return {"resolution": None, "roman": None, "note": "Not a fractional factorial design."}
+        shortest, why = _shortest_word_from_runs(ctx)
+        if shortest is None:
+            return {"resolution": None, "roman": None, "note": why}
+        return {"resolution": shortest, "roman": _roman(shortest)}
 
     words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
     if not words:
@@ -2223,8 +2347,8 @@ def _compute_alias_structure(ctx: _EvalContext) -> dict[str, Any]:
 
 
 def _treatment_names(ctx: _EvalContext) -> list[str]:
-    """Return the factors the generators speak of: a ``Block`` column named in the model is not one of them."""
-    return [name for name in ctx.factor_names if name != "Block"]
+    """Return the factors the generators speak of: a ``Block`` or ``RunOrder`` column named in the model is not one."""
+    return [name for name in ctx.factor_names if name not in {"Block", "RunOrder"}]
 
 
 def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
@@ -2521,22 +2645,16 @@ def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:
     The pattern starts at ``A_3``, or at the shortest word when a word is shorter
     than three letters (a resolution II or I design), so that word is not hidden.
     """
-    if not ctx.generators:
-        return {
-            "minimum_aberration": {
-                "wordlength_pattern": [],
-                "note": "Not a two-level fractional factorial design.",
-            }
-        }
-
-    words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
+    if ctx.generators:
+        words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
+        why = "No defining relation words found."
+    elif ctx.defining_relation:  # recorded, as for a three-level fraction, whose words this pattern does not count
+        words, why = [], "Not a two-level fractional factorial design."
+    else:
+        signed, why = _signed_words_from_runs(ctx)
+        words = [word for word, _sign in signed or []]
     if not words:
-        return {
-            "minimum_aberration": {
-                "wordlength_pattern": [],
-                "note": "No defining relation words found.",
-            }
-        }
+        return {"minimum_aberration": {"wordlength_pattern": [], "note": why}}
 
     lengths = [len(w) for w in words]
     start = min(3, *lengths)
@@ -2857,8 +2975,8 @@ def evaluate_design(  # noqa: PLR0913
         ``"alias_matrix"``, ``"fds"``,
         ``"prediction_variance"`` (at each run, or at each point of a ``region`` given as
         points), ``"estimation_efficiency"`` (each coefficient's standard error in units of
-        sigma, and how much longer its confidence interval is than in an ideal design of as
-        many runs), ``"vif"``, ``"condition_number"``,
+        sigma, and at *sigma* when it is given, and how much longer its confidence interval
+        is than in an ideal design of as many runs), ``"vif"``, ``"condition_number"``,
         ``"scaled_condition_number"`` (with each column of the model matrix scaled to
         unit length, so the factors' units do not count), ``"power"``, ``"screening_power"`` (the
         average power of each kind of test of a screening study, Jones and Nachtsheim's Table 7;

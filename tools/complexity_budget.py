@@ -38,6 +38,8 @@ RULES = ("C901", "PLR0912", "PLR0913", "PLR0915")
 #: never raise them. A pull request that pushes a count over its budget has made
 #: the code worse in the specific way #307 is about, and CI says so.
 BUDGET: dict[str, int] = {
+    # 27: #1149 resolved the component count of `spe_plot` and `t2_plot` in one helper, which
+    # reads OPLS's named columns by their place, taking both under C901.
     # 29: #1574 gave the perturbation plot the model evaluation the contour plots use,
     # taking `PerturbationPlot.to_spec` under C901 and PLR0912.
     # 30: #1144 read PCA.select_n_components' X through the helper PLS's reads it with,
@@ -67,7 +69,7 @@ BUDGET: dict[str, int] = {
     # breach C901. The ratchet fails on a count *below* budget precisely so the
     # saving is banked here rather than left as headroom for the next change to
     # spend silently.
-    "C901": 29,
+    "C901": 27,
     # 16: #1149 cut the component count of every member of the family through one shared
     # helper, `components_to_fit`, taking `PLS.fit` under PLR0912.
     # 17: #1028 merged with #981 scored every Z group of `TPLS.diagnose`, none or
@@ -84,6 +86,10 @@ BUDGET: dict[str, int] = {
     # `resolve_loop_settings`, taking `fit` under PLR0912.
     # 15: #1574, with C901 above.
     "PLR0912": 15,
+    # 54: #1649 gives `choice_design`, `choice_d_error` and `choice_analysis` the same two
+    # settings of the model, `interactions` and `opt_out`: each changes the part-worths
+    # estimated, so the design, its D-error and the fit must agree on them. Their private
+    # helpers stay under every threshold.
     # 51 (from 52): #1598 hands the staged analysis's subset search its second-order test as one function,
     # in place of the error variance and its degrees of freedom, which takes it under PLR0913.
     # 51: #978 gives the standalone `ellipse_coordinates` its `judged_rows`, the rows the
@@ -137,7 +143,7 @@ BUDGET: dict[str, int] = {
     # `select_n_components`' own. The width stops there: the function forms forward
     # `**kwargs`, and the implementation takes a settings dataclass, so the
     # signature is written once.
-    "PLR0913": 51,
+    "PLR0913": 54,
     # 25: #1105 moved batch_dtw's resampling onto the common time axis into a helper
     # DTWAligner shares, taking batch_dtw under PLR0915.
     # 26: TPLS.diagnose went under PLR0915, in #1028 (scores and deflation written over

@@ -6125,6 +6125,8 @@ async function drawCharts(request, mine, given = null) {
     // The bands around the lines of each factor's effect, which its caption says how to read: none without error left.
     limits.banded = Boolean(figures.perturbation?.data.some((trace) => trace.meta === "interval"));
     limits.averaged = Boolean(figures.main_effects?.data.some((trace) => trace.meta === "interval"));
+    // A factor whose middle average holds other factors' curvature: its axis is starred, and the caption says why.
+    limits.middle = Object.entries(figures.main_effects?.layout ?? {}).some(([key, axis]) => key.startsWith("xaxis") && axis.title?.text?.endsWith(" *"));
     const captions = plots.held_best ? { ...CAPTIONS, contour: bestContourCaption } : CAPTIONS;
     const captioned = (key) => {
       const caption = typeof captions[key] === "function" ? captions[key](plots.contour_factors, limits) : captions[key];

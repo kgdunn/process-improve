@@ -242,6 +242,8 @@ SAMPLE_INPUTS: dict[str, dict[str, Any] | Callable[[], dict[str, Any]]] = {
         "response_column": "y",
         "factor_names": ["A", "B"],
     },
+    "covering_array": {"levels": {"a": [0, 1, 2], "b": [0, 1, 2], "c": ["x", "y"]}},
+    "combination_coverage": {"runs": [{"a": 0, "b": 1}, {"a": 1, "b": 0}], "passed": [True, False]},
     # simulation: reveal_simulator reads the hidden model from the host context the test sets up
     "reveal_simulator": {"sim_id": "sim"},
     "simulate_batch_campaign": {"n_batches": 5},

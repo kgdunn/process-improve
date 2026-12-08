@@ -9254,7 +9254,7 @@
       "quote": "All such designs are resolution III with complicated alias structures."
      },
      "check": {
-      "manual": "a nonregular design has no defining relation; each main effect is partly aliased with two-factor interactions (correlations of 1/3 for n = 12); the library reports no resolution for a design without generators",
+      "manual": "a nonregular design has no defining relation; each main effect is partly aliased with two-factor interactions (correlations of 1/3 for n = 12); evaluate_design finds the defining relation of a regular fraction from its runs, and for these runs, which are not one, reports no resolution and says why",
       "cause": "library_gap"
      }
     },
@@ -12348,7 +12348,7 @@
       "quote": "Use John's (1961, 1962) three-quarters of a 2_V^(8-2) design with 48 runs"
      },
      "check": {
-      "manual": "the 48 runs are three quarters of the 2_V^(8-2) with I = 12347 = 13568 (worked here: both words are + in every run); the book names no generators, and the library cannot find a design's defining relation from its runs (evaluate_design reports none without generators) and makes no three-quarter fraction",
+      "manual": "the 48 runs are three quarters of the 2_V^(8-2) with I = 12347 = 13568 (worked here: both words are + in every run); the book names no generators; evaluate_design finds the defining relation of a regular fraction from its runs, but 48 runs are not one, and the library makes no three-quarter fraction",
       "cause": "library_gap"
      }
     },
@@ -12362,7 +12362,7 @@
       "quote": "Each of the three-quarters is a 2_III^(8-4) fractional factorial"
      },
      "check": {
-      "manual": "runs 1 to 16, 17 to 32 and 33 to 48 are each a regular 2^(8-4) whose relation holds the words 125, 248, 346 and 567 with signs that differ by quarter (worked here); no check kind finds a fraction's resolution from its runs",
+      "manual": "runs 1 to 16, 17 to 32 and 33 to 48 are each a regular 2^(8-4) whose relation holds the words 125, 248, 346 and 567 with signs that differ by quarter (worked here); evaluate_design finds that relation, and resolution III, from each quarter's runs, but a check reads one number from one set of runs, and the value is a claim about all three quarters",
       "cause": "check_gap"
      }
     },
@@ -89879,8 +89879,8 @@
       "quote": "Table 3.4 ... Model 1 |ŷ - η0|² = (θ̂ - θ0)²Σz1² = 6.75"
      },
      "check": {
-      "manual": "the model's sum of squares about the hypothesised value θ0 = 0.5, (θ̂ - θ0)²Σz1²; the library has no analysis of variance about a stated parameter value, its sums of squares test terms against zero",
-      "cause": "library_gap"
+      "manual": "the model's sum of squares about the hypothesised value θ0 = 0.5, (θ̂ - θ0)²Σz1²; compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -89893,8 +89893,8 @@
       "quote": "Table 3.4 ... = 6.75 6.75"
      },
      "check": {
-      "manual": "the mean square of the model about θ0 = 0.5, on 1 df; the library has no analysis of variance about a stated parameter value",
-      "cause": "library_gap"
+      "manual": "the mean square of the model about θ0 = 0.5, on 1 df; compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -89977,8 +89977,8 @@
       "quote": "Table 3.4 ... Total 3 |y - η0|² = Σ(y - η0)² = 12.75"
      },
      "check": {
-      "manual": "the total sum of squares about the hypothesised mean 0.5, Σ(y - η0)²; the library's totals are about the mean or about zero (model_summary ss_total and ss_total_uncorrected), and it has no analysis of variance about a stated parameter value",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about the hypothesised mean 0.5, Σ(y - η0)²; compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90297,8 +90297,8 @@
       "quote": "F0 = (|ŷ - η0|²/2)/(|y - ŷ|²/1) = 2.23. (3.7.4)"
      },
      "check": {
-      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0; the library has no test of a stated parameter vector: it tests each term against zero and gives the sum-of-squares bound of the joint confidence region, not S(θ0) or this F ratio",
-      "cause": "library_gap"
+      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0; compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90311,8 +90311,8 @@
       "quote": "Table 3.5 ... Model z1 and z2 2"
      },
      "check": {
-      "manual": "the degrees of freedom of the joint hypothesis, the two parameters; the library has no test of a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the degrees of freedom of the joint hypothesis, the two parameters; compare_to_values gives them (df), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90325,8 +90325,8 @@
       "quote": "Table 3.5 ... |ŷ - η0|² = Σ{(θ̂1 - θ10)z1 + (θ̂2 - θ20)z2}² = 6.69"
      },
      "check": {
-      "manual": "the model's sum of squares about the stated θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the model's sum of squares about the stated θ0 = (0.5, 1.0); compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90339,8 +90339,8 @@
       "quote": "Table 3.5 ... = 6.69 3.345 2.23"
      },
      "check": {
-      "manual": "the mean square of the model about θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the mean square of the model about θ0 = (0.5, 1.0); compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90353,8 +90353,8 @@
       "quote": "Table 3.5 ... = 6.69 3.345 2.23"
      },
      "check": {
-      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0, as (3.7.4); the library has no test of a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0, as (3.7.4); compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90422,8 +90422,8 @@
       "quote": "Table 3.5 ... Total 3 |y - η0|² = Σ(y - η0)² = 8.19"
      },
      "check": {
-      "manual": "the total sum of squares about η0 for θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about η0 for θ0 = (0.5, 1.0); compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92089,7 +92089,7 @@
       "quote": "(h) ... η0 = 0.6 + 0.25x ... 0.10 0.35 0.60 0.85 1.10"
      },
      "check": {
-      "manual": "the hypothesized line at the five x; arithmetic on the stated hypothesis; the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the hypothesized line at the five x; arithmetic on the stated hypothesis",
       "cause": "not_a_result"
      }
     },
@@ -92103,7 +92103,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of the hypothesized values, 5 x 0.6; arithmetic on the stated hypothesis; the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of the hypothesized values, 5 x 0.6; arithmetic on the stated hypothesis",
       "cause": "not_a_result"
      }
     },
@@ -92117,7 +92117,7 @@
       "quote": "(h) y − η0: 0.0903 0.0229 −0.0056 0.0019 0.0310"
      },
      "check": {
-      "manual": "the deviations of y = log10 Y from the hypothesized line (exactly 0.09033, 0.02291, -0.00561, 0.00187, 0.03098); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the deviations of y = log10 Y from the hypothesized line (exactly 0.09033, 0.02291, -0.00561, 0.00187, 0.03098); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92131,7 +92131,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of y - η0 (exactly 0.14048); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of y - η0 (exactly 0.14048); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92145,7 +92145,7 @@
       "quote": "(h) ŷ − η0: 0.0561 0.0421 0.0281 0.0141 0.0001"
      },
      "check": {
-      "manual": "the fitted line less the hypothesized one (exactly 0.05605, 0.04207, 0.02810, 0.01412, 0.00015; the book's first is from its rounded ŷ); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the fitted line less the hypothesized one (exactly 0.05605, 0.04207, 0.02810, 0.01412, 0.00015; the book's first is from its rounded ŷ); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92159,7 +92159,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of ŷ - η0, equal to Σ(y - η0) (exactly 0.14048); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of ŷ - η0, equal to Σ(y - η0) (exactly 0.14048); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92173,8 +92173,8 @@
       "quote": "Total Σ(y − η0)² = 96.74 5"
      },
      "check": {
-      "manual": "the total sum of squares about the hypothesized line, x 10^4 (exactly 96.79; the book squares its rounded column); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about the hypothesized line, x 10^4 (exactly 96.79; the book squares its rounded column); compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92200,8 +92200,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the sum of squares of the fitted line about the hypothesized one, x 10^4 (exactly 59.00; the book squares its rounded column); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the sum of squares of the fitted line about the hypothesized one, x 10^4 (exactly 59.00; the book squares its rounded column); compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92214,8 +92214,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the degrees of freedom of the hypothesis, both coefficients; the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the degrees of freedom of the hypothesis, both coefficients; compare_to_values gives them (df), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92228,8 +92228,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "59.08/2 (exactly 29.50); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "59.08/2 (exactly 29.50); compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92242,8 +92242,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the F ratio of the hypothesis to the residual mean square, 29.54/12.59 (exactly 2.342 on 2 and 3 df, p = 0.244); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the F ratio of the hypothesis to the residual mean square, 29.54/12.59 (exactly 2.342 on 2 and 3 df, p = 0.244); compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92307,8 +92307,8 @@
       "quote": "do not reject H0: β0 = 0.6, β1 = 0.25 at the α = 0.10 level"
      },
      "check": {
-      "manual": "the conclusion that the p-value of F = 2.342 on 2 and 3 df exceeds 0.10 (it is 0.244); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the conclusion that the p-value of F = 2.342 on 2 and 3 df exceeds 0.10 (it is 0.244); compare_to_values gives the p-value (p_value), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92726,8 +92726,8 @@
       "quote": "Σ(ŷ − η0)² = 5"
      },
      "check": {
-      "manual": "5(9 - 8)², the sum of squares of the hypothesis about θ0 = 8; the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "5(9 - 8)², the sum of squares of the hypothesis about θ0 = 8; compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92783,8 +92783,8 @@
       "quote": "F = (5/1)/(10/4) = 2.0"
      },
      "check": {
-      "manual": "F0 for H0: θ = 8, the square of the one-sample t of 8 (1.414), whose p-value is checked below; the library has no test or sum of squares about a stated parameter vector, and the catalogue's classical_test cannot square the t it reads",
-      "cause": "library_gap"
+      "manual": "F0 for H0: θ = 8, the square of the one-sample t of 8 (1.414), whose p-value is checked below; compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -109247,7 +109247,7 @@
       "quote": "for this set of data, η̂ = 6.88"
      },
      "check": {
-      "manual": "read off a straight line fitted by eye on normal probability paper, at F = 0.50; the library fits no line to a normal probability plot. The sample mean is 6.8825",
+      "manual": "read off a straight line fitted by eye on normal probability paper, at F = 0.50; normal_plot_line fits a least-squares line instead, with intercept 6.883 and slope 0.624. The sample mean is 6.8825",
       "cause": "not_a_result"
      }
     },
@@ -109261,7 +109261,7 @@
       "quote": "abscissa values for F(y) = 0.50 and F(y) = 0.8413 are ... 6.88 and 7.52"
      },
      "check": {
-      "manual": "read off the eye-fitted line at F = 0.8413; the library fits no line to a normal probability plot",
+      "manual": "read off the eye-fitted line at F = 0.8413; normal_plot_line fits a least-squares line instead, which gives 7.507",
       "cause": "not_a_result"
      }
     },
@@ -109275,7 +109275,7 @@
       "quote": "σ̂ = 0.64 = 7.52 - 6.88"
      },
      "check": {
-      "manual": "the difference of two readings off the eye-fitted line; the library fits no line to a normal probability plot. The sample standard deviation is 0.6245",
+      "manual": "the difference of two readings off the eye-fitted line; normal_plot_line fits a least-squares line instead, with slope 0.624. The sample standard deviation is 0.6245",
       "cause": "not_a_result"
      }
     }
@@ -110302,8 +110302,8 @@
       "quote": "Sign - + + - - - - + + + (+) - +"
      },
      "check": {
-      "manual": "the signs of the estimates other than 2 and 3; 134's (+) marks the one that does not match run 13. The library has no matching of effect signs to a run of the table of signs",
-      "cause": "library_gap"
+      "manual": "the signs of the estimates other than 2 and 3; 134's (+) marks the one that does not match run 13. aberrant_run counts the matches, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110316,8 +110316,8 @@
       "quote": "except for 134, these signs correspond to observation 13"
      },
      "check": {
-      "manual": "the run whose row of signs matches the signs of the inlying estimates (all but 2 and 3): run 13 matches 12 of the 13, no other run more than 8, and no run's complement (a too small observation) more than 9; the library has no detection of an aberrant observation from the effects of an unreplicated two-level factorial",
-      "cause": "library_gap"
+      "manual": "the run whose row of signs matches the signs of the inlying estimates (all but 2 and 3): run 13 matches 12 of the 13, no other run more than 8, and no run's complement (a too small observation) more than 9; aberrant_run finds run 13 with these counts, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110330,8 +110330,8 @@
       "quote": "the main effect 2 (and possibly 3) is distinguishable from noise"
      },
      "check": {
-      "manual": "read off the normal plot of Figure 4B.4; the observations are not printed, and the library has no normal plot or Lenth's method for estimates given without their runs",
-      "cause": "data_not_printed"
+      "manual": "read off the normal plot of Figure 4B.4, a judgement by eye; Lenth's method (lenth) on the 15 printed estimates flags none at 5% (PSE 1.77, ME 4.55), effect 2 at -4.22 being the largest",
+      "cause": "not_a_result"
      }
     },
     {
@@ -110463,8 +110463,8 @@
       "quote": "Real effects (in descending order) appear to be 4 (estimate 24), 2 (21), and 1 (18)."
      },
      "check": {
-      "manual": "judged from a normal plot of the printed contrasts; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 15 contrasts (PSE 4.5, ME 11.6 at 5%) flags 4, 2 and 1",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed contrasts; lenth on the 15 contrasts (PSE 4.5, ME 11.6 at 5%) flags 4, 2 and 1, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110522,7 +110522,7 @@
       "quote": "Replotting the remaining contrasts, we obtain an estimate of 5.25"
      },
      "check": {
-      "manual": "read off the slope of a normal plot of the 12 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the 12 on their normal scores has slope 5.45, their standard deviation is 5.53 and Lenth's PSE 4.5",
+      "manual": "read off the slope of a normal plot of the 12 remaining contrasts; normal_plot_line of the 12 fits a least-squares line instead, of slope 5.45, their standard deviation is 5.53 and Lenth's PSE 4.5",
       "cause": "not_a_result"
      }
     },
@@ -110655,8 +110655,8 @@
       "quote": "The only real effect appears to be D with a value of 66.7."
      },
      "check": {
-      "manual": "judged from a normal plot of the printed contrasts; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 15 contrasts (PSE 7.43, ME 19.1 at 5%) flags D alone",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed contrasts; lenth on the 15 contrasts (PSE 7.43, ME 19.1 at 5%) flags D alone, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110684,7 +110684,7 @@
       "quote": "Replotting the remaining contrasts gives a standard error (effect) = 8"
      },
      "check": {
-      "manual": "read off the slope of a normal plot of the 14 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the 14 on their normal scores has slope 7.50, their standard deviation is 7.55 and Lenth's PSE 7.43",
+      "manual": "read off the slope of a normal plot of the 14 remaining contrasts; normal_plot_line of the 14 fits a least-squares line instead, of slope 7.50, their standard deviation is 7.55 and Lenth's PSE 7.43",
       "cause": "not_a_result"
      }
     },
@@ -120582,8 +120582,8 @@
       "quote": "[Partial answers: (b) E, C, A. (d) Roughly 40.]"
      },
      "check": {
-      "manual": "judged from a normal plot of the printed estimates; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 31 estimates (PSE 44.25, ME 98.2 at 5%) flags E, C and A",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed estimates; lenth on the 31 estimates (PSE 44.25, ME 98.2 at 5%) flags E, A and C, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -120596,7 +120596,7 @@
       "quote": "(d) Estimate the standard deviation of the contrasts ... (d) Roughly 40."
      },
      "check": {
-      "manual": "read off the slope of the normal plot of the 28 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the ordered 28 on their normal scores has slope 40.2, their root mean square is 39.5",
+      "manual": "read off the slope of the normal plot of the 28 remaining contrasts; normal_plot_line of the 28 fits a least-squares line instead, of slope 40.2, their root mean square is 39.5",
       "cause": "not_a_result"
      }
     }
@@ -173813,8 +173813,8 @@
       "quote": "= 2(0.0061)3.46/6 = 0.007035"
      },
      "check": {
-      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); the library has no confidence region for a subset of the coefficients (its joint_confidence_region bounds all p together); 2(0.0061)(3.46)/6 with the rounded s² and F",
-      "cause": "library_gap"
+      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); compare_to_values gives its bound (region), but no check kind reads it; 2(0.0061)(3.46)/6 with the rounded s² and F",
+      "cause": "check_gap"
      }
     },
     {
@@ -173827,8 +173827,8 @@
       "quote": "= (0.084)², that is, a circle of radius 0.084."
      },
      "check": {
-      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); the library has no confidence region for a subset of the coefficients (its joint_confidence_region bounds all p together)",
-      "cause": "library_gap"
+      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); compare_to_values gives the region (its matrix and bound), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -201423,58 +201423,56 @@
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y0",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y0",
-       "printed": "> 0.000",
-       "disagreement": "convention: for y0 alone the library's 95% interval for λ is (-0.64, -0.19) (numpy's profile likelihood agrees), which excludes λ = 0; the book's 'reasonable for all four' is a judgment across the responses",
-       "cause": "method"
+       "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y3",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y3",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y6",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y6",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y9",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y9",
        "printed": "> 0.000"
       }
@@ -206478,12 +206476,12 @@
       "quote": "χ²0.05(1)/νr = 3.84/23 = 0.167"
      },
      "check": {
-      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; the library's likelihood interval divides by the 27 runs instead, and its t interval uses (1 + t^2/23)",
+      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; it is the library's chi2_residual interval, whose critical sum of squares is S_min exp(3.84/23), and whose limits are checked",
       "cause": "not_a_result"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_low",
      "term": "Box-Cox lower limit",
      "value": "-0.20",
      "where": {
@@ -206494,13 +206492,13 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "Read off Figure 8.9 to about 0.01: the book's rule (8.4.5), S_min exp(chi2(1)/nu_r) on the nu_r = 23 residual df, gives -0.194 and 0.076.",
+      "cause": "source_rounding"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_high",
      "term": "Box-Cox upper limit",
      "value": "0.08",
      "where": {
@@ -206511,9 +206509,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208216,9 +208212,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0"
      }
     },
     {
@@ -208234,9 +208228,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208903,9 +208895,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "The book reads about -0.4 off its plot of seven values of S(lambda), but S(-0.4) = 7853 = 1.50 S_min, past its own critical value S_min exp(chi2(1)/17) = 1.25 S_min (rule 8.4.5); the rule gives -0.25 and 0.76.",
+      "cause": "source_error"
      }
     },
     {
@@ -208921,9 +208913,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1",
+      "disagreement": "Read off a plot of seven values of S(lambda): the book's rule (8.4.5), on the nu_r = 17 residual df, gives 0.762.",
+      "cause": "source_rounding"
      }
     },
     {
