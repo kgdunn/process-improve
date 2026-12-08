@@ -17,7 +17,8 @@ The public entry points are :func:`validate_descriptive` and
 Best-worst (MaxDiff) studies are apart from that pipeline: :func:`maxdiff_design`
 makes the sets and :func:`maxdiff_analysis` scores the items. So are choice
 experiments: :func:`choice_design` makes the choice sets and
-:func:`choice_analysis` estimates the part-worths.
+:func:`choice_analysis` estimates the part-worths, one set for all respondents;
+:func:`choice_mixed_logit` estimates how they differ, and each respondent's own.
 """
 
 from process_improve.sensory._conditional_logit import NoFiniteEstimateError
@@ -53,6 +54,7 @@ from process_improve.sensory.mam import (
     mixed_assessor_model_reml,
 )
 from process_improve.sensory.maxdiff import maxdiff_analysis, maxdiff_counts, maxdiff_design
+from process_improve.sensory.mixed_logit import choice_mixed_logit
 from process_improve.sensory.panel import PanelScorecard, apply_correction, panel_scorecard
 from process_improve.sensory.recipes import SENSORY_RECIPES
 from process_improve.sensory.validation import (
@@ -80,6 +82,7 @@ __all__ = [
     "choice_analysis",
     "choice_d_error",
     "choice_design",
+    "choice_mixed_logit",
     "compare_products",
     "detection_rate",
     "dunnett_vs_control",
