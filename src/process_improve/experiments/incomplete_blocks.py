@@ -258,7 +258,10 @@ def balanced_incomplete_block_design(
     inequality); these are checked first. Two theorems then rule out some designs that meet them: a
     symmetric design (:math:`b = a`) must pass the Bruck-Ryser-Chowla test, and a design with
     :math:`r = k + \lambda` and :math:`\lambda \le 2` is the residual of a symmetric design that
-    must pass it (Hall and Connor), which rules out 15 treatments in 21 blocks of 5. A design and
+    must pass it (Hall and Connor), which rules out 15 treatments in 21 blocks of 5. Two sizes that
+    pass both are known from exhaustive computer searches not to exist, and are refused with their
+    source: 111 treatments in blocks of 11 (the projective plane of order 10), with 100 in blocks
+    of 10, its residual, and 46 treatments in blocks of 6, each pair together once. A design and
     its complement exist together, so the complement is tested as well. The blocks come from the
     first construction that gives the design (Cochran and Cox, 1957, chapter 11):
 
@@ -328,6 +331,10 @@ def balanced_incomplete_block_design(
     Cochran, W. G. and Cox, G. M. (1957), *Experimental Designs*, 2nd edition, Wiley, chapter 11.
     Hall, M. and Connor, W. S. (1954), An embedding theorem for balanced incomplete block designs,
     *Canadian Journal of Mathematics* 6, 35-41.
+    Houghten, S. K., Thiel, L. H., Janssen, J. and Lam, C. W. H. (2001), There is no (46, 6, 1)
+    block design, *Journal of Combinatorial Designs* 9, 60-71.
+    Lam, C. W. H., Thiel, L. and Swiercz, S. (1989), The non-existence of finite projective planes
+    of order 10, *Canadian Journal of Mathematics* 41, 1117-1123.
     Serre, J.-P. (1973), *A Course in Arithmetic*, Springer, chapter III (the Hilbert symbol).
 
     Examples
@@ -434,13 +441,29 @@ def _ruled_out(a: int, k: int, b: int, concurrences: int) -> str | None:
     return reason
 
 
+#: Sizes that pass every test above and that an exhaustive computer search has shown not to exist,
+#: keyed by (treatments, block size, lambda). Their residuals and complements follow from the tests above.
+_KNOWN_ABSENT: dict[tuple[int, int, int], str] = {
+    (111, 11, 1): (
+        "a projective plane of order 10, 111 treatments in blocks of 11 with each pair together once, does not "
+        "exist (Lam, Thiel and Swiercz, 1989, by an exhaustive computer search)"
+    ),
+    (46, 6, 1): (
+        "46 treatments in blocks of 6 with each pair together once do not make a design (Houghten, Thiel, "
+        "Janssen and Lam, 2001, by an exhaustive computer search)"
+    ),
+}
+
+
 def _not_residual(a: int, k: int, b: int, concurrences: int) -> str | None:
     """Return why the symmetric design that this one is, or is the residual of, cannot exist; None if it may."""
+    if (a, k, concurrences) in _KNOWN_ABSENT:
+        return _KNOWN_ABSENT[a, k, concurrences]
     r = b * k // a
     if b == a:
         return _symmetric_ruled_out(a, k, concurrences)
     if concurrences <= 2 and r == k + concurrences:  # Hall and Connor's theorem stops at lambda = 2
-        reason = _symmetric_ruled_out(a + r, r, concurrences)
+        reason = _not_residual(a + r, r, a + r, concurrences)
         return reason and (
             f"r = k + lambda with lambda <= 2 makes it the residual of a symmetric design of {a + r} treatments in "
             f"blocks of {r} (Hall and Connor), and {reason}"

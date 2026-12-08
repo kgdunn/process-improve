@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments import balanced_incomplete_block_design, bibd_analysis
-from process_improve.experiments.incomplete_blocks import _is_bibd, _symmetric_ruled_out
+from process_improve.experiments.incomplete_blocks import _feasible_concurrences, _is_bibd, _symmetric_ruled_out
 from process_improve.experiments.reference_catalogue import reference_experiments
 
 
@@ -204,6 +204,16 @@ def test_the_runs_feed_bibd_analysis():
         ),
         ((15, 10, 21), r"its complement, in blocks of 5, would be a design where r = k \+ lambda"),
         (
+            (46, 6, 69),
+            r"No such design exists: 46 treatments in blocks of 6 .* \(Houghten, Thiel, Janssen and Lam, 2001",
+        ),
+        ((46, 40, 69), r"its complement, in blocks of 6, would be a design where 46 treatments in blocks of 6"),
+        ((111, 11, 111), r"No such design exists: a projective plane of order 10, .* \(Lam, Thiel and Swiercz, 1989"),
+        (
+            (100, 10, 110),
+            r"symmetric design of 111 treatments in blocks of 11 \(Hall and Connor\), and a projective plane",
+        ),
+        (
             (24, 4, 138),
             (
                 r"No construction here gives 24 treatments in blocks of 4 in 138 blocks; the necessary conditions "
@@ -217,6 +227,12 @@ def test_the_runs_feed_bibd_analysis():
 def test_a_design_that_cannot_be_made_is_refused_with_the_reason(arguments, match):
     with pytest.raises(ValueError, match=match):
         balanced_incomplete_block_design(*arguments)
+
+
+def test_a_size_known_not_to_exist_is_skipped_by_default():
+    """46 treatments in blocks of 6 with lambda = 1 does not exist, so the default looks at lambda = 2 and up."""
+    assert 1 not in _feasible_concurrences(46, 6)
+    assert _feasible_concurrences(46, 6)[0] == 2
 
 
 def test_no_design_ruled_out_is_tried_by_default():
