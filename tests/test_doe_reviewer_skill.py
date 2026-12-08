@@ -152,8 +152,8 @@ def test_the_recorder_tells_four_endings_apart(skill: SimpleNamespace, calls: li
     ok = skill.review_tool.call("evaluate_design", design, trace)
     unknown = skill.review_tool.call("no_such_tool", {}, trace)
     invalid = skill.review_tool.call("evaluate_design", {"design_matrix": "not a table"}, trace)
-    unsafe = dict(design, response_column="Missing", model="y ~ __import__('os').getcwd()")
-    refused = skill.review_tool.call("analyze_experiment", unsafe, trace)
+    missing = {"design_matrix": design["design_matrix"], "response_column": "Missing"}
+    refused = skill.review_tool.call("analyze_experiment", missing, trace)
 
     assert [r["outcome"] for r in (ok, unknown, invalid, refused)] == ["ok", "invalid", "invalid", "refused"]
     assert [r["id"] for r in (ok, unknown, invalid, refused)] == ["T1", "T2", "T3", "T4"]
