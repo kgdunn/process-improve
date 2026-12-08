@@ -91,7 +91,7 @@ def fmax_cdf(c: float, k: int, df: float) -> float:
     The integral is taken over :math:`\log x`, where the integrand is smooth at every ``df``, with
     the two places it moves marked for the quadrature: the median of :math:`\chi^2_{df}`, and that
     median over ``c``. For ``k = 2`` it is :math:`P(1/c < F_{df,df} < c)`, which it gives to
-    :math:`10^{-12}` or better for ``df`` up to 1000.
+    :math:`10^{-12}` or better for ``df`` up to a million.
 
     Parameters
     ----------
@@ -116,23 +116,42 @@ def fmax_cdf(c: float, k: int, df: float) -> float:
     0.8591
     """
     _check_fmax(k, df)
+    c, df = float(c), float(df)  # a float32 input would otherwise carry the whole integral in float32
     if math.isnan(c):
         raise ValueError("c must be a number; got NaN.")
     if c <= 1:
         return 0.0
-    half = df / 2
-    log_scale = -half * math.log(2) - special.gammaln(half)
+    half, log_df = df / 2, math.log(df)
+    log_scale = _chi2_log_scale(half)
 
     def integrand(log_x: float) -> float:  # the density of the smallest at x, times x for the change to log x
-        x = math.exp(log_x)
+        x, s = math.exp(log_x), log_x - log_df
         inside = special.chdtrc(df, x) - special.chdtrc(df, c * x)
-        return math.exp(log_scale + half * log_x - x / 2) * inside ** (k - 1)
+        return math.exp(log_scale - half * (math.expm1(s) - s)) * inside ** (k - 1)
 
     low, high = math.log(stats.chi2.ppf(1e-17, df)), math.log(stats.chi2.isf(1e-17, df))  # all but 1e-16 of it
     median = math.log(stats.chi2.median(df))
     moves = sorted({min(max(point, low), high) for point in (median, median - math.log(c))} - {low, high})
-    found = integrate.quad(integrand, low, high, points=moves, limit=500, epsabs=1e-13, epsrel=1e-11)[0]
+    with warnings.catch_warnings():
+        if c - 1 < 1e-9:  # F(cx) - F(x) is then mostly rounding and quad warns, but the result is within 1e-13
+            warnings.simplefilter("ignore", integrate.IntegrationWarning)
+        found = integrate.quad(integrand, low, high, points=moves, limit=500, epsabs=1e-13 / k, epsrel=1e-11)[0]
     return float(min(k * found, 1.0))
+
+
+def _chi2_log_scale(half: float) -> float:
+    r"""Return :math:`h \log h - h - \log\Gamma(h)`, with :math:`h` half the degrees of freedom.
+
+    The log of :math:`x f(x)` for the density :math:`f` of :math:`\chi^2_{2h}` is this less
+    :math:`h(e^s - 1 - s)`, with :math:`s = \log(x / 2h)`. Its terms are of the size of :math:`h`
+    and it is of the size of :math:`\log h`, so for large :math:`h` it is taken from Stirling's
+    series instead, whose next term is below :math:`2 \times 10^{-15}` from :math:`h = 20`.
+    """
+    if half < 20:
+        return half * math.log(half) - half - float(special.gammaln(half))
+    square = half * half
+    series = (1 / 12 - (1 / 360 - (1 / 1260 - 1 / (1680 * square)) / square) / square) / half
+    return 0.5 * math.log(half / (2 * math.pi)) - series
 
 
 def fmax_value(p: float, k: int, df: float) -> float:
@@ -168,17 +187,21 @@ def fmax_value(p: float, k: int, df: float) -> float:
     """
     _check_probability("p", p)
     _check_fmax(k, df)
+    p, df = float(p), float(df)
     if p > 1 - 1e-10:  # fmax_cdf is good to about 1e-12, so a point further out is not placed reliably
         raise ValueError(f"p must be at most 1 - 1e-10 for the point to be placed reliably; got {p}.")
     high = 1.0  # the root is sought in log(c), which spans many decades at df = 1
     while fmax_cdf(math.exp(high), k, df) < p:
         high *= 2
-    return math.exp(optimize.brentq(lambda log_c: fmax_cdf(math.exp(log_c), k, df) - p, 0.0, high, xtol=1e-12))
+        if high > 512:  # c beyond 1e222: fmax_cdf has not reached p where it should be 1 to rounding
+            raise ValueError(f"No point of F_max with k = {k} and df = {df} was found with probability {p}.")
+    # xtol is tiny so the relative tolerance governs: for a small p the root sits at log(c) near 1e-13.
+    return math.exp(optimize.brentq(lambda log_c: fmax_cdf(math.exp(log_c), k, df) - p, 0.0, high, xtol=1e-300))
 
 
 def _check_fmax(k: int, df: float) -> None:
     """Refuse fewer than two variances, or degrees of freedom that are not a finite number of at least 1."""
-    if int(k) != k or k < 2:
+    if not math.isfinite(k) or int(k) != k or k < 2:
         raise ValueError(f"k must be a whole number of at least 2 variances; got {k}.")
     if not 1 <= df < math.inf:  # below 1, the lower tail of chi-squared runs past the smallest float
         raise ValueError(f"df must be a finite number of at least 1; got {df}.")

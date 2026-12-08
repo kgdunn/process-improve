@@ -5,6 +5,8 @@ from __future__ import annotations
 import doctest
 import itertools
 import math
+import warnings
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -103,12 +105,15 @@ def test_the_normal_distribution_function_inverts_z_value():
     assert z_value_cdf(z_value(0.975)) == pytest.approx(0.975, abs=1e-12)
 
 
-@pytest.mark.parametrize("df", [1, 2.5, 4, 10, 100, 1000])
+@pytest.mark.parametrize("df", [1, 2.5, 4, 10, 100, 1000, 1e4, 777777.7])
 def test_fmax_of_two_variances_is_the_two_sided_f_test(df: float) -> None:
     """For k = 2, P(F_max < c) = P(1/c < F < c) on (df, df), from c near 1 to far in the tail."""
     for c in (1.0001, 1.5, 3, 10, 1e3, 1e6, 1e10):
         assert fmax_cdf(c, 2, df) == pytest.approx(1 - 2 * stats.f.sf(c, df, df), abs=1e-12)
     assert fmax_value(0.95, 2, df) == pytest.approx(f_value(0.975, df, df), rel=1e-9)
+    # far in the upper tail at a large df, where the density's log once lost its precision
+    far = fmax_value(1 - 1e-9, 2, df)
+    assert 2 * stats.f.sf(far, df, df) == pytest.approx(1e-9, abs=2e-12)
 
 
 def test_fmax_at_one_degree_of_freedom_has_box_and_draper_s_closed_form() -> None:
@@ -137,10 +142,43 @@ def test_fmax_grows_with_the_number_of_variances_and_far_into_its_tail() -> None
     assert fmax_value(1 - 1e-10, 30, 1) > 1e20
 
 
+def test_fmax_of_many_variances_on_two_degrees_of_freedom_has_a_closed_form() -> None:
+    """At df = 2, P(F_max < c) = k sum_j C(k-1, j)(-1)^j / (k + j(c - 1)), summed exactly in fractions."""
+    for k, c in ((300, 1833012645158.7524), (40, 1e4), (3, 7.5)):
+        exact = k * sum(Fraction(math.comb(k - 1, j) * (-1) ** j) / (k + j * (Fraction(c) - 1)) for j in range(k))
+        assert fmax_cdf(c, k, 2) == pytest.approx(float(exact), abs=1e-13)
+
+
+def test_fmax_takes_single_precision_inputs_at_double_precision() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert fmax_cdf(np.float32(3.0), 2, np.float32(10)) == pytest.approx(1 - 2 * stats.f.sf(3.0, 10, 10), abs=1e-13)
+        assert fmax_value(np.float32(0.95), 2, 10) == fmax_value(float(np.float32(0.95)), 2, 10)
+
+
+def test_fmax_close_to_1_keeps_a_small_probability_and_warns_of_nothing() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        c = fmax_value(1e-12, 2, 1000)
+        assert c > 1
+        assert fmax_cdf(c, 2, 1000) == pytest.approx(1e-12, rel=1e-3)
+        near, df = 1.0000000000004547, 326820.4
+        assert fmax_cdf(near, 2, df) == pytest.approx(
+            stats.f.cdf(near, df, df) - stats.f.cdf(1 / near, df, df), abs=1e-13
+        )
+
+
+def test_fmax_value_stops_when_the_distribution_does_not_reach_p(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(classical, "fmax_cdf", lambda *_: 0.5)
+    with pytest.raises(ValueError, match="No point of F_max"):
+        fmax_value(0.9, 2, 10)
+
+
 @pytest.mark.parametrize(
     ("call", "message"),
     [
         (lambda: fmax_cdf(2.0, 1, 10), "at least 2"),
+        (lambda: fmax_cdf(2.0, math.inf, 10), "whole number"),
         (lambda: fmax_cdf(2.0, 2.5, 10), "whole number"),
         (lambda: fmax_cdf(2.0, 3, 0.5), "at least 1"),
         (lambda: fmax_cdf(2.0, 3, math.inf), "at least 1"),
