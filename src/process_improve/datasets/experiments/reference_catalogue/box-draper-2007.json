@@ -201423,58 +201423,56 @@
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y0",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y0",
-       "printed": "> 0.000",
-       "disagreement": "convention: for y0 alone the library's 95% interval for λ is (-0.64, -0.19) (numpy's profile likelihood agrees), which excludes λ = 0; the book's 'reasonable for all four' is a judgment across the responses",
-       "cause": "method"
+       "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y3",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y3",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y6",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y6",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y9",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y9",
        "printed": "> 0.000"
       }
@@ -206478,12 +206476,12 @@
       "quote": "χ²0.05(1)/νr = 3.84/23 = 0.167"
      },
      "check": {
-      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; the library's likelihood interval divides by the 27 runs instead, and its t interval uses (1 + t^2/23)",
+      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; it is the library's chi2_residual interval, whose critical sum of squares is S_min exp(3.84/23), and whose limits are checked",
       "cause": "not_a_result"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_low",
      "term": "Box-Cox lower limit",
      "value": "-0.20",
      "where": {
@@ -206494,13 +206492,13 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "Read off Figure 8.9 to about 0.01: the book's rule (8.4.5), S_min exp(chi2(1)/nu_r) on the nu_r = 23 residual df, gives -0.194 and 0.076.",
+      "cause": "source_rounding"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_high",
      "term": "Box-Cox upper limit",
      "value": "0.08",
      "where": {
@@ -206511,9 +206509,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208216,9 +208212,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0"
      }
     },
     {
@@ -208234,9 +208228,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208903,9 +208895,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "The book reads about -0.4 off its plot of seven values of S(lambda), but S(-0.4) = 7853 = 1.50 S_min, past its own critical value S_min exp(chi2(1)/17) = 1.25 S_min (rule 8.4.5); the rule gives -0.25 and 0.76.",
+      "cause": "source_error"
      }
     },
     {
@@ -208921,9 +208913,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1",
+      "disagreement": "Read off a plot of seven values of S(lambda): the book's rule (8.4.5), on the nu_r = 17 residual df, gives 0.762.",
+      "cause": "source_rounding"
      }
     },
     {
