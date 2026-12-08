@@ -17,7 +17,9 @@ one guess (a *local* design; *utility-neutral* when the guess is zero), or on av
 distribution on them, the Bayesian D-error (Sandor and Wedel, 2001).
 
 An attribute given as categorical has one part-worth per level, adding to zero (effects coding);
-one given as continuous has one part-worth per unit.
+one given as continuous has one part-worth per unit. An interaction of two attributes adds the
+products of their coded columns. With an opt-out, each set also offers "none of these": an
+alternative with no attributes (every coded column zero) and a part-worth of its own.
 
 References
 ----------
@@ -70,26 +72,36 @@ _TRIES = 1000
 
 _Attributes = Sequence[Factor | Mapping[str, Any]]
 _Rules = list[tuple[np.ndarray, np.ndarray]]
+#: The part-worth of "none of these", and its label in ``part_worths``.
+_OPT_OUT = "opt_out"
 
 
 class _Model(NamedTuple):
-    """The attributes: names, levels, whether continuous, each level's coded row; and the part-worths' names."""
+    """The attributes, the part-worths' names, the interacting pairs and whether each set offers "none of these".
+
+    For each attribute: its name, levels, whether it is continuous and each level's coded row. The pairs of
+    attributes that interact are given by their numbers.
+    """
 
     names: list[str]
     levels: list[list[Any]]
     continuous: list[bool]
     codes: list[np.ndarray]
     parameters: list[str]
+    pairs: list[tuple[int, int]]
+    opt_out: bool
 
 
 # --------------------------------------------------------------------------- the design
-def choice_design(
+def choice_design(  # noqa: PLR0913
     attributes: _Attributes,
     n_choice_sets: int,
     profiles_per_set: int,
     prior_mean: pd.Series | Sequence[float] | None = None,
     prior_covariance: pd.DataFrame | np.ndarray | None = None,
     forbidden: Sequence[Mapping[str, Any]] = (),
+    interactions: Sequence[Sequence[str]] = (),
+    opt_out: bool = False,
     random_state: int | np.random.Generator | None = None,
 ) -> dict[str, Any]:
     """Make the choice sets of a discrete choice experiment, with a low D-error for the part-worths expected.
@@ -126,6 +138,15 @@ def choice_design(
     forbidden : sequence of dict, optional
         Combinations no profile may have: each dict names one level for each of one or more
         attributes, and a profile with all of them is left out.
+    interactions : sequence of pairs of str, optional
+        Pairs of attributes whose part-worths depend on each other, such as ``[("brand",
+        "price")]``. A pair adds a part-worth for each product of a part-worth of one with a
+        part-worth of the other, named ``"brand[a]:price"``.
+    opt_out : bool, default False
+        Each set also offers "none of these", which has the part-worth ``"opt_out"``: its
+        utility over a profile at the average of each categorical attribute's levels and at zero
+        of each continuous attribute. A set of ``J`` profiles then carries ``J`` contrasts, not
+        ``J - 1``, and a common level of a continuous attribute, such as a price, matters.
     random_state : int, numpy.random.Generator or None
         Seed or generator for the search and for the samples of the prior.
 
@@ -135,7 +156,8 @@ def choice_design(
         ``sets``, a DataFrame with ``set`` and ``profile``, numbered from 1, and a column per
         attribute; ``d_error``, the D-error at ``prior_mean``, or its average over the prior;
         ``probabilities``, each profile's chance of being picked at ``prior_mean``, in the order of
-        ``sets``; ``prior_mean``, by part-worth; ``parameters``, the part-worths' names; and
+        ``sets``; with ``opt_out``, ``opt_out_probabilities``, the chance of "none of these" in each
+        set; ``prior_mean``, by part-worth; ``parameters``, the part-worths' names; and
         ``n_choice_sets`` and ``profiles_per_set``.
 
     Raises
@@ -171,21 +193,21 @@ def choice_design(
     True
     """
     rng = check_random_state(random_state)
-    model = _model(attributes)
-    n_sets, per_set = _check_sizes(n_choice_sets, profiles_per_set, len(model.parameters))
+    model = _model(attributes, interactions, opt_out)
+    n_sets, per_set = _check_sizes(n_choice_sets, profiles_per_set, model)
     mean, covariance = _prior(model, prior_mean, prior_covariance)
     rules = _rules(model, forbidden)
     betas = _draws(mean, covariance, _DRAWS, rng)
     starts = range(_STARTS_LOCAL if covariance is None else _STARTS_BAYES)
     found = [_exchange(model, _start(model, (n_sets, per_set), rules, rng), betas, rules) for _ in starts]
     by_value = sorted(found, key=lambda pair: pair[1])  # the least D-error first
-    design = next((d for d, _ in by_value if _determines(list(_coded(d, model.codes)))), None)
+    design = next((d for d, _ in by_value if _determines(list(_coded(d, model)))), None)
     if design is None:
         raise ValueError(
             f"No design found in {n_sets} sets of {per_set} determines all {len(model.parameters)} part-worths: "
             "use more sets, or forbid fewer combinations."
         )
-    x = _coded(design, model.codes)
+    x = _coded(design, model)
     value = _d_error_of(list(x), betas if covariance is None else _draws(mean, covariance, _CHECK_DRAWS, rng))
     sets = pd.DataFrame(
         {
@@ -194,23 +216,31 @@ def choice_design(
             **{name: np.array(own, dtype=object)[design[..., a].ravel()] for a, (name, own) in _named(model)},
         }
     ).infer_objects()
-    return {
+    chance = _probabilities(x, mean[None])[0]  # sets by alternatives, "none of these" last
+    result = {
         "sets": sets,
         "d_error": value,
-        "probabilities": pd.Series(_probabilities(x, mean[None])[0].ravel(), index=sets.index, name="probability"),
+        "probabilities": pd.Series(chance[:, :per_set].ravel(), index=sets.index, name="probability"),
         "prior_mean": pd.Series(mean, index=model.parameters, name="prior_mean"),
         "parameters": list(model.parameters),
         "n_choice_sets": n_sets,
         "profiles_per_set": per_set,
     }
+    if opt_out:
+        result["opt_out_probabilities"] = pd.Series(
+            chance[:, per_set], index=pd.RangeIndex(1, n_sets + 1, name="set"), name="probability"
+        )
+    return result
 
 
-def choice_d_error(
+def choice_d_error(  # noqa: PLR0913
     sets: pd.DataFrame,
     attributes: _Attributes,
     prior_mean: pd.Series | Sequence[float] | None = None,
     prior_covariance: pd.DataFrame | np.ndarray | None = None,
     task: str | Sequence[str] = "set",
+    interactions: Sequence[Sequence[str]] = (),
+    opt_out: bool = False,
     random_state: int | np.random.Generator | None = None,
 ) -> float:
     """Return the D-error of a choice design, for the part-worths expected.
@@ -226,6 +256,9 @@ def choice_d_error(
         With a covariance the D-error is the average over a quasi-random sample of the prior.
     task : str or sequence of str, default "set"
         The column or columns that name the choice set.
+    interactions, opt_out : optional
+        The pairs of attributes that interact, and whether each set offers "none of these", as for
+        :func:`choice_design`.
     random_state : int, numpy.random.Generator or None
         Seed or generator for the sample of the prior.
 
@@ -261,17 +294,17 @@ def choice_d_error(
     >>> round(choice_d_error(sets, attributes), 4)
     1.0
     """
-    model = _model(attributes)
+    model = _model(attributes, interactions, opt_out)
     mean, covariance = _prior(model, prior_mean, prior_covariance)
     x, groups, _ = _rows(sets, model, task)
-    shown = [x[rows] for rows in groups]
+    shown = [_with_opt_out(x[rows], model) for rows in groups]
     if not _determines(shown):
         return np.inf
     return _d_error_of(shown, _draws(mean, covariance, _CHECK_DRAWS, check_random_state(random_state)))
 
 
-def _model(attributes: _Attributes) -> _Model:
-    """Return the attributes' names, levels, coded rows and part-worth names, checked."""
+def _model(attributes: _Attributes, interactions: Sequence[Sequence[str]] = (), opt_out: bool = False) -> _Model:
+    """Return the attributes' names, levels, coded rows and part-worth names, the interactions and opt-out, checked."""
     if isinstance(attributes, (str, Mapping)) or len(attributes) == 0:
         raise ValueError("attributes must be a sequence of one or more Factor objects, or the dicts that make them.")
     factors = [a if isinstance(a, Factor) else Factor(**a) for a in attributes]
@@ -279,22 +312,42 @@ def _model(attributes: _Attributes) -> _Model:
     if len(set(names)) < len(names):
         raise ValueError(f"The attributes' names must differ; got {names}.")
     levels: list[list[Any]] = []
-    codes, parameters = [], []
+    codes, own_parameters = [], []
     for factor in factors:
         if factor.type == FactorType.categorical:
             own = list(factor.levels or [])
             codes.append(np.vstack([np.eye(len(own) - 1), -np.ones(len(own) - 1)]))  # the last is minus the others
-            parameters += [f"{factor.name}[{level}]" for level in own[:-1]]
+            own_parameters.append([f"{factor.name}[{level}]" for level in own[:-1]])
         elif factor.type == FactorType.continuous:
             own = np.asarray(factor.levels or [factor.low, factor.high], dtype=float).tolist()
             if len(set(own)) < max(2, len(own)) or not np.all(np.isfinite(own)):
                 raise ValueError(f"Attribute {factor.name!r} needs two or more different finite levels; got {own}.")
             codes.append(np.array(own)[:, None])
-            parameters.append(factor.name)
+            own_parameters.append([factor.name])
         else:
             raise ValueError(f"Attribute {factor.name!r} must be categorical or continuous, not a mixture component.")
         levels.append(own)
-    return _Model(names, levels, [factor.type == FactorType.continuous for factor in factors], codes, parameters)
+    pairs = _pairs(names, interactions)
+    parameters = [name for own in own_parameters for name in own]
+    parameters += [f"{p}:{q}" for a, b in pairs for p in own_parameters[a] for q in own_parameters[b]]
+    parameters += [_OPT_OUT] * bool(opt_out)
+    if len(set(parameters)) < len(parameters):
+        raise ValueError(f"The part-worths' names must differ; rename the attributes. They are {parameters}.")
+    continuous = [factor.type == FactorType.continuous for factor in factors]
+    return _Model(names, levels, continuous, codes, parameters, pairs, bool(opt_out))
+
+
+def _pairs(names: list[str], interactions: Sequence[Sequence[str]]) -> list[tuple[int, int]]:
+    """Return each interaction as the numbers of its two attributes, in the attributes' order, checked."""
+    pairs: list[tuple[int, int]] = []
+    for pair in interactions:
+        if isinstance(pair, str) or len(pair) != 2 or len(set(pair)) != 2 or not set(pair) <= set(names):
+            raise ValueError(f"Each interaction must be a pair of two different attributes of {names}; got {pair!r}.")
+        found = tuple(sorted(names.index(name) for name in pair))
+        if found in pairs:
+            raise ValueError(f"The interaction {tuple(pair)!r} is given twice.")
+        pairs.append((found[0], found[1]))
+    return pairs
 
 
 def _named(model: _Model) -> list[tuple[int, tuple[str, list[Any]]]]:
@@ -302,7 +355,7 @@ def _named(model: _Model) -> list[tuple[int, tuple[str, list[Any]]]]:
     return list(enumerate(zip(model.names, model.levels, strict=True)))
 
 
-def _check_sizes(n_choice_sets: int, profiles_per_set: int, n_parameters: int) -> tuple[int, int]:
+def _check_sizes(n_choice_sets: int, profiles_per_set: int, model: _Model) -> tuple[int, int]:
     """Return the two sizes as integers, or refuse them."""
     for name, value in (("n_choice_sets", n_choice_sets), ("profiles_per_set", profiles_per_set)):
         if isinstance(value, bool) or not isinstance(value, numbers.Integral):
@@ -310,10 +363,11 @@ def _check_sizes(n_choice_sets: int, profiles_per_set: int, n_parameters: int) -
     n_sets, per_set = int(n_choice_sets), int(profiles_per_set)
     if per_set < 2:
         raise ValueError(f"profiles_per_set must be at least 2, not {per_set}.")
-    if n_sets * (per_set - 1) < n_parameters:  # an answer to a set of J profiles carries J - 1 contrasts
+    n_parameters, contrasts = len(model.parameters), per_set - 1 + model.opt_out  # an answer to J alternatives: J - 1
+    if n_sets * contrasts < n_parameters:
         raise ValueError(
             f"{n_sets} sets of {per_set} profiles cannot determine {n_parameters} part-worths: at least "
-            f"{-(-n_parameters // (per_set - 1))} sets are needed."
+            f"{-(-n_parameters // contrasts)} sets are needed."
         )
     return n_sets, per_set
 
@@ -403,9 +457,24 @@ def _start(model: _Model, shape: tuple[int, int], rules: _Rules, rng: np.random.
     return design
 
 
-def _coded(design: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
-    """Return the model's rows for profiles given as level numbers, the attribute on the last axis."""
-    return np.concatenate([code[design[..., a]] for a, code in enumerate(codes)], axis=-1)
+def _coded(design: np.ndarray, model: _Model) -> np.ndarray:
+    """Return the model's rows for sets of profiles given as level numbers, the attribute on the last axis."""
+    return _with_opt_out(_with_products([code[design[..., a]] for a, code in enumerate(model.codes)], model), model)
+
+
+def _with_products(columns: list[np.ndarray], model: _Model) -> np.ndarray:
+    """Return each attribute's coded columns and, after them, the products of those of each interacting pair."""
+    products = [(columns[a][..., :, None] * columns[b][..., None, :]) for a, b in model.pairs]
+    return np.concatenate(columns + [p.reshape(*p.shape[:-2], -1) for p in products], axis=-1)
+
+
+def _with_opt_out(x: np.ndarray, model: _Model) -> np.ndarray:
+    """Return the rows of sets (the second-last axis), with the row of "none of these" last when there is one."""
+    if not model.opt_out:
+        return x
+    none = np.zeros((*x.shape[:-2], 1, x.shape[-1] + 1))
+    none[..., -1] = 1.0
+    return np.concatenate([np.concatenate([x, np.zeros((*x.shape[:-1], 1))], axis=-1), none], axis=-2)
 
 
 def _probabilities(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
@@ -475,7 +544,7 @@ def _d_error_of(sets: list[np.ndarray], betas: np.ndarray) -> float:
 def _exchange(model: _Model, design: np.ndarray, betas: np.ndarray, rules: _Rules) -> tuple[np.ndarray, float]:
     """Lower the D-error of ``design`` one coordinate at a time until no change of one level helps."""
     n_sets, per_set, n_attributes = design.shape
-    information = _information(_coded(design, model.codes), betas)  # points by sets
+    information = _information(_coded(design, model), betas)  # points by sets
     total = information.sum(axis=1)
     value = float(_d_error(total))
     improved = True
@@ -485,7 +554,7 @@ def _exchange(model: _Model, design: np.ndarray, betas: np.ndarray, rules: _Rule
             trial = np.repeat(design[s][None], len(model.levels[a]), axis=0)  # the set, once per level
             trial[:, j, a] = np.arange(len(trial))
             twice = (trial[:, j][:, None] == np.delete(design[s], j, axis=0)[None]).all(axis=2).any(axis=1)
-            new = _information(_coded(trial, model.codes), betas)  # points by levels
+            new = _information(_coded(trial, model), betas)  # points by levels
             values = _d_error(total[:, None] - information[:, s][:, None] + new)
             values[twice | ~_is_allowed(trial[:, j], rules)] = np.inf
             level = int(values.argmin())
@@ -497,7 +566,7 @@ def _exchange(model: _Model, design: np.ndarray, betas: np.ndarray, rules: _Rule
 
 
 # --------------------------------------------------------------------------- the analysis
-def choice_analysis(
+def choice_analysis(  # noqa: PLR0913
     data: pd.DataFrame,
     attributes: _Attributes,
     choice: str = "choice",
@@ -505,6 +574,8 @@ def choice_analysis(
     respondent: str | None = "respondent",
     price: str | None = None,
     conflevel: float = 0.95,
+    interactions: Sequence[Sequence[str]] = (),
+    opt_out: bool = False,
 ) -> dict[str, Any]:
     r"""Fit the conditional logit model to the answers of a choice experiment.
 
@@ -519,7 +590,8 @@ def choice_analysis(
     Fieller's, the prices for which the data do not refuse that ratio. When the part-worth of
     price cannot be told from zero at the confidence level, those prices are not a finite
     interval (they are every price, or every price outside a finite interval), and the limits are
-    given as minus and plus infinity.
+    given as minus and plus infinity. An attribute in an interaction has no willingness to pay: the
+    worth of its levels depends on the other attribute's level.
 
     Parameters
     ----------
@@ -539,13 +611,19 @@ def choice_analysis(
         The continuous attribute that is the price, for the willingness to pay.
     conflevel : float, default 0.95
         The confidence level of the intervals.
+    interactions : sequence of pairs of str, optional
+        The pairs of attributes that interact, as for :func:`choice_design`; ``price`` may not be in one.
+    opt_out : bool, default False
+        Each task also offered "none of these": a task with no profile picked is a pick of none.
 
     Returns
     -------
     dict[str, Any]
         ``part_worths``, a DataFrame by attribute and level with the ``part_worth``, its
         ``std_error``, and ``ci_low`` and ``ci_high`` (a continuous attribute has the one level
-        ``"per unit"``); ``coefficients`` and ``covariance``, the part-worths the model estimates
+        ``"per unit"``; an interaction of attributes ``a`` and ``b`` has the attribute ``"a:b"`` and a
+        level per pair of levels, ``"level of a:level of b"``; with ``opt_out``, ``("opt_out",
+        "none of these")``); ``coefficients`` and ``covariance``, the part-worths the model estimates
         and their covariance, which :func:`choice_design` takes as ``prior_mean`` and
         ``prior_covariance``; ``willingness_to_pay``, a DataFrame by attribute and level with the
         ``estimate``, ``ci_low`` and ``ci_high``, or ``None`` with no ``price``; ``n_tasks``;
@@ -582,9 +660,13 @@ def choice_analysis(
     {('brand', 'ours'): 0.5493, ('brand', 'theirs'): -0.5493}
     """
     _check_probability("conflevel", conflevel)
-    model = _model(attributes)
+    model = _model(attributes, interactions, opt_out)
     if price is not None and not (price in model.names and model.continuous[model.names.index(price)]):
         raise ValueError(f"price must be one of the continuous attributes, not {price!r}.")
+    if price is not None and any(model.names.index(price) in pair for pair in model.pairs):
+        raise ValueError(
+            f"{price!r} is in an interaction, so the worth of a unit of it is not one number: no willingness to pay."
+        )
     if price is not None and len(model.names) == 1:
         raise ValueError(f"{price!r} is the only attribute: there is no other whose levels a price can be put on.")
     x, groups, tasks = _rows(data, model, task)
@@ -592,18 +674,23 @@ def choice_analysis(
     picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
     if not np.all(np.isin(picked, (0.0, 1.0))):
         raise ValueError(f"Each value of {choice!r} must be 0 or 1 (or False or True).")
-    wrong = [rows for rows in groups if len(rows) < 2 or picked[rows].sum() != 1]
+    least, most = (1, "at most one") if opt_out else (2, "one")  # with "none of these" one profile is a choice
+    wrong = [rows for rows in groups if len(rows) < least or picked[rows].sum() > 1 or picked[rows].sum() < 1 - opt_out]
     if wrong:
         by = [task] if isinstance(task, str) else list(task)
+        shown = "one or more profiles" if opt_out else "two or more profiles"
         raise ValueError(
-            f"{len(wrong)} of the {len(groups)} tasks do not show two or more profiles with one picked; the first "
+            f"{len(wrong)} of the {len(groups)} tasks do not show {shown} with {most} picked; the first "
             f"is {data.iloc[wrong[0][0]][by].to_dict()}."
         )
-    order = np.concatenate(groups)
+    alternatives = [_with_opt_out(x[rows], model) for rows in groups]
+    chosen = [
+        np.append(picked[rows] == 1, picked[rows].sum() == 0) if opt_out else picked[rows] == 1 for rows in groups
+    ]
     clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel, len(model.parameters))
-    starts = np.r_[0, np.cumsum([len(rows) for rows in groups])[:-1]]
+    starts = np.r_[0, np.cumsum([len(rows) for rows in alternatives])[:-1]]
     try:
-        fit = fit_conditional_logit(x[order], starts, picked[order] == 1, clusters)
+        fit = fit_conditional_logit(np.vstack(alternatives), starts, np.concatenate(chosen), clusters)
     except NoFiniteEstimateError as error:
         raise NoFiniteEstimateError(
             "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
@@ -627,7 +714,7 @@ def choice_analysis(
         "willingness_to_pay": None if price is None else _willingness(model, price, (beta, covariance), quantile),
         "n_tasks": len(groups),
         "log_likelihood": float(fit["log_likelihood"]),
-        "log_likelihood_null": -float(sum(math.log(len(rows)) for rows in groups)),
+        "log_likelihood_null": -float(sum(math.log(len(rows)) for rows in alternatives)),
     }
 
 
@@ -652,21 +739,42 @@ def _rows(
         columns.append(code[at])
     tasks = _task_numbers(data, by)
     groups = np.split(np.argsort(tasks, kind="stable"), np.cumsum(np.bincount(tasks))[:-1])
-    return np.hstack(columns), groups, tasks
+    return _with_products(columns, model), groups, tasks
 
 
 def _contrasts(model: _Model) -> tuple[np.ndarray, pd.MultiIndex]:
-    """Return the rows that turn the model's part-worths into one per level of every attribute, and their labels."""
+    """Return the rows that turn the model's part-worths into one per level of every attribute, and their labels.
+
+    An interaction has one per pair of levels (a continuous attribute's one level is ``"per unit"``), and
+    "none of these" one of its own.
+    """
+    parts = [
+        np.ones((1, 1)) if continuous else code for continuous, code in zip(model.continuous, model.codes, strict=True)
+    ]
+    own = [
+        ["per unit"] if continuous else levels
+        for continuous, levels in zip(model.continuous, model.levels, strict=True)
+    ]
+    blocks = [(name, part, own[a]) for a, (name, part) in enumerate(zip(model.names, parts, strict=True))]
+    for a, b in model.pairs:
+        product = np.einsum("ik,jl->ijkl", parts[a], parts[b]).reshape(len(parts[a]) * len(parts[b]), -1)
+        levels = (
+            [f"{p}:{q}" for p in own[a] for q in own[b]]
+            if not (model.continuous[a] and model.continuous[b])
+            else ["per unit"]
+        )
+        blocks.append((f"{model.names[a]}:{model.names[b]}", product, levels))
+    if model.opt_out:
+        blocks.append((_OPT_OUT, np.ones((1, 1)), ["none of these"]))
     rows: list[np.ndarray] = []
     labels: list[tuple[str, Any]] = []
     start = 0
-    for name, own, continuous, code in zip(model.names, model.levels, model.continuous, model.codes, strict=True):
-        part = np.ones((1, 1)) if continuous else code
+    for name, part, levels in blocks:
         wide = np.zeros((len(part), len(model.parameters)))
-        wide[:, start : start + code.shape[1]] = part
+        wide[:, start : start + part.shape[1]] = part
         rows.append(wide)
-        labels += [(name, "per unit")] if continuous else [(name, level) for level in own]
-        start += code.shape[1]
+        labels += [(name, level) for level in levels]
+        start += part.shape[1]
     return np.vstack(rows), pd.MultiIndex.from_tuples(labels, names=["attribute", "level"])
 
 
@@ -682,13 +790,14 @@ def _willingness(model: _Model, price: str, estimate: tuple[np.ndarray, np.ndarr
     of = index.get_level_values("attribute")
     rows: list[np.ndarray] = []
     labels: list[tuple[str, Any]] = []
+    paired = {model.names[a] for pair in model.pairs for a in pair}
     for name, own, continuous in zip(model.names, model.levels, model.continuous, strict=True):
         block = contrasts[of == name]
-        if name != price:
+        if name != price and name not in paired:
             rows += [block[0]] if continuous else list(block[1:] - block[0])
             labels += [(name, "per unit")] if continuous else [(name, level) for level in own[1:]]
     at = model.parameters.index(price)
-    change = np.array(rows)
+    change = np.array(rows).reshape(-1, len(beta))
     a, b = change @ beta, beta[at]
     var_a = np.einsum("ik,kl,il->i", change, covariance, change)
     cov_ab, var_b = change @ covariance[:, at], covariance[at, at]

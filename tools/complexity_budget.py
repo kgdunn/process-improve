@@ -84,6 +84,10 @@ BUDGET: dict[str, int] = {
     # `resolve_loop_settings`, taking `fit` under PLR0912.
     # 15: #1574, with C901 above.
     "PLR0912": 15,
+    # 54: #1649 gives `choice_design`, `choice_d_error` and `choice_analysis` the same two
+    # settings of the model, `interactions` and `opt_out`: each changes the part-worths
+    # estimated, so the design, its D-error and the fit must agree on them. Their private
+    # helpers stay under every threshold.
     # 51 (from 52): #1598 hands the staged analysis's subset search its second-order test as one function,
     # in place of the error variance and its degrees of freedom, which takes it under PLR0913.
     # 51: #978 gives the standalone `ellipse_coordinates` its `judged_rows`, the rows the
@@ -137,7 +141,7 @@ BUDGET: dict[str, int] = {
     # `select_n_components`' own. The width stops there: the function forms forward
     # `**kwargs`, and the implementation takes a settings dataclass, so the
     # signature is written once.
-    "PLR0913": 51,
+    "PLR0913": 54,
     # 25: #1105 moved batch_dtw's resampling onto the common time axis into a helper
     # DTWAligner shares, taking batch_dtw under PLR0915.
     # 26: TPLS.diagnose went under PLR0915, in #1028 (scores and deflation written over
