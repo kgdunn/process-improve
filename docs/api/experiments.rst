@@ -72,6 +72,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_mixture_of_mixtures
    :members: mixture_of_mixtures_design, crossed_scheffe_model, component_groups, blending_products, group_totals
 
+.. automodule:: process_improve.experiments.designs_mixture_blocks
+   :members: orthogonal_mixture_blocks, blocks_orthogonal
+
 .. automodule:: process_improve.experiments.designs_main_effects
    :members: main_effects_plan, pairwise_chi_square, least_chi_square, least_runs
 

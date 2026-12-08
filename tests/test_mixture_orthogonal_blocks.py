@@ -1,0 +1,182 @@
+"""Tests for mixture designs in orthogonal blocks (Box and Draper 2007, section 18.5)."""
+
+import itertools
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from process_improve.experiments.designs_mixture_blocks import blocks_orthogonal, orthogonal_mixture_blocks
+
+
+def _three_ingredient_determinant(a: float, b: float, c: float, u: float, v: float, w: float) -> float:
+    """Box and Draper's Eq. 18.5.2, |X'X| of Table 18.13."""
+    return 96 * (a - b) ** 4 * (b - c) ** 4 * (c - a) ** 4 * ((a * b + b * c + c * a) - (u * v + u * w + v * w)) ** 2
+
+
+class TestThreeComponents:
+    def test_the_search_finds_the_books_optimum(self) -> None:
+        """|X'X| is largest, 2.66872e-4, at a = 0, b = 0.16850, c = 0.83150 (p. 580)."""
+        found = orthogonal_mixture_blocks(3)
+        np.testing.assert_allclose(found["levels"], [0.0, 0.16850, 0.83150], atol=5e-5)
+        assert found["determinant"] == pytest.approx(2.668721e-4, rel=1e-6)
+        np.testing.assert_allclose(found["common_run"], [1 / 3] * 3)
+
+    def test_the_runs_are_table_18_13(self) -> None:
+        found = orthogonal_mixture_blocks(3, levels=[0.1, 0.2, 0.7], common_run=[0.2, 0.3, 0.5])
+        a, b, c = 0.1, 0.2, 0.7
+        expected = [[a, b, c], [b, c, a], [c, a, b], [0.2, 0.3, 0.5], [a, c, b], [b, a, c], [c, b, a], [0.2, 0.3, 0.5]]
+        np.testing.assert_allclose(found["design"][["x1", "x2", "x3"]].to_numpy(), expected)
+        assert found["design"]["Block"].tolist() == [1, 1, 1, 1, 2, 2, 2, 2]
+
+    @pytest.mark.parametrize(
+        ("levels", "common_run"),
+        [
+            ((0.0, 0.168, 0.832), (1 / 3, 1 / 3, 1 / 3)),
+            ((0.1, 0.2, 0.7), (0.2, 0.3, 0.5)),
+            ((0.3, 0.0, 0.7), (1, 0, 0)),
+        ],
+    )
+    def test_the_determinant_is_eq_18_5_2(self, levels: tuple, common_run: tuple) -> None:
+        found = orthogonal_mixture_blocks(3, levels=levels, common_run=common_run)
+        assert found["determinant"] == pytest.approx(_three_ingredient_determinant(*levels, *common_run), rel=1e-9)
+
+    def test_the_printed_levels_give_the_catalogued_determinant(self) -> None:
+        """At the printed b = 0.168, |X'X| is 2.668660e-4, just below the maximum."""
+        found = orthogonal_mixture_blocks(3, levels=[0, 0.168, 0.832])
+        assert found["determinant"] == pytest.approx(2.668660e-4, rel=1e-6)
+
+
+class TestFourComponents:
+    def test_the_search_finds_the_books_optimum(self) -> None:
+        """The best (a, b, c, d) is (0, 0, 0.240, 0.760), from Box and Draper's grid (p. 583)."""
+        found = orthogonal_mixture_blocks(4)
+        np.testing.assert_allclose(found["levels"], [0.0, 0.0, 0.24012, 0.75988], atol=5e-5)
+        assert found["determinant"] == pytest.approx(1.2397576e-6, rel=1e-6)
+        assert found["design"].groupby("Block").size().tolist() == [9, 9]
+        assert blocks_orthogonal(found["design"], "Block")
+
+    def test_the_rounded_levels(self) -> None:
+        """|X'X| = 1.23975522e-6 at 0.24 and 0.76, and 1.22346140e-6 at 1/4 and 3/4 (Design A1)."""
+        assert orthogonal_mixture_blocks(4, levels=[0, 0, 0.24, 0.76])["determinant"] == pytest.approx(
+            1.23975522e-6, rel=1e-8
+        )
+        assert orthogonal_mixture_blocks(4, levels=[0, 0, 0.25, 0.75])["determinant"] == pytest.approx(
+            1.22346140e-6, rel=1e-8
+        )
+
+    def test_four_of_the_twelve_orderings_fit_the_model(self) -> None:
+        """Of the twelve orderings of (0, 0, 0.24, 0.76), four are optimal and eight singular."""
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            found = [
+                orthogonal_mixture_blocks(4, levels=levels)["determinant"]
+                for levels in sorted(set(itertools.permutations((0, 0, 0.24, 0.76))))
+            ]
+        assert sum(value == pytest.approx(1.23975522e-6, rel=1e-8) for value in found) == 4
+        assert found.count(0.0) == 8
+        assert len(caught) == 8
+        assert "no unique fit" in str(caught[0].message)
+
+    def test_two_runs_repeat_in_both_blocks(self) -> None:
+        """The runs dcba and cdab are in both blocks (Table 18.16)."""
+        levels = [0.05, 0.15, 0.3, 0.5]
+        design = orthogonal_mixture_blocks(4, levels=levels)["design"]
+        for order in ("dcba", "cdab"):
+            run = [levels["abcd".index(letter)] for letter in order]
+            here = np.isclose(design[["x1", "x2", "x3", "x4"]].to_numpy(), run).all(axis=1)
+            assert design.loc[here, "Block"].tolist() == [1, 2]
+
+
+@pytest.mark.parametrize("n_components", [3, 4])
+def test_the_centroid_is_the_best_common_run(n_components: int) -> None:
+    best = orthogonal_mixture_blocks(n_components)
+    centroid = np.full(n_components, 1 / n_components)
+    for i, j in itertools.permutations(range(n_components), 2):
+        moved = centroid.copy()
+        moved[i] += 0.02
+        moved[j] -= 0.02
+        found = orthogonal_mixture_blocks(n_components, levels=best["levels"], common_run=moved)
+        assert found["determinant"] < best["determinant"]
+
+
+def test_named_components() -> None:
+    design = orthogonal_mixture_blocks(3, components=["flour", "water", "yeast"])["design"]
+    assert design.columns.tolist() == ["flour", "water", "yeast", "Block"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"n_components": 2}, "3 or 4 components"),
+        ({"n_components": 5}, "3 or 4 components"),
+        ({"n_components": True}, "3 or 4 components"),
+        ({"n_components": 3, "levels": [0.5, 0.5]}, "3 finite numbers"),
+        ({"n_components": 3, "levels": [-0.1, 0.5, 0.6]}, "none below 0"),
+        ({"n_components": 3, "levels": [np.nan, 0.5, 0.5]}, "finite numbers"),
+        ({"n_components": 3, "levels": [0.2, 0.2, 0.2]}, "add to 1"),
+        ({"n_components": 3, "levels": "abc"}, "must be 3 numbers"),
+        ({"n_components": 3, "levels": [0.5, "0.5", 0]}, "must be 3 numbers"),
+        ({"n_components": 3, "levels": [True, 0, 0]}, "must be 3 numbers"),
+        ({"n_components": 3, "common_run": [0.5, 0.6, 0]}, "common_run must add to 1"),
+        ({"n_components": 3, "components": ["a", "b"]}, "3 distinct names"),
+        ({"n_components": 3, "components": ["a", "a", "b"]}, "3 distinct names"),
+        ({"n_components": 3, "components": ["a", "b", "Block"]}, "none of them 'Block'"),
+        ({"n_components": 3, "components": "abc"}, "3 distinct names"),
+        ({"n_components": 3, "components": ["a", "b", 3]}, "3 distinct names"),
+    ],
+)
+def test_refusals(kwargs: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        orthogonal_mixture_blocks(**kwargs)
+
+
+class TestBlocksOrthogonal:
+    def test_a_quadratic_needs_equal_products_as_well(self) -> None:
+        """The pure blends and three centroids have equal means of x_i, not of x_i x_j."""
+        design = pd.DataFrame(
+            {
+                "x1": [1, 0, 0, 1 / 3, 1 / 3, 1 / 3],
+                "x2": [0, 1, 0, 1 / 3, 1 / 3, 1 / 3],
+                "x3": [0, 0, 1, 1 / 3, 1 / 3, 1 / 3],
+                "block": ["pure", "pure", "pure", "centroid", "centroid", "centroid"],
+            }
+        )
+        assert blocks_orthogonal(design, "block", model="scheffe_linear")
+        assert not blocks_orthogonal(design, "block")
+
+    def test_blocks_of_different_sizes(self) -> None:
+        """A block of the two squares' common run alone holds the design's means only by chance."""
+        found = orthogonal_mixture_blocks(3, levels=[0.1, 0.2, 0.7])["design"]
+        twice = pd.concat([found, found.assign(Block=3).iloc[[0, 1, 2]]], ignore_index=True)
+        assert not blocks_orthogonal(twice, "Block")
+        assert blocks_orthogonal(pd.concat([found, found.assign(Block=found["Block"] + 2)]), "Block")
+
+    def test_the_components_named_leave_other_columns_out(self) -> None:
+        found = orthogonal_mixture_blocks(3)["design"].assign(y=np.arange(8.0))
+        assert blocks_orthogonal(found, "Block", ["x1", "x2", "x3"])
+        with pytest.raises(ValueError, match="add to one total"):
+            blocks_orthogonal(found, "Block")
+
+    @pytest.mark.parametrize(
+        ("change", "args", "message"),
+        [
+            (None, ("Batch",), "no column 'Batch'"),
+            (None, ("Block", ["x1", "x9"]), "no column 'x9'"),
+            (None, ("Block", []), "at least one component"),
+            ({"Block": [1, 1, 1, np.nan, 2, 2, 2, 2]}, ("Block",), "missing label"),
+            ({"x1": ["a"] * 8}, ("Block",), "finite numbers only"),
+            ({"x1": [np.nan] * 8}, ("Block",), "finite numbers only"),
+        ],
+    )
+    def test_refusals(self, change: dict | None, args: tuple, message: str) -> None:
+        design = orthogonal_mixture_blocks(3)["design"]
+        if change is not None:
+            design = design.assign(**change)
+        with pytest.raises(ValueError, match=message):
+            blocks_orthogonal(design, *args)
+
+    def test_an_unknown_model(self) -> None:
+        with pytest.raises(ValueError, match="Unknown mixture model"):
+            blocks_orthogonal(orthogonal_mixture_blocks(3)["design"], "Block", model="cubic_spline")
