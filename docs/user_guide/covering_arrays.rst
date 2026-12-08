@@ -87,6 +87,21 @@ The bound is not always a run count that can be reached. Here ``safari`` runs on
 its four locales take four ``mac`` runs, and ``chrome`` and ``firefox`` need a ``mac`` run each.
 With four runs for the locales on each of the other two systems, 14 runs is the smallest array.
 
+The same combinations can be given as a rule that holds for the runs that cannot be made. The
+rule is checked on every combination of the levels it names, so it gives the same array:
+
+.. code-block:: python
+
+   same = covering_array(
+       levels, strength=2, disallowed=["browser == 'safari' and system != 'mac'"], random_state=0
+   )
+   print(same["design"].equals(design))
+   # True
+
+A rule compares factors with levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``) and joins the
+comparisons with ``and``, ``or`` and ``not``. Numeric levels can be compared by size, as in
+``"cores > 4 and memory < 8"``, and a list may hold both rules and combinations.
+
 Runs already made
 -----------------
 

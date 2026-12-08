@@ -18,6 +18,8 @@ MAX_TOOL_COMBINATIONS = 5000
 
 #: A factor's level, as JSON gives it.
 Level = StrictBool | StrictInt | FiniteFloat | str
+#: A disallowed combination: a mapping from factor to level, or a rule that holds for the runs that cannot be made.
+Disallowed = dict[str, Level] | Annotated[str, Field(max_length=500)]
 
 
 def combination_count(sizes: list[int], strength: int) -> int:
@@ -42,11 +44,13 @@ class CoveringArrayInput(BaseModel):
     strength: int = Field(
         2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least one run."
     )
-    disallowed: list[dict[str, Level]] | None = Field(
+    disallowed: list[Disallowed] | None = Field(
         None,
         max_length=100,
-        description="Combinations that cannot be run, each a mapping from factor to level: "
-        "[{'browser': 'safari', 'system': 'linux'}]. No run holds one.",
+        description="Combinations that cannot be run, each a mapping from factor to level, "
+        "[{'browser': 'safari', 'system': 'linux'}], or a rule that holds for the runs that cannot be made, "
+        "\"browser == 'safari' and system != 'mac'\" (comparisons ==, !=, <, <=, >, >= of factors with levels, "
+        "joined by and, or, not). No run holds one.",
     )
     existing_runs: list[dict[str, Level]] | None = Field(
         None,
@@ -76,8 +80,7 @@ class CoveringArrayInput(BaseModel):
                 "system": ["linux", "mac", "windows"], "locale": ["en", "de", "ja"]})``
 
     # "Safari only runs on the mac"
-        -> ``covering_array(..., disallowed=[{"browser": "safari", "system": "linux"},
-                {"browser": "safari", "system": "windows"}])``
+        -> ``covering_array(..., disallowed=["browser == 'safari' and system != 'mac'"])``
 
     # "We already ran these six configurations: what more is needed?"
         -> ``covering_array(..., existing_runs=[{"browser": "chrome", "system": "linux", "locale": "en"}, ...])``

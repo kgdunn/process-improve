@@ -37,6 +37,10 @@ possible.
 **Disallowed combinations.** A run never holds a disallowed combination. A combination of
 :math:`t` levels that no allowed run can hold, because it contains a disallowed one or because
 every completion of it does, is not counted.
+A rule such as ``"browser == 'safari' and system != 'mac'"`` is checked on every combination of
+the levels of the factors it names, and the combinations where it holds are disallowed. Each is
+first cut to the factors it needs: a factor is left out where the rule holds at each of its
+levels, so ``"a == 1 or b == 2"`` disallows ``a = 1`` with any ``b``, and ``b = 2`` with any ``a``.
 
 References
 ----------
@@ -73,6 +77,8 @@ _MAX_ORTHOGONAL_RUNS = 20_000
 #: The most levels the search for one allowed run tries. Disallowed pairs can pose a graph colouring, which
 #: no search solves fast in every case, so past this the search stops with an error.
 _MAX_SEARCH_TRIES = 20_000
+#: The most combinations of the levels of the factors one disallowed rule names; the rule is checked on each.
+_MAX_RULE_COMBINATIONS = 10_000
 #: The number of random completions a new run of the greedy array is chosen from.
 _N_COMPLETIONS = 20
 #: The annealing moves for one run count: this many for each cell of the array, up to the limit.
@@ -88,7 +94,7 @@ _COLD = 0.05
 def covering_array(
     levels: Mapping[str, Sequence[Hashable]],
     strength: int = 2,
-    disallowed: Sequence[Mapping[str, Hashable]] | None = None,
+    disallowed: Sequence[Mapping[str, Hashable] | str] | None = None,
     existing_runs: pd.DataFrame | None = None,
     random_state: int | np.random.Generator | None = None,
 ) -> dict[str, Any]:
@@ -102,9 +108,15 @@ def covering_array(
     strength : int, default 2
         The number of factors whose every combination of levels is in at least one run. With 2,
         every pair of levels of every two factors is covered.
-    disallowed : sequence of mapping, optional
+    disallowed : sequence of mapping or str, optional
         Combinations of levels that cannot be run together, each a mapping from factor to
-        level: ``[{"browser": "safari", "system": "linux"}]``. No run holds one.
+        level, ``{"browser": "safari", "system": "linux"}``, or a rule that holds for the runs
+        that cannot be made, ``"browser == 'safari' and system != 'mac'"``. No run holds one. A
+        rule compares factors with levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, and
+        arithmetic on numeric levels) and joins the comparisons with ``and``, ``or`` and
+        ``not``; a factor whose name is not a Python name is written in back-ticks. It names at
+        most as many factors as have 10,000 combinations of levels, and it must hold for some
+        of them and not for all.
     existing_runs : pandas.DataFrame, optional
         Runs already made, one column per factor. The array keeps them, first and in their
         order, and adds runs for the combinations they do not hold.
@@ -126,8 +138,9 @@ def covering_array(
     ------
     ValueError
         When an argument is not one of those above, when there are more than 2,000,000
-        combinations to cover, when ``disallowed`` leaves no run that is allowed, or when a run
-        of ``existing_runs`` holds a level that is not in ``levels`` or a disallowed combination.
+        combinations to cover, when ``disallowed`` leaves no run that is allowed or holds a rule
+        that cannot be read, or when a run of ``existing_runs`` holds a level that is not in
+        ``levels`` or a disallowed combination.
     TypeError
         When ``disallowed`` is not a list.
 
@@ -192,7 +205,7 @@ def combination_coverage(
     design: pd.DataFrame,
     strength: int = 2,
     levels: Mapping[str, Sequence[Hashable]] | None = None,
-    disallowed: Sequence[Mapping[str, Hashable]] | None = None,
+    disallowed: Sequence[Mapping[str, Hashable] | str] | None = None,
 ) -> float:
     """Return the fraction of the combinations of any ``strength`` factors' levels that the runs hold.
 
@@ -205,9 +218,10 @@ def combination_coverage(
     levels : mapping, optional
         The levels of each factor, by its name. The default is the levels found in ``design``,
         so a level that no run holds is not missed unless it is given here.
-    disallowed : sequence of mapping, optional
-        Combinations of levels that cannot be run together. A combination that no allowed run
-        can hold is not counted.
+    disallowed : sequence of mapping or str, optional
+        Combinations of levels that cannot be run together, each a mapping from factor to level
+        or a rule, as in :func:`covering_array`. A combination that no allowed run can hold is not
+        counted.
 
     Returns
     -------
@@ -499,15 +513,20 @@ def _factors(levels: object, at_least: int = 2) -> tuple[list[str], list[list[Ha
 
 
 def _coded(disallowed: object, names: list[str], values: list[list[Hashable]]) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Check the disallowed combinations; return the factors and the levels of each as numbers."""
+    """Check the disallowed combinations and rules; return the factors and the levels of each as numbers."""
     if disallowed is None:
         return []
-    if isinstance(disallowed, Mapping) or not isinstance(disallowed, Sequence):
-        raise TypeError("disallowed is a list of combinations, each a mapping from factor to level.")
+    if isinstance(disallowed, Mapping | str) or not isinstance(disallowed, Sequence):
+        raise TypeError("disallowed is a list of combinations, each a mapping from factor to level or a rule.")
     coded = []
     for combination in disallowed:
+        if isinstance(combination, str):
+            coded += _ruled(combination, names, values)
+            continue
         if not isinstance(combination, Mapping) or not combination:
-            raise ValueError(f"Each disallowed combination is a mapping from factor to level. Got {combination!r}.")
+            raise ValueError(
+                f"Each disallowed combination is a mapping from factor to level, or a rule. Got {combination!r}."
+            )
         for name, level in combination.items():
             if name not in names or _place(values[names.index(name)], level) is None:
                 raise ValueError(
@@ -519,6 +538,68 @@ def _coded(disallowed: object, names: list[str], values: list[list[Hashable]]) -
             (np.array(factors), np.array([_place(values[column], combination[names[column]]) for column in factors]))
         )
     return coded
+
+
+def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return the combinations a rule disallows: those of the levels of the factors it names, where it holds.
+
+    Each is cut to the fewest factors: a factor is left out where the rule holds at each of its levels, so
+    ``"a == 1 or b == 2"`` gives ``{a: 1}`` and ``{b: 2}``, which hold for any level of the other factor.
+    """
+    # The workbench's expression language is walked, never run as Python; imported here, as its package is large.
+    from process_improve.workbench._expressions import Expression  # noqa: PLC0415
+
+    try:
+        expression = Expression(rule, None)
+    except ValueError as err:
+        raise ValueError(
+            f"The disallowed rule {rule!r} cannot be read: {err} A rule compares factors with levels (==, !=, <, <=, "
+            ">, >=), and joins the comparisons with and, or, not."
+        ) from None
+    unknown = [name for name in expression.columns if name not in names]
+    if unknown:
+        raise ValueError(f"The disallowed rule {rule!r} names {unknown[0]!r}, which is not a factor.")
+    if not expression.columns:
+        raise ValueError(f"The disallowed rule {rule!r} names no factor.")
+    factors = sorted({names.index(name) for name in expression.columns})
+    sizes = [len(values[column]) for column in factors]
+    if math.prod(sizes) > _MAX_RULE_COMBINATIONS:
+        raise ValueError(
+            f"The disallowed rule {rule!r} names factors with {math.prod(sizes):,} combinations of levels, more "
+            f"than the {_MAX_RULE_COMBINATIONS:,} it can be checked on. Split it into rules that name fewer factors."
+        )
+    table = pd.DataFrame(
+        list(itertools.product(*(values[column] for column in factors))), columns=[names[c] for c in factors]
+    )
+    try:
+        holds = expression.evaluate(table)
+    except TypeError as err:
+        raise ValueError(f"The disallowed rule {rule!r} compares levels that cannot be compared: {err}.") from None
+    if not pd.api.types.is_bool_dtype(holds):
+        raise ValueError(f'The disallowed rule {rule!r} is not a condition. Write one such as "a == 1 and b > 2".')
+    grid = holds.to_numpy(dtype=bool).reshape(sizes)
+    if not grid.any() or grid.all():
+        raise ValueError(
+            f"The disallowed rule {rule!r} holds for {'every' if grid.all() else 'no'} combination of the levels of "
+            f"{', '.join(names[column] for column in factors)}. Check the levels it names."
+        )
+    return _fewest_factors(grid, factors)
+
+
+def _fewest_factors(grid: np.ndarray, factors: list[int]) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return combinations that hold every place where ``grid`` is True, and no other, each with the fewest factors.
+
+    A combination starts as one place and leaves out each factor in turn where ``grid`` holds at all its levels.
+    """
+    combinations = set()
+    for place in np.argwhere(grid):
+        index: list[int | slice] = list(place)
+        for position in range(len(factors)):
+            wider = [*index[:position], slice(None), *index[position + 1 :]]
+            if grid[tuple(wider)].all():
+                index = wider
+        combinations.add(tuple((factors[i], int(at)) for i, at in enumerate(index) if not isinstance(at, slice)))
+    return [(np.array([f for f, _ in held]), np.array([at for _, at in held])) for held in sorted(combinations)]
 
 
 def _place(column: list[Hashable], level: object) -> int | None:

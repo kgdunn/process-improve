@@ -149,6 +149,79 @@ def test_the_search_keeps_to_the_allowed_runs() -> None:
     assert_covers(result["design"], levels, 2, disallowed)
 
 
+NOT_TOGETHER_RULES = [
+    "browser == 'safari' and system != 'mac'",
+    "system == 'linux' and locale == 'ja' and screen == 'small'",
+]
+
+
+def test_rules_disallow_the_combinations_they_hold_for() -> None:
+    """The rules that say what NOT_TOGETHER lists give its combinations, and so the same array (#1553)."""
+    as_rules = covering_array(BROWSERS, disallowed=NOT_TOGETHER_RULES, random_state=1)
+    as_combinations = covering_array(BROWSERS, disallowed=NOT_TOGETHER, random_state=1)
+    pd.testing.assert_frame_equal(as_rules["design"], as_combinations["design"])
+    assert_covers(as_rules["design"], BROWSERS, 2, NOT_TOGETHER)
+    mixed = [NOT_TOGETHER_RULES[0], NOT_TOGETHER[2]]
+    assert combination_coverage(as_rules["design"], 2, BROWSERS, mixed) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("rule", "holds"),
+    [
+        ("x0 + x1 > 3", lambda run: run.x0 + run.x1 > 3),
+        ("x0 == 1 or x1 == 2", lambda run: run.x0 == 1 or run.x1 == 2),
+        ("not (x0 < 2 and x2 != 0)", lambda run: not (run.x0 < 2 and run.x2 != 0)),
+        ("x0 * x1 >= x2 + 2 and x3 != 1", lambda run: run.x0 * run.x1 >= run.x2 + 2 and run.x3 != 1),
+    ],
+)
+def test_a_rule_disallows_where_it_holds_with_the_fewest_factors(rule: str, holds: object) -> None:
+    """A run of the full factorial holds a combination of the rule's exactly where the rule holds.
+
+    No factor of a combination can be left out without taking in a run where the rule does not hold.
+    """
+    levels = numbered(4, 3)
+    full = pd.DataFrame(list(itertools.product(*levels.values())), columns=list(levels))
+    expected = full.apply(holds, axis=1).to_numpy()
+    combinations = module._coded([rule], list(levels), list(levels.values()))
+    runs = full.to_numpy()
+    held = np.zeros(len(full), bool)
+    for factors, levels_held in combinations:
+        held |= (runs[:, factors] == levels_held).all(axis=1)
+        for left_out in range(len(factors)):
+            kept = np.delete(np.arange(len(factors)), left_out)
+            wider = (runs[:, factors[kept]] == levels_held[kept]).all(axis=1)
+            assert not expected[wider].all()
+    np.testing.assert_array_equal(held, expected)
+    if rule == "x0 == 1 or x1 == 2":
+        assert [(f.tolist(), h.tolist()) for f, h in combinations] == [([0], [1]), ([1], [2])]
+
+
+def test_a_rule_names_a_factor_in_back_ticks() -> None:
+    levels = {"cpu cores": [1, 2, 4, 8], "system": ["linux", "mac"], "disk": ["ssd", "hdd"]}
+    result = covering_array(levels, disallowed=["`cpu cores` > 2 and system == 'mac'"], random_state=0)
+    assert_covers(result["design"], levels, 2, [{"cpu cores": 4, "system": "mac"}, {"cpu cores": 8, "system": "mac"}])
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ("x0 > 'a'", "The disallowed rule \"x0 > 'a'\" compares levels that cannot be compared"),
+        ("x0 + 1", "is not a condition"),
+        ("x0 == 10", "holds for no combination of the levels of x0. Check the levels it names"),
+        ("x0 >= 0 or x1 >= 0", "holds for every combination of the levels of x0, x1"),
+        ("x9 == 0", "names 'x9', which is not a factor"),
+        ("1 > 0", "names no factor"),
+        ("__import__('os')", "cannot be read: .* A rule compares factors with levels"),
+        ("x0 ==", "cannot be read"),
+        ("x0 + x1 + x2 + x3 + x4 > 5", "100,000 combinations of levels, more than the 10,000"),
+    ],
+)
+def test_rules_that_are_refused(rule: str, message: str) -> None:
+    """A rule that cannot be read, cannot be checked, or disallows nothing or everything is refused, with why."""
+    with pytest.raises(ValueError, match=message):
+        covering_array(numbered(5, 10), disallowed=[rule])
+
+
 def test_the_levels_are_the_callers_own() -> None:
     """The design holds the levels as they were given, and the same seed gives the same design."""
     first = covering_array(BROWSERS, 2, random_state=11)["design"]
@@ -610,6 +683,17 @@ def test_the_tool_builds_a_covering_array_that_keeps_the_runs_made() -> None:
     assert_covers(design, BROWSERS, 2, NOT_TOGETHER)
     assert result["design"][:2] == BROWSER_RUNS[:2]
     assert result["n_runs"] == len(design) >= result["lower_bound"]
+
+
+def test_the_tools_take_rules() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    result = execute_tool_call("covering_array", {"levels": BROWSERS, "disallowed": NOT_TOGETHER_RULES})
+    assert_covers(pd.DataFrame(result["design"]), BROWSERS, 2, NOT_TOGETHER)
+    checked = {"runs": result["design"], "levels": BROWSERS, "disallowed": [NOT_TOGETHER_RULES[0], NOT_TOGETHER[2]]}
+    assert execute_tool_call("combination_coverage", checked)["coverage"] == 1.0
+    refused = execute_tool_call("covering_array", {"levels": BROWSERS, "disallowed": ["browser == 'opera'"]})
+    assert "holds for no combination of the levels of browser" in refused["error"]
 
 
 def test_the_tool_refuses_more_combinations_than_it_covers() -> None:
