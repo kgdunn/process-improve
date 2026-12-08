@@ -14,6 +14,7 @@ from scipy import stats
 from process_improve.experiments import Factor, fit_gaussian_process, suggest_next_runs
 from process_improve.experiments import expected_improvement as ei
 from process_improve.experiments.region import DesignRegion
+from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
 
 FACTORS = [Factor(name="x1", low=-5.0, high=10.0), Factor(name="x2", low=0.0, high=15.0)]
@@ -193,6 +194,18 @@ def test_in_a_batch_a_believed_run_inside_the_limits_becomes_the_best_to_improve
     assert (found.runs["within_limits"] > 0.5).all()
 
 
+@pytest.mark.parametrize("beyond", [1.01, 1.05])
+def test_a_limit_far_beyond_the_runs_is_sought_the_same_from_either_side(beyond):
+    """The limits x >= beyond and -x <= -beyond are one: both send the run to the top of the range."""
+    runs = costed([0.0, 0.1, 0.2, 0.3, 0.4]).assign(down=lambda d: -d["x"])
+    up = suggest_next_runs(X_ONLY, runs, "y", noise=False, response_limits={"cost": (beyond, None)}).runs
+    down = suggest_next_runs(X_ONLY, runs, "y", noise=False, response_limits={"down": (None, -beyond)}).runs
+    assert up["x"].iloc[0] == pytest.approx(1.0, abs=1e-3)
+    assert down["x"].iloc[0] == pytest.approx(up["x"].iloc[0])
+    assert up["within_limits"].iloc[0] == pytest.approx(down["within_limits"].iloc[0])
+    assert 0.0 < up["within_limits"].iloc[0] < 1e-10
+
+
 def test_with_a_noise_term_a_run_meets_the_limits_by_its_predicted_means():
     runs = pd.concat([costed([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])] * 2, ignore_index=True)
     found = suggest_next_runs(X_ONLY, runs, "y", response_limits={"cost": (None, 0.5)})
@@ -214,11 +227,18 @@ def test_with_a_noise_term_a_run_meets_the_limits_by_its_predicted_means():
         ({"cost": (True, 1.0)}, "finite numbers with low below high"),
         ({"cost": 0.4}, r"response_limits\['cost'\] = 0.4"),
         ({"cost": (0.0, 0.5, 1.0)}, "finite numbers with low below high"),
+        ({"cost": (10**400, None)}, "finite numbers with low below high"),
+        ({1: (0.0, None)}, "response_limits names 1"),
+        ([("cost", (0.0, None))], "response_limits maps each limited response"),
+        ({"flat": (0.0, None)}, r"response_limits\['flat'\]: its column needs a number at every run, and must vary"),
+        ({"gap": (0.0, None)}, r"response_limits\['gap'\]: its column needs a number at every run"),
     ],
 )
 def test_response_limits_it_cannot_work_with_are_refused_in_a_sentence(limits, refusal):
+    runs = costed([0.0, 0.5, 1.0]).assign(predicted=0.0, flat=99.0, gap=[1.0, np.nan, 2.0])
+    runs[1] = runs["x"]
     with pytest.raises(ValueError, match=refusal):
-        suggest_next_runs(X_ONLY, costed([0.0, 0.5, 1.0]).assign(predicted=0.0), "y", response_limits=limits)
+        suggest_next_runs(X_ONLY, runs, "y", response_limits=limits)
 
 
 # --------------------------------------------------------------------------- the tool an agent calls
@@ -275,6 +295,16 @@ def test_the_tool_holds_another_response_inside_its_limits():
     assert never["best"] is None
     assert never["improvement_ratio"] is None
     assert never["little_to_gain"] is False
+
+
+def test_the_tool_takes_a_limit_as_a_list_of_two_and_three_limits_at_most():
+    """A pair is a list of two (no tuple schema), and a fourth limit is refused before any model is fitted."""
+    from process_improve.experiments._tools.suggest_next_runs import SuggestNextRunsInput
+
+    assert "prefixItems" not in str(SuggestNextRunsInput.model_json_schema())
+    limits = {name: [None, 0] for name in ("a", "b", "c", "d")}
+    with pytest.raises(ToolInputInvalidError, match="at most 3 items"):
+        execute_tool_call("suggest_next_runs", _tool_input(response_limits=limits))
 
 
 def test_the_tool_seeks_a_target_and_refuses_one_without_its_value():

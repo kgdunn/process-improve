@@ -35,6 +35,7 @@ them is most likely.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from numbers import Real
 from typing import TYPE_CHECKING
@@ -42,6 +43,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 from scipy import stats
+from scipy.special import log_ndtr
 
 from process_improve._random import check_random_state
 from process_improve.experiments.factor import FactorType
@@ -49,7 +51,7 @@ from process_improve.experiments.gaussian_process import GaussianProcessFit, fit
 from process_improve.experiments.region import DesignRegion
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Sequence
 
     from process_improve.experiments.factor import Factor
 
@@ -77,12 +79,15 @@ class SuggestedRuns:
         One row per run, in the order to make them: each factor in its own units, the
         ``predicted`` output there, its ``std_error`` and the ``expected_improvement``. With
         ``response_limits``, also each limited response's prediction, under its own name, and
-        ``within_limits``, the probability that every one falls inside its limits; the
+        ``within_limits``, the probability that the mean of every one falls inside its limits,
+        each taken as independent and normal with its model's prediction and standard error; the
         expected improvement is then already multiplied by it.
     best : float
         The best so far that each run is to improve on: for a target, the output closest to it.
-        With ``response_limits``, the best among the runs that meet them; NaN while none does, and
-        then the expected improvement and the improvement ratio are NaN too.
+        With ``response_limits``, the best among the runs that meet them (by their predicted means,
+        with a noise term). NaN while none does: the improvement ratio is then NaN, and so is the
+        expected improvement of each run chosen before one is believed to meet them, each of
+        which goes where meeting them is most likely.
     improvement_ratio : float
         The first run's expected improvement over the size of the best so far (over the range
         of the outputs when the best is 0); for a target, over the best's distance from it.
@@ -108,7 +113,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     region: DesignRegion | None = None,
     n_runs: int = 1,
     noise: bool = True,
-    response_limits: Mapping[str, tuple[float | None, float | None]] | None = None,
+    response_limits: Mapping[str, Sequence[float | None]] | None = None,
     random_state: int | np.random.Generator | None = 42,
 ) -> SuggestedRuns:
     """Propose the next runs: where the expected improvement over the best result so far is largest.
@@ -150,8 +155,10 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     ValueError
         If a factor is not numeric, the goal is not one of :data:`GOALS` or a target goal has no
         finite ``target`` (or another goal has one), a factor or the
-        response is not a column of ``runs``, ``n_runs`` is out of range, a response limit is not
-        a pair of numbers with the low below the high, or a model cannot be fitted (see
+        response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
+        a mapping, names the response, a factor, an output column or no column of ``runs``, names a
+        column with a missing value or one value throughout, or gives a limit that is not a pair of
+        numbers with the low below the high, or a model cannot be fitted (see
         :func:`fit_gaussian_process`).
 
     Examples
@@ -191,14 +198,15 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         scale = (least if goal == "target" else abs(best)) or float(np.ptp(runs[response].to_numpy(dtype=float)))
     chosen, model = [], fit
     for _ in range(n_runs):
-        setting, gain = _best_setting(_Score(model, limits, least, aim), factors, region, rng)
+        score = _Score(model, limits, least, aim)
+        setting, best_score = _best_setting(score, factors, region, rng)
         predicted = model.predict(setting)
-        inside, outputs = limits.probability(setting)
+        log_inside, outputs = limits.log_probability(setting)
         chosen.append(
             setting.assign(
                 **predicted[["predicted", "std_error"]],
-                expected_improvement=gain if least is not None else float("nan"),
-                **({**outputs, "within_limits": inside} if bounds else {}),
+                expected_improvement=score.reported(best_score),
+                **({**outputs, "within_limits": np.exp(log_inside)} if bounds else {}),
             )
         )
         # The kriging believer: the run is taken to give its prediction, which joins the runs and may be the new
@@ -220,7 +228,7 @@ def _check(
     goal: str,
     n_runs: int,
     target: float | None,
-    response_limits: Mapping[str, tuple[float | None, float | None]] | None,
+    response_limits: Mapping[str, Sequence[float | None]] | None,
 ) -> dict[str, tuple[float, float]]:
     """Refuse what :func:`suggest_next_runs` cannot work with, each in a sentence; return the response limits.
 
@@ -242,6 +250,9 @@ def _check(
     if not (isinstance(n_runs, int) and 1 <= n_runs <= MAX_RUNS):
         msg = f"n_runs={n_runs!r}: propose 1 to {MAX_RUNS} runs."
         raise ValueError(msg)
+    if response_limits is not None and not isinstance(response_limits, Mapping):
+        msg = f"response_limits maps each limited response to its (low, high). Got {response_limits!r}."
+        raise ValueError(msg)
     return {name: _limit(name, pair, runs, response, factors) for name, pair in (response_limits or {}).items()}
 
 
@@ -251,14 +262,19 @@ _OUTPUTS = ("predicted", "std_error", "expected_improvement", "within_limits")
 
 def _limit(name: str, pair: object, runs: pd.DataFrame, response: str, factors: list[Factor]) -> tuple[float, float]:
     """Return one response's limits as (low, high), a missing side infinite; refuse them in a sentence."""
-    if name == response or name in _OUTPUTS or name in {f.name for f in factors} or name not in runs.columns:
+    taken = name == response or name in _OUTPUTS or name in {f.name for f in factors}
+    if not isinstance(name, str) or taken or name not in runs.columns:
         msg = (
             f"response_limits names {name!r}: name another response, a column of the runs, not the response "
             f"improved, a factor or one of {list(_OUTPUTS)}."
         )
         raise ValueError(msg)
+    values = pd.to_numeric(runs[name], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(values).all() or np.ptp(values) == 0:
+        msg = f"response_limits[{name!r}]: its column needs a number at every run, and must vary, to be modelled."
+        raise ValueError(msg)
     sides = tuple(pair) if isinstance(pair, tuple | list) else ()
-    finite = [isinstance(s, Real) and not isinstance(s, bool) and math.isfinite(s) for s in sides if s is not None]
+    finite = [_finite(side) for side in sides if side is not None]
     if len(sides) != 2 or not finite or not all(finite) or (None not in sides and not sides[0] < sides[1]):
         msg = (
             f"response_limits[{name!r}] = {pair!r}: give (low, high), finite numbers with low below high, "
@@ -269,6 +285,27 @@ def _limit(name: str, pair: object, runs: pd.DataFrame, response: str, factors: 
     return (-np.inf if low is None else float(low)), (np.inf if high is None else float(high))
 
 
+def _finite(value: object) -> bool:
+    """Say whether a value is a finite real number, and not a boolean."""
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
+
+
+def _log_inside(low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """Return log P(low <= Z <= high) for a standard normal Z, accurate far into either tail.
+
+    Above the mean the interval is reflected below it, so that the difference is of two small numbers
+    rather than of two numbers close to 1, which rounds to 0 some 8 standard errors out.
+    """
+    upper = low > 0
+    near, far = np.where(upper, -high, low), np.where(upper, -low, high)
+    log_far = log_ndtr(far)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return log_far + np.log1p(-np.exp(log_ndtr(near) - log_far))
+
+
 @dataclass(frozen=True)
 class _Limits:
     """The responses held inside limits: a Gaussian process of each, and its (low, high)."""
@@ -276,21 +313,21 @@ class _Limits:
     fits: dict[str, GaussianProcessFit]
     bounds: dict[str, tuple[float, float]]
 
-    def probability(self, points: pd.DataFrame) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-        """Return the probability that every limited response is inside its limits at each point, and each prediction.
+    def log_probability(self, points: pd.DataFrame) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """Return the log of the probability that every limited mean is inside its limits at each point, and each.
 
-        The responses are taken as independent, each normal with its model's prediction and standard error.
+        The means are taken as independent, each normal with its model's prediction and standard error.
         """
-        inside, predicted = np.ones(len(points)), {}
+        log_inside, predicted = np.zeros(len(points)), {}
         for name, fit in self.fits.items():
             found = fit.predict(points)
             mean, spread = found["predicted"].to_numpy(), found["std_error"].to_numpy()
             low, high = self.bounds[name]
             with np.errstate(divide="ignore", invalid="ignore"):
-                chance = stats.norm.cdf((high - mean) / spread) - stats.norm.cdf((low - mean) / spread)
-            inside *= np.where(spread > 0, chance, (low <= mean) & (mean <= high))
+                chance = _log_inside((low - mean) / spread, (high - mean) / spread)
+            log_inside += np.where(spread > 0, chance, np.where((low <= mean) & (mean <= high), 0.0, -np.inf))
             predicted[name] = mean
-        return inside, predicted
+        return log_inside, predicted
 
     def met(self, points: pd.DataFrame, outputs: pd.DataFrame | None) -> np.ndarray:
         """Say which points have every limited response inside its limits: its ``outputs``, else its prediction."""
@@ -313,7 +350,8 @@ class _Limits:
 class _Score:
     """What a setting is judged by: its expected improvement times the chance it meets the limits.
 
-    While no run meets them, ``least`` is None and the chance alone judges it.
+    While no run meets them, ``least`` is None and the chance alone judges it. With limits the score is a
+    logarithm, so that settings far from meeting them are still ranked rather than all tied at 0.
     """
 
     fit: GaussianProcessFit
@@ -323,11 +361,21 @@ class _Score:
 
     def __call__(self, points: pd.DataFrame) -> np.ndarray:
         """Return each point's score."""
-        inside = self.limits.probability(points)[0]
+        log_inside = self.limits.log_probability(points)[0]
         if self.least is None:
-            return inside
+            return log_inside
         found = self.fit.predict(points)
-        return self.aim.improvement(found["predicted"].to_numpy(), found["std_error"].to_numpy(), self.least) * inside
+        gain = self.aim.improvement(found["predicted"].to_numpy(), found["std_error"].to_numpy(), self.least)
+        if not self.limits.fits:
+            return gain
+        with np.errstate(divide="ignore"):
+            return np.log(gain) + log_inside
+
+    def reported(self, score: float) -> float:
+        """Return a score as the expected improvement a run reports: NaN while no run meets the limits."""
+        if self.least is None:
+            return float("nan")
+        return score if not self.limits.fits else math.exp(score)
 
 
 @dataclass(frozen=True)

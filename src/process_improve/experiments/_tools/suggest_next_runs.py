@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +13,12 @@ from process_improve.tool_spec import clean, tool_spec
 
 #: The most runs the model is fitted to: its cost grows with the cube of the runs, about 3 s at 200.
 MAX_TOOL_RUNS = 200
+
+#: The most responses held inside limits: each is a model of its own, fitted and searched as the response is.
+MAX_TOOL_LIMITS = 3
+
+#: A response's limits, [low, high], null for no limit on that side.
+_Limit = Annotated[list[float | None], Field(min_length=2, max_length=2)]
 
 #: Below this improvement ratio little is left to gain, and confirmation runs are the next step (Jones et al., 1998).
 LITTLE_TO_GAIN = 0.01
@@ -61,11 +67,13 @@ class SuggestNextRunsInput(BaseModel):
             "the same output at the same inputs."
         ),
     )
-    response_limits: dict[str, tuple[float | None, float | None]] | None = Field(
+    response_limits: dict[str, _Limit] | None = Field(
         None,
+        max_length=MAX_TOOL_LIMITS,
         description=(
             "Other responses to hold inside limits while response_column improves: each a column of runs, mapped "
-            "to [low, high], null for no limit on that side. Example: {'Purity': [98, null]}."
+            f"to [low, high], null for no limit on that side; at most {MAX_TOOL_LIMITS}. Example: "
+            "{'Purity': [98, null]}."
         ),
     )
     random_state: int = Field(42, description="Seed for the candidate settings and the model's fit.")
@@ -84,9 +92,10 @@ class SuggestNextRunsInput(BaseModel):
         "'little_to_gain' (true below 1%: then make confirmation runs at the best settings instead), and the "
         "model's 'theta' and 'noise_ratio'. The loop: make the runs, append them with their results to runs, "
         "and call again. Every run keeps the factors' ranges and the constraints. With response_limits each run "
-        "also has each limited response's prediction and 'within_limits', the probability that all are inside "
-        "their limits, by which its expected improvement is multiplied; 'best' is the best run that meets them, "
-        "and null (with the ratio) while none does, when the runs go where meeting them is most likely."
+        "also has each limited response's prediction and 'within_limits', the probability that all their means "
+        "are inside their limits, by which its expected improvement is multiplied; 'best' is the best run that "
+        "meets them, and null (with the ratio) while none does. Until a run is believed to meet them, a run goes "
+        "where meeting them is most likely, and its expected improvement is null."
     ),
     input_model=SuggestNextRunsInput,
     rng={"uses_rng": True, "seed_param": "random_state", "default_seed": 42},
