@@ -3,7 +3,7 @@
 """The sequential method of response surfaces: a path of steepest ascent, and the next design on it (#798).
 
 A first design finds the direction in which the response improves. The experimenter steps along it,
-runs a few settings on the path, and centers the next design on the best of them. Two functions set
+runs a few settings on the path, and centers the next design on the best of them. Three functions set
 that out from a fitted model:
 
 - :func:`steepest_path` steps along the steepest ascent (or descent) as sources set it out: a round
@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+from scipy.linalg import null_space
 from scipy.optimize import nnls
 
 from process_improve.experiments.designs import generate_design
@@ -132,15 +133,18 @@ def steepest_path(
         - ``legs``: the straight pieces of the path, one without ``constraints``. Each has its
           ``start`` (``coded`` and ``actual``); its ``direction`` in coded units, which the
           leg follows as ``start + theta * direction``; the ``limits`` it runs along, each with
-          its ``normal`` (the coefficients, in coded units, of the limit written as ``<=``) and
-          the ``multiple`` of it taken from the gradient to give the ``direction``; and
+          its ``normal`` (the coefficients, in coded units, of the limit written as ``<=``, or
+          of ``L - R`` for an equality ``L == R``) and the ``multiple`` of it taken from the
+          gradient to give the ``direction`` (of either sign for an equality, which every leg
+          runs along, so lists); and
           ``theta_end``, ``end`` and ``meets``: the multiple at which it meets its next limits,
           where, and which (``None``, ``None`` and ``[]`` for a leg that goes on).
         - ``end``: where the path stops (``coded`` and ``actual``), or ``None`` when it goes on.
         - ``steps``: one row per step, with its ``step`` number, its ``coded`` settings, its
           ``actual`` settings when the model has its coding, its ``predicted_response``, its
-          ``leg`` and its ``theta`` on that leg (on the first, the multiple of the gradient that
-          Box and Draper write the path in). A path that stops holds the steps before its end.
+          ``leg`` and its ``theta`` on that leg (on a first leg that runs along no limit, the
+          multiple of the gradient that Box and Draper write the path in). A path that stops holds
+          the steps before its end.
 
         The intervals on the predictions need the fit itself: pass the coded settings of the
         steps as ``new_points`` to ``analyze_experiment(..., analysis_type="prediction")``.
@@ -188,8 +192,8 @@ def steepest_path(
             "improves it fastest."
         )
     way = slopes if goal == "maximize" else -slopes
-    texts, normals, bounds = _limits([] if constraints is None else constraints, names, ranges)
-    legs = _legs(start, way, normals, bounds)
+    texts, normals, bounds, equal = _limits([] if constraints is None else constraints, names, ranges)
+    legs = _legs(start, way, (normals, bounds, equal), texts)
     first = legs[0]
     lead, increment = _increment(first.direction, step, names, ranges)
     evaluate = _build_model_evaluator(model["coefficients"], names)
@@ -318,9 +322,9 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
     ----------
     path : dict
         A path from :func:`steepest_path`. Its legs go on past its last step, as the path does.
-    run : dict
+    run : dict or pandas.Series
         A setting of every factor of the path, in its own units (actual units when the path has the
-        coding, else coded units).
+        coding, else coded units). Other entries, such as the response, are not read.
 
     Returns
     -------
@@ -329,14 +333,15 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
           on the path.
         - ``nearest``: that point, ``coded`` and, with the coding, ``actual``.
         - ``leg`` and ``theta``: the leg the point is on, and its multiple there, as the path's
-          ``steps`` give them (on the first leg, the multiple of the gradient).
+          ``steps`` give them; a point where two legs join is on the first of them.
         - ``step``: the point's distance along the path from the base, in steps: 2.0 is step 2, and
           a fraction lies between two steps.
 
     Raises
     ------
     ValueError
-        If ``run`` leaves out a factor of the path or names one the path does not hold.
+        If ``run`` leaves out a factor of the path, or gives one a setting that is not a finite
+        number.
 
     Examples
     --------
@@ -362,8 +367,16 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
     missing = [name for name in names if name not in run]
     if missing:
         raise ValueError(f"run leaves out {missing}: give a setting of every factor of the path, {names}.")
+    settings = {name: run[name] for name in names}
+    bad = {
+        name: value
+        for name, value in settings.items()
+        if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(value)
+    }
+    if bad:
+        raise ValueError(f"run must give each factor of the path a finite number; got {bad}.")
     ranges = path.get("factor_ranges") or {}
-    at = _coded(run, names, ranges)
+    at = _coded(settings, names, ranges)
     best: tuple[float, int, float, np.ndarray, float] | None = None
     along = 0.0  # the length of the path before each leg
     for index, leg in enumerate(path["legs"]):
@@ -373,7 +386,7 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
         nearest = start + theta * direction
         distance = float(np.linalg.norm(at - nearest))
         size = float(np.linalg.norm(direction))
-        if best is None or distance < best[0]:
+        if best is None or distance < best[0] - _ON_LIMIT * (1.0 + best[0]):  # at a joint, the first leg
             best = (distance, index, theta, nearest, along + theta * size)
         if leg["theta_end"] is not None:
             along += leg["theta_end"] * size
@@ -385,12 +398,15 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
 
 def _limits(
     constraints: list[str], names: list[str], ranges: Mapping[str, Mapping[str, float]]
-) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Return linear limits as rows ``normal @ x <= bound`` in coded units, each with the text it came from."""
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """Return linear limits as rows ``normal @ x <= bound`` in coded units, each with the text it came from.
+
+    An equality is one row, ``normal @ x == bound``, which the last array marks.
+    """
     if not isinstance(constraints, list) or not all(isinstance(text, str) for text in constraints):
         raise ValueError(f"constraints must be a list of linear limits, as ['A + B <= 10']; got {constraints!r}.")
     if not constraints:  # a coding with low above high makes no region, and needs none
-        return [], np.zeros((0, len(names))), np.zeros(0)
+        return [], np.zeros((0, len(names))), np.zeros(0), np.zeros(0, dtype=bool)
     ends = {
         name: (float(ranges[name]["low"]), float(ranges[name]["high"])) if name in ranges else (-1.0, 1.0)
         for name in names
@@ -399,20 +415,23 @@ def _limits(
     region = DesignRegion(factors, [_two_sided(text) for text in constraints])
     centre = np.array([(low + high) / 2.0 for low, high in ends.values()])
     half = np.array([(high - low) / 2.0 for low, high in ends.values()])
-    texts, normals, bounds = [], [], []
+    texts: list[str] = []
+    normals, bounds, equal = [], [], []
     for text, form in zip(constraints, region.linear_forms(), strict=True):
         # The path leaves the box, so a limit linear over the box only (abs(A) with A above 0) is not one.
         if form is None or not _linear_by_its_syntax(text):
             raise ValueError(f"The path turns along linear limits only; {text!r} is not one.")
         coefficients, low, high = form
         actual = np.array([coefficients.get(name, 0.0) for name in names])
+        same = low is not None and low == high
         # In coded units, sum(c * X) = sum(c * centre) + sum(c * half * x).
-        for sign, bound in ((1.0, high), (-1.0, low)):
+        for sign, bound in ((1.0, high),) if same else ((1.0, high), (-1.0, low)):
             if bound is not None:
                 texts.append(text)
                 normals.append(sign * actual * half)
                 bounds.append(sign * (bound - actual @ centre))
-    return texts, np.reshape(normals, (len(normals), len(names))), np.array(bounds)
+                equal.append(same)
+    return texts, np.reshape(normals, (len(normals), len(names))), np.array(bounds), np.array(equal, dtype=bool)
 
 
 def _two_sided(text: str) -> str:
@@ -424,7 +443,9 @@ def _two_sided(text: str) -> str:
         body = ast.parse(text, mode="eval").body
     except SyntaxError:
         return text  # the region says what is wrong with it
-    if isinstance(body, ast.Compare) and len(body.ops) == 1 and isinstance(body.ops[0], ast.Eq):
+    if isinstance(body, ast.Compare) and any(isinstance(op, ast.Eq) for op in body.ops):
+        if len(body.ops) > 1:
+            raise ValueError(f"An equality has two sides, as 'X1 + X2 + X3 == 1'; {text!r} chains more.")
         return f"0 <= ({ast.unparse(body.left)}) - ({ast.unparse(body.comparators[0])}) <= 0"
     return text
 
@@ -435,47 +456,68 @@ def _linear_by_its_syntax(text: str) -> bool:
     return all(_exact_affine(side) is not None for side in [compare.left, *compare.comparators])
 
 
-def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.ndarray) -> list[_Leg]:
+def _legs(
+    start: np.ndarray, way: np.ndarray, limits: tuple[np.ndarray, np.ndarray, np.ndarray], texts: list[str]
+) -> list[_Leg]:
     """Return the straight legs of the path from ``start`` along ``way``, turning at each limit it meets.
 
-    On each leg the direction is ``way`` less the non-negative multiples of the normals of the limits
-    the leg starts on that keep it from crossing them: the projection of ``way`` onto the directions
-    the limits allow (non-negative least squares). Each turn takes a limit the direction would cross,
-    so the direction gets strictly shorter and no set of limits comes back: the legs end.
+    ``limits`` holds the rows ``normal @ x <= bound`` and which of them are equalities. The
+    equalities hold the whole path on their plane: each leg's direction is projected onto it
+    exactly. Within it, the direction is ``way`` less the non-negative multiples of the normals of
+    the inequalities the leg starts on that keep it from crossing them: the projection of ``way``
+    onto the directions the limits allow (non-negative least squares). Each turn takes a limit the
+    direction would cross, so the direction gets strictly shorter and no set of limits comes back:
+    the legs end.
     """
+    normals, bounds, equal = limits
     lengths = np.linalg.norm(normals, axis=1)  # none is 0: linear_forms reads a limit of no factor as None
     units, room = normals / lengths[:, None], bounds / lengths  # each slack is then a distance in coded units
+    # An equality as two opposite inequalities left nnls a rank-deficient problem it could get wrong.
+    within = null_space(units[equal]) if equal.any() else np.eye(len(start))
+    plane = within @ within.T
     legs: list[_Leg] = []
     at, met = start, np.zeros(len(room), dtype=bool)
     while True:
         slack = room - units @ at
         # A limit the last leg met is on, whatever the rounding of the step that reached it left in its slack.
-        on = met | (np.abs(slack) <= _ON_LIMIT * (1.0 + np.abs(room) + np.linalg.norm(at)))
-        if not legs and np.any(slack[~on] < 0):
-            raise ValueError("The base of the path breaks a limit; start it inside them, and on each equality.")
-        multiples = nnls(units[on].T, way)[0] if on.any() else np.zeros(0)
-        direction = way - units[on].T @ multiples
+        near = np.abs(slack) <= _ON_LIMIT * (1.0 + np.abs(room) + np.linalg.norm(at))
+        on = ~equal & (met | near)
+        broken = np.flatnonzero((equal & ~near) | (~on & ~equal & (slack < 0)))
+        if not legs and broken.size:
+            raise ValueError(
+                f"The base of the path breaks the limit {texts[broken[0]]!r}, by {abs(slack[broken[0]]):.3g} in coded "
+                "units; start it inside the limits, and on each equality."
+            )
+        across = plane @ units[on].T
+        multiples = nnls(across, plane @ way)[0] if on.any() else np.zeros(0)
+        direction = plane @ way - across @ multiples
         if np.linalg.norm(direction) <= _NO_SLOPE * np.linalg.norm(way):
             if not legs:
                 raise ValueError(
                     "The base is where the limits stop the path: no direction within them follows the gradient."
                 )
             return legs
+        # What is left of the gradient across the equalities' plane is their multiples.
+        rest = way - units[on].T @ multiples - direction
+        fixed = np.linalg.lstsq(units[equal].T, rest, rcond=None)[0] if equal.any() else np.zeros(0)
         held = [
             (int(row), float(m / lengths[row])) for row, m in zip(np.flatnonzero(on), multiples, strict=True) if m > 0
         ]
-        leg = _Leg(at, direction, held)
+        held += [(int(row), float(m / lengths[row])) for row, m in zip(np.flatnonzero(equal), fixed, strict=True)]
+        leg = _Leg(at, direction, sorted(held))
         legs.append(leg)
         rate = units @ direction
-        ahead = np.flatnonzero(~on & (rate > _NO_SLOPE * np.linalg.norm(direction)))
+        ahead = np.flatnonzero(~on & ~equal & (rate > _NO_SLOPE * np.linalg.norm(direction)))
         if not ahead.size:
             return legs
-        reach = slack[ahead] / rate[ahead]
+        reach = np.maximum(slack[ahead], 0.0) / rate[ahead]  # a limit crossed by rounding is met at once
         leg.theta_end = float(reach.min())
         leg.meets = [int(row) for row in ahead[np.isclose(reach, leg.theta_end, rtol=1e-9, atol=0.0)]]
         # The limits the leg ran along are still on at its end, however long it was.
         along = on & (np.abs(rate) <= _NO_SLOPE * np.linalg.norm(direction))
-        at, met = at + leg.theta_end * direction, along | np.isin(np.arange(len(room)), leg.meets)
+        # Back onto the equalities' plane: a long leg along a short direction carries its rounding off it.
+        at = start + plane @ (at + leg.theta_end * direction - start)
+        met = along | np.isin(np.arange(len(room)), leg.meets)
 
 
 def _place(legs: list[_Leg], distance: float) -> tuple[int, float] | None:
