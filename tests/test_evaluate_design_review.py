@@ -426,7 +426,12 @@ class TestBlocks:
     def test_ignored_blocks_are_reported(self) -> None:
         out = evaluate_design(self._blocked(), model="interactions", metric="degrees_of_freedom")
         assert out["degrees_of_freedom"]["residual"] == 1
-        assert "+ Block" in out["notes"]["blocks"]
+        assert "Give the model as '(A + B + C) ** 2 + Block'" in out["notes"]["blocks"]
+
+    def test_the_note_names_the_formula_only_for_a_model_given(self) -> None:
+        """Without a model the default depends on the region, so the note does not write one out."""
+        out = evaluate_design(self._blocked(), metric="degrees_of_freedom")
+        assert "Give the model as a formula with '+ Block'" in out["notes"]["blocks"]
 
     def test_single_block_is_not_reported(self) -> None:
         d = _two_level(3).assign(Block=1)

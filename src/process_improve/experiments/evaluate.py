@@ -2853,10 +2853,12 @@ def _separate_run_columns(
     design_df = design_df.drop(columns=["Block"])
     if n_blocks < 2:
         return design_df, factor_names, None
+    # The default model depends on the region, which is not known yet, so only a named model is written out.
+    formula = f"'{_model_rhs(design_df, model, factor_names)} + Block'" if model else "a formula with '+ Block'"
     note = (
         f"The design has {n_blocks} blocks, which the model leaves out, so the residual degrees of freedom, "
-        "power and efficiencies are those of an unblocked design. Write the model as a formula with "
-        "'+ Block' to include them as a categorical factor."
+        f"power and efficiencies are those of an unblocked design. Give the model as {formula} to include "
+        "them as a categorical factor."
     )
     return design_df, factor_names, note
 

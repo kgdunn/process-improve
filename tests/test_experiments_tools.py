@@ -270,6 +270,37 @@ class TestEvaluateDesign:
         assert "standard_error" not in per_sigma
         assert at_sigma["standard_error"] == pytest.approx(2 * 8**-0.5)
 
+    def test_the_blocks_enter_the_model_as_the_note_says(self) -> None:
+        """#1679: the note asked for a formula with '+ Block', and the tool took only the named models."""
+        rows = [
+            {"A": a, "B": b, "C": c, "Block": 1 if a * b * c == 1 else 2}
+            for c, b, a in itertools.product((-1, 1), repeat=3)
+        ]
+        asked = {"design_matrix": rows, "model": "main_effects", "metric": "degrees_of_freedom"}
+        unblocked = execute_tool_call("evaluate_design", asked)
+        note = unblocked["notes"]["blocks"]
+        assert note.endswith("Give the model as 'A + B + C + Block' to include them as a categorical factor.")
+        blocked = execute_tool_call("evaluate_design", asked | {"model": "A + B + C + Block"})
+        assert (unblocked["degrees_of_freedom"]["residual"], blocked["degrees_of_freedom"]["residual"]) == (4, 3)
+        assert "notes" not in blocked
+
+    @pytest.mark.parametrize(
+        ("model", "refusal"),
+        [
+            ("interaction", "unknown name"),
+            ("(A + B + C + Block) ** 2 + " + " + ".join(["A"] * 2000), "max_formula_chars"),
+            ("A * B * C * Block * " + " * ".join(f"I(A ** {k})" for k in range(2, 10)), "max_formula_terms"),
+        ],
+    )
+    def test_a_formula_the_server_will_not_build_is_refused(self, model: str, refusal: str) -> None:
+        """A formula is refused for an unknown name, for its length and for the terms it expands to."""
+        rows = [
+            {"A": a, "B": b, "C": c, "Block": 1 if a * b * c == 1 else 2}
+            for c, b, a in itertools.product((-1, 1), repeat=3)
+        ]
+        result = execute_tool_call("evaluate_design", {"design_matrix": rows, "model": model})
+        assert refusal in result["error"]
+
     def test_d_efficiency_of_simple_factorial(self) -> None:
         """Evaluate D-efficiency on a 2^2 factorial via the tool wrapper."""
         result = execute_tool_call(
