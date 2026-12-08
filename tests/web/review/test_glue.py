@@ -65,8 +65,14 @@ def test_a_call_returns_its_line_of_the_trace(glue: ModuleType, example: dict) -
     assert [line["id"] for line in lines] == ["T1", "T2", "T3", "T4"]
     assert {line["outcome"] for line in lines} == {"ok"}
     assert all(isinstance(line["seconds"], float) and line["seconds"] >= 0 for line in lines)
-    assert lines[1]["refused_parts"] == ["curvature_test"], "a part a tool refused is named, and the call still ends ok"
+    assert [line["refused_parts"] for line in lines] == [[], [], [], []]
     assert lines[0]["input"] == example["calls"][0]["input"]
+
+    fit = example["calls"][1]
+    corners = [run for run in fit["input"]["design_matrix"] if run["Temperature"] != 150]  # no centre runs
+    asked = {"id": "T5", "tool": fit["tool"], "input": fit["input"] | {"design_matrix": corners}}
+    line = ask(glue, "api_call", asked)["call"]
+    assert (line["outcome"], line["refused_parts"]) == ("ok", ["curvature_test"]), "a part a tool refused is named"
 
 
 @pytest.mark.slow

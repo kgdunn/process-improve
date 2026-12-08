@@ -82,9 +82,12 @@ python -m process_improve.review call /tmp/trace.jsonl evaluate_design inputs/de
 
 ## What the traces show about the tools
 
-- `seal-strength`: the second call is `ok`, and its `refused_parts` names
-  `curvature_test`. With the factors in their own units that test found no
-  centre runs; the fourth call makes it again in coded units.
+- `seal-strength`: the second and the fourth call both make the curvature
+  test. When the review was made, the test found no centre runs with the
+  factors in their own units, so the fourth call made it again in coded units.
+  The library now codes the factors first
+  ([#1678](https://github.com/kgdunn/process-improve/issues/1678)), and the
+  second call gives the same test.
 - `milk-powder`: the first call is `ok`, but it returns no resolution for the
   table of runs, with the note that the runs are not a fractional factorial
   design. The third call asks another way.

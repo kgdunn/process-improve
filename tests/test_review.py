@@ -290,12 +290,17 @@ def test_the_recorder_records_a_crash_and_where(tmp_path: Path, monkeypatch: pyt
     assert record["output"]["error"] == "ValueError: singular matrix"
 
 
+@pytest.mark.slow
 def test_the_recorder_names_a_refused_part_of_an_ok_call(calls: list) -> None:
     """One analysis of several can be refused inside a call that is ok: the trace's line says which."""
-    by_id = {c["id"]: c for c in calls}
-    assert by_id["T2"]["outcome"] == "ok"
-    assert by_id["T2"]["refused_parts"] == ["curvature_test"]
-    assert by_id["T4"]["refused_parts"] == []
+    fit = {c["id"]: c for c in calls}["T2"]
+    assert (fit["outcome"], fit["refused_parts"]) == ("ok", []), "with its centre runs, the curvature test is made"
+    corners = [run for run in fit["input"]["design_matrix"] if run["Temperature"] != 150]
+    record = recorder.run(fit["tool"], fit["input"] | {"design_matrix": corners}, "T1")
+    assert len(corners) == 8
+    assert record["outcome"] == "ok"
+    assert record["refused_parts"] == ["curvature_test"], "no centre runs: that one analysis is refused"
+    assert "effects" in record["output"], "and the others are made"
 
 
 # --- the reproduction script ---------------------------------------------------------------------
