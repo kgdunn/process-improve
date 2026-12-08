@@ -205,13 +205,20 @@ def test_a_rule_names_a_factor_in_back_ticks() -> None:
 @pytest.mark.parametrize(
     ("rule", "message"),
     [
-        ("x0 > 'a'", "The disallowed rule \"x0 > 'a'\" compares levels that cannot be compared"),
-        ("x0 + 1", "is not a condition"),
-        ("x0 == 10", "holds for no combination of the levels of x0. Check the levels it names"),
+        ("x0 > 'a'", "The disallowed rule \"x0 > 'a'\" cannot be worked out on the levels"),
+        ("x0 + 1", "joins a part that is not a comparison"),
+        ("x0 == 1 and x1", "joins a part that is not a comparison"),
+        ("x0 > 20", "holds for no combination of the levels of x0. Check the levels it names"),
+        ("x0 == 1 or x1 == 'x'", r"compares 'x1' with 'x', which is not one of its levels \[0, 1, 2"),
+        ("10 != x0 and x1 == 2", "compares 'x0' with 10"),
+        ("x0 ** 2 > 3", r"raises to a power \(\*\*\), which a rule cannot"),
+        ("x0 == 1 / 0", "cannot be worked out on the levels: division by zero"),
+        ("x0 * 100000000000000000000000 > 5", "cannot be worked out on the levels"),
+        ("class == 1", "cannot be read: .* goes in back-ticks"),
         ("x0 >= 0 or x1 >= 0", "holds for every combination of the levels of x0, x1"),
         ("x9 == 0", "names 'x9', which is not a factor"),
         ("1 > 0", "names no factor"),
-        ("__import__('os')", "cannot be read: .* A rule compares factors with levels"),
+        ("__import__('os')", "cannot be read: .* A rule compares factors with their levels"),
         ("x0 ==", "cannot be read"),
         ("x0 + x1 + x2 + x3 + x4 > 5", "100,000 combinations of levels, more than the 10,000"),
     ],
@@ -220,6 +227,15 @@ def test_rules_that_are_refused(rule: str, message: str) -> None:
     """A rule that cannot be read, cannot be checked, or disallows nothing or everything is refused, with why."""
     with pytest.raises(ValueError, match=message):
         covering_array(numbered(5, 10), disallowed=[rule])
+
+
+def test_a_factor_with_levels_true_and_false_stands_alone_in_a_rule() -> None:
+    """True is not the level 1, in a rule as in a mapping."""
+    levels = {"flag": [True, False], "b": ["x", "y"], "c": [1, 2]}
+    result = covering_array(levels, disallowed=["not flag and b == 'x'"], random_state=0)
+    assert_covers(result["design"], levels, 2, [{"flag": False, "b": "x"}])
+    with pytest.raises(ValueError, match="compares 'flag' with 1, which is not one of its levels"):
+        covering_array(levels, disallowed=["flag == 1"])
 
 
 def test_the_levels_are_the_callers_own() -> None:
@@ -693,7 +709,14 @@ def test_the_tools_take_rules() -> None:
     checked = {"runs": result["design"], "levels": BROWSERS, "disallowed": [NOT_TOGETHER_RULES[0], NOT_TOGETHER[2]]}
     assert execute_tool_call("combination_coverage", checked)["coverage"] == 1.0
     refused = execute_tool_call("covering_array", {"levels": BROWSERS, "disallowed": ["browser == 'opera'"]})
-    assert "holds for no combination of the levels of browser" in refused["error"]
+    assert "compares 'browser' with 'opera', which is not one of its levels" in refused["error"]
+
+
+def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    result = execute_tool_call("covering_array", {"levels": numbered(3, 10), "disallowed": ["x0 + x1 + x2 > 13"]})
+    assert result["error"].startswith("The disallowed entries hold 218 combinations of levels; the tool takes at most")
 
 
 def test_the_tool_refuses_more_combinations_than_it_covers() -> None:

@@ -57,6 +57,7 @@ Mathematics* 6(3), 255-262.
 
 from __future__ import annotations
 
+import ast
 import itertools
 import math
 from collections import Counter
@@ -79,6 +80,11 @@ _MAX_ORTHOGONAL_RUNS = 20_000
 _MAX_SEARCH_TRIES = 20_000
 #: The most combinations of the levels of the factors one disallowed rule names; the rule is checked on each.
 _MAX_RULE_COMBINATIONS = 10_000
+_RULE_LANGUAGE = (
+    "A rule compares factors with their levels (==, !=, <, <=, >, >=) and joins the comparisons with and, or, not; "
+    "a factor with levels True and False stands alone, as in 'not flag', and a factor whose name is not a plain "
+    "word, or is a Python keyword, goes in back-ticks, as in `class` == 1."
+)
 #: The number of random completions a new run of the greedy array is chosen from.
 _N_COMPLETIONS = 20
 #: The annealing moves for one run count: this many for each cell of the array, up to the limit.
@@ -112,11 +118,12 @@ def covering_array(
         Combinations of levels that cannot be run together, each a mapping from factor to
         level, ``{"browser": "safari", "system": "linux"}``, or a rule that holds for the runs
         that cannot be made, ``"browser == 'safari' and system != 'mac'"``. No run holds one. A
-        rule compares factors with levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, and
-        arithmetic on numeric levels) and joins the comparisons with ``and``, ``or`` and
-        ``not``; a factor whose name is not a Python name is written in back-ticks. It names at
-        most as many factors as have 10,000 combinations of levels, and it must hold for some
-        of them and not for all.
+        rule compares factors with their levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``,
+        and ``+``, ``-``, ``*``, ``/`` on numeric levels) and joins the comparisons with ``and``,
+        ``or`` and ``not``. A level it compares a factor with is one of the factor's levels, a
+        factor with levels True and False stands alone (``"not flag"``), and a factor whose name
+        is not a Python name is written in back-ticks. It names at most as many factors as have
+        10,000 combinations of levels, and it must hold for some of them and not for all.
     existing_runs : pandas.DataFrame, optional
         Runs already made, one column per factor. The array keeps them, first and in their
         order, and adds runs for the combinations they do not hold.
@@ -139,8 +146,8 @@ def covering_array(
     ValueError
         When an argument is not one of those above, when there are more than 2,000,000
         combinations to cover, when ``disallowed`` leaves no run that is allowed or holds a rule
-        that cannot be read, or when a run of ``existing_runs`` holds a level that is not in
-        ``levels`` or a disallowed combination.
+        that breaks one of the conditions above, or when a run of ``existing_runs`` holds a level
+        that is not in ``levels`` or a disallowed combination.
     TypeError
         When ``disallowed`` is not a list.
 
@@ -552,16 +559,18 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     try:
         expression = Expression(rule, None)
     except ValueError as err:
-        raise ValueError(
-            f"The disallowed rule {rule!r} cannot be read: {err} A rule compares factors with levels (==, !=, <, <=, "
-            ">, >=), and joins the comparisons with and, or, not."
-        ) from None
+        raise ValueError(f"The disallowed rule {rule!r} cannot be read: {err} {_RULE_LANGUAGE}") from None
     unknown = [name for name in expression.columns if name not in names]
     if unknown:
         raise ValueError(f"The disallowed rule {rule!r} names {unknown[0]!r}, which is not a factor.")
     if not expression.columns:
         raise ValueError(f"The disallowed rule {rule!r} names no factor.")
+    if any(isinstance(part, ast.Pow) for part in ast.walk(expression._tree)):
+        raise ValueError(f"The disallowed rule {rule!r} raises to a power (**), which a rule cannot.")
     factors = sorted({names.index(name) for name in expression.columns})
+    _check_condition(
+        expression._tree, rule, {name: values[names.index(name)] for name in expression.columns}, expression._names
+    )
     sizes = [len(values[column]) for column in factors]
     if math.prod(sizes) > _MAX_RULE_COMBINATIONS:
         raise ValueError(
@@ -573,10 +582,8 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     )
     try:
         holds = expression.evaluate(table)
-    except TypeError as err:
-        raise ValueError(f"The disallowed rule {rule!r} compares levels that cannot be compared: {err}.") from None
-    if not pd.api.types.is_bool_dtype(holds):
-        raise ValueError(f'The disallowed rule {rule!r} is not a condition. Write one such as "a == 1 and b > 2".')
+    except (TypeError, ValueError, ArithmeticError) as err:
+        raise ValueError(f"The disallowed rule {rule!r} cannot be worked out on the levels: {err}.") from None
     grid = holds.to_numpy(dtype=bool).reshape(sizes)
     if not grid.any() or grid.all():
         raise ValueError(
@@ -584,6 +591,38 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
             f"{', '.join(names[column] for column in factors)}. Check the levels it names."
         )
     return _fewest_factors(grid, factors)
+
+
+def _check_condition(node: ast.expr, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:
+    """Refuse a part of a rule that is not a condition, or a comparison with a level the factor lacks."""
+    if isinstance(node, ast.BoolOp) or (isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd | ast.BitOr)):
+        for part in node.values if isinstance(node, ast.BoolOp) else (node.left, node.right):
+            _check_condition(part, rule, levels, names)
+    elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not | ast.Invert):
+        _check_condition(node.operand, rule, levels, names)
+    elif isinstance(node, ast.Compare):
+        _check_levels(node, rule, levels, names)
+    elif not (isinstance(node, ast.Name) and all(isinstance(x, bool | np.bool_) for x in levels[names[node.id]])):
+        raise ValueError(f"The disallowed rule {rule!r} joins a part that is not a comparison. {_RULE_LANGUAGE}")
+
+
+def _check_levels(node: ast.Compare, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:
+    """Refuse ``factor == level`` or ``factor != level`` where the level is not one of the factor's.
+
+    A level is matched as a mapping's is (``_place``), so a misspelt level in one part of a rule is refused, not
+    read as a comparison that never holds.
+    """
+    if not isinstance(node.ops[0], ast.Eq | ast.NotEq):
+        return
+    sides = (node.left, node.comparators[0])
+    for factor, level in (sides, sides[::-1]):
+        if isinstance(factor, ast.Name) and isinstance(level, ast.Constant):
+            name = names[factor.id]
+            if _place(levels[name], level.value) is None:
+                raise ValueError(
+                    f"The disallowed rule {rule!r} compares {name!r} with {level.value!r}, which is not one of its "
+                    f"levels {levels[name]}."
+                )
 
 
 def _fewest_factors(grid: np.ndarray, factors: list[int]) -> list[tuple[np.ndarray, np.ndarray]]:

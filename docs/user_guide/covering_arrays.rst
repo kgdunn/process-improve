@@ -88,7 +88,8 @@ its four locales take four ``mac`` runs, and ``chrome`` and ``firefox`` need a `
 With four runs for the locales on each of the other two systems, 14 runs is the smallest array.
 
 The same combinations can be given as a rule that holds for the runs that cannot be made. The
-rule is checked on every combination of the levels it names, so it gives the same array:
+rule is checked on every combination of the levels it names, so it disallows the same
+combinations, and here it gives the same array:
 
 .. code-block:: python
 
@@ -98,9 +99,13 @@ rule is checked on every combination of the levels it names, so it gives the sam
    print(same["design"].equals(design))
    # True
 
-A rule compares factors with levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``) and joins the
-comparisons with ``and``, ``or`` and ``not``. Numeric levels can be compared by size, as in
-``"cores > 4 and memory < 8"``, and a list may hold both rules and combinations.
+A rule compares factors with their levels (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``) and joins
+the comparisons with ``and``, ``or`` and ``not``. Numeric levels can be compared by size, as in
+``"cores > 4 and memory < 8"``, and a list may hold both rules and combinations. A level that a
+rule compares a factor with must be one of that factor's levels, so a misspelt level is refused.
+A factor with the levels ``True`` and ``False`` stands alone, as in ``"not flag and cores > 4"``,
+and a factor whose name is not a plain word, or is a Python keyword, goes in back-ticks:
+``"`cpu cores` > 2"``.
 
 Runs already made
 -----------------
