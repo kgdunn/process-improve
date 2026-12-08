@@ -134,6 +134,21 @@ class TestUncentredBlockWarning:
             PLS(n_components=2, scale=False).fit(x, y)
 
 
+@pytest.mark.parametrize("units", [1.0, 1e-160, 1e160, 1e-300])
+def test_uncentred_columns_are_found_in_any_units(units: float) -> None:
+    """The floors are relative to each column, so a change of units changes no flag (#1149)."""
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame(
+        {
+            "a": 5.0 + rng.standard_normal(20),  # offset well beyond the spread
+            "b": np.full(20, 3.0),  # constant, not zero
+            "c": rng.standard_normal(20) - 0.01,  # centred within its noise
+            "d": np.zeros(20),  # constant zero is already centred
+        }
+    )
+    assert _uncentred_columns(x * units) == ["a", "b"]
+
+
 class TestUncentredWarningOptOut:
     """A deliberate un-centered fit needs a narrower escape than silencing the category."""
 
@@ -421,23 +436,24 @@ class TestUncentredColumns:
         block = pd.DataFrame({"on_the_line": [4.0, 0.0, 0.0, 0.0], "over": [4.4, 0.4, 0.4, 0.4]})
         assert _uncentred_columns(block) == ["over"]
 
-    def test_no_spread_is_judged_on_the_mean_alone(self) -> None:
-        """At or below sqrt(tiny) = 2**-511 a spread counts as none, and so does a mean.
+    def test_tiny_values_are_judged_in_their_own_units(self) -> None:
+        """No absolute floor: near the bottom of the float range a column is read as at any size (#1149).
 
-        The column 2**-510, 0, 2**-511 has mean and sample sd both exactly 2**-511: no spread, and a
-        mean too small to report. Read as a spread, its mean would be twice the 0.5 ratio.
+        The column 2**-510, 0, 2**-511 has mean and sample sd both 2**-511, so its mean is twice the 0.5
+        ratio, as it would be at 2, 0, 1. A constant column is reported unless it is 0, however small.
         """
         tiny = 2.0**-511
         block = pd.DataFrame(
             {
                 "spread_at_the_edge": [2.0 * tiny, 0.0, tiny],
                 "constant_at_the_edge": [tiny, tiny, tiny],
-                "constant_above_it": [2.0 * tiny] * 3,
+                "subnormal_constant": [5e-324] * 3,
+                "zero": [0.0] * 3,
                 "holds_inf": [np.inf, 1.0, 2.0],
                 "empty": [np.nan] * 3,
             }
         )
-        assert _uncentred_columns(block) == ["constant_above_it"]
+        assert _uncentred_columns(block) == ["spread_at_the_edge", "constant_at_the_edge", "subnormal_constant"]
 
     def test_a_nullable_column_reads_pd_na_as_missing(self) -> None:
         """pd.NA in a nullable column is a missing value, as the estimators read it; it raised TypeError (#1081)."""

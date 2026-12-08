@@ -1,0 +1,2 @@
+- The warning for an uncentred column, and the `y_scores_` of a PLS fit with `sample_weight`, no longer depend on the units of the data. Both used an absolute floor: a block in very small units was never warned about, and a Y in very small units left its `y_scores_` on the weighted rows. Both floors are now relative to the data's own size (#1149).
+- `AdaptivePLS` checks `n_components` before it reads the data, as `AdaptivePCA` does, and FPCA's `n_basis` error names the value given (#1149).

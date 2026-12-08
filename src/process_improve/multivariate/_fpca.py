@@ -296,7 +296,9 @@ class FPCA(TransformerMixin, BaseEstimator):
         """Build the B-splines on the grid, their Gram matrix and its square roots, and the penalty."""
         self.n_basis_ = min(n_points + 2, 40) if self.n_basis is None else int(self.n_basis)
         if self.n_basis_ < max(self.degree + 1, self.penalty_order + 1):
-            raise ValueError(f"n_basis must be at least {max(self.degree + 1, self.penalty_order + 1)}.")
+            raise ValueError(
+                f"n_basis must be at least {max(self.degree + 1, self.penalty_order + 1)}. Got {self.n_basis_}."
+            )
         self.knots_ = _knots(self.grid_[0], self.grid_[-1], self.n_basis_, self.degree)
         self._basis = BSpline.design_matrix(self.grid_, self.knots_, self.degree).toarray()
         difference = np.diff(np.eye(self.n_basis_), n=self.penalty_order, axis=0)

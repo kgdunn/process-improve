@@ -847,12 +847,13 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             # u_a = Y_a c_a / (c_a' c_a) gives the natural y-side scores
             # using the unweighted (deflated) Y.
             Y_deflated = Y_given
+            lengths = np.sum(self.y_loadings_**2, axis=0)
             for a in range(A):
                 c_a = self.y_loadings_[:, [a]]
-                denom = float((c_a.T @ c_a).item())
-                # A component along X alone (#913) has a Y-loading of about zero.
-                if denom > epsqrt:  # pragma: no mutate - >= differs only at a squared length of exactly epsqrt
-                    self.y_scores_[:, a] = (Y_deflated @ c_a / denom).flatten()
+                # A component along X alone (#913) has a Y-loading of zero. It is judged against the largest
+                # Y-loading, so in any units of Y (#1149).
+                if lengths[a] > epsqrt * lengths.max():  # pragma: no mutate - >= differs only at exactly the floor
+                    self.y_scores_[:, a] = (Y_deflated @ c_a / lengths[a]).flatten()
                 Y_deflated = Y_deflated - (self._scores[:, [a]] @ c_a.T)
 
     def _fit_imputed(
