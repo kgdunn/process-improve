@@ -25,6 +25,10 @@ main.review { max-width: 1040px; }
 .review__how input { display: block; width: 100%; max-width: 26rem; }
 .review__how .hint { display: block; margin-top: 4px; }
 .review__how button { margin-top: 8px; }
+/* The form's one choice: the box and its label on a line, and what ticking it means under them. */
+.review__keep { margin: 0 0 16px; }
+.review__keep label { font-weight: 600; }
+.review__keep .hint { display: block; margin-top: 4px; }
 /* What the form says back, under the control it is about: nothing until there is something to say. */
 .review__said:empty { display: none; }
 .review__form > fieldset > .review__said:not(:empty) { display: block; margin-top: 8px; }

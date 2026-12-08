@@ -111,7 +111,8 @@ KINDS = ("pdf", "docx", "xlsx", "text")
 TURNS = 40
 CALLS = 80
 RESULT_CHARACTERS = 100_000
-#: A kept case: the most characters one call's line of the trace may hold, and the most bytes all cases may.
+#: A kept case: the most characters one call's line of the trace may hold, written as a browser writes JSON (the
+#: page sends at most ``RECORD_MOST`` of ``web/review/own.js``, which is less), and the most bytes all cases may.
 RECORD_CHARACTERS = 150_000
 CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
@@ -486,6 +487,11 @@ def number(value: object, most: float) -> float | None:
     return value if isinstance(value, int | float) and not isinstance(value, bool) and 0 <= value <= most else None
 
 
+def compact(value: object) -> str:
+    """Return a value as JSON with no space and no escape of a letter, which is how a browser writes and counts it."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def result(given: object) -> dict[str, Any]:
     """Return one call's result as the browser sent it, checked: what the model reads, and what the journal counts.
 
@@ -493,7 +499,7 @@ def result(given: object) -> dict[str, Any]:
     """
     names = ("output", "error", "outcome", "seconds", "refused_parts", "passed", "record")
     output, error, outcome, seconds, refused_parts, passed, record = fields(given, *names)
-    if record is not None and not (isinstance(record, dict) and len(json.dumps(record)) <= RECORD_CHARACTERS):
+    if record is not None and not (isinstance(record, dict) and len(compact(record)) <= RECORD_CHARACTERS):
         raise RefusedError(400, f"a call's record must be an object of at most {RECORD_CHARACTERS} characters")
     return {
         "record": record,

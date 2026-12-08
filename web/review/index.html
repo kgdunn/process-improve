@@ -62,7 +62,8 @@
               <input type="file" id="file" name="file" accept=".docx,.pdf,.xlsx,.txt,.md,.csv" aria-describedby="file-hint file-said">
               <span class="hint" id="file-hint">Its text is taken out on your device, and the file itself goes
                 nowhere. The text goes to our server and to Anthropic, which runs the language model that reads
-                it. We keep no copy. Every calculation then runs on your device, in a table you can watch.</span>
+                it. We keep a copy only if the box below is ticked. Every calculation then runs on your device, in a
+                table you can watch.</span>
               <span class="hint review__said" id="file-said" role="status"></span>
             </li>
             <li>
@@ -78,6 +79,14 @@
               <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="own-said">
             </li>
           </ol>
+          <!-- Ticked unless the reader unticks it: the relay then keeps the review as a case (its "keep"). -->
+          <p class="review__keep">
+            <label for="keep"><input type="checkbox" id="keep" name="keep" checked aria-describedby="keep-hint">
+              Keep my report as a test case</label>
+            <span class="hint" id="keep-hint">We then keep your report's text, every calculation and the review, to
+              test and improve the reviewer. Your email address is not kept with them. Untick the box and we keep
+              no copy.</span>
+          </p>
           <button type="submit" class="primary" id="review-it">Review my report</button>
           <span class="hint review__said" id="own-said" role="status"></span>
         </fieldset>
@@ -102,6 +111,7 @@
   <section class="review__part" id="shown" aria-labelledby="shown-title" hidden>
     <h2 id="shown-title" tabindex="-1"></h2>
     <p class="hint" id="shown-kind"></p>
+    <p class="hint" id="kept" role="status" hidden></p>
 
     <h3><span class="review__number">1</span> The report</h3>
     <details class="review__document">

@@ -180,7 +180,8 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     form = " ".join(source("review/index.html").split())
     assert f'<button type="submit" class="primary" id="review-it">{button}</button>' in form
     assert "the file itself goes nowhere" in form
-    assert "We keep no copy." in form
+    assert "We keep a copy only if the box below is ticked." in form
+    assert '<input type="checkbox" id="keep" name="keep" checked aria-describedby="keep-hint">' in form
     relay = source_of("deploy/factorial/review_relay.py")
     most = int(re.search(r"^CHARACTERS = ([0-9_]+)$", relay, re.MULTILINE)[1])
     assert f"at most {most:,} characters" in said

@@ -1,10 +1,11 @@
 // A reader's own report on the review page (web/review/own.js): what it asks of the relay, how it carries a review
 // to its end, and the study its link opens.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, MAX_FILE, RELAY, SITE, ask, converse, door, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
+import { AGAIN, MAX_FILE, RECORD_MOST, RELAY, SITE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -131,7 +132,30 @@ describe("a review, from the relay's first answer to its end", () => {
       seconds: 0,
       refused_parts: 0,
       passed: false,
+      record: null,
     });
+  });
+});
+
+describe("a call's line of the trace, sent to be kept with a case", () => {
+  const line = { id: "T1", tool: "evaluate_design", outcome: "ok", seconds: 0.1, input: { runs: 8 } };
+
+  test("a line goes as it is", () => {
+    const record = { ...line, output: { resolution: 4 } };
+    assert.equal(kept(record), record);
+  });
+
+  test("a line longer than the most goes without what the tool gave, and says how long that was", () => {
+    const output = { rows: "x".repeat(RECORD_MOST) };
+    const sent = kept({ ...line, output });
+    assert.deepEqual(sent, { ...line, output: null, output_characters: JSON.stringify(output).length });
+    assert.ok(JSON.stringify(sent).length < 200, "the input stays, to run the call again");
+  });
+
+  test("the most is what the relay takes, with room for how Python writes the same JSON", async () => {
+    const relay = await readFile(new URL("../../../deploy/factorial/review_relay.py", import.meta.url), "utf8");
+    const takes = Number(/^RECORD_CHARACTERS = ([0-9_]+)$/m.exec(relay)[1].replaceAll("_", ""));
+    assert.ok(RECORD_MOST * 1.25 <= takes);
   });
 });
 

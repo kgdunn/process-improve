@@ -17,7 +17,7 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
-import { MAX_FILE, ask, converse, door, linkTo, sentence, studyOf, unanswered } from "./own.js";
+import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -203,6 +203,7 @@ function show(example) {
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
   $("document").textContent = example.document;
+  $("kept").hidden = true;
   $("status").hidden = true;
   $("again").hidden = false;
   $("run").textContent = "Run them again on this device";
@@ -266,7 +267,7 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false };
+const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false };
 
 /** What a report of each kind is, in the line over its text. */
 const READ_FROM = { docx: "a Word document", pdf: "a PDF", xlsx: "an Excel workbook", text: "a file of plain text" };
@@ -313,6 +314,7 @@ function showOwn() {
   $("shown-title").textContent = own.name;
   $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer reads it, without its layout and its pictures.`;
   $("document").textContent = own.text;
+  $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
   $("review").hidden = true;
@@ -358,7 +360,8 @@ async function sendCode() {
 /**
  * Answer one call of the reviewer here. A tool call is a row of the table, numbered as the trace numbers it; the
  * reviewer reading a tool's inputs, and its check of the review, are a line of the status. A check that passes
- * leaves the review it passed.
+ * leaves the review it passed. When the review is kept as a case, a tool call's line of the trace goes with what
+ * it gave.
  */
 async function answerHere({ name, input }) {
   try {
@@ -371,12 +374,12 @@ async function answerHere({ name, input }) {
       state.calls.push(record);
       state.rows = ended(state.rows, record);
       draw();
-      return result;
+      return { ...result, record: own.kept ? kept(record) : null };
     }
     status(name === "check" ? "Checking the review against these results..." : `The reviewer is reading how ${input.tool} is called...`);
     const { result } = await call("api_answer", name === "check" ? { name, input, calls: state.calls, document: own.text } : { name, input });
     if (result.passed) own.review = input.review;
-    return result;
+    return { ...result, record: null };
   } catch (err) {
     return unanswered(err.message);
   }
@@ -413,7 +416,7 @@ async function review(event) {
   tell("own-said", "Sending your report's text...");
   let first;
   try {
-    first = await ask("start", { email, code, document: { kind: own.kind, text: own.text } });
+    first = await ask("start", { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked });
   } catch (err) {
     tell("own-said", sentence(err.message), refusal(err));
     Object.assign(own, { running: false });
@@ -423,6 +426,9 @@ async function review(event) {
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
   $("code").value = ""; // a code is good for one review
   showOwn();
+  own.kept = Boolean(first.case); // the relay names the case it will keep: none when the box was not ticked
+  $("kept").textContent = `This report is kept as the test case ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").hidden = !own.kept;
   $("shown-title").focus();
   const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
   thinking();

@@ -149,15 +149,19 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.get_attribute("#email", "type") == "email"
     assert page.get_attribute("#code", "autocomplete") == "one-time-code"
     fields = page.evaluate("Array.from(document.querySelectorAll('#own input, #own button'), (each) => each.id)")
-    assert fields == ["file", "email", "send-code", "code", "review-it"], "the report first, then whose it is"
+    assert fields == ["file", "email", "send-code", "code", "keep", "review-it"], "the report first, then whose it is"
     said = page.inner_text("#file-hint")
     assert "the file itself goes nowhere" in said, "what leaves the device is said where the file is chosen"
     assert "The text goes to our server and to Anthropic" in said
-    assert "We keep no copy." in said
+    assert "We keep a copy only if the box below is ticked." in said
+    assert page.is_checked("#keep"), "a review is kept as a test case unless its reader unticks the box"
+    assert page.inner_text("label[for=keep]").strip() == "Keep my report as a test case"
+    meant = page.inner_text(f"#{page.get_attribute('#keep', 'aria-describedby')}")
+    assert "Your email address is not kept with them. Untick the box and we keep no copy." in meant
 
     # Not open: every control is off, the reason is the controls' description, and nothing is sent.
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
-    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#code", "#send-code"))
+    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#code", "#keep", "#send-code"))
     assert page.is_disabled("#review-it")
     described = page.get_attribute("#own fieldset", "aria-describedby")
     assert page.inner_text(f"#{described}").startswith("Not open yet.")
@@ -455,6 +459,23 @@ def signed_in(page: Any, desk: SimpleNamespace) -> str:  # noqa: ANN401
     return code
 
 
+def said_kept(page: Any) -> str:  # noqa: ANN401
+    """Return what the page says of the case that is kept, in one line."""
+    return " ".join(page.inner_text("#kept").split())
+
+
+def assert_the_case(folder: Path, example: dict, sent: str) -> None:
+    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address."""
+    case = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+    assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
+    assert case["report.txt"].split() == sent.split()
+    trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
+    stored = [(call["id"], call["tool"], call["input"], call["output"]) for call in example["calls"]]
+    assert [(call["id"], call["tool"], call["input"], call["output"]) for call in trace] == stored
+    assert json.loads(case["review.json"]) == example["review"]
+    assert READER not in "".join(case.values())
+
+
 def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
     """Return a reviewer's answers that make the example's review: how a tool is called, its calls, then the check."""
     calls = [desk.use("call", tool=call["tool"], input=call["input"]) for call in example["calls"]]
@@ -473,6 +494,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.inner_text("#shown-title") == "Seal strength.md"
     assert page.inner_text("#shown-kind").startswith("Your report: the text of a file of plain text, as the reviewer")
     assert page.is_hidden("#again"), "there is no stored run to make again"
+    assert page.is_hidden("#kept"), "nothing is kept of a report that was only chosen"
     sent = page.text_content("#document")
     assert sent.split() == example["document"].split(), "the reader sees what is sent before it is sent"
     assert desk.model.requests == [], "choosing a file sends nothing"
@@ -491,6 +513,10 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
     assert "The review is running" in page.inner_text("#own-said")
     assert page.input_value("#code") == "", "a code is good for one review"
+    told = "This report is kept as the test case ([0-9a-f]{12}), with its calculations and its review. To have it "
+    name = re.fullmatch(
+        told + "deleted, send us that name through Feedback on Factorial's start page.", said_kept(page)
+    )[1]
     page.click(f"#examples a[href='#{EXAMPLE}']")
     assert page.inner_text("#shown-title") == "Seal strength.md"
 
@@ -519,6 +545,9 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert steps == [("spec", "ok"), *[("call", "ok")] * 4, ("check", "passed")]
     assert kept[-1]["ended"] == "passed"
     assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
+
+    assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
+    assert_the_case(desk.relay.cases / name, example, sent)
 
 
 def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk, example) -> None:
@@ -568,8 +597,12 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     ]
     choose(page, example["document"])
     signed_in(page, desk)
+    page.uncheck("#keep")
     page.click("#review-it")
     page.wait_for_selector("#status[data-state=error]")
+    assert page.is_hidden("#kept")
+    assert not desk.relay.cases.exists(), "the box was unticked: no copy is kept"
+    assert json.loads(desk.relay.journal.read_text(encoding="utf-8").splitlines()[-1])["kept"] is False
     assert page.locator("#faults li").all_inner_texts() == [
         "The reviewer stopped before its review passed the checker.",
         "No review was made of this report.",
