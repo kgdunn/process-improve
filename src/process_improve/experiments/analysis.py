@@ -1155,6 +1155,15 @@ def _handlers(
         known = with_prior_sigma(fit.ols, fit.sigma)
         return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info)
 
+    def curvature() -> dict[str, Any]:
+        # Factors in their own units have their center and two-level runs where the coefficients' coding puts
+        # them (#1678); mixture components, proportions that sum to 1, have no coded scale.
+        mixture = fit.mixture or _mixture_components(fit.df, fit.factor_cols)
+        coded = None if mixture else fit.factor_coding()[0]
+        return _run_curvature_test(
+            fit.df, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols, coded_df=coded
+        )
+
     def box_cox() -> dict[str, Any]:
         raw = fit.df.assign(**{fit.response_col: fit.raw_response})
         return _run_box_cox(raw, fit.response_col, exog=fit.ols.model.exog, alpha=fit.alpha)
@@ -1170,9 +1179,7 @@ def _handlers(
         ),
         "residual_diagnostics": lambda: _run_residual_diagnostics(fit.ols, fit.df.get("RunOrder")),
         "lack_of_fit": lambda: _run_lack_of_fit(fit.ols, fit.df, fit.response_col, fit.group_cols, fit.alpha),
-        "curvature_test": lambda: _run_curvature_test(
-            fit.df, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols
-        ),
+        "curvature_test": curvature,
         "model_selection": lambda: _run_model_selection(
             fit.df,
             fit.response_col,
