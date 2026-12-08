@@ -58,7 +58,7 @@ def visualize_doe(  # noqa: PLR0913
         Output dict from :func:`analyze_experiment`.  Required for most
         plot types that need fitted model data. ``"reference_distribution"``
         takes the output of :func:`~process_improve.experiments.least_squares_means`
-        instead. ``"overlay"`` and ``"desirability_contour"`` take the output of
+        instead. ``"overlay"``, ``"desirability_contour"`` and ``"profiler"`` take the output of
         :func:`~process_improve.experiments.optimize_responses` as it is: they mark the
         best settings, and take each response's limits from its goal (``"maximize"`` is
         bounded by ``low`` alone, ``"minimize"`` by ``high`` alone). ``"overlay"`` also
@@ -83,7 +83,8 @@ def visualize_doe(  # noqa: PLR0913
         factor's range; 0, the center, for a factor not named). A value beyond 3 coded
         units warns: it reads as a value in actual units. With an optimizer's result,
         ``"overlay"`` and ``"desirability_contour"`` hold a factor not named at its best
-        setting, and mark the best settings only on a slice they are on. For
+        setting, and mark the best settings only on a slice they are on; ``"profiler"`` draws
+        every trace through the best settings, and a factor of labels is held at a label. For
         ``"ternary"`` they are the proportions of the components not drawn; one not named
         is held at the reference blend's.
     highlight_significant : bool

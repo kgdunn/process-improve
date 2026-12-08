@@ -1,4 +1,4 @@
-"""Factor-effect plots: main effects, interaction, and perturbation.
+"""Factor-effect plots: main effects, interaction, perturbation, and the prediction profiler.
 
 These plots show how each factor (and factor pairs) affect the response.
 They operate on raw design data or analysis results.
@@ -7,13 +7,23 @@ They operate on raw design data or analysis results.
 from __future__ import annotations
 
 import itertools
+import re
+from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
+from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _evaluate_model
+from process_improve.experiments.visualization.plots.surfaces import (
+    _build_coef_map,
+    _evaluate_model,
+    _extent,
+    _factor_range,
+)
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
 from process_improve.visualization.spec import (
     Annotation,
@@ -360,3 +370,242 @@ class PerturbationPlot(BasePlot):
             title="Perturbation Plot",
             plot_type="perturbation",
         )
+
+
+# ---------------------------------------------------------------------------
+# Prediction profiler
+# ---------------------------------------------------------------------------
+
+#: The settings along a numeric factor's trace.
+_PROFILE_POINTS = 41
+
+
+@register_plot("profiler")
+class ProfilerPlot(BasePlot):
+    """Prediction profiler: the fitted model along each factor through one point, with its confidence band.
+
+    A panel for each factor sweeps that factor while every other factor stays at the point: its
+    ``hold_values`` entry (coded, or a label for a factor of labels), else the best setting of an
+    optimizer's result, else the center, or a factor of labels' first level. The solid line is the
+    prediction, and the dashed lines bound the confidence interval of the mean response at
+    ``confidence_level``, worked from the fit's unscaled covariance and residual mean square (or its
+    known ``prior_sigma``); a fit that holds neither, or has no residual degrees of freedom, has no
+    band. The point is marked on every panel, and each trace passes through its prediction, which
+    the response's axis title gives. A response's panels share its axis, so the slopes compare.
+
+    A numeric factor is swept across the runs in ``design_data`` (see ``extent``), and its axis is
+    in its own units when ``analysis_results["factor_coding"]`` or the ``region`` gives its range,
+    else in coded units. A factor of labels is a point at each level: its two labels from
+    ``factor_coding``, or its three or more levels from the terms and ``design_data``.
+
+    Data sources
+    ------------
+    ``analysis_results`` is the result of ``analyze_experiment(..., analysis_type="coefficients")``,
+    or of ``optimize_responses(..., method="desirability")``: then a row of panels for each response,
+    through the best settings it found, and a last row of the composite desirability along each
+    trace. A response's band needs the model passed to the optimizer to hold its covariance, as an
+    ``analyze_experiment`` result does. ``metadata`` holds the point in coded units (a label for a
+    factor of labels), and each response's prediction there with its confidence interval.
+    """
+
+    def to_spec(self) -> ChartSpec:
+        """Build a profiler ChartSpec: a panel for each factor and response.
+
+        Returns
+        -------
+        ChartSpec
+
+        Raises
+        ------
+        ValueError
+            If a factor of three or more labels has no ``design_data`` to name its levels, or a
+            ``hold_values`` entry of a factor of labels is not one of its levels.
+        """
+        responses, best = _asked(self, **self.analysis_results)
+        if not responses:
+            return ChartSpec(title="Prediction Profiler - no coefficients")
+        factors = self.factors_to_plot or self.analysis_results.get("factor_names") or self._get_factor_names()
+        if not factors:
+            return ChartSpec(title="Prediction Profiler - no factors")
+        terms = [entry["term"] for response in responses for entry in response.get("coefficients", [])]
+        levels = {f: found for f in factors if (found := self._levels(f, terms))}
+        point = {f: levels[f][0] if f in levels else 0.0 for f in factors} | best | self.hold_values
+        for factor, named in levels.items():
+            if point[factor] not in named:
+                raise ValueError(f"The factor {factor!r} is held at {point[factor]!r}; hold it at one of {named}.")
+        traces = {f: self._trace(f, point, levels.get(f)) for f in factors}
+        names = [str(r.get("name") or self.analysis_results.get("response_name") or "Response") for r in responses]
+        profiles = [self._profile(r, n, traces, point) for r, n in zip(responses, names, strict=True)]
+        panels = [
+            self._panel(f, traces[f], profile, row, column)
+            for row, profile in enumerate(profiles)
+            for column, f in enumerate(factors)
+        ]
+        if best and all("goal" in r for r in responses):
+            desirability = _desirability_profile(responses, profiles, factors)
+            panels += [
+                self._panel(f, traces[f], desirability, len(profiles), column) for column, f in enumerate(factors)
+            ]
+        return ChartSpec(
+            panels=panels,
+            title="Prediction Profiler",
+            plot_type="profiler",
+            layout="grid",
+            columns=len(factors),
+            metadata={
+                "point": point,
+                "predicted": {p["name"]: p["at_point"] for p in profiles},
+                "interval": {p["name"]: p["interval"] for p in profiles},
+            },
+        )
+
+    def _levels(self, factor: str, terms: list[str]) -> list[Any]:
+        """Return the levels of a factor of labels, in the order the analysis codes them, or [] for a number.
+
+        Two labels are in ``factor_coding`` (or the runs), low then high. Three or more are coded
+        ``A[S.x]``, a column for each level but the last: those levels in the terms' order, then the
+        one the runs show beside them.
+        """
+        coding = (self.analysis_results.get("factor_coding") or {}).get(factor) or {}
+        if isinstance(coding.get("low"), str):
+            return [coding["low"], coding["high"]]
+        named = list(
+            dict.fromkeys(m.group(1) for t in terms for m in re.finditer(rf"\b{re.escape(factor)}\[S\.([^\]]+)\]", t))
+        )
+        shown = [r[factor] for r in self.design_data if r.get(factor) is not None]
+        if not named:
+            return sorted(set(shown), key=str) if any(isinstance(v, str) for v in shown) else []
+        last = [level for level in dict.fromkeys(map(str, shown)) if level not in named]
+        if len(last) != 1:
+            raise ValueError(
+                f"The factor {factor!r} has three or more levels, coded {named} and one more: pass design_data, "
+                "whose runs name that last level."
+            )
+        return [*named, last[0]]
+
+    def _trace(self, factor: str, point: dict[str, Any], levels: list[Any] | None) -> dict[str, Any]:
+        """Return a factor's settings along its trace, and where its axis puts them and the point."""
+        if levels is not None:
+            return {"settings": levels, "shown": [str(v) for v in levels], "at": str(point[factor]), "label": True}
+        found = _factor_range(self, factor)
+        centre, half = ((found[0] + found[1]) / 2, (found[1] - found[0]) / 2) if found else (0.0, 1.0)
+        # The runs are those the fit was given: in the factor's own units where the fit coded it, else coded.
+        coded = factor in (self.analysis_results.get("factor_coding") or {})
+        reach = max(_extent(self, factor, *((centre, half) if coded else ())), abs(float(point[factor])))
+        settings = np.linspace(-reach, reach, _PROFILE_POINTS)
+        return {
+            "settings": settings.tolist(),
+            "shown": (centre + half * settings).tolist(),
+            "at": centre + half * float(point[factor]),
+            "label": False,
+        }
+
+    def _profile(
+        self, response: dict[str, Any], name: str, traces: dict[str, dict[str, Any]], point: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return a response's prediction and confidence limits along each trace, and at the point."""
+        from process_improve.experiments.optimization import _matrix_over, _new_run_scatter  # noqa: PLC0415
+
+        def predict(settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray | None]:
+            """Return the prediction at each of some settings, and the half-width of its interval (or None)."""
+            coded = _coded_settings(settings, traces)
+            model = {**response, "factor_names": list(coded.columns)}
+            matrix, coefficients = _matrix_over(model, coded, name)
+            scatter = _new_run_scatter(model, matrix, new_run=False)
+            if scatter is None:
+                return matrix @ coefficients, None
+            error, df = scatter
+            return matrix @ coefficients, error * float(stats.t.ppf(0.5 + self.confidence_level / 2, df))
+
+        along: dict[str, dict[str, Any]] = {}
+        for factor, trace in traces.items():
+            settings = pd.DataFrame([point] * len(trace["settings"])).assign(**{factor: trace["settings"]})
+            predicted, half = predict(settings)
+            along[factor] = {"predicted": predicted, "half": half}
+        at_point, half = predict(pd.DataFrame([point]))
+        interval = None if half is None else (float(at_point[0] - half[0]), float(at_point[0] + half[0]))
+        return {"name": name, "along": along, "at_point": float(at_point[0]), "interval": interval}
+
+    def _panel(self, factor: str, trace: dict[str, Any], profile: dict[str, Any], row: int, column: int) -> PanelSpec:
+        """Return one factor's panel of one response (or of the desirability): its trace, band and point."""
+        label = self.factor_labels.get(factor, factor)
+        x = Encoding(field="x", title=label, scale=ScaleType.category if trace["label"] else ScaleType.linear)
+        y = Encoding(field="y", title=profile["name"])
+        along = profile["along"][factor]
+        mark = MarkType.scatter if trace["label"] else MarkType.line
+        line_style = {"size": 9} if trace["label"] else {"width": 2}
+        color = FACTOR_COLORS[row % len(FACTOR_COLORS)]
+
+        def layer(values: np.ndarray, name: str, style: dict[str, Any]) -> LayerSpec:
+            """Return a layer of values along the trace, shown in the legend from the first panel only."""
+            data = [{"x": s, "y": float(v)} for s, v in zip(trace["shown"], values, strict=True)]
+            group = {"show_legend": row == 0 and column == 0, "legend_group": name}
+            return LayerSpec(mark=mark, data=data, x=x, y=y, name=name, color=color, style={**style, **group})
+
+        layers = [layer(along["predicted"], "Prediction", line_style)]
+        if along["half"] is not None:
+            limit = {"symbol": "line-ew-open", "size": 14} if trace["label"] else {"width": 1, "dash": "dash"}
+            percent = f"{100 * self.confidence_level:g}% confidence interval"
+            layers += [
+                layer(along["predicted"] - along["half"], percent, limit),
+                layer(along["predicted"] + along["half"], f"{percent} (upper)", {**limit, "show_legend": False}),
+            ]
+        layers.append(
+            LayerSpec(
+                mark=MarkType.scatter,
+                data=[{"x": trace["at"], "y": profile["at_point"]}],
+                x=x,
+                y=y,
+                name="The point",
+                color="#ffffff",  # a white face and a dark edge, which read on the line beneath
+                style={"size": 11, "edge_color": "#1a1a1a", "edge_width": 2, "show_legend": row == column == 0},
+            )
+        )
+        return PanelSpec(
+            layers=layers,
+            title=label if row == 0 else "",
+            x_title=label,
+            y_title=f"{profile['name']} = {profile['at_point']:.4g}" if column == 0 else "",
+            backend_hints={"share_y": f"row {row}"},
+        )
+
+
+def _coded_settings(settings: pd.DataFrame, traces: dict[str, dict[str, Any]]) -> pd.DataFrame:
+    """Return settings as the model's columns: a factor of labels as the analysis codes it, a number as it is."""
+    from process_improve.experiments.true_process import _label_columns  # noqa: PLC0415
+
+    columns: dict[str, np.ndarray] = {}
+    for factor in settings.columns:
+        trace = traces.get(factor)
+        if trace is not None and trace["label"]:
+            columns |= _label_columns(
+                pd.Series(pd.Categorical(settings[factor], categories=trace["settings"]), name=factor)
+            )
+        else:
+            columns[factor] = settings[factor].to_numpy(dtype=float)
+    return pd.DataFrame(columns)
+
+
+def _desirability_profile(
+    responses: list[dict[str, Any]], profiles: list[dict[str, Any]], factors: list[str]
+) -> dict[str, Any]:
+    """Return the composite desirability along each trace and at the point, as the optimizer works it out."""
+    every = [np.concatenate([p["along"][f]["predicted"] for f in factors] + [[p["at_point"]]]) for p in profiles]
+    goals = [_resolve_goal_bounds(r, [values.tolist()]) for r, values in zip(responses, every, strict=True)]
+    importances = [r.get("importance", 1.0) for r in responses]
+
+    def composite(predicted: list[float]) -> float:
+        """Return the composite desirability of one prediction of each response."""
+        each = [individual_desirability(v, goal) for v, goal in zip(predicted, goals, strict=True)]
+        return overall_desirability(each, goals, importances)
+
+    along = {
+        f: {
+            "predicted": np.array(
+                [composite(list(v)) for v in zip(*(p["along"][f]["predicted"] for p in profiles), strict=True)]
+            ),
+            "half": None,
+        }
+        for f in factors
+    }
+    return {"name": "Desirability", "along": along, "at_point": composite([p["at_point"] for p in profiles])}

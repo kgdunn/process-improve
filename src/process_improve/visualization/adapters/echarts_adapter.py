@@ -265,8 +265,11 @@ class EChartsAdapter(AbstractAdapter):
                 s["yAxisIndex"] = idx
             all_series.extend(panel_series)
 
-        shared = [idx for idx, panel in enumerate(spec.panels) if panel.backend_hints.get("share_y")]
-        if shared:  # one response axis: the panels' slopes compare
+        groups: dict[Any, list[int]] = {}  # the panels that share a response axis, by the hint's value
+        for idx, panel in enumerate(spec.panels):
+            if group := panel.backend_hints.get("share_y"):
+                groups.setdefault(group, []).append(idx)
+        for shared in groups.values():  # one response axis: the panels' slopes compare
             values = [
                 row[layer.y.field]
                 for idx in shared

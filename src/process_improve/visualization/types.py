@@ -58,6 +58,7 @@ class DOEPlotType(str, Enum):
     main_effects = "main_effects"
     interaction = "interaction"
     perturbation = "perturbation"
+    profiler = "profiler"
 
     # Diagnostic plots
     actual_vs_predicted = "actual_vs_predicted"

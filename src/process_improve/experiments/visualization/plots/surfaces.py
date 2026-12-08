@@ -126,12 +126,14 @@ def _model_factors(coef_map: dict[str, float]) -> set[str]:
     return names - {"Intercept"}
 
 
-def _extent(plot: BasePlot, factor: str) -> float:
+def _extent(plot: BasePlot, factor: str, centre: float = 0.0, half: float = 1.0) -> float:
     """Return how far the grid reaches along ``factor`` from the center, in coded units (#799).
 
     It is ``plot.extent`` when given (one number, or one per factor), else the largest
     absolute coded value of the factor over ``design_data``, and at least 1: a composite
     design's axial runs at plus or minus alpha, which carry its curvature, stay in view.
+    ``design_data`` holds the factor coded, unless ``centre`` and ``half`` say how it is
+    coded from the units it is in.
     """
     given = plot.extent.get(factor) if isinstance(plot.extent, dict) else plot.extent
     if given is not None:
@@ -139,7 +141,19 @@ def _extent(plot: BasePlot, factor: str) -> float:
             raise ValueError(f"The extent of {factor!r} must be a positive number of coded units; got {given!r}.")
         return float(given)
     values = [r[factor] for r in plot.design_data if isinstance(r.get(factor), int | float) and np.isfinite(r[factor])]
-    return max([1.0, *(abs(float(v)) for v in values)])
+    return max([1.0, *(abs((float(v) - centre) / half) for v in values)])
+
+
+def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:
+    """Return the actual values of ``factor`` at coded -1 and +1, from the fit's coding or the region, or None."""
+    coding = (plot.analysis_results.get("factor_coding") or {}).get(factor)
+    if coding is not None:
+        return float(coding["low"]), float(coding["high"])
+    region = plot._get_region()
+    if region is not None and factor in region.names:
+        j = region.names.index(factor)
+        return float(region._low[j]), float(region._high[j])
+    return None
 
 
 def _compute_grid(
@@ -478,13 +492,9 @@ class ContourPlot(BasePlot):
 
     def _actual_range(self, factor: str) -> tuple[float, float]:
         """Return the actual values of ``factor`` at coded -1 and +1, from the fit's coding or the region."""
-        coding = (self.analysis_results.get("factor_coding") or {}).get(factor)
-        if coding is not None:
-            return float(coding["low"]), float(coding["high"])
-        region = self._get_region()
-        if region is not None and factor in region.names:
-            j = region.names.index(factor)
-            return float(region._low[j]), float(region._high[j])
+        found = _factor_range(self, factor)
+        if found is not None:
+            return found
         raise ValueError(
             f"units='actual' needs the range of {factor!r}: pass analysis_results from analyze_experiment, whose "
             "factor_coding holds it, or a region over the plotted factors."

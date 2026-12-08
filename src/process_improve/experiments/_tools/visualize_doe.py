@@ -29,6 +29,7 @@ class VisualizeDoeInput(BaseModel):
         "main_effects",
         "interaction",
         "perturbation",
+        "profiler",
         "actual_vs_predicted",
         "residuals_vs_fitted",
         "normal_probability",
@@ -59,7 +60,7 @@ class VisualizeDoeInput(BaseModel):
             "Results from fit_linear_model or analyze_experiment. "
             "Should contain keys like 'coefficients', 'effects', "
             "'residual_diagnostics', 'lenth_method', 'model_summary'. "
-            "For overlay and desirability_contour: the result of optimize_responses, as it is."
+            "For overlay, desirability_contour and profiler: the result of optimize_responses, as it is."
         ),
     )
     design_data: list[dict[str, Any]] | None = Field(
@@ -180,8 +181,10 @@ class VisualizeDoeInput(BaseModel):
     name="visualize_doe",
     description=(
         "Generate DOE visualizations from analysis results or design data. "
-        "Supports 26 plot types: significance plots (pareto, half_normal, daniel), "
-        "factor-effect plots (main_effects, interaction, perturbation), "
+        "Supports 27 plot types: significance plots (pareto, half_normal, daniel), "
+        "factor-effect plots (main_effects, interaction, perturbation, and profiler: the fitted model along each "
+        "factor through one point, with its confidence band, and for the result of optimize_responses a row for "
+        "each response and one of the composite desirability through the best settings), "
         "diagnostic plots (actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order, "
         "box_cox), "
         "response-surface plots (contour, surface_3d, prediction_variance), "

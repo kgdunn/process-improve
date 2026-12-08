@@ -26,7 +26,7 @@ that opens in any browser with no server; ``.json`` writes the raw chart spec.
 Plot types
 ----------
 Significance:  pareto, half_normal, daniel
-Factor effects: main_effects, interaction, perturbation, cube_plot, square_plot
+Factor effects: main_effects, interaction, perturbation, profiler, cube_plot, square_plot
 Diagnostics:   actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order,
                box_cox
 Response surface: contour, surface_3d, prediction_variance
