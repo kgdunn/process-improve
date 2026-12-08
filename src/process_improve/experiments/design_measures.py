@@ -43,7 +43,7 @@ import numpy as np
 from process_improve._random import check_random_state
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 Model = Literal["main_effects", "interactions", "quadratic"]
 
@@ -372,7 +372,8 @@ def projectivity(coded: np.ndarray, most: int = MOST_SUBSETS) -> int | None:
     if len(cube) < 2 or any(len(np.unique(column)) != 2 for column in cube.T):
         return None
     k = cube.shape[1]
-    bits = (cube > 0).astype(np.int64)
+    # Each factor's two levels as 0 and 1, as found: two settings within isclose of one another are still two.
+    bits = np.stack([np.unique(column, return_inverse=True)[1] for column in cube.T], axis=1).astype(np.int64)
     best = 0
     for p in range(1, k + 1):
         if math.comb(k, p) > most:
@@ -380,9 +381,9 @@ def projectivity(coded: np.ndarray, most: int = MOST_SUBSETS) -> int | None:
         if 2**p > len(cube):  # fewer runs than combinations
             return best
         subsets = np.array(list(itertools.combinations(range(k), p)), dtype=int)
-        for start in range(0, len(subsets), 2048):
+        for chunk in _in_chunks(subsets, len(cube)):
             # Each run's levels in the factors of a subset, as the bits of one number, and how many differ.
-            codes = np.sort((bits.T[subsets[start : start + 2048]] << np.arange(p)[:, None]).sum(axis=1), axis=1)
+            codes = np.sort((bits.T[chunk] << np.arange(p)[:, None]).sum(axis=1), axis=1)
             if (1 + (np.diff(codes, axis=1) != 0).sum(axis=1) < 2**p).any():
                 return best
         best = p
@@ -499,9 +500,17 @@ def _same_high_order_sums(first: np.ndarray, second: np.ndarray) -> bool:
     if sum(math.comb(k, order) for order in orders) > MOST_SUBSETS:
         return True
     a, b = np.round(first, 6), np.round(second, 6)
+    largest = np.abs(np.concatenate([a.ravel(), b.ravel()])).max(initial=0.0)
     for order in orders:
+        # A sum that is zero for one design is left with rounding of the size of its terms, which differs with
+        # the order of the runs: the tolerance is that of the largest the sum of their sizes can be. A loose one
+        # only leaves more to the search, which decides; so does a bound too large to hold.
+        with np.errstate(over="ignore"):
+            bound = len(a) * largest**order
+        if not np.isfinite(bound):
+            return True
         one, other = (np.sort(np.abs(_product_sums(x, order))) for x in (a, b))
-        if not np.allclose(one, other, rtol=1e-9, atol=1e-9 * max(1.0, float(one.max(initial=0.0)))):
+        if not np.allclose(one, other, rtol=1e-9, atol=1e-9 * max(1.0, float(bound))):
             return False
     return True
 
@@ -549,9 +558,16 @@ def _product_sums(x: np.ndarray, order: int) -> list[float]:
     """Return, for every set of ``order`` columns, the sum over the runs of the product of their settings."""
     subsets = np.array(list(itertools.combinations(range(x.shape[1]), order)), dtype=int)
     sums: list[float] = []
-    for start in range(0, len(subsets), 2048):  # a few MB at a time
-        sums += np.prod(x.T[subsets[start : start + 2048]], axis=1).sum(axis=1).tolist()
+    for chunk in _in_chunks(subsets, len(x)):
+        sums += np.prod(x.T[chunk], axis=1).sum(axis=1).tolist()
     return sums
+
+
+def _in_chunks(subsets: np.ndarray, n_runs: int) -> Iterator[np.ndarray]:
+    """Yield the sets of columns a few at a time, so that their settings over the runs take some 32 MB at most."""
+    size = max(1, 2**22 // max(n_runs * subsets.shape[-1], 1))
+    for start in range(0, len(subsets), size):
+        yield subsets[start : start + size]
 
 
 def design_classes(designs: dict[str, np.ndarray]) -> dict[str, str]:
