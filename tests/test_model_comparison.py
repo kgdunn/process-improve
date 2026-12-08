@@ -310,10 +310,41 @@ class TestCompareToValues:
     def test_the_test_agrees_with_statsmodels_for_coefficients_that_are_correlated(self, paint: pd.DataFrame) -> None:
         fit = smf.ols(f"{paint.columns[3]} ~ {' + '.join(paint.columns[:2])}", data=paint).fit()
         names = list(fit.params.index[1:])
-        found = compare_to_values(fit, dict.fromkeys(names, 0.1))
-        expected = fit.f_test((np.eye(len(fit.params))[1:], np.full(len(names), 0.1)))
+        stated = dict(zip(reversed(names), (0.1, -0.3), strict=True))  # not in the model's order
+        found = compare_to_values(fit, stated)
+        expected = fit.f_test((np.eye(len(fit.params))[1:], [stated[name] for name in names]))
         assert found["f"] == pytest.approx(float(np.squeeze(expected.fvalue)))
         assert found["p_value"] == pytest.approx(float(expected.pvalue))
+        assert found["estimates"] == {name: pytest.approx(fit.params[name]) for name in reversed(names)}
+        block = fit.normalized_cov_params.loc[list(stated), list(stated)]
+        np.testing.assert_allclose(found["region"]["matrix"].to_numpy(), np.linalg.inv(block))
+        assert list(found["region"]["matrix"].index) == list(stated)
+
+    def test_every_coefficient_stated_out_of_the_model_s_order(self) -> None:
+        runs = pd.DataFrame({"z2": [0.8, 0.2, -0.4], "y": [4, 1, 1]})
+        found = compare_to_values(lm("y ~ z2", runs), pd.Series({"z2": 1.0, "Intercept": 0.5}))
+        assert (round(found["ss"], 2), round(found["ss_about_values"], 2)) == (6.69, 8.19)
+
+    def test_a_weighted_fit_s_total_is_its_residual_plus_the_hypothesis(self) -> None:
+        runs = pd.DataFrame({"x": [1, 2, 3, 4, 5, 6.0], "y": [1.1, 2.3, 2.8, 4.2, 5.1, 5.7]})
+        fit = smf.wls("y ~ x", runs, weights=[1, 2, 1, 4, 1, 2.0]).fit()
+        found = compare_to_values(fit, {"Intercept": 0.0, "x": 1.0})
+        assert found["ss_about_values"] == pytest.approx(found["ss"] + found["ss_error"])
+        assert found["f"] == pytest.approx(float(np.squeeze(fit.f_test((np.eye(2), [0.0, 1.0])).fvalue)))
+
+    def test_columns_in_very_different_units_are_not_taken_as_aliased(self) -> None:
+        runs = pd.DataFrame([(p, c) for p in (1e5, 2e5, 3e5) for c in (1e-4, 2e-4, 3e-4)], columns=["P", "c"])
+        runs["y"] = [5.1, 5.9, 7.2, 6.0, 7.1, 7.8, 6.4, 7.0, 8.3]
+        fit = smf.ols("y ~ P + I(P ** 2) + c", runs).fit()
+        found = compare_to_values(fit, {"c": 1e4})
+        assert found["f"] == pytest.approx(float(np.squeeze(fit.f_test("c = 10000").fvalue)))
+
+    def test_a_fit_made_from_arrays(self, filtration: pd.DataFrame) -> None:
+        exog = np.column_stack([np.ones(len(filtration)), filtration["A"].to_numpy(dtype=float)])
+        fit = OLS(filtration["y"].to_numpy(dtype=float), exog).fit()
+        found = compare_to_values(fit, {"x1": 2.0})
+        assert found["f"] == pytest.approx(((fit.params[1] - 2.0) / fit.bse[1]) ** 2)
+        assert found["estimates"] == {"x1": pytest.approx(fit.params[1])}
 
     def test_the_joint_region_of_two_of_three_coefficients(self) -> None:
         """Exercise 7.6(c): the 90% region for beta1, beta2 is a circle of radius 0.084 about (b1, b2)."""
@@ -348,7 +379,26 @@ class TestCompareToValues:
             compare_to_values(lm("y ~ x", MEMORY), values)
 
     @pytest.mark.filterwarnings("ignore:The design matrix is rank-deficient")  # statsmodels, fitting the aliased model
+    def test_it_refuses_a_robust_covariance_and_a_fit_that_is_not_least_squares(self) -> None:
+        with pytest.raises(ValueError, match="not a robust one"):
+            compare_to_values(smf.ols("y ~ x", MEMORY).fit(cov_type="HC0"), {"x": 0.0})
+        with pytest.raises(ValueError, match="least-squares fit"):
+            compare_to_values(smf.quantreg("y ~ x", MEMORY).fit(), {"x": 0.0})
+
+    def test_it_refuses_a_residual_of_0_here_and_in_compare_models(self) -> None:
+        runs = pd.DataFrame({"x": [1.0, 2, 3], "y": [3.0, 3, 3]})
+        with pytest.raises(ValueError, match="residual sum of squares is 0"):
+            compare_to_values(lm("y ~ 1", runs), {"Intercept": 2.0})
+        with pytest.raises(ValueError, match="residual sum of squares is 0"):
+            compare_models(lm("y ~ 1", runs), lm("y ~ x", runs))
+
+    def test_it_refuses_a_coefficient_stated_twice(self) -> None:
+        with pytest.raises(ValueError, match="once"):
+            compare_to_values(lm("y ~ x", MEMORY), pd.Series([0.0, 1.0], index=["x", "x"]))
+
     def test_it_refuses_an_alpha_outside_0_and_1_aliased_columns_and_no_residual(self) -> None:
+        with pytest.raises(ValueError, match="alpha"):
+            compare_to_values(lm("y ~ x", MEMORY), {"x": 0.0}, alpha=0.0)
         with pytest.raises(ValueError, match="alpha"):
             compare_to_values(lm("y ~ x", MEMORY), {"x": 0.0}, alpha=1.0)
         doubled = MEMORY.assign(w=2 * MEMORY["x"])
