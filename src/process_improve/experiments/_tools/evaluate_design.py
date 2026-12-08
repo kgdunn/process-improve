@@ -65,6 +65,7 @@ class EvaluateDesignInput(BaseModel):
     )
     model: str | None = Field(
         None,
+        min_length=1,
         description=(
             "The model the design is judged for: 'main_effects', 'interactions' (main effects and two-factor "
             "interactions; the default), 'quadratic' (interactions and squares), a Scheffe mixture model "

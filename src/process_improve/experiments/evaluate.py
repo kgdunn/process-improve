@@ -32,7 +32,17 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from patsy import ContrastMatrix, EvalFactor, ModelDesc, Sum, Term, Treatment, build_design_matrices, dmatrix
+from patsy import (
+    INTERCEPT,
+    ContrastMatrix,
+    EvalFactor,
+    ModelDesc,
+    Sum,
+    Term,
+    Treatment,
+    build_design_matrices,
+    dmatrix,
+)
 from patsy import categorical as patsy_categorical
 from patsy.design_info import DesignInfo
 from scipy import stats
@@ -40,7 +50,10 @@ from scipy import stats
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._formula import (
+    FORMULA_TOO_DEEP,
+    UnsafeFormulaError,
     block_levels,
+    check_term_count,
     named_levels,
     real_names,
     stand_ins_for,
@@ -191,6 +204,9 @@ CATEGORICAL_CODINGS = ("effect", "treatment", "orthogonal")
 #: in (effect coding) when ``categorical_coding`` is left to its default; the others describe the design.
 _FITTED_CODING_METRICS = frozenset({"power", "vif"})
 
+#: The models named in place of a formula.
+_NAMED_MODELS = ("main_effects", "interactions", "quadratic", *SCHEFFE_MODELS)
+
 
 class _Orthogonal:
     """Orthogonal contrasts for a categorical factor of three or more levels.
@@ -303,7 +319,12 @@ def _build_model_matrix(
     # execution vector. Permit only safe column arithmetic, with I()/Q() (SEC-14).
     validate_formula_is_safe(rhs, design_df.columns, allow_transforms=True)
     validate_contrast_levels(rhs, design_df)
-    dm = dmatrix(rhs, _patsy_data(design_df, categorical_coding, reduced_rank), return_type="dataframe")
+    # A transform that is not defined at a run (I(A ** 0.5) at A = -1) must not drop the run unsaid.
+    data = _patsy_data(design_df, categorical_coding, reduced_rank)
+    try:
+        dm = dmatrix(rhs, data, NA_action="raise", return_type="dataframe")
+    except RecursionError as error:  # patsy's evaluator recurses once a term: 600 of them are too many
+        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     X = np.asarray(dm, dtype=float)
     column_names = list(dm.columns)
     return X, column_names, dm.design_info
@@ -336,6 +357,11 @@ def _model_rhs(design_df: pd.DataFrame, model: str | None, factor_names: list[st
     elif "~" in model:
         # Explicit formula with response side - strip LHS
         rhs = model.split("~", 1)[1].strip()
+    elif re.fullmatch(r"[A-Za-z_]\w*", model) and model not in design_df.columns:  # "1" is a formula
+        raise ValueError(
+            f"model {model!r} is neither a named model ({', '.join(_NAMED_MODELS)}) nor a formula over the "
+            f"design's columns {list(design_df.columns)}."
+        )
     else:
         # Assume it is already a valid RHS formula
         rhs = model
@@ -436,9 +462,24 @@ def _crossed_blending_terms(design_df: pd.DataFrame, factors: list[Factor], colu
     return frozenset(written[product] for product in products) if products <= set(written) else frozenset()
 
 
+def _has_intercept(rhs: str) -> bool:
+    """Whether a model's right-hand side keeps the intercept.
+
+    Without one patsy gives the blocks a column each, which take the intercept's place. A mixture's
+    components sum to 1 and take it already, so the blocks are then coded in ``L - 1`` columns, as
+    a mixture-process model codes its categorical factors.
+    """
+    try:
+        return INTERCEPT in ModelDesc.from_formula(rhs).rhs_termlist
+    except RecursionError as error:
+        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
+
+
 def _build_context(req: _EvalRequest) -> _EvalContext:
     """Build the shared evaluation context."""
-    reduced_rank = isinstance(req.region, DesignRegion) and req.region.kind == "mixture_process"
+    reduced_rank = (isinstance(req.region, DesignRegion) and req.region.kind == "mixture_process") or (
+        "Block" in req.design_df.columns and not _has_intercept(_model_rhs(req.design_df, req.model, req.factor_names))
+    )
     X, column_names, design_info = _build_model_matrix(
         req.design_df, req.model, req.factor_names, req.categorical_coding, reduced_rank
     )
@@ -1084,6 +1125,28 @@ def _mixture_model(model: str | None, design_matrix: pd.DataFrame | DesignResult
         return crossed_scheffe_model(region.factors, model).formula_rhs()
     with contextlib.suppress(ValueError):  # not a model name: an explicit formula
         return scheffe_model(model)
+    return model
+
+
+def _model_for_region(
+    model: str | None,
+    design_matrix: pd.DataFrame | DesignResult,
+    region: str | DesignRegion | pd.DataFrame,
+    design_df: pd.DataFrame,
+    factor_names: list[str],
+) -> str | None:
+    """Return the model to evaluate the design with: a mixture's model by its Scheffé name or as its formula.
+
+    A model given as a formula, or a name written out as one (a mixture-process model), is held to
+    ``settings.max_formula_terms`` (SEC-19), as ``lm`` holds the model it fits.
+    """
+    given = model
+    if isinstance(region, DesignRegion) and region.kind == "mixture":
+        model = _mixture_model(model, design_matrix, region)
+    elif isinstance(region, DesignRegion) and region.kind == "mixture_process":
+        model = _mixture_process_formula(model, design_matrix, region)
+    if given is not None and model not in _NAMED_MODELS:
+        check_term_count(_model_rhs(design_df, model, factor_names))
     return model
 
 
@@ -2212,7 +2275,8 @@ def _coset_from_runs(ctx: _EvalContext) -> tuple[int, list[int], list[int]] | st
         elif (column := _two_level_signs(values)) is not None:
             signs.append(column)
         else:
-            return "A factor has more than two levels: not a two-level fraction."
+            n_levels = values.nunique()
+            return f"The factor {name!r} has {n_levels} level{'' if n_levels == 1 else 's'}: not a two-level fraction."
     coded = np.column_stack(signs)
     center = np.all(np.isclose(coded[:, numeric], 0), axis=1) if numeric.any() else np.zeros(len(coded), dtype=bool)
     runs = coded[~center]  # the center runs take no part in the aliasing
@@ -2826,19 +2890,20 @@ def _fixed_block_labels(design_df: pd.DataFrame) -> np.ndarray | None:
 
 def _separate_run_columns(
     design_df: pd.DataFrame, factor_names: list[str], model: str | None
-) -> tuple[pd.DataFrame, list[str], str | None]:
+) -> tuple[pd.DataFrame, list[str], int]:
     """Drop ``WholePlot``, and keep ``RunOrder`` and ``Block`` only when the model formula names them.
 
     A formula that names ``RunOrder`` (``"A + B + RunOrder"``) gets a linear time trend: the run
     order, coded onto [-1, 1] as the factors are.
 
     A formula that names ``Block`` (``"A + B + Block"``) gets it as a categorical
-    factor (see :func:`_blocks_as_factor`). Otherwise the block column is dropped, and when the design has more than
-    one block a note says that the metrics ignore the blocks, which overstates the
-    residual degrees of freedom by ``n_blocks - 1``.
+    factor (see :func:`_blocks_as_factor`). Otherwise the block column is dropped, and the number of
+    blocks is returned for :func:`_blocks_note`: leaving more than one out overstates the residual
+    degrees of freedom by ``n_blocks - 1``.
     """
     factor_names = [f for f in factor_names if f not in RESERVED_COLUMN_NAMES]
-    trend = model is not None and "RunOrder" in design_df.columns and re.search(r"\bRunOrder\b", model) is not None
+    rhs = model.split("~", 1)[-1] if model is not None else ""  # a response named Block is not in the model
+    trend = "RunOrder" in design_df.columns and re.search(r"\bRunOrder\b", rhs) is not None
     design_df = design_df.drop(columns=[WHOLE_PLOT_COL] if trend else ["RunOrder", WHOLE_PLOT_COL], errors="ignore")
     if trend:
         order = design_df["RunOrder"].astype(float)
@@ -2846,21 +2911,22 @@ def _separate_run_columns(
         design_df = design_df.assign(RunOrder=(order - (order.max() + order.min()) / 2) / half_range)
         factor_names = [*factor_names, "RunOrder"]
     if "Block" not in design_df.columns:
-        return design_df, factor_names, None
-    if model is not None and re.search(r"\bBlock\b", model):
-        return design_df.assign(Block=_blocks_as_factor(design_df["Block"], model)), [*factor_names, "Block"], None
+        return design_df, factor_names, 0
+    if model is not None and re.search(r"\bBlock\b", rhs):
+        return design_df.assign(Block=_blocks_as_factor(design_df["Block"], model)), [*factor_names, "Block"], 0
     n_blocks = int(design_df["Block"].nunique())
-    design_df = design_df.drop(columns=["Block"])
+    return design_df.drop(columns=["Block"]), factor_names, n_blocks
+
+
+def _blocks_note(n_blocks: int, design_df: pd.DataFrame, model: str | None, factor_names: list[str]) -> str | None:
+    """Say that the model leaves out the design's blocks, and give the formula that puts them in."""
     if n_blocks < 2:
-        return design_df, factor_names, None
-    # The default model depends on the region, which is not known yet, so only a named model is written out.
-    formula = f"'{_model_rhs(design_df, model, factor_names)} + Block'" if model else "a formula with '+ Block'"
-    note = (
+        return None
+    return (
         f"The design has {n_blocks} blocks, which the model leaves out, so the residual degrees of freedom, "
-        f"power and efficiencies are those of an unblocked design. Give the model as {formula} to include "
-        "them as a categorical factor."
+        f"power and efficiencies are those of an unblocked design. Give the model as "
+        f"'{_model_rhs(design_df, model, factor_names)} + Block' to include them as a categorical factor."
     )
-    return design_df, factor_names, note
 
 
 #: Coded settings beyond this many units are taken as a sign of actual (uncoded) units. A
@@ -3160,7 +3226,7 @@ def evaluate_design(  # noqa: PLR0913
 
     design_df, factor_names, groups, groups_note = _random_effect_groups(design_df, factor_names, random_effects)
     block_labels = _fixed_block_labels(design_df)
-    design_df, factor_names, block_note = _separate_run_columns(design_df, factor_names, model)
+    design_df, factor_names, blocks_left_out = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
     _check_options(max_alias_order, integration=integration, max_search=max_search, alias_terms=alias_terms)
     metrics = _resolve_metrics(metric)
@@ -3168,10 +3234,8 @@ def evaluate_design(  # noqa: PLR0913
 
     # --- Region, and the Scheffé default for mixtures (an intercept is redundant there) ---
     region = _resolve_region(region, design_matrix, factor_names)
-    if isinstance(region, DesignRegion) and region.kind == "mixture":
-        model = _mixture_model(model, design_matrix, region)
-    elif isinstance(region, DesignRegion) and region.kind == "mixture_process":
-        model = _mixture_process_formula(model, design_matrix, region)
+    model = _model_for_region(model, design_matrix, region, design_df, factor_names)
+    block_note = _blocks_note(blocks_left_out, design_df, model, factor_names)
 
     # --- A factor named like a function the model calls (I, C, ...) is evaluated under a stand-in name ---
     words = [*(generators or []), *(defining_relation or [])]
