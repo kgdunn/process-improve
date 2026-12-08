@@ -89879,8 +89879,8 @@
       "quote": "Table 3.4 ... Model 1 |ŷ - η0|² = (θ̂ - θ0)²Σz1² = 6.75"
      },
      "check": {
-      "manual": "the model's sum of squares about the hypothesised value θ0 = 0.5, (θ̂ - θ0)²Σz1²; the library has no analysis of variance about a stated parameter value, its sums of squares test terms against zero",
-      "cause": "library_gap"
+      "manual": "the model's sum of squares about the hypothesised value θ0 = 0.5, (θ̂ - θ0)²Σz1²; compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -89893,8 +89893,8 @@
       "quote": "Table 3.4 ... = 6.75 6.75"
      },
      "check": {
-      "manual": "the mean square of the model about θ0 = 0.5, on 1 df; the library has no analysis of variance about a stated parameter value",
-      "cause": "library_gap"
+      "manual": "the mean square of the model about θ0 = 0.5, on 1 df; compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -89977,8 +89977,8 @@
       "quote": "Table 3.4 ... Total 3 |y - η0|² = Σ(y - η0)² = 12.75"
      },
      "check": {
-      "manual": "the total sum of squares about the hypothesised mean 0.5, Σ(y - η0)²; the library's totals are about the mean or about zero (model_summary ss_total and ss_total_uncorrected), and it has no analysis of variance about a stated parameter value",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about the hypothesised mean 0.5, Σ(y - η0)²; compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90297,8 +90297,8 @@
       "quote": "F0 = (|ŷ - η0|²/2)/(|y - ŷ|²/1) = 2.23. (3.7.4)"
      },
      "check": {
-      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0; the library has no test of a stated parameter vector: it tests each term against zero and gives the sum-of-squares bound of the joint confidence region, not S(θ0) or this F ratio",
-      "cause": "library_gap"
+      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0; compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90311,8 +90311,8 @@
       "quote": "Table 3.5 ... Model z1 and z2 2"
      },
      "check": {
-      "manual": "the degrees of freedom of the joint hypothesis, the two parameters; the library has no test of a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the degrees of freedom of the joint hypothesis, the two parameters; compare_to_values gives them (df), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90325,8 +90325,8 @@
       "quote": "Table 3.5 ... |ŷ - η0|² = Σ{(θ̂1 - θ10)z1 + (θ̂2 - θ20)z2}² = 6.69"
      },
      "check": {
-      "manual": "the model's sum of squares about the stated θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the model's sum of squares about the stated θ0 = (0.5, 1.0); compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90339,8 +90339,8 @@
       "quote": "Table 3.5 ... = 6.69 3.345 2.23"
      },
      "check": {
-      "manual": "the mean square of the model about θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the mean square of the model about θ0 = (0.5, 1.0); compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90353,8 +90353,8 @@
       "quote": "Table 3.5 ... = 6.69 3.345 2.23"
      },
      "check": {
-      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0, as (3.7.4); the library has no test of a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "F0 for the joint hypothesis θ1 = 0.5, θ2 = 1.0, as (3.7.4); compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -90422,8 +90422,8 @@
       "quote": "Table 3.5 ... Total 3 |y - η0|² = Σ(y - η0)² = 8.19"
      },
      "check": {
-      "manual": "the total sum of squares about η0 for θ0 = (0.5, 1.0); the library has no analysis of variance about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about η0 for θ0 = (0.5, 1.0); compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92089,7 +92089,7 @@
       "quote": "(h) ... η0 = 0.6 + 0.25x ... 0.10 0.35 0.60 0.85 1.10"
      },
      "check": {
-      "manual": "the hypothesized line at the five x; arithmetic on the stated hypothesis; the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the hypothesized line at the five x; arithmetic on the stated hypothesis",
       "cause": "not_a_result"
      }
     },
@@ -92103,7 +92103,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of the hypothesized values, 5 x 0.6; arithmetic on the stated hypothesis; the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of the hypothesized values, 5 x 0.6; arithmetic on the stated hypothesis",
       "cause": "not_a_result"
      }
     },
@@ -92117,7 +92117,7 @@
       "quote": "(h) y − η0: 0.0903 0.0229 −0.0056 0.0019 0.0310"
      },
      "check": {
-      "manual": "the deviations of y = log10 Y from the hypothesized line (exactly 0.09033, 0.02291, -0.00561, 0.00187, 0.03098); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the deviations of y = log10 Y from the hypothesized line (exactly 0.09033, 0.02291, -0.00561, 0.00187, 0.03098); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92131,7 +92131,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of y - η0 (exactly 0.14048); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of y - η0 (exactly 0.14048); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92145,7 +92145,7 @@
       "quote": "(h) ŷ − η0: 0.0561 0.0421 0.0281 0.0141 0.0001"
      },
      "check": {
-      "manual": "the fitted line less the hypothesized one (exactly 0.05605, 0.04207, 0.02810, 0.01412, 0.00015; the book's first is from its rounded ŷ); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the fitted line less the hypothesized one (exactly 0.05605, 0.04207, 0.02810, 0.01412, 0.00015; the book's first is from its rounded ŷ); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92159,7 +92159,7 @@
       "quote": "(h) table, Sum row: 3.00 0.1405 0.1405"
      },
      "check": {
-      "manual": "the sum of ŷ - η0, equal to Σ(y - η0) (exactly 0.14048); the library has no test or sum of squares about a stated parameter vector",
+      "manual": "the sum of ŷ - η0, equal to Σ(y - η0) (exactly 0.14048); the library gives no per-run deviation from a stated line (compare_to_values gives only the sums of squares)",
       "cause": "library_gap"
      }
     },
@@ -92173,8 +92173,8 @@
       "quote": "Total Σ(y − η0)² = 96.74 5"
      },
      "check": {
-      "manual": "the total sum of squares about the hypothesized line, x 10^4 (exactly 96.79; the book squares its rounded column); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the total sum of squares about the hypothesized line, x 10^4 (exactly 96.79; the book squares its rounded column); compare_to_values gives it (ss_about_values), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92200,8 +92200,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the sum of squares of the fitted line about the hypothesized one, x 10^4 (exactly 59.00; the book squares its rounded column); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the sum of squares of the fitted line about the hypothesized one, x 10^4 (exactly 59.00; the book squares its rounded column); compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92214,8 +92214,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the degrees of freedom of the hypothesis, both coefficients; the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the degrees of freedom of the hypothesis, both coefficients; compare_to_values gives them (df), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92228,8 +92228,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "59.08/2 (exactly 29.50); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "59.08/2 (exactly 29.50); compare_to_values gives it (ms), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92242,8 +92242,8 @@
       "quote": "Model Σ(ŷ − η0)² = 59.08 2 29.54 2.346"
      },
      "check": {
-      "manual": "the F ratio of the hypothesis to the residual mean square, 29.54/12.59 (exactly 2.342 on 2 and 3 df, p = 0.244); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the F ratio of the hypothesis to the residual mean square, 29.54/12.59 (exactly 2.342 on 2 and 3 df, p = 0.244); compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92307,8 +92307,8 @@
       "quote": "do not reject H0: β0 = 0.6, β1 = 0.25 at the α = 0.10 level"
      },
      "check": {
-      "manual": "the conclusion that the p-value of F = 2.342 on 2 and 3 df exceeds 0.10 (it is 0.244); the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "the conclusion that the p-value of F = 2.342 on 2 and 3 df exceeds 0.10 (it is 0.244); compare_to_values gives the p-value (p_value), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92726,8 +92726,8 @@
       "quote": "Σ(ŷ − η0)² = 5"
      },
      "check": {
-      "manual": "5(9 - 8)², the sum of squares of the hypothesis about θ0 = 8; the library has no test or sum of squares about a stated parameter vector",
-      "cause": "library_gap"
+      "manual": "5(9 - 8)², the sum of squares of the hypothesis about θ0 = 8; compare_to_values gives it (ss), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -92783,8 +92783,8 @@
       "quote": "F = (5/1)/(10/4) = 2.0"
      },
      "check": {
-      "manual": "F0 for H0: θ = 8, the square of the one-sample t of 8 (1.414), whose p-value is checked below; the library has no test or sum of squares about a stated parameter vector, and the catalogue's classical_test cannot square the t it reads",
-      "cause": "library_gap"
+      "manual": "F0 for H0: θ = 8, the square of the one-sample t of 8 (1.414), whose p-value is checked below; compare_to_values gives it (f), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
@@ -173813,8 +173813,8 @@
       "quote": "= 2(0.0061)3.46/6 = 0.007035"
      },
      "check": {
-      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); the library has no confidence region for a subset of the coefficients (its joint_confidence_region bounds all p together); 2(0.0061)(3.46)/6 with the rounded s² and F",
-      "cause": "library_gap"
+      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); compare_to_values gives its bound (region), but no check kind reads it; 2(0.0061)(3.46)/6 with the rounded s² and F",
+      "cause": "check_gap"
      }
     },
     {
@@ -173827,8 +173827,8 @@
       "quote": "= (0.084)², that is, a circle of radius 0.084."
      },
      "check": {
-      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); the library has no confidence region for a subset of the coefficients (its joint_confidence_region bounds all p together)",
-      "cause": "library_gap"
+      "manual": "the joint confidence region for two of the three coefficients, (b - β)'X'X(b - β) ≤ 2s²F(2, 6, 0.90); compare_to_values gives the region (its matrix and bound), but no check kind reads it",
+      "cause": "check_gap"
      }
     },
     {
