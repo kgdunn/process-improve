@@ -12,6 +12,7 @@ from process_improve.experiments import (
     Factor,
     add_doehlert_factor,
     compare_designs,
+    designs,
     designs_doehlert,
     evaluate_design,
     generate_design,
@@ -156,13 +157,55 @@ def test_a_moved_design_is_centered_on_the_run_and_keeps_each_range_width():
     [
         ({"T": 120, "P": 2}, "not a run of the Doehlert design's shell"),  # the center itself
         ({"T": 130, "P": 2.5}, "not a run of the Doehlert design's shell"),
-        ({"T": 140}, "missing"),
+        ({"T": 140}, r"onto must give a setting of each factor \['T', 'P'\] and nothing else"),
+        ({"T": 140, "P": 2, "Q": 9}, "and nothing else; it gives"),
     ],
 )
 def test_a_center_that_is_not_a_run_of_the_shell_is_refused(onto, said):
     factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
     with pytest.raises(ValueError, match=said):
         move_doehlert(factors, onto=onto)
+
+
+def test_a_move_keeps_every_attribute_of_each_factor_and_a_hard_limit_is_not_moved(monkeypatch):
+    factors = [
+        Factor(name="T", low=100, high=140, units="degC"),
+        Factor(name="P", low=1, high=3, units="bar", hard_limits=True),
+    ]
+    given = []
+    make = designs.generate_design
+    monkeypatch.setattr(
+        designs, "generate_design", lambda moved, **options: given.append(moved) or make(moved, **options)
+    )
+    move_doehlert(factors, onto={"T": 140, "P": 2})  # along T: P stays where it is
+    assert [(f.units, f.hard_limits, f.low, f.high) for f in given[0]] == [
+        ("degC", False, 120, 160),
+        ("bar", True, 1, 3),
+    ]
+    with pytest.raises(ValueError, match=r"\['P'\] have hard_limits, so their range cannot move"):
+        move_doehlert(factors, onto={"T": 130, "P": 3})
+
+
+def test_onto_may_be_a_row_of_the_design_or_a_run_as_a_run_sheet_prints_it():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3), Factor(name="t", low=10, high=30)]
+    first = generate_design(factors, design_type=TYPE, n_center_points=1)
+    shell = first.design_actual[(first.design[first.factor_names] != 0).any(axis=1).to_numpy()][["T", "P", "t"]]
+    row = shell.iloc[0]  # a Series: its names, not its values, are the keys
+    assert sum(move_doehlert(factors, onto=row, n_center_points=1).metadata["already_made"]) == 6
+    thirds = shell[(shell["P"] - 2).abs().round(6) == round(1 / 3, 6)].iloc[0]  # P at 2 +/- 1/3: 2.333 printed
+    printed = {name: round(float(value), 3) for name, value in thirds.items()}
+    moved = move_doehlert(factors, onto=printed, n_center_points=1)
+    assert sum(moved.metadata["already_made"]) == 6
+    assert (moved.design_actual["P"] - 2).abs().max() > 1  # the range moved by a third, not by the printed 0.333
+
+
+def test_runs_already_made_are_found_far_from_zero():
+    """A range a hundredth wide at nine million: the runs are compared from the range's center."""
+    factors = [Factor(name="T", low=8852541.0, high=8852541.01), Factor(name="P", low=1, high=3)]
+    first = generate_design(factors, design_type=TYPE, n_center_points=1)
+    shell = first.design_actual[(first.design[first.factor_names] != 0).any(axis=1).to_numpy()][["T", "P"]]
+    for _, run in shell.iterrows():
+        assert sum(move_doehlert(factors, onto=run, n_center_points=1).metadata["already_made"]) == 4
 
 
 @pytest.mark.parametrize("k", range(2, 7))

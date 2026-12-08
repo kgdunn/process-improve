@@ -1196,7 +1196,7 @@ def generate_design(  # noqa: PLR0913
         runs that fits and that a Hadamard matrix is built for, at most the half fraction
         and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
         A family whose size the design structure fixes (full factorials, a fraction from
-        *generators*, Box-Behnken, CCD, Taguchi) raises ``ValueError`` when it needs more
+        *generators*, Box-Behnken, CCD, Doehlert, Taguchi) raises ``ValueError`` when it needs more
         runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
@@ -1207,10 +1207,11 @@ def generate_design(  # noqa: PLR0913
         *n_replicates*, but for an ORTH-augment DSD's own, which balance its categorical
         columns and so are made once a replicate. ``None`` (the default) means 3 for the
         full and fractional factorials, Plackett-Burman, CCD and Box-Behnken designs, and
-        the design's own center runs for the others. A design whose factors are all
+        the design's own center runs for the others; a Doehlert design takes 3 too, and
+        needs at least one. A design whose factors are all
         categorical has no center, so ``None`` gives it none: a 3 x 3 factorial has
-        9 runs. Give a number to add runs to it anyway. CCD and Box-Behnken designs place
-        them within the design structure. For a DSD or OMARS design it is the total
+        9 runs. Give a number to add runs to it anyway. CCD, Box-Behnken and Doehlert
+        designs place them within the design structure. For a DSD or OMARS design it is the total
         number of center runs, at least the one the design has (two for a DSD with
         categorical factors, four for the ORTH-augment method with two or more). A DSD
         or OMARS design that leaves the full second-order

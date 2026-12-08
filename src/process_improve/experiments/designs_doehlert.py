@@ -16,8 +16,9 @@ properties no other design here has:
   (:func:`add_doehlert_factor`).
 
 It is neither rotatable nor orthogonal. Each column of the shell is stretched to span -1 to +1, so
-every factor reaches its own ``low`` and ``high``; the runs are then spread evenly in units of
-each factor's range. The factors' order sets their levels: the first has 5 (0, +/-1/2, +/-1), the
+every factor reaches its own ``low`` and ``high``. The runs are evenly spread only before that
+stretch: after it, in coded units, they are from 1 to 1.12 from the center for two factors, and
+to 1.30 for six. The factors' order sets their levels: the first has 5 (0, +/-1/2, +/-1), the
 ``i``-th between the first and the last 7 (0, +/-1/(i + 1), +/-i/(i + 1), +/-1), and the last 3.
 
 References
@@ -44,6 +45,9 @@ if TYPE_CHECKING:
 #: Decimals the coded settings are rounded to: they are rational numbers (see the module docstring),
 #: so this clears the rounding error of the square roots and lets equal levels compare equal.
 _DECIMALS = 12
+#: How far, in coded units, ``onto`` may be from a run of the shell and be taken as that run: a run
+#: sheet that prints a setting to a few decimals still names its run.
+_SNAP = 1e-3
 
 
 def doehlert_shell(k: int) -> np.ndarray:
@@ -121,13 +125,14 @@ def _ranges(factors: list[Factor]) -> np.ndarray:
 def _already_made(new: DesignResult, earlier: np.ndarray, factors: list[Factor]) -> list[bool]:
     """Mark each run of ``new`` whose settings are those of a run of ``earlier``, each earlier run used once.
 
-    Settings are compared in units of each factor's range, to a millionth of it.
+    Settings are compared from the center of each factor's range, in units of the range, to a millionth of it.
     """
     names = [f.name for f in factors]
-    spans = np.diff(_ranges(factors), axis=1)[:, 0]
+    ranges = _ranges(factors)
+    centers, spans = ranges.mean(axis=1), np.diff(ranges, axis=1)[:, 0]
 
     def key(row: np.ndarray) -> tuple[float, ...]:
-        return tuple(np.round(row / spans, 6) + 0.0)
+        return tuple(np.round((row - centers) / spans, 6) + 0.0)
 
     left = Counter(key(row) for row in earlier)
     made = []
@@ -140,17 +145,20 @@ def _already_made(new: DesignResult, earlier: np.ndarray, factors: list[Factor])
 def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_points: int = 3) -> DesignResult:
     """Return the Doehlert design of ``factors`` moved onto one of its runs, and which runs are already made.
 
-    The new design is centered on ``onto`` and keeps the width of each factor's range. ``2k`` of its
-    runs, for ``k`` factors, are runs of the design moved: the old center, the new center, and
-    ``2 (k - 1)`` runs next to both. A center anywhere else would share no run, so ``onto`` must be
-    a run of the design's shell.
+    The new design is centered on ``onto`` and keeps the width of each factor's range, and every
+    other attribute of each factor. ``2k`` of its runs, for ``k`` factors, are runs of the design
+    moved: the old center, the new center, and ``2 (k - 1)`` runs next to both; with one center run
+    a move costs ``k^2 - k + 1`` new runs. A center anywhere else would share no run, so ``onto``
+    must be a run of the design's shell, to within a thousandth of each factor's half-range (it is
+    then taken as that run).
 
     Parameters
     ----------
     factors : list[Factor]
         The factors of the design moved, as given to ``generate_design(factors, design_type="doehlert")``.
     onto : Mapping[str, float]
-        A run of the shell of that design, in the factors' own units: the new center.
+        A run of the shell of that design, in the factors' own units: the new center. A row of the
+        design (a ``pandas.Series``) will do.
     n_center_points : int
         The number of center runs of the new design.
 
@@ -163,7 +171,8 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     Raises
     ------
     ValueError
-        If ``onto`` does not give a setting of every factor, or is not a run of the design's shell.
+        If ``onto`` does not give a setting of every factor, names one that is not a factor, or is not a
+        run of the design's shell; or if a factor with ``hard_limits`` would move.
 
     Examples
     --------
@@ -175,22 +184,29 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     """
     from process_improve.experiments.designs import generate_design  # noqa: PLC0415
 
+    onto = dict(onto)  # a row of a design, as a Series, then gives its names and not its values
     names = [f.name for f in factors]
-    missing = sorted(set(names) - set(onto))
-    if missing:
-        raise ValueError(f"onto must give a setting of every factor; {missing} are missing.")
+    if len(names) < 2:
+        raise ValueError(f"A Doehlert design needs at least 2 factors; got {len(names)}.")
+    missing, unknown = sorted(set(names) - set(onto)), sorted(set(onto) - set(names))
+    if missing or unknown:
+        raise ValueError(f"onto must give a setting of each factor {names} and nothing else; it gives {sorted(onto)}.")
     ranges = _ranges(factors)
     centers, halves = ranges.mean(axis=1), np.diff(ranges, axis=1)[:, 0] / 2
-    offset = np.array([float(onto[name]) for name in names]) - centers
     shell = doehlert_shell(len(factors))
-    if not np.isclose(shell, offset / halves, atol=1e-6).all(axis=1).any():
+    distance = np.abs(shell - (np.array([float(onto[name]) for name in names]) - centers) / halves).max(axis=1)
+    if distance.min() > _SNAP:
         raise ValueError(
-            f"onto={dict(onto)} is not a run of the Doehlert design's shell, so a design centered on it would "
+            f"onto={onto} is not a run of the Doehlert design's shell, so a design centered on it would "
             "share no run with this one. Give one of the design's runs other than its center."
         )
+    offset = shell[distance.argmin()] * halves  # the run itself, not the setting as printed
+    fixed = [f.name for f, shift in zip(factors, offset, strict=True) if f.hard_limits and shift != 0]
+    if fixed:
+        raise ValueError(f"{fixed} have hard_limits, so their range cannot move; this move would shift it.")
     earlier = np.vstack([centers + shell * halves, centers])
     moved = [
-        Factor(name=f.name, low=low + shift, high=high + shift)
+        f.model_copy(update={"low": low + shift, "high": high + shift})
         for f, (low, high), shift in zip(factors, ranges, offset, strict=True)
     ]
     result = generate_design(moved, design_type="doehlert", n_center_points=n_center_points)
@@ -204,7 +220,8 @@ def add_doehlert_factor(factors: list[Factor], new_factor: Factor, n_center_poin
     Every run of the design in ``k`` factors, with the new factor at the middle of its range, is a run
     of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs. The earlier runs count only if
     the new factor was held at that middle while they were made. The new factor is the last, with
-    3 levels.
+    3 levels. The earlier design is taken to have had ``n_center_points`` center runs too: each is
+    marked as made.
 
     Parameters
     ----------
