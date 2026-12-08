@@ -199,7 +199,7 @@ class GenerateDesignInput(BaseModel):
         description=(
             "For design_type 'taguchi': the orthogonal array to use, such as 'L8' or 'L8(2^7)', in place of the "
             "smallest that holds the factors, for instance an L8 outer array for three noise factors. Factors "
-            "of one level count take the array's least aliased columns of that count."
+            "that each have a column of their level count take the least aliased of those columns."
         ),
     )
     block_generators: list[str] | None = Field(

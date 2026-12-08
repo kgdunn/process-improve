@@ -1366,9 +1366,9 @@ def generate_design(  # noqa: PLR0913
         For ``design_type="taguchi"``, the array to use in place of the smallest that
         holds the factors: a stored name such as ``"L8(2^7)"``, or the part before the
         bracket, such as ``"L8"`` (an outer array of eight runs for three noise factors,
-        where the smallest would be the L4). Factors that all have the same level count
-        take the array's columns of that count that alias least: four two-level factors
-        in an L8 take columns 1, 2, 4 and 7, resolution IV. Refused for other design
+        where the smallest would be the L4). When the array has a column of each factor's
+        level count for every factor, the factors take the columns that alias least: four
+        two-level factors in an L8 take columns 1, 2, 4 and 7, resolution IV. Refused for other design
         types, and when the array has no column for every factor.
     potential_terms : str, sequence of str or None
         For ``design_type="d_optimal"``, terms beyond ``model_type`` that may be active

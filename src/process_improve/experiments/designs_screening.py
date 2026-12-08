@@ -30,6 +30,7 @@ from process_improve.experiments._words import joined
 from process_improve.experiments.designs_utils import categorical_codes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import ModuleType
 
     from process_improve.experiments.factor import DesignResult, Factor
@@ -1050,20 +1051,103 @@ def _assign_columns(
 
 
 def _least_aliased_columns(array: np.ndarray, free: list[int], needed: list[int]) -> list[tuple[int, int]] | None:
-    """Place factors of one level count in the array's columns of that count that alias least, or return ``None``.
+    """Place each factor in a column of its own level count, the columns that alias least, or return ``None``.
 
-    :func:`projection_columns` takes the columns of least ``A3``, then ``A4``: four two-level factors in
-    ``L8(2^7)`` take columns 1, 2, 4 and 7, resolution IV, where columns 1 to 4 alias each main effect with a
-    two-factor interaction. Factors of several level counts, or more factors than columns of their count,
-    give ``None``, and the columns are assigned in order.
+    Factors of one level count take the columns of :func:`projection_columns`, of least ``A3``, then ``A4``:
+    four two-level factors in ``L8(2^7)`` take columns 1, 2, 4 and 7, resolution IV, where columns 1 to 4
+    alias each main effect with a two-factor interaction. Factors of several level counts take those of
+    :func:`_mixed_projection_columns`. ``None`` when some level count has fewer columns than factors, and
+    the columns are then assigned in order.
     """
-    if len(set(needed)) != 1:
+    counts = Counter(needed)
+    groups = {levels: [c for c, held in enumerate(free) if held == levels] for levels in counts}
+    if any(len(groups[levels]) < n for levels, n in counts.items()):
         return None
-    same = [column for column, levels in enumerate(free) if levels == needed[0]]
-    if len(same) < len(needed):
-        return None
-    chosen, _ = projection_columns(array[:, same], len(needed))
-    return [(same[c], 1) for c in chosen]
+    if len(counts) == 1:
+        chosen, _ = projection_columns(array[:, groups[needed[0]]], len(needed))
+        columns = {needed[0]: [groups[needed[0]][c] for c in chosen]}
+    else:
+        columns = _mixed_projection_columns(array, groups, counts)
+    taken = {levels: iter(columns[levels]) for levels in counts}  # each factor the next column of its count
+    return [(next(taken[levels]), 1) for levels in needed]
+
+
+def _mixed_projection_columns(
+    array: np.ndarray, groups: dict[int, list[int]], counts: Counter[int]
+) -> dict[int, list[int]]:
+    """Return ``counts[s]`` of the columns ``groups[s]`` for each level count ``s``, of least ``A3``, then ``A4``.
+
+    ``A3`` and ``A4`` are those of the generalized word-length pattern of Xu and Wu (2001), which for columns
+    of several level counts are not ordered by the agreement moments :func:`projection_columns` uses. With
+    ``y_c = s_c - 1`` for a column on which two runs agree and ``-1`` where they differ (the sum, over the
+    column's orthonormal contrasts, of the product of the two runs' values), ``N^2 A_j`` is the sum over every
+    pair of runs of the ``j``-th elementary symmetric polynomial of the ``y_c``. Newton's identities give it
+    from the power sums of the ``y_c``; the pairs of a run with itself add the same to every set of columns
+    of these level counts, and are left out. Every set is tried when there are few enough (as in
+    :func:`projection_columns`), the first of any tie kept, so a set of the first columns of each count that
+    is as good as any is unchanged. Otherwise the first and the last columns of each count are each improved
+    by the best exchange of a column for another of its count while that lowers the pattern, which can stop
+    short of the best set.
+    """
+    first, second = np.triu_indices(len(array), 1)
+    agree = (array[first] == array[second]).T.astype(float)
+    levels = np.array([int(array[:, c].max()) + 1 for c in range(array.shape[1])])
+    # Column c adds (s_c - 1)^t to a pair's t-th power sum where the runs agree and (-1)^t where they differ.
+    weighted = [((levels - 1) ** t - (-1) ** t)[:, None] * agree for t in range(1, 5)]
+    n_chosen = sum(counts.values())
+
+    def keys(sets: list[tuple[int, ...]]) -> np.ndarray:
+        chosen = np.zeros((len(sets), array.shape[1]))
+        np.put_along_axis(chosen, np.array(sets), 1.0, axis=1)
+        # Whole numbers well below 2**53, so the products are exact.
+        p1, p2, p3, p4 = (
+            np.rint(chosen @ w).astype(np.int64) + n_chosen * (-1) ** t for t, w in enumerate(weighted, 1)
+        )
+        six_e3 = (p1**3 - 3 * p1 * p2 + 2 * p3).sum(axis=1)
+        twenty_four_e4 = (p1**4 - 6 * p1**2 * p2 + 3 * p2**2 + 8 * p1 * p3 - 6 * p4).sum(axis=1)
+        return np.column_stack([six_e3, twenty_four_e4])
+
+    order = sorted(counts)
+    combined = [itertools.combinations(groups[s], counts[s]) for s in order]
+    n_sets = math.prod(math.comb(len(groups[s]), counts[s]) for s in order)
+    if n_sets * len(first) <= _EXHAUSTIVE_COLUMN_SEARCH:
+        sets = (tuple(itertools.chain(*parts)) for parts in itertools.product(*combined))
+        best: tuple[tuple[int, ...], tuple[int, ...]] | None = None
+        while chunk := list(itertools.islice(sets, 2_000)):
+            found = keys(chunk)
+            i = _least(found)
+            if best is None or tuple(found[i]) < best[0]:
+                best = (tuple(found[i]), chunk[i])
+        chosen = best[1]  # type: ignore[index]  # there is at least one set
+    else:
+        starts = [
+            tuple(c for s in order for c in groups[s][: counts[s]]),
+            tuple(c for s in order for c in groups[s][-counts[s] :]),
+        ]
+        chosen = min((_exchanged_mixed(start, groups, levels, keys) for start in starts), key=lambda found: found[1])[0]
+    return {s: sorted(c for c in chosen if levels[c] == s) for s in order}
+
+
+def _exchanged_mixed(
+    start: tuple[int, ...],
+    groups: dict[int, list[int]],
+    levels: np.ndarray,
+    keys: Callable[[list[tuple[int, ...]]], np.ndarray],
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Return ``start`` improved by the best exchange of a column for another of its level count, and its key."""
+    chosen, key = start, tuple(keys([start])[0])
+    while True:
+        moves = [
+            tuple(other if c == leaving else c for c in chosen)
+            for leaving in chosen
+            for other in groups[int(levels[leaving])]
+            if other not in chosen
+        ]
+        found = keys(moves)
+        i = _least(found)
+        if tuple(found[i]) >= key:
+            return chosen, key
+        chosen, key = moves[i], tuple(found[i])
 
 
 def _arrays_to_try(orthogonal_array: str | None) -> list[str]:
@@ -1104,12 +1188,13 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
 
     Uses the smallest of the standard arrays that has a column for every factor, or the array
     ``orthogonal_array`` names: two levels for a continuous factor, the number of its ``levels``
-    for a categorical factor or a continuous factor given explicit levels. Factors that all have
-    the same level count take the columns of that count that alias least (least ``A3``, then
-    ``A4``; see :func:`projection_columns`): four two-level factors in an L8 take columns 1, 2, 4
-    and 7, resolution IV. Otherwise each factor takes its own column (one with its level count,
-    or else one whose levels divide evenly into its own, as a 6-level column carries a 3-level
-    factor), in order; the other columns are left unused. When that leaves a factor without a
+    for a categorical factor or a continuous factor given explicit levels. When the array has a
+    column of each factor's level count for every factor, the factors take the columns that alias
+    least (least ``A3``, then ``A4``, of the generalized word-length pattern; see
+    :func:`projection_columns` and :func:`_mixed_projection_columns`): four two-level factors in
+    an L8 take columns 1, 2, 4 and 7, resolution IV. Otherwise each factor takes its own column
+    (one with its level count, or else one whose levels divide evenly into its own, as a 6-level
+    column carries a 3-level factor), in order; the other columns are left unused. When that leaves a factor without a
     column, a column whose level count is a product of two factors' counts carries both, as a
     digit each of its level: the 6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level
     columns of Taguchi's L18 for one 2-level and seven 3-level factors. The chosen columns are
@@ -1142,7 +1227,7 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
     for name in names:  # in order of run count
         array = stored_array(name)
         free = _column_levels(array)
-        # The least aliased columns of the factors' one level count; else a column to each factor in order;
+        # The least aliased columns of the factors' level counts; else a column to each factor in order;
         # only when that fails, a column shared by two factors.
         placed = (
             _least_aliased_columns(array, free, needed)

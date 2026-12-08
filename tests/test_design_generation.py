@@ -1002,7 +1002,7 @@ def _word_length_pattern(x: np.ndarray, lengths: tuple[int, ...] = (3, 4)) -> tu
 
 
 class TestTaguchiArrayAndColumns:
-    """The array can be named, and factors of one level count take its least aliased columns (#1569)."""
+    """The array can be named, and the factors take its least aliased columns (#1569, #1594)."""
 
     @staticmethod
     def _factors(k: int, n_levels: int) -> list[Factor]:
@@ -1069,6 +1069,63 @@ class TestTaguchiArrayAndColumns:
     def test_a_name_without_its_bracket_takes_the_array_that_holds_the_factors(self, n_levels: int, array: str) -> None:
         result = generate_design(self._factors(3, n_levels), design_type="taguchi", orthogonal_array="L16")
         assert result.metadata["orthogonal_array"] == array
+
+    @staticmethod
+    def _mixed(counts: dict[int, int]) -> list[Factor]:
+        """``counts[s]`` factors of ``s`` levels for each ``s``, named F0, F1, ..."""
+        n_levels = [s for s, k in counts.items() for _ in range(k)]
+        return [
+            Factor(name=f"F{i}", low=-1, high=1, **({} if s == 2 else {"levels": list(np.linspace(-1, 1, s))}))
+            for i, s in enumerate(n_levels)
+        ]
+
+    @pytest.mark.parametrize(
+        ("array", "counts"),
+        [
+            ("L18(6^1 3^6)", {6: 1, 3: 3}),
+            ("L32(2^1 4^9)", {2: 1, 4: 3}),
+            ("L36(3^23)", {2: 1, 3: 2}),
+            ("L50(2^1 5^11)", {2: 1, 5: 3}),
+        ],
+    )
+    def test_factors_of_several_level_counts_take_the_least_aliased_columns(
+        self, array: str, counts: dict[int, int]
+    ) -> None:
+        """(A3, A4) of the design is the least over every choice of columns of the factors' level counts."""
+        factors = self._mixed(counts)
+        result = generate_design(factors, design_type="taguchi", orthogonal_array=array)
+        stored = orthogonal_array(array)
+        groups = [[j for j in range(stored.shape[1]) if stored[:, j].max() + 1 == s] for s in counts]
+        choices = itertools.product(
+            *(itertools.combinations(g, k) for g, k in zip(groups, counts.values(), strict=True))
+        )
+        least = min(_word_length_pattern(stored[:, list(itertools.chain(*c))]) for c in choices)
+        assert _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float)) == least
+
+    def test_two_two_level_and_two_three_level_factors_in_an_l36_are_clear_of_two_factor_interactions(self) -> None:
+        """The first columns of each count alias main effects with interactions (A3 = 5/6); the chosen ones do not."""
+        factors = self._mixed({2: 2, 3: 2})
+        result = generate_design(factors, design_type="taguchi", orthogonal_array="L36")
+        assert _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float)) == (0.0, 0.0)
+        assert _word_length_pattern(orthogonal_array("L36(3^23)")[:, [0, 1, 11, 12]])[0] == 0.833333333
+
+    @pytest.mark.parametrize(
+        ("array", "counts"),
+        [("L36(3^23)", {2: 5, 3: 8}), ("L54(2^1 3^25)", {2: 1, 3: 5}), ("L54(2^1 3^25)", {2: 1, 3: 12})],
+    )
+    def test_too_many_choices_to_try_are_improved_from_the_first_columns(
+        self, array: str, counts: dict[int, int]
+    ) -> None:
+        """Beyond the sets that can each be tried, exchanging columns lowers A3 below that of the first columns."""
+        factors = self._mixed(counts)
+        result = generate_design(factors, design_type="taguchi", orthogonal_array=array)
+        stored = orthogonal_array(array)
+        first = [
+            j for s, k in counts.items() for j in [c for c in range(stored.shape[1]) if stored[:, c].max() + 1 == s][:k]
+        ]
+        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float), (3,))
+        assert chosen < _word_length_pattern(stored[:, first], (3,))
+        assert len(set(result.metadata["columns"])) == len(factors)  # a column each
 
     def test_factors_of_several_level_counts_keep_their_columns(self) -> None:
         """Taguchi's L18 for one two-level and seven three-level factors: columns in order, the 6-level one shared."""
