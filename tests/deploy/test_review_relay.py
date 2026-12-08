@@ -1,0 +1,806 @@
+"""``deploy/factorial/review_relay.py``: what stands between a reader's browser and the model that reviews a report.
+
+Each test runs the relay on a free local port and sends it what the review page, behind Caddy, would send, or what
+anyone else could. Two stand-ins take the place of the outside world. The SMTP server keeps each email it is handed.
+The model's API is a local server that answers each request with the next message of the test's script, streamed as
+the real one streams it, and keeps what it was sent: so the relay talks to it through the model's own SDK, and a
+test reads the very request the model would get.
+
+The relay must give the model only its own instructions and tools, let an address in only with the code mailed to
+it, stop a review and a day at their limits, and write nothing of a document to its journal or its log.
+"""
+
+from __future__ import annotations
+
+import email
+import email.policy
+import http.server
+import importlib.util
+import json
+import re
+import socket
+import sys
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+anthropic = pytest.importorskip("anthropic")
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import Self
+
+SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "factorial" / "review_relay.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("review_relay", SCRIPT)
+    assert spec
+    assert spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up there
+    spec.loader.exec_module(module)
+    return module
+
+
+relay = load()
+
+MAIL = relay.Mail("smtp.example.net", 587, "sender@factori.al", "the password", "review@factori.al")
+READER = "reader@example.com"
+ORIGIN = "https://factori.al"
+HEADERS = {"Origin": ORIGIN, "Content-Type": "application/json", "X-Real-IP": "203.0.113.7"}
+#: A word of the report, which no journal and no log may hold.
+TELLTALE = "zirconium"
+REPORT = f"We ran a 2^3 factorial on the {TELLTALE} coating line. The mean thickness was 41.7."
+#: What the site's build writes for the reviewer (``scripts/build_web_app.py``), cut short.
+BRIEF = {
+    "instructions": "# Reviewing a document\n\nYou read and you judge. The tools compute.\n",
+    "tools": {"evaluate_design": "Scores a design.", "analyze_experiment": "Fits a model to the runs."},
+    "words": {
+        "state": ["plan_only", "analysis_done"],
+        "severity": ["changes_conclusion", "presentation"],
+        "kind": ["effect", "other"],
+        "status": ["reproduced", "differs", "ok", "problem"],
+        "cause": ["source_error"],
+        "verdict": ["supported"],
+    },
+}
+REVIEW = {
+    "title": f"The {TELLTALE} coating",
+    "reading": {"state": "analysis_done"},
+    "findings": [{"severity": "changes_conclusion", "title": TELLTALE}, {"severity": TELLTALE}],
+    "claims": [
+        {"kind": "effect", "status": "reproduced"},
+        {"kind": "effect", "status": "differs", "cause": "source_error"},
+        {"kind": TELLTALE, "status": "differs", "cause": "source_error"},
+    ],
+    "checks": [{"status": "ok"}, {"status": "ok"}, {"status": "problem"}],
+    "conclusions": [{"verdict": "supported"}],
+}
+
+
+# --------------------------------------------------------------------------- the stand-ins
+class Outbox:
+    """Each email the stand-in SMTP server was handed, parsed back from its bytes, and the error it raises instead."""
+
+    def __init__(self) -> None:
+        self.emails: list[Any] = []
+        self.sent_to: list[list[str]] = []
+        self.fail: Exception | None = None
+
+    def code(self) -> str:
+        """Return the code in the last email."""
+        return re.search(r"^    ([0-9]{6})$", self.emails[-1].get_content(), flags=re.MULTILINE)[1]
+
+
+@pytest.fixture
+def outbox(monkeypatch) -> Outbox:
+    """Stand ``smtplib.SMTP`` in with a server that keeps each email it is handed."""
+    box = Outbox()
+
+    class SMTP:
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def starttls(self, context: object = None) -> None:
+            assert context is not None
+
+        def login(self, user: str, password: str) -> None:
+            assert (user, password) == (MAIL.user, MAIL.password)
+
+        def send_message(self, message: Any, from_addr: str, to_addrs: list[str]) -> None:  # noqa: ANN401
+            if box.fail:
+                raise box.fail
+            assert from_addr == MAIL.sender
+            box.sent_to.append(to_addrs)
+            box.emails.append(email.message_from_bytes(message.as_bytes(), policy=email.policy.default))
+
+    monkeypatch.setattr(relay.smtplib, "SMTP", SMTP)
+    return box
+
+
+def use(name: str, **given: object) -> dict:
+    """Return one call of a tool, as the model asks for it."""
+    use.made = getattr(use, "made", 0) + 1
+    return {"type": "tool_use", "id": f"toolu_{use.made:04d}", "name": name, "input": given}
+
+
+def says(*content: dict, stop: str = "tool_use", **usage: int) -> dict:
+    """Return one answer of the model: its blocks, why it stopped, and the tokens it reports."""
+    return {"content": list(content), "stop_reason": stop, "usage": {"input_tokens": 100, "output_tokens": 50} | usage}
+
+
+def stream(message: dict) -> Iterator[tuple[str, dict]]:
+    """Yield the events the API streams for one message."""
+    usage = {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0} | message["usage"]
+    head = {"id": "msg_01", "type": "message", "role": "assistant", "model": relay.MODEL, "content": []}
+    yield "message_start", {"message": head | {"stop_reason": None, "stop_sequence": None, "usage": usage}}
+    for index, block in enumerate(message["content"]):
+        if block["type"] == "tool_use":
+            empty, deltas = {"input": {}}, [{"type": "input_json_delta", "partial_json": json.dumps(block["input"])}]
+        elif block["type"] == "thinking":
+            deltas = [{"type": "thinking_delta", "thinking": block["thinking"]}]
+            deltas += [{"type": "signature_delta", "signature": block["signature"]}]
+            empty = {"thinking": "", "signature": ""}
+        else:
+            empty, deltas = {"text": ""}, [{"type": "text_delta", "text": block["text"]}]
+        yield "content_block_start", {"index": index, "content_block": block | empty}
+        for delta in deltas:
+            yield "content_block_delta", {"index": index, "delta": delta}
+        yield "content_block_stop", {"index": index}
+    ending = {"stop_reason": message["stop_reason"], "stop_sequence": None}
+    yield "message_delta", {"delta": ending, "usage": {"output_tokens": usage["output_tokens"]}}
+    yield "message_stop", {}
+
+
+class Model(http.server.ThreadingHTTPServer):
+    """A stand-in for the model's API: ``script`` holds the answers to come (a number is an error's HTTP status), and
+    ``requests`` what it was sent.
+    """
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), Answer)
+        self.script: list[dict | int] = []
+        self.requests: list[dict] = []
+
+    def client(self) -> Any:  # noqa: ANN401 - the SDK's client
+        """Return the SDK's client, sent here and told not to try twice."""
+        return anthropic.Anthropic(api_key="a-test-key", base_url=f"http://127.0.0.1:{self.server_port}", max_retries=0)
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    server: Model
+
+    def do_POST(self) -> None:
+        assert self.path == "/v1/messages"
+        assert self.headers["Authorization"] == "Bearer a-test-key"
+        self.server.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        answer = self.server.script.pop(0)
+        if isinstance(answer, int):
+            body = json.dumps({"type": "error", "error": {"type": "api_error", "message": "it broke"}}).encode()
+            self.send_response(answer)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for name, data in stream(answer):
+            self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+@pytest.fixture
+def model() -> Iterator[Model]:
+    with Model() as running:
+        threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        yield running
+        running.shutdown()
+
+
+class Clock:
+    """A clock a test moves by hand, starting at noon (UTC) on 18 October 2026."""
+
+    def __init__(self) -> None:
+        self.now = 1_792_324_800.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def brief(tmp_path) -> Path:
+    path = tmp_path / "reviewer.json"
+    path.write_text(json.dumps(BRIEF), encoding="utf-8")
+    return path
+
+
+def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0) -> Any:  # noqa: ANN401
+    """Start the relay on a free local port, keeping its counts in ``folder``."""
+    running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, brief=brief, clock=clock)
+    threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    return running
+
+
+@pytest.fixture
+def server(outbox, model, clock, brief, tmp_path) -> Iterator[Any]:
+    """Run the relay for the test, with five dollars a day, on the test's clock."""
+    (tmp_path / "state").mkdir()
+    with serving(model, clock, tmp_path / "state", brief) as running:
+        yield running
+        running.shutdown()
+
+
+def ask(server, step: str, sent: object, headers: dict[str, str | None] | None = None, *, method: str = "POST") -> Any:  # noqa: ANN401
+    """Send one request as Caddy would, with ``headers`` changed (None takes one out); return its status and JSON."""
+    body = sent if isinstance(sent, bytes) else json.dumps(sent).encode()
+    given = {"Host": "127.0.0.1", **HEADERS, "Content-Length": str(len(body)), **(headers or {})}
+    head = "".join(f"{name}: {value}\r\n" for name, value in given.items() if value is not None)
+    with socket.create_connection(server.server_address, timeout=20) as connection:
+        connection.sendall(f"{method} /api/review{step} HTTP/1.1\r\n{head}\r\n".encode() + body)
+        connection.shutdown(socket.SHUT_WR)
+        received = b"".join(iter(lambda: connection.recv(2**16), b""))
+    top, _, reply = received.partition(b"\r\n\r\n")
+    return int(top.split()[1]), json.loads(reply)
+
+
+def code_for(server, outbox, to: str = READER, where: str = "203.0.113.7") -> str:
+    """Ask for a code for an address, and return the one its email holds."""
+    status, reply = ask(server, "/code", {"email": to}, {"X-Real-IP": where})
+    assert (status, reply) == (200, {"ok": True, "minutes": 10})
+    return outbox.code()
+
+
+def start(server, outbox, to: str = READER, report: str = REPORT, **changes: object) -> Any:  # noqa: ANN401
+    """Sign an address in and send its report; return the reply's status and JSON."""
+    sent = {"email": to, "code": code_for(server, outbox, to), "document": {"kind": "pdf", "text": report}}
+    return ask(server, "/start", sent | changes)
+
+
+def gave(output: str = '{"ok": true}', **changes: object) -> dict:
+    """Return one call's result, as the browser sends it."""
+    whole = {"output": output, "error": False, "outcome": "ok", "seconds": 0.412, "refused_parts": 0, "passed": False}
+    return whole | changes
+
+
+def turn(server, session: str, calls: list[dict], **changes: object) -> Any:  # noqa: ANN401
+    """Answer each of the model's calls as the browser would; return the reply's status and JSON."""
+    return ask(server, "/turn", {"session": session, "results": {call["id"]: gave(**changes) for call in calls}})
+
+
+def journal(server) -> list[dict]:
+    return [json.loads(line) for line in server.journal.read_text(encoding="utf-8").splitlines()]
+
+
+# --------------------------------------------------------------------------- is it open
+def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
+    status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
+    assert (status, reply) == (200, {"ok": True, "open": True, "characters": 200_000, "kinds": list(relay.KINDS)})
+
+
+@pytest.mark.parametrize("why", ["no budget", "no brief", "the day is spent"])
+def test_it_is_closed_without_a_budget_or_a_brief_or_once_the_day_is_spent(outbox, model, clock, brief, tmp_path, why):
+    budget = 0.0 if why == "no budget" else 5.0
+    if why == "no brief":
+        brief.unlink()
+    with serving(model, clock, tmp_path, brief, budget) as running:
+        if why == "the day is spent":
+            running.ledger.spend(5.0)
+        assert ask(running, "", b"", method="GET")[1]["open"] is False
+        status, reply = ask(running, "/code", {"email": READER})
+        assert (status, reply["ok"]) == (503, False)
+        assert not outbox.emails, "no code is mailed for a review that cannot start"
+        running.shutdown()
+
+
+# --------------------------------------------------------------------------- the code
+def test_a_code_is_mailed_to_the_address_alone_in_fixed_words(server, outbox):
+    code = code_for(server, outbox)
+    [mail] = outbox.emails
+    assert outbox.sent_to == [[READER]]
+    assert mail["From"] == "Factorial <review@factori.al>"
+    assert mail["To"] == READER
+    assert mail["Subject"] == f"{code} is your code for Second opinion"
+    assert mail["Auto-Submitted"] == "auto-generated"
+    expected = relay.CODE_EMAIL.format(page="https://factori.al/review/", code=code, minutes=10)
+    assert mail.get_content() == expected, "the email holds the code, and nothing a request wrote"
+
+
+@pytest.mark.parametrize("bad", ["", "reader", "a@b", "Reader <reader@example.com>", "a@example.com, b@example.com", 7])
+def test_an_address_that_is_not_one_address_gets_no_email(server, outbox, bad):
+    status, reply = ask(server, "/code", {"email": bad})
+    assert (status, reply) == (400, {"ok": False, "error": "that is not one email address"})
+    assert not outbox.emails
+
+
+def test_a_mailbox_gets_three_codes_a_day_whatever_its_tag_or_its_case(server, outbox, clock):
+    for index, to in enumerate(["reader@example.com", "Reader+one@Example.com", "reader+two@example.com"]):
+        code_for(server, outbox, to, where=f"198.51.{index}.1")
+    status, reply = ask(server, "/code", {"email": READER}, {"X-Real-IP": "198.51.100.1"})
+    assert (status, reply["error"]) == (429, "that address has had its codes for today: try again tomorrow (UTC)")
+    assert len(outbox.emails) == 3
+    clock.now += 24 * 3600
+    code_for(server, outbox, where="198.51.101.1")
+
+
+def test_a_network_gets_six_codes_an_hour(server, outbox, clock):
+    for index in range(6):
+        code_for(server, outbox, f"reader{index}@example.com", where=f"203.0.113.{index}")
+    refused = ask(server, "/code", {"email": "one-more@example.com"}, {"X-Real-IP": "203.0.113.200"})
+    assert refused == (429, {"ok": False, "error": "a network gets at most 6 codes an hour: try again later"})
+    code_for(server, outbox, "elsewhere@example.com", where="203.0.114.1")
+    clock.now += 3601
+    code_for(server, outbox, "one-more@example.com", where="203.0.113.200")
+
+
+def test_an_email_that_cannot_be_sent_is_said_and_its_cause_goes_to_the_log_alone(server, outbox, capsys):
+    outbox.fail = OSError(f"the server said {TELLTALE}")
+    status, reply = ask(server, "/code", {"email": READER})
+    assert (status, reply["error"]) == (502, "the email could not be sent: try again in a minute")
+    assert "(OSError)" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- signing in
+def test_a_review_starts_only_with_the_code_that_was_mailed(server, outbox, model):
+    code = code_for(server, outbox)
+    wrong = f"{(int(code) + 1) % 10**6:06d}"
+    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}}
+    for guess in (wrong, int(code), None, ""):
+        status, reply = ask(server, "/start", sent | {"code": guess})
+        assert (status, reply["error"]) == (403, "that code is wrong, or it has ended: ask for a new one")
+    assert not model.requests, "the model reads nothing before the code is right"
+    model.script.append(says(stop="end_turn"))
+    assert ask(server, "/start", sent | {"code": code})[0] == 200
+    assert ask(server, "/start", sent | {"code": code})[0] == 403, "a code starts one review"
+
+
+def test_five_wrong_tries_end_a_code(server, outbox):
+    code = code_for(server, outbox)
+    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}}
+    for _ in range(5):
+        assert ask(server, "/start", sent | {"code": "x" * 6})[0] == 403
+    assert ask(server, "/start", sent | {"code": code})[0] == 403
+
+
+def test_a_code_ends_after_ten_minutes(server, outbox, clock):
+    code = code_for(server, outbox)
+    clock.now += 601
+    status, _ = ask(server, "/start", {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}})
+    assert status == 403
+
+
+def test_one_address_cannot_use_the_code_of_another(server, outbox):
+    code = code_for(server, outbox)
+    sent = {"email": "other@example.com", "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    assert ask(server, "/start", sent)[0] == 403
+
+
+# --------------------------------------------------------------------------- a review, from its report to its end
+def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, model, capsys):
+    thought = {"type": "thinking", "thinking": "A 2^3 factorial.", "signature": "c2lnbmVk"}
+    spec, call = use("spec", tool="evaluate_design"), use("call", tool="evaluate_design", input={"runs": 8})
+    check = use("check", review=REVIEW)
+    model.script += [says(thought, spec, cache_creation_input_tokens=2000), says(call), says(check)]
+
+    status, reply = start(server, outbox)
+    session = reply.pop("session")
+    assert (status, reply) == (200, {"ok": True, "calls": [{"id": spec["id"], "name": "spec", "input": spec["input"]}]})
+    assert turn(server, session, [spec], output="the spec")[1]["calls"][0]["input"] == call["input"]
+    assert turn(server, session, [call], output="T1 ok", seconds=1.5)[1]["calls"][0]["name"] == "check"
+    status, reply = turn(server, session, [check], output="OK", outcome="passed", passed=True)
+    assert (status, reply) == (200, {"ok": True, "done": "passed", "said": "The review passed its checker."})
+    assert turn(server, session, [])[0] == 404, "the review is over: its conversation is forgotten"
+
+    first, second, third = model.requests
+    assert first["model"] == relay.MODEL
+    assert first["stream"] is True
+    [system] = first["system"]
+    assert system["text"].startswith("You are the reviewer of Second opinion")
+    assert BRIEF["instructions"] in system["text"]
+    assert system["text"].endswith(
+        "- `analyze_experiment`: Fits a model to the runs.\n- `evaluate_design`: Scores a design.\n"
+    )
+    assert system["cache_control"] == first["cache_control"] == {"type": "ephemeral"}
+    assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check"]
+    mark = re.search(r"<document-([0-9a-f]{16})>\n", first["messages"][0]["content"])[1]
+    assert f"<document-{mark}>\n{REPORT}\n</document-{mark}>" in first["messages"][0]["content"]
+    assert second["system"] == first["system"], "the same instructions, word for word, at every turn"
+    assert second["messages"][1]["content"][0] == thought, "the model gets its own thinking back, unchanged"
+    assert second["messages"][2]["content"] == [
+        {"type": "tool_result", "tool_use_id": spec["id"], "content": "the spec"}
+    ]
+    assert third["messages"][4]["content"][0]["content"] == "T1 ok"
+
+    calls = [line for line in journal(server) if "step" in line]
+    review = journal(server)[-1]
+    name = review["review"]
+    assert calls == [
+        {"review": name, "step": 1, "name": "spec", "tool": "evaluate_design", "outcome": "ok", "seconds": 0.412,
+         "refused_parts": 0, "asked": len(json.dumps(spec["input"])), "given": 8},
+        {"review": name, "step": 2, "name": "call", "tool": "evaluate_design", "outcome": "ok", "seconds": 1.5,
+         "refused_parts": 0, "asked": len(json.dumps(call["input"])), "given": 5},
+        {"review": name, "step": 3, "name": "check", "outcome": "passed", "seconds": 0.412, "refused_parts": 0,
+         "asked": len(json.dumps(check["input"])), "given": 2},
+    ]  # fmt: skip
+    assert review | {"seconds": 0} == {
+        "review": name, "ended": "passed", "day": "2026-10-18", "model": relay.MODEL, "kind": "pdf",
+        "characters": len(REPORT), "turns": 3, "calls": 3, "seconds": 0,
+        "dollars": round((300 * 4 + 150 * 20 + 2000 * 5) / 1e6, 4),
+        "tokens": {"input_tokens": 300, "output_tokens": 150, "cache_creation_input_tokens": 2000},
+        "state": "analysis_done",
+        "findings": {"changes_conclusion": 1, "other": 1},
+        "claims": {"effect/reproduced/none": 1, "effect/differs/source_error": 1, "other/differs/source_error": 1},
+        "checks": {"ok": 2, "problem": 1},
+        "conclusions": {"supported": 1},
+    }  # fmt: skip
+    kept = server.journal.read_text(encoding="utf-8") + server.ledger.file.read_text(encoding="utf-8")
+    for word in (TELLTALE, READER, "reader", "203.0.113", "41.7", "the spec"):
+        assert word not in kept, "nothing of the report, the reader or a result is kept"
+        assert word not in capsys.readouterr().err
+
+
+def test_a_mailbox_gets_one_review_a_day_and_the_count_outlives_a_restart(server, outbox, model, clock, brief):
+    model.script += [says(stop="end_turn"), says(stop="end_turn")]
+    assert start(server, outbox)[1]["done"] == "stopped"
+    status, reply = start(server, outbox, "Reader+again@example.com")
+    assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+    assert len(model.requests) == 1
+
+    with serving(model, clock, server.ledger.file.parent, brief) as again:  # the relay, started again
+        assert again.ledger.dollars == server.ledger.dollars > 0
+        assert start(again, outbox)[0] == 429
+        clock.now += 24 * 3600
+        assert start(again, outbox)[1]["done"] == "stopped", "a new day (UTC), a new review"
+        again.shutdown()
+
+
+def test_a_call_that_does_not_fit_its_tool_never_reaches_the_browser(server, outbox, model):
+    bad, good, fixed = use("call", tool="evaluate_design"), use("spec", tool="x"), use("call", tool="x", input={})
+    model.script += [says(bad, good), says(use("page", review={})), says(fixed), says(stop="end_turn")]
+    reply = start(server, outbox)[1]
+    assert reply["calls"] == [{"id": fixed["id"], "name": "call", "input": fixed["input"]}]
+    told = model.requests[1]["messages"][2]["content"]
+    assert told[0] == {"type": "tool_result", "tool_use_id": bad["id"], "is_error": True,
+                       "content": "The input must be an object that holds exactly: tool, input."}  # fmt: skip
+    assert told[1]["content"].startswith("Not run: another call of this turn did not fit its tool.")
+    assert "No tool is named 'page'" in model.requests[2]["messages"][4]["content"][0]["content"]
+    assert turn(server, reply["session"], [fixed], outcome="invalid", error=True)[1]["done"] == "stopped"
+    assert model.requests[3]["messages"][6]["content"][0]["is_error"] is True, "the browser's own refusal is one too"
+    assert [line["outcome"] for line in journal(server) if "step" in line] == ["invalid"], "only the browser's call"
+
+
+@pytest.mark.parametrize(("stop", "done"), [("end_turn", "stopped"), ("max_tokens", "cut"), ("refusal", "refused")])
+def test_a_review_ends_when_the_model_stops_and_says_how(server, outbox, model, stop, done):
+    model.script.append(says(use("check", review={}), stop=stop))
+    status, reply = start(server, outbox)
+    assert (status, reply["done"], reply["said"]) == (200, done, relay.ENDS[done])
+    assert "calls" not in reply, "a call of an answer that was cut off is never run"
+    assert journal(server)[-1]["ended"] == done
+
+
+# --------------------------------------------------------------------------- the limits
+def test_a_review_stops_at_its_most_turns(server, outbox, model, monkeypatch):
+    monkeypatch.setattr(relay, "TURNS", 2)
+    first, second = use("spec", tool="evaluate_design"), use("spec", tool="analyze_experiment")
+    model.script += [says(first), says(second)]
+    session = start(server, outbox)[1]["session"]
+    assert turn(server, session, [first])[1]["calls"]
+    assert turn(server, session, [second])[1] == {"ok": True, "done": "turns", "said": relay.ENDS["turns"]}
+    assert len(model.requests) == 2
+    assert [line["step"] for line in journal(server) if "step" in line] == [1, 2], "its last calls are counted too"
+
+
+def test_a_review_stops_at_the_most_it_may_cost(server, outbox, model):
+    asked = use("spec", tool="evaluate_design")
+    model.script.append(says(asked, output_tokens=100_000))  # 2 dollars of output, and a little input
+    session = start(server, outbox)[1]["session"]
+    assert turn(server, session, [asked])[1]["done"] == "dollars"
+    assert len(model.requests) == 1
+
+
+def test_no_review_starts_once_the_day_has_cost_its_budget_and_the_code_is_kept(server, outbox, model, clock):
+    code = code_for(server, outbox)
+    server.ledger.spend(5.0)
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (503, "Second opinion takes no more reports now: try again later")
+    clock.now += 24 * 3600 - 12 * 3600 - 1  # the last second of the day (UTC)
+    assert ask(server, "", b"", method="GET")[1]["open"] is False
+    server.ledger.dollars = 0.0
+    model.script.append(says(stop="end_turn"))
+    assert ask(server, "/start", sent | {"code": code})[0] == 403, (
+        "the code ended meanwhile: it was good for 10 minutes"
+    )
+
+
+def test_a_running_review_holds_its_most_from_the_days_budget(server, outbox, model):
+    server.ledger.spend(3.5)  # of 5 dollars a day: room for one review, which may cost 2, and then for no other
+    asked = use("spec", tool="evaluate_design")
+    model.script += [says(asked), says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    assert ask(server, "", b"", method="GET")[1]["open"] is False
+    assert ask(server, "/code", {"email": "second@example.com"})[0] == 503
+    assert turn(server, session, [asked])[1]["done"] == "stopped", "the review that runs is not stopped for it"
+    assert ask(server, "", b"", method="GET")[1]["open"] is True
+
+
+def test_a_report_longer_than_the_most_is_refused_before_the_model_reads(server, outbox, model, monkeypatch):
+    monkeypatch.setattr(relay, "CHARACTERS", 50)
+    status, reply = start(server, outbox)
+    assert (status, reply["error"]) == (400, "the report must be text of at most 50 characters")
+    sent = {"email": READER, "code": outbox.code(), "document": {"kind": "exe", "text": "short"}}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (400, "a report is one of: pdf, docx, xlsx, text")
+    status, reply = ask(server, "/start", sent | {"document": {"kind": "pdf", "text": "half a pair: \ud83d"}})
+    assert (status, reply["error"]) == (400, "the report is not valid text")
+    assert not model.requests
+
+
+def test_a_brief_that_is_not_one_starts_no_review_and_keeps_the_code(server, outbox, model, brief):
+    brief.write_text('{"instructions": "Read."}', encoding="utf-8")
+    code = code_for(server, outbox)
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (503, "the reviewer's instructions are not on the server")
+    brief.write_text(json.dumps(BRIEF), encoding="utf-8")
+    model.script.append(says(stop="end_turn"))
+    assert ask(server, "/start", sent)[0] == 200
+
+
+# --------------------------------------------------------------------------- when the model does not answer
+def test_a_model_that_fails_at_the_start_costs_the_reader_nothing(server, outbox, model, capsys):
+    model.script += [500, says(stop="end_turn")]
+    code = code_for(server, outbox)
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (502, "the language model did not answer: try again in a minute")
+    assert "(InternalServerError)" in capsys.readouterr().err
+    assert not server.sessions
+    assert ask(server, "/start", sent)[1]["done"] == "stopped", "the same code, and the day's review, are still good"
+
+
+def test_a_turn_the_model_failed_can_be_sent_again(server, outbox, model):
+    asked, bad = use("call", tool="evaluate_design", input={}), use("nothing")
+    model.script += [says(asked), 529, says(bad), 500, says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    assert turn(server, session, [asked])[0] == 502
+    assert turn(server, session, [asked])[0] == 502, (
+        "the relay answered the bad call itself, and the model failed again"
+    )
+    assert turn(server, session, [asked])[0] == 400, "the browser's results were given: none is owed now"
+    assert turn(server, session, [])[1]["done"] == "stopped"
+    last = model.requests[-1]["messages"]
+    assert [message["role"] for message in last] == ["user", "assistant", "user", "assistant", "user"]
+    assert last[4]["content"][0]["tool_use_id"] == bad["id"]
+    assert [line["step"] for line in journal(server) if "step" in line] == [1], "a call is counted once"
+
+
+# --------------------------------------------------------------------------- a turn that is not one
+def test_a_turn_must_answer_the_calls_that_were_asked_each_once(server, outbox, model):
+    one, two = use("spec", tool="evaluate_design"), use("spec", tool="analyze_experiment")
+    model.script.append(says(one, two))
+    session = start(server, outbox)[1]["session"]
+    error = "the results must be those of the calls the model asked for, each once"
+    for results in ({one["id"]: gave()}, {one["id"]: gave(), two["id"]: gave(), "toolu_x": gave()}, [gave(), gave()]):
+        assert ask(server, "/turn", {"session": session, "results": results}) == (400, {"ok": False, "error": error})
+    whole = {one["id"]: gave(), two["id"]: gave() | {"more": 1}}
+    assert ask(server, "/turn", {"session": session, "results": whole})[0] == 400
+    whole[two["id"]] = gave(output="x" * (relay.RESULT_CHARACTERS + 1))
+    assert ask(server, "/turn", {"session": session, "results": whole})[0] == 400
+    assert ask(server, "/turn", {"session": "another", "results": {}})[0] == 404
+    assert len(model.requests) == 1
+
+
+def test_what_a_browser_says_of_a_call_is_kept_only_in_the_relays_own_words(server, outbox, model):
+    asked = use("call", tool=TELLTALE, input={})
+    model.script += [says(asked), says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    odd = {"outcome": TELLTALE, "seconds": "fast", "refused_parts": -1, "error": "yes", "passed": 1}
+    assert turn(server, session, [asked], **odd)[1]["done"] == "stopped"
+    line = journal(server)[0]
+    assert (line["tool"], line["outcome"], line["seconds"], line["refused_parts"]) == ("other", "other", None, None)
+    assert "is_error" not in model.requests[1]["messages"][2]["content"][0]
+
+
+def test_a_turn_waits_its_turn(server, outbox, model):
+    asked = use("spec", tool="evaluate_design")
+    model.script.append(says(asked))
+    session = start(server, outbox)[1]["session"]
+    with server.sessions[session].busy:
+        status, reply = turn(server, session, [asked])
+    assert (status, reply["error"]) == (409, "the model is still answering this review's last turn")
+
+
+def test_a_review_whose_browser_went_silent_is_dropped(server, outbox, model, clock):
+    model.script += [says(use("spec", tool="evaluate_design")), says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    clock.now += relay.SESSION_SECONDS + 1
+    assert start(server, outbox, "second@example.com")[0] == 200
+    assert journal(server)[0]["ended"] == "abandoned"
+    assert turn(server, session, [])[0] == 404
+
+
+# --------------------------------------------------------------------------- a request that is not the page's
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({"Origin": "https://example.com"}, 403),
+        ({"Origin": None}, 403),
+        ({"X-Real-IP": None}, 403),
+        ({"X-Real-IP": "not an address"}, 403),
+        ({"Content-Type": "text/plain"}, 415),
+        ({"Content-Length": None}, 411),
+        ({"Content-Length": str(relay.MAX_BODY + 1)}, 413),
+        ({"Transfer-Encoding": "chunked"}, 400),
+    ],
+)
+def test_a_request_that_did_not_come_from_the_page_is_refused(server, outbox, headers, status):
+    assert ask(server, "/code", {"email": READER}, headers)[0] == status
+    assert not outbox.emails
+
+
+@pytest.mark.parametrize(
+    "body", [b"not json", b"[" * 100_000, b'{"email": "\xff"}', b"[]", b'{"email": "a@b.c", "more": 1}']
+)
+def test_a_body_that_is_not_the_request_is_refused(server, outbox, body):
+    status, reply = ask(server, "/code", body)
+    assert (status, reply["ok"]) == (400, False)
+    assert not outbox.emails
+
+
+def test_a_body_shorter_than_it_says_is_refused(server, outbox, monkeypatch):
+    monkeypatch.setattr(relay, "BODY_SECONDS", 0.3)
+    assert ask(server, "/code", b'{"email": "rea', {"Content-Length": "40"})[0] == 408
+    assert not outbox.emails
+
+
+def test_an_ipv4_address_written_as_ipv6_is_counted_as_the_network_it_is():
+    assert relay.network("::ffff:203.0.113.7") == relay.network("203.0.113.99") == "203.0.113.0/24"
+    assert relay.network("2001:db8:1:2::3") == "2001:db8:1::/48"
+
+
+def test_only_its_own_paths_are_answered(server):
+    assert ask(server, "/other", {})[0] == 404
+    assert ask(server, "x", {})[0] == 404
+    assert ask(server, "/code", b"", method="GET")[0] == 404
+
+
+def test_a_busy_relay_says_so(server, monkeypatch):
+    monkeypatch.setattr(server, "slots", threading.BoundedSemaphore(1))
+    with server.slots:
+        status, reply = ask(server, "/code", {"email": READER})
+    assert (status, reply["error"]) == (503, "the relay is busy: try again in a minute")
+
+
+def test_a_failure_of_the_relay_is_said_without_what_caused_it(server, outbox, monkeypatch, capsys):
+    monkeypatch.setattr(server.ledger, "count", lambda *_, **__: 1 / 0)
+    assert ask(server, "/code", {"email": READER}) == (500, {"ok": False, "error": "the relay failed"})
+    assert "500 the relay failed (ZeroDivisionError)" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- the parts
+def test_an_answers_cost_follows_the_models_prices():
+    usage = anthropic.types.Usage(
+        input_tokens=1000, output_tokens=2000, cache_read_input_tokens=30_000, cache_creation_input_tokens=4000
+    )
+    tokens, dollars = relay.cost(usage)
+    assert dollars == pytest.approx((1000 * 4 + 2000 * 20 + 30_000 * 0.2 + 4000 * 5) / 1e6)
+    assert tokens["cache_read_input_tokens"] == 30_000
+    assert relay.cost(anthropic.types.Usage(input_tokens=1, output_tokens=1))[1] == pytest.approx(24e-6)
+
+
+def test_a_review_that_is_not_one_is_counted_as_nothing():
+    for odd in (None, [], "text", {"findings": "many", "reading": []}, {"claims": [1, None, []]}):
+        counted = relay.tally(odd, BRIEF["words"])
+        assert counted["state"] == "none"
+        assert set(counted["claims"]) <= {"none/none/none"}
+
+
+def test_the_days_counts_start_afresh_at_midnight_utc(tmp_path, clock):
+    ledger = relay.Ledger(tmp_path, clock)
+    box = ledger.box("Reader+tag@Example.com")
+    assert box == ledger.box(READER)
+    ledger.spend(1.25)
+    assert ledger.count("codes", box, 1, emails=1) is None
+    assert ledger.count("codes", box, 1, emails=1) is not None
+    assert relay.Ledger(tmp_path, clock).dollars == 1.25, "kept on disk"
+    assert READER not in ledger.file.read_text(encoding="utf-8")
+    clock.now += 12 * 3600
+    assert not ledger.spent(0.01)
+    assert ledger.count("codes", box, 1, emails=1) is None
+    assert json.loads(ledger.file.read_text(encoding="utf-8")) == {
+        "day": "2026-10-19", "dollars": 0.0, "emails": 1, "codes": {box: 1}, "reviews": {}
+    }  # fmt: skip
+
+
+def test_the_relay_sends_no_more_emails_in_a_day_than_it_may(tmp_path, clock, monkeypatch):
+    monkeypatch.setattr(relay, "EMAILS_PER_DAY", 2)
+    monkeypatch.setattr(relay, "MAILBOXES", 3)
+    ledger = relay.Ledger(tmp_path, clock)
+    assert [ledger.count("codes", name, 9, emails=1) for name in "ab"] == [None, None]
+    assert "all the emails it sends in a day" in ledger.count("codes", "c", 9, emails=1)
+    assert [ledger.count("reviews", name, 9) for name in "abc"] == [None, None, None]
+    assert "too many addresses" in ledger.count("reviews", "d", 9)
+
+
+@pytest.mark.parametrize("kept", ['{"day": "2026-10-18", "dollars": 3', '{"day": "2026-10-17", "dollars": 3}'])
+def test_counts_cut_short_or_of_another_day_start_the_day_again(tmp_path, clock, kept):
+    (tmp_path / "day.json").write_text(kept, encoding="utf-8")
+    assert relay.Ledger(tmp_path, clock).dollars == 0.0
+
+
+# --------------------------------------------------------------------------- the settings
+def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
+    (tmp_path / "smtp-password").write_text("the password\n", encoding="utf-8")
+    (tmp_path / "model-key").write_text("a-key\n", encoding="utf-8")
+    environ = {
+        "SMTP_HOST": "smtp.example.net",
+        "SMTP_USER": "sender@factori.al",
+        "SMTP_FROM_EMAIL": "review@factori.al",
+        "STATE_DIRECTORY": str(tmp_path),
+        "CREDENTIALS_DIRECTORY": str(tmp_path),
+        "REVIEW_DAILY_DOLLARS": "2.50",
+    }
+    given = relay.settings(environ)
+    assert given["mail"] == MAIL
+    assert given["model"].api_key == "a-key"
+    assert (given["budget"], given["folder"], given["origin"]) == (2.5, tmp_path, ORIGIN)
+    assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
+    other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
+    assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"SMTP_HOST": ""}, "SMTP_HOST must be set"),
+        ({"SMTP_HOST": "", "STATE_DIRECTORY": ""}, "SMTP_HOST and STATE_DIRECTORY must be set"),
+        ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
+        ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
+        ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
+        ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
+    ],
+)
+def test_a_setting_that_is_missing_or_wrong_is_named(tmp_path, change, reason):
+    environ = {
+        "SMTP_HOST": "smtp.example.net",
+        "SMTP_FROM_EMAIL": "review@factori.al",
+        "STATE_DIRECTORY": str(tmp_path),
+    }
+    with pytest.raises(ValueError, match=re.escape(reason)):
+        relay.settings(environ | change)
+
+
+def test_with_no_budget_it_needs_no_key_and_stays_closed(tmp_path):
+    environ = {
+        "SMTP_HOST": "smtp.example.net",
+        "SMTP_FROM_EMAIL": "review@factori.al",
+        "STATE_DIRECTORY": str(tmp_path),
+    }
+    assert relay.settings(environ)["budget"] == 0.0
+
+
+def test_the_command_takes_no_argument_and_names_a_bad_setting(monkeypatch, capsys):
+    assert relay.main(["now"]) == 2
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    assert relay.main([]) == 1
+    assert "factorial-review: SMTP_HOST" in capsys.readouterr().err

@@ -157,6 +157,9 @@ dev = [
     "ipykernel>=6.29",
     "tqdm-stubs>=0.2.1",
     "watchdog>=6.0.0",
+    # Test only: tests/deploy/test_review_relay.py runs factori.al's review relay, which calls a language model
+    # through this SDK, against a stand-in for the model's API. The package itself never imports it.
+    "anthropic>=2.18.0",
 ]
 # The embedded graph database behind ``experiments.knowledge.ConceptGraph`` and the
 # ``query_concept_graph`` tool, so the tests of both run. Not a published extra: ``[all]``
