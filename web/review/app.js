@@ -1,16 +1,22 @@
-// The review page: a report of a designed experiment is checked with the tools of process-improve, each run in
-// this browser's own Python, and the review is drawn once the last one ends. The table shows every call while it
-// happens: its step, its tool, what the tool does, when it started, how long it took and how it ended. Rows known
-// before the first call wait in grey and turn to the page's own ink as each runs; rows not known are added as
-// their calls start. Nothing a reader gives the page leaves the device: the tools, the checker and the page that
-// draws the review all run in the worker (worker.js, bootstrap.py).
+// The review page. It offers three ways to a second opinion on a report of a designed experiment: send in a report
+// of your own (not open: the form in index.html is off, and says so), open one of three stored examples, or run the
+// reviewer on a computer of your own (index.html says how). This file serves the examples.
+//
+// An example is a made-up report, the review of it and the record of the review's tool calls, all made before and
+// written beside the page by the build (examples.json). Opening one draws all three from that file: no language
+// model reads the report again, and Python does not start. A reader can then run the calculations again in this
+// browser's own Python. The table shows every call while it happens: its step, its tool, what the tool does, when
+// it started, how long it took and how it ended. Rows known before the first call wait in grey and turn to the
+// page's own ink as each runs; rows not known are added as their calls start. The review is checked against what
+// the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
+// the review all run in the worker (worker.js, bootstrap.py).
 
-import { STATES, clock, ended, planned, progress, started } from "./steps.js";
+import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** What the page holds: each tool's short line, the example, the table's rows, the calls made and the review drawn. */
-const state = { about: {}, example: null, rows: [], known: true, calls: [], report: null };
+/** What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls. */
+const state = { about: {}, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null };
 
 // ---------------------------------------------------------------------------
 // Python: the worker, or the test's native answers
@@ -21,11 +27,13 @@ let next = 0;
 const waiting = new Map();
 
 function status(text, kind = "busy") {
+  $("status").hidden = false;
   $("status").dataset.state = kind;
   $("status").querySelector(".status__text").textContent = text;
 }
 
 function startWorker() {
+  status("Starting Python in your browser...");
   const made = new Worker("worker.js", { type: "module" }); // Pyodide refuses a classic worker
   made.onmessage = ({ data }) => {
     if (data.status) return status(data.status, data.state);
@@ -86,7 +94,7 @@ function drawRow(row) {
 function draw() {
   $("steps").querySelector("tbody").replaceChildren(...state.rows.map(drawRow));
   $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-  $("progress").textContent = progress(state.rows, { known: state.known });
+  $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
 }
 
 // ---------------------------------------------------------------------------
@@ -147,10 +155,10 @@ function showReview(made, source) {
   if (source.link) Object.assign($("open-study"), { href: source.link, textContent: `Open the ${source.said} in Factorial` });
   fileFor($("save-report"), made.html, "text/html");
   fileFor($("save-calls"), state.calls.map((each) => JSON.stringify(each)).join("\n") + "\n", "application/jsonl");
+  $("copied").textContent = "";
   frameReview(made.html);
   $("faults").hidden = true;
   $("review").hidden = false;
-  $("report-section").hidden = false;
 }
 
 /** Say why no review is drawn: each fault the checker found, on its own line. */
@@ -159,7 +167,47 @@ function showFaults(reason) {
   $("faults").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
   $("faults").hidden = false;
   $("review").hidden = true;
-  $("report-section").hidden = false;
+}
+
+// ---------------------------------------------------------------------------
+// A stored example: its report, its calls as recorded, and its review
+// ---------------------------------------------------------------------------
+
+/** The examples, each a link that opens it: its title, and what kind of report it is. */
+function listExamples() {
+  const items = state.examples.map((each) => {
+    const link = Object.assign(document.createElement("a"), { href: `#${each.name}`, textContent: each.review.title });
+    const kind = Object.assign(document.createElement("span"), { className: "hint", textContent: KINDS[each.review.reading.state] });
+    const item = document.createElement("li");
+    item.append(link, kind);
+    return item;
+  });
+  $("examples").replaceChildren(...items);
+}
+
+/** Show an example as it was stored: nothing is computed, and nothing is read again. */
+function show(example) {
+  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started) });
+  state.rows = recorded(example.calls, state.about);
+  $("shown-title").textContent = example.review.title;
+  $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
+  $("document").textContent = example.document;
+  $("status").hidden = true;
+  $("run").textContent = "Run them again on this device";
+  draw();
+  showReview(example.stored, example);
+  for (const link of $("examples").querySelectorAll("a")) {
+    if (link.hash === `#${example.name}`) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  }
+  $("shown").hidden = false;
+  $("shown-title").focus();
+}
+
+/** The example the address names after its "#", if it names one. */
+function route() {
+  const named = state.examples.find((each) => `#${each.name}` === location.hash);
+  if (named && named !== state.example) show(named);
 }
 
 // ---------------------------------------------------------------------------
@@ -174,9 +222,10 @@ function showFaults(reason) {
  */
 async function run(source) {
   $("run").disabled = true;
-  Object.assign(state, { known: Boolean(source.known), rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null });
-  $("report-section").hidden = true;
-  $("steps-section").hidden = false;
+  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null });
+  $("faults").hidden = true;
+  $("review").hidden = true;
+  $("shown").hidden = false;
   draw();
   try {
     for await (const each of source.calls) {
@@ -190,41 +239,41 @@ async function run(source) {
     status("Checking the review against these results...");
     const made = await call("api_report", { review: source.review, calls: state.calls, document: source.document, link: source.link, said: source.said });
     showReview(made, source);
-    $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the report." }));
-    status(`The report is ready: ${made.rating}.`, "ok");
+    $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+    status(`The review is ready: ${made.rating}.`, "ok");
   } catch (err) {
     showFaults(String(err.message || err));
-    status("No report was drawn: the reason is under the table.", "error");
+    status("No review was drawn: the reason is under the table.", "error");
   }
-  $("run").textContent = "Run the checks again";
+  $("run").textContent = "Run the calculations again";
   $("run").disabled = false;
 }
 
+/** A stored call as the page asks for it again: its id, its tool and its input, without what it gave before. */
+const asked = ({ id, tool, input }) => ({ id, tool, input });
+
 async function start() {
   try {
-    const [tools, example] = await Promise.all([
-      call("api_tools"),
-      fetch("example.json", { cache: "no-store" }).then((res) => {
-        if (!res.ok) throw new Error(`example.json could not be read (HTTP ${res.status})`);
-        return res.json();
-      }),
-    ]);
-    state.about = Object.fromEntries(tools.tools.map((tool) => [tool.name, tool.about]));
-    state.example = example;
-    $("document").textContent = example.document;
-    $("tools-count").textContent = String(tools.tools.length);
-    if (window.__reviewNative) status("Ready", "ok");
-    $("run").disabled = false;
+    const stored = await fetch("examples.json", { cache: "no-store" });
+    if (!stored.ok) throw new Error(`The examples could not be read (HTTP ${stored.status}).`);
+    const { tools, examples } = await stored.json();
+    state.about = Object.fromEntries(tools.map((tool) => [tool.name, tool.about]));
+    state.examples = examples;
+    $("tools-count").textContent = String(tools.length);
+    listExamples();
+    route();
   } catch (err) {
-    if ($("status").dataset.state !== "error") status(String(err.message || err), "error");
+    $("examples").replaceChildren(Object.assign(document.createElement("li"), { className: "error", textContent: String(err.message || err) }));
   }
 }
 
-$("run").addEventListener("click", () => run({ ...state.example, known: true }));
+$("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
 $("copy-script").addEventListener("click", async () => {
   await navigator.clipboard.writeText(state.report.script);
   $("copied").textContent = "Copied.";
 });
+$("own").addEventListener("submit", (event) => event.preventDefault()); // not open: nothing is sent anywhere
+window.addEventListener("hashchange", route);
 
 // For the browser tests, and for a reviewer that gives its calls one at a time: the page's state, and its runner.
 window.__review = { state, run };

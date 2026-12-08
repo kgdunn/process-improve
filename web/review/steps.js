@@ -1,7 +1,8 @@
 // The review page's table of tool calls, apart from the document: which rows it holds, what state each is in, and
 // the words and numbers a row shows. A row waits (grey), runs, and ends one of four ways. When the calls are known
 // before the first one runs, every row is there from the start; when they are not, a row is added as its call
-// starts. This module touches no document, so it is tested under Node.js.
+// starts. A stored review's calls were made before: their rows show what the record of each holds. This module
+// touches no document, so it is tested under Node.js.
 
 /** What a row's last column says for each state: the four endings are the trace's own outcomes. */
 export const STATES = {
@@ -68,6 +69,19 @@ export function ended(rows, record) {
   return rows.map((each) => (each.id === record.id ? { ...each, state, ms: Math.round(record.seconds * 1000) } : each));
 }
 
+/** The rows of calls made before, as the record of each holds it: when it started, how long it took, how it ended. */
+export const recorded = (calls, about) => calls.reduce((rows, call) => ended(started(rows, call, about, new Date(call.started)), call), []);
+
+/** What kind of report a review read, by the state the review gives it. */
+export const KINDS = {
+  plan_only: "A plan, with no results yet",
+  data_no_analysis: "Results, with no analysis yet",
+  analysis_done: "A finished analysis",
+};
+
+/** The day of a date, as a sentence says it: 8 December 2026. */
+export const day = (date) => date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
 /** The time of day a call started, to the second, as the reader's own clock shows it: 14:03:07. */
 export function clock(date) {
   const two = (n) => String(n).padStart(2, "0");
@@ -76,8 +90,11 @@ export function clock(date) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The line under the table: how far the calls have got, and once all have ended, how long they took together. */
-export function progress(rows, { known }) {
+/**
+ * The line under the table: how far the calls have got, and once all have ended, how long they took together.
+ * `recorded` is the date of calls that were made before, when the review was: the line then says so.
+ */
+export function progress(rows, { known, recorded = null }) {
   const done = rows.filter((each) => each.ms !== null);
   const running = rows.find((each) => each.state === "running");
   if (running) return `Step ${running.step}${known ? ` of ${rows.length}` : ""}: ${running.tool} is running.`;
@@ -85,5 +102,6 @@ export function progress(rows, { known }) {
   const total = done.reduce((sum, each) => sum + each.ms, 0);
   const apart = rows.filter((each) => each.state !== "ok");
   const said = apart.map((each) => `Step ${each.step} ${ENDINGS[each.state]}.`);
-  return [`${plural(rows.length, "step")} ran on this device in ${total} ms.`, ...said].join(" ");
+  const ran = recorded ? `ran on ${day(recorded)}, when the review was made, in ${total} ms.` : `ran on this device in ${total} ms.`;
+  return [`${plural(rows.length, "step")} ${ran}`, ...said].join(" ");
 }

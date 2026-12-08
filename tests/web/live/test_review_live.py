@@ -1,9 +1,10 @@
 """The review page of the built app, with Python in its own worker under Pyodide.
 
 ``tests/web/e2e/test_review_page.py`` answers the page's Python natively; this is the page as a
-reader gets it: Pyodide started in ``review/worker.js``, the app's one wheel installed, the
-reviewer's Python unpacked from ``review/reviewer.zip``, and ``review/bootstrap.py`` making
-each call and drawing the report. It is not a smoke test, so a fault here does not hold back
+reader gets it. A stored example opens from ``review/examples.json`` with no Python started. Asked
+to run its calculations again, the page starts Pyodide in ``review/worker.js``, installs the app's
+one wheel, which carries the reviewer (``process_improve.review``), and ``review/bootstrap.py``
+makes each call and draws the review. It is not a smoke test, so a fault here does not hold back
 the designed-experiments page's deploy.
 """
 
@@ -22,28 +23,38 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def review(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Iterator[tuple[Any, Console]]:  # noqa: ANN401
-    """Open the built review page and wait until Python has started in its worker."""
+    """Open the built review page and wait until its examples are listed."""
     context = new_context(chromium, request)
     console = Console()
     page = context.new_page()
     console.watch(page)
     page.goto(f"{app_url}review/index.html")
-    page.wait_for_function(
-        "/^(Ready: process-improve|Could not)/.test(document.querySelector('#status .status__text').textContent)",
-        timeout=BOOT_TIMEOUT,
-    )
+    page.wait_for_selector("#examples li")
     yield page, console
     context.close()
 
 
-def test_the_built_page_makes_each_call_and_draws_the_report_under_pyodide(review) -> None:
+def test_the_built_page_shows_a_stored_review_then_makes_it_again_under_pyodide(review) -> None:
     page, console = review
-    assert page.text_content("#status .status__text").startswith("Ready: process-improve")
-    page.wait_for_function("!document.getElementById('run').disabled", timeout=60_000)
-    assert page.text_content("#tools-count") == "64"
+    assert page.locator("#examples li").count() == 3, "a plan, a set of results and a finished analysis"
+    assert int(page.text_content("#tools-count")) >= 64, "every tool of the package"
+
+    page.click("#examples a[href='#seal-strength']")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
+    assert page.text_content("#verdict") == "Do not rely on the conclusions as written"
+    assert page.locator("#steps tbody tr[data-state='ok']").count() == 4
+    assert page.is_hidden("#status"), "a stored review is shown with no Python started"
+    stored = page.evaluate("window.__review.state.report.html")
 
     page.click("#run")
-    page.wait_for_function("window.__review.state.report !== null", timeout=120_000)
+    page.wait_for_function(
+        "/^(Ready: process-improve|Could not)/.test(document.querySelector('#status .status__text').textContent)",
+        timeout=BOOT_TIMEOUT,
+    )
+    assert page.text_content("#status .status__text").startswith("Ready: process-improve")
+    page.wait_for_function(
+        "document.getElementById('status').textContent.includes('The review is ready')", timeout=120_000
+    )
 
     assert page.locator("#steps tbody tr[data-state='ok']").count() == 4
     took = [int(text) for text in page.locator("#steps tbody .steps__took").all_text_contents()]
@@ -53,4 +64,6 @@ def test_the_built_page_makes_each_call_and_draws_the_report_under_pyodide(revie
     assert "numbers reproduced" in page.evaluate("window.__review.state.report.script")
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
     assert "Seal strength" in page.frame_locator("#report").locator("h1").text_content()
+    made = page.evaluate("window.__review.state.report.html")
+    assert len(made) == len(stored), "the browser draws the review the build stored, but for the calls' times"
     assert console.unexpected() == []

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ENDINGS, SETTINGS_MOST, STATES, clock, ended, planned, progress, settings, started } from "../../../web/review/steps.js";
+import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, ended, planned, progress, recorded, settings, started } from "../../../web/review/steps.js";
 
 const ABOUT = { evaluate_design: "Scores a design", analyze_experiment: "Fits a model" };
 const CALLS = [
@@ -51,6 +51,18 @@ describe("the rows of the table", () => {
     assert.equal(planned([{ id: "T1", tool: "new_tool", input: {} }], ABOUT)[0].about, "");
   });
 
+  test("calls made before show what the record of each holds: when it started, its time and how it ended", () => {
+    const made = [
+      { ...CALLS[0], started: "2026-12-08T07:01:40+00:00", seconds: 0.038, outcome: "ok", output: {} },
+      { ...CALLS[1], started: "2026-12-08T07:01:42+00:00", seconds: 0.0731, outcome: "refused", output: {} },
+    ];
+    const rows = recorded(made, ABOUT);
+    assert.deepEqual(rows.map((row) => [row.step, row.id, row.state, row.ms]), [[1, "T1", "ok", 38], [2, "T2", "refused", 73]]);
+    assert.deepEqual(rows.map((row) => row.started.toISOString()), ["2026-12-08T07:01:40.000Z", "2026-12-08T07:01:42.000Z"]);
+    assert.equal(rows[0].about, "Scores a design");
+    assert.deepEqual(recorded([], ABOUT), []);
+  });
+
   test("each state has a word, and each ending that is not Done says what it means", () => {
     assert.deepEqual(Object.keys(STATES), ["waiting", "running", "ok", "refused", "invalid", "crashed"]);
     assert.deepEqual(Object.keys(ENDINGS), ["refused", "invalid", "crashed"]);
@@ -85,6 +97,17 @@ describe("the clock", () => {
   });
 });
 
+describe("what the page says of a report and of a day", () => {
+  test("each state a review gives a report has its words", () => {
+    assert.deepEqual(Object.keys(KINDS), ["plan_only", "data_no_analysis", "analysis_done"]);
+    assert.ok(Object.values(KINDS).every((words) => /^[A-Z][^.]+$/.test(words)), "the start of a sentence, with no full stop");
+  });
+
+  test("a day is written out, the same for every reader", () => {
+    assert.equal(day(AT), "8 December 2026");
+  });
+});
+
 describe("the line under the table", () => {
   const first = started(planned(CALLS, ABOUT), CALLS[0], ABOUT, AT);
 
@@ -111,5 +134,10 @@ describe("the line under the table", () => {
       progress(rows, { known: true }),
       "2 steps ran on this device in 140 ms. Step 2 failed: the tool stopped on a fault of its own.",
     );
+  });
+
+  test("calls that were made before say when, and not that they ran here", () => {
+    const rows = ended(started([], CALLS[0], ABOUT, AT), { id: "T1", outcome: "ok", seconds: 0.04 });
+    assert.equal(progress(rows, { known: true, recorded: AT }), "1 step ran on 8 December 2026, when the review was made, in 40 ms.");
   });
 });

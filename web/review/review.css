@@ -1,21 +1,57 @@
-/* The review page: the site's own palette (../style.css), a table of tool calls that fills in as they run, and the
-   review in a frame of its own. */
+/* The review page: the site's own palette (../style.css). Three ways in, the first the largest: a report of your
+   own, then, small and at the side, the stored examples and the way to run the reviewer yourself. Under them, the
+   example on show: its report, a table of tool calls that fills in as they run, and the review in a frame of its own. */
 main.review { max-width: 1040px; }
 .review__lede { max-width: 62ch; font-size: 1.05rem; }
+.review__ways { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 24px; }
+.review__ways section { margin: 0; }
+.review__own { border-top: 4px solid var(--accent); padding: 24px; }
+.review__own h2 { font-size: 1.5rem; }
+.review__side { display: grid; gap: 20px; }
+.review__aside { padding: 16px; }
+.review__aside h2 { font-size: 1.05rem; margin-bottom: 6px; }
+.review__aside p { margin: 0; }
+@media (max-width: 760px) { .review__ways { grid-template-columns: minmax(0, 1fr); } }
+
+/* The form a report is sent in with. While the service is not open its fieldset is off: the note over it says so,
+   and the controls do not look as if they were about to answer. */
+.review__closed { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: var(--corner); }
+.review__form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.review__form fieldset:disabled { opacity: 0.6; }
+.review__form fieldset:disabled :is(input, button) { cursor: not-allowed; opacity: 1; }
+.review__how { margin: 0 0 16px; padding-left: 1.4em; }
+.review__how li { margin: 0 0 14px; }
+.review__how label { display: block; font-weight: 600; margin-bottom: 4px; }
+.review__how input { display: block; width: 100%; max-width: 26rem; }
+.review__how .hint { display: block; margin-top: 4px; }
+
+.review__examples { list-style: none; margin: 10px 0 0; padding: 0; }
+.review__examples li { margin: 8px 0 0; }
+.review__examples .hint { display: block; font-size: 0.85rem; }
+.review__examples a[aria-current] { font-weight: 600; }
+
 .review__part { margin-top: 32px; }
+.review__part h3 { display: flex; align-items: center; gap: 10px; margin-top: 28px; }
 .review__number {
   flex: none; display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%;
   background: var(--accent); color: var(--accent-fg); font-size: 0.85em;
 }
-.review__document pre {
-  max-height: 22rem; overflow: auto; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line);
-  border-radius: var(--corner); background: var(--panel); font-size: 0.85rem; white-space: pre-wrap;
+.review__document pre, .review__yourself pre {
+  overflow: auto; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: var(--corner); background: var(--bg); font-size: 0.85rem; white-space: pre-wrap;
 }
+.review__document pre { max-height: 22rem; }
 .review__document summary { cursor: pointer; color: var(--accent); }
-/* Without JavaScript Python cannot start (index.html <noscript>): the notice and the page's own words show, not a
-   status line that would wait for ever or a button that would do nothing. */
+.review__again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.review__again .hint { flex: 1 1 24rem; }
+.review__yourself h3 { display: block; }
+.review__yourself { scroll-margin-top: 12px; }
+.review__steps { padding-left: 1.4em; }
+.review__steps li { margin: 0 0 12px; }
+/* Without JavaScript no example can be opened (index.html <noscript>): the notice shows, with what needs no script,
+   which is how a report is sent in and how to run the reviewer on a computer of your own. */
 @media (scripting: none) {
-  main.review > :not(.about__back, h1, .review__lede, noscript) { display: none; }
+  #examples-section { display: none; }
 }
 
 /* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
