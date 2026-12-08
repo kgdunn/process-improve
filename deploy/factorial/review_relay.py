@@ -44,10 +44,11 @@ A report's text, and the conversation about it, are held in memory while the rev
 or after ``SESSION_SECONDS`` with no word from the browser. The model's provider receives them: the page says so.
 
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
-``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``) and ``REVIEW_DAILY_DOLLARS``
-(``/etc/factorial/review.env``). The SMTP password and the model's key are the credentials ``smtp-password`` and
-``model-key`` (``LoadCredential=`` in ``factorial-review.service``). It needs one package beyond the standard
-library, the model's own SDK, which ``setup.sh`` installs in ``/opt/factorial-review``.
+``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS`` and
+``REVIEW_ONLY`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is a trial: the only addresses a report is taken
+from, each with ``TRIAL_PER_MAILBOX`` reviews a day. The SMTP password and the model's key are the credentials
+``smtp-password`` and ``model-key`` (``LoadCredential=`` in ``factorial-review.service``). It needs one package
+beyond the standard library, the model's own SDK, which ``setup.sh`` installs in ``/opt/factorial-review``.
 """
 
 from __future__ import annotations
@@ -78,7 +79,7 @@ from typing import TYPE_CHECKING, Any
 import anthropic
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
 #: Where the relay listens: Caddy, on the same machine, is the only one that reaches it.
 ADDRESS = ("127.0.0.1", 8792)
@@ -109,6 +110,7 @@ REVIEW_DOLLARS = 2.0
 #: mailboxes a day's counts hold, and how many codes one network (a /24 of IPv4, a /48 of IPv6) may ask in an hour.
 PER_MAILBOX = 1
 CODES_PER_MAILBOX = 3
+TRIAL_PER_MAILBOX = 20  # codes, and reviews, for an address a trial lists (REVIEW_ONLY)
 EMAILS_PER_DAY = 300
 MAILBOXES = 10_000
 CODES_PER_NETWORK = 6
@@ -219,6 +221,7 @@ ENDS = {
 }
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 CLOSED = "Second opinion takes no more reports now: try again later"
+TRIAL = "Second opinion is not open yet: a few addresses are trying it"
 #: How a call of a tool ends (``process_improve.review.calls``), and how a check does.
 OUTCOMES = frozenset({"ok", "invalid", "refused", "crashed", "passed", "failed"})
 #: What the journal holds for a value that was not given, and for one that is not a fixed word: a fixed word is
@@ -496,11 +499,17 @@ class Relay(http.server.BaseHTTPRequestHandler):
     server: Server
 
     def do_GET(self) -> None:
-        """Say whether the relay takes reviews now, and the most a report may hold."""
+        """Say whether the relay takes reviews now, and the most a report may hold.
+
+        ``set_up`` says the relay was given a budget, so one that is not ``open`` is full for now and not closed;
+        ``trial`` says it takes reports only from the addresses it lists.
+        """
         if self.path != PATH:
             self.reply(404, f"only {PATH} is answered here")
         else:
-            self.reply(200, None, sent={"open": self.server.open(), "characters": CHARACTERS, "kinds": KINDS})
+            server = self.server
+            said = {"open": server.open(), "set_up": server.budget > 0, "trial": bool(server.only)}
+            self.reply(200, None, sent=said | {"characters": CHARACTERS, "kinds": KINDS})
 
     def do_POST(self) -> None:
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
@@ -596,10 +605,12 @@ class Server(http.server.ThreadingHTTPServer):
         budget: float,
         brief: Path = Path(BRIEF),
         origin: str = ORIGIN,
+        only: Iterable[str] = (),
         clock: Callable[[], float] = time.time,
     ) -> None:
         super().__init__(where, Relay)
         self.mail, self.model, self.budget = mail, model, budget
+        self.only = frozenset(map(mailbox, only))  # a trial: the only mailboxes that reviews are taken from
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
         self.journal = folder / "reviews.jsonl"
@@ -626,6 +637,7 @@ class Server(http.server.ThreadingHTTPServer):
         """Email an address its code. It says nothing of whether the address had a review."""
         (to,) = fields(data, "email")
         to = address(to)
+        most = self.most(to)
         now = self.clock()
         if not self.open():
             raise RefusedError(503, CLOSED)
@@ -636,7 +648,7 @@ class Server(http.server.ThreadingHTTPServer):
                 raise RefusedError(429, f"a network gets at most {CODES_PER_NETWORK} codes an hour: try again later")
             self.asked[where] = [*recent, now]
         box = self.ledger.box(to)
-        refused = self.ledger.count("codes", box, CODES_PER_MAILBOX, emails=1)
+        refused = self.ledger.count("codes", box, most["codes"], emails=1)
         if refused:
             raise RefusedError(429, refused)
         made = f"{secrets.randbelow(10**DIGITS):0{DIGITS}d}"
@@ -653,24 +665,25 @@ class Server(http.server.ThreadingHTTPServer):
         if kind not in KINDS:
             raise RefusedError(400, f"a report is one of: {', '.join(KINDS)}")
         words = text(words, "report", CHARACTERS)
-        box = self.ledger.box(address(to))
+        to = address(to)
+        most, box = self.most(to), self.ledger.box(to)
         held = self.enter(box, code)
         token = secrets.token_urlsafe(32)
         try:
-            return {"session": token, **self.begin(token, box, kind, words)}
+            return {"session": token, **self.begin(token, box, most["reviews"], kind, words)}
         except RefusedError:  # no review began: the code is good for the next try
             with self.lock:
                 self.sessions.pop(token, None)
                 self.codes.setdefault(box, held)
             raise
 
-    def begin(self, token: str, box: str, kind: str, words: str) -> dict[str, Any]:
-        """Count the review for its mailbox, and ask the model for its first answer."""
+    def begin(self, token: str, box: str, most: int, kind: str, words: str) -> dict[str, Any]:
+        """Count the review for its mailbox, which has ``most`` a day, and ask the model for its first answer."""
         self.drop_idle()
         if not self.open():
             raise RefusedError(503, CLOSED)
         session = self.session(kind, words)
-        refused = self.ledger.count("reviews", box, PER_MAILBOX)
+        refused = self.ledger.count("reviews", box, most)
         if refused:
             raise RefusedError(429, refused)
         with self.lock:
@@ -709,6 +722,14 @@ class Server(http.server.ThreadingHTTPServer):
             session.busy.release()
 
     # ----- their parts
+    def most(self, to: str) -> dict[str, int]:
+        """Return how many codes and reviews an address may have in a day; refuse one that a trial does not list."""
+        if not self.only:
+            return {"codes": CODES_PER_MAILBOX, "reviews": PER_MAILBOX}
+        if mailbox(to) not in self.only:
+            raise RefusedError(403, TRIAL)
+        return {"codes": TRIAL_PER_MAILBOX, "reviews": TRIAL_PER_MAILBOX}
+
     def enter(self, box: str, code: object) -> tuple[str, float, int]:
         """Take a mailbox's code out, if ``code`` is the one it was sent; a wrong one costs it a try."""
         refused = RefusedError(403, "that code is wrong, or it has ended: ask for a new one")
@@ -874,6 +895,10 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,2})?", budget):
         msg = "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"
         raise ValueError(msg)
+    only = environ.get("REVIEW_ONLY", "").replace(",", " ").split()
+    if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in only):
+        msg = "REVIEW_ONLY is not a list of email addresses with commas between them"
+        raise ValueError(msg)
     user = environ.get("SMTP_USER", "")
     password, key = credential(environ, "smtp-password"), credential(environ, "model-key")
     if user and not password:
@@ -889,6 +914,7 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
         "budget": float(budget),
         "brief": Path(environ.get("REVIEW_BRIEF") or BRIEF),
         "origin": environ.get("REVIEW_ORIGIN") or ORIGIN,
+        "only": only,
     }
 
 
@@ -903,7 +929,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"factorial-review: {reason}", file=sys.stderr)
         return 1
     with Server(ADDRESS, **given) as server:
-        log(f"taking reviews on {ADDRESS[0]}:{ADDRESS[1]}{PATH}, up to {given['budget']:.2f} dollars a day")
+        whose = f"from {len(given['only'])} addresses, " if given["only"] else ""
+        log(f"taking reviews on {ADDRESS[0]}:{ADDRESS[1]}{PATH}, {whose}up to {given['budget']:.2f} dollars a day")
         server.serve_forever()
     return 0
 

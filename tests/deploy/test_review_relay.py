@@ -239,9 +239,10 @@ def brief(tmp_path) -> Path:
     return path
 
 
-def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0) -> Any:  # noqa: ANN401
+def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = ()) -> Any:  # noqa: ANN401
     """Start the relay on a free local port, keeping its counts in ``folder``."""
-    running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, brief=brief, clock=clock)
+    given = {"brief": brief, "clock": clock, "only": only}
+    running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, **given)
     threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return running
 
@@ -299,7 +300,8 @@ def journal(server) -> list[dict]:
 # --------------------------------------------------------------------------- is it open
 def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
-    assert (status, reply) == (200, {"ok": True, "open": True, "characters": 200_000, "kinds": list(relay.KINDS)})
+    said = {"open": True, "set_up": True, "trial": False, "characters": 200_000, "kinds": list(relay.KINDS)}
+    assert (status, reply) == (200, {"ok": True} | said)
 
 
 @pytest.mark.parametrize("why", ["no budget", "no brief", "the day is spent"])
@@ -310,10 +312,35 @@ def test_it_is_closed_without_a_budget_or_a_brief_or_once_the_day_is_spent(outbo
     with serving(model, clock, tmp_path, brief, budget) as running:
         if why == "the day is spent":
             running.ledger.spend(5.0)
-        assert ask(running, "", b"", method="GET")[1]["open"] is False
+        said = ask(running, "", b"", method="GET")[1]
+        assert said["open"] is False
+        assert said["set_up"] is (why != "no budget"), "a relay with a budget is full for now, and not closed"
         status, reply = ask(running, "/code", {"email": READER})
         assert (status, reply["ok"]) == (503, False)
         assert not outbox.emails, "no code is mailed for a review that cannot start"
+        running.shutdown()
+
+
+def test_a_trial_takes_reports_from_the_addresses_it_lists_and_no_other(outbox, model, clock, brief, tmp_path):
+    listed = "Maker+trial@Example.org"
+    with serving(model, clock, tmp_path, brief, only=("maker@example.org",)) as running:
+        said = ask(running, "", b"", method="GET")[1]
+        assert (said["open"], said["trial"]) == (True, True)
+
+        status, reply = ask(running, "/code", {"email": READER})
+        assert (status, reply) == (403, {"ok": False, "error": relay.TRIAL})
+        assert not outbox.emails, "an address the trial does not list is mailed nothing"
+        sent = {"email": READER, "code": "000000", "document": {"kind": "pdf", "text": REPORT}}
+        assert ask(running, "/start", sent)[0] == 403
+
+        model.script += [says(stop="end_turn")] * 3
+        for _ in range(3):  # more than the one review a day that any other address has
+            status, reply = start(running, outbox, listed)
+            assert (status, reply["done"]) == (200, "stopped")
+        assert running.ledger.counts["reviews"] == {running.ledger.box(listed): 3}
+        running.ledger.counts["reviews"][running.ledger.box(listed)] = relay.TRIAL_PER_MAILBOX
+        status, reply = start(running, outbox, listed)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
         running.shutdown()
 
 
@@ -798,10 +825,12 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     given = relay.settings(environ)
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
-    assert (given["budget"], given["folder"], given["origin"]) == (2.5, tmp_path, ORIGIN)
+    assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
     other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
     assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
+    trial = relay.settings(environ | {"REVIEW_ONLY": "maker@example.org, second@example.org"})
+    assert trial["only"] == ["maker@example.org", "second@example.org"]
 
 
 @pytest.mark.parametrize(
@@ -811,6 +840,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
         ({"SMTP_HOST": "", "STATE_DIRECTORY": ""}, "SMTP_HOST and STATE_DIRECTORY must be set"),
         ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
         ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
+        ({"REVIEW_ONLY": "maker@example.org; nobody"}, "REVIEW_ONLY is not a list of email addresses"),
         ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
         ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
     ],
@@ -946,6 +976,7 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     examples = "".join((here / f"{Path(file).stem}.env.example").read_text(encoding="utf-8") for file in read)
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
+    assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
     filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}
