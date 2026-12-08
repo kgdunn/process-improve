@@ -1,36 +1,29 @@
 """``web/review/bootstrap.py``, asked what the review page asks it, answered natively.
 
 The page's Python runs one tool call at a time and then checks a review against the calls it made. The
-recorder, the checker and the page that draws a review are the doe-reviewer skill's own scripts, which the
-build packs beside the page; here they are read from the skill.
+recorder, the checker and the page that draws a review are the package's own reviewer
+(``process_improve.review``), which the page's wheel carries.
 """
 
 from __future__ import annotations
 
 import json
-import sys
-import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from process_improve.review import schema
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from types import ModuleType
-
-ROOT = Path(__file__).parents[3]
-SCRIPTS = ROOT / "skills" / "doe-reviewer" / "scripts"
 
 
 @pytest.fixture(scope="module")
-def glue() -> Iterator[ModuleType]:
-    """Load the glue as the worker does, with the skill's scripts on Python's path."""
-    sys.path.insert(0, str(SCRIPTS))
-    yield load_module("review_bootstrap", WEB / "review" / "bootstrap.py")
-    sys.path.remove(str(SCRIPTS))
+def glue() -> ModuleType:
+    """Load the glue from its file, as the worker does."""
+    return load_module("review_bootstrap", WEB / "review" / "bootstrap.py")
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +76,6 @@ def test_a_review_is_checked_against_the_calls_made_here_and_drawn(glue: ModuleT
     assert not refused["ok"]
     assert "123.456 is not in the output" in refused["error"], "a number no call gave here stops the page"
 
-    schema = sys.modules["review_schema"]
     quoted = schema._quotations(schema.Review.model_validate(example["review"]))[0]
     misquoted = example["document"].replace(quoted, "")
     assert misquoted != example["document"]
@@ -128,32 +120,11 @@ def test_what_is_not_json_crosses_as_text_or_as_nothing(glue: ModuleType) -> Non
     assert cleaned == {"a": None, "b": [1, None], "3": "x", "c": None, "d": True}
 
 
-def test_the_build_packs_the_reviewer_beside_the_page(build_script: ModuleType, tmp_path: Path) -> None:
+def test_the_build_writes_the_example_beside_the_page(build_script: ModuleType, tmp_path: Path) -> None:
     build_script.write_review(tmp_path)
-    with zipfile.ZipFile(tmp_path / "review" / "reviewer.zip") as packed:
-        names = set(packed.namelist())
-        assert names == set(build_script.REVIEWER_FILES)
-        for name in names:
-            assert packed.read(name) == (build_script.REVIEWER / name).read_bytes(), "the skill's own files"
+    assert [path.name for path in (tmp_path / "review").iterdir()] == ["example.json"]
     example = json.loads((tmp_path / "review" / "example.json").read_text(encoding="utf-8"))
     assert set(example) == {"document", "calls", "review", "link", "said"}
     assert all(set(call) == {"id", "tool", "input"} for call in example["calls"]), "no outputs: the page makes them"
     assert example["link"].startswith("https://factori.al/#c=")
     assert example["said"] == "12 runs"
-    imported = {
-        line.split()[1]
-        for line in (WEB / "review" / "bootstrap.py").read_text(encoding="utf-8").splitlines()
-        if line.startswith(("import ", "from "))
-        and line.split()[1] in {"render", "reproduce", "review_tool", "review_schema"}
-    }
-    assert {f"scripts/{name}.py" for name in imported} <= names, "every script the glue imports is in the archive"
-
-
-def test_the_packed_scripts_import_where_the_worker_unpacks_them(glue: ModuleType, build_script: ModuleType) -> None:
-    """The worker unpacks the archive at /reviewer, two folders deep: no script may look for a folder above that."""
-    del glue  # the skill's scripts are on Python's path: they import one another
-    for name in build_script.REVIEWER_FILES:
-        if name.endswith(".py"):
-            unpacked = f"/reviewer/{name}"
-            source = (build_script.REVIEWER / name).read_text(encoding="utf-8")
-            exec(compile(source, unpacked, "exec"), {"__name__": Path(name).stem, "__file__": unpacked})  # noqa: S102

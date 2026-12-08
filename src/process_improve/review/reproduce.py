@@ -1,9 +1,4 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["process-improve>=2.7"]
-# ///
-"""Write the Python that reproduces a review, from the review and its trace. No language model writes it.
+"""Write the Python code that reproduces a review, from the review and its trace. No language model writes it.
 
 The script it writes makes every tool call of the review again, then checks every number the review
 gives as computed against what the call returns. It ends with ``N of N numbers reproduced``.
@@ -12,7 +7,7 @@ Usage
 -----
 ::
 
-    python reproduce.py review.json trace.jsonl > reproduce_review.py
+    python -m process_improve.review code review.json trace.jsonl > reproduce_review.py
     python reproduce_review.py
 
 What goes into the script
@@ -26,7 +21,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from importlib.metadata import version
 from pathlib import Path
 from pprint import pformat
@@ -130,7 +124,3 @@ def main(argv: list[str]) -> int:
     lines = Path(argv[1]).read_text(encoding="utf-8").splitlines()
     print(script(review, [json.loads(line) for line in lines if line.strip()]), end="")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

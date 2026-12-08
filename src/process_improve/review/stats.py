@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
 """Say what a set of reviews shows about the tools: where they are fit for the purpose, and where not.
 
 Every folder under the one given that holds a ``trace.jsonl`` is one review; its ``review.json`` is read
@@ -22,10 +17,10 @@ Usage
 -----
 ::
 
-    python review_stats.py reviews/            # a report in text
-    python review_stats.py reviews/ --json     # the same counts as JSON
+    python -m process_improve.review stats reviews/            # a report in text
+    python -m process_improve.review stats reviews/ --json     # the same counts as JSON
 
-A call's time is the time of the call alone. A trace made by ``review_tool.py`` starts Python afresh for
+A call's time is the time of the call alone. A trace made by the ``call`` command starts Python afresh for
 each call, so the first call of a tool also pays for what the tool imports.
 """
 
@@ -33,20 +28,12 @@ from __future__ import annotations
 
 import json
 import statistics
-import sys
 from collections import Counter, defaultdict
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 OUTCOMES = ("ok", "invalid", "refused", "crashed")
-
-
-def outcome(call: dict[str, Any]) -> str:
-    """Return how a call ended; a trace from before outcomes were recorded says so through its output."""
-    if "outcome" in call:
-        return call["outcome"]
-    return "refused" if isinstance(call["output"], dict) and "error" in call["output"] else "ok"
 
 
 def load(folder: Path) -> list[tuple[list[dict[str, Any]], dict[str, Any] | None]]:
@@ -68,10 +55,9 @@ def tools(traces: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
     for calls in traces:
         used.update({c["tool"] for c in calls})
         for c in calls:
-            ended[c["tool"]][outcome(c)] += 1
+            ended[c["tool"]][c["outcome"]] += 1
             warned[c["tool"]] += bool(c.get("warnings"))
-            if "seconds" in c:
-                seconds[c["tool"]].append(c["seconds"])
+            seconds[c["tool"]].append(c["seconds"])
     rows = [
         {
             "tool": tool,
@@ -91,10 +77,10 @@ def order(traces: list[list[dict[str, Any]]]) -> dict[str, list[list[Any]]]:
     first = Counter(calls[0]["tool"] for calls in traces if calls)
     follows = Counter(f"{a['tool']} > {b['tool']}" for calls in traces for a, b in pairwise(calls))
     after_trouble = Counter(
-        f"{a['tool']} ({outcome(a)}) > {b['tool']}"
+        f"{a['tool']} ({a['outcome']}) > {b['tool']}"
         for calls in traces
         for a, b in pairwise(calls)
-        if outcome(a) != "ok"
+        if a["outcome"] != "ok"
     )
     counted = {"first": first, "follows": follows, "after_trouble": after_trouble}
     return {name: [list(x) for x in c.most_common()] for name, c in counted.items()}
@@ -118,7 +104,7 @@ def summary(folder: Path) -> dict[str, Any]:
     """Return every count for the reviews under ``folder``."""
     found = load(folder)
     traces = [calls for calls, _ in found]
-    crashed = [c for calls in traces for c in calls if outcome(c) == "crashed"]
+    crashed = [c for calls in traces for c in calls if c["outcome"] == "crashed"]
     faults = Counter(f"{c['tool']} at {c.get('where') or 'a line not recorded'}" for c in crashed)
     made = [c for calls in traces for c in calls]
     parts = Counter(f"{c['tool']}: {part}" for c in made for part in c.get("refused_parts", []))
@@ -168,7 +154,3 @@ def main(argv: list[str]) -> int:
     counts = summary(Path(paths[0]))
     print(json.dumps(counts, indent=1) if "--json" in argv else text(counts))
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

@@ -179,8 +179,8 @@ APP_FILES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
-    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its example and the
-    # archive of the reviewer's Python beside it (write_review).
+    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its example beside it
+    # (write_review).
     "review/index.html",
     "review/review.css",
     "review/app.js",
@@ -473,17 +473,8 @@ def worked_example() -> dict[str, Any]:
 
 
 #: The book's examples that the page opens by name: ``?book=<name>`` opens ``book/<name>.json``, built from each.
-#: The doe-reviewer skill, and the files of it that the review page runs in the browser: the recorder, the checker,
-#: the script builder and the page, with the page's stylesheet. One copy checks a review everywhere.
-REVIEWER = ROOT / "skills" / "doe-reviewer"
-REVIEWER_FILES = (
-    "scripts/review_schema.py",
-    "scripts/review_tool.py",
-    "scripts/reproduce.py",
-    "scripts/factorial_link.py",
-    "scripts/render.py",
-    "assets/report.css",
-)
+#: The reviewer's worked example that the review page opens: a made-up report, its review and the calls behind it.
+REVIEW_EXAMPLE = ROOT / "skills" / "doe-reviewer" / "examples" / "seal-strength"
 
 
 def review_example() -> dict[str, Any]:
@@ -492,20 +483,16 @@ def review_example() -> dict[str, Any]:
     The calls carry no outputs: the page makes each one again in the reader's browser, and the review is checked
     against what they give there. The link opens the runs of the review's main fit in Factorial.
     """
-    example = REVIEWER / "examples"
-    lines = (example / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+    from process_improve.review import link as review_link  # noqa: PLC0415 - the docs environment has it
+
+    lines = (REVIEW_EXAMPLE / "trace.jsonl").read_text(encoding="utf-8").splitlines()
     calls = [json.loads(line) for line in lines if line.strip()]
-    review = json.loads((example / "review.json").read_text(encoding="utf-8"))
-    spec = importlib.util.spec_from_file_location("factorial_link", REVIEWER / "scripts" / "factorial_link.py")
-    if spec is None or spec.loader is None:
-        raise SystemExit("the reviewer's link builder could not be loaded")
-    linker = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(linker)
-    link, said = linker.link(review, calls, ROOT)
+    review = json.loads((REVIEW_EXAMPLE / "review.json").read_text(encoding="utf-8"))
+    link, said = review_link.link(review, calls, ROOT)
     if link is None:
         raise SystemExit(f"The review page's example has no link: {said}")
     return {
-        "document": (example / "report.md").read_text(encoding="utf-8"),
+        "document": (REVIEW_EXAMPLE / "report.md").read_text(encoding="utf-8"),
         "calls": [{key: call[key] for key in ("id", "tool", "input")} for call in calls],
         "review": review,
         "link": link,
@@ -514,15 +501,10 @@ def review_example() -> dict[str, Any]:
 
 
 def write_review(out_dir: Path) -> None:
-    """Write ``review/example.json`` and ``review/reviewer.zip``: the reviewer's Python, which the worker unpacks."""
+    """Write ``review/example.json``, which the review page opens."""
     folder = out_dir / "review"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "example.json").write_text(json.dumps(review_example(), separators=(",", ":")) + "\n", encoding="utf-8")
-    with tempfile.TemporaryDirectory() as scratch:
-        for name in REVIEWER_FILES:
-            (Path(scratch) / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REVIEWER / name, Path(scratch) / name)
-        _pack(Path(scratch), folder / "reviewer.zip")
 
 
 BOOK_EXAMPLES = WEB_SRC / "book-examples.json"

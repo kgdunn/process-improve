@@ -1,21 +1,16 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["process-improve>=2.7", "pydantic>=2.12"]
-# ///
 """Turn a checked review into one HTML page. No judgement here: the same review gives the same page.
 
 The page has the review's fixed sections, in their fixed order, and ends with the two things a reader
-can check it with: the link that opens the runs in Factorial, and the Python that reproduces every
-computed number. A review that fails its checks is not drawn.
+can check it with: the link that opens the runs in Factorial, and the Python code that reproduces
+every computed number. A review that fails its checks is not drawn.
 
 Usage
 -----
 ::
 
-    python render.py review.json trace.jsonl report.html [repository]
+    python -m process_improve.review page review.json trace.jsonl report.html [repository]
 
-``repository`` is a checkout of process-improve, for the link (see ``factorial_link.py``).
+``repository`` is a checkout of process-improve, for the link (see ``link.py``).
 
 Every text of a review came from a language model that read a document nobody vetted, so every text
 is escaped where it is written into the page.
@@ -24,15 +19,14 @@ is escaped where it is written into the page.
 from __future__ import annotations
 
 import json
-import sys
 from collections import Counter
 from html import escape as e
 from pathlib import Path
 from typing import Any
 
-import factorial_link
-import reproduce
-from review_schema import CHECKS, Computed, Review, Stated, check_review, load_trace, rating
+from . import link as factorial_link
+from . import reproduce
+from .schema import CHECKS, Computed, Review, Stated, check_review, load_trace, rating
 
 WORDS = {  # the one word shown for each status, everywhere
     "ok": "OK",
@@ -262,7 +256,7 @@ def calls(trace: dict[str, dict[str, Any]]) -> str:
 
 
 def check_it(link: str | None, said: str, code: str) -> str:
-    """Return section 8: the link that opens the data in Factorial, and the Python that reproduces the review."""
+    """Return section 8: the link that opens the data in Factorial, and the Python code that reproduces the review."""
     opens = (
         f'<p><a class="button" href="{e(link)}">Open the {e(said)} in Factorial</a></p><p class="hint">The study '
         "travels inside the link, after the <code>#</code>, which a browser sends to no server.</p>"
@@ -275,13 +269,13 @@ def check_it(link: str | None, said: str, code: str) -> str:
 model writes them.</p><div class="pair two">
 <article class="card"><h3>Open your data in Factorial</h3><p>The runs and results of the main fit, as a study
 you can analyze yourself: change the model, look at the charts, plan the next runs.</p>{opens}</article>
-<article class="card"><h3>The Python that reproduces this review</h3><p>One script, {len(code.splitlines())}
-lines. It makes each tool call again with the open-source <code>process-improve</code> package, then checks every
-computed number in this report against what the call returns.</p>
-<p><button class="button quiet" type="button" id="copy">Copy the script</button>
+<article class="card"><h3>The Python code that reproduces this review</h3><p>One script,
+{len(code.splitlines())} lines. It makes each tool call again with the open-source <code>process-improve</code>
+package, then checks every computed number in this report against what the call returns.</p>
+<p><button class="button quiet" type="button" id="copy">Copy the Python code</button>
 <span class="hint" id="copied" role="status"></span></p>
 <p class="hint">It ends with: <code>{checked} of {checked} numbers reproduced</code>.</p></article></div>
-<details><summary>Show the script</summary><pre id="script">{e(code)}</pre></details>{COPY}</section>"""
+<details><summary>Show the Python code</summary><pre id="script">{e(code)}</pre></details>{COPY}</section>"""
 
 
 def report(r: Review, trace: dict[str, dict[str, Any]], link: str | None, said: str, code: str) -> str:
@@ -310,7 +304,7 @@ def drawn(review_json: str, trace: dict[str, dict], link: tuple[str | None, str]
         msg = "a review that fails its checks is not drawn:\n" + "\n".join(problems)
         raise ValueError(msg)
     code = reproduce.script(json.loads(review_json), list(trace.values()))
-    css = (Path(__file__).resolve().parents[1] / "assets" / "report.css").read_text(encoding="utf-8")
+    css = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: {e(review.title)}</title><style>{css}</style></head>
@@ -339,7 +333,3 @@ def main(argv: list[str]) -> int:
     Path(argv[2]).write_text(html, encoding="utf-8")
     print(f"wrote {argv[2]}: {len(html) // 1024} KB")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

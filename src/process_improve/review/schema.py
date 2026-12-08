@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pydantic>=2.12"]
-# ///
 """The review a document gets back: one fixed structure, checked before anyone reads it.
 
 Every statement in a review is one of three kinds, and the structure says which:
@@ -18,7 +13,7 @@ Usage
 -----
 Check a review against the trace of its tool calls, and against the document's text when you have it::
 
-    python review_schema.py review.json trace.jsonl [document.txt]
+    python -m process_improve.review check review.json trace.jsonl [document.txt]
 
 It prints ``OK`` and the verdict, or what to fix, one problem per line. With the document's text, a
 quotation that is not in the document is a problem too.
@@ -35,8 +30,8 @@ import json
 import math
 import re
 import statistics
-import sys
 import unicodedata
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -174,7 +169,7 @@ class Reading(Part):
 class Check(Part):
     """The answer to one of the fixed questions."""
 
-    id: Literal[*CHECKS]
+    id: Literal[*CHECKS]  # type: ignore[valid-type]  # one list of the questions; mypy reads no built Literal
     status: CheckStatus
     reason: Text
     evidence: list[Computed] = Field(default=[], max_length=12)
@@ -243,7 +238,13 @@ RATINGS = {  # the headline is derived from the findings, never written by the r
     "presentation": "The conclusions hold; the document has errors to fix",
     None: "The conclusions hold",
 }
-STATISTICS = {"mean": statistics.fmean, "sum": math.fsum, "min": min, "max": max, "count": len}
+STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
+    "mean": statistics.fmean,
+    "sum": math.fsum,
+    "min": min,
+    "max": max,
+    "count": len,
+}
 
 
 def rating(review: Review) -> str:
@@ -280,7 +281,7 @@ def anchor_problems(dataset: Dataset) -> list[str]:
             problems.append(f"dataset {dataset.id}: no column {anchor.column!r} for its anchor")
             continue
         at = dataset.columns.index(anchor.column)
-        values = [row[at] for row in dataset.rows if len(row) > at and isinstance(row[at], int | float)]
+        values = [v for row in dataset.rows if len(row) > at and isinstance(v := row[at], int | float)]
         got = float(STATISTICS[anchor.statistic](values)) if values else math.nan
         if not same(got, anchor.value):
             problems.append(
@@ -404,7 +405,3 @@ def main(argv: list[str]) -> int:
     problems = check_review(review, load_trace(argv[1]), document)
     print("\n".join(problems) or f"OK: {rating(review)}")
     return 1 if problems else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

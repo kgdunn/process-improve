@@ -36,7 +36,7 @@ LOCK_TIMEOUT = 900
 def digest() -> str:
     """Name a build by everything it is made from: the package, its metadata, the page and the build script.
 
-    The reviewer skill is among them: the build packs its scripts and its example beside the review page.
+    The reviewer's examples are among them: the build writes them beside the review page.
     """
     reviewer = (ROOT / "skills" / "doe-reviewer").rglob("*")
     sources = [*(ROOT / "src").rglob("*"), ROOT / "pyproject.toml", BUILD_SCRIPT, *WEB.rglob("*"), *reviewer]

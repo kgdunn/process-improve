@@ -1,8 +1,14 @@
 # The structure of a review
 
-A review is one JSON file, `review.json`. Its structure is in
-`scripts/review_schema.py` (pydantic models); read that file before you write a
-review. This page says why the structure is what it is.
+A review is one JSON file, `review.json`. Its structure is the pydantic models
+of `process_improve.review.schema`. Read it as JSON Schema before you write a
+review:
+
+```bash
+python -m process_improve.review schema
+```
+
+This part says why the structure is what it is.
 
 ## Three kinds of statement
 
@@ -33,7 +39,7 @@ matches 5.95 to 6.05, and `6.00` matches 5.995 to 6.005.
 5. **Do the conclusions follow?** Each conclusion quoted, with a verdict.
 6. **What should happen next?**
 7. **What was not checked?** And the tool calls behind the numbers.
-8. **Can you check it yourself?** The link to Factorial and the Python.
+8. **Can you check it yourself?** The link to Factorial and the Python code.
 
 The headline is not written by the reviewer. It follows from the most serious
 finding:
@@ -104,21 +110,22 @@ The checker computes each anchor from the table as read.
 
 ## A line of the trace
 
-`scripts/review_tool.py call` appends one line for each call:
+The `call` command appends one line for each call:
 
 | Field | Holds |
 |---|---|
 | `id` | `T1`, `T2`, ... in the order the calls were made |
 | `tool` | The tool's name |
 | `outcome` | `ok`, `invalid`, `refused` or `crashed` |
+| `started` | When the call began: the date and the time to the second, in UTC |
 | `seconds` | How long the call took |
 | `where` | For a crash: the last line of the library the exception passed, as `file.py:line` |
 | `refused_parts` | The parts of an `ok` output that hold an error |
 | `warnings` | How many warnings the library raised |
 | `input`, `output` | The call itself |
 
-All but the last row hold no word of the document. Those fields are what
-`scripts/review_stats.py` counts.
+All but the last row hold no word of the document. Those fields are what the
+`stats` command counts.
 
 ## What is written by code, and from what
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -21,7 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import ModuleType
 
-SCRIPTS = Path(__file__).parents[3] / "skills" / "doe-reviewer" / "scripts"
 HEADS = ["Step", "Tool", "What it does", "Started", "Took, ms", "Status"]
 
 #: Let a test hold one call back: the page's Python is asked only once ``window.__release()`` is called.
@@ -41,11 +39,9 @@ ROWS = """Array.from(document.querySelectorAll('#steps tbody tr'), (row) => ({
 
 
 @pytest.fixture(scope="module")
-def glue() -> Iterator[ModuleType]:
-    """Load the page's Python with the skill's scripts on Python's path, as the worker has them."""
-    sys.path.insert(0, str(SCRIPTS))
-    yield load_module("review_bootstrap_e2e", WEB / "review" / "bootstrap.py")
-    sys.path.remove(str(SCRIPTS))
+def glue() -> ModuleType:
+    """Load the page's Python from its file, as the worker does."""
+    return load_module("review_bootstrap_e2e", WEB / "review" / "bootstrap.py")
 
 
 @pytest.fixture(scope="module")

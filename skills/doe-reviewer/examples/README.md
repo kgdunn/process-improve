@@ -1,6 +1,6 @@
 # A worked example
 
-`report.md` is a made-up report, written for this example: the seal strength of
+`seal-strength/report.md` is a made-up report, written for this example: the seal strength of
 a heat-sealed pouch, a two-level factorial in three factors with four centre
 runs. Five defects were placed in it. The review finds them.
 
@@ -23,27 +23,27 @@ runs. Five defects were placed in it. The review finds them.
 
 ## Make it again
 
-From the skill's folder:
+From the folder `seal-strength`:
 
 ```bash
 rm -f /tmp/trace.jsonl
 for input in design fit residuals curvature; do
   tool=$([ "$input" = design ] && echo evaluate_design || echo analyze_experiment)
-  python scripts/review_tool.py call /tmp/trace.jsonl "$tool" "examples/inputs/$input.json"
+  python -m process_improve.review call /tmp/trace.jsonl "$tool" "inputs/$input.json"
 done
 
-python scripts/review_schema.py examples/review.json examples/trace.jsonl examples/report.md
+python -m process_improve.review check review.json trace.jsonl report.md
 # OK: Do not rely on the conclusions as written
 
-python scripts/reproduce.py examples/review.json examples/trace.jsonl > /tmp/reproduce_review.py
+python -m process_improve.review code review.json trace.jsonl > /tmp/reproduce_review.py
 python /tmp/reproduce_review.py
 # ... 17 of 17 numbers reproduced
 
-python scripts/factorial_link.py examples/review.json examples/trace.jsonl
+python -m process_improve.review link review.json trace.jsonl
 # https://factori.al/#c=...
 
-python scripts/render.py examples/review.json examples/trace.jsonl /tmp/report.html
-python scripts/review_stats.py examples
+python -m process_improve.review page review.json trace.jsonl /tmp/report.html
+python -m process_improve.review stats ..
 ```
 
 Two things to see in the trace:

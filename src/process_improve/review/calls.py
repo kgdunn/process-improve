@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["process-improve>=2.7"]
-# ///
 """Call a tool of the process-improve registry, and record the call in the review's trace.
 
 The trace is what makes a number in a review "computed": each line is one call, with its id
@@ -13,13 +8,13 @@ Usage
 -----
 List the tools, or show one tool's inputs in full::
 
-    python review_tool.py list
-    python review_tool.py spec analyze_experiment
+    python -m process_improve.review list
+    python -m process_improve.review spec analyze_experiment
 
 Call a tool. The input is JSON: a file, or a literal string. The call is appended to the trace::
 
-    python review_tool.py call trace.jsonl analyze_experiment input.json
-    python review_tool.py call trace.jsonl doe_knowledge '{"query": "resolution IV"}'
+    python -m process_improve.review call trace.jsonl analyze_experiment input.json
+    python -m process_improve.review call trace.jsonl doe_knowledge '{"query": "resolution IV"}'
 
 How a call ends
 ---------------
@@ -45,19 +40,19 @@ import json
 import sys
 import time
 import traceback
+from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
+
+from process_improve import tool_spec
 
 EXIT_USAGE = 1
 EXIT_TOOL_ERROR = 2
 
 
-def _registry() -> Any:
-    """Import the tool registry, with an install hint if it is absent."""
-    try:
-        from process_improve import tool_spec
-    except ImportError as error:  # pragma: no cover - environment guard
-        sys.exit(f"process-improve is not installed ({error}). Install it with: pip install process-improve")
+def _registry() -> ModuleType:
+    """Return the tool registry, with every tool of the package in it."""
     tool_spec.discover_tools()
     return tool_spec
 
@@ -65,6 +60,7 @@ def _registry() -> Any:
 def _where(error: BaseException) -> str | None:
     """Return the last line of the library that the exception passed through, as ``file.py:line``."""
     frames = [f for f in traceback.extract_tb(error.__traceback__) if "process_improve" in Path(f.filename).parts]
+    frames = [f for f in frames if f.filename != __file__]  # this module makes the call: the fault is past it
     return f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else None
 
 
@@ -72,6 +68,7 @@ def run(tool: str, tool_input: dict[str, Any], call_id: str) -> dict[str, Any]:
     """Make one call, time it, and return its line of the trace: how it ended, its input and its output."""
     registry = _registry()
     where = None
+    started = datetime.now(UTC).isoformat(timespec="seconds")
     start = time.perf_counter()
     try:
         output = registry.execute_tool_call(tool, tool_input)
@@ -87,7 +84,7 @@ def run(tool: str, tool_input: dict[str, Any], call_id: str) -> dict[str, Any]:
         outcome, where = "crashed", _where(error)
     seconds = round(time.perf_counter() - start, 3)
     parts = output.items() if isinstance(output, dict) else ()
-    record = {"id": call_id, "tool": tool, "outcome": outcome, "seconds": seconds, "where": where}
+    record = {"id": call_id, "tool": tool, "outcome": outcome, "started": started, "seconds": seconds, "where": where}
     record["refused_parts"] = [name for name, part in parts if isinstance(part, dict) and "error" in part]
     record["warnings"] = len(output.get("library_warnings", [])) if isinstance(output, dict) else 0
     return record | {"input": tool_input, "output": output}
@@ -136,7 +133,3 @@ def main(argv: list[str]) -> int:
             print(__doc__)
             return EXIT_USAGE
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

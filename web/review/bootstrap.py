@@ -5,9 +5,9 @@ Pyodide loads this file into the page's worker (``web/review/worker.js``). The p
 into JavaScript. ``api_call`` runs one tool of the process-improve registry and returns its line of
 the trace; ``api_report`` checks a review against the lines made here and draws its page.
 
-The recorder, the checker, the script builder and the page are the doe-reviewer skill's own files
-(``skills/doe-reviewer/scripts``). The build packs them beside this page and the worker puts them on
-Python's path, so a review is checked in the browser by the code that checks it anywhere else.
+The recorder, the checker, the script builder and the page are the package's own reviewer
+(``process_improve.review``), which the wheel carries: a review is checked in the browser by the code
+that checks it anywhere else.
 
 Security
 --------
@@ -23,10 +23,9 @@ import json
 import math
 from typing import TYPE_CHECKING
 
-import render
-import reproduce
-import review_tool
-from review_schema import Review, rating
+from process_improve.review import calls as recorder
+from process_improve.review import render, reproduce
+from process_improve.review.schema import Review, rating
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +70,7 @@ ABOUT = {
     "mva_fit": "Adds a PCA or PLS model to a session",
     "mva_open": "Opens a multivariate analysis session on a data table",
     "mva_predict": "Projects rows through a model of a multivariate session",
-    "mva_script": "Writes the Python that rebuilds a session's multivariate models",
+    "mva_script": "Writes the Python code that rebuilds a session's multivariate models",
     "normality_test": "Tests whether values are consistent with a normal distribution",
     "optimize_responses": "Finds factor settings that best meet the response goals",
     "pca_predict": "Projects new observations into a fitted PCA model",
@@ -148,7 +147,7 @@ def _reply(fn: Callable[[dict], dict], payload: str) -> str:
 
 
 def _tools(_: dict) -> dict:
-    specs = sorted(review_tool._registry().get_tool_specs(), key=lambda spec: spec["name"])
+    specs = sorted(recorder._registry().get_tool_specs(), key=lambda spec: spec["name"])
     first_words = {spec["name"]: " ".join(spec["description"].split()[:10]) for spec in specs}
     return {"tools": [{"name": name, "about": ABOUT.get(name, words)} for name, words in first_words.items()]}
 
@@ -159,7 +158,7 @@ def _call(request: dict) -> dict:
         raise ValueError("A call's id is T and a number, such as T1.")
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         raise TypeError("A call names a tool and gives its input as an object.")
-    return {"call": _clean(review_tool.run(tool, tool_input, call_id))}
+    return {"call": _clean(recorder.run(tool, tool_input, call_id))}
 
 
 def _report(request: dict) -> dict:

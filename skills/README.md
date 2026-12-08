@@ -15,7 +15,20 @@ is to route the model to a catalog-backed generator and a verifier instead.
 | Skill | What it does |
 |---|---|
 | [`doe-designer`](doe-designer/) | Plan, generate, verify and analyze designed experiments |
-| [`doe-reviewer`](doe-reviewer/) | Review a document about a designed experiment: check the design and the analysis, reproduce the reported numbers, and return a structured report with the Python that reproduces it |
+| [`doe-reviewer`](doe-reviewer/) | Review a document about a designed experiment: check the design and the analysis, reproduce the reported numbers, and return a structured report with the Python code that reproduces it |
+
+The reviewer's code and its instructions are in the library itself
+(`process_improve.review`), so they are the same version as the tools they call.
+The `doe-reviewer` skill only tells Claude where to find them, and any other
+assistant that can run a command can use them without the skill:
+
+```bash
+pip install process-improve
+python -m process_improve.review instructions   # how to make a review, for the assistant to read
+```
+
+Then ask the assistant to run that command and to follow what it prints for your
+document. This route is tested with Claude Code; other assistants are not tested.
 
 ## Installing
 

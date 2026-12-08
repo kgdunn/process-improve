@@ -381,6 +381,9 @@ convention = "numpy"
 "web/**" = [
     "INP001",  # loaded into Pyodide by web/worker.js, not imported as a package
 ]
+"src/process_improve/review/*.py" = [
+    "T201",    # print() is how `python -m process_improve.review` answers
+]
 "deploy/**" = [
     "INP001",  # installed on the server as commands, not imported as a package
     "T201",    # print() is how a command run over SSH answers
