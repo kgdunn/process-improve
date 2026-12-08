@@ -708,9 +708,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             are ``sqrt(w)``-rescaled at NIPALS entry so the cross-products
             ``X' u`` and ``Y' t`` become weighted (see #394). Loadings,
             weights, and beta are invariant under the rescale; scores are
-            restored to the original sample scale at the end via
-            ``X @ direct_weights`` (cleaner than dividing by ``sqrt(w)``,
-            which would NaN at zero-weight rows).
+            rebuilt on the original sample scale at the end by projecting
+            each row, one component at a time, over the cells it has (not by
+            dividing by ``sqrt(w)``, which would NaN at zero-weight rows).
         """
         N = self.n_samples_
         K = self.n_features_in_
