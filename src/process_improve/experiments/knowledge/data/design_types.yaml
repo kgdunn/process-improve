@@ -228,6 +228,63 @@
     - "Box & Behnken (1960)"
     - "Myers, Montgomery & Anderson-Cook (2016), Ch. 7"
 
+- id: doehlert
+  display_name: "Doehlert (uniform shell) design"
+  category: response_surface
+  description:
+    novice: >
+      A design for fitting a curved (quadratic) model whose runs are spread
+      evenly around a center: for two factors, a hexagon and its center. It
+      can be moved onto one of its own runs, or given another factor, and keep
+      many of the runs already made.
+    intermediate: >
+      A Doehlert design in k factors has k^2 + k runs at the same distance from
+      the center, each as far from its nearest neighbours, plus center runs. It
+      fits the full quadratic model. Centered on one of its own runs, the new
+      design keeps 2k runs of the first; with one more factor held at its
+      middle, every run is kept and 2(k + 1) are added. The factors have
+      different numbers of levels: the first 5, the last 3, those between 7.
+    expert: >
+      The runs are the differences of two vertices of a regular simplex
+      (Doehlert 1970), each column stretched to span the factor's range. With
+      one center run the design has k^2 + k + 1 runs and k(k - 1)/2 degrees of
+      freedom for lack of fit. It is neither rotatable nor orthogonal. It is
+      smaller than a Box-Behnken or a full-cube central composite design up to
+      four factors; from five factors a central composite design on a half
+      fraction is smaller.
+  suitable_for:
+    - "A quadratic model in two to four factors, at the fewest runs"
+    - "A study that moves towards an optimum in rounds and wants to reuse runs"
+    - "A factor that may be added after the first runs are made"
+  properties:
+    resolution: "Full for quadratic model"
+    orthogonal: false
+    rotatable: false
+    supports_quadratic: true
+    supports_interaction: true
+  min_runs:
+    formula: "k^2 + k plus the center runs; generate_design adds 3"
+    examples: {"2": 9, "3": 15, "4": 23, "5": 33, "6": 45}
+  supports_models:
+    - main_effects
+    - two_factor_interactions
+    - quadratic
+  can_augment_to: []
+  advantages:
+    - "The fewest runs for a quadratic model up to four factors, among the classical response-surface designs"
+    - "Moved onto one of its runs, the new design keeps 2k runs of the first"
+    - "Another factor can be added, and every run made is kept"
+    - "Runs are spread evenly, so no direction is favoured"
+  disadvantages:
+    - "Not rotatable and not orthogonal: the estimates are correlated"
+    - "The factors do not have the same number of levels (5, 7 or 3), which the order of the factors decides"
+    - "It needs a center run: the other runs are all at the same distance from the center"
+  common_misconceptions:
+    - "The design keeps the runs at equal distances in every factor's own units - each column is stretched to its factor's range, so the distances are equal in units of each range"
+  references:
+    - "Doehlert (1970)"
+    - "Ferreira and others (2004), Talanta 63(4)"
+
 - id: ccd
   display_name: "Central Composite Design (CCD)"
   category: response_surface

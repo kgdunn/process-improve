@@ -35,8 +35,8 @@ class SearchDesignCatalogInput(BaseModel):
         default=None,
         description=(
             "Design families to keep, such as 'full_factorial', 'fractional_factorial', 'plackett_burman', "
-            "'dsd', 'omars', 'ccd', 'box_behnken', 'optimal', 'mixture', 'orthogonal_array', 'supersaturated', "
-            "'latin_square', 'block_design', 'split_plot'."
+            "'dsd', 'omars', 'ccd', 'box_behnken', 'doehlert', 'optimal', 'mixture', 'orthogonal_array', "
+            "'supersaturated', 'latin_square', 'block_design', 'split_plot'."
         ),
     )
     topics: list[str] | None = Field(

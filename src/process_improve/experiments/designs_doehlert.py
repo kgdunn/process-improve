@@ -1,0 +1,240 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+
+"""Doehlert (uniform shell) designs: a quadratic design that can be moved, or given another factor.
+
+The design in ``k`` factors is every difference of two vertices of a regular simplex with edges of
+length 1: ``k^2 + k`` runs at distance 1 from the center and from their nearest neighbours, with
+the center (Doehlert 1970). For two factors it is a hexagon and its center. It fits the full
+quadratic model, with ``k (k - 1) / 2`` degrees of freedom left to test the fit, and it has two
+properties no other design here has:
+
+- **It can be moved.** The design centered on any run of its shell holds ``2k`` runs of the
+  first: the old center, the new one, and ``2 (k - 1)`` neighbours of both
+  (:func:`move_doehlert`).
+- **It can take another factor.** Every run of the design in ``k`` factors, with the new factor
+  at its middle, is a run of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs
+  (:func:`add_doehlert_factor`).
+
+It is neither rotatable nor orthogonal. Each column of the shell is stretched to span -1 to +1, so
+every factor reaches its own ``low`` and ``high``; the runs are then spread evenly in units of
+each factor's range. The factors' order sets their levels: the first has 5 (0, +/-1/2, +/-1), the
+``i``-th between the first and the last 7 (0, +/-1/(i + 1), +/-i/(i + 1), +/-1), and the last 3.
+
+References
+----------
+Doehlert, D. H. (1970). Uniform shell designs. *Journal of the Royal Statistical Society, Series C
+(Applied Statistics)*, 19(3), 231-239.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from process_improve.experiments.factor import Factor
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from process_improve.experiments.factor import DesignResult
+
+#: Decimals the coded settings are rounded to: they are rational numbers (see the module docstring),
+#: so this clears the rounding error of the square roots and lets equal levels compare equal.
+_DECIMALS = 12
+
+
+def doehlert_shell(k: int) -> np.ndarray:
+    """Return the ``k^2 + k`` runs around the center of the Doehlert design, each column stretched to -1 to +1.
+
+    Parameters
+    ----------
+    k : int
+        The number of factors, 2 or more.
+
+    Returns
+    -------
+    np.ndarray
+        One row per run, the largest first setting first, and one column per factor.
+    """
+    simplex = np.zeros((k + 1, k))
+    for j in range(1, k + 1):
+        simplex[j, : j - 1] = [1 / math.sqrt(2 * i * (i + 1)) for i in range(1, j)]
+        simplex[j, j - 1] = math.sqrt((j + 1) / (2 * j))
+    others = ~np.eye(k + 1, dtype=bool)
+    shell = (simplex[:, None, :] - simplex[None, :, :])[others]
+    shell = np.round(shell / np.abs(shell).max(axis=0), _DECIMALS) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return shell[np.lexsort(-shell.T[::-1])]
+
+
+def dispatch_doehlert(factors: list[Factor], n_center_points: int = 3) -> tuple[np.ndarray, dict]:
+    """Generate a Doehlert design: the shell of :func:`doehlert_shell`, then ``n_center_points`` center runs.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Continuous factors, 2 or more. Their order sets their levels (see the module docstring).
+    n_center_points : int
+        The number of center runs, 1 or more.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The coded design and metadata: ``construction`` and ``n_levels``, each factor's number of levels.
+
+    Raises
+    ------
+    ValueError
+        For fewer than 2 factors, or no center run: every other run is at the same distance from the
+        center, so without one the intercept and the sum of the squares cannot be told apart.
+    """
+    k = len(factors)
+    if k < 2:
+        raise ValueError(f"A Doehlert design needs at least 2 factors; got {k}.")
+    if n_center_points < 1:
+        raise ValueError(
+            f"A Doehlert design needs at least one center run; got n_center_points={n_center_points}. Every "
+            "other run is at the same distance from the center, so without one the quadratic model cannot be "
+            "estimated."
+        )
+    design = np.vstack([doehlert_shell(k), np.zeros((n_center_points, k))])
+    n_levels = {f.name: len(np.unique(design[:, j])) for j, f in enumerate(factors)}
+    return design, {"construction": "doehlert_uniform_shell", "n_levels": n_levels}
+
+
+def _ranges(factors: list[Factor]) -> np.ndarray:
+    """Return each factor's ``low`` and ``high``, one row per factor.
+
+    Raises
+    ------
+    ValueError
+        If a factor has no ``low`` or ``high``: a Doehlert design takes continuous factors only.
+    """
+    without = [f.name for f in factors if f.low is None or f.high is None]
+    if without:
+        raise ValueError(f"A Doehlert design takes continuous factors with a low and a high; {without} have none.")
+    return np.array([[float(f.low), float(f.high)] for f in factors])  # type: ignore[arg-type]
+
+
+def _already_made(new: DesignResult, earlier: np.ndarray, factors: list[Factor]) -> list[bool]:
+    """Mark each run of ``new`` whose settings are those of a run of ``earlier``, each earlier run used once.
+
+    Settings are compared in units of each factor's range, to a millionth of it.
+    """
+    names = [f.name for f in factors]
+    spans = np.diff(_ranges(factors), axis=1)[:, 0]
+
+    def key(row: np.ndarray) -> tuple[float, ...]:
+        return tuple(np.round(row / spans, 6) + 0.0)
+
+    left = Counter(key(row) for row in earlier)
+    made = []
+    for row in new.design_actual[names].to_numpy(dtype=float):
+        made.append(left[key(row)] > 0)
+        left[key(row)] -= made[-1]
+    return made
+
+
+def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_points: int = 3) -> DesignResult:
+    """Return the Doehlert design of ``factors`` moved onto one of its runs, and which runs are already made.
+
+    The new design is centered on ``onto`` and keeps the width of each factor's range. ``2k`` of its
+    runs, for ``k`` factors, are runs of the design moved: the old center, the new center, and
+    ``2 (k - 1)`` runs next to both. A center anywhere else would share no run, so ``onto`` must be
+    a run of the design's shell.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        The factors of the design moved, as given to ``generate_design(factors, design_type="doehlert")``.
+    onto : Mapping[str, float]
+        A run of the shell of that design, in the factors' own units: the new center.
+    n_center_points : int
+        The number of center runs of the new design.
+
+    Returns
+    -------
+    DesignResult
+        The new design. ``metadata["already_made"]`` holds one flag per run of ``design_actual``: true
+        for a run of the design moved, each of its runs counted once.
+
+    Raises
+    ------
+    ValueError
+        If ``onto`` does not give a setting of every factor, or is not a run of the design's shell.
+
+    Examples
+    --------
+    >>> from process_improve.experiments import Factor, move_doehlert
+    >>> factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    >>> moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    >>> moved.n_runs, sum(moved.metadata["already_made"])
+    (7, 4)
+    """
+    from process_improve.experiments.designs import generate_design  # noqa: PLC0415
+
+    names = [f.name for f in factors]
+    missing = sorted(set(names) - set(onto))
+    if missing:
+        raise ValueError(f"onto must give a setting of every factor; {missing} are missing.")
+    ranges = _ranges(factors)
+    centers, halves = ranges.mean(axis=1), np.diff(ranges, axis=1)[:, 0] / 2
+    offset = np.array([float(onto[name]) for name in names]) - centers
+    shell = doehlert_shell(len(factors))
+    if not np.isclose(shell, offset / halves, atol=1e-6).all(axis=1).any():
+        raise ValueError(
+            f"onto={dict(onto)} is not a run of the Doehlert design's shell, so a design centered on it would "
+            "share no run with this one. Give one of the design's runs other than its center."
+        )
+    earlier = np.vstack([centers + shell * halves, centers])
+    moved = [
+        Factor(name=f.name, low=low + shift, high=high + shift)
+        for f, (low, high), shift in zip(factors, ranges, offset, strict=True)
+    ]
+    result = generate_design(moved, design_type="doehlert", n_center_points=n_center_points)
+    result.metadata["already_made"] = _already_made(result, earlier, factors)
+    return result
+
+
+def add_doehlert_factor(factors: list[Factor], new_factor: Factor, n_center_points: int = 3) -> DesignResult:
+    """Return the Doehlert design of ``factors`` and ``new_factor``, and which runs the design of ``factors`` made.
+
+    Every run of the design in ``k`` factors, with the new factor at the middle of its range, is a run
+    of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs. The earlier runs count only if
+    the new factor was held at that middle while they were made. The new factor is the last, with
+    3 levels.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        The factors of the earlier design, as given to ``generate_design(factors, design_type="doehlert")``.
+    new_factor : Factor
+        The factor to add, continuous.
+    n_center_points : int
+        The number of center runs of the new design.
+
+    Returns
+    -------
+    DesignResult
+        The design in ``k + 1`` factors. ``metadata["already_made"]`` holds one flag per run of
+        ``design_actual``: true for a run of the earlier design, each counted once.
+
+    Examples
+    --------
+    >>> from process_improve.experiments import Factor, add_doehlert_factor
+    >>> factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    >>> wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), n_center_points=1)
+    >>> wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"])
+    (13, 6)
+    """
+    from process_improve.experiments.designs import generate_design  # noqa: PLC0415
+
+    earlier = generate_design(factors, design_type="doehlert", n_center_points=n_center_points)
+    middle = float(_ranges([new_factor]).mean())
+    settings = earlier.design_actual[[f.name for f in factors]].to_numpy(dtype=float)
+    runs = np.column_stack([settings, np.full(earlier.n_runs, middle)])
+    result = generate_design([*factors, new_factor], design_type="doehlert", n_center_points=n_center_points)
+    result.metadata["already_made"] = _already_made(result, runs, [*factors, new_factor])
+    return result

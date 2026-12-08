@@ -284,3 +284,30 @@ runs missed the prediction, each at settings within 0.04 noise standard deviatio
 largest shortfalls come from a square missed at the 0.05 level in a design with few degrees of
 freedom for error: the confirmation runs then agree with a model whose optimum sits at an edge
 rather than just inside it.
+
+A design that moves with the study
+----------------------------------
+
+A Doehlert design fits the quadratic model in ``k^2 + k`` runs on a shell around its center,
+plus center runs: for two factors, a hexagon and its center. Two of its properties suit a study
+made in rounds. Centered on one of its own runs, the new design holds ``2k`` runs of the first,
+so a move towards an optimum costs ``k^2 - k`` new runs. With one more factor, held at the
+middle of its range while the first runs were made, every run is kept and ``2(k + 1)`` are
+added. ``metadata["already_made"]`` marks the runs that need not be made again:
+
+.. code-block:: python
+
+    from process_improve.experiments import Factor, add_doehlert_factor, generate_design, move_doehlert
+
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    first = generate_design(factors, design_type="doehlert", n_center_points=1)
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    print(moved.n_runs, sum(moved.metadata["already_made"]))  # 7 4
+    wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), n_center_points=1)
+    print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 13 6
+
+Each column of the shell is stretched to its factor's range, so every factor reaches its low and
+its high. The factors do not have the same number of levels: the first has 5, the last 3 and
+those between 7, so list last the factor that is hardest to set. The design is neither rotatable
+nor orthogonal; ``compare_designs`` sets it beside a central composite or a Box-Behnken design.
+It has the fewest runs of the three up to four factors (Doehlert, 1970).

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
+    from process_improve.experiments.designs_doehlert import add_doehlert_factor, move_doehlert
     from process_improve.experiments.designs_factorial import full_factorial
     from process_improve.experiments.designs_life_test import accelerated_life_test_plan, evaluate_life_test_plan
     from process_improve.experiments.designs_nonlinear import nonlinear_design
@@ -147,6 +148,7 @@ _WHERE = {
     ),
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
+    "designs_doehlert": ("add_doehlert_factor", "move_doehlert"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
@@ -266,6 +268,7 @@ __all__ = [
     "TradeOffTableEntry",
     "TrueProcess",
     "accelerated_life_test_plan",
+    "add_doehlert_factor",
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
@@ -313,6 +316,7 @@ __all__ = [
     "manufacture",
     "marginal_means_prediction",
     "moment_aberration",
+    "move_doehlert",
     "msa_design",
     "multistratum_anova",
     "next_design",

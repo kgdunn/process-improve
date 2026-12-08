@@ -68,6 +68,12 @@ with one ``generate_design`` call.
      - Published run counts (Box and Behnken 1960), including the 6- and
        7-factor designs
      - ``TestBoxBehnken``
+   * - Doehlert (uniform shell)
+     - ``"doehlert"``
+     - ``k^2 + k + 1`` runs at full quadratic rank for 2 to 10 factors; the levels
+       5, 7 and 3; Montgomery's hexagon (Problem 11.10); a move keeps ``2k`` runs
+       and another factor adds ``2(k + 1)``
+     - ``tests/test_doehlert.py``
    * - Central composite (CCD)
      - ``"ccd"``
      - Rotatable :math:`\alpha = F^{1/4}`; orthogonal :math:`\alpha` makes the
