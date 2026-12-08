@@ -1,8 +1,42 @@
-# A worked example
+# Three worked examples
 
-`seal-strength/report.md` is a made-up report, written for this example: the seal strength of
-a heat-sealed pouch, a two-level factorial in three factors with four centre
-runs. Five defects were placed in it. The review finds them.
+Each folder holds a made-up report, written for this purpose, with faults put
+there on purpose, and the review that finds them. The page at
+<https://factori.al/review/> shows the same three.
+
+| Folder | The report | Calls | Numbers reproduced |
+|---|---|---|---|
+| `milk-powder` | A plan with no results yet: five factors of a spray dryer in eight runs | 5 | 15 of 15 |
+| `moulded-cover` | Results with no analysis yet: a two-level factorial in three factors, made on two days | 8 | 30 of 30 |
+| `seal-strength` | A finished analysis: a two-level factorial in three factors with four centre runs | 4 | 17 of 17 |
+
+The reviews of `milk-powder` and `moulded-cover` were made by an assistant that
+was given the report and one instruction (run
+`python -m process_improve.review instructions` and follow what it prints), and
+not the faults.
+
+## What was placed, and where the review says so
+
+### `milk-powder`
+
+| Placed in the report | Where the review says so |
+|---|---|
+| "The design is of resolution IV"; the eight runs are of resolution III | Claim C4, `differs`, `source_error`; finding F1; conclusion 1, not supported |
+| "A power of more than 90 %" to detect 0.30 %; the tool gives 0.17 | Claim C5, `differs`, `source_error`; finding F2; conclusion 2, not supported |
+| Atomizer speed is changed once, overnight, so it changes with the day | Finding F3; check `blocking` |
+| The runs are made in the listed order | Finding F4; check `randomization` |
+| No run is repeated and none is at the centre | Finding F5; checks `error_estimate` and `curvature` |
+
+### `moulded-cover`
+
+| Placed in the report | Where the review says so |
+|---|---|
+| Run 7 gave 1.56 %; run 15, at the same settings, gave 1.21 % | Finding F1; check `outliers` |
+| The day is left out of the planned model; day 2 is higher | Finding F2; check `blocking`; conclusion 1, not supported |
+| Run 14 is at 700 bar, where the design needs 500 bar | Finding F3; checks `design_as_stated` and `runs_complete` |
+| The runs were made in the same order on both days | Finding F4; check `randomization` |
+
+### `seal-strength`
 
 | Placed in the report | Where the review says so |
 |---|---|
@@ -12,44 +46,47 @@ runs. Five defects were placed in it. The review finds them.
 | The runs were made in the listed order, the centre runs last | Finding F3; check `randomization` |
 | A standard deviation of the centre runs, which no tool returns | Claim C8, `not_checked`, `library_gap` |
 
-## The files
+## The files of an example
 
 | File | What it is |
 |---|---|
 | `report.md` | The document under review |
 | `inputs/*.json` | The input of each tool call |
-| `trace.jsonl` | The four calls as recorded: input, output, how each ended, its time |
+| `trace.jsonl` | The calls as recorded: input, output, how each ended, when it started, its time |
 | `review.json` | The review |
 
-## Make it again
+## Check one again
 
-From the folder `seal-strength`:
+From the folder of an example:
 
 ```bash
-rm -f /tmp/trace.jsonl
-for input in design fit residuals curvature; do
-  tool=$([ "$input" = design ] && echo evaluate_design || echo analyze_experiment)
-  python -m process_improve.review call /tmp/trace.jsonl "$tool" "inputs/$input.json"
-done
-
 python -m process_improve.review check review.json trace.jsonl report.md
-# OK: Do not rely on the conclusions as written
+# OK: Do not go on as planned
 
 python -m process_improve.review code review.json trace.jsonl > /tmp/reproduce_review.py
-python /tmp/reproduce_review.py
-# ... 17 of 17 numbers reproduced
+python /tmp/reproduce_review.py          # makes every call again
+# ... 15 of 15 numbers reproduced
 
 python -m process_improve.review link review.json trace.jsonl
 # https://factori.al/#c=...
 
 python -m process_improve.review page review.json trace.jsonl /tmp/report.html
-python -m process_improve.review stats ..
+python -m process_improve.review stats ..   # the tools, over the three examples
 ```
 
-Two things to see in the trace:
+To make one call again, and record it:
 
-- The second call is `ok`, and its `refused_parts` names `curvature_test`: with
-  the factors in their own units that test found no centre runs. The fourth call
-  makes it again in coded units.
-- The first call gives the design's properties in coded units. In the factors'
-  own units the same call warns of collinearity that the design does not have.
+```bash
+python -m process_improve.review call /tmp/trace.jsonl evaluate_design inputs/design.json
+```
+
+## What the traces show about the tools
+
+- `seal-strength`: the second call is `ok`, and its `refused_parts` names
+  `curvature_test`. With the factors in their own units that test found no
+  centre runs; the fourth call makes it again in coded units.
+- `milk-powder`: the first call is `ok`, but it returns no resolution for the
+  table of runs, with the note that the runs are not a fractional factorial
+  design. The third call asks another way.
+- `moulded-cover`: `evaluate_design` leaves a block out of a named model, so
+  the power with the day in the model is in `not_checked`.
