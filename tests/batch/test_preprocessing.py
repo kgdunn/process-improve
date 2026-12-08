@@ -18,9 +18,11 @@ from process_improve.batch.alignment_helpers import (
     sakoe_chiba_band,
     validate_band,
 )
+from process_improve.batch.data_input import dict_to_wide
 from process_improve.batch.preprocessing import (
     BatchScaler,
     _batch_weights,
+    _ranking_pca,
     align_with_path,
     apply_scaling,
     batch_dtw,
@@ -499,6 +501,19 @@ class TestFindReferenceBatchForAnyNumberOfBatches:
         }
         batches["mean"] = typical
         assert find_reference_batch(batches, ["a", "b"], {"judged_rows": "fitted"}) == "mean"
+
+    @pytest.mark.parametrize("seed", [1, 24])
+    def test_a_model_with_no_residual_ranks_by_t2(self, seed: int) -> None:
+        """One tag at 4 times gives 4 unfolded columns, all taken by the 4 components: SPE is rounding error.
+
+        Screened by that rounding error, the pick was not the batch of lowest T2 in these sets.
+        """
+        rng = np.random.default_rng(seed)
+        batches = {f"b{i}": pd.DataFrame({"a": np.arange(4) + rng.standard_normal(4)}) for i in range(10)}
+        model, kept = _ranking_pca(dict_to_wide(batches), 4, "fitted")
+        assert model.n_components_ == model.n_features_in_ == 4
+        lowest_t2 = model.hotellings_t2_.iloc[:, -1].loc[kept].idxmin()
+        assert find_reference_batch(batches, ["a"], {"judged_rows": "fitted"}) == lowest_t2
 
     @pytest.mark.parametrize("n_batches", [3, 4, 5, 6, 8])
     @pytest.mark.parametrize("judged_rows", ["fitted", "new"])

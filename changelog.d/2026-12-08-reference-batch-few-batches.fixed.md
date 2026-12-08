@@ -4,3 +4,5 @@
   of them whatever they were. A batch at the mean of the others was dropped in every one of 200
   simulated sets. Such a model now ranks the batches by their Hotelling's T2 alone. `ResampleAligner`
   and `DTWAligner`, which pick their reference with it, follow.
+  A model with as many components as unfolded columns, which leaves no residual, ranks them the same
+  way, rather than by the rounding error its SPE holds.

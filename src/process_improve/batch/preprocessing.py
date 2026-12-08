@@ -1383,7 +1383,8 @@ def find_reference_batch(
 
     Each PCA fits at most ``n - 2`` components to ``n`` batches, since with ``n - 1`` it passes
     through every batch and cannot rank them. With ``n - 2`` it leaves the residuals one direction,
-    which gives no SPE to screen by, so the batches are ranked by their T2 alone. One batch is its
+    which gives no SPE to screen by, so the batches are ranked by their T2 alone, as they are when
+    the components are as many as the unfolded columns, which leaves no residual. One batch is its
     own reference. Two batches, once centered and scaled, are mirror images, so the one of average
     length comes first. A missing value in ``columns_to_align`` is refused, as in
     :func:`resample_to_reference`.
@@ -1478,10 +1479,12 @@ def find_reference_batch(
     # built by f-string (no expression is assembled or evaluated). One or two batches kept by
     # the screen have no model of their own to give an SPE limit, so they are not judged by one.
     # Nor are batches whose model has n - 2 components for the n it was fitted to: it leaves their
-    # residuals one direction, along which their coordinates sum to zero, so the 50% limit drops about
-    # half of them whatever they are, the batch nearest the mean as often as any (#1169).
+    # residuals one direction, along which their coordinates sum to zero, so their SPE falls as their
+    # T2 rises and the 50% limit drops the batch nearest the mean first (#1169). A model with as many
+    # components as unfolded columns leaves no residual at all: its SPE is rounding error.
     one_direction_left = pca_second.n_components_ >= pca_second.n_samples_ - 2
-    screened = len(metrics) >= 3 and not one_direction_left
+    no_residual = pca_second.n_components_ >= pca_second.n_features_in_
+    screened = len(metrics) >= 3 and not (one_direction_left or no_residual)
     spe_metrics = metrics[metrics["SPE"] < pca_second.spe_limit(conf_level=0.5)] if screened else metrics
     # SEC-13 (#261): bound the cutoff strictly below 1.0. If the loop runs out
     # of headroom before enough batches pass, give up with a clear error
