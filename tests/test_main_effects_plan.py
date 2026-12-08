@@ -20,6 +20,7 @@ from scipy.stats import chi2_contingency
 
 from process_improve.experiments import _mixed_arrays, evaluate_design, generate_design
 from process_improve.experiments import designs_main_effects as module
+from process_improve.experiments._finite_fields import _field_tables
 from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
 from process_improve.experiments.designs_main_effects import (
     _agreement,
@@ -265,7 +266,8 @@ KNOWN_ARRAYS = [
 
 @pytest.mark.parametrize(("n", "n_levels"), KNOWN_ARRAYS)
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_an_orthogonal_array_is_found_where_one_exists(n, n_levels, seed):
+def test_an_orthogonal_array_is_found_where_one_exists(n, n_levels, seed, monkeypatch):
+    monkeypatch.setattr(module, "constructed_array", lambda *_: None)  # the search, not a construction
     coded, metadata = main_effects_plan(factors_of(n_levels), n, random_state=seed)
     assert coded.shape == (n, len(n_levels))
     assert is_orthogonal(coded)  # counted here, not read from the metadata
@@ -414,8 +416,8 @@ def test_two_level_factors_in_a_number_of_runs_that_is_no_multiple_of_four_are_s
 
 
 def group_difference(a: np.ndarray, b: np.ndarray, s: int) -> np.ndarray:
-    """Return ``a - b`` in Z_s, or in Z_2 x Z_2 (bitwise exclusive or) when ``s`` is 4."""
-    return a ^ b if s == 4 else (a - b) % s
+    """Return ``a - b`` in the additive group of GF(s)."""
+    return _field_tables(s)[1][a, b]
 
 
 @pytest.mark.parametrize("n", range(4, 101))
@@ -476,9 +478,31 @@ def test_a_column_is_replaced_by_a_full_factorial_and_levels_are_merged():
     assert is_orthogonal(levels)
     # Two-level factors on the four-level columns of D(12, 12, 4): each column's levels merged in pairs.
     levels, construction = _mixed_arrays.constructed_array(48, [12, *[4] * 4, *[2] * 4])
-    assert construction == "D(12, 12, 4)"
+    assert construction == "D(12, 12, 4); the levels of 4 columns merged"
     assert [int(column.max()) + 1 for column in levels.T] == [12, *[4] * 4, *[2] * 4]
     assert is_orthogonal(levels)
+
+
+@pytest.mark.parametrize(("n", "s"), [(64, 8), (81, 9)])
+def test_the_multiplication_table_of_a_field_of_prime_power_order_is_developed(n, s):
+    levels, construction = _mixed_arrays.constructed_array(n, [s] * (s + 1))
+    assert construction == f"D({s}, {s}, {s}) from multiplication in GF({s})"
+    assert is_orthogonal(levels)
+
+
+@pytest.mark.parametrize("n", [16, 24, 28, 32, 36, 40, 48, 50, 64, 72, 81])
+def test_any_columns_of_an_array_here_are_built_orthogonal(n):
+    """Factors taken from the columns of any array here, levels merged and order shuffled, are built."""
+    rng = np.random.default_rng(n)
+    for _, parent in _mixed_arrays._parents(n):
+        for array, _ in itertools.islice(_mixed_arrays._replaced(parent), 6):
+            column_levels = array.max(axis=0) + 1
+            columns = rng.choice(len(column_levels), size=rng.integers(1, len(column_levels) + 1), replace=False)
+            n_levels = [int(rng.choice([t for t in range(2, s + 1) if s % t == 0])) for s in column_levels[columns]]
+            built = _mixed_arrays.constructed_array(n, n_levels)
+            assert built is not None, n_levels
+            assert [len(np.unique(column)) for column in built[0].T] == n_levels
+            assert is_orthogonal(built[0]), (n_levels, built[1])
 
 
 def test_the_ways_to_write_a_number_as_a_product():
@@ -486,7 +510,7 @@ def test_the_ways_to_write_a_number_as_a_product():
     assert _mixed_arrays._factorizations(7) == [(7,)]
 
 
-def test_factors_no_array_here_fits_are_searched():
+def test_no_array_is_built_for_factors_no_array_here_fits():
     """One 4-level, one 6-level and eleven 2-level factors in 24 runs: no array here holds a 4 and a 6."""
     assert _mixed_arrays.constructed_array(24, [4, 6, *[2] * 11]) is None
     assert _mixed_arrays.constructed_array(12, [3, 2, 2, 2, 2]) is None

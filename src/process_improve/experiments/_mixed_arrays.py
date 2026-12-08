@@ -18,8 +18,8 @@ factors need:
   are merged in groups of ``s / t``.
 
 The schemes over Z_3, Z_5 and Z_2 x Z_2 and the array of 28 runs below were found by a computer
-search; the tests check every one. The schemes over Z_2 are Hadamard matrices, and those of a
-prime order ``p`` over Z_p the multiplication table modulo ``p``.
+search; the tests check every one. The schemes over Z_2 are Hadamard matrices, and the scheme
+``D(q, q, q)`` of a prime power ``q`` is the multiplication table of the field GF(q).
 
 References
 ----------
@@ -36,14 +36,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from process_improve.experiments._finite_fields import hadamard_matrix, prime_power
+from process_improve.experiments._finite_fields import _field_tables, hadamard_matrix, prime_power
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES, orthogonal_array
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 #: Difference schemes ``D(r, r, s)`` keyed by ``(r, s)``: one row of the scheme per line. The group
-#: is Z_s for a prime ``s``, and Z_2 x Z_2 (addition is the bitwise exclusive or) for ``s = 4``.
+#: is the additive group of GF(s): Z_s for a prime ``s``, and for ``s = 4`` Z_2 x Z_2, whose addition
+#: is the bitwise exclusive or.
 _SCHEMES: dict[tuple[int, int], str] = {
     (6, 3): """
         000000
@@ -123,9 +124,10 @@ def _table(text: str) -> np.ndarray:
     return np.array([[int(digit) for digit in row] for row in text.split()])
 
 
-def _add(a: np.ndarray, b: np.ndarray, s: int) -> np.ndarray:
-    """Add in the group of order ``s`` of :data:`_SCHEMES`."""
-    return np.bitwise_xor(a, b) if s == 4 else (a + b) % s
+def _addition(s: int) -> np.ndarray:
+    """Return the addition table of GF(s), its elements labeled as :func:`_field_tables` labels them."""
+    _, subtract = _field_tables(s)
+    return subtract[:, subtract[0]]  # a - (0 - b) = a + b
 
 
 def difference_schemes(n: int) -> Iterator[tuple[str, np.ndarray, int]]:
@@ -136,16 +138,16 @@ def difference_schemes(n: int) -> Iterator[tuple[str, np.ndarray, int]]:
     r = n // 2
     if n % 8 == 0 and (hadamard := hadamard_matrix(r)) is not None:
         yield f"D({r}, {r}, 2) from a Hadamard matrix", (hadamard[0] < 0).astype(np.int64), 2
-    p = math.isqrt(n)
-    if p * p == n and (power := prime_power(p)) is not None and power[1] == 1:
-        yield f"D({p}, {p}, {p}) from multiplication modulo {p}", np.outer(np.arange(p), np.arange(p)) % p, p
+    q = math.isqrt(n)
+    if q * q == n and prime_power(q) is not None:
+        yield f"D({q}, {q}, {q}) from multiplication in GF({q})", _field_tables(q)[0], q
 
 
 def developed(scheme: np.ndarray, s: int) -> np.ndarray:
     """Return the orthogonal array of ``r s`` runs a difference scheme gives: the ``r``-level column first."""
     r, c = scheme.shape
     group = np.arange(s)
-    runs = _add(scheme[:, None, :], group[None, :, None], s).reshape(r * s, c)
+    runs = _addition(s)[scheme[:, None, :], group[None, :, None]].reshape(r * s, c)
     return np.column_stack([np.repeat(np.arange(r), s), runs])
 
 
@@ -243,5 +245,7 @@ def constructed_array(n: int, n_levels: list[int]) -> tuple[np.ndarray, str] | N
             columns = _assigned(column_levels, n_levels)
             if columns is not None:
                 merge = column_levels[columns] // np.array(n_levels)
-                return array[:, columns] // merge, "; ".join([name, *notes])
+                merged = int((merge > 1).sum())
+                merges = [f"the levels of {merged} column{'s' * (merged > 1)} merged"] if merged else []
+                return array[:, columns] // merge, "; ".join([name, *notes, *merges])
     return None

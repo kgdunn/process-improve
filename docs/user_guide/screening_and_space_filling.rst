@@ -125,7 +125,8 @@ columns of any design, and the bound for any set of level counts.
   may be replaced by a small array of as many runs as it has levels (a 12-level column
   by a 3 x 4 full factorial, a 4-level column by three 2-level columns), and a column
   of ``s`` levels serves a factor of ``t`` levels when ``t`` divides ``s``.
-  ``construction`` says how. A built design takes no ``random_state``:
+  ``construction`` says how. ``random_state`` changes only the order of a built
+  design's runs:
 
   .. code-block:: python
 
