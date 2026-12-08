@@ -68,8 +68,8 @@ def _where(error: BaseException) -> str | None:
     return f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else None
 
 
-def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
-    """Make one call, time it, and append it to the trace with how it ended. Return the trace's line."""
+def run(tool: str, tool_input: dict[str, Any], call_id: str) -> dict[str, Any]:
+    """Make one call, time it, and return its line of the trace: how it ended, its input and its output."""
     registry = _registry()
     where = None
     start = time.perf_counter()
@@ -86,12 +86,17 @@ def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
         output = {"error": f"{type(error).__name__}: {error}"}
         outcome, where = "crashed", _where(error)
     seconds = round(time.perf_counter() - start, 3)
-    made = sum(1 for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()) if trace.exists() else 0
     parts = output.items() if isinstance(output, dict) else ()
-    record = {"id": f"T{made + 1}", "tool": tool, "outcome": outcome, "seconds": seconds, "where": where}
+    record = {"id": call_id, "tool": tool, "outcome": outcome, "seconds": seconds, "where": where}
     record["refused_parts"] = [name for name, part in parts if isinstance(part, dict) and "error" in part]
     record["warnings"] = len(output.get("library_warnings", [])) if isinstance(output, dict) else 0
-    record |= {"input": tool_input, "output": output}
+    return record | {"input": tool_input, "output": output}
+
+
+def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
+    """Make one call and append its line to the trace, numbered after the lines the trace holds. Return the line."""
+    made = sum(1 for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()) if trace.exists() else 0
+    record = run(tool, tool_input, f"T{made + 1}")
     with trace.open("a", encoding="utf-8") as lines:
         lines.write(json.dumps(record, default=str) + "\n")
     return record

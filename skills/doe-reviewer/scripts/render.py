@@ -299,21 +299,30 @@ def report(r: Review, trace: dict[str, dict[str, Any]], link: str | None, said: 
     return verdict(r) + KEY + body + check_it(link, said, code)
 
 
-def page(review_json: str, trace_path: Path, repository: Path) -> str:
-    """Return the whole page for one review; raise ``ValueError`` when the review fails its checks."""
+def drawn(review_json: str, trace: dict[str, dict], link: tuple[str | None, str], document: str | None) -> str:
+    """Return the whole page for one review, its calls and its link; raise ``ValueError`` when it fails its checks.
+
+    ``link`` is the link and how many runs it opens, or None and the reason there is none. With the
+    ``document``, every quotation is checked against it as well.
+    """
     review = Review.model_validate_json(review_json)
-    trace = load_trace(trace_path)
-    if problems := check_review(review, trace):
+    if problems := check_review(review, trace, document):
         msg = "a review that fails its checks is not drawn:\n" + "\n".join(problems)
         raise ValueError(msg)
-    record, made = json.loads(review_json), list(trace.values())
-    link, said = factorial_link.link(record, made, repository)
+    code = reproduce.script(json.loads(review_json), list(trace.values()))
     css = (Path(__file__).resolve().parents[1] / "assets" / "report.css").read_text(encoding="utf-8")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: {e(review.title)}</title><style>{css}</style></head>
-<body><main>{report(review, trace, link, said, reproduce.script(record, made))}</main></body></html>
+<body><main>{report(review, trace, *link, code)}</main></body></html>
 """
+
+
+def page(review_json: str, trace_path: Path, repository: Path) -> str:
+    """Return the whole page for a review and the trace in a file, with the link the repository's app makes."""
+    trace = load_trace(trace_path)
+    link = factorial_link.link(json.loads(review_json), list(trace.values()), repository)
+    return drawn(review_json, trace, link, None)
 
 
 def main(argv: list[str]) -> int:
