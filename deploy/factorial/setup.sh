@@ -111,6 +111,17 @@ else
     sdk=missing
 fi
 
+# Second opinion's journal in Postgres: a daily job adds the journal's new lines to a Postgres that runs in a
+# container with no network (review-postgres.compose.yml). Installing it starts nothing: the container is started
+# by hand (README.md, "The journal in Postgres"), and the job does nothing until it runs. Postgres wants a password
+# to start with, which nothing uses afterwards: it is made once, at random, where only root can read it.
+install -o root -g root -m 755 "$here/review_postgres.py" /usr/local/bin/factorial-review-postgres
+install -o root -g root -m 755 "$here/review-postgres-daily.sh" /etc/cron.daily/factorial-review-postgres
+install -o root -g root -m 644 "$here/review-postgres.compose.yml" /etc/factorial/review-postgres.compose.yml
+if [ ! -s /etc/factorial/review-postgres.env ]; then
+    (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > /etc/factorial/review-postgres.env)
+fi
+
 # The encrypted study locker and its unit. It needs no settings: systemd gives it /var/lib/factorial-study-locker,
 # where it keeps the encrypted lockers, and nothing else to write to.
 install -o root -g root -m 755 "$here/encrypted_study_locker.py" /usr/local/bin/factorial-study-locker

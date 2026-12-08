@@ -447,6 +447,45 @@ A reader who asks for a case to be deleted sends its name, twelve characters, th
 sudo rm -r /var/lib/factorial-review/cases/0123456789ab    # and the same folder of any copy you made
 ```
 
+### The journal in Postgres
+
+To ask the journal questions in SQL, and to keep its lines whatever becomes of the file, a daily job copies it
+into Postgres ([`review_postgres.py`](review_postgres.py)). Postgres runs in a container of its own
+([`review-postgres.compose.yml`](review-postgres.compose.yml)) that has no network at all: no port, and no
+container beside it. The one way in is `docker exec` on the server. The job is a program of its own, run by cron
+as root, so the relay, which answers the network, holds no password of a database and cannot reach one.
+
+`setup.sh` installs the job and the container's file, and starts nothing. Start the container once, then run the
+job by hand to see it work:
+
+```bash
+sudo docker compose -f /etc/factorial/review-postgres.compose.yml up -d
+sudo factorial-review-postgres
+```
+
+The second line answers `Postgres holds 12 reviews and 96 tool calls.`, with your own counts. Cron runs it each
+day from then on. It adds the lines Postgres does not have yet, so it can run any number of times, and while the
+container does not run it does nothing.
+
+Two tables hold what the journal holds and no more: `review`, a row for each review, with its whole line as
+JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Two views
+answer the first questions:
+
+```bash
+sudo docker exec -it factorial-review-postgres psql -U postgres review
+```
+
+```sql
+SELECT * FROM tool_statistics;    -- each tool: its calls, the percent that ended well, its median time
+SELECT * FROM tool_order;         -- which tool follows which within a review, the most frequent first
+SELECT day, count(*) AS reviews, sum(dollars) AS dollars FROM review GROUP BY day ORDER BY day;
+```
+
+The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
+Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The
+container keeps its data in the Docker volume `factorial-review-postgres`. Nothing backs that volume up: while
+the journal file is there, one run of the job fills an empty database again.
+
 To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review
 that is running is dropped. The model and its prices are `MODEL` and `PRICE` in the relay. The SDK's version
 is `review_sdk` in `setup.sh`, and the tests run at the same one (`pyproject.toml`). A change to any of them
@@ -496,7 +535,11 @@ The last line rolls back without GitHub, as the workflow would.
 | [`review_relay.py`](review_relay.py) | `/usr/local/bin/factorial-review` | The relay between a reader's browser and the model that reviews a report |
 | [`factorial-review.service`](factorial-review.service) | `/etc/systemd/system/factorial-review.service` | Runs the review relay |
 | [`review.env.example`](review.env.example) | `/etc/factorial/review.env`, if missing | The review relay's settings |
+| [`review_postgres.py`](review_postgres.py) | `/usr/local/bin/factorial-review-postgres` | Copies the review relay's journal into Postgres |
+| [`review-postgres-daily.sh`](review-postgres-daily.sh) | `/etc/cron.daily/factorial-review-postgres` | Runs that copy each day |
+| [`review-postgres.compose.yml`](review-postgres.compose.yml) | `/etc/factorial/review-postgres.compose.yml` | The Postgres container, with no network |
 | [`setup.sh`](setup.sh) | (run once) | Installs each file above |
 
-[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay, the locker server and the review
-relay, including what a leaked key, or anyone who finds their address, could send.
+[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay, the locker server, the review
+relay, including what a leaked key, or anyone who finds their address, could send, and the copy of the journal
+into Postgres, in a Postgres the tests start.
