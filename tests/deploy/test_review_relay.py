@@ -17,12 +17,13 @@ import re
 import socket
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
 from process_improve.review import __main__ as command
 from process_improve.review import brief as package_brief
+from process_improve.review import schema
 from tests.deploy._relay import MAIL, SCRIPT, Model, Outbox, anthropic, relay, says, smtp, use
 
 if TYPE_CHECKING:
@@ -167,28 +168,29 @@ def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
 
 
 # --------------------------------------------------------------------------- the counts the page draws
-def reviewed(
-    name: str, on: str, *calls: tuple[str, str], ended: str = "passed", dollars: float = 0.4012, seconds: float = 0.25
-) -> list[str]:
+def reviewed(name: str, on: str, *calls: tuple[str, str], seconds: float = 0.25, **end: object) -> list[str]:
     """Return a review's lines of the journal: one for each tool call (tool, how it ended, time), and its end."""
     steps = [
         {"review": name, "step": n, "name": "call", "tool": tool, "outcome": outcome, "seconds": seconds}
         for n, (tool, outcome) in enumerate(calls, 1)
     ]
     reads = {"review": name, "step": 0, "name": "spec", "tool": "evaluate_design", "outcome": "ok", "seconds": 0.001}
-    end = {"review": name, "ended": ended, "day": on, "dollars": dollars}
-    return [json.dumps(line) for line in (reads, *steps, end)]
+    last = {"review": name, "ended": "passed", "day": on, "dollars": 0.4012} | end
+    return [json.dumps(line) for line in (reads, *steps, last)]
 
 
 def counts_of(server) -> dict | None:
     return ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]["counts"]
 
 
+CLAIMS = {"effect/reproduced/-": 3, "power/differs/source_error": 1, "other/not_checked/no_data": 2}
 EARLIER = [
-    *reviewed("a", "2026-10-14", ("evaluate_design", "ok"), ("analyze_experiment", "ok"), seconds=0.004),
+    *reviewed("a", "2026-10-14", ("evaluate_design", "ok"), ("analyze_experiment", "ok"), seconds=0.004, claims=CLAIMS),
     *reviewed("b", "2026-10-15", ("evaluate_design", "ok"), ("evaluate_design", "refused")),
     *reviewed("c", "2026-10-15", ("analyze_experiment", "crashed"), ended="stopped", dollars=2.0, seconds=6),
-    *reviewed("d", "2026-10-16", ("evaluate_design", "ok"), ("?", "invalid"), seconds=0.02),
+    *reviewed(
+        "d", "2026-10-16", ("evaluate_design", "ok"), ("?", "invalid"), seconds=0.02, claims={"mean/reproduced/-": 2}
+    ),
     *reviewed("e", "2026-10-17"),
 ]
 
@@ -200,11 +202,14 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
         "through": "2026-10-17",
         "reviews": 5,
         "dollars": 3.6,
+        "recomputed": 6,
         "tools": [["evaluate_design", 4], ["analyze_experiment", 2], ["?", 1]],
         "outcomes": [["ok", 4], ["crashed", 1], ["invalid", 1], ["refused", 1]],
         "milliseconds": {"median": 20.0, "edges": list(relay.MILLISECONDS), "calls": [2, 0, 2, 0, 0, 2, 0, 0, 0, 1]},
     }, "the reviews that ended before today: their cost, and their tool calls most first; a cut line is passed over"
     assert len(relay.MILLISECONDS) + 1 == 10, "ten bins of time; a call of 20 ms is in the bin that starts at 20"
+    statuses = set(get_args(schema.ClaimStatus))
+    assert set(relay.RECOMPUTED) == statuses - {"not_checked"}, "a number not checked was not computed again"
 
     with server.journal.open("a", encoding="utf-8") as journal:
         journal.write("\n".join(reviewed("h", "2026-10-18", ("generate_design", "ok"))) + "\n")

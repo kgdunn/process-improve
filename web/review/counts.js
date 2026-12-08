@@ -61,16 +61,15 @@ export function codeOf(code, tool) {
 
 /**
  * The four numbers over the charts, each as [what it counts, the number]: the reports, what their reviews cost,
- * the median time of a tool call, and the calls that ended well.
+ * the median time of a tool call, and the numbers of the reports that the tools computed again.
  */
-export function totals({ reviews, dollars, outcomes, milliseconds }, locale) {
+export function totals({ reviews, dollars, recomputed, milliseconds }, locale) {
   const median = milliseconds.median.toLocaleString(locale, { maximumFractionDigits: milliseconds.median < 100 ? 1 : 0 });
-  const done = outcomes.filter(([outcome]) => outcome === "ok").reduce((sum, [, count]) => sum + count, 0);
   return [
     ["Reports reviewed", reviews.toLocaleString(locale)],
     ["Total cost", dollars.toLocaleString(locale, { style: "currency", currency: "USD" })],
     ["Median time per tool call", `${median} ms`],
-    ["Successful results", done.toLocaleString(locale)],
+    ["Numbers recomputed", recomputed.toLocaleString(locale)],
   ];
 }
 

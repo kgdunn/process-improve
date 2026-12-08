@@ -1348,7 +1348,7 @@ What a careful reader, or an organization, asks before using a tool.
     to test the reviewer, and the page names what is kept so that you can ask for it to be
     deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
-    milliseconds, and the successful results. Three charts of the calculations follow, each
+    milliseconds, and how many of the reports' numbers the tools recomputed. Three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
     tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. The form is off,

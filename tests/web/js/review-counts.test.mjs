@@ -80,19 +80,15 @@ describe("the rows of the histogram of the calls' times", () => {
 });
 
 describe("the four numbers over the charts", () => {
-  const counts = { reviews: 1200, dollars: 512.4, through: "2026-10-17", outcomes: [["ok", 9000], ["refused", 400], ["crashed", 100]], milliseconds: { median: 1234.5 } };
+  const counts = { reviews: 1200, dollars: 512.4, recomputed: 43210, through: "2026-10-17", milliseconds: { median: 1234.5 } };
   const third = (median) => totals({ ...counts, milliseconds: { median } }, "en-US")[2];
 
-  test("the reports, their cost in dollars, the median time of a tool call, and the calls that ended well", () => {
-    assert.deepEqual(totals(counts, "en-US"), [["Reports reviewed", "1,200"], ["Total cost", "$512.40"], ["Median time per tool call", "1,235 ms"], ["Successful results", "9,000"]]);
+  test("the reports, their cost in dollars, the median time of a tool call, and the numbers computed again", () => {
+    assert.deepEqual(totals(counts, "en-US"), [["Reports reviewed", "1,200"], ["Total cost", "$512.40"], ["Median time per tool call", "1,235 ms"], ["Numbers recomputed", "43,210"]]);
   });
 
   test("a short median keeps one decimal, and a long one none", () => {
     assert.deepEqual([third(3.44), third(99.94), third(135), third(135.5)], [3.4, 99.9, 135, 136].map((ms) => ["Median time per tool call", `${ms} ms`]));
-  });
-
-  test("no call that ended well is zero, and not a gap", () => {
-    assert.deepEqual(totals({ ...counts, outcomes: [["crashed", 2]] }, "en-US")[3], ["Successful results", "0"]);
   });
 
   test("the last day counted, in words", () => {

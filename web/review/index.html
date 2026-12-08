@@ -181,13 +181,14 @@
         <thead><tr><th scope="col">Ending</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
         <tbody></tbody>
       </table>
-      <table class="bars" id="counts-times">
+      <table class="bars bars--close" id="counts-times">
         <caption>How long a call took</caption>
         <thead><tr><th scope="col">Milliseconds</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
         <tbody></tbody>
       </table>
       <p class="hint">Counted through <time id="counts-through"></time>, a day behind. The cost is what the
-        language model costs us. A call's time is measured in the reader's browser, where the tools run. The first
+        language model costs us. A number is recomputed when a tool worked it out again from the report's own
+        data. A call's time is measured in the reader's browser, where the tools run. The first
         two charts run from the most calls to the fewest, and the third from the shortest time to the longest. A
         tool's name opens its code. Our server counts each call's tool, its time and how it ended, and nothing that
         a report holds.</p>

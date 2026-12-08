@@ -578,6 +578,8 @@ def counted(desk: SimpleNamespace) -> None:
             for step, (tool, outcome) in enumerate(calls, 1)
         ]
         end = {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}", "dollars": 0.4012}
+        if n:  # a review that passed says how its numbers fared: here 4 of 5 were computed again
+            end["claims"] = {"effect/reproduced/-": 3, "power/differs/source_error": 1, "other/not_checked/no_data": 1}
         lines += [*steps, end]
     desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
     desk.relay.counts = ("", None)
@@ -597,7 +599,7 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
         ["Reports reviewed", "6"],
         ["Total cost", "$2.41"],
         ["Median time per tool call", "135 ms"],
-        ["Successful results", "13"],
+        ["Numbers recomputed", "20"],
     ], "four numbers, each with what it counts"
     number, name = (page.locator(f"#counts-totals {tag}").first.bounding_box()["y"] for tag in ("dd", "dt"))
     assert number < name, "the number is drawn over its name"

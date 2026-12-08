@@ -83,8 +83,14 @@ table.bars .bars__running { width: 5.6rem; padding-right: 0; color: var(--muted)
 @media (max-width: 640px) { table.bars .bars__running { width: 4.2rem; } }
 table.bars tbody tr:hover { background: color-mix(in srgb, var(--mark-run) 8%, transparent); }
 .bars__bar { display: flex; align-items: center; gap: 6px; }
-/* The bar leaves room for its count after its tip; its end is rounded and its start, on the baseline, is square. */
-.bars__mark { flex: none; width: calc((100% - 3.5em) * var(--part)); min-width: 2px; height: 14px; border-radius: 0 4px 4px 0; background: var(--mark-run); }
+/* The bar leaves room after its tip for the longest count of its chart (--digits); its end is rounded and its
+   start, on the baseline, is square. */
+.bars__mark { flex: none; width: calc((100% - (var(--digits, 3) * 1ch + 8px)) * var(--part)); min-width: 2px; height: 14px; border-radius: 0 4px 4px 0; background: var(--mark-run); }
+/* A histogram's bars sit close, as one shape, and its names stay on one line, so it keeps its shape on a phone. */
+table.bars--close thead th:first-child { width: 7.4rem; }
+table.bars--close tbody th, table.bars--close tbody td { padding-top: 1px; padding-bottom: 1px; font-size: 0.9rem; line-height: 1.3; }
+table.bars--close tbody th { white-space: nowrap; }
+table.bars--close .bars__mark { height: 18px; border-radius: 0 3px 3px 0; }
 
 /* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
    light ground and white on the dark one, and it stays so once it has ended. */

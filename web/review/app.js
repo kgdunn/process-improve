@@ -302,6 +302,8 @@ function drawBars(table, rows, name, link = () => null) {
     line.firstChild.scope = "row";
     return line;
   });
+  // each bar leaves the room its chart's longest count needs, and no more
+  table.style.setProperty("--digits", Math.max(1, ...rows.map((row) => row.count.toLocaleString().length)));
   table.tBodies[0].replaceChildren(...drawn);
 }
 
