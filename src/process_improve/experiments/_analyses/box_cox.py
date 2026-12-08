@@ -10,13 +10,16 @@ factors, is a different question: in a design with large effects the marginal
 response is multimodal, and that ``lambda`` says nothing about the model's errors.
 
 The interval for ``lambda`` is the set of powers whose residual sum of squares S(lambda)
-stays below a critical value, and two conventions set that value:
+stays below a critical value, and three conventions set that value:
 
 - ``"likelihood"``: S_min exp(chi2_1 / n), the likelihood ratio's
   2 (L(lambda_hat) - L(lambda)) <= chi2(1), with n runs;
 - ``"t"``: S_min (1 + t^2 / nu), with t on the model's nu residual degrees of freedom: the
   allowance for few degrees of freedom that Box, Hunter and Hunter (1978, section 7.8) and
-  Montgomery (Equation 15.2) read their limits off with. It gives the wider interval.
+  Montgomery (Equation 15.2) read their limits off with. It gives the wider interval;
+- ``"chi2_residual"``: S_min exp(chi2_1 / nu), the likelihood ratio's rule with the nu residual
+  degrees of freedom in place of the n runs, as Box and Draper (2007, Eq. 8.4.5) write it:
+  ln S(lambda) - ln S(lambda_hat) <= chi2(1) / nu.
 """
 
 from __future__ import annotations
@@ -40,7 +43,7 @@ _LAMBDA_STEP = 0.001
 _NAMED_POWERS = {0.5: "square root", 0.0: "log transform", -1.0: "inverse"}
 
 #: The conventions for the interval of ``lambda``, as the module's text sets them out.
-INTERVALS = ("likelihood", "t")
+INTERVALS = ("likelihood", "t", "chi2_residual")
 
 
 def _scaled_power(y: np.ndarray, lmbda: float, log_gm: float) -> np.ndarray:
@@ -96,7 +99,9 @@ def _critical_sse(profile: _Profile, alpha: float, interval: str) -> float:
         return profile.s_min * float(np.exp(stats.chi2.ppf(1 - alpha, df=1) / profile.n_runs))
     nu = profile.residual_df
     if nu < 1:
-        raise ValueError("The t-based interval needs residual degrees of freedom; the model leaves none.")
+        raise ValueError(f"The {interval!r} interval needs residual degrees of freedom; the model leaves none.")
+    if interval == "chi2_residual":
+        return profile.s_min * float(np.exp(stats.chi2.ppf(1 - alpha, df=1) / nu))
     return profile.s_min * (1 + float(stats.t.ppf(1 - alpha / 2, nu)) ** 2 / nu)
 
 
@@ -132,7 +137,7 @@ def box_cox_profile(
         The model matrix the response is regressed on.
     alpha : float
         One minus the confidence level of the interval.
-    interval : {"likelihood", "t"}
+    interval : {"likelihood", "t", "chi2_residual"}
         The convention that sets the interval's critical sum of squares (see the module's text).
 
     Returns
@@ -144,8 +149,8 @@ def box_cox_profile(
     Raises
     ------
     ValueError
-        If ``interval`` is not one of :data:`INTERVALS`, or is ``"t"`` for a model that leaves no residual degrees of
-        freedom.
+        If ``interval`` is not one of :data:`INTERVALS`, or is ``"t"`` or ``"chi2_residual"`` for a model that leaves
+        no residual degrees of freedom.
     """
     profile = _profile(y, exog)
     return profile.lmbda, _limits(profile, _critical_sse(profile, alpha, interval))
@@ -196,8 +201,9 @@ def _run_box_cox(
         ``{"box_cox": {...}}`` with ``lambda``; ``lambda_ci``, the likelihood ratio's interval;
         ``confidence_level``; ``sse``, the least residual sum of squares of the scaled power, on
         ``residual_df`` degrees of freedom; ``intervals``, each convention's ``lambda_ci`` and its
-        ``critical_sse``, keyed by name (``"t"`` is None when the model leaves no residual degrees
-        of freedom); ``transformed_values`` and ``recommendation``. Or an ``error``.
+        ``critical_sse``, keyed by name (``"t"`` and ``"chi2_residual"`` are None when the model
+        leaves no residual degrees of freedom); ``transformed_values`` and ``recommendation``. Or
+        an ``error``.
     """
     y = np.asarray(design_df[response_col], dtype=float)
 
@@ -210,7 +216,7 @@ def _run_box_cox(
     for name in INTERVALS:
         try:
             critical = _critical_sse(profile, alpha, name)
-        except ValueError:  # the t allowance, on a model that leaves no residual degrees of freedom
+        except ValueError:  # a convention on the residual df, for a model that leaves none
             intervals[name] = None
             continue
         intervals[name] = {"lambda_ci": list(_limits(profile, critical)), "critical_sse": critical}
