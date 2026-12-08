@@ -174,8 +174,9 @@ stand in for the results of the plan chosen above.
 
 The coefficients have the names of the planning values. Forty-eight of the 100 units failed. The
 life that 90% of the units reach at 50 °C is estimated at 67 600 hours, with a 95% confidence
-interval from that divided by 2.77 to that multiplied by 2.77. The plan promised 2.47; the interval
-is wider because ``sigma`` came out above the planning value of 0.5. ``fit["planning_values"]`` is
+interval from that divided by 2.77 to that multiplied by 2.77. The plan promised 2.47 at its
+planning values; at the values the test estimated, the same plan gives about 2.78, so the wider
+interval comes from the planning values, not from the units drawn. ``fit["planning_values"]`` is
 the estimates in the form :func:`~process_improve.experiments.accelerated_life_test_plan` takes,
 for the plan of a further test.
 

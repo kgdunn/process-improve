@@ -31,7 +31,6 @@ from scipy.special import log_ndtr, ndtri
 
 from process_improve.experiments.designs_life_test import LIFE_DISTRIBUTIONS, _stresses, _transformed
 from process_improve.experiments.designs_nonlinear import _is_number
-from process_improve.univariate.metrics import _check_probability
 
 #: The second derivative of the log-density of the standardised log life, and the first two of its log-survival.
 _Derivatives = tuple[Callable[[np.ndarray], np.ndarray], ...]
@@ -124,14 +123,15 @@ def analyze_life_test(
     >>> fit["coefficients"]["estimate"].round(2).to_dict()
     {'life_at_use': 10836.9, 'temperature': 0.51, 'sigma': 0.44}
     """
-    _check_probability("conflevel", conflevel)
-    names, _, use = _stresses(stresses, ("use",))
-    if distribution not in LIFE_DISTRIBUTIONS:
+    if not _is_number(conflevel) or not 0.0 < conflevel < 1.0:
+        raise ValueError(f"conflevel must be a number between 0 and 1. Got {conflevel!r}.")
+    if not isinstance(distribution, str) or distribution not in LIFE_DISTRIBUTIONS:
         raise ValueError(
             f"distribution must be one of {', '.join(map(repr, LIFE_DISTRIBUTIONS))}. Got {distribution!r}."
         )
     if not _is_number(quantile) or not 0.0 < quantile < 1.0:
         raise ValueError(f"quantile must be a number between 0 and 1. Got {quantile!r}.")
+    names, _, use = _stresses(stresses, ("use",))
     x, log_time, is_failure = _units(data, stresses, names, use[:, 0], (time, failed))
     n_coefficients = x.shape[1] + 1
     if is_failure.sum() < n_coefficients:
@@ -141,15 +141,35 @@ def analyze_life_test(
         )
     theta = _maximised(x, log_time, is_failure, distribution)
     log_likelihood, _, hessian = _log_likelihood(theta, x, log_time, is_failure, distribution)
-    information = -hessian
-    if np.linalg.eigvalsh(information).min() <= 1e-10 * np.abs(information).max():
+    # Scaled to a unit diagonal, so that the check does not depend on the units a stress is measured in.
+    scale = np.sqrt(np.clip(np.diag(-hessian), 0.0, None))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scaled = -hessian / np.outer(scale, scale)
+    if not np.isfinite(scaled).all() or np.linalg.eigvalsh(scaled).min() <= _UNDETERMINED:
         raise ValueError("The data do not determine every coefficient: too few units failed at some settings.")
-    covariance = np.linalg.inv(information)
-    return _summary(theta, covariance, names, (distribution, quantile, conflevel)) | {
+    covariance = np.linalg.inv(scaled) / np.outer(scale, scale)
+    with np.errstate(over="ignore"):
+        summary = _summary(theta, covariance, names, (distribution, quantile, conflevel))
+    if not _finite(summary):
+        raise ValueError(
+            "The use conditions are too far from the stresses tested for these data: the life at use, or its "
+            "interval, is beyond the largest number a float holds. Test at stresses further apart, or nearer use."
+        )
+    return summary | {
         "log_likelihood": float(log_likelihood),
         "n_units": len(log_time),
         "n_failures": int(is_failure.sum()),
     }
+
+
+#: The smallest eigenvalue of the information, scaled to a unit diagonal, at which the data determine the coefficients.
+_UNDETERMINED = 1e-10
+
+
+def _finite(summary: dict[str, Any]) -> bool:
+    """Say whether every estimate and limit of a summary is a finite number."""
+    numbers = [summary["coefficients"].to_numpy(dtype=float), list(summary["quantile_at_use"].values())]
+    return all(np.isfinite(values).all() for values in numbers)
 
 
 def _units(
@@ -163,16 +183,26 @@ def _units(
     time, failed = columns
     if not isinstance(data, pd.DataFrame) or data.empty:
         raise ValueError("data must be a DataFrame with one row per unit.")
-    missing = [column for column in [*names, time, failed] if column not in data.columns]
+    wanted = [*names, time, failed]
+    if len(set(wanted)) < len(wanted):
+        raise ValueError(f"time ({time!r}), failed ({failed!r}) and each stress need a column of their own.")
+    missing = [column for column in wanted if column not in data.columns]
     if missing:
         raise ValueError(f"data has no column {', '.join(map(repr, missing))}.")
+    twice = [column for column in wanted if (data.columns == column).sum() > 1]
+    if twice:
+        raise ValueError(f"data has more than one column named {twice[0]!r}.")
+    if data[time].dtype.kind in "mM":
+        raise ValueError(f"Every value of {time!r} must be a positive number, not a date or a duration.")
     times = pd.to_numeric(data[time], errors="coerce").to_numpy(dtype=float)
     if not (np.isfinite(times) & (times > 0)).all():
         raise ValueError(f"Every value of {time!r} must be a positive number.")
     is_failure = pd.to_numeric(data[failed], errors="coerce").to_numpy(dtype=float)
     if not np.isin(is_failure, (0.0, 1.0)).all():
-        raise ValueError(f"Every value of {failed!r} must be 0 or 1 (or False or True).")
-    transformed = [_transformed(name, stresses[name]["relationship"], data[name]) for name in names]
+        raise ValueError(f"Every value of {failed!r} must be 0 or 1, or a boolean.")
+    transformed = [
+        _transformed(name, stresses[name]["relationship"], pd.to_numeric(data[name], errors="coerce")) for name in names
+    ]
     x = np.column_stack([np.ones(len(times)), *[-(g - at) for g, at in zip(transformed, use, strict=True)]])
     if np.linalg.matrix_rank(x) < x.shape[1]:
         raise ValueError(
@@ -252,22 +282,22 @@ def _summary(
     z = float(ndtri(0.5 + conflevel / 2.0))
     error = np.sqrt(np.diag(covariance))
     log_life, coefficients, sigma = theta[0], theta[1:-1], theta[-1]
-    life = math.exp(log_life)
+    life = float(np.exp(log_life))
     table = pd.DataFrame(
         {
             "estimate": [life, *coefficients, sigma],
             "std_error": [life * error[0], *error[1:-1], error[-1]],
-            "ci_low": [life * math.exp(-z * error[0]), *(coefficients - z * error[1:-1]), sigma],
-            "ci_high": [life * math.exp(z * error[0]), *(coefficients + z * error[1:-1]), sigma],
+            "ci_low": [life * np.exp(-z * error[0]), *(coefficients - z * error[1:-1]), sigma],
+            "ci_high": [life * np.exp(z * error[0]), *(coefficients + z * error[1:-1]), sigma],
         },
         index=pd.Index(["life_at_use", *names, "sigma"], name="coefficient"),
     )
-    spread = math.exp(z * error[-1] / sigma)  # sigma's interval, on its logarithm
+    spread = float(np.exp(z * error[-1] / sigma))  # sigma's interval, on its logarithm
     table.loc["sigma", ["ci_low", "ci_high"]] = [sigma / spread, sigma * spread]
     contrast = np.zeros(len(theta))
     contrast[0], contrast[-1] = 1.0, LIFE_DISTRIBUTIONS[distribution].quantile(quantile)
-    log_quantile, factor = contrast @ theta, math.exp(z * math.sqrt(contrast @ covariance @ contrast))
-    at_use = math.exp(log_quantile)
+    log_quantile, factor = contrast @ theta, float(np.exp(z * math.sqrt(contrast @ covariance @ contrast)))
+    at_use = float(np.exp(log_quantile))
     labels = ["log_life_at_use", *names, "sigma"]
     return {
         "coefficients": table,

@@ -167,7 +167,11 @@ def test_each_unit_may_stop_at_its_own_time_and_the_estimates_plan_the_next_test
     [
         ({"distribution": "gamma"}, "distribution must be one of"),
         ({"quantile": 1.0}, "quantile must be a number between 0 and 1"),
-        ({"conflevel": 1.5}, "conflevel must lie in"),
+        ({"conflevel": 1.5}, "conflevel must be a number between 0 and 1"),
+        ({"conflevel": "0.95"}, "conflevel must be a number between 0 and 1"),
+        ({"distribution": ["weibull"]}, "distribution must be one of"),
+        ({"stresses": {"time": {"relationship": "linear", "use": 0}}}, "need a column of their own"),
+        ({"stresses": {"log_life_at_use": {"relationship": "linear", "use": 0}}}, "cannot be named 'log_life_at_use'"),
         ({"time": "hours"}, "data has no column 'hours'"),
         ({"stresses": {"humidity": {"relationship": "linear", "use": 0}}}, "data has no column 'humidity'"),
         ({"stresses": {"temperature": {"relationship": "eyring", "use": 50}}}, "needs a 'relationship'"),
@@ -198,6 +202,89 @@ def test_arguments_that_cannot_be_used_are_refused(change, match):
 def test_data_that_cannot_be_fitted_are_refused(data, match):
     with pytest.raises(ValueError, match=match):
         analyze_life_test(data, TEMPERATURE)
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        (lambda d: d.assign(time=pd.to_timedelta(d["time"], unit="h")), "not a date or a duration"),
+        (lambda d: pd.concat([d, d[["time"]]], axis=1), "more than one column named 'time'"),
+        (lambda d: d.assign(temperature=["hot"] + [130] * (len(d) - 1)), r"Got \[nan\]"),
+        (lambda d: d.assign(failed=["True"] * len(d)), "must be 0 or 1, or a boolean"),
+    ],
+    ids=["duration", "duplicate-column", "word", "text-boolean"],
+)
+def test_columns_that_cannot_be_read_are_refused(change, match):
+    data = pd.DataFrame({"temperature": [100, 100, 130, 130], "time": [10.0, 20.0, 5.0, 6.0], "failed": 1})
+    with pytest.raises(ValueError, match=match):
+        analyze_life_test(change(data), TEMPERATURE)
+
+
+def test_a_bad_value_among_thousands_is_named_without_the_column():
+    data = pd.DataFrame({"temperature": [100.0, 130.0] * 5000, "time": 10.0, "failed": 1})
+    data.loc[7, "temperature"] = np.nan
+    with pytest.raises(ValueError, match=r"Got \[nan\]\.$"):
+        analyze_life_test(data, TEMPERATURE)
+
+
+@pytest.mark.parametrize("units", [1.0, 1e3, 1e-6])
+def test_the_fit_does_not_depend_on_the_units_of_a_stress(units):
+    """A linear stress in rpm or in thousands of rpm is the same test: only its coefficient scales (#1554)."""
+    rng = np.random.default_rng(7)
+    level = np.repeat([20.0, 40.0, 60.0], 15)
+    life = np.exp(math.log(1e4) - 0.05 * level + 0.5 * np.log(rng.exponential(size=45)))
+    data = pd.DataFrame({"speed": level * units, "time": np.minimum(life, 2000), "failed": (life < 2000).astype(int)})
+    fit = analyze_life_test(data, {"speed": {"relationship": "linear", "use": 0}})
+    estimate = fit["coefficients"]["estimate"]
+    assert estimate["speed"] * units == pytest.approx(0.0532, abs=5e-4)
+    assert estimate["sigma"] == pytest.approx(0.547, abs=1e-3)
+
+
+def test_use_conditions_too_far_for_a_float_are_refused():
+    """Two temperatures a tenth of a degree apart give a slope with an interval wider than a float holds."""
+    data = pd.DataFrame(
+        {
+            "temperature": [100] * 6 + [100.1] * 6,
+            "time": [310, 520, 690, 800, 1000, 1000, 95, 150, 210, 260, 330, 450],
+            "failed": [1, 1, 1, 1, 0, 0] + [1] * 6,
+        }
+    )
+    for use in (0, 50):
+        with pytest.raises(ValueError, match="too far from the stresses tested"):
+            analyze_life_test(data, {"temperature": {"relationship": "arrhenius", "use": use}})
+
+
+@pytest.mark.parametrize(("quantile", "conflevel"), [(0.1, 0.9), (0.01, 0.99), (0.632, 0.95)])
+def test_the_intervals_are_those_of_the_covariance_at_the_level_asked(quantile, conflevel):
+    """Life and sigma on their logarithms, the coefficients as they are, the quantile through (1, 0, z_p) (#1554)."""
+    data = _simulated(
+        TEMPERATURE,
+        {"life_at_use": 5e4, "temperature": 0.6, "sigma": 0.5},
+        pd.DataFrame({"temperature": [90, 110, 130], "n_units": [20, 15, 15]}),
+        3000.0,
+        seed=3,
+        distribution="weibull",
+    )
+    fit = analyze_life_test(data, TEMPERATURE, quantile=quantile, conflevel=conflevel)
+    z, table, covariance = stats.norm.ppf(0.5 + conflevel / 2), fit["coefficients"], fit["covariance"].to_numpy()
+    error = np.sqrt(np.diag(covariance))
+    life, slope, sigma = table["estimate"]
+    assert table.loc["life_at_use", "std_error"] == pytest.approx(life * error[0])
+    assert table.loc["life_at_use", ["ci_low", "ci_high"]].tolist() == pytest.approx(
+        [life * math.exp(-z * error[0]), life * math.exp(z * error[0])]
+    )
+    assert table.loc["temperature", ["ci_low", "ci_high"]].tolist() == pytest.approx(
+        [slope - z * error[1], slope + z * error[1]]
+    )
+    assert table.loc["sigma", ["ci_low", "ci_high"]].tolist() == pytest.approx(
+        [sigma * math.exp(-z * error[2] / sigma), sigma * math.exp(z * error[2] / sigma)]
+    )
+    z_p = math.log(-math.log(1 - quantile))
+    contrast = np.array([1.0, 0.0, z_p])
+    at_use = fit["quantile_at_use"]
+    assert at_use["estimate"] == pytest.approx(life * math.exp(sigma * z_p))
+    assert at_use["precision_factor"] == pytest.approx(math.exp(z * math.sqrt(contrast @ covariance @ contrast)))
+    assert at_use["ci_low"] * at_use["precision_factor"] == pytest.approx(at_use["estimate"])
 
 
 def test_failures_at_one_setting_alone_do_not_determine_the_slope():
