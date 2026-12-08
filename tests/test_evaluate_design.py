@@ -600,14 +600,35 @@ class TestDefiningRelationFromTheRuns:
         assert (found["resolution"], found["defining_relation"]) == (None, None)
         assert says in found["notes"]["resolution"]
 
-    def test_a_relation_too_long_to_list_is_not_listed(self) -> None:
-        """31 factors in 32 runs have 2 to the 26 words."""
+    def test_a_relation_too_long_to_list_still_gives_the_resolution(self) -> None:
+        """31 factors in 32 runs have 2 to the 26 words: too many to list, yet the shortest has three letters."""
         base = pd.DataFrame(list(itertools.product((-1, 1), repeat=5)), columns=list("ABCDE"))
         words = [w for r in range(1, 6) for w in itertools.combinations("ABCDE", r)]
         runs = pd.DataFrame({f"x{i}": base[list(w)].prod(axis=1) for i, w in enumerate(words)})
-        found = evaluate_design(runs, metric="resolution")
-        assert found["resolution"] is None
-        assert "2^26 words" in found["notes"]["resolution"]
+        found = evaluate_design(runs, metric=["resolution", "defining_relation"])
+        assert (found["resolution"], found["defining_relation"]) == (3, None)
+        assert "2^26 words" in found["notes"]["defining_relation"]
+
+    @pytest.mark.parametrize(
+        ("column", "model"), [("Block", "A + B + C + D + E + Block"), ("RunOrder", "A + B + RunOrder")]
+    )
+    def test_a_block_or_run_order_in_the_model_is_not_a_factor_of_the_relation(self, column: str, model: str) -> None:
+        """Blocks on ABC, or the run order, would otherwise add words such as ABC*Block to I = ABCDE."""
+        base = pd.DataFrame(list(itertools.product((-1, 1), repeat=4)), columns=list("ABCD"))
+        runs = base.assign(E=base.prod(axis=1))
+        runs[column] = (base[list("ABC")].prod(axis=1) + 3) // 2 if column == "Block" else range(1, 17)
+        found = evaluate_design(runs, model=model, metric=["resolution", "defining_relation", "minimum_aberration"])
+        assert (found["resolution"], found["defining_relation"]) == (5, ["I=ABCDE"])
+        assert found["minimum_aberration"]["wordlength_pattern"] == [0, 0, 1]
+
+    def test_center_runs_beside_a_two_level_label(self) -> None:
+        """A center run has every numeric factor at its center; a label factor has no center, so it is at a level."""
+        runs = self._runs(D="ABC")
+        runs["C"] = runs["C"].map({-1: "x", 1: "y"})
+        centres = pd.DataFrame({"A": 0, "B": 0, "C": ["x", "y"], "D": 0})
+        found = evaluate_design(pd.concat([runs, centres]), metric=["resolution", "minimum_aberration"])
+        assert found["resolution"] == 4
+        assert found["minimum_aberration"]["wordlength_pattern"] == [0, 1]
 
 
 # ---------------------------------------------------------------------------

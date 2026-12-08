@@ -82,7 +82,9 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
   of 1, yet a confidence interval 37% longer than ideal, because each factor is at its
   low or high setting in only 8 of the 15 runs: :math:`1 / c_{jj} = 8`, so the design
   estimates each main effect as well as an ideal 8-run design would. With ``sigma`` given,
-  ``standard_error`` is the relative standard error times it.
+  ``standard_error`` is the relative standard error times it. A label factor of three or more
+  levels is in orthogonal contrasts here, not the effect coding a fit reports; pass
+  ``categorical_coding="effect"`` for the standard errors of those coefficients.
 - ``condition_number`` - conditioning of the model matrix.
 - ``scaled_condition_number`` - the same with each column scaled to unit length, so
   the factors' units do not count: 1 for orthogonal columns.
@@ -358,7 +360,10 @@ For two-level fractional factorials the tool also reports ``alias_structure``,
 generators, has its ``defining_relation`` and ``resolution`` found from them: the words
 whose product column is constant over the runs (center runs aside), each with its sign. A
 design that is not a regular two-level fraction, such as a Plackett-Burman design or one
-with axial runs, has a note that says why there is none.
+with axial runs, has a note that says why there is none. The relation is read from the
+distinct runs, so a fraction with some runs repeated more often than others has the
+relation of its distinct runs, while ``moment_aberration``, which counts every run, can
+give a different resolution.
 
 ``alias_structure`` lists each set of aliased effects once, under its lowest-order member,
 with each alias signed against that effect. A word of one-letter factors is written as
