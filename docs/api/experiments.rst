@@ -102,7 +102,7 @@ Designed Experiments
    :show-inheritance:
 
 .. automodule:: process_improve.experiments.model_comparison
-   :members: compare_models, group_test
+   :members: compare_models, group_test, compare_to_values
 
 .. automodule:: process_improve.experiments.omars
    :members: analyze_omars, OmarsResult

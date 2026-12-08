@@ -58,7 +58,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
     from process_improve.experiments.marginal_means import marginal_means_prediction
-    from process_improve.experiments.model_comparison import compare_models, group_test
+    from process_improve.experiments.model_comparison import compare_models, compare_to_values, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
     from process_improve.experiments.msa import msa_design
     from process_improve.experiments.multistratum import multistratum_anova
@@ -155,7 +155,7 @@ _WHERE = {
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
     "least_squares_means": ("Comparisons", "least_squares_means"),
     "marginal_means": ("marginal_means_prediction",),
-    "model_comparison": ("compare_models", "group_test"),
+    "model_comparison": ("compare_models", "compare_to_values", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
     "msa": ("msa_design",),
     "multistratum": ("multistratum_anova",),
@@ -278,6 +278,7 @@ __all__ = [
     "combination_coverage",
     "compare_designs",
     "compare_models",
+    "compare_to_values",
     "constraint_through_cuts",
     "covering_array",
     "cross_arrays",
