@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.knowledge import doe_knowledge
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
+    from process_improve.experiments.life_test_analysis import analyze_life_test
     from process_improve.experiments.marginal_means import marginal_means_prediction
     from process_improve.experiments.model_comparison import compare_models, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
@@ -154,6 +155,7 @@ _WHERE = {
     "knowledge": ("doe_knowledge",),
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
     "least_squares_means": ("Comparisons", "least_squares_means"),
+    "life_test_analysis": ("analyze_life_test",),
     "marginal_means": ("marginal_means_prediction",),
     "model_comparison": ("compare_models", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
@@ -269,6 +271,7 @@ __all__ = [
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
+    "analyze_life_test",
     "analyze_omars",
     "augment_design",
     "balanced_incomplete_block_design",

@@ -141,6 +141,47 @@ between them. The plan below raises the temperature and the voltage:
 The first two settings have the same failure probability: they are one lower level of stress,
 divided over two settings so that the effect of each stress can be estimated.
 
+Fitting the results of the test
+-------------------------------
+
+:func:`~process_improve.experiments.analyze_life_test` fits the same model to the units once the
+test is over, by maximum likelihood. It takes one row per unit: the stress it was tested at, its
+``time`` (when it failed, or when its test stopped) and ``failed`` (1 for a failure, 0 for a unit
+still running). Each unit may stop at its own time. Below, lives drawn from the planning values
+stand in for the results of the plan chosen above.
+
+.. code-block:: python
+
+   import numpy as np
+   from process_improve.experiments import analyze_life_test
+
+   rng = np.random.default_rng(7)
+   units = best["plan"].loc[best["plan"].index.repeat(best["plan"]["n_units"]), ["temperature"]]
+   kelvin = units["temperature"].to_numpy() + 273.15
+   location = np.log(200_000) - 0.7 / 8.617333262e-5 * (1 / 323.15 - 1 / kelvin)
+   life = np.exp(location + 0.5 * np.log(rng.exponential(size=len(units))))
+   results = units.assign(time=np.minimum(life, 5000), failed=(life < 5000).astype(int))
+
+   fit = analyze_life_test(results, {"temperature": {"relationship": "arrhenius", "use": 50}})
+   print(fit["coefficients"].round(3))
+   #                estimate   std_error     ci_low     ci_high
+   # coefficient
+   # life_at_use  241663.424  143431.759  75510.423  773419.199
+   # temperature       0.725       0.103      0.524       0.927
+   # sigma             0.566       0.070      0.444       0.721
+   print(round(fit["quantile_at_use"]["estimate"]), round(fit["quantile_at_use"]["precision_factor"], 2))
+   # 67639 2.77
+
+The coefficients have the names of the planning values. Forty-eight of the 100 units failed. The
+life that 90% of the units reach at 50 °C is estimated at 67 600 hours, with a 95% confidence
+interval from that divided by 2.77 to that multiplied by 2.77. The plan promised 2.47; the interval
+is wider because ``sigma`` came out above the planning value of 0.5. ``fit["planning_values"]`` is
+the estimates in the form :func:`~process_improve.experiments.accelerated_life_test_plan` takes,
+for the plan of a further test.
+
+The standard errors are from the observed information. The intervals of ``life_at_use``,
+``sigma`` and the quantile are taken on the logarithm, so they stay positive and are not symmetric.
+
 Limits
 ------
 
@@ -150,4 +191,5 @@ Limits
 - The figures are for a large sample. With few expected failures at a level the interval will be
   wider than the precision factor says, and a level can end with no failure at all: look at
   ``expected_failures``.
-- The package does not fit the model to the results of the test.
+- The fit gives large-sample (Wald) intervals. With few failures, the intervals from the
+  likelihood ratio, which the package does not compute, are more accurate.

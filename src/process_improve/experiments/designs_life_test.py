@@ -476,11 +476,7 @@ def _life_test(
 ) -> _LifeTest:
     """Check the arguments the two functions share, and return the life test they describe."""
     censoring_time, distribution, quantile = test
-    if not isinstance(stresses, Mapping) or not 1 <= len(stresses) <= _MAX_STRESSES:
-        raise ValueError(f"stresses is a mapping of 1 to {_MAX_STRESSES} stresses, each by its name.")
-    reserved = {"life_at_use", "sigma", "n_units", "failure_probability", "expected_failures"} & set(stresses)
-    if reserved:
-        raise ValueError(f"A stress cannot be named {min(reserved)!r}. Give it another name.")
+    names, relationships, at = _stresses(stresses, ("use", "low", "high") if ranges else ("use",), ranges=ranges)
     if distribution not in LIFE_DISTRIBUTIONS:
         raise ValueError(
             f"distribution must be one of {', '.join(map(repr, LIFE_DISTRIBUTIONS))}. Got {distribution!r}."
@@ -489,8 +485,29 @@ def _life_test(
         raise ValueError(f"censoring_time must be a positive number. Got {censoring_time!r}.")
     if not _is_number(quantile) or not 0.0 < quantile < 1.0:
         raise ValueError(f"quantile must be a number between 0 and 1. Got {quantile!r}.")
+    return _LifeTest(
+        stresses=names,
+        relationships=relationships,
+        use=at[:, 0],
+        low=at[:, 1] if ranges else at[:, 0],
+        high=at[:, 2] if ranges else at[:, 0],
+        values=_planning_values(planning_values, names),
+        log_censoring_time=math.log(censoring_time),
+        distribution=distribution,
+        quantile=float(quantile),
+    )
+
+
+def _stresses(
+    stresses: Mapping[str, Mapping[str, Any]], keys: tuple[str, ...], *, ranges: bool = False
+) -> tuple[list[str], list[str], np.ndarray]:
+    """Check the stresses, and return their names, their relationships and the function of each at ``keys``."""
+    if not isinstance(stresses, Mapping) or not 1 <= len(stresses) <= _MAX_STRESSES:
+        raise ValueError(f"stresses is a mapping of 1 to {_MAX_STRESSES} stresses, each by its name.")
+    reserved = {"life_at_use", "sigma", "n_units", "failure_probability", "expected_failures"} & set(stresses)
+    if reserved:
+        raise ValueError(f"A stress cannot be named {min(reserved)!r}. Give it another name.")
     names = [str(name) for name in stresses]
-    keys = ("use", "low", "high") if ranges else ("use",)
     relationships, levels = [], []
     for name, stress in stresses.items():
         if not isinstance(stress, Mapping) or stress.get("relationship") not in RELATIONSHIPS:
@@ -504,18 +521,7 @@ def _life_test(
             raise ValueError(f"The stress {name!r} needs 'low' below 'high'. Got {dict(stress)!r}.")
         relationships.append(stress["relationship"])
         levels.append(_transformed(str(name), stress["relationship"], [stress[key] for key in keys]))
-    at = np.array(levels)
-    return _LifeTest(
-        stresses=names,
-        relationships=relationships,
-        use=at[:, 0],
-        low=at[:, 1] if ranges else at[:, 0],
-        high=at[:, 2] if ranges else at[:, 0],
-        values=_planning_values(planning_values, names),
-        log_censoring_time=math.log(censoring_time),
-        distribution=distribution,
-        quantile=float(quantile),
-    )
+    return names, relationships, np.array(levels)
 
 
 def _planning_values(
