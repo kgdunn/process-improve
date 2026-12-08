@@ -1,0 +1,79 @@
+/* The review page: the site's own palette (../style.css), a table of tool calls that fills in as they run, and the
+   review in a frame of its own. */
+main.review { max-width: 1040px; }
+.review__lede { max-width: 62ch; font-size: 1.05rem; }
+.review__part { margin-top: 32px; }
+.review__number {
+  flex: none; display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%;
+  background: var(--accent); color: var(--accent-fg); font-size: 0.85em;
+}
+.review__document pre {
+  max-height: 22rem; overflow: auto; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: var(--corner); background: var(--panel); font-size: 0.85rem; white-space: pre-wrap;
+}
+.review__document summary { cursor: pointer; color: var(--accent); }
+/* Without JavaScript Python cannot start (index.html <noscript>): the notice and the page's own words show, not a
+   status line that would wait for ever or a button that would do nothing. */
+@media (scripting: none) {
+  main.review > :not(.about__back, h1, .review__lede, noscript) { display: none; }
+}
+
+/* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
+   light ground and white on the dark one, and it stays so once it has ended. */
+table.steps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.steps th, table.steps td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.steps th { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+table.steps .steps__took { text-align: right; }
+table.steps .steps__step { width: 3ch; }
+table.steps .steps__started, table.steps .steps__state, table.steps .steps__tool { white-space: nowrap; }
+table.steps code { font-size: 0.9em; overflow-wrap: anywhere; }
+.steps__settings { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+table.steps tbody tr { color: var(--fg); transition: color 0.2s ease; }
+table.steps tbody tr[data-state="waiting"] { color: var(--muted); }
+table.steps tbody tr[data-state="waiting"] code { color: inherit; }
+table.steps tbody tr[data-state="running"] { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* How a call ended is a word with a mark before it, so the color is not the only sign. */
+.steps__state::before { content: "○"; display: inline-block; width: 1.3em; }
+tr[data-state="running"] .steps__state::before {
+  content: ""; width: 0.7em; height: 0.7em; margin-right: 0.45em; border: 2px solid var(--line);
+  border-top-color: var(--accent); border-radius: 50%; animation: review-turn 0.9s linear infinite;
+}
+tr[data-state="ok"] .steps__state::before { content: "✓"; color: var(--ok); }
+tr[data-state="refused"] .steps__state::before, tr[data-state="invalid"] .steps__state::before { content: "–"; }
+tr[data-state="crashed"] .steps__state { color: var(--error); }
+tr[data-state="crashed"] .steps__state::before { content: "✕"; }
+@keyframes review-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  tr[data-state="running"] .steps__state::before { animation: none; }
+  table.steps tbody tr { transition: none; }
+}
+.review__progress { min-height: 1.5em; margin: 10px 0 0; }
+
+/* On a narrow screen a row is a card: its step, tool and status on one line, what the tool does under it, then
+   when it started and how long it took, each with its name before it. */
+@media (max-width: 640px) {
+  table.steps thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table.steps, table.steps tbody { display: block; }
+  table.steps tbody tr {
+    display: grid; grid-template-columns: 2.2ch 1fr auto; gap: 2px 8px; padding: 10px 8px; border-bottom: 1px solid var(--line);
+  }
+  table.steps td { padding: 0; border: 0; }
+  table.steps .steps__step { grid-area: 1 / 1; width: auto; }
+  table.steps .steps__tool { grid-area: 1 / 2; white-space: normal; }
+  table.steps .steps__state { grid-area: 1 / 3; }
+  table.steps .steps__about { grid-area: 2 / 2 / auto / 4; }
+  table.steps .steps__started { grid-area: 3 / 2; }
+  table.steps .steps__took { grid-area: 3 / 3; }
+  table.steps .steps__started, table.steps .steps__took { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+  table.steps td[data-label]:not(:empty)::before { content: attr(data-label) " "; }
+}
+
+/* The review: its verdict and what a reader can take away, then the page itself, drawn in a frame that runs no script. */
+.review__verdict {
+  margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  border-radius: var(--corner); background: var(--panel); font-size: 1.15rem; font-weight: 600;
+}
+.review__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.review__frame { display: block; width: 100%; min-height: 20rem; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--bg); }
+.review__faults { color: var(--error); }

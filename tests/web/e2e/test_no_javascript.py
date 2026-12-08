@@ -16,6 +16,7 @@ PAGES = {
     "catalog/": ("The catalog needs JavaScript", "#query"),
     "map/": ("The concept map needs JavaScript", "#box"),
     "mva/": ("The workbench needs JavaScript", "#open-example"),
+    "review/": ("The review needs JavaScript", "#run"),
 }
 
 

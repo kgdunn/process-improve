@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Have a designed experiment checked: Factorial</title>
+  <meta name="description" content="A review of a designed experiment, checked number by number with open-source tools that run in your browser: the design, the power, the analysis, and the Python that reproduces it.">
+  <link rel="canonical" href="https://factori.al/review/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+  <script>
+    /* The color mode chosen in the app (index.html), put on the page before it is drawn. */
+    try {
+      const mode = localStorage.getItem("factorial-mode");
+      if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+    } catch {
+      /* storage refused: the system's mode */
+    }
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="process-improve">
+  <meta property="og:title" content="Have a designed experiment checked: Factorial">
+  <meta property="og:description" content="A review of a designed experiment, checked number by number with open-source tools that run in your browser.">
+  <meta property="og:url" content="https://factori.al/review/">
+  <meta property="og:image" content="https://factori.al/og-card.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="review.css">
+</head>
+<body>
+<main class="review">
+  <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
+  <h1>Have a designed experiment checked</h1>
+  <p class="review__lede">A reviewer reads a report of a designed experiment, then checks its design, its power and
+    every number it prints. The calculations are open-source tools, and they run here, on your device.</p>
+
+  <div id="status" class="status" role="status" aria-live="polite" data-state="busy">
+    <span class="status__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="14.68" cy="42" r="7"/><circle cx="32" cy="52" r="7"/><circle cx="49.32" cy="42" r="7"/><circle cx="49.32" cy="22" r="7"/><circle cx="32" cy="12" r="7"/><circle cx="14.68" cy="22" r="7"/><circle cx="32" cy="32" r="7"/></svg></span>
+    <span class="status__text">Starting Python in your browser...</span>
+  </div>
+  <!-- Without JavaScript Python cannot start, so the page says what to do and review.css hides the button. -->
+  <noscript>
+    <p class="banner noscript">The review needs JavaScript: it runs Python inside your browser, and JavaScript is
+      what starts it. Turn JavaScript on for this site in your browser's settings, then reload the page.</p>
+  </noscript>
+
+  <section class="review__part" aria-labelledby="start-title">
+    <h2 id="start-title"><span class="review__number">1</span> The report to check</h2>
+    <p>Try it on a made-up report of a packaging experiment: twelve runs, three factors, and five faults put there
+      on purpose.</p>
+    <details class="review__document">
+      <summary>Read the report</summary>
+      <pre id="document" tabindex="0"></pre>
+    </details>
+    <p><button type="button" id="run" class="primary" disabled>Check this report</button></p>
+    <p class="hint">Checking a report of your own needs a language model to read it. That part is not open yet.</p>
+  </section>
+
+  <section class="review__part" id="steps-section" aria-labelledby="steps-title" hidden>
+    <h2 id="steps-title"><span class="review__number">2</span> The calculations, as they run</h2>
+    <p class="hint">Each row is one of the <span id="tools-count">many</span> tools of the process-improve package,
+      run in this browser. Nothing is sent to a server.</p>
+    <!-- The roles are written out: on a narrow screen review.css draws each row as a card, and a table drawn as
+         anything else is read out as a table only when its roles say so. -->
+    <table id="steps" class="steps" role="table" aria-labelledby="steps-title" aria-busy="false">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Step</th>
+          <th role="columnheader" scope="col">Tool</th>
+          <th role="columnheader" scope="col">What it does</th>
+          <th role="columnheader" scope="col">Started</th>
+          <th role="columnheader" scope="col" class="steps__took">Took, ms</th>
+          <th role="columnheader" scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup"></tbody>
+    </table>
+    <p class="review__progress" id="progress" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="review__part" id="report-section" aria-labelledby="report-title" hidden>
+    <h2 id="report-title" tabindex="-1"><span class="review__number">3</span> The report</h2>
+    <ul class="review__faults" id="faults" hidden></ul>
+    <div id="review">
+      <p class="review__verdict" id="verdict"></p>
+      <p class="review__actions">
+        <a class="button primary" id="open-study" target="_blank" rel="noopener" hidden></a>
+        <button type="button" id="copy-script">Copy the Python</button>
+        <a class="button" id="save-report" download="review.html">Download the report</a>
+        <a class="button" id="save-calls" download="calls.jsonl">Download the calls</a>
+        <span class="hint" id="copied" role="status"></span>
+      </p>
+      <p class="hint">The Python makes each call again with the open-source package and checks every number in the
+        report. The calls are the record of what ran: each tool, its input, its output and its time.</p>
+      <iframe id="report" class="review__frame" title="The review" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+    </div>
+  </section>
+</main>
+<script type="module" src="../site.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

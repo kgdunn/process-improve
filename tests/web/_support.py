@@ -155,6 +155,12 @@ APP_SOURCES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
+    "review/index.html",
+    "review/review.css",
+    "review/app.js",
+    "review/steps.js",
+    "review/worker.js",
+    "review/bootstrap.py",
     "build_web_app.py",
 )
 
