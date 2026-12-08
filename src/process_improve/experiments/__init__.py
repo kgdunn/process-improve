@@ -73,6 +73,7 @@ if TYPE_CHECKING:
         omars_minimum_runs,
         omars_trade_off_table,
     )
+    from process_improve.experiments.optimal_measures import optimal_measure
     from process_improve.experiments.optimization import feasible_region, optimize_responses
     from process_improve.experiments.projections import evaluate_projections
     from process_improve.experiments.pseudocomponents import (
@@ -170,6 +171,7 @@ _WHERE = {
         "omars_trade_off_table",
         "OmarsTradeOffTableEntry",
     ),
+    "optimal_measures": ("optimal_measure",),
     "optimization": ("feasible_region", "optimize_responses"),
     "projections": ("evaluate_projections",),
     "pseudocomponents": ("from_pseudocomponents", "to_pseudocomponents", "u_simplex_check"),
@@ -321,6 +323,7 @@ __all__ = [
     "omars_minimum_runs",
     "omars_properties",
     "omars_trade_off_table",
+    "optimal_measure",
     "optimize_responses",
     "pooled_pure_error",
     "popcorn",

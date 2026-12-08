@@ -53,6 +53,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_alias
    :members: alias_optimal_design, AliasOptions
 
+.. automodule:: process_improve.experiments.optimal_measures
+   :members: optimal_measure
+
 .. automodule:: process_improve.experiments.region
    :members: DesignRegion
 

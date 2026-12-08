@@ -59366,8 +59366,25 @@
       "quote": "The design places 14.6% of the measure at each of the four vertices"
      },
      "check": {
-      "manual": "the share of a D/G-optimal measure design at a vertex; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": -1,
+       "time": -1
+      },
+      "percent": true,
+      "printed": "14.6"
      }
     },
     {
@@ -59380,8 +59397,25 @@
       "quote": "8.0% at each of the midpoints of the edges"
      },
      "check": {
-      "manual": "the share at an edge midpoint; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": 0,
+       "time": -1
+      },
+      "percent": true,
+      "printed": "8.0"
      }
     },
     {
@@ -59394,8 +59428,25 @@
       "quote": "and 9.6% at the origin"
      },
      "check": {
-      "manual": "the share at the centre; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": 0,
+       "time": 0
+      },
+      "percent": true,
+      "printed": "9.6"
      }
     },
     {
@@ -59408,9 +59459,23 @@
       "quote": "the maximum value of nV(y-hat_x)/σ^2 was p, and this value was actually attained"
      },
      "check": {
-      "manual": "the Kiefer-Wolfowitz equivalence, max nV/σ^2 = p = 6 at every support point of the measure; the library has no continuous (approximate) design measures, only exact designs of N runs, so no variance function of a measure",
-      "cause": "library_gap"
-     }
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "key": "max_variance",
+      "printed": "6"
+     },
+     "analysis": "the Kiefer-Wolfowitz equivalence: the largest standardized prediction variance over the candidates is p = 6, the number of terms of the second-order model, and the measure is optimal exactly when it is"
     },
     {
      "what": "information minima",
@@ -59422,8 +59487,8 @@
       "quote": "minima for I_x, each equal to 1/p, where p is the number of parameters"
      },
      "check": {
-      "manual": "the same equivalence read as I_x = 1/p at every support point, the centre among them; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "manual": "the same equivalence read as I_x = 1/p at every support point, the centre among them: the reciprocal of the largest prediction variance, p = 6, that is checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -59436,8 +59501,21 @@
       "quote": "as compared with a D value of 1.14 x 10^-2 for the D optimal design"
      },
      "check": {
-      "manual": "|M(ξ)|, the determinant of the measure's moment matrix for the second-order model; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "key": "determinant",
+      "printed": "1.14e-2"
      }
     },
     {
@@ -59681,8 +59759,8 @@
       "quote": "roughly approximating Fedorov's D/G optimal design"
      },
      "check": {
-      "manual": "how near the 13 runs come to the measure design; the library has no continuous (approximate) design measures, only exact designs of N runs, so there is no measure to compare them with",
-      "cause": "library_gap"
+      "manual": "a statement in words with no number: optimal_measure gives the 13 runs a D-efficiency of 0.998 against the measure",
+      "cause": "not_a_result"
      }
     }
    ]
