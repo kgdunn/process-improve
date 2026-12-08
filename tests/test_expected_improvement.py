@@ -103,20 +103,21 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
     runs = first_runs(10, seed=5)
     fit = fit_gaussian_process(runs, "y", ["x1", "x2"])
     region = DesignRegion(FACTORS, ["x1 + x2 <= 18"])
-    drawn = region.sample(64, np.random.default_rng(0))
-    monkeypatch.setattr(region, "sample", lambda n, rng: drawn)  # noqa: ARG005 - the region's own signature
+    drawn = region.sample_frame(64, np.random.default_rng(0))
+    monkeypatch.setattr(region, "sample_frame", lambda n, rng: drawn)  # noqa: ARG005 - the region's own signature
     monkeypatch.setattr(region, "feasible", lambda coded: np.zeros(len(coded), dtype=bool))
     score = ei._Score(fit, ei._Limits({}, {}), float(runs["y"].min()), ei._Aim("minimize"))
     setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1))
     gains = score(ei._actual(drawn, FACTORS))
     assert gain == pytest.approx(gains.max())
-    pd.testing.assert_frame_equal(setting, ei._actual(drawn[[int(np.argmax(gains))]], FACTORS))
+    best = drawn.iloc[[int(np.argmax(gains))]].reset_index(drop=True)
+    pd.testing.assert_frame_equal(setting, ei._actual(best, FACTORS))
 
 
 @pytest.mark.parametrize(
     ("change", "refusal"),
     [
-        ({"factors": [Factor(name="c", type="categorical", levels=["a", "b"])]}, "takes one or more numeric factors"),
+        ({"factors": []}, "takes one or more factors"),
         ({"goal": "middle"}, "goal='middle' is not one of"),
         ({"goal": "target"}, "goal='target' with target=None: give a finite target"),
         ({"goal": "maximize", "target": 5.0}, "goal='maximize' with target=5.0"),
@@ -270,10 +271,9 @@ def test_the_tool_says_when_little_is_left_to_gain():
     ("change", "refusal"),
     [
         ({"runs": [{"x1": 0.0, "x2": 0.0, "y": float(i)} for i in range(201)]}, "the model takes at most 200"),
-        ({"factors": [{"name": "c", "type": "categorical", "levels": ["a", "b"]}]}, "takes one or more numeric"),
         ({"constraints": ["x1 + x2 <= -100"]}, "the constraints may leave no feasible settings"),
     ],
-    ids=["too-many-runs", "categorical", "no-room"],
+    ids=["too-many-runs", "no-room"],
 )
 def test_the_tool_answers_what_it_cannot_do_in_a_sentence(change, refusal):
     assert refusal in execute_tool_call("suggest_next_runs", _tool_input(**change))["error"]
@@ -313,3 +313,69 @@ def test_the_tool_seeks_a_target_and_refuses_one_without_its_value():
     assert inside(pd.DataFrame(found["runs"]))
     refused = execute_tool_call("suggest_next_runs", _tool_input(goal="target"))
     assert refused["error"].startswith("goal='target' with target=None")
+
+
+# ---------------------------------------------------------------------------
+# Categorical factors and blends (#1374 N5)
+# ---------------------------------------------------------------------------
+
+_CATALYST = [Factor(name="x", low=0, high=1), Factor(name="catalyst", type="categorical", levels=["a", "b", "c"])]
+
+
+def _catalyst_runs() -> pd.DataFrame:
+    """Twelve runs of (x - 0.3)^2 plus each catalyst's offset; catalyst b, the lowest, is best."""
+    x = np.random.default_rng(0).uniform(0, 1, 12)
+    level = np.array(["a", "b", "c"] * 4)
+    return pd.DataFrame({"x": x, "catalyst": level}).assign(
+        y=(x - 0.3) ** 2 + np.array([{"a": 0.5, "b": 0.0, "c": 0.4}[v] for v in level])
+    )
+
+
+def test_a_categorical_factor_s_best_level_is_proposed():
+    found = suggest_next_runs(_CATALYST, _catalyst_runs(), "y", goal="minimize", n_runs=2, random_state=1)
+    assert found.runs["catalyst"].tolist() == ["b", "b"]
+    assert found.runs["x"].iloc[0] == pytest.approx(0.3, abs=0.03)
+    assert found.fit.levels == {"catalyst": ("a", "b", "c")}
+
+
+def test_levels_that_are_numbers_are_categorical():
+    numbered = [_CATALYST[0], Factor(name="catalyst", type="categorical", levels=[1, 2, 3])]
+    runs = _catalyst_runs().replace({"catalyst": {"a": 1, "b": 2, "c": 3}})
+    found = suggest_next_runs(numbered, runs, "y", goal="minimize", random_state=1)
+    assert found.runs["catalyst"].iloc[0] == 2
+    assert found.fit.levels == {"catalyst": (1, 2, 3)}
+
+
+def test_a_level_s_limits_hold_while_the_settings_move():
+    """Catalyst b is allowed only from x = 0.6, so the best run is b at 0.6, inside its limit."""
+    region = DesignRegion(_CATALYST, ["not (catalyst == 'b' and x < 0.6)"])
+    runs = _catalyst_runs().loc[lambda d: ~((d["catalyst"] == "b") & (d["x"] < 0.6))].reset_index(drop=True)
+    found = suggest_next_runs(_CATALYST, runs, "y", goal="minimize", region=region, random_state=1)
+    assert found.runs["catalyst"].iloc[0] == "b"
+    assert 0.6 <= found.runs["x"].iloc[0] < 0.65
+
+
+def test_a_blend_is_proposed_as_proportions_that_sum_to_one():
+    components = [Factor(name=name, type="mixture", low=0, high=1) for name in "ABC"]
+    best = np.array([0.5, 0.3, 0.2])
+    blends = np.random.default_rng(0).dirichlet(np.ones(3), 12)
+    runs = pd.DataFrame(blends, columns=list("ABC")).assign(y=-((blends - best) ** 2).sum(axis=1))
+    found = suggest_next_runs(components, runs, "y", n_runs=2, random_state=1)
+    proposed = found.runs[list("ABC")].to_numpy()
+    assert proposed.sum(axis=1) == pytest.approx([1.0, 1.0], abs=1e-12)
+    assert (proposed >= 0).all()
+    assert proposed[0] == pytest.approx(best, abs=0.02)
+
+
+def test_the_tool_takes_a_categorical_factor():
+    runs = _catalyst_runs().round(4)
+    factors = [
+        {"name": "x", "low": 0, "high": 1},
+        {"name": "catalyst", "type": "categorical", "levels": ["a", "b", "c"]},
+    ]
+    found = execute_tool_call(
+        "suggest_next_runs",
+        {"factors": factors, "runs": runs.to_dict("records"), "response_column": "y", "goal": "minimize"},
+    )
+    assert found["runs"][0]["catalyst"] == "b"
+    assert set(found["theta"]) == {"x", "catalyst"}
