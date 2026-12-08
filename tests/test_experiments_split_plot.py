@@ -778,6 +778,38 @@ class TestKenwardRoger:
             assert f_value == pytest.approx(fit.beta[j] ** 2 / fit.cov_beta_kr[j, j], rel=1e-10)
             assert dof == pytest.approx(fit.satterthwaite_df(unit[0]), rel=1e-10)
 
+    @staticmethod
+    def _days(days: str, seed: int) -> pd.DataFrame:
+        """Days (blocks), three preparations (whole plots) a day and four temperatures (sub-plots), #1677."""
+        rng = np.random.default_rng(seed)
+        rows = []
+        for day in days:
+            for prep, shift in zip("ABC", (0.0, 3.0, -2.0), strict=True):
+                batch = rng.normal(0, 2)
+                for temp in (200, 225, 250, 275):
+                    y = 30 + shift + 0.04 * temp + batch + rng.normal(0, 1)
+                    rows.append({"Day": day, "Prep": prep, "Temp": str(temp), "Batch": day + prep, "y": round(y, 1)})
+        return pd.DataFrame(rows)
+
+    @pytest.mark.parametrize(("days", "error_df"), [("123", 4), ("12", 2)])
+    def test_whole_plot_error_on_4_and_2_df(self, days: str, error_df: int) -> None:
+        """F(q, 4) has no finite variance and F(q, 2) no finite mean: the limits, whatever the rounding (#1677).
+
+        Seeds 26 to 28 and 37 once divided by zero on 4 df, and others returned 2.13 for 2 df. The design is
+        balanced, so the tests are the classical ones, and Kenward and Roger's equal them.
+        """
+        model = "y ~ C(Day) + C(Prep) * C(Temp)"
+        for seed in (*range(24, 40), 4):
+            df = self._days(days, seed)
+            plain = {row["source"]: row for row in self._analyse(df, model, "Batch")["tests"]}
+            adjusted = self._analyse(df, model, "Batch", df_method="kenward_roger")["tests"]
+            for row in adjusted:
+                expected = plain[row["source"]]
+                assert row["df_denominator"] == pytest.approx(expected["df_denominator"], abs=1e-6)
+                assert row["F"] == pytest.approx(expected["F"], rel=1e-6)
+            whole_plot = [row["df_denominator"] for row in adjusted if row["source"] in {"C(Day)", "C(Prep)"}]
+            assert whole_plot == pytest.approx([error_df] * 2, abs=1e-6)
+
     def test_an_unknown_method_is_refused(self) -> None:
         with pytest.raises(ValueError, match="df_method must be one of"):
             self._analyse(_vitamin(), "y ~ x1", "block", df_method="containment")
