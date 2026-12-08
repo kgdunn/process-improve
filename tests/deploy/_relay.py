@@ -6,7 +6,7 @@ with the next message of the test's script, streamed as the real one streams it,
 the relay talks to it through the model's own SDK, and a test reads the very request the model would get.
 
 The relay's own tests use them (``test_review_relay.py``), and so do the tests of what talks to the relay: the
-review page (``tests/web/e2e/test_review_form.py``) and the trial script (``tests/test_review_trial.py``).
+review page (``tests/web/e2e/test_review_page.py``) and the trial script (``tests/deploy/test_review_trial.py``).
 """
 
 from __future__ import annotations

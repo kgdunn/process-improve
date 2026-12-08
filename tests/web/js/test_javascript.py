@@ -51,6 +51,7 @@ SUITES = (
     "mva-table.test.mjs",
     "mva-views.test.mjs",
     "review-steps.test.mjs",
+    "review-own.test.mjs",
 )
 
 #: The first Node.js that reads ``web/*.js`` as ES modules without being told.

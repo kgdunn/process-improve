@@ -1,22 +1,31 @@
 """The review page in Chromium, its Python answered natively by ``web/review/bootstrap.py``.
 
-The page opens on the way to send in a report of your own, which is not open and says so. At its side, small, are
-three stored examples and the way to run the reviewer on a computer of your own. An example opens as it was stored:
-its report, the record of its tool calls and its review, with no Python started. A reader can then run the
-calculations again. The table shows each tool call while it happens: every row waits in grey when the calls are
-known from the start, turns to the page's own ink as its tool runs, and ends with the time it took and how it
-ended. The review is on the page the moment the last call ends.
+The page opens on the way to send in a report of your own, which is off until the review relay says it takes
+reports. At its side, small, are three stored examples and the way to run the reviewer on a computer of your own.
+An example opens as it was stored: its report, the record of its tool calls and its review, with no Python started.
+A reader can then run the calculations again. The table shows each tool call while it happens: every row waits in
+grey when the calls are known from the start, turns to the page's own ink as its tool runs, and ends with the time
+it took and how it ended. The review is on the page the moment the last call ends.
+
+A report of the reader's own goes through the relay itself (``deploy/factorial/review_relay.py``), run here behind
+the page as the site's web server runs it, with stand-ins for the language model and the mail server
+(``tests/deploy/_relay.py``): so no test here costs anything, and none reads what a real model would say.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+import threading
+import zlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from process_improve import review
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
@@ -25,13 +34,19 @@ if TYPE_CHECKING:
 
 HEADS = ["Step", "Tool", "What it does", "Started", "Took, ms", "Status"]
 EXAMPLE = "seal-strength"
+READER = "reader@example.com"
+
+#: The relay's address on the site, and what it says of itself when it has no budget: the form stays off.
+RELAY = re.compile(r"/api/review(/[a-z]+)?$")
+NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
+OPEN = NOT_SET_UP | {"open": True, "set_up": True}
 
 #: Let a test hold one call back: the page's Python is asked only once ``window.__release()`` is called.
 GATE = """(held) => {
   const native = window.__reviewNative;
   const wait = new Promise((release) => { window.__release = release; });
   window.__reviewNative = async (fn, payload) => {
-    if (fn === "api_call" && JSON.parse(payload).id === held) await wait;
+    if (["api_call", "api_answer"].includes(fn) && JSON.parse(payload).id === held) await wait;
     return native(fn, payload);
   };
 }"""
@@ -69,12 +84,16 @@ def example(stored: dict[str, Any]) -> dict[str, Any]:
 def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[Any]:  # noqa: ANN401 - a Playwright Page
     """Open the page with its Python answered here, the build's examples served, and nothing else reachable.
 
-    ``asked`` on the page given holds every question the page put to its Python, in order.
+    ``asked`` on the page given holds every question the page put to its Python, in order, and ``errors`` what the
+    browser's console called an error: a test that expects one takes it out. The review relay answers that it is
+    not set up, so the form is off: a test that opens it puts its own answer in the relay's place, and opens the
+    page again.
     """
     context = chromium.new_context(accept_downloads=True)
     context.route(
         re.compile(r".*"), lambda route: route.continue_() if route.request.url.startswith(site) else route.abort()
     )
+    context.route(RELAY, lambda route: route.fulfill(json=NOT_SET_UP))
     context.route(
         re.compile(r"/review/examples\.json$"),
         lambda route: route.fulfill(body=json.dumps(stored), content_type="application/json"),
@@ -84,6 +103,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
     opened.on("pageerror", lambda error: errors.append(str(error)))
     opened.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     opened.asked = []
+    opened.errors = errors
 
     def answer(fn: str, payload: str) -> str:
         opened.asked.append(fn)
@@ -128,12 +148,20 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert own["x"] + own["width"] <= side["x"], "the examples are at the side"
     assert own["width"] > 1.5 * side["width"], "a report of your own takes the room"
     assert all(kind in page.inner_text(".review__own") for kind in ("Word document", "PDF", "Excel workbook"))
-    assert page.get_attribute("#file", "accept") == ".docx,.pdf,.xlsx"
+    assert page.get_attribute("#file", "accept") == ".docx,.pdf,.xlsx,.txt,.md,.csv"
     assert page.get_attribute("#email", "type") == "email"
+    assert page.get_attribute("#code", "autocomplete") == "one-time-code"
+    fields = page.evaluate("Array.from(document.querySelectorAll('#own input, #own button'), (each) => each.id)")
+    assert fields == ["file", "email", "send-code", "code", "review-it"], "the report first, then whose it is"
+    said = page.inner_text("#file-hint")
+    assert "the file itself goes nowhere" in said, "what leaves the device is said where the file is chosen"
+    assert "The text goes to our server and to Anthropic" in said
+    assert "We keep no copy." in said
 
     # Not open: every control is off, the reason is the controls' description, and nothing is sent.
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
-    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#own button"))
+    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#code", "#send-code"))
+    assert page.is_disabled("#review-it")
     described = page.get_attribute("#own fieldset", "aria-describedby")
     assert page.inner_text(f"#{described}").startswith("Not open yet.")
 
@@ -345,3 +373,227 @@ def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
     took = page.evaluate("getComputedStyle(document.querySelector('#steps tbody .steps__took'), '::before').content")
     assert "Took, ms" in took, "a cell says what it is when the column heads are out of sight"
     assert page.get_attribute("#steps", "role") == "table", "drawn as cards, and still read out as a table"
+
+
+# --------------------------------------------------------------------------- a report of the reader's own
+
+
+def unpacked(link: str) -> dict:
+    """Return the study a link to Factorial holds: what the app reads after the ``#c=``."""
+    packed = link.partition("#c=")[2]
+    return json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15))
+
+
+def reopened(page: Any, site: str, says: dict | int, search: str = "") -> None:  # noqa: ANN401
+    """Open the page again with the relay saying ``says`` of itself, or answering with that HTTP status."""
+    answer = {"status": says, "body": "Bad Gateway"} if isinstance(says, int) else {"json": says}
+    page.context.route(RELAY, lambda route: route.fulfill(**answer))
+    page.goto(f"{site}review/index.html{search}")
+    page.wait_for_selector("#examples li")
+    page.wait_for_load_state("networkidle")
+
+
+@pytest.mark.parametrize(
+    ("says", "search", "is_open", "note"),
+    [
+        (OPEN, "", True, None),
+        (OPEN | {"open": False}, "", False, "No room right now. No more reports are taken for the moment."),
+        (OPEN | {"trial": True}, "", False, "Not open yet."),
+        (OPEN | {"trial": True}, "?trial", True, None),
+        (OPEN | {"trial": True, "open": False}, "?trial", False, "No room right now."),
+        (502, "", False, "Not open yet."),
+    ],
+    ids=["open", "full", "a trial", "the trial's address", "a full trial", "no relay"],
+)
+def test_the_form_opens_when_the_relay_says_it_takes_reports(page, site, says, search, is_open, note) -> None:
+    reopened(page, site, says, search)
+    if says == 502:
+        assert "502" in page.errors.pop(), "the browser's own line for an address that did not answer"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is not is_open
+    assert page.is_hidden("#own-closed") is is_open
+    if is_open:
+        assert page.get_attribute("#own fieldset", "aria-describedby") is None
+        assert all(page.locator(control).is_enabled() for control in ("#file", "#email", "#send-code", "#code"))
+    else:
+        assert page.inner_text("#own-closed").startswith(note)
+    assert page.asked == [], "Python is not started to open a form"
+
+
+@pytest.fixture(scope="module")
+def app() -> ModuleType:
+    """Load the designed-experiments page's own Python, which makes the design a review's link opens."""
+    return load_module("review_app_e2e", WEB / "bootstrap.py")
+
+
+@pytest.fixture
+def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespace]:
+    """Put the review relay behind the page, and open the page again: the form is on.
+
+    The relay is the site's own, on a free local port, with five dollars a day. The page reaches it as on the site,
+    through a web server that adds the reader's network address. ``model`` on what is given is the stand-in for the
+    model's API (its ``script`` holds the answers to come, ``requests`` what it was sent), ``mail`` holds the
+    emails sent, and ``relay`` is the relay.
+    """
+    kit = pytest.importorskip("tests.deploy._relay")
+    glue.designs_from(app)
+    mail = kit.Outbox()
+    monkeypatch.setattr(kit.relay.smtplib, "SMTP", kit.smtp(mail))
+    brief = tmp_path / "reviewer.json"
+    brief.write_text(json.dumps(review.brief()), encoding="utf-8")
+    with kit.Model() as model:
+        given = {"brief": brief, "origin": site.rstrip("/")}
+        with kit.relay.Server(("127.0.0.1", 0), kit.MAIL, model.client(), tmp_path, 5.0, **given) as relay:
+            for server in (model, relay):
+                threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+            def forward(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+                asked = route.request
+                step = RELAY.search(asked.url)[0]
+                headers = asked.all_headers() | {"x-real-ip": "203.0.113.7"}
+                route.fulfill(response=route.fetch(url=f"http://127.0.0.1:{relay.server_port}{step}", headers=headers))
+
+            page.context.route(RELAY, forward)
+            page.goto(f"{site}review/index.html")
+            page.wait_for_selector("#own fieldset:enabled")
+            yield SimpleNamespace(model=model, mail=mail, relay=relay, use=kit.use, says=kit.says)
+            relay.shutdown()
+            model.shutdown()
+
+
+def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noqa: ANN401
+    """Choose a report, and wait until its text is read."""
+    page.set_input_files("#file", {"name": name, "mimeType": "text/markdown", "buffer": text.encode()})
+    page.wait_for_function("document.getElementById('file-said').textContent.includes('characters were read')")
+
+
+def signed_in(page: Any, desk: SimpleNamespace) -> str:  # noqa: ANN401
+    """Ask for a code for the reader's address, and type the code the email holds; return it."""
+    page.fill("#email", READER)
+    page.click("#send-code")
+    page.wait_for_function("document.getElementById('code-said').textContent.includes('on its way')")
+    code = desk.mail.code()
+    page.fill("#code", code)
+    return code
+
+
+def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
+    """Return a reviewer's answers that make the example's review: how a tool is called, its calls, then the check."""
+    calls = [desk.use("call", tool=call["tool"], input=call["input"]) for call in example["calls"]]
+    return [
+        desk.says(desk.use("spec", tool=example["calls"][0]["tool"])),
+        desk.says(*calls[:2]),  # two calls asked for in one answer
+        *(desk.says(call) for call in calls[2:]),
+        desk.says(desk.use("check", review=example["review"])),
+    ]
+
+
+@pytest.mark.slow
+def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+    assert page.inner_text("#shown-kind").startswith("Your report: the text of a file of plain text, as the reviewer")
+    assert page.is_hidden("#again"), "there is no stored run to make again"
+    sent = page.text_content("#document")
+    assert sent.split() == example["document"].split(), "the reader sees what is sent before it is sent"
+    assert desk.model.requests == [], "choosing a file sends nothing"
+
+    signed_in(page, desk)
+    assert desk.mail.sent_to == [[READER]]
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+
+    # While it runs: a row is added as each call starts, the form is off, and an example does not take the table.
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [("T1", "ok"), ("T2", "running")], "no row waits"
+    assert rows[0]["cells"][1] == example["calls"][0]["tool"]
+    assert page.text_content("#progress") == f"Step 2: {example['calls'][1]['tool']} is running."
+    assert page.evaluate("document.querySelector('#own fieldset').disabled")
+    assert "The review is running" in page.inner_text("#own-said")
+    assert page.input_value("#code") == "", "a code is good for one review"
+    page.click(f"#examples a[href='#{EXAMPLE}']")
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+
+    page.evaluate("window.__release()")
+    finished(page)
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    assert re.match(r"4 steps ran on this device in \d+ ms\. Read the review\.", page.text_content("#progress"))
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert page.text_content("#open-study") == f"Open the {example['said']} in Factorial"
+    assert page.get_attribute("#open-study", "href").startswith("https://factori.al/#c=")
+    assert unpacked(page.get_attribute("#open-study", "href")) == unpacked(example["link"]), "the study the build made"
+    assert page.is_hidden("#no-study")
+    assert page.asked == ["api_read", *["api_answer"] * 6, "api_study", "api_report"]
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert page.inner_text("#own-said") == ""
+
+    # What the model was given: the text on the page, then what each call printed here; and what the relay kept.
+    first, *_, last = desk.model.requests
+    assert sent.strip() in first["messages"][0]["content"]
+    [result] = [block for block in last["messages"][-1]["content"] if block["type"] == "tool_result"]
+    assert result["content"].startswith("T4 ok "), "the last call's answer, as the reviewer's command prints one"
+    kept = [json.loads(line) for line in desk.relay.journal.read_text(encoding="utf-8").splitlines()]
+    steps = [(line["name"], line["outcome"]) for line in kept if "step" in line]
+    assert steps == [("spec", "ok"), *[("call", "ok")] * 4, ("check", "passed")]
+    assert kept[-1]["ended"] == "passed"
+    assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
+
+
+def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk, example) -> None:
+    choose(page, example["document"])
+    code = signed_in(page, desk)
+    page.fill("#code", str((int(code) + 1) % 10**6).zfill(6))
+    page.click("#review-it")
+    page.wait_for_selector("#own-said.todo")
+    assert "403" in page.errors.pop(), "the browser's own line for a refusal"
+    assert page.inner_text("#own-said").endswith("."), "the relay's words, as a sentence"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert page.evaluate(ROWS) == []
+    assert desk.model.requests == [], "no model reads a report whose address is not confirmed"
+
+
+def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, example) -> None:
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Choose your report first."
+    assert page.get_attribute("#own-said", "class") == "hint review__said todo"
+
+    page.set_input_files("#file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"Too short to be one."})
+    page.wait_for_selector("#file-said.todo")
+    assert page.is_hidden("#shown"), "a file that is not a report shows no text"
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Choose your report first."
+
+    choose(page, example["document"])
+    page.click("#send-code")
+    assert page.inner_text("#code-said") == "Type your email address first."
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Type your email address, and ask for the code."
+    page.fill("#email", READER)
+    page.fill("#code", "12345")
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Type the six digits of the code from the email."
+    assert desk.mail.emails == []
+    assert desk.model.requests == []
+
+
+@pytest.mark.slow
+def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk, example) -> None:
+    call = example["calls"][0]
+    desk.model.script += [
+        desk.says(desk.use("call", tool=call["tool"], input=call["input"])),
+        desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn"),
+    ]
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    assert page.locator("#faults li").all_inner_texts() == [
+        "The reviewer stopped before its review passed the checker.",
+        "No review was made of this report.",
+    ]
+    assert page.is_hidden("#review")
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False

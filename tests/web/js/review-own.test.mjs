@@ -1,0 +1,214 @@
+// A reader's own report on the review page (web/review/own.js): what it asks of the relay, how it carries a review
+// to its end, and the study its link opens.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
+import { AGAIN, MAX_FILE, RELAY, SITE, ask, converse, door, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
+
+/** An answer of the relay's, as fetch gives one. */
+const answer = (body, status = 200) => ({ status, json: async () => body });
+
+/** A refusal as `ask` throws one. */
+const refused = (status, words = "refused") => Object.assign(new Error(words), { status });
+
+describe("a step of the relay", () => {
+  test("the page asks whether reports are taken with a plain request", async () => {
+    const sent = [];
+    const reply = await ask("", undefined, async (...request) => (sent.push(request), answer({ ok: true, open: true })));
+    assert.deepEqual(sent, [[RELAY, { cache: "no-store" }]]);
+    assert.deepEqual(reply, { ok: true, open: true });
+  });
+
+  test("a step that takes something is posted as JSON, to the step's own address", async () => {
+    const sent = [];
+    await ask("code", { email: "reader@example.com" }, async (...request) => (sent.push(request), answer({ ok: true, minutes: 10 })));
+    const [[address, options]] = sent;
+    assert.equal(address, `${RELAY}/code`);
+    assert.deepEqual(options, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"email":"reader@example.com"}' });
+  });
+
+  test("a refusal is thrown in the relay's own words, with its status", async () => {
+    await assert.rejects(
+      ask("start", {}, async () => answer({ ok: false, error: "that is not the code" }, 403)),
+      (err) => err.message === "that is not the code" && err.status === 403,
+    );
+  });
+
+  test("an answer that is not the relay's says which status came back", async () => {
+    const page = { status: 502, json: async () => Promise.reject(new SyntaxError("not JSON")) };
+    await assert.rejects(ask("turn", {}, async () => page), (err) => err.message === "the review service did not answer (HTTP 502)" && err.status === 502);
+  });
+});
+
+describe("whether the form is open", () => {
+  test("it stays off when no relay answers, or the relay has no budget", () => {
+    assert.equal(door(null), "closed");
+    assert.equal(door({ ok: true, open: false, set_up: false }), "closed");
+  });
+
+  test("it opens when the relay takes reports, and says so when it has no room", () => {
+    assert.equal(door({ set_up: true, open: true, trial: false }), "open");
+    assert.equal(door({ set_up: true, open: false, trial: false }), "full");
+  });
+
+  test("during a trial it opens only at the address that names the trial", () => {
+    const trial = { set_up: true, open: true, trial: true };
+    assert.equal(door(trial, ""), "closed");
+    assert.equal(door(trial, "?other=1"), "closed");
+    assert.equal(door(trial, "?trial"), "open");
+    assert.equal(door({ ...trial, open: false }, "?trial"), "full");
+  });
+});
+
+describe("a review, from the relay's first answer to its end", () => {
+  const calls = (...ids) => ({ ok: true, calls: ids.map((id) => ({ id, name: "call", input: { tool: id } })) });
+  const END = { ok: true, done: "passed", said: "the review passed its check" };
+
+  test("each call is answered here, and a turn gives the relay every answer under its call", async () => {
+    const turns = [];
+    const replies = [calls("c"), END];
+    const end = await converse({ session: "s1", ...calls("a", "b") }, async (asked) => `answer to ${asked.id}`, { turn: async (body) => (turns.push(body), replies.shift()) });
+    assert.deepEqual(turns, [
+      { session: "s1", results: { a: "answer to a", b: "answer to b" } },
+      { session: "s1", results: { c: "answer to c" } },
+    ]);
+    assert.equal(end, END);
+  });
+
+  test("a review that ended at its start asks nothing", async () => {
+    const first = { session: "s1", done: "stopped", said: "the reviewer stopped" };
+    assert.equal(await converse(first, assert.fail, { turn: assert.fail }), first);
+  });
+
+  for (const status of [502, 503]) {
+    test(`a turn that got HTTP ${status} is given again as it was, after a wait`, async () => {
+      const [turns, waited, told] = [[], [], []];
+      const replies = [refused(status), refused(status), END];
+      const turn = async (body) => {
+        turns.push(body);
+        const reply = replies.shift();
+        if (reply instanceof Error) throw reply;
+        return reply;
+      };
+      let answered = 0;
+      const end = await converse({ session: "s1", ...calls("a") }, async () => `answer ${++answered}`, { turn, pause: async (ms) => waited.push(ms), waiting: (ms) => told.push(ms) });
+      assert.equal(end, END);
+      assert.equal(answered, 1, "the call ran once");
+      assert.deepEqual(turns, Array(3).fill({ session: "s1", results: { a: "answer 1" } }));
+      assert.deepEqual(waited, AGAIN.slice(0, 2));
+      assert.deepEqual(told, waited);
+    });
+  }
+
+  test("after the last wait, the refusal ends the review", async () => {
+    const waited = [];
+    let turns = 0;
+    const turn = async () => {
+      turns += 1;
+      throw refused(502, "the language model did not answer");
+    };
+    await assert.rejects(converse({ session: "s1", ...calls("a") }, async () => "x", { turn, pause: async (ms) => waited.push(ms) }), /did not answer/);
+    assert.deepEqual(waited, AGAIN);
+    assert.equal(turns, AGAIN.length + 1);
+  });
+
+  test("any other refusal ends it at once", async () => {
+    let turns = 0;
+    const turn = async () => {
+      turns += 1;
+      throw refused(404, "no such review");
+    };
+    await assert.rejects(converse({ session: "s1", ...calls("a") }, async () => "x", { turn, pause: assert.fail }), /no such review/);
+    assert.equal(turns, 1);
+  });
+
+  test("a call this page could not make is an answer the relay takes", () => {
+    assert.deepEqual(unanswered("Python did not start"), {
+      output: "The call could not be made in the reader's browser: Python did not start",
+      error: true,
+      outcome: "crashed",
+      seconds: 0,
+      refused_parts: 0,
+      passed: false,
+    });
+  });
+});
+
+describe("what the page says", () => {
+  test("the relay's words become a sentence", () => {
+    assert.equal(sentence("that is not the code"), "That is not the code.");
+    assert.equal(sentence("Try again tomorrow."), "Try again tomorrow.");
+    assert.equal(sentence("  is it open? "), "Is it open?");
+    assert.equal(sentence(""), "");
+    assert.equal(sentence(undefined), "");
+  });
+
+  test("a report's largest file is 10 MB", () => {
+    assert.equal(MAX_FILE, 10 * 1024 * 1024);
+  });
+});
+
+describe("the study a review's link opens", () => {
+  /** What bootstrap.py's api_study gives: the design the app's Python made of the review's runs, and the results. */
+  const made = () => ({
+    title: "Yield of a reactor",
+    said: "4 runs",
+    responses: [12.5, 9.75, null, 14],
+    design: {
+      spec: {
+        version: 1,
+        design_type: "full_factorial",
+        factors: [
+          { name: "T", low: 150, high: 200, units: "degC" },
+          { name: "Supplier", low: "A", high: "B", units: "" },
+        ],
+        response: "y",
+        model: "interactions",
+        options: { random_state: 42, n_center_points: 0 },
+      },
+      columns: ["Std order", "Run order", "T", "Supplier", "y"],
+      rows: [
+        [3, 1, 150, "B", null],
+        [1, 2, 150, "A", null],
+        [4, 3, 200, "B", null],
+        [2, 4, 200, "A", null],
+      ],
+      model: "interactions",
+      n_runs: 4,
+      facts: { center_runs: 0, notes: [] },
+      outside_range: [],
+      figure: { data: [] }, // what the app's Python also answers, and a study does not keep
+    },
+  });
+
+  test("it holds the design's kept parts, each result, and where each came from", () => {
+    const study = studyOf(made());
+    assert.deepEqual(Object.keys(study), ["v", "title", "design", "responses", "sources", "model"]);
+    assert.deepEqual(Object.keys(study.design), ["spec", "columns", "rows", "model", "n_runs", "facts", "outside_range"]);
+    assert.equal(study.v, 1);
+    assert.deepEqual(study.responses, [12.5, 9.75, null, 14]);
+    assert.deepEqual(study.sources, ["entered", "entered", null, "entered"]);
+    assert.equal(study.model, "");
+  });
+
+  test("a long title is cut to what a study takes", () => {
+    assert.equal(studyOf({ ...made(), title: "x".repeat(500) }).title.length, 200);
+  });
+
+  test("its link opens in Factorial, and unpacks to the same study", async () => {
+    const study = studyOf(made());
+    const link = await linkTo(study);
+    assert.ok(link.startsWith(`${SITE}${LINK_KEY}`));
+    const back = await unpackCampaign(link.slice(`${SITE}${LINK_KEY}`.length));
+    assert.deepEqual(back.design.rows, study.design.rows);
+    assert.deepEqual(back.responses, study.responses);
+    assert.equal(back.title, "Yield of a reactor");
+  });
+
+  test("a study the app would refuse gets no link", async () => {
+    const study = studyOf(made());
+    study.responses = [1, 2];
+    await assert.rejects(linkTo(study));
+  });
+});
