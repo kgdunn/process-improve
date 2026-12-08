@@ -184,6 +184,7 @@ APP_FILES = (
     "review/index.html",
     "review/review.css",
     "review/app.js",
+    "review/own.js",
     "review/steps.js",
     "review/worker.js",
     "review/bootstrap.py",

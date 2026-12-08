@@ -1,6 +1,12 @@
 // The review page. It offers three ways to a second opinion on a report of a designed experiment: send in a report
-// of your own (not open: the form in index.html is off, and says so), open one of three stored examples, or run the
-// reviewer on a computer of your own (index.html says how). This file serves the examples.
+// of your own, open one of three stored examples, or run the reviewer on a computer of your own (index.html says
+// how). This file serves the first two.
+//
+// A report of the reader's own is read here: its text is taken out of the file in this browser's Python, and only
+// the text is sent, with the reader's address confirmed by a mailed code, to the review relay on the site's server
+// (own.js). A language model there reviews it. Each tool the model calls runs here, as a row of the table, and the
+// review is drawn here once it passes the checker, with the Python code that reproduces it and a link that opens
+// its runs in Factorial. The form is off until the relay says it takes reports.
 //
 // An example is a made-up report, the review of it and the record of the review's tool calls, all made before and
 // written beside the page by the build (examples.json). Opening one draws all three from that file: no language
@@ -11,6 +17,7 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { MAX_FILE, ask, converse, door, linkTo, sentence, studyOf, unanswered } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +65,8 @@ async function call(fn, payload = {}) {
         worker.postMessage({ id, fn, payload: JSON.stringify(payload) });
       });
   const reply = JSON.parse(text);
-  if (!reply.ok) throw new Error(reply.error);
+  // `failed` says that Python itself did not answer (worker.js); a refusal of bootstrap.py's says what to change.
+  if (!reply.ok) throw Object.assign(new Error(reply.error), { failed: Boolean(reply.failed) });
   return reply;
 }
 
@@ -156,17 +164,20 @@ function showReview(made, source) {
   fileFor($("save-report"), made.html, "text/html");
   fileFor($("save-calls"), state.calls.map((each) => JSON.stringify(each)).join("\n") + "\n", "application/jsonl");
   $("copied").textContent = "";
+  $("no-study").hidden = Boolean(source.link) || !source.why;
+  $("no-study").textContent = source.link || !source.why ? "" : `No link opens these runs in Factorial: ${sentence(source.why)}`;
   frameReview(made.html);
   $("faults").hidden = true;
   $("review").hidden = false;
 }
 
-/** Say why no review is drawn: each fault the checker found, on its own line. */
+/** Say why no review is drawn: each fault the checker found, or how the review ended, on its own line. */
 function showFaults(reason) {
   const lines = reason.split("\n").filter(Boolean);
   $("faults").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
   $("faults").hidden = false;
   $("review").hidden = true;
+  status("No review was drawn: the reason is under the table.", "error");
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +204,7 @@ function show(example) {
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
   $("document").textContent = example.document;
   $("status").hidden = true;
+  $("again").hidden = false;
   $("run").textContent = "Run them again on this device";
   draw();
   showReview(example.stored, example);
@@ -206,6 +218,7 @@ function show(example) {
 
 /** The example the address names after its "#", if it names one. */
 function route() {
+  if (own.running) return; // the table is the running review's: an example opens once it has ended
   const named = state.examples.find((each) => `#${each.name}` === location.hash);
   if (named && named !== state.example) show(named);
 }
@@ -243,10 +256,191 @@ async function run(source) {
     status(`The review is ready: ${made.rating}.`, "ok");
   } catch (err) {
     showFaults(String(err.message || err));
-    status("No review was drawn: the reason is under the table.", "error");
   }
   $("run").textContent = "Run the calculations again";
   $("run").disabled = false;
+}
+
+// ---------------------------------------------------------------------------
+// A report of the reader's own: the form, the relay, and the review as it is made
+// ---------------------------------------------------------------------------
+
+/** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
+const own = { info: null, name: "", kind: "", text: "", review: null, running: false };
+
+/** What a report of each kind is, in the line over its text. */
+const READ_FROM = { docx: "a Word document", pdf: "a PDF", xlsx: "an Excel workbook", text: "a file of plain text" };
+
+/** Say something under a control of the form: plainly, as a step to take ("todo"), or as a failure ("error"). */
+function tell(id, words, kind = "") {
+  $(id).textContent = words;
+  $(id).className = `hint review__said ${kind}`.trim();
+}
+
+/** How a refusal reads: the relay could not do it (red), or it says what to change or when to come back (ochre). */
+const refusal = (err) => (err.failed || !err.status || err.status >= 500 ? "error" : "todo");
+
+/** Open the form if the relay says it takes reports; say so if it has no room right now; else leave it off. */
+async function openDoor() {
+  own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
+  const how = door(own.info, location.search);
+  if (how === "closed") return;
+  const note = $("own-closed");
+  if (how === "full") {
+    note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
+    return;
+  }
+  note.hidden = true;
+  const fields = $("own").querySelector("fieldset");
+  fields.disabled = false;
+  fields.removeAttribute("aria-describedby");
+}
+
+/** A file's bytes as base64, which is how they cross into Python. */
+const base64 = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    reader.onerror = () => reject(new Error("the browser could not read the file"));
+    reader.readAsDataURL(file);
+  });
+
+/** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
+function showOwn() {
+  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null });
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
+  $("shown-title").textContent = own.name;
+  $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer reads it, without its layout and its pictures.`;
+  $("document").textContent = own.text;
+  $("again").hidden = true;
+  $("faults").hidden = true;
+  $("review").hidden = true;
+  $("status").hidden = true;
+  draw();
+  $("shown").hidden = false;
+}
+
+/** Take the text out of the file the reader chose, here, and show it: it is what is sent. */
+async function chosen() {
+  const file = $("file").files[0];
+  Object.assign(own, { name: "", kind: "", text: "" });
+  if (!file) return tell("file-said", "");
+  if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
+  tell("file-said", `Reading ${file.name}. Python starts first, which takes about a minute the first time.`);
+  try {
+    const read = await call("api_read", { name: file.name, data: await base64(file), most: own.info.characters });
+    if ($("file").files[0] !== file) return; // another file was chosen meanwhile: its own reading says the rest
+    Object.assign(own, { name: file.name, kind: read.kind, text: read.text });
+    tell("file-said", `${read.characters.toLocaleString("en")} characters were read. They are under "The report", below: read there what is sent.`);
+    showOwn();
+  } catch (err) {
+    if ($("file").files[0] === file) tell("file-said", sentence(err.message), err.failed ? "error" : "todo");
+  }
+}
+
+/** Mail the reader a code, to confirm the address is theirs. */
+async function sendCode() {
+  const email = $("email").value.trim();
+  if (!email || !$("email").checkValidity()) return tell("code-said", "Type your email address first.", "todo");
+  $("send-code").disabled = true;
+  tell("code-said", "Sending the code...");
+  try {
+    const { minutes } = await ask("code", { email });
+    tell("code-said", `A code is on its way to ${email}. It is good for ${minutes} minutes.`);
+    $("code").focus();
+  } catch (err) {
+    tell("code-said", sentence(err.message), refusal(err));
+  }
+  $("send-code").disabled = false;
+}
+
+/**
+ * Answer one call of the reviewer here. A tool call is a row of the table, numbered as the trace numbers it; the
+ * reviewer reading a tool's inputs, and its check of the review, are a line of the status. A check that passes
+ * leaves the review it passed.
+ */
+async function answerHere({ name, input }) {
+  try {
+    if (name === "call") {
+      const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input };
+      state.rows = started(state.rows, each, state.about, new Date());
+      draw();
+      status("Running the calculation the reviewer asked for, on this device...");
+      const { call: record, result } = await call("api_answer", { name, input, id: each.id });
+      state.calls.push(record);
+      state.rows = ended(state.rows, record);
+      draw();
+      return result;
+    }
+    status(name === "check" ? "Checking the review against these results..." : `The reviewer is reading how ${input.tool} is called...`);
+    const { result } = await call("api_answer", name === "check" ? { name, input, calls: state.calls, document: own.text } : { name, input });
+    if (result.passed) own.review = input.review;
+    return result;
+  } catch (err) {
+    return unanswered(err.message);
+  }
+}
+
+/** Draw the review that passed: its page, the Python code, the calls, and the link that opens its runs in Factorial. */
+async function drawOwn() {
+  status("Drawing the review...");
+  const asked = { review: own.review, calls: state.calls };
+  const study = await call("api_study", asked).catch((err) => ({ design: null, said: err.message }));
+  const opens = { link: null, said: study.said, why: study.said };
+  try {
+    if (study.design) opens.link = await linkTo(studyOf(study));
+  } catch (err) {
+    opens.why = err.message;
+  }
+  const made = await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said });
+  showReview(made, opens);
+  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+  status(`The review is ready: ${made.rating}.`, "ok");
+}
+
+/** Send the report's text to the relay, and carry its review to the end: each call answered here as it is asked. */
+async function review(event) {
+  event.preventDefault();
+  if (own.running) return;
+  const [email, code] = [$("email").value.trim(), $("code").value.trim()];
+  if (!own.text) return tell("own-said", "Choose your report first.", "todo");
+  if (!email || !$("email").checkValidity()) return tell("own-said", "Type your email address, and ask for the code.", "todo");
+  if (!/^[0-9]{6}$/.test(code)) return tell("own-said", "Type the six digits of the code from the email.", "todo");
+  const fields = $("own").querySelector("fieldset");
+  Object.assign(own, { running: true, review: null });
+  fields.disabled = true;
+  tell("own-said", "Sending your report's text...");
+  let first;
+  try {
+    first = await ask("start", { email, code, document: { kind: own.kind, text: own.text } });
+  } catch (err) {
+    tell("own-said", sentence(err.message), refusal(err));
+    Object.assign(own, { running: false });
+    fields.disabled = false;
+    return;
+  }
+  tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
+  $("code").value = ""; // a code is good for one review
+  showOwn();
+  $("shown-title").focus();
+  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
+  thinking();
+  try {
+    const turn = (body) => {
+      thinking();
+      return ask("turn", body);
+    };
+    const waiting = (ms) => status(`The language model did not answer. Asking again in ${ms / 1000} seconds...`);
+    const end = await converse(first, answerHere, { turn, waiting });
+    if (end.done === "passed" && own.review) await drawOwn();
+    else showFaults(`${end.said}\nNo review was made of this report.`);
+  } catch (err) {
+    showFaults(`The review stopped: ${sentence(err.message)}`);
+  }
+  tell("own-said", "");
+  Object.assign(own, { running: false });
+  fields.disabled = false;
 }
 
 /** A stored call as the page asks for it again: its id, its tool and its input, without what it gave before. */
@@ -272,10 +466,17 @@ $("copy-script").addEventListener("click", async () => {
   await navigator.clipboard.writeText(state.report.script);
   $("copied").textContent = "Copied.";
 });
-$("own").addEventListener("submit", (event) => event.preventDefault()); // not open: nothing is sent anywhere
+$("own").addEventListener("submit", review);
+$("file").addEventListener("change", chosen);
+$("send-code").addEventListener("click", sendCode);
 window.addEventListener("hashchange", route);
+// A review that is left is lost, with the address's review of the day: the browser asks before it goes.
+window.addEventListener("beforeunload", (event) => {
+  if (own.running) event.preventDefault();
+});
 
 // For the browser tests, and for a reviewer that gives its calls one at a time: the page's state, and its runner.
-window.__review = { state, run };
+window.__review = { state, run, own };
 
 start();
+openDoor();

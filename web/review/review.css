@@ -24,6 +24,10 @@ main.review { max-width: 1040px; }
 .review__how label { display: block; font-weight: 600; margin-bottom: 4px; }
 .review__how input { display: block; width: 100%; max-width: 26rem; }
 .review__how .hint { display: block; margin-top: 4px; }
+.review__how button { margin-top: 8px; }
+/* What the form says back, under the control it is about: nothing until there is something to say. */
+.review__said:empty { display: none; }
+.review__form > fieldset > .review__said:not(:empty) { display: block; margin-top: 8px; }
 
 .review__examples { list-style: none; margin: 10px 0 0; padding: 0; }
 .review__examples li { margin: 8px 0 0; }
