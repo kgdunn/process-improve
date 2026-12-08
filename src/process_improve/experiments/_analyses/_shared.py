@@ -17,18 +17,22 @@ from process_improve.experiments.designs_utils import BLOCK_COL
 
 
 def least_squares(
-    formula: str, data: pd.DataFrame, weights: np.ndarray | None = None, **kwargs: object
+    formula: str, data: pd.DataFrame, weights: pd.Series | None = None, **kwargs: object
 ) -> RegressionResultsWrapper:
-    """Fit ``formula`` by ordinary least squares, or by weighted least squares when ``weights`` are given."""
+    """Fit ``formula`` by ordinary least squares, or by weighted least squares when ``weights`` are given.
+
+    The weights are matched to the runs by their labels in ``data``: a run without one is left out, as a
+    refit leaves out the runs the fit it repeats left out.
+    """
     if weights is None:
         return smf.ols(formula, data=data, **kwargs).fit()
-    return smf.wls(formula, data=data, weights=weights, **kwargs).fit()
+    return smf.wls(formula, data=data, weights=weights.reindex(data.index).to_numpy(dtype=float), **kwargs).fit()
 
 
-def fit_weights(ols_result: RegressionResultsWrapper) -> np.ndarray | None:
-    """Return the weights of a weighted least-squares fit, to refit it alike; None for ordinary least squares."""
+def fit_weights(ols_result: RegressionResultsWrapper) -> pd.Series | None:
+    """Return the weights of a weighted least-squares fit by the runs' labels, to refit it alike; None for OLS."""
     model = ols_result.model
-    return None if isinstance(model, OLS) else np.asarray(model.weights, dtype=float)
+    return None if isinstance(model, OLS) else pd.Series(model.weights, index=model.data.row_labels, dtype=float)
 
 
 def _run_weights(ols_result: RegressionResultsWrapper) -> np.ndarray:

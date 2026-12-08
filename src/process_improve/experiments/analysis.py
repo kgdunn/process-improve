@@ -520,7 +520,7 @@ def _missing_cells_text(df: pd.DataFrame, lost: list[str]) -> str:
 
 
 def _drop_incomplete_runs(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Drop runs with a missing response or factor setting, warning how many went; refuse when none is left."""
+    """Drop runs with a missing value in a column the analysis uses, warning how many went; refuse when none is left."""
     complete = df[columns].notna().all(axis=1)
     if not complete.any():
         raise ValueError(
@@ -530,7 +530,7 @@ def _drop_incomplete_runs(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     n_dropped = int((~complete).sum())
     if n_dropped:
         warnings.warn(
-            f"{n_dropped} run(s) with a missing response or factor setting were left out of the analysis.",
+            f"{n_dropped} run(s) with a missing response, factor setting or weight were left out of the analysis.",
             category=UserWarning,
             stacklevel=user_stacklevel(),
         )
@@ -709,13 +709,23 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
     return column
 
 
-def _check_formula(formula: str, df: pd.DataFrame) -> None:
+def _check_formula(
+    formula: str, df: pd.DataFrame, weights_col: str | None = None, roles: set[str | None] | None = None
+) -> None:
     """Refuse a contrast level that ``df`` lacks, and a formula beyond ``settings.max_formula_terms`` terms (SEC-19).
 
-    ``lm`` refuses both as well.
+    ``lm`` refuses both as well. A weights column that is also a term of the formula, or one of the
+    other ``roles`` (the response, the blocks, the whole plots, the trials), is refused too.
     """
     validate_contrast_levels(formula, df)
     check_term_count(formula)
+    if weights_col is not None and (
+        weights_col in (roles or set()) or weights_col in re.findall(r"[A-Za-z_]\w*", formula.split("~", 1)[1])
+    ):
+        raise ValueError(
+            f"The weights column {weights_col!r} is also the response, the blocks, the whole plots, the trials or "
+            "a term of the model; weight the runs by a column of their own."
+        )
 
 
 def _code_factor(column: pd.Series) -> tuple[pd.Series, dict[str, Any] | None]:
@@ -849,6 +859,7 @@ class _Fit:
     #: The error standard deviation known before the runs, which the standard errors use instead of the
     #: residual's (#789 B6); None for the residual's.
     sigma: float | None = None
+    weights: str | None = None
     #: Whether the fit is analyzed as a mixture model: a Scheffe model, or a formula that holds the constant
     #: over mixture components alone (see :func:`_as_mixture`).
     mixture: bool = False
@@ -1140,17 +1151,21 @@ def _handlers(
 ) -> dict[str, Callable[[], dict[str, Any]]]:
     """Every analysis, keyed by analysis type, each run only when requested."""
     points = None if new_points is None else _in_blocks(new_points, fit)
+    weighted = points is not None and fit.weights in points.columns
 
     def prediction() -> dict[str, Any]:
         if points is None:
             return {"prediction": {"error": "new_points is required for prediction."}}
-        return _run_prediction(with_prior_sigma(fit.ols, fit.sigma), points, fit.alpha, fit.transform_info)
+        known = with_prior_sigma(fit.ols, fit.sigma)
+        weights = _run_weights(points, fit.weights) if weighted else None
+        return _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
 
     def confirmation() -> dict[str, Any]:
         if points is None or observed_at_new is None:
             return {"confirmation_test": {"error": "new_points and observed_at_new are required."}}
         known = with_prior_sigma(fit.ols, fit.sigma)
-        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info)
+        weights = _run_weights(points, fit.weights) if weighted else None
+        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights)
 
     def curvature() -> dict[str, Any]:
         # Factors in their own units have their center and two-level runs where the coefficients' coding puts
@@ -1557,15 +1572,17 @@ def analyze_experiment(  # noqa: PLR0913
         from pure noise it selects a term more often than ``p_enter`` says: the result's
         ``familywise_error_rate`` is how often on these runs.
     weights : str or None
-        The column of *design_matrix* (never a factor) that holds each run's weight, for a fit
-        by weighted least squares: a run's weight is inversely proportional to its error
-        variance, as the number of observations is for a response that is their average. Each
-        weight must be positive; a run with no weight is left out, with a warning. The fit
-        minimises the weighted residual sum of squares, and ``model_summary`` reports it, with
-        the weighted residual mean square (the variance of a run of weight 1), R-squared about
-        the weighted mean, and ``weights`` naming the column. ``sigma`` is then the standard
+        The column of *design_matrix* that holds each run's weight, for a fit by weighted least
+        squares: a run's weight is inversely proportional to its error variance, as the number
+        of observations is for a response that is their average. The column is not a factor, a
+        term of ``model``, the response, the blocks, the whole plots or the trials. Each weight
+        must be positive; a run with no weight is left out, with a warning. The fit minimises
+        the weighted residual sum of squares, and ``model_summary`` reports it, with the
+        weighted residual mean square (the variance of a run of weight 1), R-squared about the
+        weighted mean, and ``weights`` naming the column. ``sigma`` is then the standard
         deviation of a run of weight 1, and a new point of ``"prediction"`` or
-        ``"confirmation_test"`` is taken as one run of weight 1. The ``"anova"``,
+        ``"confirmation_test"`` is a run of the weight in its own ``weights`` column, or of
+        weight 1 without one. The ``"anova"``,
         ``"effects"``, ``"coefficients"``, ``"significance"``, ``"confidence_intervals"``,
         ``"prediction"`` and ``"confirmation_test"`` use the weighted fit; the other analyses,
         and ``transform="box_cox"``, raise ``ValueError`` with weights. None (the default) fits
@@ -1595,6 +1612,8 @@ def analyze_experiment(  # noqa: PLR0913
           runs, p s²/n with s² the residual mean square (p sigma²/n with a ``sigma``): the
           runs' leverages sum to p, the number of terms the model estimates, whatever the
           design (Box and Wetz). Its square root is the fitted values' average standard error.
+          With ``weights`` it is the average of the fitted values' own variances, which
+          p s²/n no longer gives.
         - ``n_obs`` - number of observations used to fit.
         - ``n_terms`` - number of columns in the model matrix.
         - ``model_rank`` - rank of the model matrix with the numeric
@@ -1618,7 +1637,9 @@ def analyze_experiment(  # noqa: PLR0913
           n ln(RSS/n) + 2p, as R's ``step`` prints it.
         - ``ss_total``, ``ss_mean`` and ``ss_total_uncorrected`` - the total sum of squares
           about the mean, the correction for the mean (n times the mean squared), and the
-          crude total, the sum of the squared responses, which is the other two added.
+          crude total, the sum of the squared responses, which is the other two added. With
+          ``weights`` each run's square counts by its weight, about the weighted mean, and the
+          correction is the sum of the weights times the mean squared.
         - ``ss_model`` - the model's sum of squares on the basis of ``r_squared`` and
           ``f_statistic``: about the mean, or about zero for a model whose terms do not span
           a constant; ``ss_model_uncorrected`` - the sum of the squared fitted values, the
@@ -1629,6 +1650,7 @@ def analyze_experiment(  # noqa: PLR0913
           and ``r_squared_without_blocks``, ``r_squared_adj_without_blocks`` and
           ``r_squared_pred_without_blocks``: the three R-squared values over the total less
           the blocks' sum of squares, as commercial software reports them.
+        - ``weights``, the column the runs were weighted by, only with ``weights``.
         - ``model_note``, only when there is something to say: how the default model was
           changed to one the design can estimate (see ``model``), and that
           ``adequate_precision`` is below 4.
@@ -1736,7 +1758,7 @@ def analyze_experiment(  # noqa: PLR0913
     # with I()/Q() over data columns (the ``quadratic`` shorthand needs it).
     validate_formula_is_safe(formula, df.columns, allow_transforms=True)
     df, formula, blocks = _add_block_term(df, formula, model)
-    _check_formula(formula, df)
+    _check_formula(formula, df, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col})
 
     raw_response = df[response_col].astype(float)
     rhs = formula.split("~", 1)[1]
@@ -1788,6 +1810,7 @@ def analyze_experiment(  # noqa: PLR0913
         response_name=reported_response,
         sigma=sigma,
         mixture=mixture,
+        weights=weights_col,
     )
     handlers = _handlers(fit, new_points, observed_at_new)
     for t in types:
@@ -1915,11 +1938,11 @@ def _weights_column(df: pd.DataFrame, weights: str | None, types: list[str], tra
     return weights
 
 
-def _run_weights(df: pd.DataFrame, weights_col: str | None) -> np.ndarray | None:
+def _run_weights(df: pd.DataFrame, weights_col: str | None) -> pd.Series | None:
     """Return each run's weight from the ``weights`` column, checked to be positive and finite; None without one."""
     if weights_col is None:
         return None
-    values = pd.to_numeric(df[weights_col], errors="coerce").to_numpy(dtype=float)
+    values = pd.to_numeric(df[weights_col], errors="coerce").astype(float)
     if not np.all(np.isfinite(values) & (values > 0)):
         raise ValueError(f"Every weight in {weights_col!r} must be a positive number.")
     return values

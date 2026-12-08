@@ -566,7 +566,7 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
             response_column="y",
             model="A + B",
         ),
-        r"1 run\(s\) with a missing response or factor setting were left out",
+        r"1 run\(s\) with a missing response, factor setting or weight were left out",
     ),
     "Analysis: a Block column that an explicit formula leaves out": (
         lambda: analyze_experiment(

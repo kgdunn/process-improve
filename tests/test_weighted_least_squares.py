@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import statsmodels.formula.api as smf
+from scipy import stats
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
@@ -108,6 +109,69 @@ def test_a_new_point_is_predicted_as_one_run_of_weight_1():
     expected = _WLS.get_prediction(point).summary_frame(alpha=0.05).iloc[0]
     assert found["predicted"] == pytest.approx(expected["mean"])
     assert (found["pi_low"], found["pi_high"]) == pytest.approx((expected["obs_ci_lower"], expected["obs_ci_upper"]))
+
+
+def test_a_new_point_with_a_weight_is_predicted_as_a_run_of_that_weight():
+    point = pd.DataFrame({"A": [0.5], "B": [-0.2], "n": [100.0]})
+    found = _analyze(analysis_type="prediction", new_points=point)["predictions"][0]
+    expected = _WLS.get_prediction(point[["A", "B"]], weights=100.0).summary_frame(alpha=0.05).iloc[0]
+    assert (found["pi_low"], found["pi_high"]) == pytest.approx((expected["obs_ci_lower"], expected["obs_ci_upper"]))
+
+
+def test_the_confirmation_mean_weights_each_run_and_counts_its_readings():
+    """Runs of 1 and 3 readings at one setting: their weighted mean, against an interval for 4 readings."""
+    points = pd.DataFrame({"A": [1.0, 1.0], "B": [1.0, 1.0], "n": [1.0, 3.0]})
+    found = _analyze(analysis_type="confirmation_test", new_points=points, observed_at_new=[12.0, 10.0])
+    test = found["confirmation_test"]["mean_tests"][0]
+    fitted = _WLS.get_prediction(points[["A", "B"]].iloc[:1]).summary_frame(alpha=0.05).iloc[0]
+    half = test["pi_high"] - fitted["mean"]
+    t = half / np.sqrt(fitted["mean_se"] ** 2 + _WLS.scale / 4)
+    assert t == pytest.approx(stats.t.ppf(0.975, _WLS.df_resid))
+    assert test["observed_mean"] == pytest.approx(10.5)
+    assert test["settings"] == {"A": 1.0, "B": 1.0}
+    results = found["confirmation_test"]["results"]
+    each = _WLS.get_prediction(points[["A", "B"]], weights=points.n.to_numpy()).summary_frame(alpha=0.05)
+    assert [r["pi_low"] for r in results] == pytest.approx(each["obs_ci_lower"].tolist())
+
+
+def test_the_standardised_coefficients_count_each_reading():
+    """With counts as weights, they are those of the fit of every reading, as its standard deviations count them."""
+    readings = _RUNS.loc[_RUNS.index.repeat(_RUNS.n.astype(int))].reset_index(drop=True)
+    every = smf.ols("y ~ A * B", readings).fit()
+    x = every.model.exog
+    expected = every.params.to_numpy() * x.std(axis=0, ddof=1) / readings.y.std(ddof=1)
+    found = _analyze(analysis_type="coefficients", coding="actual")["coefficients"]
+    assert [c["standardised_coefficient"] for c in found] == pytest.approx(expected)
+
+
+def test_a_refit_leaves_out_the_runs_the_fit_left_out():
+    """A term the runs cannot evaluate (a root of a negative setting) leaves them out of the fit and of each refit."""
+    runs = pd.DataFrame({"A": [-0.5, 1.5] * 4, "B": np.repeat([-1.0, 1.0], 4), "n": [1.0, 2, 3, 4, 2, 2, 1, 3]})
+    runs["y"] = 4 + runs.A - runs.B + np.random.default_rng(3).normal(0, 0.3, 8)
+    model = "y ~ A + I(A ** 0.5) + B"
+    with np.errstate(invalid="ignore"):
+        found = analyze_experiment(
+            runs, response_column="y", model=model, weights="n", analysis_type=["anova", "coefficients"]
+        )
+    kept = runs[runs.A > 0]
+    expected = smf.wls("y ~ B", kept, weights=kept.n).fit()
+    assert found["model_summary"]["n_obs"] == 4
+    residual = next(row for row in found["anova_table"] if row["source"] == "Residual")
+    assert residual["sum_sq"] == pytest.approx(expected.ssr)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "runs"),
+    [
+        ({"model": "y ~ A + B + n"}, _RUNS),
+        ({"weights": "y"}, _RUNS),
+        ({"weights": "Block"}, _RUNS.assign(Block=[1, 1, 2, 2, 1, 1, 2, 2])),
+    ],
+)
+def test_a_weights_column_with_another_role_is_refused(kwargs, runs):
+    asked = {"response_column": "y", "analysis_type": "coefficients", "weights": "n", **kwargs}
+    with pytest.raises(ValueError, match="is also the response, the blocks, the whole plots, the trials or a term"):
+        analyze_experiment(runs, **asked)
 
 
 def test_aliased_terms_are_tested_once_on_the_weighted_fit():

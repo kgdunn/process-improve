@@ -255,13 +255,19 @@ def _standardised(ols_result: RegressionResultsWrapper) -> np.ndarray:
     The coefficient times the standard deviation of its column of the model matrix, over the
     standard deviation of the response: unitless, so terms in different units compare. The
     intercept's column does not vary, so its standardized coefficient is zero. Not a number when
-    the response does not vary.
+    the response does not vary. In a weighted fit each run counts by its weight in the standard
+    deviations, as a run that averages n readings counts as n of them.
     """
     columns = np.asarray(ols_result.model.exog, dtype=float)
     response = np.asarray(ols_result.model.endog, dtype=float)
     if len(response) < 2 or np.ptp(response) == 0:  # a spread needs two values that differ
         return np.full(columns.shape[1], np.nan)
-    return np.asarray(ols_result.params, dtype=float) * columns.std(axis=0, ddof=1) / response.std(ddof=1)
+    weights = np.asarray(ols_result.model.weights, dtype=float)  # ones for ordinary least squares
+
+    def spread(values: np.ndarray) -> np.ndarray:  # the denominator cancels in the ratio, so need not be n - 1
+        return np.sqrt(weights @ (values - np.average(values, axis=0, weights=weights)) ** 2)
+
+    return np.asarray(ols_result.params, dtype=float) * spread(columns) / spread(response)
 
 
 def _run_coefficients(ols_result: RegressionResultsWrapper, alpha: float = 0.05) -> dict[str, Any]:
