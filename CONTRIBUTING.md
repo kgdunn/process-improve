@@ -657,6 +657,8 @@ For example, the color-development case of the book:
 
 - Open a pull request against `main` with a clear description of the change
   and why it is needed.
+- CI runs no job on a draft pull request. Open it as a draft while you work, and
+  mark it ready for review when it is finished: that runs every check once.
 - Do not bump the version. Add your changelog entry as a fragment,
   `changelog.d/<yyyy-mm-dd>-<slug>.<type>.md` (see [`changelog.d/README.md`](changelog.d/README.md)),
   and leave `CHANGELOG.md`, `pyproject.toml` and `CITATION.cff` alone; the
