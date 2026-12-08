@@ -6,6 +6,11 @@ to run its calculations again, the page starts Pyodide in ``review/worker.js``, 
 one wheel, which carries the reviewer (``process_improve.review``), and ``review/bootstrap.py``
 makes each call and draws the review. It is not a smoke test, so a fault here does not hold back
 the designed-experiments page's deploy.
+
+A report of the reader's own goes the whole way too: the worker installs what reads a PDF when one
+is chosen, answers each call the reviewer asks for, and loads the designed-experiments page's own
+Python to make the study the review's link opens. The relay behind the page is the site's own, with
+a stand-in for the language model (``tests/deploy/_relay.py``), so the test costs nothing.
 """
 
 from __future__ import annotations
@@ -16,7 +21,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.web._browser import BOOT_TIMEOUT, Console
+from tests.web.e2e.test_review_page import NOT_SET_UP, RELAY, ROWS, asks, choose, signed_in, unpacked
 from tests.web.live.conftest import new_context
+from tests.web.review.test_glue import pdf
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -28,8 +35,9 @@ CHANGED = re.compile(r"<td>[0-9.e-]+ s</td>|(?<=[0-9])\.0(?![0-9])")
 
 @pytest.fixture
 def review(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Iterator[tuple[Any, Console]]:  # noqa: ANN401
-    """Open the built review page and wait until its examples are listed."""
+    """Open the built review page and wait until its examples are listed. The review relay says it is not set up."""
     context = new_context(chromium, request)
+    context.route(RELAY, lambda route: route.fulfill(json=NOT_SET_UP))
     console = Console()
     page = context.new_page()
     console.watch(page)
@@ -71,4 +79,50 @@ def test_the_built_page_shows_a_stored_review_then_makes_it_again_under_pyodide(
     assert "Seal strength" in page.frame_locator("#report").locator("h1").text_content()
     made = page.evaluate("window.__review.state.report.html")
     assert CHANGED.sub("", made) == CHANGED.sub("", stored), "the browser draws the review that the build stored"
+    assert console.unexpected() == []
+
+
+def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
+    chromium, app_url, request, monkeypatch, tmp_path
+) -> None:
+    kit = pytest.importorskip("tests.deploy._relay")
+    context = new_context(chromium, request)
+    console = Console()
+    page = context.new_page()
+    console.watch(page)
+    origin = re.match(r"https?://[^/]+", app_url)[0]
+    with kit.desk(origin, tmp_path, monkeypatch) as desk:
+        context.route(RELAY, desk.forward)
+        page.goto(f"{app_url}review/index.html")
+        page.wait_for_selector("#own fieldset:enabled")
+        example = next(
+            each for each in page.evaluate("window.__review.state.examples") if each["name"] == "seal-strength"
+        )
+
+        # A PDF: Python starts, and what reads one is installed when it is asked for.
+        lines = ["Seal strength of a pouch", *[f"Run {n}: 150 degC, 2 bar, strength {20 + n}.4 N" for n in range(1, 9)]]
+        page.set_input_files("#file", {"name": "report.pdf", "mimeType": "application/pdf", "buffer": pdf(lines)})
+        page.wait_for_function(
+            "!document.getElementById('file-said').textContent.startsWith('Reading')", timeout=BOOT_TIMEOUT
+        )
+        assert "characters were read" in page.text_content("#file-said"), page.text_content("#file-said")
+        assert page.inner_text("#shown-kind").startswith("Your report: the text of a PDF")
+        assert page.text_content("#document").splitlines()[:3] == ["[page 1]", *lines[:2]]
+
+        # The example's own report, reviewed by a stand-in that asks for the example's calls.
+        desk.model.script += asks(desk, example)
+        choose(page, example["document"])
+        signed_in(page, desk)
+        page.click("#review-it")
+        page.wait_for_function(
+            "['ok', 'error'].includes(document.getElementById('status').dataset.state)"
+            " && /review/.test(document.getElementById('status').textContent)",
+            timeout=180_000,
+        )
+        assert "The review is ready" in page.text_content("#status"), page.text_content("#faults")
+        assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+        assert page.text_content("#verdict") == example["stored"]["rating"]
+        assert unpacked(page.get_attribute("#open-study", "href")) == unpacked(example["link"])
+        assert "numbers reproduced" in page.evaluate("window.__review.state.report.script")
+    context.close()
     assert console.unexpected() == []

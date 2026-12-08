@@ -17,20 +17,17 @@ from __future__ import annotations
 import base64
 import json
 import re
-import threading
 import zlib
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from process_improve import review
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from types import ModuleType
+    from types import ModuleType, SimpleNamespace
 
 HEADS = ["Step", "Tool", "What it does", "Started", "Took, ms", "Status"]
 EXAMPLE = "seal-strength"
@@ -429,35 +426,16 @@ def app() -> ModuleType:
 def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespace]:
     """Put the review relay behind the page, and open the page again: the form is on.
 
-    The relay is the site's own, on a free local port, with five dollars a day. The page reaches it as on the site,
-    through a web server that adds the reader's network address. ``model`` on what is given is the stand-in for the
-    model's API (its ``script`` holds the answers to come, ``requests`` what it was sent), ``mail`` holds the
-    emails sent, and ``relay`` is the relay.
+    The relay is the site's own, reached as on the site, with stand-ins for the model's API and the mail server
+    (``desk`` in ``tests/deploy/_relay.py`` says what is given).
     """
     kit = pytest.importorskip("tests.deploy._relay")
     glue.designs_from(app)
-    mail = kit.Outbox()
-    monkeypatch.setattr(kit.relay.smtplib, "SMTP", kit.smtp(mail))
-    brief = tmp_path / "reviewer.json"
-    brief.write_text(json.dumps(review.brief()), encoding="utf-8")
-    with kit.Model() as model:
-        given = {"brief": brief, "origin": site.rstrip("/")}
-        with kit.relay.Server(("127.0.0.1", 0), kit.MAIL, model.client(), tmp_path, 5.0, **given) as relay:
-            for server in (model, relay):
-                threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-
-            def forward(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
-                asked = route.request
-                step = RELAY.search(asked.url)[0]
-                headers = asked.all_headers() | {"x-real-ip": "203.0.113.7"}
-                route.fulfill(response=route.fetch(url=f"http://127.0.0.1:{relay.server_port}{step}", headers=headers))
-
-            page.context.route(RELAY, forward)
-            page.goto(f"{site}review/index.html")
-            page.wait_for_selector("#own fieldset:enabled")
-            yield SimpleNamespace(model=model, mail=mail, relay=relay, use=kit.use, says=kit.says)
-            relay.shutdown()
-            model.shutdown()
+    with kit.desk(site.rstrip("/"), tmp_path, monkeypatch) as running:
+        page.context.route(RELAY, running.forward)
+        page.goto(f"{site}review/index.html")
+        page.wait_for_selector("#own fieldset:enabled")
+        yield running
 
 
 def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noqa: ANN401

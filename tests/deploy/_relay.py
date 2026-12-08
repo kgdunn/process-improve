@@ -18,10 +18,15 @@ import importlib.util
 import json
 import re
 import sys
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from process_improve import review
 
 anthropic = pytest.importorskip("anthropic")
 
@@ -164,3 +169,30 @@ class Answer(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *_: object) -> None:
         pass
+
+
+@contextmanager
+def desk(origin: str, folder: Path, patch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+    """Run the relay for the page at ``origin``, as the site runs it, with the stand-ins behind it.
+
+    The relay has five dollars a day and the package's own instructions, and keeps its counts in ``folder``. What
+    is given holds ``model`` (its ``script`` takes the answers to come), ``mail`` (the emails sent), ``relay``, and
+    ``forward``: a browser test's route calls it to pass a request on as the site's web server does, with the
+    reader's network address added.
+    """
+    mail = Outbox()
+    patch.setattr(relay.smtplib, "SMTP", smtp(mail))
+    brief = folder / "reviewer.json"
+    brief.write_text(json.dumps(review.brief()), encoding="utf-8")
+    with Model() as model, relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, 5.0, brief, origin) as running:
+        for server in (model, running):
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+        def forward(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+            step = re.search(r"/api/review(/[a-z]+)?$", route.request.url)[0]
+            headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+            route.fulfill(response=route.fetch(url=f"http://127.0.0.1:{running.server_port}{step}", headers=headers))
+
+        yield SimpleNamespace(model=model, mail=mail, relay=running, forward=forward, use=use, says=says)
+        running.shutdown()
+        model.shutdown()
