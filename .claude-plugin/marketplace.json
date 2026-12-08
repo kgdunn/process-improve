@@ -32,6 +32,28 @@
         "statistics",
         "process-improvement"
       ]
+    },
+    {
+      "name": "doe-reviewer",
+      "source": "./skills/doe-reviewer",
+      "description": "Review a document about a designed experiment with the process-improve library. Checks the design and the analysis, reproduces the reported numbers, and returns a structured report in which every number comes from a tool call, with the Python that reproduces it.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Kevin Dunn",
+        "url": "https://github.com/kgdunn"
+      },
+      "homepage": "https://github.com/kgdunn/process-improve",
+      "repository": "https://github.com/kgdunn/process-improve",
+      "license": "MIT",
+      "keywords": [
+        "doe",
+        "design-of-experiments",
+        "review",
+        "reproducibility",
+        "factorial",
+        "statistics",
+        "process-improvement"
+      ]
     }
   ]
 }

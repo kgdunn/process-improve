@@ -135,7 +135,7 @@ def summary(folder: Path) -> dict[str, Any]:
 
 def text(s: dict[str, Any], most: int = 8) -> str:
     """Return the counts as a report to read."""
-    out = [f"{s['reviews']} reviews, {s['calls']} tool calls", "", "Tools"]
+    out = [f"reviews: {s['reviews']}, tool calls: {s['calls']}", "", "Tools"]
     out.append(f"  {'tool':32s} calls reviews   ok invalid refused crashed  warned median s")
     for r in s["tools"]:
         took = "" if r["median_seconds"] is None else f"{r['median_seconds']:.3f}"

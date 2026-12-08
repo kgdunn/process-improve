@@ -15,6 +15,7 @@ is to route the model to a catalog-backed generator and a verifier instead.
 | Skill | What it does |
 |---|---|
 | [`doe-designer`](doe-designer/) | Plan, generate, verify and analyze designed experiments |
+| [`doe-reviewer`](doe-reviewer/) | Review a document about a designed experiment: check the design and the analysis, reproduce the reported numbers, and return a structured report with the Python that reproduces it |
 
 ## Installing
 
