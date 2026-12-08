@@ -1,12 +1,15 @@
 """Tests for region and design moments, integrated bias and lack-of-fit detectability (Box and Draper 2007, ch. 13)."""
 
+import doctest
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy import integrate
 
+from process_improve.experiments import Factor, design_bias, evaluate_design, generate_design
 from process_improve.experiments.design_bias import (
     design_moments,
     integrated_bias,
@@ -107,6 +110,13 @@ class TestIntegratedBias:
         assert integrated_bias(runs)["all_bias"]
         assert not integrated_bias(runs * 2)["all_bias"]
 
+    def test_example_13_1_as_printed(self) -> None:
+        """Printed to six digits, the design misses the condition by about 1e-6, which the distance shows."""
+        runs = pd.DataFrame(list(itertools.product([-0.447214, 0.447214], repeat=3)), columns=["A", "B", "C"])
+        found = integrated_bias(runs)
+        assert not found["all_bias"]
+        assert 0 < found["all_bias_distance"] < 1e-5
+
     def test_the_all_bias_design_gives_the_least_squared_bias(self) -> None:
         """At the all-bias spread every omitted coefficient gives its smallest B."""
 
@@ -176,7 +186,14 @@ class TestLackOfFitDetectability:
         (lambda: region_moments(2, degree=-1), "whole number"),
         (lambda: region_moments(2, degree=1.5), "whole number"),
         (lambda: region_moments(2, degree=True), "whole number"),
-        (lambda: region_moments(12, degree=8), "more than 2000"),
+        (lambda: region_moments(12, degree=8), "too many"),
+        (lambda: region_moments(1, degree=100_000), "too many"),
+        (lambda: region_moments(np.bool_(True), degree=1), "distinct names"),
+        (lambda: region_moments(None, degree=1), "distinct names"),
+        (lambda: region_moments(["Intercept", "B"], degree=1), "terms of one name"),
+        (lambda: region_moments(["A", "B", "A:B"], degree=2), "terms of one name"),
+        (lambda: design_moments(DESIGN_A.assign(x1=[True, False, True, False]), 1), "True and False"),
+        (lambda: design_moments(pd.DataFrame(DESIGN_A.to_numpy()), 1), "named by strings"),
         (lambda: integrated_bias(DESIGN_A, degree=2, true_degree=2), "true_degree must be above"),
         (lambda: integrated_bias(DESIGN_A, region="ball"), "region must be one of"),
         (lambda: integrated_bias(DESIGN_A, sigma=0), "sigma must be a positive number"),
@@ -195,3 +212,48 @@ class TestLackOfFitDetectability:
 def test_refusals(call, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         call()
+
+
+def test_factors_as_one_string() -> None:
+    with pytest.raises(TypeError, match="not the string"):
+        design_moments(DESIGN_A, 1, factors="x1")
+
+
+def test_a_high_degree_in_one_factor() -> None:
+    """In one factor the sphere is the interval, so both regions give the same moments, with no overflow."""
+    spherical = region_moments(1, degree=200).to_numpy()
+    assert np.isfinite(spherical).all()
+    assert np.allclose(spherical, region_moments(1, degree=200, region="cuboidal").to_numpy(), rtol=1e-12, atol=0)
+
+
+def test_a_design_result() -> None:
+    factors = [Factor(name="T", low=300, high=400), Factor(name="c", low=0.001, high=0.002)]
+    made = generate_design(factors, design_type="ccd", n_center_points=1)
+    coded = integrated_bias(pd.DataFrame(made.design)[["T", "c"]], degree=2, true_degree=3)
+    assert integrated_bias(made, degree=2, true_degree=3)["variance"] == pytest.approx(coded["variance"])
+    with pytest.warns(UserWarning, match="coded units"):
+        integrated_bias(made.design_actual[["T", "c"]], degree=2, true_degree=3)
+
+
+def test_the_lack_of_fit_df_agrees_with_evaluate_design() -> None:
+    """A setting that differs from 0 by rounding is the same design point."""
+    runs = pd.DataFrame({"A": [-1, 1, -1, 1, 0.1 + 0.2 - 0.3, 0.0], "B": [-1, -1, 1, 1, 0, 0]})
+    expected = evaluate_design(runs, model="main_effects", metric="degrees_of_freedom")
+    assert lack_of_fit_detectability(runs)["lack_of_fit_df"] == expected["degrees_of_freedom"]["lack_of_fit"] == 2
+
+
+def test_small_settings_keep_their_residuals() -> None:
+    """The rounding threshold is relative to each omitted term, so a design scaled down loses nothing."""
+    found = lack_of_fit_detectability(DESIGN_A * 1e-6, coefficients={"x1:x2": 1.0})
+    assert found["noncentrality_matrix"].loc["x1:x2", "x1:x2"] == pytest.approx(4e-24, rel=1e-9)
+
+
+def test_the_examples_run() -> None:
+    finder = doctest.DocTestFinder()
+    runner = doctest.DocTestRunner()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for test in finder.find(design_bias, globs=vars(design_bias)):
+            runner.run(test)
+    assert runner.failures == 0
+    assert runner.tries > 0

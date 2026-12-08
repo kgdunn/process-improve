@@ -48,22 +48,31 @@ edition, Wiley, chapter 13 and Appendix 13B.
 from __future__ import annotations
 
 import itertools
+import math
 import numbers
-from typing import TYPE_CHECKING, Any
+import warnings
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
 
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.evaluate import _CODED_LIMIT_FLOOR
+from process_improve.experiments.factor import DesignResult
 from process_improve.experiments.variance_dispersion import _monomials, _sphere_moments
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 #: The regions whose moments are known exactly.
 REGIONS = ("spherical", "cuboidal")
-#: Most polynomial terms a model may have here, to keep the moment matrices small.
-_MAX_TERMS = 2000
+#: Most entries of the exponent table a moment matrix is built from: its terms squared times the factors.
+_MAX_EXPONENTS = 20_000_000
+#: Decimals a setting is rounded to before distinct design points are counted, as ``evaluate_design`` does.
+_POINT_DECIMALS = 10
+#: A residual column's entries below this fraction of its omitted term's largest value are rounding.
+_ROUNDING = 1e-12
 
 
 def _exponents(n_factors: int, low: int, high: int) -> np.ndarray:
@@ -87,6 +96,9 @@ def _labels(exponents: np.ndarray, names: Sequence[str]) -> list[str]:
             name if power == 1 else f"I({name} ** {power})" for name, power in zip(names, row, strict=True) if power
         ]
         labels.append(":".join(parts) or "Intercept")
+    repeated = sorted({label for label in labels if labels.count(label) > 1})
+    if repeated:
+        raise ValueError(f"The factors' names {list(names)} give terms of one name, {repeated}; rename the factors.")
     return labels
 
 
@@ -106,10 +118,11 @@ def _check_degrees(n_factors: int, degree: int, true_degree: int | None = None) 
     if true_degree is not None and true_degree <= degree:
         raise ValueError(f"true_degree must be above degree, {degree}; got {true_degree}.")
     highest = max(given)
-    n_terms = len(list(itertools.combinations_with_replacement(range(n_factors + 1), highest)))
-    if n_terms > _MAX_TERMS:
+    n_terms = math.comb(n_factors + highest, highest)
+    if n_terms**2 * n_factors > _MAX_EXPONENTS:
         raise ValueError(
-            f"A polynomial of degree {highest} in {n_factors} factors has {n_terms} terms, more than {_MAX_TERMS}."
+            f"A polynomial of degree {highest} in {n_factors} factors has {n_terms} terms: too many for its moment "
+            f"matrix here ({n_terms}^2 products of {n_factors} exponents, more than {_MAX_EXPONENTS:,})."
         )
 
 
@@ -136,8 +149,8 @@ def region_moments(factors: int | Sequence[str], degree: int, region: str = "sph
     Raises
     ------
     ValueError
-        If the region is unknown, the factors are not distinct names, or the degree is not a
-        whole number of at least 0.
+        If the region is unknown, the factors are not distinct names, the degree is not a whole
+        number of at least 0, or the polynomial has too many terms to compute its moments here.
 
     Examples
     --------
@@ -155,29 +168,46 @@ def region_moments(factors: int | Sequence[str], degree: int, region: str = "sph
     _check_degrees(len(names), degree)
     exponents = _exponents(len(names), 0, degree)
     labels = _labels(exponents, names)
-    pairs = (exponents[:, None, :] + exponents[None, :, :]).reshape(-1, len(names))
-    matrix = _region_averages(pairs, region).reshape(len(labels), len(labels))
-    return pd.DataFrame(matrix, index=labels, columns=labels)
+    return pd.DataFrame(_moment_matrix(exponents, region), index=labels, columns=labels)
+
+
+def _moment_matrix(exponents: np.ndarray, region: str) -> np.ndarray:
+    """Return the region's average of each product of two monomials, a row at a time to keep memory small."""
+    return np.array([_region_averages(row + exponents, region) for row in exponents])
 
 
 def _factor_names(factors: int | Sequence[str]) -> list[str]:
     """Return the factors' names, refusing a count below 1 or names that repeat."""
-    if isinstance(factors, numbers.Integral) and not isinstance(factors, bool):
+    if isinstance(factors, numbers.Integral) and not isinstance(factors, (bool, np.bool_)):
         if factors < 1:
             raise ValueError(f"Give at least one factor; got {factors}.")
         return [f"x{i}" for i in range(1, int(factors) + 1)]
-    names: list = [] if isinstance(factors, (str, bool, int)) else list(factors)
+    names: list = []
+    if not isinstance(factors, (str, bool, np.bool_, numbers.Number)):
+        try:
+            names = list(cast("Iterable[Any]", factors))
+        except TypeError:
+            names = []
     if not names or len(set(names)) != len(names) or not all(isinstance(name, str) for name in names):
         raise ValueError(f"factors must be a number, or distinct names; got {factors!r}.")
     return names
 
 
-def _runs(design: pd.DataFrame, factors: Sequence[str] | None) -> tuple[np.ndarray, list[str]]:
+def _runs(design: pd.DataFrame | DesignResult, factors: Sequence[str] | None) -> tuple[np.ndarray, list[str]]:
     """Return the coded settings of the design's factors, refusing what is not a finite number."""
+    if isinstance(design, DesignResult):  # its coded settings, and its factors
+        design, factors = pd.DataFrame(design.design), list(design.factor_names) if factors is None else factors
+    if isinstance(factors, str):
+        raise TypeError(f"factors must be a list of column names, not the string {factors!r}.")
     names = [c for c in design.columns if c not in RESERVED_COLUMN_NAMES] if factors is None else list(factors)
+    if not all(isinstance(name, str) for name in names):
+        raise ValueError(f"The factors must be columns named by strings; got {names}.")
     missing = [name for name in names if name not in design.columns]
     if missing or not names:
         raise ValueError(f"The design has no column {missing[0]!r}." if missing else "The design has no factors.")
+    flags = [name for name in names if pd.api.types.is_bool_dtype(design[name])]
+    if flags:
+        raise ValueError(f"The factors {flags} hold True and False; give their coded settings as numbers.")
     try:
         x = design[names].to_numpy(dtype=float)
     except (TypeError, ValueError):
@@ -187,13 +217,15 @@ def _runs(design: pd.DataFrame, factors: Sequence[str] | None) -> tuple[np.ndarr
     return x, _factor_names(names)
 
 
-def design_moments(design: pd.DataFrame, degree: int, factors: Sequence[str] | None = None) -> pd.DataFrame:
+def design_moments(
+    design: pd.DataFrame | DesignResult, degree: int, factors: Sequence[str] | None = None
+) -> pd.DataFrame:
     r"""Return the moment matrix of a design, :math:`X^\top X / N`, for the polynomial of a degree.
 
     Parameters
     ----------
-    design : pandas.DataFrame
-        The runs, in coded units.
+    design : pandas.DataFrame or DesignResult
+        The runs, in coded units; a ``DesignResult`` gives its coded settings.
     degree : int
         The highest degree of a term.
     factors : sequence of str or None, default None
@@ -207,8 +239,10 @@ def design_moments(design: pd.DataFrame, degree: int, factors: Sequence[str] | N
     Raises
     ------
     ValueError
-        If a factor is missing or holds a value that is not a finite number, or the degree is not
-        a whole number of at least 0.
+        If a factor is missing or holds a value that is not a finite number, the degree is not a
+        whole number of at least 0, or the polynomial has too many terms to compute its moments.
+    TypeError
+        If ``factors`` is one string.
 
     Examples
     --------
@@ -229,7 +263,7 @@ def design_moments(design: pd.DataFrame, degree: int, factors: Sequence[str] | N
 
 
 def _split_models(
-    design: pd.DataFrame, degree: int, true_degree: int, factors: Sequence[str] | None
+    design: pd.DataFrame | DesignResult, degree: int, true_degree: int, factors: Sequence[str] | None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str], list[str], list[str]]:
     """Return the runs, the exponents of the fitted and omitted terms, and their labels."""
     x, names = _runs(design, factors)
@@ -259,7 +293,7 @@ def _omitted_coefficients(coefficients: Mapping[str, float] | None, labels: list
 
 
 def integrated_bias(
-    design: pd.DataFrame,
+    design: pd.DataFrame | DesignResult,
     degree: int = 1,
     true_degree: int = 2,
     region: str = "spherical",
@@ -276,8 +310,8 @@ def integrated_bias(
 
     Parameters
     ----------
-    design : pandas.DataFrame
-        The runs, in coded units.
+    design : pandas.DataFrame or DesignResult
+        The runs, in coded units; a ``DesignResult`` gives its coded settings.
     degree : int, default 1
         The degree of the fitted polynomial.
     true_degree : int, default 2
@@ -299,7 +333,10 @@ def integrated_bias(
         - ``fitted_terms`` and ``omitted_terms``: the terms of :math:`x_1` and :math:`x_2`.
         - ``alias_matrix``: :math:`A = M_{11}^{-1} M_{12}`, the design's, a DataFrame.
         - ``region_alias_matrix``: :math:`\mu_{11}^{-1}\mu_{12}`, the alias matrix an all-bias design has.
-        - ``all_bias``: whether the two are equal, so that :math:`B` is the smallest any design gives.
+        - ``all_bias``: whether the two are equal (to 1e-9), so that :math:`B` is the smallest any
+          design gives.
+        - ``all_bias_distance``: the largest difference between their entries, for a design whose
+          settings are rounded (a design printed to six digits is about 1e-6 from all-bias).
         - ``bias_matrix``: :math:`A^\top \mu_{11} A - \mu_{12}^\top A - A^\top \mu_{12} + \mu_{22}`, so
           that :math:`B = \alpha_2^\top` ``bias_matrix`` :math:`\alpha_2`.
         - With ``coefficients``: ``squared_bias``, :math:`B`, and ``mean_squared_error``, :math:`M = V + B`.
@@ -310,6 +347,13 @@ def integrated_bias(
         If the degrees are not whole numbers with ``true_degree`` above ``degree``, the design
         cannot fit the fitted polynomial, the region is unknown, a coefficient names a term that is
         not omitted, or ``sigma`` is not positive.
+    TypeError
+        If ``factors`` is one string.
+
+    Warns
+    -----
+    UserWarning
+        When a setting lies far outside the coded region, as settings in actual units do.
 
     Examples
     --------
@@ -328,13 +372,18 @@ def integrated_bias(
     if not (isinstance(sigma, numbers.Real) and not isinstance(sigma, bool) and np.isfinite(sigma) and sigma > 0):
         raise ValueError(f"sigma must be a positive number; got {sigma!r}.")
     x, fitted, omitted, names, fitted_labels, omitted_labels = _split_models(design, degree, true_degree, factors)
+    if np.abs(x).max() > max(_CODED_LIMIT_FLOOR, 2 ** (len(names) / 4), np.sqrt(len(names))):
+        warnings.warn(
+            f"integrated_bias expects settings in coded units, where the region is, but a setting reaches "
+            f"|x| = {np.abs(x).max():g}. Pass the DesignResult, or code the columns first.",
+            category=UserWarning,
+            stacklevel=user_stacklevel(),
+        )
     beta = _omitted_coefficients(coefficients, omitted_labels)
     x1, x2 = _monomials(x, fitted), _monomials(x, omitted)
     n_runs = len(x)
     m11, m12 = x1.T @ x1 / n_runs, x1.T @ x2 / n_runs
-    every = np.vstack([fitted, omitted])
-    mu = _region_averages((every[:, None, :] + every[None, :, :]).reshape(-1, len(names)), region)
-    mu = mu.reshape(len(every), len(every))
+    mu = _moment_matrix(np.vstack([fitted, omitted]), region)
     p1 = len(fitted)
     mu11, mu12, mu22 = mu[:p1, :p1], mu[:p1, p1:], mu[p1:, p1:]
     alias = np.linalg.solve(m11, m12)
@@ -347,6 +396,7 @@ def integrated_bias(
         "alias_matrix": pd.DataFrame(alias, index=fitted_labels, columns=omitted_labels),
         "region_alias_matrix": pd.DataFrame(region_alias, index=fitted_labels, columns=omitted_labels),
         "all_bias": bool(np.allclose(alias, region_alias, rtol=1e-9, atol=1e-9)),
+        "all_bias_distance": float(np.abs(alias - region_alias).max(initial=0.0)),
         "bias_matrix": pd.DataFrame((bias + bias.T) / 2, index=omitted_labels, columns=omitted_labels),
     }
     if beta is not None:
@@ -357,7 +407,7 @@ def integrated_bias(
 
 
 def lack_of_fit_detectability(
-    design: pd.DataFrame,
+    design: pd.DataFrame | DesignResult,
     degree: int = 1,
     true_degree: int = 2,
     *,
@@ -374,8 +424,8 @@ def lack_of_fit_detectability(
 
     Parameters
     ----------
-    design : pandas.DataFrame
-        The runs, in coded units.
+    design : pandas.DataFrame or DesignResult
+        The runs, in coded units; a ``DesignResult`` gives its coded settings.
     degree : int, default 1
         The degree of the fitted polynomial.
     true_degree : int, default 2
@@ -402,6 +452,8 @@ def lack_of_fit_detectability(
     ------
     ValueError
         As :func:`integrated_bias`.
+    TypeError
+        If ``factors`` is one string.
 
     Examples
     --------
@@ -419,9 +471,9 @@ def lack_of_fit_detectability(
     beta = _omitted_coefficients(coefficients, omitted_labels)
     x1, x2 = _monomials(x, fitted), _monomials(x, omitted)
     residual = x2 - x1 @ np.linalg.lstsq(x1, x2, rcond=None)[0]
-    residual[np.abs(residual) < 1e-12 * max(1.0, float(np.abs(x2).max()))] = 0.0  # rounding, where the fit is exact
+    residual[np.abs(residual) < _ROUNDING * np.abs(x2).max(axis=0)] = 0.0  # rounding, where the fit is exact
     noncentrality = residual.T @ residual
-    df = len(np.unique(x, axis=0)) - len(fitted)
+    df = len(np.unique(np.round(x, _POINT_DECIMALS) + 0.0, axis=0)) - len(fitted)
     found: dict[str, Any] = {
         "residual_columns": pd.DataFrame(residual, index=design.index, columns=omitted_labels),
         "noncentrality_matrix": pd.DataFrame(noncentrality, index=omitted_labels, columns=omitted_labels),
