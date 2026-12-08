@@ -9,7 +9,8 @@ that out from a fitted model:
 - :func:`steepest_path` steps along the steepest ascent (or descent) as sources set it out: a round
   amount of one leading factor, in its own units, with the other factors in proportion to the slopes,
   turning along each linear limit it meets;
-- :func:`next_design` centers a new design on a step of that path, each factor's range kept or rescaled.
+- :func:`next_design` centers a new design on a step of that path, each factor's range kept or rescaled;
+- :func:`locate_on_path` finds where a run sits on the path, and how far from it.
 """
 
 from __future__ import annotations
@@ -105,11 +106,14 @@ def steepest_path(
         ``"maximize"`` follows the steepest ascent, ``"minimize"`` the steepest descent.
     constraints : list of str or None
         Linear limits the path may not cross, in the same units as ``step``, as
-        ``"4*X1 + 5*X2 + 6*X3 <= 371"`` or ``"X1 + X2 + X3 >= 26.4"``. Where the path meets
-        one, it turns along it: its direction is the gradient less the part that would cross
-        the limits it is on (Box and Draper, 2007, Sections 6.5 and 19.6), and it goes on to
-        the next limit. It stops where no direction within the limits has a positive slope along
-        that gradient; with curvature in the model, the response may still improve beyond there.
+        ``"4*X1 + 5*X2 + 6*X3 <= 371"`` or ``"X1 + X2 + X3 >= 26.4"``. An equality, as
+        ``"X1 + X2 + X3 == 1"`` for the proportions of a mixture, holds the whole path on its plane:
+        the base must be on it, and the path follows the gradient less its part across the plane.
+        Where the path meets an inequality, it turns along it: its direction is the gradient less
+        the part that would cross the limits it is on (Box and Draper, 2007, Sections 6.5 and
+        19.6), and it goes on to the next limit. It stops where no direction within the limits has
+        a positive slope along that gradient; with curvature in the model, the response may still
+        improve beyond there.
         The steps keep their length along the turns; the lead factor of ``{lead: amount}``
         moves ``amount`` a step on the first leg only.
 
@@ -303,6 +307,82 @@ def next_design(
     return generate_design(factors, **design)
 
 
+def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, Any]:
+    """Return where a run sits on a path of steepest ascent, and how far it is from the path (#798).
+
+    Sources run settings on the path and later read them back as "runs 8 to 10 lie on the path",
+    or ask whether a proposed run is on it. The run's nearest point on the path answers both: how
+    far the run is from it, in coded units, and which step of the path that point is.
+
+    Parameters
+    ----------
+    path : dict
+        A path from :func:`steepest_path`. Its legs go on past its last step, as the path does.
+    run : dict
+        A setting of every factor of the path, in its own units (actual units when the path has the
+        coding, else coded units).
+
+    Returns
+    -------
+    dict
+        - ``distance``: from the run to its nearest point on the path, in coded units; 0 for a run
+          on the path.
+        - ``nearest``: that point, ``coded`` and, with the coding, ``actual``.
+        - ``leg`` and ``theta``: the leg the point is on, and its multiple there, as the path's
+          ``steps`` give them (on the first leg, the multiple of the gradient).
+        - ``step``: the point's distance along the path from the base, in steps: 2.0 is step 2, and
+          a fraction lies between two steps.
+
+    Raises
+    ------
+    ValueError
+        If ``run`` leaves out a factor of the path or names one the path does not hold.
+
+    Examples
+    --------
+    >>> from process_improve.experiments import locate_on_path, steepest_path
+    >>> model = {
+    ...     "coefficients": [
+    ...         {"term": "Intercept", "coefficient": 40.0},
+    ...         {"term": "A", "coefficient": 2.0},
+    ...         {"term": "B", "coefficient": 1.0},
+    ...     ],
+    ...     "factor_names": ["A", "B"],
+    ...     "factor_coding": {"A": {"low": 100, "high": 120}, "B": {"low": 1, "high": 3}},
+    ... }
+    >>> path = steepest_path(model, step={"A": 10}, n_steps=3)
+    >>> on = locate_on_path(path, {"A": 130, "B": 3.0})
+    >>> round(on["step"], 3), round(on["distance"], 3)
+    (2.0, 0.0)
+    >>> off = locate_on_path(path, {"A": 130, "B": 3.5})
+    >>> round(off["step"], 3), round(off["distance"], 3), off["nearest"]["actual"]
+    (2.2, 0.447, {'A': 132.0, 'B': 3.1})
+    """
+    names = list(path["gradient"])
+    missing = [name for name in names if name not in run]
+    if missing:
+        raise ValueError(f"run leaves out {missing}: give a setting of every factor of the path, {names}.")
+    ranges = path.get("factor_ranges") or {}
+    at = _coded(run, names, ranges)
+    best: tuple[float, int, float, np.ndarray, float] | None = None
+    along = 0.0  # the length of the path before each leg
+    for index, leg in enumerate(path["legs"]):
+        start, direction = (np.array([leg[key]["coded"][name] for name in names]) for key in ("start", "direction"))
+        end = math.inf if leg["theta_end"] is None else leg["theta_end"]
+        theta = float(np.clip((at - start) @ direction / (direction @ direction), 0.0, end))
+        nearest = start + theta * direction
+        distance = float(np.linalg.norm(at - nearest))
+        size = float(np.linalg.norm(direction))
+        if best is None or distance < best[0]:
+            best = (distance, index, theta, nearest, along + theta * size)
+        if leg["theta_end"] is not None:
+            along += leg["theta_end"] * size
+    distance, index, theta, nearest, length = cast("tuple[float, int, float, np.ndarray, float]", best)
+    coded = dict(zip(names, map(float, nearest), strict=True))
+    point = {"coded": coded, "actual": _coded_to_actual(coded, ranges)} if ranges else {"coded": coded}
+    return {"distance": distance, "nearest": point, "leg": index, "theta": theta, "step": length / path["step_size"]}
+
+
 def _limits(
     constraints: list[str], names: list[str], ranges: Mapping[str, Mapping[str, float]]
 ) -> tuple[list[str], np.ndarray, np.ndarray]:
@@ -315,7 +395,8 @@ def _limits(
         name: (float(ranges[name]["low"]), float(ranges[name]["high"])) if name in ranges else (-1.0, 1.0)
         for name in names
     }
-    region = DesignRegion([Factor(name=name, low=low, high=high) for name, (low, high) in ends.items()], constraints)
+    factors = [Factor(name=name, low=low, high=high) for name, (low, high) in ends.items()]
+    region = DesignRegion(factors, [_two_sided(text) for text in constraints])
     centre = np.array([(low + high) / 2.0 for low, high in ends.values()])
     half = np.array([(high - low) / 2.0 for low, high in ends.values()])
     texts, normals, bounds = [], [], []
@@ -332,6 +413,20 @@ def _limits(
                 normals.append(sign * actual * half)
                 bounds.append(sign * (bound - actual @ centre))
     return texts, np.reshape(normals, (len(normals), len(names))), np.array(bounds)
+
+
+def _two_sided(text: str) -> str:
+    """Return an equality ``L == R`` as the limit ``0 <= (L) - (R) <= 0``, which a region takes; others as they are.
+
+    The path then holds both sides of the equality from its base on, so it never leaves its plane.
+    """
+    try:
+        body = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        return text  # the region says what is wrong with it
+    if isinstance(body, ast.Compare) and len(body.ops) == 1 and isinstance(body.ops[0], ast.Eq):
+        return f"0 <= ({ast.unparse(body.left)}) - ({ast.unparse(body.comparators[0])}) <= 0"
+    return text
 
 
 def _linear_by_its_syntax(text: str) -> bool:
@@ -357,7 +452,7 @@ def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.nd
         # A limit the last leg met is on, whatever the rounding of the step that reached it left in its slack.
         on = met | (np.abs(slack) <= _ON_LIMIT * (1.0 + np.abs(room) + np.linalg.norm(at)))
         if not legs and np.any(slack[~on] < 0):
-            raise ValueError("The base of the path breaks a limit; start it inside them.")
+            raise ValueError("The base of the path breaks a limit; start it inside them, and on each equality.")
         multiples = nnls(units[on].T, way)[0] if on.any() else np.zeros(0)
         direction = way - units[on].T @ multiples
         if np.linalg.norm(direction) <= _NO_SLOPE * np.linalg.norm(way):

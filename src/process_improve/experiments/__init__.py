@@ -100,7 +100,12 @@ if TYPE_CHECKING:
         constraint_through_cuts,
         separating_constraint,
     )
-    from process_improve.experiments.sequential import NoSteepestDirectionError, next_design, steepest_path
+    from process_improve.experiments.sequential import (
+        NoSteepestDirectionError,
+        locate_on_path,
+        next_design,
+        steepest_path,
+    )
     from process_improve.experiments.simulate import simulate_design_performance
     from process_improve.experiments.simulations import grocery, manufacture, popcorn
     from process_improve.experiments.strategy import recommend_strategy
@@ -190,7 +195,7 @@ _WHERE = {
     "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
-    "sequential": ("next_design", "NoSteepestDirectionError", "steepest_path"),
+    "sequential": ("locate_on_path", "next_design", "NoSteepestDirectionError", "steepest_path"),
     "simulate": ("simulate_design_performance",),
     "simulations": ("grocery", "manufacture", "popcorn"),
     "strategy": ("recommend_strategy",),
@@ -318,6 +323,7 @@ __all__ = [
     "is_omars",
     "least_squares_means",
     "lm",
+    "locate_on_path",
     "main_effects_plot",
     "manufacture",
     "marginal_means_prediction",

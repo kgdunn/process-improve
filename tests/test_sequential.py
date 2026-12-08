@@ -10,7 +10,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import NoSteepestDirectionError, analyze_experiment, next_design, steepest_path
+from process_improve.experiments import (
+    NoSteepestDirectionError,
+    analyze_experiment,
+    locate_on_path,
+    next_design,
+    steepest_path,
+)
 from process_improve.experiments.optimization import optimize_responses
 
 #: Davies (1956), Table 11-21: a 2^(5-2) with x4 = x1x2x3 and x5 = -x2x3, in coded units, and the yields (%).
@@ -332,6 +338,102 @@ class TestSteepestPathAlongLimits:
         path = steepest_path(model, 0.5, 5, constraints=["2*C <= A", "A + B >= 0", "A + B - C <= 1"])
         assert len(path["legs"]) == 2
         assert list(path["end"]["actual"].values()) == pytest.approx([-2.0, 2.0, -1.0], abs=1e-9)
+
+    def test_an_equality_holds_the_path_on_its_plane(self) -> None:
+        """A mixture's proportions add to 1: the path takes the gradient less its part across that plane."""
+        model = _model({"x1": 3.0, "x2": 1.0, "x3": -1.0})
+        base = {"x1": 0.2, "x2": 0.3, "x3": 0.5}
+        path = steepest_path(model, 0.5, 6, base=base, constraints=["x1 + x2 + x3 == 1", "x3 >= 0"])
+        first, second = path["legs"]
+        # The gradient (3, 1, -1) less its mean, 1, on every factor.
+        assert first["direction"]["coded"] == pytest.approx({"x1": 2.0, "x2": 0.0, "x3": -2.0})
+        assert [limit["limit"] for limit in first["limits"]] == ["x1 + x2 + x3 == 1"]
+        assert first["meets"] == ["x3 >= 0"]
+        assert [limit["limit"] for limit in second["limits"]] == ["x1 + x2 + x3 == 1", "x3 >= 0"]
+        assert second["direction"]["coded"] == pytest.approx({"x1": 1.0, "x2": -1.0, "x3": 0.0}, abs=1e-12)
+        assert [sum(row["coded"].values()) for row in path["steps"]] == pytest.approx([1.0] * 7)
+
+    def test_an_equality_in_actual_units_holds_the_actual_total(self) -> None:
+        model = _model({"A": 2.0, "B": 1.0}, {"A": (10, 30), "B": (20, 60)})
+        path = steepest_path(model, {"A": 5}, 3, base={"A": 20, "B": 40}, constraints=["A + B == 60"])
+        actual = np.array([list(row["actual"].values()) for row in path["steps"]])
+        assert actual == pytest.approx(np.array([[20.0 + 5 * k, 40.0 - 5 * k] for k in range(4)]))
+        # In coded units the plane is 10 A + 20 B = 0: the path takes (2, 1) less 40/500 of that normal.
+        (leg,) = path["legs"]
+        assert leg["limits"][0]["normal"] == pytest.approx({"A": 10.0, "B": 20.0})
+        assert leg["direction"]["coded"] == pytest.approx({"A": 1.2, "B": -0.6})
+
+    @pytest.mark.parametrize(
+        ("constraints", "base", "message"),
+        [
+            (["A + B == 1"], None, "breaks a limit; start it inside them, and on each equality"),
+            (["2*A == B + 1"], {"A": 1.0, "B": 1.0}, "no direction within them follows the gradient"),
+            (["A == B == 1"], None, "only <, <=, >, >= are supported"),
+            (["A = 1"], None, "not a valid expression"),
+        ],
+    )
+    def test_equalities_the_path_cannot_take_are_refused(
+        self, constraints: list[str], base: dict | None, message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            steepest_path(_model({"A": 2.0, "B": -1.0}), base=base, constraints=constraints)
+
+    def test_an_equality_linear_over_the_ranges_only_is_refused(self) -> None:
+        model = _model({"A": -2.0, "B": 1.0}, {"A": (1, 3), "B": (0, 1)})
+        with pytest.raises(ValueError, match=r"linear limits only; 'abs\(A\) == 2'"):
+            steepest_path(model, base={"A": 2}, constraints=["abs(A) == 2"])
+
+
+class TestLocateOnPath:
+    def test_box_draper_second_stage_runs_lie_on_the_path(self) -> None:
+        """Box and Draper's answer (pp. 655-656): the six second-stage runs are on the path, at these theta."""
+        corners = pd.DataFrame(
+            {"X1": [80, 100, 80, 100, 90], "X2": [10, 10, 30, 30, 20], "y": [11.0, 0.0, 29.0, 6.0, 12.0]}
+        )
+        model = analyze_experiment(corners, response_column="y", model="X1 + X2", analysis_type="coefficients")
+        path = steepest_path(model, 0.5, 1)
+        runs = [(64.5, 38), (47.5, 50), (39, 56), (30.5, 62), (43.25, 53), (34.75, 59)]
+        for (x1, x2), theta in zip(runs, [0.3, 0.5, 0.6, 0.7, 0.55, 0.65], strict=True):
+            found = locate_on_path(path, {"X1": x1, "X2": x2})
+            assert found["distance"] == pytest.approx(0.0, abs=1e-9)
+            assert (found["leg"], found["theta"]) == (0, pytest.approx(theta))
+            assert found["nearest"]["actual"] == pytest.approx({"X1": x1, "X2": x2})
+
+    def test_every_step_of_a_turning_path_is_found_at_its_step(self) -> None:
+        path = steepest_path(_EXERCISE_6_4, 0.1, 40, constraints=["X1 + X2 + X3 >= 26.4", "X3 <= 8"])
+        for row in path["steps"]:
+            found = locate_on_path(path, row["actual"])
+            assert found["distance"] == pytest.approx(0.0, abs=1e-9)
+            assert (found["leg"], found["theta"]) == (row["leg"], pytest.approx(row["theta"]))
+            assert found["step"] == pytest.approx(row["step"])
+
+    def test_a_run_off_the_path_is_found_nearest_to_its_closest_point(self) -> None:
+        """The quiz's run (-1, -1) is not on the path of 84.2 + 3.25 x_A + 1.25 x_B: the base is its nearest point."""
+        path = steepest_path(_model({"A": 3.25, "B": 1.25}), 1.0, 3)
+        behind = locate_on_path(path, {"A": -1, "B": -1})
+        assert behind["distance"] == pytest.approx(math.sqrt(2))
+        assert (behind["leg"], behind["theta"], behind["step"]) == (0, 0.0, 0.0)
+        assert behind["nearest"] == {"coded": {"A": 0.0, "B": 0.0}}
+        # Two units along A, the path is at B = 2 x 1.25 / 3.25 = 0.77, so a run at B = 1 is 0.21 from it.
+        beside = locate_on_path(path, {"A": 2, "B": 1})
+        assert beside["distance"] == pytest.approx(abs(1 - 2 * 1.25 / 3.25) * 3.25 / math.hypot(3.25, 1.25))
+
+    def test_a_run_past_the_end_of_a_path_that_stops_is_nearest_its_end(self) -> None:
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 10, constraints=["A <= 1", "B <= 1"])
+        found = locate_on_path(path, {"A": 3, "B": 3})
+        assert found["nearest"] == path["end"]
+        assert found["leg"] == 1
+        assert found["distance"] == pytest.approx(math.sqrt(8))
+        assert found["step"] == pytest.approx((math.hypot(1, 0.5) + 0.5) / 0.5)
+
+    @pytest.mark.parametrize(
+        ("run", "message"),
+        [({"A": 1}, r"run leaves out \['B'\]"), ({"A": 1, "B": 0, "C": 2}, r"base names \['C'\]")],
+    )
+    def test_a_run_that_is_not_a_setting_of_the_path_s_factors_is_refused(self, run: dict, message: str) -> None:
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.5, 2)
+        with pytest.raises(ValueError, match=message):
+            locate_on_path(path, run)
 
 
 class TestNextDesign:
