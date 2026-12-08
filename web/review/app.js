@@ -17,7 +17,7 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
-import { codeOf, endingName, pareto, summary, toolName } from "./counts.js";
+import { codeOf, dayOf, endingName, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
@@ -304,11 +304,17 @@ function drawPareto(table, rows, name, link = () => null) {
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: how many reports, and the two charts of the calls. */
+/** Show what the relay has counted, once it gives its counts: the four numbers, and the two charts of the calls. */
 function drawCounts() {
   const counts = own.info?.counts;
   if (!counts) return;
-  $("counts-said").textContent = summary(counts);
+  const total = ([name, number]) => {
+    const pair = document.createElement("div");
+    pair.append(Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: number }));
+    return pair;
+  };
+  $("counts-totals").replaceChildren(...totals(counts).map(total));
+  Object.assign($("counts-through"), { dateTime: counts.through, textContent: dayOf(counts.through) });
   drawPareto($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
   drawPareto($("counts-endings"), pareto(counts.outcomes), endingName);
   $("counts").hidden = false;

@@ -499,7 +499,7 @@ def ranked(words: Iterable[str]) -> list[list[Any]]:
 def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     """Return what the journal says of the reviews that ended before a day, for the page to draw.
 
-    How many reviews, how many of them passed, the last day counted, and their tool calls ranked by tool and by
+    How many reviews, what they cost in dollars, the last day counted, and their tool calls ranked by tool and by
     how they ended. Each word given is the relay's own (a tool of the build, an outcome, or ``UNKNOWN``), so the
     page shows nothing that a browser sent. A day late, and None until ``COUNTED_FROM`` reviews are counted, so
     that no reader's review can be told apart in what is shown.
@@ -521,7 +521,7 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     return {
         "through": max(each["day"] for each in counted.values()),
         "reviews": len(counted),
-        "passed": sum(each["ended"] == "passed" for each in counted.values()),
+        "dollars": round(sum(each["dollars"] for each in counted.values()), 2),
         "tools": ranked(call["tool"] for call in mine),
         "outcomes": ranked(call["outcome"] for call in mine),
     }

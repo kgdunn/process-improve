@@ -378,8 +378,8 @@ What it keeps, in `/var/lib/factorial-review`:
 - `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
   for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
   the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
-  The page shows its counts to everyone, as two Pareto charts: the reviews, the calls of each tool, and the
-  calls by how they ended. The relay counts the file once a day, takes the reviews that ended before today
+  The page shows its counts to everyone: the reviews and their cost in dollars as numbers, and the calls of
+  each tool and the calls by how they ended as two Pareto charts. The relay counts the file once a day, takes the reviews that ended before today
   (UTC), and gives no counts until there are 5 of them.
 - `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
   ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with

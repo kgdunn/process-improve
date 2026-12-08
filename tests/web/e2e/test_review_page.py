@@ -575,7 +575,8 @@ def counted(desk: SimpleNamespace) -> None:
             {"review": f"r{n}", "step": step, "name": "call", "tool": tool, "outcome": outcome}
             for step, (tool, outcome) in enumerate(calls, 1)
         ]
-        lines += [*steps, {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}"}]
+        end = {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}", "dollars": 0.4012}
+        lines += [*steps, end]
     desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
     desk.relay.counts = ("", None)
 
@@ -585,11 +586,20 @@ def test_what_the_reviewer_has_done_is_two_pareto_charts_and_a_tool_opens_its_co
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
-    said = page.inner_text("#counts-said")
-    assert said.startswith("6 reports reviewed through "), said
-    assert said.endswith(
-        "5 of them ended with a review that passed its checker. The reviewer made 16 calls of the tools."
+    totals = page.eval_on_selector_all(
+        "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
     )
+    assert totals == [
+        ["Reports reviewed", "6"],
+        ["Total cost", "$2.41"],
+        ["Tool calls", "16"],
+        ["Successful results", "13"],
+    ], "four numbers, each with what it counts"
+    number, name = (page.locator(f"#counts-totals {tag}").first.bounding_box()["y"] for tag in ("dd", "dt"))
+    assert number < name, "the number is drawn over its name"
+    assert page.locator("#counts-totals").bounding_box()["y"] < page.locator("#counts-tools").bounding_box()["y"]
+    assert page.get_attribute("#counts-through", "datetime") == "2026-11-25"
+    assert page.inner_text("#counts-through") == "November 25, 2026"
 
     tools = page.evaluate(PARETO, "counts-tools")
     assert [row["cells"] for row in tools] == [

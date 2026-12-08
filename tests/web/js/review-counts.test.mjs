@@ -1,9 +1,9 @@
 // What the reviewer has done so far (web/review/counts.js): the rows of each Pareto chart, what a row is called,
-// where a tool's code is, and the sentence over the charts.
+// where a tool's code is, and the four numbers over the charts.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { REPOSITORY, ROWS_MOST, codeOf, endingName, pareto, summary, toolName } from "../../../web/review/counts.js";
+import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, pareto, toolName, totals } from "../../../web/review/counts.js";
 import { STATES } from "../../../web/review/steps.js";
 
 describe("the rows of a Pareto chart", () => {
@@ -65,9 +65,18 @@ describe("where a tool's code is", () => {
   });
 });
 
-describe("the sentence over the charts", () => {
-  test("how many reports, through which day, how many passed, and how many calls", () => {
-    const counts = { reviews: 1200, passed: 1100, through: "2026-10-17", tools: [["evaluate_design", 9000], ["analyze_experiment", 500]] };
-    assert.equal(summary(counts, "en-GB"), "1,200 reports reviewed through 17 October 2026. 1,100 of them ended with a review that passed its checker. The reviewer made 9,500 calls of the tools.");
+describe("the four numbers over the charts", () => {
+  const counts = { reviews: 1200, dollars: 512.4, through: "2026-10-17", outcomes: [["ok", 9000], ["refused", 400], ["crashed", 100]] };
+
+  test("the reports, their cost in dollars, the tool calls, and the calls that ended well", () => {
+    assert.deepEqual(totals(counts, "en-US"), [["Reports reviewed", "1,200"], ["Total cost", "$512.40"], ["Tool calls", "9,500"], ["Successful results", "9,000"]]);
+  });
+
+  test("no call that ended well is zero, and not a gap", () => {
+    assert.deepEqual(totals({ ...counts, outcomes: [["crashed", 2]] }, "en-US").slice(2), [["Tool calls", "2"], ["Successful results", "0"]]);
+  });
+
+  test("the last day counted, in words", () => {
+    assert.equal(dayOf(counts.through, "en-GB"), "17 October 2026");
   });
 });

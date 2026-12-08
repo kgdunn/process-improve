@@ -167,14 +167,15 @@ def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
 
 
 # --------------------------------------------------------------------------- the counts the page draws
-def reviewed(name: str, on: str, *calls: tuple[str, str], ended: str = "passed") -> list[str]:
+def reviewed(name: str, on: str, *calls: tuple[str, str], ended: str = "passed", dollars: float = 0.4012) -> list[str]:
     """Return a review's lines of the journal: one for each tool call (its tool, how it ended), and its end."""
     steps = [
         {"review": name, "step": n, "name": "call", "tool": tool, "outcome": outcome}
         for n, (tool, outcome) in enumerate(calls, 1)
     ]
     reads = {"review": name, "step": 0, "name": "spec", "tool": "evaluate_design", "outcome": "ok"}
-    return [json.dumps(line) for line in (reads, *steps, {"review": name, "ended": ended, "day": on})]
+    end = {"review": name, "ended": ended, "day": on, "dollars": dollars}
+    return [json.dumps(line) for line in (reads, *steps, end)]
 
 
 def counts_of(server) -> dict | None:
@@ -184,7 +185,7 @@ def counts_of(server) -> dict | None:
 EARLIER = [
     *reviewed("a", "2026-10-14", ("evaluate_design", "ok"), ("analyze_experiment", "ok")),
     *reviewed("b", "2026-10-15", ("evaluate_design", "ok"), ("evaluate_design", "refused")),
-    *reviewed("c", "2026-10-15", ("analyze_experiment", "crashed"), ended="stopped"),
+    *reviewed("c", "2026-10-15", ("analyze_experiment", "crashed"), ended="stopped", dollars=2.0),
     *reviewed("d", "2026-10-16", ("evaluate_design", "ok"), ("?", "invalid")),
     *reviewed("e", "2026-10-17"),
 ]
@@ -196,10 +197,10 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     assert counts_of(server) == {
         "through": "2026-10-17",
         "reviews": 5,
-        "passed": 4,
+        "dollars": 3.6,
         "tools": [["evaluate_design", 4], ["analyze_experiment", 2], ["?", 1]],
         "outcomes": [["ok", 4], ["crashed", 1], ["invalid", 1], ["refused", 1]],
-    }, "the tool calls of the reviews that ended before today, most first; a line cut short is passed over"
+    }, "the reviews that ended before today: their cost, and their tool calls most first; a cut line is passed over"
 
     with server.journal.open("a", encoding="utf-8") as journal:
         journal.write("\n".join(reviewed("h", "2026-10-18", ("generate_design", "ok"))) + "\n")
@@ -217,7 +218,7 @@ def test_fewer_reviews_than_can_hide_one_are_not_counted(server):
 
 
 def test_a_journal_that_cannot_be_counted_leaves_the_form_open(server, capsys):
-    server.journal.write_text('{"ended": "passed"}\n', encoding="utf-8")
+    server.journal.write_text('{"ended": "passed"}\n', encoding="utf-8")  # an end with no review, day or cost
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
     assert (status, reply["open"], reply["counts"]) == (200, True, None)
     assert "the journal could not be counted (KeyError)" in capsys.readouterr().err

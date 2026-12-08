@@ -169,7 +169,7 @@
        them can be told apart. Each chart is a table, so every bar has its name and its numbers in text. -->
   <section class="review__part" id="counts" aria-labelledby="counts-title" hidden>
     <h2 id="counts-title">What the reviewer has done so far</h2>
-    <p id="counts-said"></p>
+    <dl class="review__totals" id="counts-totals"></dl>
     <div class="review__charts">
       <table class="pareto" id="counts-tools">
         <caption>The tools it called</caption>
@@ -182,8 +182,9 @@
         <tbody></tbody>
       </table>
     </div>
-    <p class="hint">Each chart runs from the most calls to the fewest. A tool's name opens its code. Our server
-      counts each call's tool and how it ended, and nothing that a report holds. The counts are a day behind.</p>
+    <p class="hint">Counted through <time id="counts-through"></time>, a day behind. The cost is what the language
+      model costs us. Each chart runs from the most calls to the fewest. A tool's name opens its code. Our server
+      counts each call's tool and how it ended, and nothing that a report holds.</p>
   </section>
 
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">

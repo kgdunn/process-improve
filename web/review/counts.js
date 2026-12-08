@@ -1,6 +1,6 @@
 // What the reviewer has done so far, apart from the document: the review relay counts its journal once a day (the
-// `counts` it answers with: deploy/factorial/review_relay.py), and the page draws two Pareto charts of them, the
-// tool calls by tool and by how each ended. This module makes the sentence over the charts and each chart's rows.
+// `counts` it answers with: deploy/factorial/review_relay.py), and the page shows four numbers and two Pareto charts
+// of them, the tool calls by tool and by how each ended. This module makes the numbers and each chart's rows.
 // It touches no document, so it is tested under Node.js.
 
 import { STATES } from "./steps.js";
@@ -44,9 +44,19 @@ export function codeOf(code, tool) {
   return where ? `${REPOSITORY}/blob/${code.commit ?? "main"}/${where}` : null;
 }
 
-/** The sentence over the charts: how many reports, through which day, how many passed, and how many calls. */
-export function summary({ reviews, passed, through, tools }, locale) {
-  const day = new Date(`${through}T00:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  const calls = tools.reduce((total, [, count]) => total + count, 0).toLocaleString(locale);
-  return `${reviews.toLocaleString(locale)} reports reviewed through ${day}. ${passed.toLocaleString(locale)} of them ended with a review that passed its checker. The reviewer made ${calls} calls of the tools.`;
+/**
+ * The four numbers over the charts, each as [what it counts, the number]: the reports, what their reviews cost,
+ * the tool calls, and the calls that ended well. The calls are added up from the chart of how they ended.
+ */
+export function totals({ reviews, dollars, outcomes }, locale) {
+  const count = (pairs) => pairs.reduce((total, [, n]) => total + n, 0).toLocaleString(locale);
+  return [
+    ["Reports reviewed", reviews.toLocaleString(locale)],
+    ["Total cost", dollars.toLocaleString(locale, { style: "currency", currency: "USD" })],
+    ["Tool calls", count(outcomes)],
+    ["Successful results", count(outcomes.filter(([outcome]) => outcome === "ok"))],
+  ];
 }
+
+/** The last day the counts hold, in words. */
+export const dayOf = (through, locale) => new Date(`${through}T00:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
