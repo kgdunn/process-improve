@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import doctest
+import importlib
 import itertools
+import warnings
 from fractions import Fraction
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import project_mixture, proportions_to_ratios, ratios_to_proportions
+from process_improve.experiments import (
+    Factor,
+    generate_design,
+    project_mixture,
+    proportions_to_ratios,
+    ratios_to_proportions,
+)
 
 ENAMEL = {"r1": ("x2", "x1"), "r2": ("x2", "x3")}
 
@@ -128,7 +137,9 @@ def test_a_projection_in_percentages() -> None:
         (lattice(3, 2), ["x9"], "drop must name some of the components"),
         (lattice(3, 2), [], "drop must name some of the components"),
         (lattice(3, 2), ["x1", "x2", "x3"], "keep at least one"),
-        (lattice(3, 2) * 2, ["x3"], "must add up to the total, 1.0"),
+        (lattice(3, 2) * 2, ["x3"], "must add up to the total, 1.0: the blend in row 0 adds up to 2"),
+        (lattice(3, 2).rename(columns={"x1": "total"}), ["x3"], "kept component is named 'total'"),
+        (pd.concat([lattice(3, 2), lattice(3, 2)["x1"]], axis=1), ["x3"], r"more than one column named \['x1'\]"),
         (lattice(3, 2).assign(x1=lambda d: d["x1"].where(d.index > 0)), ["x3"], "at least zero"),
     ],
 )
@@ -137,6 +148,55 @@ def test_a_design_that_cannot_be_projected_is_refused(design: pd.DataFrame, drop
         project_mixture(design, drop=drop)
 
 
-def test_drop_is_a_list() -> None:
+def test_drop_is_a_list_and_design_a_data_frame() -> None:
     with pytest.raises(TypeError, match="drop must be a list"):
-        project_mixture(lattice(3, 2), drop="x3")  # type: ignore[arg-type]
+        project_mixture(lattice(3, 2), drop="x3")
+    with pytest.raises(TypeError, match="components must be a list"):
+        project_mixture(lattice(3, 2), drop=["x3"], components=3)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="design must be a DataFrame, not dict"):
+        project_mixture({"x1": [1.0]}, drop=["x1"])  # type: ignore[arg-type]
+    # Any list-like names the components: an Index, a tuple, an array.
+    design = lattice(3, 2)
+    expected = project_mixture(design, drop=["x3"])["runs_per_amount"]
+    for drop in (design.columns[2:], ("x3",), np.array(["x3"])):
+        pd.testing.assert_series_equal(project_mixture(design, drop=drop)["runs_per_amount"], expected)
+
+
+def test_a_generated_design_names_its_components() -> None:
+    """A generated design carries its RunOrder beside the components, which is not one of them."""
+    design = generate_design([Factor(name=n, type="mixture", low=0, high=1) for n in "ABCD"], design_type="mixture")
+    with pytest.raises(ValueError, match=r"name the components with components=\[\.\.\.\]"):
+        project_mixture(design.design, drop=["D"])
+    projected = project_mixture(design.design, drop=["D"], components=list("ABCD"))
+    assert list(projected["amounts"].columns) == ["A", "B", "C", "total"]
+    assert projected["runs_per_amount"].sum() == len(design.design)
+
+
+def test_blends_printed_to_a_few_decimals_project_as_their_exact_lattice() -> None:
+    """Proportions printed to three decimals (1/3 as 0.333) add up to 0.999, as analysis accepts them."""
+    for design, total in ((lattice(4, 3).round(3), 1), ((100 * lattice(4, 3)).round(1), np.int64(100))):
+        counts = project_mixture(design, drop=["x4"], total=total)["runs_per_amount"]
+        found = {Fraction(amount / float(total)).limit_denominator(10): runs for amount, runs in counts.items()}
+        assert found == {Fraction(1): 10, Fraction(2, 3): 6, Fraction(1, 3): 3, Fraction(0): 1}
+
+
+def test_close_amounts_are_one_amount_only_within_the_tolerance_of_the_largest() -> None:
+    """Amounts 0.004 apart do not chain into one: each group spans 1% of the total at most."""
+    design = pd.DataFrame({"a": [1.0, 0.996, 0.992, 0.988], "b": [0.0, 0.004, 0.008, 0.012]})
+    assert project_mixture(design, drop=["b"])["runs_per_amount"].to_dict() == {0.996: 3, 0.988: 1}
+
+
+def test_ratios_far_from_one_do_not_overflow() -> None:
+    definition = {"a": ("x1", "x2"), "b": ("x2", "x3"), "c": ("x3", "x4")}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        blends = ratios_to_proportions(pd.DataFrame({"a": [1e-110], "b": [1e-110], "c": [1e-110]}), definition)
+    # x4 = 1, x3 = 1e-110, x2 = 1e-220; x1 = 1e-330 is below the smallest float, so 0.
+    np.testing.assert_allclose(blends.to_numpy(), [[0.0, 1e-220, 1e-110, 1.0]], rtol=1e-9)
+    assert ratios_to_proportions(pd.DataFrame({"a": [], "b": [], "c": []}), definition).shape == (0, 4)
+
+
+def test_the_examples_in_the_docstrings_print_what_they_show() -> None:
+    result = doctest.testmod(importlib.import_module("process_improve.experiments.mixture_conversions"), report=False)
+    assert result.attempted > 0
+    assert result.failed == 0

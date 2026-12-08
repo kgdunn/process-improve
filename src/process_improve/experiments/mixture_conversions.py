@@ -35,14 +35,18 @@ The enamel of Box and Draper (2007), Section 18.2: :math:`r_1 = x_2 / x_1 = 0.75
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+import numbers
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-#: How far a blend's components may add up from the total and still be a blend.
-_TOTAL_TOLERANCE = 1e-6
+from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
+
+#: A kept amount this small, as a fraction of the total, is none: the blend of the kept components is undefined.
+_NO_AMOUNT = 1e-9
 
 
 def ratios_to_proportions(
@@ -89,19 +93,21 @@ def ratios_to_proportions(
     [{'x2': 0.273, 'x1': 0.364, 'x3': 0.364}]
     """
     components, order = _linked(definition)
-    _check_total(total)
+    total = _check_total(total)
     values = _columns(ratios, list(definition), "ratios")
     if not (np.isfinite(values).all() and (values > 0).all()):
         raise ValueError("Every ratio must be a finite number above zero.")
-    by_name = dict(zip(definition, values.T, strict=True))
-    amounts = {components[0]: np.ones(len(values))}
+    by_name = dict(zip(definition, np.log(values).T, strict=True))
+    # In logarithms, so that a chain of very small or very large ratios does not overflow.
+    logs = {components[0]: np.zeros(len(values))}
     for name in order:
         numerator, denominator = definition[name]
-        if numerator in amounts:
-            amounts[denominator] = amounts[numerator] / by_name[name]
+        if numerator in logs:
+            logs[denominator] = logs[numerator] - by_name[name]
         else:
-            amounts[numerator] = amounts[denominator] * by_name[name]
-    found = np.column_stack([amounts[c] for c in components])
+            logs[numerator] = logs[denominator] + by_name[name]
+    found = np.column_stack([logs[c] for c in components])
+    found = np.exp(found - found.max(axis=1, keepdims=True, initial=-np.inf))
     return pd.DataFrame(total * found / found.sum(axis=1, keepdims=True), index=ratios.index, columns=components)
 
 
@@ -119,7 +125,9 @@ def proportions_to_ratios(blends: pd.DataFrame, definition: Mapping[str, tuple[s
     Returns
     -------
     pandas.DataFrame
-        One row per blend, with the index of ``blends``, and one column per ratio.
+        One row per blend, with the index of ``blends``, and one column per ratio. A numerator of
+        zero gives a ratio of zero, which :func:`ratios_to_proportions` does not take: a blend on
+        the boundary of the simplex does not convert back.
 
     Raises
     ------
@@ -153,18 +161,23 @@ def proportions_to_ratios(blends: pd.DataFrame, definition: Mapping[str, tuple[s
     return pd.DataFrame(found, index=blends.index)
 
 
-def project_mixture(design: pd.DataFrame, drop: Sequence[str], total: float = 1.0) -> dict[str, Any]:
+def project_mixture(
+    design: pd.DataFrame, drop: Iterable[str], total: float = 1.0, *, components: Iterable[str] | None = None
+) -> dict[str, Any]:
     """Leave components out of a mixture design, and return the design in the amounts of those kept.
 
     Parameters
     ----------
     design : pandas.DataFrame
-        One row per blend and one column per component, each blend's components adding up to
-        ``total``.
-    drop : sequence of str
+        One row per blend, with a column for each component, each blend's components adding up to
+        ``total`` to within 1% of it (proportions printed to three decimals add up to 0.999).
+    drop : list of str
         The components to leave out. At least one component is kept.
     total : float, default 1.0
         What the components of a blend add up to: 1 for proportions, 100 for percentages.
+    components : list of str or None
+        The columns of ``design`` that are the components; by default every column. Name them
+        when ``design`` holds other columns, such as the ``RunOrder`` of a generated design.
 
     Returns
     -------
@@ -174,17 +187,22 @@ def project_mixture(design: pd.DataFrame, drop: Sequence[str], total: float = 1.
             their sum.
         ``"blends"``
             A DataFrame with each kept component as a proportion of the kept amount, so that each
-            row adds up to ``total``; a row is missing where the kept amount is zero.
+            row adds up to ``total``; a row is missing (NaN) where the kept amount is zero, below
+            ``1e-9 * total``.
         ``"runs_per_amount"``
-            A Series of the number of runs at each total amount, from the largest amount.
+            A Series of the number of runs at each total amount, from the largest amount. Amounts
+            within 1% of the total of the largest in their group are one amount, given as their
+            median, as the check that each blend adds up to ``total`` allows.
 
     Raises
     ------
     ValueError
-        If ``drop`` names a component that is not a column, names none, or leaves none, or a blend
-        has a component that is negative or missing, or components that do not add up to ``total``.
+        If ``drop`` names a component that is not one of ``components``, names none, or leaves none;
+        a kept component is named ``"total"``; a component is not a column of ``design`` or does not
+        hold numbers; a blend has a component that is negative or missing, or components that do
+        not add up to ``total``; or ``total`` is not a finite number above zero.
     TypeError
-        If ``design`` is not a DataFrame, or ``drop`` is not a list.
+        If ``design`` is not a DataFrame, or ``drop`` or ``components`` is a string or not a list.
 
     Examples
     --------
@@ -198,25 +216,46 @@ def project_mixture(design: pd.DataFrame, drop: Sequence[str], total: float = 1.
     >>> project_mixture(lattice, drop=["c"])["runs_per_amount"].to_dict()
     {1.0: 3, 0.5: 2, 0.0: 1}
     """
-    _check_total(total)
-    if isinstance(drop, str) or not isinstance(drop, Sequence):
-        raise TypeError(f"drop must be a list of the components to leave out, not {drop!r}.")
-    unknown = [name for name in drop if name not in design.columns]
-    kept = [name for name in design.columns if name not in drop]
-    if unknown or not drop or not kept:
-        raise ValueError(
-            f"drop must name some of the components {list(design.columns)} and keep at least one; got {list(drop)}."
-        )
-    values = _columns(design, list(design.columns), "design")
+    if not isinstance(design, pd.DataFrame):
+        raise TypeError(f"design must be a DataFrame, not {type(design).__name__}.")
+    total = _check_total(total)
+    names = list(design.columns) if components is None else _names(components, "components")
+    left_out = _names(drop, "drop")
+    unknown = [name for name in left_out if name not in names]
+    kept = [name for name in names if name not in left_out]
+    if unknown or not left_out or not kept:
+        raise ValueError(f"drop must name some of the components {names} and keep at least one; got {left_out}.")
+    if "total" in kept:
+        raise ValueError("A kept component is named 'total', the name of the kept amount's column; rename it.")
+    values = _columns(design, names, "design")
     if not (np.isfinite(values).all() and (values >= 0).all()):
         raise ValueError("Every component of a blend must be a finite number of at least zero.")
-    if not np.allclose(values.sum(axis=1), total, rtol=0, atol=_TOTAL_TOLERANCE * total):
-        raise ValueError(f"The components of each blend of design must add up to the total, {total}.")
+    sums = values.sum(axis=1)
+    off = np.flatnonzero(np.abs(sums - total) > BLEND_SUM_TOLERANCE * total)
+    if off.size:
+        raise ValueError(
+            f"The components {names} of each blend of design must add up to the total, {total}: the blend in "
+            f"row {design.index[off[0]]!r} adds up to {sums[off[0]]:g}. If design holds columns that are not "
+            "components, name the components with components=[...]."
+        )
     amounts = design[kept].astype(float)
     kept_total = amounts.sum(axis=1)
-    blends = total * amounts.div(kept_total.where(kept_total > _TOTAL_TOLERANCE * total), axis=0)
-    levels = kept_total.round(9).value_counts().sort_index(ascending=False).rename("runs").rename_axis("total")
+    blends = total * amounts.div(kept_total.where(kept_total > _NO_AMOUNT * total), axis=0)
+    levels = _runs_per_amount(kept_total.to_numpy(), BLEND_SUM_TOLERANCE * total)
     return {"amounts": amounts.assign(total=kept_total), "blends": blends, "runs_per_amount": levels}
+
+
+def _runs_per_amount(amounts: np.ndarray, tolerance: float) -> pd.Series:
+    """Return the number of runs at each amount, from the largest, with amounts within ``tolerance`` as one."""
+    groups: list[list[float]] = []
+    for amount in np.sort(amounts)[::-1]:
+        # Measured from the largest amount of the group, so a run of close amounts does not chain into one.
+        if groups and groups[-1][0] - amount <= tolerance:
+            groups[-1].append(float(amount))
+        else:
+            groups.append([float(amount)])
+    index = pd.Index([float(np.median(group)) for group in groups], name="total")
+    return pd.Series([len(group) for group in groups], index=index, name="runs", dtype=int)
 
 
 def _linked(definition: Mapping[str, tuple[str, str]]) -> tuple[list[str], list[str]]:
@@ -250,12 +289,28 @@ def _columns(frame: pd.DataFrame, names: list[str], label: str) -> np.ndarray:
     missing = [name for name in names if name not in frame.columns]
     if missing:
         raise ValueError(f"{label} has no column {missing}.")
+    repeated = sorted({name for name in names if (frame.columns == name).sum() > 1})
+    if repeated:
+        raise ValueError(f"{label} has more than one column named {repeated}.")
     try:
         return frame[names].to_numpy(dtype=float)
     except (TypeError, ValueError):
         raise ValueError(f"The columns {names} of {label} must hold numbers.") from None
 
 
-def _check_total(total: float) -> None:
-    if isinstance(total, bool) or not isinstance(total, int | float) or not (np.isfinite(total) and total > 0):
+def _names(names: Iterable[str], label: str) -> list[str]:
+    """Return a list of names given as any list-like, refusing a single string."""
+    if isinstance(names, str) or not isinstance(names, Iterable):
+        raise TypeError(f"{label} must be a list of component names, not {names!r}.")
+    return list(names)
+
+
+def _check_total(total: float) -> float:
+    """Return the total as a float, refusing one that is not a finite number above zero."""
+    if (
+        isinstance(total, bool | np.bool_)
+        or not isinstance(total, numbers.Real)
+        or not (math.isfinite(total) and total > 0)
+    ):
         raise ValueError(f"total must be a finite number above zero, not {total!r}.")
+    return float(total)
