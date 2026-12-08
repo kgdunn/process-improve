@@ -518,6 +518,14 @@ class TestTermCapBeforeExpansion:
         bound = _term_bound(tree.args[-1])[0] + 1
         assert bound >= len(ModelDesc.from_formula(formula).rhs_termlist)
 
+    def test_a_power_not_written_in_digits_bounds_every_subset_of_its_variables(self) -> None:
+        """Patsy refuses such a power when it lists the terms; the bound before that counts every subset."""
+        from patsy.parse_formula import parse_formula
+
+        from process_improve.experiments._formula import _term_bound
+
+        assert _term_bound(parse_formula("y ~ (A + B + C) ** 2.5").args[-1]) == (8, frozenset("ABC"))
+
     @pytest.mark.parametrize(
         "formula",
         [
