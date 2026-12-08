@@ -272,6 +272,7 @@ def test_the_design_is_reproducible_from_a_seed():
         ({"attributes": []}, ValueError, "attributes must be a sequence of one or more"),
         ({"attributes": {"name": "A"}}, ValueError, "attributes must be a sequence of one or more"),
         ({"attributes": [*ABC, ABC[0]]}, ValueError, "The attributes' names must differ"),
+        ({"attributes": [*ABC, {"name": "A[1]", "low": 0, "high": 1}]}, ValueError, "part-worths. names must differ"),
         ({"attributes": [{"name": "x", "type": "mixture"}]}, ValueError, "must be categorical or continuous"),
         ({"attributes": [{"name": "x", "low": 1, "high": 2, "levels": [1, 1]}]}, ValueError, "two or more different"),
         ({"n_choice_sets": 9.0}, TypeError, "n_choice_sets must be a whole number"),
