@@ -34,8 +34,10 @@ in turn is improved against all the others, until a pass over the columns change
 whole is repeated from new random columns, and the best design is returned.
 
 Nothing is searched when the package holds an orthogonal array of the size asked for: a stored
-array with a column for every factor (the arrays of the ``"taguchi"`` design), or, for factors
-of two levels each, a Hadamard matrix (the ``"plackett_burman"`` design).
+array with a column for every factor (the arrays of the ``"taguchi"`` design); for factors of two
+levels each, a Hadamard matrix (the ``"plackett_burman"`` design); or an array built from a
+difference scheme or a stored array, with columns replaced by small arrays and levels merged
+(``_mixed_arrays``), such as one 12-level and twelve 3-level factors in 36 runs.
 
 References
 ----------
@@ -53,6 +55,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._random import check_random_state
+from process_improve.experiments._mixed_arrays import constructed_array
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
 from process_improve.experiments.designs_screening import _taguchi_codes, dispatch_plackett_burman, dispatch_taguchi
 
@@ -323,12 +326,15 @@ def _levels_and_metadata(
     """Return each run's level of each factor, from 0, and what is known of where the design came from.
 
     Two-level factors in a multiple of 4 runs take the columns of a Hadamard matrix, as the
-    Plackett-Burman design does; any other factors are searched.
+    Plackett-Burman design does, and other factors an array built by :func:`constructed_array` when
+    one fits; any other factors are searched.
     """
     n_levels = [len(f.levels) if f.levels else 2 for f in factors]
     if set(n_levels) == {2} and n % 4 == 0:
         signs, metadata = dispatch_plackett_burman(factors, n)
         return (signs > 0).astype(np.int64), {key: metadata[key] for key in ("construction", "columns")}
+    if (built := constructed_array(n, n_levels)) is not None:
+        return built[0], {"construction": built[1]}
     # The columns of most levels first: they leave the least freedom, and the rest fit around them.
     order = sorted(range(len(n_levels)), key=lambda i: -n_levels[i])
     found = _search(n, [n_levels[i] for i in order], check_random_state(random_state))
@@ -387,7 +393,7 @@ def main_effects_plan(
         parameters of the main-effects model. ``None`` takes :func:`least_runs`, the fewest runs
         in which the factors can be orthogonal.
     random_state : int, np.random.Generator or None
-        Seed or generator for the search. A stored array or a Hadamard matrix uses none.
+        Seed or generator for the search. A stored, constructed or Hadamard array uses none.
 
     Returns
     -------
@@ -403,7 +409,8 @@ def main_effects_plan(
         - ``pairs_not_orthogonal``: ``(factor, factor, chi-square)`` for each pair that is not,
           the largest first.
         - ``orthogonal_array`` and ``columns`` when a stored array is used (as the Taguchi design);
-          ``construction`` and ``columns`` when a Hadamard matrix is (as the Plackett-Burman design).
+          ``construction`` and ``columns`` when a Hadamard matrix is (as the Plackett-Burman design);
+          ``construction`` alone when an array is built from a difference scheme or a stored array.
 
     Raises
     ------
