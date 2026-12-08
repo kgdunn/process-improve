@@ -24,6 +24,8 @@ async function boot() {
   pyodide.unpackArchive(await packed.arrayBuffer(), "zip", { extractDir: REVIEWER });
   pyodide.runPython(`import sys; sys.path.insert(0, "${REVIEWER}/scripts")`);
   const glue = await loadGlue(pyodide, "bootstrap", { source: new URL("bootstrap.py", self.location.href).href });
+  say("Finding the package's tools...");
+  glue.api_tools("{}"); // fills the registry here, so that "Ready" means the page's first question is answered at once
   const version = pyodide.runPython("from importlib.metadata import version; version('process-improve')");
   say(`Ready: process-improve ${version}, running in this browser`, "ok");
   return glue;
