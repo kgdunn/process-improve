@@ -10,7 +10,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import special, stats
 
 from process_improve.univariate import (
     autocorrelation,
@@ -105,11 +105,21 @@ def test_the_normal_distribution_function_inverts_z_value():
     assert z_value_cdf(z_value(0.975)) == pytest.approx(0.975, abs=1e-12)
 
 
+def _two_sided_f(c: float, df: float) -> float:
+    """Return P(1/c < F < c) for F on (df, df): I(a, a) above 1/(1 + c) less below it, a = df / 2.
+
+    Worked from the incomplete beta, as scipy 1.15's F distribution loses digits at a large df
+    (5e-10 at 777,777.7), where its incomplete beta does not.
+    """
+    a, edge = df / 2, 1 / (1 + c)
+    return float(special.betaincc(a, a, edge) - special.betainc(a, a, edge))
+
+
 @pytest.mark.parametrize("df", [1, 2.5, 4, 10, 100, 1000, 1e4, 777777.7])
 def test_fmax_of_two_variances_is_the_two_sided_f_test(df: float) -> None:
     """For k = 2, P(F_max < c) = P(1/c < F < c) on (df, df), from c near 1 to far in the tail."""
     for c in (1.0001, 1.5, 3, 10, 1e3, 1e6, 1e10):
-        assert fmax_cdf(c, 2, df) == pytest.approx(1 - 2 * stats.f.sf(c, df, df), abs=1e-12)
+        assert fmax_cdf(c, 2, df) == pytest.approx(_two_sided_f(c, df), abs=1e-12)
     assert fmax_value(0.95, 2, df) == pytest.approx(f_value(0.975, df, df), rel=1e-9)
     # far in the upper tail at a large df, where the density's log once lost its precision
     far = fmax_value(1 - 1e-9, 2, df)
@@ -163,9 +173,7 @@ def test_fmax_close_to_1_keeps_a_small_probability_and_warns_of_nothing() -> Non
         assert c > 1
         assert fmax_cdf(c, 2, 1000) == pytest.approx(1e-12, rel=1e-3)
         near, df = 1.0000000000004547, 326820.4
-        assert fmax_cdf(near, 2, df) == pytest.approx(
-            stats.f.cdf(near, df, df) - stats.f.cdf(1 / near, df, df), abs=1e-13
-        )
+        assert fmax_cdf(near, 2, df) == pytest.approx(_two_sided_f(near, df), abs=1e-13)
 
 
 def test_fmax_value_stops_when_the_distribution_does_not_reach_p(monkeypatch: pytest.MonkeyPatch) -> None:
