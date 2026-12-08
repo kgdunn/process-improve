@@ -2353,7 +2353,7 @@ def _find_correlated_aliases(
 
     ``standardized`` holds the columns centred and scaled to unit standard deviation (a constant column
     all zeros), so one product gives column *col_idx*'s correlation with every column: one call of
-    ``np.corrcoef`` per pair took 15 s for 20 factors (#1682).
+    ``np.corrcoef`` per pair took 7 s for the alias structure of 20 factors and their interactions (#1682).
     """
     corr = standardized[:, col_idx] @ standardized / len(standardized)
     return [
