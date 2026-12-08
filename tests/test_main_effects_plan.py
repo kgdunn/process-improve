@@ -18,8 +18,8 @@ import numpy as np
 import pytest
 from scipy.stats import chi2_contingency
 
+from process_improve.experiments import _mixed_arrays, evaluate_design, generate_design
 from process_improve.experiments import designs_main_effects as module
-from process_improve.experiments import evaluate_design, generate_design
 from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
 from process_improve.experiments.designs_main_effects import (
     _agreement,
@@ -406,6 +406,91 @@ def test_two_level_factors_in_a_number_of_runs_that_is_no_multiple_of_four_are_s
     coded, metadata = main_effects_plan(factors_of([2] * 5), 6, random_state=0)
     assert coded.shape == (6, 5)
     assert metadata["chi_square"] == pytest.approx(10 * least_chi_square_of_a_pair(6, 2, 2))
+
+
+# ---------------------------------------------------------------------------
+# Arrays built from difference schemes
+# ---------------------------------------------------------------------------
+
+
+def group_difference(a: np.ndarray, b: np.ndarray, s: int) -> np.ndarray:
+    """Return ``a - b`` in Z_s, or in Z_2 x Z_2 (bitwise exclusive or) when ``s`` is 4."""
+    return a ^ b if s == 4 else (a - b) % s
+
+
+@pytest.mark.parametrize("n", range(4, 101))
+def test_every_difference_scheme_has_balanced_differences_and_develops_into_an_orthogonal_array(n):
+    for name, scheme, s in _mixed_arrays.difference_schemes(n):
+        r, c = scheme.shape
+        assert r * s == n, name
+        for a, b in itertools.combinations(range(c), 2):
+            counts = np.bincount(group_difference(scheme[:, a], scheme[:, b], s), minlength=s)
+            assert (counts == r // s).all(), name
+        array = _mixed_arrays.developed(scheme, s)
+        assert array.shape == (n, c + 1)
+        assert is_orthogonal(array), name
+
+
+def test_the_stored_array_of_28_runs_is_orthogonal():
+    array = _mixed_arrays._table(_mixed_arrays._SEVEN_AND_TWELVE_TWOS)
+    assert array.shape == (28, 13)
+    assert list(array.max(axis=0) + 1) == [7, *[2] * 12]
+    assert is_orthogonal(array)
+
+
+#: Sizes the search missed (#1594): its worst total chi-square over 10 seeds is in the comment.
+MISSED_BY_THE_SEARCH = [
+    (28, [7, *[2] * 12]),  # 2.29
+    (32, [8, *[4] * 8]),  # 64.0
+    (32, [*[4] * 5, *[2] * 16]),  # 52.5
+    (36, [4, *[3] * 13]),  # 46.0
+    (36, [12, *[3] * 12]),  # 75.5
+    (40, [5, 4, *[2] * 20]),  # 17.8
+    (48, [12, *[4] * 4, *[2] * 4]),  # 7.0
+    (50, [10, *[5] * 10]),  # 272.0
+]
+
+
+@pytest.mark.parametrize(("n", "n_levels"), MISSED_BY_THE_SEARCH)
+def test_an_array_the_search_missed_is_built(n, n_levels, monkeypatch):
+    def no_search(*args, **kwargs):
+        raise AssertionError("searched")
+
+    monkeypatch.setattr(module, "_search", no_search)
+    coded, metadata = main_effects_plan(factors_of(n_levels), n, random_state=0)
+    assert coded.shape == (n, len(n_levels))
+    assert [len(np.unique(column)) for column in coded.T] == n_levels
+    assert is_orthogonal(coded)  # counted here, not read from the metadata
+    assert metadata["orthogonal"] is True
+    assert metadata["chi_square"] == 0
+    assert metadata["construction"]
+    again, _ = main_effects_plan(factors_of(n_levels), n, random_state=1)
+    assert np.array_equal(coded, again)
+
+
+def test_a_column_is_replaced_by_a_full_factorial_and_levels_are_merged():
+    levels, construction = _mixed_arrays.constructed_array(40, [5, 4, *[2] * 20])
+    assert construction == (
+        "D(20, 20, 2) from a Hadamard matrix; 1 column of 20 levels replaced by the 4 x 5 full factorial"
+    )
+    assert is_orthogonal(levels)
+    # Two-level factors on the four-level columns of D(12, 12, 4): each column's levels merged in pairs.
+    levels, construction = _mixed_arrays.constructed_array(48, [12, *[4] * 4, *[2] * 4])
+    assert construction == "D(12, 12, 4)"
+    assert [int(column.max()) + 1 for column in levels.T] == [12, *[4] * 4, *[2] * 4]
+    assert is_orthogonal(levels)
+
+
+def test_the_ways_to_write_a_number_as_a_product():
+    assert _mixed_arrays._factorizations(12) == [(12,), (2, 6), (2, 2, 3), (3, 4)]
+    assert _mixed_arrays._factorizations(7) == [(7,)]
+
+
+def test_factors_no_array_here_fits_are_searched():
+    """One 4-level, one 6-level and eleven 2-level factors in 24 runs: no array here holds a 4 and a 6."""
+    assert _mixed_arrays.constructed_array(24, [4, 6, *[2] * 11]) is None
+    assert _mixed_arrays.constructed_array(12, [3, 2, 2, 2, 2]) is None
+    assert _mixed_arrays.constructed_array(6, [3, 2]) is None
 
 
 # ---------------------------------------------------------------------------

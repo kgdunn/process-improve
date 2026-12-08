@@ -118,19 +118,30 @@ columns of any design, and the bound for any set of level counts.
   factor uses its levels equally often, and at least the number of parameters of the
   main-effects model. Without ``budget`` it is the fewest runs in which the factors
   can be orthogonal. Another number is refused, with the nearest that can be used.
-- **The search** builds the columns one at a time and interchanges the levels of two
-  runs of a column while that lowers the total chi-square (Xu, 2002). A stored array
-  of that size, or a Hadamard matrix for two-level factors, is used when it holds the
-  factors.
-- **What it finds.** In each of the 16 sets of level counts tested up to 27 runs, it
-  found an orthogonal array at every one of 10 seeds. In more runs it can miss one. One
-  7-level and twelve 2-level factors in 28 runs end at a total chi-square of 2.29 at
-  every seed, and one 8-level and eight 4-level factors in 32 runs are orthogonal at 2
-  seeds in 10. ``orthogonal``, ``chi_square`` and ``pairs_not_orthogonal`` say what was
-  reached, so try another ``random_state`` when the design is not orthogonal and the
-  bound is zero. In those two cases the design that missed still had a higher
-  main-effects D-efficiency than the D-optimal design of the same runs (99.6 against
-  98.5, and 89.0 against 83.3).
+- **Arrays that are built, not searched.** A stored array of that size, or a Hadamard
+  matrix for two-level factors, is used when it holds the factors. Otherwise an array
+  is built when one here fits: a difference scheme developed into one ``r``-level and
+  ``c`` columns of ``s`` levels in ``r s`` runs, or a stored array, in which a column
+  may be replaced by a small array of as many runs as it has levels (a 12-level column
+  by a 3 x 4 full factorial, a 4-level column by three 2-level columns), and a column
+  of ``s`` levels serves a factor of ``t`` levels when ``t`` divides ``s``.
+  ``construction`` says how. A built design takes no ``random_state``:
+
+  .. code-block:: python
+
+     twelve_threes = [Factor(name=f"T{i + 1}", type="categorical", levels=["a", "b", "c"]) for i in range(12)]
+     line = Factor(name="line", type="categorical", levels=[f"L{i + 1}" for i in range(12)])
+     built = generate_design([line, *twelve_threes], design_type="main_effects_plan")
+     print(built.n_runs, built.metadata["orthogonal"], built.metadata["construction"])  # 36 True D(12, 12, 3)
+
+- **The search**, for any other factors, builds the columns one at a time and
+  interchanges the levels of two runs of a column while that lowers the total
+  chi-square (Xu, 2002).
+- **What it finds.** In each of the 16 sets of level counts tested up to 27 runs, the
+  search found an orthogonal array at every one of 10 seeds. In more runs it can miss
+  one; the eight sets from 28 to 50 runs in which it was seen to miss are now built.
+  ``orthogonal``, ``chi_square`` and ``pairs_not_orthogonal`` say what was reached, so
+  try another ``random_state`` when the design is not orthogonal and the bound is zero.
 - **Time.** A design that reaches the bound is returned as soon as it is found, most
   within a second. One that does not uses the whole search: up to 4 s at 12 runs, and
   10 to 25 s from 28 runs on.
