@@ -9,6 +9,7 @@ it mutates. Every case below calls the library from this file, so the warning's 
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import re
 import types
@@ -64,7 +65,14 @@ from process_improve.multivariate.methods import (
     randomization_test_mbpls,
 )
 from process_improve.regression import robust_regression
-from process_improve.sensory import analyze_descriptive, choice_d_error, mixed_assessor_model, validate_descriptive
+from process_improve.sensory import (
+    analyze_descriptive,
+    choice_d_error,
+    choice_mixed_logit,
+    mixed_assessor_model,
+    validate_descriptive,
+)
+from process_improve.sensory import mixed_logit as _mixed_logit
 from process_improve.univariate import ttest_paired
 
 _RNG = np.random.default_rng(0)
@@ -263,6 +271,23 @@ def _descriptive_analysis_of_an_incomplete_panel() -> object:
     panel = _panel(missing_cell=True)
     products = pd.DataFrame({"product": ["prod0", "prod1", "prod2", "prod3"], "d": range(4)})
     return analyze_descriptive(validate_descriptive(panel, products, mode="observational"), find_predictive=False)
+
+
+def _mixed_logit_fit(n_draws: int, **bounds: float) -> object:
+    """Fit 30 respondents' picks between two brands in six tasks, with the module's bounds patched."""
+    rng = np.random.default_rng(0)
+    picked = rng.random((30, 6)) < 1 / (1 + np.exp(-rng.normal(0.5, 1.0, (30, 1))))
+    data = pd.DataFrame(
+        {
+            "respondent": np.repeat(np.arange(30), 12),
+            "set": np.tile(np.repeat(np.arange(6), 2), 30),
+            "brand": ["ours", "theirs"] * 180,
+            "choice": np.stack([picked, ~picked], axis=2).ravel().astype(int),
+        }
+    )
+    brand = [{"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]}]
+    with mock.patch.multiple(_mixed_logit, **bounds) if bounds else contextlib.nullcontext():
+        return choice_mixed_logit(data, brand, n_draws=n_draws, random_state=0)
 
 
 #: Each warning, by estimator family: the call that raises it, and a pattern its message matches.
@@ -676,6 +701,18 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
             random_state=0,
         ),
         r"The D-error averaged over the prior is uncertain",
+    ),
+    "Mixed logit: respondents' estimates on few effective draws": (
+        lambda: _mixed_logit_fit(10),
+        r"fewer than 20 effective draws",
+    ),
+    "Mixed logit: a fit that stops before the gradient is near zero": (
+        lambda: _mixed_logit_fit(50, _GRADIENT_TOLERANCE=-1.0),
+        r"may not be the maximum",
+    ),
+    "Mixed logit: estimates that run off": (
+        lambda: _mixed_logit_fit(50, _LARGEST_ESTIMATE=0.1),
+        r"do not pin down the part-worths",
     ),
     # The other modules
     "Interactions: parents that are not centered and scaled": (

@@ -88,9 +88,12 @@ def test_the_layout_of_the_results(study) -> None:
         ("price", "per unit"),
     ]
     levels = found["part_worths"]
-    assert levels.loc[("brand", "c"), "mean"] == pytest.approx(
-        -levels.loc[[("brand", "a"), ("brand", "b")], "mean"].sum()
+    assert levels.loc[("brand", "c"), "part_worth"] == pytest.approx(
+        -levels.loc[[("brand", "a"), ("brand", "b")], "part_worth"].sum()
     )
+    covariance = found["covariance"]
+    assert covariance.index.tolist() == covariance.columns.tolist() == found["coefficients"].index.tolist()
+    assert np.diag(covariance) == pytest.approx(found["coefficients"]["std_error"] ** 2)
     assert levels.loc[("pack", "small"), "spread"] == pytest.approx(levels.loc[("pack", "large"), "spread"])
     assert found["respondents"].index.names == ["respondent", "attribute", "level"]
     assert len(found["respondents"]) == 150 * 6
@@ -136,20 +139,44 @@ def test_respondents_who_do_not_differ(sets: pd.DataFrame) -> None:
 
 def test_few_draws_and_a_fit_that_stops_early_are_reported(sets: pd.DataFrame, monkeypatch) -> None:
     data, _ = simulate(sets, 30, np.random.default_rng(2))
-    with pytest.warns(UserWarning, match="effective draws"):
+    with pytest.warns(RuntimeWarning, match="effective draws"):
         choice_mixed_logit(data, PRODUCT, n_draws=10, random_state=1)
     monkeypatch.setattr(module, "_GRADIENT_TOLERANCE", -1.0)
-    with pytest.warns(UserWarning, match="may not be the maximum"):
+    with pytest.warns(RuntimeWarning, match="may not be the maximum"):
         choice_mixed_logit(data, PRODUCT, n_draws=100, random_state=1)
+
+
+def test_estimates_that_run_off_are_reported() -> None:
+    """With all but one respondent answering one task, the likelihood rises without a maximum."""
+    rng = np.random.default_rng(0)
+    rows = []
+    for respondent in range(60):
+        for task in range(2 if respondent == 0 else 1):
+            price = rng.choice([1.0, 2.0, 3.0], 2)
+            best = np.argmax(np.array([0.5, -0.5]) - 0.7 * price + rng.gumbel(size=2))
+            rows += [
+                {"respondent": respondent, "set": task, "brand": brand, "price": price[j], "choice": int(j == best)}
+                for j, brand in enumerate(["ours", "theirs"])
+            ]
+    attributes = [
+        {"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]},
+        {"name": "price", "low": 1.0, "high": 3.0},
+    ]
+    with (
+        pytest.warns(RuntimeWarning, match="do not pin down the part-worths"),
+        pytest.raises(np.linalg.LinAlgError, match="not curved like a maximum"),
+    ):
+        choice_mixed_logit(pd.DataFrame(rows), attributes, n_draws=50, random_state=0)
 
 
 @pytest.mark.parametrize(
     ("change", "arguments", "error", "match"),
     [
         (None, {"n_draws": 5}, ValueError, "at least 10"),
-        (None, {"n_draws": True}, ValueError, "at least 10"),
-        (None, {"n_draws": 100.0}, ValueError, "at least 10"),
-        (None, {"task": "set"}, ValueError, "respondent's column, then the set's"),
+        (None, {"n_draws": True}, TypeError, "whole number"),
+        (None, {"n_draws": 100.0}, TypeError, "whole number"),
+        (None, {"task": "set"}, TypeError, "sequence of column names"),
+        (None, {"task": None}, TypeError, "sequence of column names"),
         (None, {"task": ["set"]}, ValueError, "respondent's column, then the set's"),
         (None, {"conflevel": 1.5}, ValueError, "conflevel"),
         ({"choice": 2}, {}, ValueError, "must be 0 or 1"),
@@ -162,6 +189,20 @@ def test_arguments_and_answers_that_are_refused(sets: pd.DataFrame, change, argu
         data = data.assign(**change)
     with pytest.raises(error, match=match):
         choice_mixed_logit(data, PRODUCT, **arguments)
+
+
+def test_one_task_per_respondent_is_refused(sets: pd.DataFrame) -> None:
+    """One answer each cannot tell the spread from the logit's own noise: such fits ran to thousands."""
+    data, _ = simulate(sets, 12, np.random.default_rng(2))
+    alone = data.assign(respondent=data["respondent"] * 100 + data["set"])
+    with pytest.raises(ValueError, match="Every respondent answers one task"):
+        choice_mixed_logit(alone, PRODUCT)
+
+
+def test_a_respondents_column_named_as_the_results_index_is_refused(sets: pd.DataFrame) -> None:
+    data, _ = simulate(sets, 12, np.random.default_rng(2))
+    with pytest.raises(ValueError, match="may not be named 'level'"):
+        choice_mixed_logit(data.rename(columns={"respondent": "level"}), PRODUCT, task=("level", "set"))
 
 
 def test_too_few_respondents(sets: pd.DataFrame) -> None:
@@ -183,7 +224,7 @@ def test_a_level_picked_every_time_it_is_shown(sets: pd.DataFrame) -> None:
 def test_the_examples_run() -> None:
     finder = doctest.DocTestFinder()
     runner = doctest.DocTestRunner()
-    for test in finder.find(module, globs=vars(module)):
+    for test in finder.find(module, globs={}):  # an empty namespace, as a reader's session starts
         runner.run(test)
     assert runner.failures == 0
     assert runner.tries > 0

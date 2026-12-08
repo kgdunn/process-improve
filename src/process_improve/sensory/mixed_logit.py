@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-from scipy import optimize, stats
+from scipy import linalg, optimize, stats
 from scipy.special import logsumexp
 
 from process_improve._random import check_random_state
@@ -65,8 +65,10 @@ _MIN_DRAWS = 10
 _START_SPREAD = 0.5
 #: A fit whose largest gradient, per respondent, is above this is reported as not converged.
 _GRADIENT_TOLERANCE = 1e-4
-#: The step of the central differences of the gradient that give the information, in scaled units.
+#: The step of the forward differences of the gradient that give the information, in scaled units.
 _STEP = 1e-4
+#: A mean or spread beyond this, in scaled units, is a likelihood still rising, not a maximum.
+_LARGEST_ESTIMATE = 50.0
 #: When the median respondent's weighted draws are worth fewer than this many equal draws, it is reported.
 _FEW_EFFECTIVE_DRAWS = 20
 
@@ -112,10 +114,14 @@ def choice_mixed_logit(
     -------
     dict[str, Any]
         - ``part_worths``: by attribute and level, as ``choice_analysis`` gives them: the
-          population's ``mean`` part-worth, its ``std_error``, ``ci_low`` and ``ci_high``, and the
+          population's mean ``part_worth``, its ``std_error``, ``ci_low`` and ``ci_high``, and the
           ``spread`` of the respondents' part-worths about it.
         - ``coefficients``: by the part-worths the model estimates: the ``mean``, its
-          ``std_error``, the ``spread`` and its ``spread_std_error``.
+          ``std_error``, the ``spread`` and its ``spread_std_error``. Where ``choice_analysis``
+          gives a Series of estimates, this is a DataFrame, as each part-worth has a mean and a
+          spread.
+        - ``covariance``: of the means, by coefficient. With ``coefficients["mean"]`` it is a prior
+          that :func:`~process_improve.sensory.choice.choice_design` takes.
         - ``respondents``: by respondent, attribute and level: the respondent's ``part_worth``,
           the mean of its distribution given their answers, with ``ci_low`` and ``ci_high``.
         - ``effective_draws``: by respondent, the number of equally weighted draws their weighted
@@ -126,26 +132,44 @@ def choice_mixed_logit(
 
     Raises
     ------
+    TypeError
+        If ``n_draws`` is not a whole number, ``task`` is not a sequence of column names, or
+        ``random_state`` is not an integer, a generator or None.
     ValueError
         If a column is missing, a level is not one of its attribute's, a task does not have two or
-        more profiles with one picked, ``task`` does not name a respondent and a set, there are
-        no more respondents than the model has means and spreads, or ``n_draws`` is below 10.
+        more profiles with one picked, ``task`` does not name a respondent and a set, the
+        respondents' column is named ``attribute`` or ``level``, every respondent answers one task,
+        there are no more respondents than the model has means and spreads, or ``n_draws`` is
+        below 10.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth.
+        If the answers do not determine every part-worth, or the simulated likelihood is not
+        curved like a maximum at the fit, so its information cannot be inverted.
     NoFiniteEstimateError
         If the pooled part-worths have no finite estimate, as for ``choice_analysis``.
+    NotConvergedError
+        If the pooled fit, the starting point, does not settle.
 
     Warns
     -----
-    UserWarning
-        When the fit stops before the gradient is near zero, or half the respondents' estimates rest
-        on fewer than 20 effective draws (raise ``n_draws``).
+    RuntimeWarning
+        When the fit stops before the gradient is near zero, runs to estimates so large that the
+        answers do not pin them down, or half the respondents' estimates rest on fewer than 20
+        effective draws (raise ``n_draws``).
 
     Notes
     -----
     The sign of a spread is not determined by the likelihood; it is reported as positive. When the
     respondents do not differ, a spread's estimate is near 0, where its standard error is not a
     good guide.
+
+    The coefficients of a categorical attribute are the part-worths of its levels but the last
+    (effects coding, as for ``choice_analysis``), and each has a normal spread of its own,
+    independent of the others. The last level's part-worth is minus the sum of the others, so its
+    spread follows from theirs; listing the levels in another order gives another model, with
+    another log-likelihood.
+
+    The intervals of the means use the normal distribution, as for any maximum likelihood fit;
+    those of ``choice_analysis`` use Student's t on the respondents.
 
     Examples
     --------
@@ -155,7 +179,8 @@ def choice_mixed_logit(
     the spread.
 
     >>> import numpy as np
-    >>> from process_improve.sensory import choice_analysis
+    >>> import pandas as pd
+    >>> from process_improve.sensory import choice_analysis, choice_mixed_logit
     >>> rng = np.random.default_rng(0)
     >>> worth = rng.normal(0.5, 1.0, 100)
     >>> picked = rng.random((100, 8)) < 1 / (1 + np.exp(-2 * worth[:, None]))
@@ -173,14 +198,25 @@ def choice_mixed_logit(
     [0.5, 1.0]
     """
     _check_probability("conflevel", conflevel)
-    if not isinstance(n_draws, numbers.Integral) or isinstance(n_draws, bool) or n_draws < _MIN_DRAWS:
-        raise ValueError(f"n_draws must be a whole number of at least {_MIN_DRAWS}; got {n_draws!r}.")
-    if isinstance(task, str) or len(task) < 2:
+    if isinstance(n_draws, bool) or not isinstance(n_draws, numbers.Integral):
+        raise TypeError(f"n_draws must be a whole number, not {n_draws!r}.")
+    if n_draws < _MIN_DRAWS:
+        raise ValueError(f"n_draws must be at least {_MIN_DRAWS}; got {n_draws}.")
+    if isinstance(task, str) or not isinstance(task, Sequence):
+        raise TypeError(f"task must be a sequence of column names, the respondent's first; got {task!r}.")
+    if len(task) < 2:
         raise ValueError(f"task must name the respondent's column, then the set's; got {task!r}.")
     model = _model(attributes)
+    if task[0] in _contrasts(model)[1].names:
+        raise ValueError(f"The respondents' column may not be named {task[0]!r}, a name the results' index uses.")
     x, groups, _ = _rows(data, model, task)
     picked = _picked(data, choice, groups, task)
     owners, labels = _owners(data, task[0], groups)
+    if np.bincount(owners).max() < 2:
+        raise ValueError(
+            "Every respondent answers one task, so the answers cannot tell how far the respondents' part-worths "
+            "differ: the mixed logit model needs two or more tasks from a respondent."
+        )
     n_parameters = len(model.parameters)
     if len(labels) <= 2 * n_parameters:
         raise ValueError(
@@ -252,7 +288,7 @@ class _Fit:
         self.owner_of_row = np.repeat(owners, sizes)
         self.task_starts = np.r_[0, np.flatnonzero(np.diff(owners)) + 1]  # where each respondent's tasks start
         n_respondents, n_parameters = len(self.task_starts), x.shape[1]
-        halton = stats.qmc.Halton(d=n_parameters, scramble=True, seed=rng)
+        halton = stats.qmc.Halton(d=n_parameters, scramble=True, rng=rng)
         uniform = halton.random(n_respondents * n_draws).clip(1e-12, 1 - 1e-12)
         self.draws = stats.norm.ppf(uniform).reshape(n_respondents, n_draws, n_parameters)
 
@@ -314,7 +350,15 @@ class _Fit:
             warnings.warn(
                 f"The mixed logit fit stopped with a gradient of {np.abs(found.jac).max():.2g} per respondent: "
                 f"{found.message} Its estimates may not be the maximum.",
-                category=UserWarning,
+                category=RuntimeWarning,
+                stacklevel=user_stacklevel(),
+            )
+        if np.abs(found.x).max() > _LARGEST_ESTIMATE:
+            largest = np.abs(found.x / np.tile(self.scale, 2)).max()  # in the attributes' units
+            warnings.warn(
+                f"The mixed logit fit ran to a mean or spread of {largest:.3g}: the simulated likelihood still "
+                "rises there, and the answers do not pin down the part-worths. More tasks per respondent help.",
+                category=RuntimeWarning,
                 stacklevel=user_stacklevel(),
             )
         return np.asarray(found.x)
@@ -324,7 +368,14 @@ class _Fit:
         at = self.evaluate(theta)[1].sum(axis=0)
         forward = [self.evaluate(theta + step)[1].sum(axis=0) for step in _STEP * np.eye(len(theta))]
         hessian = (np.array(forward) - at) / _STEP
-        return np.linalg.inv(-(hessian + hessian.T) / 2)
+        try:  # Cholesky refuses an information that is not positive definite, which inv would turn into NaN errors
+            factor = linalg.cho_factor(-(hessian + hessian.T) / 2)
+        except linalg.LinAlgError as error:
+            raise np.linalg.LinAlgError(
+                "The simulated likelihood is not curved like a maximum at the fit, so the estimates have no "
+                "standard errors: the answers do not determine every mean and spread. More tasks per respondent help."
+            ) from error
+        return linalg.cho_solve(factor, np.eye(len(theta)))
 
 
 def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conflevel: float) -> dict[str, Any]:
@@ -347,7 +398,7 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
         warnings.warn(
             f"Half the respondents' part-worths rest on fewer than {_FEW_EFFECTIVE_DRAWS} effective draws "
             f"(the median is {np.median(effective):.1f}); raise n_draws.",
-            category=UserWarning,
+            category=RuntimeWarning,
             stacklevel=user_stacklevel(),
         )
     by_respondent = pd.MultiIndex.from_tuples(
@@ -356,7 +407,7 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
     return {
         "part_worths": pd.DataFrame(
             {
-                "mean": level_mean,
+                "part_worth": level_mean,
                 "std_error": level_error,
                 "ci_low": level_mean - quantile * level_error,
                 "ci_high": level_mean + quantile * level_error,
@@ -372,6 +423,9 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
                 "spread_std_error": errors[n_parameters:],
             },
             index=pd.Index(model.parameters, name="coefficient"),
+        ),
+        "covariance": pd.DataFrame(
+            covariance[:n_parameters, :n_parameters], index=model.parameters, columns=model.parameters
         ),
         "respondents": pd.DataFrame(
             {
