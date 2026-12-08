@@ -141,13 +141,13 @@ def code_for(server, outbox, to: str = READER, where: str = "203.0.113.7") -> st
 def start(server, outbox, to: str = READER, report: str = REPORT, **changes: object) -> Any:  # noqa: ANN401
     """Sign an address in and send its report; return the reply's status and JSON."""
     sent = {"email": to, "code": code_for(server, outbox, to), "document": {"kind": "pdf", "text": report}}
-    return ask(server, "/start", sent | changes)
+    return ask(server, "/start", sent | {"keep": False} | changes)
 
 
 def gave(output: str = '{"ok": true}', **changes: object) -> dict:
     """Return one call's result, as the browser sends it."""
     whole = {"output": output, "error": False, "outcome": "ok", "seconds": 0.412, "refused_parts": 0, "passed": False}
-    return whole | changes
+    return whole | {"record": None} | changes
 
 
 def turn(server, session: str, calls: list[dict], **changes: object) -> Any:  # noqa: ANN401
@@ -192,7 +192,7 @@ def test_a_trial_takes_reports_from_the_addresses_it_lists_and_no_other(outbox, 
         status, reply = ask(running, "/code", {"email": READER})
         assert (status, reply) == (403, {"ok": False, "error": relay.TRIAL})
         assert not outbox.emails, "an address the trial does not list is mailed nothing"
-        sent = {"email": READER, "code": "000000", "document": {"kind": "pdf", "text": REPORT}}
+        sent = {"email": READER, "code": "000000", "document": {"kind": "pdf", "text": REPORT}, "keep": False}
         assert ask(running, "/start", sent)[0] == 403
 
         model.script += [says(stop="end_turn")] * 3
@@ -257,7 +257,7 @@ def test_an_email_that_cannot_be_sent_is_said_and_its_cause_goes_to_the_log_alon
 def test_a_review_starts_only_with_the_code_that_was_mailed(server, outbox, model):
     code = code_for(server, outbox)
     wrong = f"{(int(code) + 1) % 10**6:06d}"
-    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     for guess in (wrong, int(code), None, ""):
         status, reply = ask(server, "/start", sent | {"code": guess})
         assert (status, reply["error"]) == (403, "that code is wrong, or it has ended: ask for a new one")
@@ -269,7 +269,7 @@ def test_a_review_starts_only_with_the_code_that_was_mailed(server, outbox, mode
 
 def test_five_wrong_tries_end_a_code(server, outbox):
     code = code_for(server, outbox)
-    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": READER, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     for _ in range(5):
         assert ask(server, "/start", sent | {"code": "x" * 6})[0] == 403
     assert ask(server, "/start", sent | {"code": code})[0] == 403
@@ -278,13 +278,15 @@ def test_five_wrong_tries_end_a_code(server, outbox):
 def test_a_code_ends_after_ten_minutes(server, outbox, clock):
     code = code_for(server, outbox)
     clock.now += 601
-    status, _ = ask(server, "/start", {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}})
+    status, _ = ask(
+        server, "/start", {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
+    )
     assert status == 403
 
 
 def test_one_address_cannot_use_the_code_of_another(server, outbox):
     code = code_for(server, outbox)
-    sent = {"email": "other@example.com", "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": "other@example.com", "code": code, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     assert ask(server, "/start", sent)[0] == 403
 
 
@@ -346,7 +348,9 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
         "claims": {"effect/reproduced/-": 1, "effect/differs/source_error": 1, "?/differs/source_error": 1},
         "checks": {"ok": 2, "problem": 1},
         "conclusions": {"supported": 1},
+        "kept": False,
     }  # fmt: skip
+    assert not server.cases.exists(), "a reader who did not let the review be kept leaves no case"
     kept = server.journal.read_text(encoding="utf-8") + server.ledger.file.read_text(encoding="utf-8")
     for word in (TELLTALE, READER, "reader", "203.0.113", "41.7", "the spec"):
         assert word not in kept, "nothing of the report, the reader or a result is kept"
@@ -415,7 +419,7 @@ def test_a_review_stops_at_the_most_it_may_cost(server, outbox, model):
 def test_no_review_starts_once_the_day_has_cost_its_budget_and_the_code_is_kept(server, outbox, model, clock):
     code = code_for(server, outbox)
     server.ledger.spend(5.0)
-    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     status, reply = ask(server, "/start", sent)
     assert (status, reply["error"]) == (503, "Second opinion takes no more reports now: try again later")
     clock.now += 24 * 3600 - 12 * 3600 - 1  # the last second of the day (UTC)
@@ -442,7 +446,7 @@ def test_a_report_longer_than_the_most_is_refused_before_the_model_reads(server,
     monkeypatch.setattr(relay, "CHARACTERS", 50)
     status, reply = start(server, outbox)
     assert (status, reply["error"]) == (400, "the report must be text of at most 50 characters")
-    sent = {"email": READER, "code": outbox.code(), "document": {"kind": "exe", "text": "short"}}
+    sent = {"email": READER, "code": outbox.code(), "document": {"kind": "exe", "text": "short"}, "keep": False}
     status, reply = ask(server, "/start", sent)
     assert (status, reply["error"]) == (400, "a report is one of: pdf, docx, xlsx, text")
     status, reply = ask(server, "/start", sent | {"document": {"kind": "pdf", "text": "half a pair: \ud83d"}})
@@ -453,7 +457,7 @@ def test_a_report_longer_than_the_most_is_refused_before_the_model_reads(server,
 def test_a_brief_that_is_not_one_starts_no_review_and_keeps_the_code(server, outbox, model, brief):
     brief.write_text('{"instructions": "Read."}', encoding="utf-8")
     code = code_for(server, outbox)
-    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     status, reply = ask(server, "/start", sent)
     assert (status, reply["error"]) == (503, "the reviewer's instructions are not on the server")
     brief.write_text(json.dumps(BRIEF), encoding="utf-8")
@@ -465,7 +469,7 @@ def test_a_brief_that_is_not_one_starts_no_review_and_keeps_the_code(server, out
 def test_a_model_that_fails_at_the_start_costs_the_reader_nothing(server, outbox, model, capsys):
     model.script += [500, says(stop="end_turn")]
     code = code_for(server, outbox)
-    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}}
+    sent = {"email": READER, "code": code, "document": {"kind": "pdf", "text": REPORT}, "keep": False}
     status, reply = ask(server, "/start", sent)
     assert (status, reply["error"]) == (502, "the language model did not answer: try again in a minute")
     assert "(InternalServerError)" in capsys.readouterr().err
@@ -486,6 +490,129 @@ def test_a_turn_the_model_failed_can_be_sent_again(server, outbox, model):
     assert [message["role"] for message in last] == ["user", "assistant", "user", "assistant", "user"]
     assert last[4]["content"][0]["tool_use_id"] == bad["id"]
     assert [line["step"] for line in journal(server) if "step" in line] == [1], "a call is counted once"
+
+
+# --------------------------------------------------------------------------- a review kept as a case
+def record(step: int, tool: str = "evaluate_design", **more: object) -> dict:
+    """Return one call's line of the trace, as the browser's recorder writes it."""
+    return {"id": f"T{step}", "tool": tool, "outcome": "ok", "seconds": 0.412, "input": {"runs": 8}} | more
+
+
+def case(server, name: str) -> dict[str, str]:
+    """Return the files of one kept case, each by its name."""
+    return {path.name: path.read_text(encoding="utf-8") for path in (server.cases / name).iterdir()}
+
+
+def test_a_review_its_reader_lets_us_keep_is_kept_as_a_case(server, outbox, model):
+    spec, call = use("spec", tool="evaluate_design"), use("call", tool="evaluate_design", input={"runs": 8})
+    check = use("check", review=REVIEW)
+    model.script += [says(spec), says(call), says(check)]
+
+    reply = start(server, outbox, keep=True)[1]
+    session, name = reply["session"], reply["case"]
+    assert not server.cases.exists(), "a case is written when its review ends"
+    turn(server, session, [spec], record=record(0, said="a spec is no line of the trace"))
+    turn(server, session, [call], record=record(1, output={"resolution": 4}))
+    assert turn(server, session, [check], outcome="passed", passed=True)[1]["done"] == "passed"
+
+    ended = journal(server)[-1]
+    assert (ended["review"], ended["kept"]) == (name, True), "the reader is given the name the journal has"
+    kept = case(server, name)
+    assert sorted(kept) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
+    assert kept["report.txt"] == REPORT
+    assert [json.loads(line) for line in kept["trace.jsonl"].splitlines()] == [record(1, output={"resolution": 4})]
+    assert json.loads(kept["review.json"]) == REVIEW
+    assert json.loads(kept["case.json"]) == {key: value for key, value in ended.items() if key != "kept"}
+    assert READER not in "".join(kept.values())
+    assert "203.0.113" not in "".join(kept.values())
+    assert server.held == sum(len(words.encode()) for words in kept.values())
+
+    stats = io.StringIO()
+    with contextlib.redirect_stdout(stats):
+        assert command.main(["stats", str(server.cases)]) == 0, "the package reads a case as it reads an example"
+    assert "evaluate_design" in stats.getvalue()
+
+
+@pytest.mark.parametrize("how", ["stopped", "abandoned"])
+def test_a_case_is_kept_however_its_review_ends(server, outbox, model, clock, how):
+    call = use("call", tool="evaluate_design", input={"runs": 8})
+    model.script += [says(call), says(stop="end_turn")]
+    reply = start(server, outbox, keep=True)[1]
+    if how == "abandoned":
+        clock.now += relay.SESSION_SECONDS + 1
+        server.drop_idle()
+    else:
+        assert turn(server, reply["session"], [call], record=record(1))[1]["done"] == "stopped"
+    kept = case(server, reply["case"])
+    assert sorted(kept) == ["case.json", "report.txt", "trace.jsonl"], "no review passed: there is none to keep"
+    assert json.loads(kept["case.json"])["ended"] == how
+    assert len(kept["trace.jsonl"].splitlines()) == (how == "stopped")
+
+
+def test_a_case_is_named_even_when_the_model_stops_at_once(server, outbox, model):
+    model.script.append(says(stop="end_turn"))
+    status, reply = start(server, outbox, keep=True)
+    assert (status, reply["done"]) == (200, "stopped")
+    assert case(server, reply["case"])["report.txt"] == REPORT
+
+
+@pytest.mark.parametrize("keep", ["yes", 1, None])
+def test_keep_is_true_or_false(server, outbox, keep):
+    status, reply = start(server, outbox, keep=keep)
+    assert (status, reply["error"]) == (400, "keep says whether the review may be kept as a case: true or false")
+
+
+def test_a_start_without_keep_is_refused(server, outbox):
+    sent = {"email": READER, "code": code_for(server, outbox), "document": {"kind": "pdf", "text": REPORT}}
+    assert ask(server, "/start", sent)[0] == 400
+
+
+@pytest.mark.parametrize("bad", ["T1 ok", [record(1)], {"output": "x" * relay.RECORD_CHARACTERS}])
+def test_a_calls_record_is_an_object_of_a_size(server, outbox, model, bad):
+    call = use("call", tool="evaluate_design", input={})
+    model.script.append(says(call))
+    session = start(server, outbox, keep=True)[1]["session"]
+    status, reply = turn(server, session, [call], record=bad)
+    assert (status, reply["error"]) == (
+        400,
+        f"a call's record must be an object of at most {relay.RECORD_CHARACTERS} characters",
+    )
+
+
+def test_a_record_is_not_kept_when_the_reader_did_not_let_us(server, outbox, model):
+    call = use("call", tool="evaluate_design", input={})
+    model.script += [says(call), says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    assert turn(server, session, [call], record=record(1))[1]["done"] == "stopped"
+    assert not server.cases.exists()
+    assert journal(server)[-1]["kept"] is False
+
+
+def test_no_more_cases_are_kept_once_they_fill_their_room(server, outbox, model, monkeypatch):
+    model.script += [says(stop="end_turn")] * 2
+    first = start(server, outbox, keep=True)[1]
+    monkeypatch.setattr(relay, "CASES_BYTES", server.held)
+    second = start(server, outbox, "second@example.com", keep=True)[1]
+    assert (second["done"], "case" in first, "case" in second) == ("stopped", True, False)
+    assert [path.name for path in server.cases.iterdir()] == [first["case"]]
+    assert [line["kept"] for line in journal(server)] == [True, False]
+
+
+def test_the_room_the_cases_take_outlives_a_restart(server, outbox, model, clock, brief):
+    model.script.append(says(stop="end_turn"))
+    start(server, outbox, keep=True)
+    with serving(model, clock, server.cases.parent, brief) as again:
+        assert again.held == server.held > len(REPORT)
+        again.shutdown()
+
+
+def test_a_case_that_cannot_be_written_ends_its_review_all_the_same(server, outbox, model, capsys):
+    model.script.append(says(stop="end_turn"))
+    server.cases.write_text("a file stands where the folder should", encoding="utf-8")
+    status, reply = start(server, outbox, keep=True)
+    assert (status, reply["done"]) == (200, "stopped")
+    assert journal(server)[-1]["kept"] is False
+    assert "a case was not kept (" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- a turn that is not one
@@ -771,9 +898,8 @@ def test_a_stored_example_replayed_through_the_relay_passes_its_checker(outbox, 
                 code, said = printed("call", str(trace), tool, json.dumps(tool_input))
                 line = json.loads(trace.read_text(encoding="utf-8").splitlines()[-1])
                 parts = len(line["refused_parts"])
-                return gave(
-                    said, error=code != 0, outcome=line["outcome"], seconds=line["seconds"], refused_parts=parts
-                )
+                how = {"outcome": line["outcome"], "seconds": line["seconds"], "refused_parts": parts}
+                return gave(said, error=code != 0, record=line, **how)
         written.write_text(json.dumps(asked["input"]["review"]), encoding="utf-8")  # the third tool: check
         code, said = printed("check", str(written), str(trace), str(example / "report.md"))
         return gave(said, error=code != 0, outcome="passed" if code == 0 else "failed", passed=code == 0)
@@ -782,8 +908,8 @@ def test_a_stored_example_replayed_through_the_relay_passes_its_checker(outbox, 
     path.write_text(json.dumps(package_brief()), encoding="utf-8")
     (tmp_path / "state").mkdir()
     with serving(model, clock, tmp_path / "state", path) as server:
-        status, reply = start(server, outbox, report=(example / "report.md").read_text(encoding="utf-8"))
-        session = reply.get("session")
+        status, reply = start(server, outbox, report=(example / "report.md").read_text(encoding="utf-8"), keep=True)
+        session, kept = reply.get("session"), server.cases / reply.pop("case")
         while "calls" in reply:
             results = {asked["id"]: browser(asked) for asked in reply["calls"]}
             status, reply = ask(server, "/turn", {"session": session, "results": results})
@@ -806,6 +932,10 @@ def test_a_stored_example_replayed_through_the_relay_passes_its_checker(outbox, 
     assert sum(ended["claims"].values()) == len(review["claims"])
     assert sum(ended["findings"].values()) == len(review["findings"])
     assert relay.UNKNOWN not in json.dumps(lines), "every tool and every word of the review is one the relay knows"
+
+    assert (kept / "trace.jsonl").read_text(encoding="utf-8") == trace.read_text(encoding="utf-8")
+    code, said = printed("check", *(str(kept / name) for name in ("review.json", "trace.jsonl", "report.txt")))
+    assert (code, said[:3]) == (0, "OK:"), "the kept case is a review the package's checker passes"
 
 
 # --------------------------------------------------------------------------- the files that install it

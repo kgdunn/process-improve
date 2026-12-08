@@ -10,7 +10,7 @@ Caddy passes it ``/api/review`` and the three paths under it (``factorial.caddy`
 
     GET  /api/review         is it open, and the most characters a report may hold
     POST /api/review/code    {email}                             mail that address a six-digit code
-    POST /api/review/start   {email, code, document}             begin a review of the document's text
+    POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
 
 ``start`` and ``turn`` answer ``{"calls": [...]}``, the calls the model asks the browser to make, or
@@ -39,9 +39,15 @@ What it keeps (in ``STATE_DIRECTORY``, which systemd gives it):
   serve: the tool, how the call ended, its time and sizes; a review's turns, tokens, cost, how it ended, and its
   findings, claims and checks counted by the fixed words of the review's structure. No address, no network, no
   time of day, and no word or number of a document.
+- ``cases/``: a folder for each review whose reader let it be kept (``keep``, a box on the form that the reader
+  can untick). It holds the report's text, each tool call as the browser recorded it, the review if one passed,
+  and the review's line of the journal: the files of a stored example of ``process_improve.review``, so its
+  commands read a case as they read an example. No address and no network. Its name is the review's name in the
+  journal, which the reader is given, to ask for the case to be deleted.
 
-A report's text, and the conversation about it, are held in memory while the review runs and dropped when it ends,
-or after ``SESSION_SECONDS`` with no word from the browser. The model's provider receives them: the page says so.
+A report's text, and the conversation about it, are held in memory while the review runs. They are dropped when it
+ends, or after ``SESSION_SECONDS`` with no word from the browser: a kept case is all that stays. The model's
+provider receives them: the page says so.
 
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
 ``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS`` and
@@ -105,6 +111,9 @@ KINDS = ("pdf", "docx", "xlsx", "text")
 TURNS = 40
 CALLS = 80
 RESULT_CHARACTERS = 100_000
+#: A kept case: the most characters one call's line of the trace may hold, and the most bytes all cases may.
+RECORD_CHARACTERS = 150_000
+CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
 #: How many reviews and codes a mailbox gets in a day (UTC), how many emails the relay sends in one, how many
 #: mailboxes a day's counts hold, and how many codes one network (a /24 of IPv4, a /48 of IPv6) may ask in an hour.
@@ -423,6 +432,8 @@ class Session:
     dollars: float = 0.0
     tokens: Counter[str] = field(default_factory=Counter)
     busy: threading.Lock = field(default_factory=threading.Lock)
+    document: str = ""  # the report's text, held to the end only when the reader lets the review be kept as a case
+    trace: list[Any] = field(default_factory=list)  # that case's calls, each as the browser recorded it
 
 
 def cost(usage: Any) -> tuple[Counter[str], float]:  # noqa: ANN401 - the SDK's own count of an answer's tokens
@@ -476,10 +487,16 @@ def number(value: object, most: float) -> float | None:
 
 
 def result(given: object) -> dict[str, Any]:
-    """Return one call's result as the browser sent it, checked: what the model reads, and what the journal counts."""
-    names = ("output", "error", "outcome", "seconds", "refused_parts", "passed")
-    output, error, outcome, seconds, refused_parts, passed = fields(given, *names)
+    """Return one call's result as the browser sent it, checked: what the model reads, and what the journal counts.
+
+    ``record`` is the call's line of the trace, or null: it is kept with a case, and is used for nothing else.
+    """
+    names = ("output", "error", "outcome", "seconds", "refused_parts", "passed", "record")
+    output, error, outcome, seconds, refused_parts, passed, record = fields(given, *names)
+    if record is not None and not (isinstance(record, dict) and len(json.dumps(record)) <= RECORD_CHARACTERS):
+        raise RefusedError(400, f"a call's record must be an object of at most {RECORD_CHARACTERS} characters")
     return {
+        "record": record,
         "output": text(output, "result", RESULT_CHARACTERS),
         "error": error is True,
         "outcome": outcome if isinstance(outcome, str) and outcome in OUTCOMES else UNKNOWN,
@@ -615,6 +632,8 @@ class Server(http.server.ThreadingHTTPServer):
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
         self.journal = folder / "reviews.jsonl"
+        self.cases = folder / "cases"
+        self.held = sum(path.stat().st_size for path in self.cases.rglob("*") if path.is_file())  # bytes, all cases
         self.slots = threading.BoundedSemaphore(IN_FLIGHT)
         self.lock = threading.Lock()  # held to read or change the three tables below, and to write the journal
         self.asked: dict[str, list[float]] = {}  # when each network asked for a code, within the hour
@@ -661,29 +680,37 @@ class Server(http.server.ThreadingHTTPServer):
 
     def start(self, data: object, _: str) -> dict[str, Any]:
         """Begin a review: the code proves the address, the mailbox has today's review left, and the model reads."""
-        to, code, document = fields(data, "email", "code", "document")
+        to, code, document, keep = fields(data, "email", "code", "document", "keep")
         kind, words = fields(document, "kind", "text")
         if kind not in KINDS:
             raise RefusedError(400, f"a report is one of: {', '.join(KINDS)}")
+        if not isinstance(keep, bool):
+            raise RefusedError(400, "keep says whether the review may be kept as a case: true or false")
         words = text(words, "report", CHARACTERS)
         to = address(to)
         most, box = self.most(to), self.ledger.box(to)
         held = self.enter(box, code)
         token = secrets.token_urlsafe(32)
         try:
-            return {"session": token, **self.begin(token, box, most["reviews"], kind, words)}
+            return {"session": token, **self.begin(token, box, most["reviews"], kind, words, keep)}
         except RefusedError:  # no review began: the code is good for the next try
             with self.lock:
                 self.sessions.pop(token, None)
                 self.codes.setdefault(box, held)
             raise
 
-    def begin(self, token: str, box: str, most: int, kind: str, words: str) -> dict[str, Any]:
-        """Count the review for its mailbox, which has ``most`` a day, and ask the model for its first answer."""
+    def begin(self, token: str, box: str, most: int, kind: str, words: str, keep: bool = False) -> dict[str, Any]:
+        """Count the review for its mailbox, which has ``most`` a day, and ask the model for its first answer.
+
+        With ``keep``, and room for one more case, the review is kept as a case when it ends, however it ends: the
+        answer then gives its name as ``case``.
+        """
         self.drop_idle()
         if not self.open():
             raise RefusedError(503, CLOSED)
-        session = self.session(kind, words)
+        with self.lock:
+            keep = keep and self.held < CASES_BYTES
+        session = self.session(kind, words, keep)
         refused = self.ledger.count("reviews", box, most)
         if refused:
             raise RefusedError(429, refused)
@@ -691,7 +718,7 @@ class Server(http.server.ThreadingHTTPServer):
             self.sessions[token] = session
         try:
             with session.busy:
-                return self.advance(token, session, [])
+                return self.advance(token, session, []) | ({"case": session.name} if keep else {})
         except RefusedError:  # the model did not answer: the mailbox has its review still
             self.ledger.give_back(box)
             raise
@@ -720,7 +747,7 @@ class Server(http.server.ThreadingHTTPServer):
             passed = [block for block in session.pending if block.name == "check" and given[block.id]["passed"]]
             if passed:
                 self.record(session, given)
-                return self.end(token, session, "passed", tally(passed[-1].input["review"], session.words))
+                return self.end(token, session, "passed", passed[-1].input["review"])
             answers = [
                 {"type": "tool_result", "tool_use_id": block.id, "content": given[block.id]["output"]}
                 | ({"is_error": True} if given[block.id]["error"] else {})
@@ -755,7 +782,7 @@ class Server(http.server.ThreadingHTTPServer):
                 raise refused
         return held
 
-    def session(self, kind: str, words: str) -> Session:
+    def session(self, kind: str, words: str, keep: bool = False) -> Session:
         """Make a review of a report's text, with the instructions the site's build wrote for the reviewer."""
         try:
             brief = json.loads(self.brief.read_text(encoding="utf-8"))
@@ -771,7 +798,8 @@ class Server(http.server.ThreadingHTTPServer):
         # The instructions change only at a deploy: the model keeps them, and reads them again for far less.
         system = [{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}]
         first = DOCUMENT.format(kind=kind, mark=secrets.token_hex(8), text=words)
-        return Session(system, [{"role": "user", "content": first}], tools, fixed, kind, len(words), self.clock())
+        asks = [{"role": "user", "content": first}]
+        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=words if keep else "")
 
     def advance(
         self, token: str, session: Session, answers: list[Any], given: dict[str, dict[str, Any]] | None = None
@@ -837,17 +865,45 @@ class Server(http.server.ThreadingHTTPServer):
                 line["tool"] = tool if tool in session.tools else UNKNOWN
             sizes = {"asked": len(json.dumps(block.input)), "given": len(made["output"])}
             self.write(line | {key: made[key] for key in ("outcome", "seconds", "refused_parts")} | sizes)
+            if session.document and block.name == "call" and made["record"] is not None:
+                session.trace.append(made["record"])
         session.pending = []
 
-    def end(self, token: str, session: Session, how: str, counted: dict[str, Any] | None = None) -> dict[str, Any]:
-        """End a review: forget its conversation, and write its line of the journal."""
+    def end(self, token: str, session: Session, how: str, review: object = None) -> dict[str, Any]:
+        """End a review: forget its conversation, write its line of the journal, and keep its case if it has one.
+
+        ``review`` is the review that passed its check, which the journal counts by its fixed words.
+        """
         with self.lock:
             self.sessions.pop(token, None)
         line = {"review": session.name, "ended": how, "day": day(self.clock()), "model": MODEL, "kind": session.kind}
         line |= {"characters": session.characters, "turns": session.turns, "calls": session.calls}
         line |= {"seconds": round(session.seconds, 1), "dollars": round(session.dollars, 4)}
-        self.write(line | {"tokens": dict(session.tokens)} | (counted or {}))
+        line |= {"tokens": dict(session.tokens)} | ({} if review is None else tally(review, session.words))
+        self.write(line | {"kept": bool(session.document) and self.keep(session, line, review)})
         return {"done": how, "said": ENDS[how]}
+
+    def keep(self, session: Session, line: dict[str, Any], review: object) -> bool:
+        """Write the case of a review whose reader let it be kept, and say whether it was written.
+
+        Its files are those of a stored example of ``process_improve.review``: the report, the trace, and the
+        review if one passed. So that package's commands read a case as they read an example. ``case.json`` is
+        the review's line of the journal. A case that cannot be written is not kept: the review ends as it would.
+        """
+        holds = {"report.txt": session.document, "case.json": json.dumps(line, indent=1) + "\n"}
+        holds["trace.jsonl"] = "".join(json.dumps(call) + "\n" for call in session.trace)
+        if review is not None:
+            holds["review.json"] = json.dumps(review, indent=1) + "\n"
+        try:
+            (self.cases / session.name).mkdir(parents=True)
+            for name, words in holds.items():
+                (self.cases / session.name / name).write_text(words, encoding="utf-8")
+        except OSError as error:
+            log(f"a case was not kept ({type(error).__name__})")
+            return False
+        with self.lock:
+            self.held += sum(len(words.encode()) for words in holds.values())
+        return True
 
     def drop_idle(self) -> None:
         """End each review whose browser has been silent too long."""

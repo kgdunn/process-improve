@@ -111,7 +111,7 @@ def test_what_the_checker_refused_is_said_and_kept(model, tmp_path, capsys) -> N
     assert trial.main([str(folder / "report.md"), "--out", str(tmp_path)], model=model.client()) == 0
     [counted] = json.loads((tmp_path / "trial.json").read_text(encoding="utf-8"))
     assert [step["outcome"] for step in counted["steps"] if step["name"] == "check"] == ["failed", "passed"]
-    kept = (tmp_path / "report" / "refused.txt").read_text(encoding="utf-8").splitlines()
+    kept = (tmp_path / folder.name / "refused.txt").read_text(encoding="utf-8").splitlines()
     assert kept[:2] == ["--- refused review 1", "the review does not fit the structure:"]
     assert sorted(kept[2:]) == [f"{name}: Field required" for name in ("checks", "findings", "summary", "title")]
     said = capsys.readouterr().out
@@ -143,4 +143,4 @@ def test_a_run_stops_taking_reports_once_it_has_spent_its_dollars(model, tmp_pat
     paths = [str(first / "report.md"), str(second / "report.md")]
     assert trial.main([*paths, "--out", str(tmp_path), "--dollars", str(ANSWER_DOLLARS / 2)], model=model.client()) == 1
     assert len(model.requests) == 1
-    assert "report: not reviewed. The run has spent its 0.00 dollars." in capsys.readouterr().out
+    assert f"{second.name}: not reviewed. The run has spent its 0.00 dollars." in capsys.readouterr().out
