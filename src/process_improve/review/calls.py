@@ -101,8 +101,11 @@ def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
 
 def _read_input(source: str) -> dict[str, Any]:
     """Read a tool's input: a JSON file, or JSON itself."""
-    path = Path(source)
-    text = path.read_text(encoding="utf-8") if len(source) < 1024 and path.is_file() else source
+    try:
+        is_file = Path(source).is_file()
+    except (OSError, ValueError):  # longer than a file's name may be, or with a character no name holds: JSON itself
+        is_file = False
+    text = Path(source).read_text(encoding="utf-8") if is_file else source
     try:
         tool_input = json.loads(text)
     except json.JSONDecodeError as error:

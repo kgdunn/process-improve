@@ -566,6 +566,17 @@ def test_the_brief_holds_what_the_commands_print_and_every_fixed_word(capsys: py
     assert brief["words"]["status"] == [*get_args(schema.ClaimStatus), *get_args(schema.CheckStatus)]
 
 
+@pytest.mark.parametrize("length", [10, 300, 600, 5000])
+def test_an_input_given_as_json_is_read_at_any_length(length: int, tmp_path: Path) -> None:
+    """JSON longer than a file's name may be (255 bytes) was asked for as a file, and the command crashed."""
+    tool_input = {"query": "x" * length, "note": "a\x00b"}
+    assert recorder._read_input(json.dumps(tool_input)) == tool_input
+    assert recorder._read_input(json.dumps(tool_input, ensure_ascii=False)) == tool_input
+    stored = tmp_path / "input.json"
+    stored.write_text(json.dumps(tool_input), encoding="utf-8")
+    assert recorder._read_input(str(stored)) == tool_input
+
+
 @pytest.mark.slow
 def test_the_command_records_a_call(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """``call`` takes its input as a file or as JSON, prints the answer, and its exit code says how it ended."""

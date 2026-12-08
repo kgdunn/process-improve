@@ -12,10 +12,12 @@ it, stop a review and a day at their limits, and write nothing of a document to 
 
 from __future__ import annotations
 
+import contextlib
 import email
 import email.policy
 import http.server
 import importlib.util
+import io
 import json
 import re
 import socket
@@ -25,6 +27,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from process_improve.review import __main__ as command
+from process_improve.review import brief as package_brief
 
 anthropic = pytest.importorskip("anthropic")
 
@@ -834,6 +839,80 @@ def test_the_command_takes_no_argument_and_names_a_bad_setting(monkeypatch, caps
     monkeypatch.delenv("SMTP_HOST", raising=False)
     assert relay.main([]) == 1
     assert "factorial-review: SMTP_HOST" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- with the package's own tools
+def printed(*argv: str) -> tuple[int, str]:
+    """Run one command of ``python -m process_improve.review`` here; return its exit code and what it printed."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = command.main(list(argv))
+    return code, out.getvalue()
+
+
+@pytest.mark.slow
+def test_a_stored_example_replayed_through_the_relay_passes_its_checker(outbox, model, clock, tmp_path):
+    """The whole loop with the real tools: the relay, a model that asks what the example's reviewer asked, and a
+    browser that answers each call with what the package's own command prints.
+
+    The page's loop is to do what ``browser`` does below. The model here is a script, so this shows that the three
+    tools carry a review from its first call to a passed check, and not that a model finds its way there.
+    """
+    example = SCRIPT.parents[2] / "skills" / "doe-reviewer" / "examples" / "seal-strength"
+    stored = [json.loads(line) for line in (example / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+    review = json.loads((example / "review.json").read_text(encoding="utf-8"))
+    specs = [use("spec", tool=tool) for tool in dict.fromkeys(call["tool"] for call in stored)]
+    calls = [use("call", tool=call["tool"], input=call["input"]) for call in stored]
+    model.script += [says(*specs), *(says(call) for call in calls), says(use("check", review=review))]
+
+    trace, written = tmp_path / "trace.jsonl", tmp_path / "review.json"
+
+    def browser(asked: dict) -> dict:
+        """Answer one call as the reader's browser is to: run the command, and say how it ended."""
+        match asked["name"], asked["input"]:
+            case "spec", {"tool": tool}:
+                code, said = printed("spec", tool)
+                return gave(said, error=code != 0)
+            case "call", {"tool": tool, "input": tool_input}:
+                code, said = printed("call", str(trace), tool, json.dumps(tool_input))
+                line = json.loads(trace.read_text(encoding="utf-8").splitlines()[-1])
+                parts = len(line["refused_parts"])
+                return gave(
+                    said, error=code != 0, outcome=line["outcome"], seconds=line["seconds"], refused_parts=parts
+                )
+            case _, {"review": given}:
+                written.write_text(json.dumps(given), encoding="utf-8")
+                code, said = printed("check", str(written), str(trace), str(example / "report.md"))
+                return gave(said, error=code != 0, outcome="passed" if code == 0 else "failed", passed=code == 0)
+
+    path = tmp_path / "reviewer.json"
+    path.write_text(json.dumps(package_brief()), encoding="utf-8")
+    (tmp_path / "state").mkdir()
+    with serving(model, clock, tmp_path / "state", path) as server:
+        status, reply = start(server, outbox, report=(example / "report.md").read_text(encoding="utf-8"))
+        session = reply.get("session")
+        while "calls" in reply:
+            results = {asked["id"]: browser(asked) for asked in reply["calls"]}
+            status, reply = ask(server, "/turn", {"session": session, "results": results})
+        server.shutdown()
+        lines = journal(server)
+
+    assert (status, reply) == (200, {"ok": True, "done": "passed", "said": relay.ENDS["passed"]})
+    made = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert [(call["id"], call["tool"], call["outcome"]) for call in made] == [
+        (call["id"], call["tool"], call["outcome"]) for call in stored
+    ], "the calls the example's reviewer made, with the ids its review names"
+    told = model.requests[-1]["messages"][-1]["content"][0]["content"]
+    assert told.startswith(f"{made[-1]['id']} {made[-1]['outcome']} "), "the model reads what the command prints"
+
+    *steps, ended = lines
+    assert [step["name"] for step in steps] == ["spec"] * len(specs) + ["call"] * len(calls) + ["check"]
+    assert [step.get("tool") for step in steps if step["name"] == "call"] == [call["tool"] for call in stored]
+    assert {step["outcome"] for step in steps} == {"ok", "passed"}
+    assert (ended["ended"], ended["calls"], ended["state"]) == ("passed", len(steps), review["reading"]["state"])
+    assert sum(ended["claims"].values()) == len(review["claims"])
+    assert sum(ended["findings"].values()) == len(review["findings"])
+    assert relay.UNKNOWN not in json.dumps(lines), "every tool and every word of the review is one the relay knows"
 
 
 # --------------------------------------------------------------------------- the files that install it

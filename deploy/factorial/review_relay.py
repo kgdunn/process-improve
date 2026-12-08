@@ -191,6 +191,9 @@ You have no shell and no files here. Where the instructions run a command, call 
 - `call`, for `... call TRACE TOOL INPUT`: give the tool's name and its input as an object. The trace is kept.
 - `check`, for `... check REVIEW TRACE DOCUMENT`: give the whole review as an object.
 
+Each returns what its command prints: `call` gives the call's id (T1, T2, ...), how it ended and its time, then
+the tool's output.
+
 The tools run in the reader's browser. What `list` prints is at the end of the instructions. You are done when
 `check` returns OK: the reader's browser then draws the page, the Python code and the link. So do not ask for
 `page`, `code`, `link` or `stats`, and write nothing to the reader: they see the review, and no other word of yours.
