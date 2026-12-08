@@ -218,11 +218,10 @@ def test_unbalanced_column_is_resolution_one() -> None:
 
 
 def test_detects_a_design_that_looks_plausible_but_is_not_orthogonal() -> None:
-    """A 12-run non-regular design is caught even with no defining relation.
+    """A design with two aliased columns is caught by both routes, with no generators given.
 
-    This is the case the word-length-pattern route cannot reach at all: there
-    are no generators to read, so ``minimum_aberration`` returns a note rather
-    than a verdict, while moment aberration still ranks the design.
+    The word-length route reads the defining relation I = -AD from the runs, a word of length 2,
+    and moment aberration finds resolution 2 from the moments.
     """
     # A Plackett-Burman-like matrix that is *not* orthogonal: the last column
     # is the negation of the first, so columns 1 and 12 are perfectly aliased.
@@ -234,7 +233,8 @@ def test_detects_a_design_that_looks_plausible_but_is_not_orthogonal() -> None:
     assert result.resolution == 2
 
     via_generators = evaluate_design(design, metric="minimum_aberration")
-    assert via_generators["minimum_aberration"]["wordlength_pattern"] == []
+    assert via_generators["minimum_aberration"]["wordlength_pattern"] == [1]
+    assert via_generators["minimum_aberration"]["wordlength_pattern_labels"] == ["A_2"]
 
 
 # ---------------------------------------------------------------------------
@@ -378,11 +378,11 @@ def test_metric_is_included_in_all() -> None:
     assert out["moment_aberration"]["strength"] == 3
 
 
-def test_metric_succeeds_where_minimum_aberration_cannot() -> None:
-    """On a bare matrix the word-length route has nothing to say; this does."""
+def test_both_routes_agree_on_a_bare_matrix() -> None:
+    """On a bare 2^(7-3) matrix the word-length route reads seven words of length 4 from the runs."""
     out = evaluate_design(PAPER_TABLE_1, metric=["minimum_aberration", "moment_aberration"])
-    assert out["minimum_aberration"]["wordlength_pattern"] == []
-    assert "note" in out["minimum_aberration"]
+    assert out["minimum_aberration"]["wordlength_pattern"] == [0, 7]
+    assert out["minimum_aberration"]["wordlength_pattern_labels"] == ["A_3", "A_4"]
     assert out["moment_aberration"]["resolution"] == 4
 
 

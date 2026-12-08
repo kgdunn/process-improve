@@ -88,7 +88,9 @@ class EvaluateDesignInput(BaseModel):
         description=(
             "One or more metric names to compute. Default: 'd_efficiency'. "
             "Options: d_efficiency, average_prediction_variance, g_efficiency, a_optimality, "
-            "e_optimality, information_matrix, estimable_interactions, fds, prediction_variance, vif, "
+            "e_optimality, information_matrix, estimable_interactions, fds, prediction_variance, "
+            "estimation_efficiency (each coefficient's standard error per unit sigma, as a plan states it, and at "
+            "sigma when given; and how much longer its confidence interval is than in an orthogonal design), vif, "
             "condition_number, scaled_condition_number, "
             "correlation, column_correlation (the correlation between every pair of columns: the model's terms "
             "and the terms alias_terms names outside it; what a colour map of correlations draws), "

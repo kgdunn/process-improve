@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy import linalg
 from scipy.cluster.hierarchy import leaves_list, linkage, optimal_leaf_ordering
 from scipy.stats import f as f_dist
 from sklearn.base import BaseEstimator
@@ -193,10 +194,14 @@ def _target_projection_arrays(
     # it does not repair the per-column unit mismatch. Use the scaled-space
     # regression vector (direct_weights_ @ y_loadings_.T) instead, and map X
     # into the same internal space via the model's own scaler when present.
-    b_scaled = model.direct_weights_.to_numpy() @ model.y_loadings_.to_numpy().T
-    b = b_scaled[:, list(beta.columns).index(label)]
+    column = list(beta.columns).index(label)
+    b = model.direct_weights_.to_numpy() @ model.y_loadings_.to_numpy()[column]
     norm_b = float(np.sqrt(b @ b))
-    if norm_b <= epsqrt:
+    # The response's R2Y, not the size of b, says whether X predicts it: R2Y has no units, while an
+    # absolute floor on b refused a response in units of 1e-9 as ~0 (#1149). R2Y = 1 - SSE / SST
+    # rounds by several eps near 0, so the floor is epsqrt: far above that, and far below the R2Y
+    # of any response X predicts.
+    if not norm_b or float(model.r2y_per_variable_.iloc[column, -1]) <= epsqrt:
         msg = f"The regression vector for response {label!r} is ~0; it is not predicted by X."
         raise ValueError(msg)
     w_tp = b / norm_b
@@ -212,8 +217,14 @@ def _target_projection_arrays(
     # skips it: a row's score is regressed on the observed part of w_tp (0 for a row with nothing
     # observed), and a feature's loading on the scores of the rows where it is observed.
     t_tp = quick_regress(X_values, w_tp[:, np.newaxis], per="row").ravel()
-    ttt = float(t_tp @ t_tp)
-    if ttt <= epsqrt:
+    # After a scaler, every column has unit spread over the training rows, so a fixed floor is free of
+    # units; it also refuses rows at the training mean, which centering leaves at rounding residue.
+    # Without one, X is in the caller's units, where a fixed floor refused X in units of 1e-5 as ~0
+    # (#1149): the floor is then set by the size the same sums take with every term positive. The
+    # norms scale as they go (BLAS nrm2), so scores past 1e154 do not overflow into a false "~0".
+    size = quick_regress(np.abs(X_values), np.abs(w_tp)[:, np.newaxis], per="row").ravel()
+    floor = np.sqrt(epsqrt) if x_scaler is not None else epsqrt * linalg.norm(size, check_finite=False)
+    if linalg.norm(t_tp, check_finite=False) <= floor:
         msg = "The target-projected scores have ~0 variance; cannot form the TP loading."
         raise ValueError(msg)
     p_tp = quick_regress(X_values, t_tp[:, np.newaxis], per="column").ravel()
@@ -268,8 +279,10 @@ def target_projection(model: BaseEstimator, X: DataMatrix, response: str | int |
     Raises
     ------
     ValueError
-        If the model is not a fitted PLS, the response selector is invalid, or
-        the regression vector / TP scores are degenerate (~0).
+        If the model is not a fitted PLS, the response selector is invalid, the
+        response's R2Y is at most ``sqrt(eps)`` (X does not predict it), or the TP
+        scores have ~0 size: at most ``eps ** 0.25`` in the model's scaled space, or,
+        without scaling, at most ``sqrt(eps)`` times the size ``|X| @ |w|``.
 
     References
     ----------

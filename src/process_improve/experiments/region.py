@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import ast
 import math
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -56,7 +57,7 @@ from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import linprog
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.stats import qmc
 
 from process_improve.experiments._count_rules import count_rules, is_count_rule, used_sets, without_count_rules
@@ -101,6 +102,15 @@ _SNAP = 1e-9
 #: takes more than 12 figures for a range narrow next to its values, up to 16 figures (see ``_actual``).
 _RESOLUTION = 1e-10
 _MOST_DIGITS = 16
+#: How far above its zero, in coded units, a factor a count rule counts without a ``min_when_used`` is taken as
+#: used when a piece of the region is checked by a linear program: well above the solver's tolerance of 1e-7.
+#: shortcut: a region that uses such a factor only below this is judged from a sample of its pieces, as before;
+#: a least amount for a used factor would remove the shortcut.
+_COUNTED_STEP = 1e-4
+#: Seconds the mixed-integer search over a region's pieces may take, over all its programs. shortcut: a region it
+#: cannot settle in that time (many factors held near their minimums, under a limit no set of them meets) is
+#: judged as before: from a sample of its pieces, or as if it had no gaps; a faster exact search would remove it.
+_PIECES_SECONDS = 5.0
 #: ``scipy.optimize.linprog`` status of a problem with no feasible point.
 _INFEASIBLE = 2
 #: Most rows :meth:`DesignRegion.support_frame` lists.
@@ -111,10 +121,10 @@ class DesignRegion:
     """Factors plus constraints, with feasibility tests and uniform sampling in design units.
 
     A factor with a ``min_when_used`` is 0 or at least that minimum, so the region leaves
-    out the settings between the two: :meth:`feasible` is False there. The diagnostics of
-    a box region (:meth:`vertices`, :meth:`volume_fraction`, :meth:`implied_bounds` and
-    the others) describe the region over the factor's whole range, those settings
-    included.
+    out the settings between the two: :meth:`feasible` is False there, and :meth:`is_empty`
+    and :meth:`implied_bounds` leave them out. The other diagnostics of a box region
+    (:meth:`vertices`, :meth:`volume_fraction` and the others) describe the region over
+    the factor's whole range, those settings included.
 
     Parameters
     ----------
@@ -1232,9 +1242,15 @@ class DesignRegion:
         vertices included; a region so thin that none of these falls inside it is
         reported empty.
 
-        With limits on how many factors are used, the region is empty when none of its
-        pieces yields a setting: every piece is tried when the factors that can be left
-        out are few, and a sample of the pieces otherwise (see :meth:`support_points`).
+        A factor with a ``min_when_used`` is 0 or at least that minimum, and with limits on
+        how many factors are used, only some sets of factors may be used together. The
+        linear constraints are then decided exactly over every such piece of the region, by
+        a mixed-integer linear program, and a setting is searched for among
+        :meth:`support_points` (a sample of the pieces when many factors can be left out)
+        when some constraints are curved. A region the program cannot settle within a few
+        seconds, or one that uses a counted factor only within about 1e-6 of its range above
+        zero, is judged from those points alone, or as if it had no gaps when it has no count
+        rules.
 
         Returns
         -------
@@ -1246,8 +1262,10 @@ class DesignRegion:
         ValueError
             For a mixture region.
         """
-        if self.counts and self.kind == "box" and self.rules is None:
-            return not len(self.seed_points())
+        if (self._gaps or self.counts) and self.kind == "box" and self.rules is None:
+            empty = self._pieces_empty()
+            if empty is not None:
+                return empty
         self._require_box("is_empty")
         rows = self._linear()
         vertices = self._vertices_coded()
@@ -1259,6 +1277,74 @@ class DesignRegion:
             return False
         return not len(self._cloud_allowed())
 
+    def _pieces_empty(self) -> bool | None:
+        """Return whether a box with gaps or count rules holds no setting, or None to judge it as if it had no gaps."""
+        try:
+            if self._pieces_extreme(np.zeros(len(self.names)), time.monotonic() + _PIECES_SECONDS) is None:
+                return True
+        except _UndecidedError:  # judged as before
+            return not len(self.seed_points()) if self.counts else None
+        return bool(self._linear().nonlinear) and not len(self.seed_points())
+
+    def _pieces_extreme(self, c: np.ndarray, deadline: float) -> np.ndarray | None:
+        """Return the point of a box region minimizing ``c @ x`` over its pieces, in coded units, or None.
+
+        A factor that can be left out is at its zero (coded -1) or at its minimum or above,
+        and the count rules hold: a mixed-integer program with one binary per such factor,
+        1 when it is used, over the affine rows (curved constraints are left out), finds the
+        piece. Its tolerances let a factor within about 1e-6 of its zero count as left out,
+        and its point misses the extreme by as much, so the piece is solved again as a
+        linear program, which checks it and gives the exact extreme there.
+
+        Raises
+        ------
+        _UndecidedError
+            When the program does not finish by ``deadline`` (a :func:`time.monotonic`
+            time), or the piece it found holds no setting.
+        """
+        rows, k, gaps = self._linear(), len(self.names), self._gaps
+        a = np.zeros((len(rows.b) + 2 * len(gaps), k + len(gaps)))
+        low, high = np.full(len(a), -np.inf), np.concatenate([rows.b, np.full(2 * len(gaps), np.inf)])
+        a[: len(rows.b), :k] = rows.a
+        for p, (j, minimum) in enumerate(gaps):
+            used, least = len(rows.b) + 2 * p, len(rows.b) + 2 * p + 1
+            a[used, [j, k + p]], high[used] = (1.0, -2.0), -1.0  # x <= -1 + 2 u: at its zero unless it is used
+            a[least, [j, k + p]] = 1.0, -(minimum + 1.0)  # x >= -1 + (minimum + 1) u
+            low[least], high[least] = -1.0, np.inf
+        constraints = [LinearConstraint(a, low, high)]
+        for members, always, rule in self._sets._members if self._sets is not None else []:
+            counted = np.zeros(k + len(gaps))
+            counted[k + members] = 1.0
+            constraints.append(LinearConstraint(counted, rule.at_least - always, rule.at_most - always))
+        result = milp(
+            np.concatenate([c, np.zeros(len(gaps))]),
+            constraints=constraints,
+            integrality=np.concatenate([np.zeros(k), np.ones(len(gaps))]),
+            bounds=Bounds(np.concatenate([np.full(k, -1.0), np.zeros(len(gaps))]), 1.0),
+            options={"time_limit": max(deadline - time.monotonic(), 0.0), "mip_rel_gap": 0.0},
+        )
+        if result.status == _INFEASIBLE:
+            return None
+        if result.status != 0:
+            raise _UndecidedError
+        piece = [(-1.0, 1.0)] * k
+        for p, (j, minimum) in enumerate(gaps):
+            piece[j] = (max(minimum, -1.0 + _COUNTED_STEP), 1.0) if result.x[k + p] > 0.5 else (-1.0, -1.0)
+        exact = linprog(c, A_ub=rows.a if len(rows.b) else None, b_ub=rows.b if len(rows.b) else None, bounds=piece)
+        if exact.status != 0:
+            raise _UndecidedError
+        return np.asarray(exact.x)
+
+    def _pieces_bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return each factor's least and greatest coded value over the pieces of a box with gaps, or None."""
+        k, deadline = len(self.names), time.monotonic() + _PIECES_SECONDS
+        if self._pieces_extreme(np.zeros(k), deadline) is None:
+            return None
+        # The region is not empty, so each program has a solution.
+        lows = [cast("np.ndarray", self._pieces_extreme(unit, deadline))[j] for j, unit in enumerate(np.eye(k))]
+        highs = [cast("np.ndarray", self._pieces_extreme(-unit, deadline))[j] for j, unit in enumerate(np.eye(k))]
+        return np.array(lows), np.array(highs)
+
     def implied_bounds(self) -> dict[str, tuple[float, float]] | None:
         """Return the range each factor can still take, in actual units, given the linear constraints.
 
@@ -1269,7 +1355,10 @@ class DesignRegion:
         constraints, from its vertices (or a linear program per bound when there are too
         many vertices). Curved constraints are left out, so with any of them the bounds
         are outer bounds: no setting lies outside them, but the extremes may not be
-        reachable.
+        reachable. A factor with a ``min_when_used`` is 0 or at least that minimum, and the
+        bounds are taken over those settings only, by a mixed-integer program per bound;
+        when those programs take more than a few seconds, the bounds are taken over the
+        factors' whole ranges, gaps included, which are outer bounds.
 
         Returns
         -------
@@ -1290,22 +1379,28 @@ class DesignRegion:
         {'T': (150.0, 190.0), 'P': (1.0, 2.6)}
         """
         self._require_box("implied_bounds")
+        try:
+            found = self._pieces_bounds() if self._gaps and self.rules is None else self._polytope_bounds()
+        except _UndecidedError:  # over the whole ranges, gaps included: outer bounds
+            found = self._polytope_bounds()
+        if found is None:
+            return None
+        lows, highs = (self._actual(np.clip(bound, -1, 1)) for bound in found)
+        return {name: (float(lo), float(hi)) for name, lo, hi in zip(self.names, lows, highs, strict=True)}
+
+    def _polytope_bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return each factor's least and greatest coded value over the box cut by the linear constraints, or None."""
         k = len(self.names)
         vertices = self._vertices_coded()
         if vertices is not None:
-            if not len(vertices):
-                return None
-            lows, highs = vertices.min(axis=0), vertices.max(axis=0)
-        else:
-            rows = self._linear()
-            if _lp_extreme(np.zeros(k), rows.a, rows.b) is None:
-                return None
-            lows, highs = -np.ones(k), np.ones(k)
-            for j, unit in enumerate(np.eye(k)):  # the region is not empty, so each program has a solution
-                lows[j] = cast("np.ndarray", _lp_extreme(unit, rows.a, rows.b))[j]
-                highs[j] = cast("np.ndarray", _lp_extreme(-unit, rows.a, rows.b))[j]
-        lows, highs = self._actual(np.clip(lows, -1, 1)), self._actual(np.clip(highs, -1, 1))
-        return {name: (float(lo), float(hi)) for name, lo, hi in zip(self.names, lows, highs, strict=True)}
+            return (vertices.min(axis=0), vertices.max(axis=0)) if len(vertices) else None
+        rows = self._linear()
+        if _lp_extreme(np.zeros(k), rows.a, rows.b) is None:
+            return None
+        # The region is not empty, so each program has a solution.
+        lows = [cast("np.ndarray", _lp_extreme(unit, rows.a, rows.b))[j] for j, unit in enumerate(np.eye(k))]
+        highs = [cast("np.ndarray", _lp_extreme(-unit, rows.a, rows.b))[j] for j, unit in enumerate(np.eye(k))]
+        return np.array(lows), np.array(highs)
 
     def redundant_constraints(self) -> list[int]:
         """Return the indices of the constraints that remove nothing the others do not already remove.
@@ -1760,6 +1855,10 @@ class DesignRegion:
         if not parts:
             return np.full(len(coded), -np.inf)
         return np.max(np.hstack(parts), axis=1)
+
+
+class _UndecidedError(Exception):
+    """The mixed-integer search did not settle a region's pieces in time, or found a piece with no setting."""
 
 
 @dataclass(frozen=True)

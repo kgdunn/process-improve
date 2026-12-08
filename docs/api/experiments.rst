@@ -108,7 +108,7 @@ Designed Experiments
    :show-inheritance:
 
 .. automodule:: process_improve.experiments.model_comparison
-   :members: compare_models, group_test
+   :members: compare_models, group_test, compare_to_values
 
 .. automodule:: process_improve.experiments.omars
    :members: analyze_omars, OmarsResult
@@ -121,6 +121,9 @@ Designed Experiments
 
 .. automodule:: process_improve.experiments.yates
    :members: yates_table, reverse_yates, yates_table_3k
+
+.. automodule:: process_improve.experiments.effect_estimates
+   :members: lenth, normal_plot_line, aberrant_run
 
 .. automodule:: process_improve.experiments.layouts
    :members: tukey_nonadditivity, estimate_missing
