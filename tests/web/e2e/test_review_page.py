@@ -405,7 +405,8 @@ def reopened(page: Any, site: str, says: dict | int, search: str = "") -> None: 
 def test_the_form_opens_when_the_relay_says_it_takes_reports(page, site, says, search, is_open, note) -> None:
     reopened(page, site, says, search)
     if says == 502:
-        assert "502" in page.errors.pop(), "the browser's own line for an address that did not answer"
+        logged = page.errors.pop()
+        assert "502" in logged, "the browser's own line for an address that did not answer"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is not is_open
     assert page.is_hidden("#own-closed") is is_open
     if is_open:
@@ -526,7 +527,8 @@ def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk
     page.fill("#code", str((int(code) + 1) % 10**6).zfill(6))
     page.click("#review-it")
     page.wait_for_selector("#own-said.todo")
-    assert "403" in page.errors.pop(), "the browser's own line for a refusal"
+    logged = page.errors.pop()
+    assert "403" in logged, "the browser's own line for a refusal"
     assert page.inner_text("#own-said").endswith("."), "the relay's words, as a sentence"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
     assert page.evaluate(ROWS) == []
