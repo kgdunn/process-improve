@@ -33,7 +33,7 @@ Designed Experiments
    :members: msa_design
 
 .. automodule:: process_improve.experiments.designs_nonlinear
-   :members: nonlinear_design
+   :members: fit_nonlinear, nonlinear_design
 
 .. automodule:: process_improve.experiments.designs_life_test
    :members: accelerated_life_test_plan, evaluate_life_test_plan

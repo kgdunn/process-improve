@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs_constrained import rename_factors
     from process_improve.experiments.designs_factorial import full_factorial
     from process_improve.experiments.designs_life_test import accelerated_life_test_plan, evaluate_life_test_plan
-    from process_improve.experiments.designs_nonlinear import nonlinear_design
+    from process_improve.experiments.designs_nonlinear import fit_nonlinear, nonlinear_design
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
     from process_improve.experiments.designs_screening import defining_relation
@@ -133,7 +133,7 @@ _WHERE = {
     "designs_constrained": ("rename_factors",),
     "designs_factorial": ("full_factorial",),
     "designs_life_test": ("accelerated_life_test_plan", "evaluate_life_test_plan"),
-    "designs_nonlinear": ("nonlinear_design",),
+    "designs_nonlinear": ("fit_nonlinear", "nonlinear_design"),
     "designs_omars": ("is_omars", "omars_properties"),
     "designs_omars_ilp": ("generate_omars",),
     "designs_screening": ("defining_relation",),
@@ -295,6 +295,7 @@ __all__ = [
     "feasible_region",
     "fit_across_blocks",
     "fit_gaussian_process",
+    "fit_nonlinear",
     "from_pseudocomponents",
     "full_factorial",
     "gather",
