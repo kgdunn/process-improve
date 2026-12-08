@@ -24,7 +24,6 @@ from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
-import statsmodels.formula.api as smf
 from patsy import ModelDesc, dmatrix
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
@@ -41,7 +40,9 @@ from process_improve.experiments._analyses._shared import (
     _sums_of_squares,
     _without_blocks,
     average_fitted_variance,
+    fit_weights,
     has_bare_block,
+    least_squares,
     precision_note,
     with_block_contrasts,
     with_prior_sigma,
@@ -286,7 +287,7 @@ def _as_mixture(
                 category=UserWarning,
                 stacklevel=user_stacklevel(),
             )
-        ols_result = smf.ols(ols_result.model.formula, data=df, hasconst=True).fit()
+        ols_result = least_squares(ols_result.model.formula, df, fit_weights(ols_result), hasconst=True)
     elif model in SCHEFFE_MODELS and not ols_result.k_constant:
         warnings.warn(
             f"The components do not sum to 1 to within {BLEND_SUM_TOLERANCE:g} in every run, so the Scheffe model "
@@ -890,7 +891,7 @@ class _Fit:
             if coding:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")  # the rank warning was already given for the fit
-                    refit = smf.ols(self.ols.model.formula, data=coded_df).fit()
+                    refit = least_squares(self.ols.model.formula, coded_df, fit_weights(self.ols))
                 self._coded = (refit, coding)
             else:
                 self._coded = (self.ols, {})
@@ -923,7 +924,7 @@ class _Fit:
             return self.ols
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the rank warning was already given for the fit
-            refit = smf.ols(self.ols.model.formula, data=coded_df).fit()
+            refit = least_squares(self.ols.model.formula, coded_df, fit_weights(self.ols))
         scale = 1.0 + float(np.abs(self.ols.fittedvalues).max())
         same_model = np.allclose(refit.fittedvalues, self.ols.fittedvalues, rtol=0.0, atol=1e-8 * scale)
         return refit if same_model or _rank(refit) > _rank(self.ols) else self.ols
@@ -954,7 +955,9 @@ class _Fit:
             else:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")  # the rank warning was already given for the fit
-                    self._coefficient_fit = smf.ols(formula, data=coded_df, eval_env=sum_coding_env()).fit()
+                    self._coefficient_fit = least_squares(
+                        formula, coded_df, fit_weights(self.ols), eval_env=sum_coding_env()
+                    )
                 _warn_if_not_reparametrised(self.ols, self._coefficient_fit)
         return self._coefficient_fit
 
@@ -1239,6 +1242,7 @@ def analyze_experiment(  # noqa: PLR0913
     direction: str | None = None,
     p_enter: float | None = None,
     p_leave: float | None = None,
+    weights: str | None = None,
 ) -> dict[str, Any]:
     """Fit models, run ANOVA, compute effects, diagnose residuals.
 
@@ -1552,6 +1556,20 @@ def analyze_experiment(  # noqa: PLR0913
         needs ``p_enter <= p_leave``. A search takes the best of many tests at each step, so
         from pure noise it selects a term more often than ``p_enter`` says: the result's
         ``familywise_error_rate`` is how often on these runs.
+    weights : str or None
+        The column of *design_matrix* (never a factor) that holds each run's weight, for a fit
+        by weighted least squares: a run's weight is inversely proportional to its error
+        variance, as the number of observations is for a response that is their average. Each
+        weight must be positive; a run with no weight is left out, with a warning. The fit
+        minimises the weighted residual sum of squares, and ``model_summary`` reports it, with
+        the weighted residual mean square (the variance of a run of weight 1), R-squared about
+        the weighted mean, and ``weights`` naming the column. ``sigma`` is then the standard
+        deviation of a run of weight 1, and a new point of ``"prediction"`` or
+        ``"confirmation_test"`` is taken as one run of weight 1. The ``"anova"``,
+        ``"effects"``, ``"coefficients"``, ``"significance"``, ``"confidence_intervals"``,
+        ``"prediction"`` and ``"confirmation_test"`` use the weighted fit; the other analyses,
+        and ``transform="box_cox"``, raise ``ValueError`` with weights. None (the default) fits
+        by ordinary least squares.
 
     Returns
     -------
@@ -1668,9 +1686,17 @@ def analyze_experiment(  # noqa: PLR0913
         raise ValueError(f"Unknown analysis_type(s): {unknown}. Available: {available}")
     glm = {"family": family, "link": link, "trials": trials, "dispersion": dispersion, "information": information}
     _check_options(df_method, sigma)
-    whole_plot_cols, trials_col = _side_columns(df, whole_plot, types, transform, glm)
+    whole_plot_cols, trials_col, weights_col = _side_columns(df, whole_plot, types, transform, glm, weights)
 
-    _NON_FACTOR_COLS = {response_col, "RunOrder", BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col}
+    _NON_FACTOR_COLS = {
+        response_col,
+        "RunOrder",
+        BLOCK_COL,
+        WHOLE_PLOT_COL,
+        *whole_plot_cols,
+        trials_col,
+        weights_col,
+    }
     factor_cols = [c for c in df.columns if c not in _NON_FACTOR_COLS]
     validate_identifiers_are_safe(factor_cols)
     for col in factor_cols:
@@ -1690,6 +1716,7 @@ def analyze_experiment(  # noqa: PLR0913
         *([BLOCK_COL] if BLOCK_COL in df.columns else []),
         *(whole_plot_cols if "split_plot" in types else []),
         *([trials_col] if trials_col else []),
+        *([weights_col] if weights_col else []),
     ]
     df = _drop_incomplete_runs(df, used)
     _check_response_scale(df[response_col], reported_response)
@@ -1720,7 +1747,10 @@ def analyze_experiment(  # noqa: PLR0913
     )
     df[response_col] = transformed
     ols_result, mixture = _as_mixture(
-        smf.ols(_coded_formula(formula, df, factor_cols), data=df).fit(), df, factor_cols, model
+        least_squares(_coded_formula(formula, df, factor_cols), df, _run_weights(df, weights_col)),
+        df,
+        factor_cols,
+        model,
     )
     coding = _resolve_coding(coding, df, factor_cols, mixture, rhs)
     logger.debug("analyze_experiment: fitted %r on %d observations; analyses=%s", formula, len(df), types)
@@ -1733,7 +1763,8 @@ def analyze_experiment(  # noqa: PLR0913
             _model_summary(ols_result, formula, reported_response, model, transform_info)
             | _without_blocks(ols_result, blocks)
             | _estimability(ols_result, _design_rank(df, rhs, factor_cols, model))
-            | _fitted_noise(ols_result, sigma),
+            | _fitted_noise(ols_result, sigma)
+            | ({"weights": weights} if weights_col else {}),
             model_note,
         ),
     }
@@ -1774,14 +1805,22 @@ def _side_columns(
     types: list[str],
     transform: str | None,
     glm: dict[str, Any],
-) -> tuple[tuple[str, ...], str | None]:
-    """Check the transform and a generalized linear model's options; return the whole-plot and trials columns."""
+    weights: str | None,
+) -> tuple[tuple[str, ...], str | None, str | None]:
+    """Check the transform, a generalized linear model's options and the weights; return the side columns.
+
+    They are the whole-plot, trials and weights columns, none of which is a factor.
+    """
     validate_transform(transform)
     if "split_plot" in types and glm["information"] not in INFORMATIONS:
         raise ValueError(
             f"information must be one of {', '.join(map(repr, INFORMATIONS))}; got {glm['information']!r}."
         )
-    return _whole_plot_columns(df, whole_plot, types), _trials_column(df, glm, types, transform)
+    return (
+        _whole_plot_columns(df, whole_plot, types),
+        _trials_column(df, glm, types, transform),
+        _weights_column(df, weights, types, transform),
+    )
 
 
 def _fitted_noise(ols_result: RegressionResultsWrapper, sigma: float | None) -> dict[str, Any]:
@@ -1841,6 +1880,49 @@ def _trials_column(df: pd.DataFrame, glm: dict[str, Any], types: list[str], tran
             raise ValueError(f"The trials column {trials!r} is not in the data.")
         return trials
     return None
+
+
+#: The analyses a weighted fit does not reach: each works from the runs, or a refit of them, unweighted.
+_UNWEIGHTED_ANALYSES = (
+    "residual_diagnostics",
+    "lack_of_fit",
+    "curvature_test",
+    "model_selection",
+    "box_cox",
+    "lenth_method",
+    "split_plot",
+    "glm",
+)
+
+
+def _weights_column(df: pd.DataFrame, weights: str | None, types: list[str], transform: str | None) -> str | None:
+    """Check the ``weights`` column and the analyses asked for with it; return the column, if one is named."""
+    if weights is None:
+        return None
+    if not isinstance(weights, str):
+        raise TypeError(f"weights must name a column of the data; got {type(weights).__name__}.")
+    validate_identifier_is_safe(weights)
+    if weights not in df.columns:
+        raise ValueError(f"The weights column {weights!r} is not in the data.")
+    unweighted = [t for t in types if t in _UNWEIGHTED_ANALYSES]
+    if unweighted:
+        raise ValueError(
+            f"{', '.join(map(repr, unweighted))} cannot use weights: each works from the runs unweighted. "
+            "Analyze without weights for it."
+        )
+    if transform == "box_cox":
+        raise ValueError("transform='box_cox' chooses its power from the runs unweighted, so it cannot use weights.")
+    return weights
+
+
+def _run_weights(df: pd.DataFrame, weights_col: str | None) -> np.ndarray | None:
+    """Return each run's weight from the ``weights`` column, checked to be positive and finite; None without one."""
+    if weights_col is None:
+        return None
+    values = pd.to_numeric(df[weights_col], errors="coerce").to_numpy(dtype=float)
+    if not np.all(np.isfinite(values) & (values > 0)):
+        raise ValueError(f"Every weight in {weights_col!r} must be a positive number.")
+    return values
 
 
 def _design_rank(df: pd.DataFrame, rhs: str, factor_cols: list[str], model: str) -> int:
@@ -2014,7 +2096,8 @@ def _fit_criteria(ols_result: RegressionResultsWrapper) -> dict[str, float | Non
     """
     n, p = float(ols_result.nobs), float(ols_result.df_model + ols_result.k_constant)
     rss = max(float(ols_result.ssr), 1e-300)
-    log_likelihood = -n / 2 * (np.log(2 * np.pi * rss / n) + 1)
+    # A weighted fit's likelihood adds half the logs of the weights, as R's logLik does; ordinary ones are 1.
+    log_likelihood = -n / 2 * (np.log(2 * np.pi * rss / n) + 1) + 0.5 * float(np.sum(np.log(ols_result.model.weights)))
     with np.errstate(divide="ignore", invalid="ignore"):
         f_statistic, f_p_value = float(ols_result.fvalue), float(ols_result.f_pvalue)
     aic, k = -2 * log_likelihood + 2 * (p + 1), p + 1  # k counts the error variance among the parameters
