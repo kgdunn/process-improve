@@ -177,6 +177,22 @@ class TestRegion:
         coded = np.array([[-0.9, -1.0, 0.0], [-0.8, -1.0, 0.0]])
         np.testing.assert_array_equal(again.feasible(coded), [False, True])
 
+    def test_a_region_with_no_setting_outside_the_gaps_is_empty(self) -> None:
+        """B is 0 or at least 30, so 1 to 20 ppm holds no setting; the gap was taken as part of the region (#1259)."""
+        assert DesignRegion(FACTORS, ["B >= 1", "B <= 20"]).is_empty() is True
+        assert DesignRegion(FACTORS, ["A <= 3"]).is_empty() is False  # A left out
+        assert DesignRegion(FACTORS, ["B >= 1", "B <= 20"]).implied_bounds() is None
+
+    def test_the_bounds_leave_out_the_gaps(self) -> None:
+        """With A at most 10, B makes up the 20 ppm, so B is 30 or more: not 10, which is in its gap."""
+        bounds = DesignRegion(FACTORS, ["A + B >= 20", "A <= 10"]).implied_bounds()
+        assert bounds == {"A": (0.0, 10.0), "B": (30.0, 50.0), "C": (10.0, 20.0)}
+        assert DesignRegion(FACTORS, ["A <= 3"]).implied_bounds() == {
+            "A": (0.0, 0.0),
+            "B": (0.0, 50.0),
+            "C": (10.0, 20.0),
+        }
+
     def test_a_design_is_judged_on_its_determinant(self) -> None:
         result = generate_design(FACTORS, budget=8, model_type="main_effects", random_state=1)
         assert evaluate_design(result, model="main_effects", metric="d_efficiency")["d_efficiency"] > 50

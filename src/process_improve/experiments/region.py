@@ -56,7 +56,7 @@ from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import linprog
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.stats import qmc
 
 from process_improve.experiments._count_rules import count_rules, is_count_rule, used_sets, without_count_rules
@@ -101,6 +101,11 @@ _SNAP = 1e-9
 #: takes more than 12 figures for a range narrow next to its values, up to 16 figures (see ``_actual``).
 _RESOLUTION = 1e-10
 _MOST_DIGITS = 16
+#: How far above its zero, in coded units, a factor a count rule counts without a ``min_when_used`` is taken as
+#: used when the pieces are searched exactly: well above the solver's tolerance of 1e-6. shortcut: a region that
+#: uses such a factor only below this is reported without that piece; a least amount for a used factor would remove
+#: the shortcut.
+_COUNTED_STEP = 1e-4
 #: ``scipy.optimize.linprog`` status of a problem with no feasible point.
 _INFEASIBLE = 2
 #: Most rows :meth:`DesignRegion.support_frame` lists.
@@ -111,10 +116,10 @@ class DesignRegion:
     """Factors plus constraints, with feasibility tests and uniform sampling in design units.
 
     A factor with a ``min_when_used`` is 0 or at least that minimum, so the region leaves
-    out the settings between the two: :meth:`feasible` is False there. The diagnostics of
-    a box region (:meth:`vertices`, :meth:`volume_fraction`, :meth:`implied_bounds` and
-    the others) describe the region over the factor's whole range, those settings
-    included.
+    out the settings between the two: :meth:`feasible` is False there, and :meth:`is_empty`
+    and :meth:`implied_bounds` leave them out. The other diagnostics of a box region
+    (:meth:`vertices`, :meth:`volume_fraction` and the others) describe the region over
+    the factor's whole range, those settings included.
 
     Parameters
     ----------
@@ -1232,9 +1237,12 @@ class DesignRegion:
         vertices included; a region so thin that none of these falls inside it is
         reported empty.
 
-        With limits on how many factors are used, the region is empty when none of its
-        pieces yields a setting: every piece is tried when the factors that can be left
-        out are few, and a sample of the pieces otherwise (see :meth:`support_points`).
+        A factor with a ``min_when_used`` is 0 or at least that minimum, and with limits on
+        how many factors are used, only some sets of factors may be used together. The
+        linear constraints are then decided exactly over every such piece of the region, by
+        a mixed-integer linear program. With curved constraints too, the pieces are searched
+        as above, and under count rules among :meth:`support_points` (a sample of the pieces
+        when many factors can be left out).
 
         Returns
         -------
@@ -1246,8 +1254,12 @@ class DesignRegion:
         ValueError
             For a mixture region.
         """
-        if self.counts and self.kind == "box" and self.rules is None:
-            return not len(self.seed_points())
+        if self._gaps and self.kind == "box" and self.rules is None:
+            if self._pieces_extreme(np.zeros(len(self.names))) is None:
+                return True
+            curved = bool(self._linear().nonlinear)
+            if self.counts or not curved:  # a curved constraint without count rules is searched for below
+                return curved and not len(self.seed_points())
         self._require_box("is_empty")
         rows = self._linear()
         vertices = self._vertices_coded()
@@ -1259,6 +1271,34 @@ class DesignRegion:
             return False
         return not len(self._cloud_allowed())
 
+    def _pieces_extreme(self, c: np.ndarray) -> np.ndarray | None:
+        """Return the point of a box region minimizing ``c @ x`` over its pieces, in coded units, or None.
+
+        A factor that can be left out is at its zero (coded -1) or at its minimum or above,
+        and the count rules hold: a mixed-integer program with one binary per such factor,
+        1 when it is used, over the affine rows (curved constraints are left out). A factor
+        a rule counts without a ``min_when_used`` is used from ``_COUNTED_STEP`` above its zero.
+        """
+        rows, k, gaps = self._linear(), len(self.names), self._gaps
+        a = np.zeros((len(rows.b) + 2 * len(gaps), k + len(gaps)))
+        low, high = np.full(len(a), -np.inf), np.concatenate([rows.b, np.full(2 * len(gaps), np.inf)])
+        a[: len(rows.b), :k] = rows.a
+        for p, (j, minimum) in enumerate(gaps):
+            used, least = len(rows.b) + 2 * p, len(rows.b) + 2 * p + 1
+            a[used, [j, k + p]], high[used] = (1.0, -2.0), -1.0  # x <= -1 + 2 u: at its zero unless it is used
+            a[least, [j, k + p]] = 1.0, -max(minimum + 1.0, _COUNTED_STEP)  # x >= -1 + (minimum + 1) u
+            low[least], high[least] = -1.0, np.inf
+        constraints = [LinearConstraint(a, low, high)]
+        for members, always, rule in self._sets._members if self._sets is not None else []:
+            counted = np.zeros(k + len(gaps))
+            counted[k + members] = 1.0
+            constraints.append(LinearConstraint(counted, rule.at_least - always, rule.at_most - always))
+        integrality = np.concatenate([np.zeros(k), np.ones(len(gaps))])
+        cost = np.concatenate([c, np.zeros(len(gaps))])
+        lowest = np.concatenate([np.full(k, -1.0), np.zeros(len(gaps))])
+        result = milp(cost, constraints=constraints, integrality=integrality, bounds=Bounds(lowest, 1.0))
+        return None if result.x is None else np.asarray(result.x[:k])
+
     def implied_bounds(self) -> dict[str, tuple[float, float]] | None:
         """Return the range each factor can still take, in actual units, given the linear constraints.
 
@@ -1269,7 +1309,8 @@ class DesignRegion:
         constraints, from its vertices (or a linear program per bound when there are too
         many vertices). Curved constraints are left out, so with any of them the bounds
         are outer bounds: no setting lies outside them, but the extremes may not be
-        reachable.
+        reachable. A factor with a ``min_when_used`` is 0 or at least that minimum, and the
+        bounds are taken over those settings only, by a mixed-integer program per bound.
 
         Returns
         -------
@@ -1292,7 +1333,14 @@ class DesignRegion:
         self._require_box("implied_bounds")
         k = len(self.names)
         vertices = self._vertices_coded()
-        if vertices is not None:
+        if self._gaps and self.rules is None:
+            if self._pieces_extreme(np.zeros(k)) is None:
+                return None
+            lows, highs = -np.ones(k), np.ones(k)
+            for j, unit in enumerate(np.eye(k)):  # the region is not empty, so each program has a solution
+                lows[j] = cast("np.ndarray", self._pieces_extreme(unit))[j]
+                highs[j] = cast("np.ndarray", self._pieces_extreme(-unit))[j]
+        elif vertices is not None:
             if not len(vertices):
                 return None
             lows, highs = vertices.min(axis=0), vertices.max(axis=0)

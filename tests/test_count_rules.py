@@ -430,6 +430,17 @@ class TestRegion:
         assert DesignRegion(AMOUNTS, [AT_MOST_TWO]).is_empty() is False
         # Two factors at 10 at most reach 20, so no run with at most two in use totals 25.
         assert DesignRegion(AMOUNTS, [AT_MOST_TWO, "A + B + C + D >= 25"]).is_empty() is True
+        # A and B at 0 leave two factors to use, not three.
+        assert DesignRegion(PLAIN, ["count_nonzero(A, B, C, D) >= 3", "A <= 0", "B <= 0"]).is_empty() is True
+        assert DesignRegion(PLAIN, ["count_nonzero(A, B, C, D) >= 3", "A <= 0"]).is_empty() is False
+
+    def test_the_one_piece_of_many_that_holds_a_setting_is_found(self) -> None:
+        """Eleven of twelve factors are held below their minimum: the sample of the 4,095 pieces could miss the last."""
+        names = [f"X{i}" for i in range(12)]
+        factors = [Factor(name=name, low=0, high=10, min_when_used=2) for name in names]
+        limits = [f"{name} <= 1" for name in names[:11]]
+        assert DesignRegion(factors, [*limits, f"count_nonzero({', '.join(names)}) >= 1"]).is_empty() is False
+        assert DesignRegion(factors, [*limits, f"count_nonzero({', '.join(names)}) >= 2"]).is_empty() is True
 
     def test_the_support_points_keep_the_rule(self) -> None:
         region = DesignRegion(AMOUNTS, [AT_MOST_TWO])
