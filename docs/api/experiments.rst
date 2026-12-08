@@ -119,6 +119,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.yates
    :members: yates_table, reverse_yates, yates_table_3k
 
+.. automodule:: process_improve.experiments.effect_estimates
+   :members: lenth, normal_plot_line, aberrant_run
+
 .. automodule:: process_improve.experiments.layouts
    :members: tukey_nonadditivity, estimate_missing
 

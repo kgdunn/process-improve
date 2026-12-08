@@ -109247,7 +109247,7 @@
       "quote": "for this set of data, η̂ = 6.88"
      },
      "check": {
-      "manual": "read off a straight line fitted by eye on normal probability paper, at F = 0.50; the library fits no line to a normal probability plot. The sample mean is 6.8825",
+      "manual": "read off a straight line fitted by eye on normal probability paper, at F = 0.50; normal_plot_line fits a least-squares line instead, with intercept 6.883 and slope 0.624. The sample mean is 6.8825",
       "cause": "not_a_result"
      }
     },
@@ -109261,7 +109261,7 @@
       "quote": "abscissa values for F(y) = 0.50 and F(y) = 0.8413 are ... 6.88 and 7.52"
      },
      "check": {
-      "manual": "read off the eye-fitted line at F = 0.8413; the library fits no line to a normal probability plot",
+      "manual": "read off the eye-fitted line at F = 0.8413; normal_plot_line fits a least-squares line instead, which gives 7.507",
       "cause": "not_a_result"
      }
     },
@@ -109275,7 +109275,7 @@
       "quote": "σ̂ = 0.64 = 7.52 - 6.88"
      },
      "check": {
-      "manual": "the difference of two readings off the eye-fitted line; the library fits no line to a normal probability plot. The sample standard deviation is 0.6245",
+      "manual": "the difference of two readings off the eye-fitted line; normal_plot_line fits a least-squares line instead, with slope 0.624. The sample standard deviation is 0.6245",
       "cause": "not_a_result"
      }
     }
@@ -110302,8 +110302,8 @@
       "quote": "Sign - + + - - - - + + + (+) - +"
      },
      "check": {
-      "manual": "the signs of the estimates other than 2 and 3; 134's (+) marks the one that does not match run 13. The library has no matching of effect signs to a run of the table of signs",
-      "cause": "library_gap"
+      "manual": "the signs of the estimates other than 2 and 3; 134's (+) marks the one that does not match run 13. aberrant_run counts the matches, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110316,8 +110316,8 @@
       "quote": "except for 134, these signs correspond to observation 13"
      },
      "check": {
-      "manual": "the run whose row of signs matches the signs of the inlying estimates (all but 2 and 3): run 13 matches 12 of the 13, no other run more than 8, and no run's complement (a too small observation) more than 9; the library has no detection of an aberrant observation from the effects of an unreplicated two-level factorial",
-      "cause": "library_gap"
+      "manual": "the run whose row of signs matches the signs of the inlying estimates (all but 2 and 3): run 13 matches 12 of the 13, no other run more than 8, and no run's complement (a too small observation) more than 9; aberrant_run finds run 13 with these counts, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110330,8 +110330,8 @@
       "quote": "the main effect 2 (and possibly 3) is distinguishable from noise"
      },
      "check": {
-      "manual": "read off the normal plot of Figure 4B.4; the observations are not printed, and the library has no normal plot or Lenth's method for estimates given without their runs",
-      "cause": "data_not_printed"
+      "manual": "read off the normal plot of Figure 4B.4, a judgement by eye; Lenth's method (lenth) on the 15 printed estimates flags none at 5% (PSE 1.77, ME 4.55), effect 2 at -4.22 being the largest",
+      "cause": "not_a_result"
      }
     },
     {
@@ -110463,8 +110463,8 @@
       "quote": "Real effects (in descending order) appear to be 4 (estimate 24), 2 (21), and 1 (18)."
      },
      "check": {
-      "manual": "judged from a normal plot of the printed contrasts; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 15 contrasts (PSE 4.5, ME 11.6 at 5%) flags 4, 2 and 1",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed contrasts; lenth on the 15 contrasts (PSE 4.5, ME 11.6 at 5%) flags 4, 2 and 1, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110522,7 +110522,7 @@
       "quote": "Replotting the remaining contrasts, we obtain an estimate of 5.25"
      },
      "check": {
-      "manual": "read off the slope of a normal plot of the 12 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the 12 on their normal scores has slope 5.45, their standard deviation is 5.53 and Lenth's PSE 4.5",
+      "manual": "read off the slope of a normal plot of the 12 remaining contrasts; normal_plot_line of the 12 fits a least-squares line instead, of slope 5.45, their standard deviation is 5.53 and Lenth's PSE 4.5",
       "cause": "not_a_result"
      }
     },
@@ -110655,8 +110655,8 @@
       "quote": "The only real effect appears to be D with a value of 66.7."
      },
      "check": {
-      "manual": "judged from a normal plot of the printed contrasts; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 15 contrasts (PSE 7.43, ME 19.1 at 5%) flags D alone",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed contrasts; lenth on the 15 contrasts (PSE 7.43, ME 19.1 at 5%) flags D alone, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -110684,7 +110684,7 @@
       "quote": "Replotting the remaining contrasts gives a standard error (effect) = 8"
      },
      "check": {
-      "manual": "read off the slope of a normal plot of the 14 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the 14 on their normal scores has slope 7.50, their standard deviation is 7.55 and Lenth's PSE 7.43",
+      "manual": "read off the slope of a normal plot of the 14 remaining contrasts; normal_plot_line of the 14 fits a least-squares line instead, of slope 7.50, their standard deviation is 7.55 and Lenth's PSE 7.43",
       "cause": "not_a_result"
      }
     },
@@ -120582,8 +120582,8 @@
       "quote": "[Partial answers: (b) E, C, A. (d) Roughly 40.]"
      },
      "check": {
-      "manual": "judged from a normal plot of the printed estimates; the library has no normal plot or Lenth's method for estimates given without their runs. Lenth's method worked by hand on the 31 estimates (PSE 44.25, ME 98.2 at 5%) flags E, C and A",
-      "cause": "library_gap"
+      "manual": "judged from a normal plot of the printed estimates; lenth on the 31 estimates (PSE 44.25, ME 98.2 at 5%) flags E, A and C, but no check kind reads it yet",
+      "cause": "check_gap"
      }
     },
     {
@@ -120596,7 +120596,7 @@
       "quote": "(d) Estimate the standard deviation of the contrasts ... (d) Roughly 40."
      },
      "check": {
-      "manual": "read off the slope of the normal plot of the 28 remaining contrasts; the library fits no line to a normal plot of estimates. A least-squares line of the ordered 28 on their normal scores has slope 40.2, their root mean square is 39.5",
+      "manual": "read off the slope of the normal plot of the 28 remaining contrasts; normal_plot_line of the 28 fits a least-squares line instead, of slope 40.2, their root mean square is 39.5",
       "cause": "not_a_result"
      }
     }

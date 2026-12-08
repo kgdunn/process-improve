@@ -48,6 +48,7 @@ if TYPE_CHECKING:
         split_split_plot_design,
         strip_plot_design,
     )
+    from process_improve.experiments.effect_estimates import aberrant_run, lenth, normal_plot_line
     from process_improve.experiments.evaluate import evaluate_all, evaluate_design
     from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
@@ -151,6 +152,7 @@ _WHERE = {
         "StripPlotLayout",
         "StripPlotOptions",
     ),
+    "effect_estimates": ("aberrant_run", "lenth", "normal_plot_line"),
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
@@ -272,6 +274,7 @@ __all__ = [
     "SuggestedRuns",
     "TradeOffTableEntry",
     "TrueProcess",
+    "aberrant_run",
     "accelerated_life_test_plan",
     "allocate_runs",
     "analyze_experiment",
@@ -317,6 +320,7 @@ __all__ = [
     "intraclass_correlation_interval",
     "is_omars",
     "least_squares_means",
+    "lenth",
     "lm",
     "main_effects_plot",
     "manufacture",
@@ -326,6 +330,7 @@ __all__ = [
     "multistratum_anova",
     "next_design",
     "nonlinear_design",
+    "normal_plot_line",
     "omars_anchor_entry",
     "omars_minimum_runs",
     "omars_properties",
