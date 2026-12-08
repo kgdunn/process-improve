@@ -24,9 +24,11 @@ quantity is a whole number, and the search compares exactly; otherwise a change 
 
 Two factors of ``s`` and ``t`` levels cannot be orthogonal when the number of runs is no multiple
 of ``s t``. :func:`least_chi_square` gives a lower bound on the total chi-square that the number of
-runs allows; a design that reaches it is the nearest to orthogonal of its size, and the search stops
-there. When the number of runs is no multiple of a factor's level count, the factor uses each level
-as equally often as it can: the first levels one run more than the others.
+runs allows when each factor uses its levels as equally often as it can (the first levels one run
+more than the others when the number of runs is no multiple of its level count). A design that
+reaches it is the nearest to orthogonal of the designs of its size that use their levels so, and the
+search stops there. A design that uses its levels unequally, in proportion across factors, can have a
+smaller total, and is not searched.
 
 The search
 ----------
@@ -61,6 +63,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._random import check_random_state
+from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._mixed_arrays import constructed_array
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
 from process_improve.experiments.designs_screening import _taguchi_codes, dispatch_plackett_burman, dispatch_taguchi
@@ -82,6 +85,9 @@ _TOLERANCE = 1e-9
 #: Most runs the search takes: its time grows with the cube of the runs, and is a minute at 200. A stored,
 #: Hadamard or built array of more runs is used.
 _MOST_RUNS = 100
+
+#: Most runs of any plan: those of the largest Plackett-Burman design, whose columns are chosen by search.
+_MOST_PLAN_RUNS = 256
 
 
 def pairwise_chi_square(design: np.ndarray) -> np.ndarray:
@@ -174,7 +180,7 @@ def _least_excess(n: int, s: int, t: int) -> Fraction:
     numbers can be, ``r (s t - r)`` with ``r`` the remainder of ``n`` divided by ``s t``, and 0 when ``n``
     is a multiple of ``s t``.
     """
-    rows, columns = _runs_at_each_level(n, s), _runs_at_each_level(n, t)
+    rows, columns = _runs_at_each_level(n, min(s, n)), _runs_at_each_level(n, min(t, n))
     bounds = [
         sum((_least_sum(int(at), sizes) / int(at) for at in by), Fraction(0))
         for by, sizes in ((rows, columns), (columns, rows))
@@ -188,10 +194,11 @@ def least_chi_square(n_runs: int, n_levels: list[int]) -> float:
     The sum, over the pairs of factors, of a bound on the least chi-square the pair can have in ``n_runs``
     runs, each factor using its levels as equally often as the runs allow: 0 for a pair of ``s`` and ``t``
     levels when ``n_runs`` is a multiple of ``s t``, and above 0 otherwise (the counts of the ``s t``
-    combinations cannot then be in proportion). No design of that size has a smaller total, so a design
-    that reaches the bound is the nearest to orthogonal. The bound need not be reached: when it is 0, it is
-    reached only by an orthogonal array. When ``n_runs`` is a multiple of every level count, it is the least
-    each pair can have.
+    combinations cannot then be in proportion). No design of that size whose factors use their levels so
+    has a smaller total, so such a design that reaches the bound is the nearest to orthogonal of them. The
+    bound need not be reached: when it is 0, it is reached only by an orthogonal array. When ``n_runs`` is a
+    multiple of every level count, it is the least each pair can have. A level count above ``n_runs`` counts
+    as ``n_runs``, the levels that can have a run.
 
     Parameters
     ----------
@@ -275,6 +282,11 @@ def _best_column(delta: np.ndarray, starts: list[np.ndarray], n_levels: int, tar
     return best, best_cost
 
 
+def _slack(n: int, m: int) -> float:
+    """Return the change in J2 taken as none: J2 is a difference of two sums of order ``n^2 m^2``."""
+    return _TOLERANCE * n * n * m * m
+
+
 def _random_columns(n: int, n_levels: int, count: int, rng: np.random.Generator) -> list[np.ndarray]:
     """Return ``count`` random columns of ``n`` runs that use their levels as equally often as ``n`` allows."""
     balanced = np.sort(np.arange(n) % n_levels)
@@ -307,8 +319,9 @@ def _one_search(n: int, n_levels: list[int], least: float, rng: np.random.Genera
         delta += _agreement(column, levels)
 
     # A pass can only lower the excess: each column's current levels are among its starts.
+    slack = _slack(n, len(n_levels))
     before, excess = math.inf, _j2_excess(delta, n_levels)
-    while least + _TOLERANCE < excess < before - _TOLERANCE:
+    while least + slack < excess < before - slack:
         for j in rng.permutation(len(n_levels)):
             levels = n_levels[j]
             others = delta - _agreement(design[:, j], levels)
@@ -346,7 +359,7 @@ def _search(n: int, n_levels: list[int], rng: np.random.Generator) -> np.ndarray
         design, excess = _one_search(n, n_levels, least, rng)
         if excess < best_excess and _estimates_every_main_effect(design, n_levels):
             best, best_excess = design, excess
-        if best_excess <= least + _TOLERANCE:
+        if best_excess <= least + _slack(n, len(n_levels)):
             break
     if best is None:
         raise ValueError(
@@ -371,8 +384,8 @@ def _levels_and_metadata(
     """Return each run's level of each factor, from 0, and what is known of where the design came from.
 
     Two-level factors in a multiple of 4 runs take the columns of a Hadamard matrix, as the
-    Plackett-Burman design does, and other factors an array built by :func:`constructed_array` when
-    one fits; any other factors are searched.
+    Plackett-Burman design does, or in one run fewer those columns less their last run; other factors
+    take an array built by :func:`constructed_array` when one fits; any other factors are searched.
 
     Raises
     ------
@@ -380,9 +393,12 @@ def _levels_and_metadata(
         If the factors are to be searched in more than ``_MOST_RUNS`` runs.
     """
     n_levels = [len(f.levels) if f.levels else 2 for f in factors]
-    if set(n_levels) == {2} and n % 4 == 0:
-        signs, metadata = dispatch_plackett_burman(factors, n)
-        return (signs > 0).astype(np.int64), {key: metadata[key] for key in ("construction", "columns")}
+    # A Hadamard design less one run puts every pair of columns as near equal as 4m - 1 runs can, so it is at the
+    # bound; any 4m - 1 columns of a Hadamard matrix less a row are independent, as every cofactor is +-det / 4m.
+    for runs in (n, n + 1):
+        if set(n_levels) == {2} and runs % 4 == 0 and hadamard_matrix(runs) is not None:
+            signs, metadata = dispatch_plackett_burman(factors, runs)
+            return (signs[:n] > 0).astype(np.int64), {key: metadata[key] for key in ("construction", "columns")}
     if (built := constructed_array(n, n_levels)) is not None:
         return built[0], {"construction": built[1]}
     if n > _MOST_RUNS:
@@ -403,17 +419,25 @@ def _checked_runs(n_levels: list[int], n_runs: int | None) -> int:
     Raises
     ------
     ValueError
-        If ``n_runs`` is not a whole number, or is fewer than the main effects need.
+        If ``n_runs`` is not a whole number, is fewer than the main effects need, or is more than
+        ``_MOST_PLAN_RUNS``.
     """
     needed = 1 + sum(levels - 1 for levels in n_levels)
+    asked = n_runs is not None
     if n_runs is None:
-        return least_runs(n_levels)
-    if isinstance(n_runs, bool) or int(n_runs) != n_runs:
+        n_runs = least_runs(n_levels)
+    elif isinstance(n_runs, bool) or not math.isfinite(n_runs) or int(n_runs) != n_runs:
         raise ValueError(f"The number of runs must be a whole number; got {n_runs!r}.")
     if n_runs < needed:
         raise ValueError(
             f"A main-effects plan of these factors takes at least {needed} runs, one for each parameter of the "
             f"main-effects model; got {n_runs}. The fewest in which they can be orthogonal are {least_runs(n_levels)}."
+        )
+    if n_runs > _MOST_PLAN_RUNS:
+        raise ValueError(
+            f"A main-effects plan is made for up to {_MOST_PLAN_RUNS} runs; {n_runs} "
+            f"{'were asked for' if asked else 'are the fewest in which these factors can be orthogonal'}. "
+            "Use design_type='d_optimal' with model_type='main_effects'."
         )
     return int(n_runs)
 
@@ -448,7 +472,8 @@ def main_effects_plan(
         - ``chi_square``: the sum over the pairs of factors of :func:`pairwise_chi_square`; 0 when
           orthogonal.
         - ``chi_square_lower_bound``: :func:`least_chi_square` for this number of runs. When
-          ``chi_square`` equals it, no design of this size is nearer to orthogonal.
+          ``chi_square`` equals it, no design of this size whose factors use their levels as
+          equally often as they can is nearer to orthogonal.
         - ``pairs_not_orthogonal``: ``(factor, factor, chi-square)`` for each pair that is not,
           the largest first.
         - ``orthogonal_array`` and ``columns`` when a stored array is used (as the Taguchi design);

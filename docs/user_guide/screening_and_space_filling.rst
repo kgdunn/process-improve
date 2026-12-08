@@ -107,7 +107,9 @@ four two-level factors are orthogonal to each other.
 ``chi_square_lower_bound`` is that least value, summed over the pairs: the total when
 every pair shows its combinations as equally often as the number of runs allows. A
 design that reaches it, as this one does, is proven to be the nearest to orthogonal of
-its size. The bound is zero when the number of runs is a multiple of every pair's
+its size. When the number of runs is no multiple of a factor's level count, it is a
+lower bound among the designs whose factors use their levels as equally often as they
+can; a design whose level counts are unequal in proportion can have a smaller total. The bound is zero when the number of runs is a multiple of every pair's
 number of combinations, and a zero bound does not say that an orthogonal array exists:
 one 3-level and five 2-level factors in 12 runs have a bound of zero and no array.
 ``pairwise_chi_square`` and ``least_chi_square`` in
@@ -147,11 +149,13 @@ columns of any design, and the bound for any set of level counts.
   try another ``random_state`` when the design is not orthogonal and the bound is zero.
 - **Time.** A design that reaches the bound is returned as soon as it is found, most
   within a second. One that does not uses the whole search: up to 4 s at 12 runs, and
-  10 to 25 s from 28 runs on.
+  15 to 45 s from 28 runs on.
 - **Interactions** are not in the model. As in any main-effects design, a two-factor
   interaction that is active biases the main effects of other factors.
-- The search takes up to 100 runs. A stored, Hadamard or built array may have more: 127
-  two-level factors in 128 runs, or seventeen 16-level factors in 256.
+- The search takes up to 100 runs, and a plan up to 256. A stored, Hadamard or built
+  array may have more than 100: 127 two-level factors in 128 runs, or seventeen 16-level
+  factors in 256. Two-level factors in one run fewer than a multiple of 4 take a Hadamard
+  design less one run, which reaches the bound.
 
 Space-filling designs: no model assumed
 ---------------------------------------

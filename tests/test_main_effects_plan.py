@@ -474,6 +474,16 @@ def test_two_level_factors_take_a_hadamard_matrix():
     assert "construction" in metadata
 
 
+@pytest.mark.parametrize(("k", "n"), [(5, 7), (60, 99)])
+def test_two_level_factors_in_one_run_fewer_than_a_hadamard_matrix_take_it_less_a_run(k, n):
+    """Each pair of columns is then as near equal as the runs allow: the design reaches the bound, unsearched."""
+    coded, metadata = main_effects_plan(factors_of([2] * k), n, random_state=0)
+    assert coded.shape == (n, k)
+    assert metadata["chi_square"] == pytest.approx(metadata["chi_square_lower_bound"])
+    assert "construction" in metadata
+    assert np.linalg.matrix_rank(np.column_stack([np.ones(n), coded])) == k + 1
+
+
 def test_two_level_factors_in_a_number_of_runs_that_is_no_multiple_of_four_are_searched():
     coded, metadata = main_effects_plan(factors_of([2] * 5), 6, random_state=0)
     assert coded.shape == (6, 5)
@@ -658,11 +668,31 @@ def test_the_tool_makes_the_design():
         (12.5, "whole number"),
         (True, "whole number"),
         (108, "No orthogonal array of 108 runs .* the search is made for up to 100 runs"),
+        (float("inf"), "whole number"),
+        (float("nan"), "whole number"),
+        (260, "made for up to 256 runs; 260 were asked for"),
+        (2**40, "made for up to 256 runs"),  # refused before any array of that order is tried
     ],
 )
 def test_a_number_of_runs_that_cannot_be_used_is_refused(budget, said):
     with pytest.raises(ValueError, match=said):
         main_effects_plan(factors_of([4, 3, 2, 2]), budget)
+
+
+def test_two_level_factors_in_a_multiple_of_four_runs_with_no_hadamard_matrix_are_refused():
+    """No Hadamard matrix of order 236 is built here, and the search stops at 100 runs."""
+    with pytest.raises(ValueError, match="No orthogonal array of 236 runs"):
+        main_effects_plan(factors_of([2] * 3), 236)
+
+
+def test_too_many_factors_for_the_largest_plan_are_refused():
+    with pytest.raises(ValueError, match="256 runs; 260 are the fewest in which these factors can be orthogonal"):
+        main_effects_plan(factors_of([2] * 256))
+
+
+def test_a_factor_of_more_levels_than_runs_has_a_finite_bound():
+    """Five levels in three runs: two levels have no run, and count for nothing."""
+    assert least_chi_square(3, [5, 2]) == least_chi_square(3, [3, 2])
 
 
 def test_fewer_runs_than_parameters_are_refused():
