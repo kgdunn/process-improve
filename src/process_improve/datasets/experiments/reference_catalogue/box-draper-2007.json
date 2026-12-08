@@ -206481,7 +206481,7 @@
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_low",
      "term": "Box-Cox lower limit",
      "value": "-0.20",
      "where": {
@@ -206498,7 +206498,7 @@
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_high",
      "term": "Box-Cox upper limit",
      "value": "0.08",
      "where": {
