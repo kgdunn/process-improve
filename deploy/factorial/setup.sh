@@ -36,6 +36,12 @@ caddy_next() {
     fi
 }
 
+# Whether the review relay's settings ($1) give it a day's budget above 0, such as 5 or 0.50: at 0, or with
+# none, Second opinion is closed.
+review_budgeted() {
+    grep -Eqs '^REVIEW_DAILY_DOLLARS=[0-9.]*[1-9]' "$1"
+}
+
 # The account the deploy key logs in as. It has no password; sshd.conf gives it one command.
 id factorial >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh factorial
 
@@ -86,6 +92,25 @@ install -d -o root -g root -m 700 /etc/factorial
 [ -e /etc/factorial/feedback.env ] || install -o root -g root -m 600 "$here/feedback.env.example" /etc/factorial/feedback.env
 [ -e /etc/factorial/smtp-password ] || install -o root -g root -m 600 /dev/null /etc/factorial/smtp-password
 
+# Second opinion's review relay and its unit. It is the one program here that needs more than Python's own
+# library: the SDK of the model's maker, at one version, in a folder of its own (/opt/factorial-review) that the
+# relay alone runs from. Its settings and the model's key are made once, where only root can read them, and kept.
+# Without the SDK the relay stays off and the rest of the site is set up all the same.
+review_sdk="anthropic==2.18.0"
+install -o root -g root -m 755 "$here/review_relay.py" /usr/local/bin/factorial-review
+install -o root -g root -m 644 "$here/factorial-review.service" /etc/systemd/system/factorial-review.service
+[ -e /etc/factorial/review.env ] || install -o root -g root -m 600 "$here/review.env.example" /etc/factorial/review.env
+[ -e /etc/factorial/model-key ] || install -o root -g root -m 600 /dev/null /etc/factorial/model-key
+review_python=/opt/factorial-review/bin/python
+if "$review_python" -m pip freeze 2>/dev/null | grep -qx "$review_sdk"; then
+    sdk=installed
+elif python3 -m venv /opt/factorial-review \
+    && "$review_python" -m pip install --quiet --no-cache-dir --disable-pip-version-check "$review_sdk"; then
+    sdk=installed
+else
+    sdk=missing
+fi
+
 # The encrypted study locker and its unit. It needs no settings: systemd gives it /var/lib/factorial-study-locker,
 # where it keeps the encrypted lockers, and nothing else to write to.
 install -o root -g root -m 755 "$here/encrypted_study_locker.py" /usr/local/bin/factorial-study-locker
@@ -102,9 +127,26 @@ else
     feedback="The feedback relay waits for its settings: fill in /etc/factorial/feedback.env and
 /etc/factorial/smtp-password (README.md, \"Feedback\"), then: sudo systemctl enable --now factorial-feedback"
 fi
+# The review relay runs once it has a day's budget above 0. Until then Second opinion is closed, and the page says
+# so with no relay to ask. Without its SDK the relay cannot start, so it is stopped.
+if [ "$sdk" = missing ]; then
+    systemctl disable --quiet --now factorial-review 2>/dev/null || true
+    review="The review relay is off: $review_sdk could not be installed in /opt/factorial-review. Install
+python3-venv, check that the server reaches pypi.org, and run this again."
+elif review_budgeted /etc/factorial/review.env; then
+    systemctl enable --quiet factorial-review
+    systemctl restart factorial-review
+    review="The review relay runs the copy just installed."
+else
+    systemctl try-restart factorial-review
+    review="The review relay waits for a day's budget: put the model's key in /etc/factorial/model-key and set
+REVIEW_DAILY_DOLLARS in /etc/factorial/review.env (README.md, \"Second opinion\"), then:
+sudo systemctl enable --now factorial-review"
+fi
 
 echo
 echo "$feedback"
+echo "$review"
 echo "The encrypted study locker runs the copy just installed."
 echo
 echo "Done."

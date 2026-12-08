@@ -89,6 +89,9 @@ The other exception is a study a reader shares in a locker: the encrypted study 
 reader's browser with a key the server never holds ([Lockers](#lockers)). A locker's requests are logged
 as any other, with neither their body nor the header that names the locker.
 
+A third is installed and not yet open to readers: the text of a report sent to Second opinion. The review
+relay sends it to a language model and keeps counts, and no word of it ([Second opinion](#second-opinion)).
+
 ```bash
 sudo factorial-usage                        # the last 28 days, a row a day
 sudo factorial-usage --days 90 --by week    # a row a week
@@ -173,7 +176,10 @@ sudo sh factorial-setup/setup.sh factorial-setup/factorial_deploy.pub
 change it, and installs the SSH block ([`sshd.conf`](sshd.conf)) once `sshd -t` accepts it.
 It installs the site's Caddy block, [`factorial.caddy`](factorial.caddy), and makes its log
 owned by Caddy. It installs the feedback relay and its unit, and makes the relay's settings files
-once ([Feedback](#feedback)). It installs the encrypted study locker and its unit, and starts it ([Lockers](#lockers)). It ends by printing the value of `FACTORIAL_KNOWN_HOSTS` for step 5.
+once ([Feedback](#feedback)). It installs the encrypted study locker and its unit, and starts it ([Lockers](#lockers)).
+It installs the review relay, its unit and the model's SDK (`python3 -m venv`, which needs the package
+`python3-venv`, then `pip` from pypi.org), and leaves the relay off until it has a budget
+([Second opinion](#second-opinion)). It ends by printing the value of `FACTORIAL_KNOWN_HOSTS` for step 5.
 It needs the server's Python to be 3.12 or later, as Ubuntu 24.04's is. Running it again is safe.
 
 **3. Check the key**, from your machine:
@@ -328,6 +334,73 @@ It prints the locker server's refusal, `{"ok": false, "error": "there is no such
 answer with status `502` means the locker server is not running, and `sudo journalctl -u factorial-study-locker`
 says why.
 
+## Second opinion
+
+A reader's own report is reviewed by a language model that calls the app's tools. The tools run in the
+reader's browser (`web/review/`). The model's key cannot, so the page is to ask
+`https://factori.al/api/review`, and Caddy passes each request to [`review_relay.py`](review_relay.py), the
+review relay. It mails the reader a six-digit code to confirm the address. It sends the report's text to the
+model, under the instructions the site's build wrote (`review/reviewer.json`). It hands each tool call the
+model asks for to the browser, and gives the model what the call returned. A review is done when the
+browser's checker passes it. The relay listens on `127.0.0.1:8792`, as an account systemd makes for it at
+each start, which can write only to `/var/lib/factorial-review`
+([`factorial-review.service`](factorial-review.service)).
+
+**The page does not send it a report yet**: its form stands under "Not open yet". The relay is installed
+first, closed, so that it can be tried on the server before the page opens.
+
+What it takes, and where it stops:
+
+- The text of a report, at most 200,000 characters. The file itself stays in the browser.
+- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
+- To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
+- A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
+- All reviews of a day (UTC) stop at `REVIEW_DAILY_DOLLARS`. A running review holds back what it may still
+  cost, so the day's last reviews cannot overrun it together.
+
+The instructions and the list of tools come from the build, never from a request, so the relay cannot be
+used as a model with someone else's prompt. The browser runs the tools, so a reader who changes the page
+can give the model false results: they mislead a review of their own report, and nothing else.
+
+What it keeps, in `/var/lib/factorial-review`:
+
+- `day.json`: today's dollars and emails, and how many codes and reviews each mailbox had today. A mailbox
+  is held as a hash keyed by `key`, a secret made once, so the file holds no address.
+- `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
+  for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
+  the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
+
+A report's text and the conversation about it are held in memory while the review runs, and dropped when it
+ends or after 30 minutes with no word from the browser. The model's provider receives both.
+
+**Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
+same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
+`setup.sh` installed the model's SDK in `/opt/factorial-review`, and made the relay's two files where only
+root can read them. Make the model's key in a workspace of its own, with a spending limit set at the
+provider: the relay's budget is the first limit, and the provider's holds if the relay is wrong.
+
+```bash
+sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
+sudo nano /etc/factorial/review.env    # REVIEW_DAILY_DOLLARS=5
+sudo systemctl enable --now factorial-review
+curl -s https://factori.al/api/review
+```
+
+The last line prints `{"ok": true, "open": true, ...}`. With `"open": false` the relay runs and takes no
+report: the day's budget is spent, eight reviews are running, or the site's build has no
+`review/reviewer.json` yet, which the next deploy writes. An empty answer with status `502` means the relay
+is not running, and `sudo journalctl -u factorial-review` says why.
+
+```bash
+sudo cat /var/lib/factorial-review/reviews.jsonl    # what the reviews say of the tools
+sudo cat /var/lib/factorial-review/day.json         # what today has cost
+```
+
+To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review
+that is running is dropped. The model and its prices are `MODEL` and `PRICE` in the relay. The SDK's version
+is `review_sdk` in `setup.sh`, and the tests run at the same one (`pyproject.toml`). A change to any of them
+reaches the server when `setup.sh` runs again ([Feedback](#feedback) has the commands).
+
 ## Retiring the old app
 
 The old app ran from `/home/deploy/factorial` under Docker Compose, with nightly backups to
@@ -369,7 +442,10 @@ The last line rolls back without GitHub, as the workflow would.
 | [`feedback.env.example`](feedback.env.example) | `/etc/factorial/feedback.env`, if missing | The relay's settings |
 | [`encrypted_study_locker.py`](encrypted_study_locker.py) | `/usr/local/bin/factorial-study-locker` | The server that keeps each locker's encrypted study |
 | [`factorial-study-locker.service`](factorial-study-locker.service) | `/etc/systemd/system/factorial-study-locker.service` | Runs the locker |
+| [`review_relay.py`](review_relay.py) | `/usr/local/bin/factorial-review` | The relay between a reader's browser and the model that reviews a report |
+| [`factorial-review.service`](factorial-review.service) | `/etc/systemd/system/factorial-review.service` | Runs the review relay |
+| [`review.env.example`](review.env.example) | `/etc/factorial/review.env`, if missing | The review relay's settings |
 | [`setup.sh`](setup.sh) | (run once) | Installs each file above |
 
-[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay and the locker server, including
-what a leaked key, or anyone who finds their address, could send.
+[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay, the locker server and the review
+relay, including what a leaked key, or anyone who finds their address, could send.

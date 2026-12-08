@@ -834,3 +834,46 @@ def test_the_command_takes_no_argument_and_names_a_bad_setting(monkeypatch, caps
     monkeypatch.delenv("SMTP_HOST", raising=False)
     assert relay.main([]) == 1
     assert "factorial-review: SMTP_HOST" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- the files that install it
+def test_the_servers_files_agree_with_the_relay(tmp_path):
+    """Caddy's route, the unit and the example settings name the port, the credentials and the settings it reads."""
+    here = SCRIPT.parent
+    caddy, unit = (here / "factorial.caddy").read_text(encoding="utf-8"), here / "factorial-review.service"
+    route = re.search(r"@review path (.+)\n\thandle @review \{\n(.+?)\n\t\}\n", caddy, flags=re.DOTALL)
+    assert route[1].split() == [relay.PATH, f"{relay.PATH}/*"]
+    assert f"reverse_proxy {relay.ADDRESS[0]}:{relay.ADDRESS[1]} " in route[2]
+    assert "header_up X-Real-IP {remote_host}" in route[2], "the relay counts by the address Caddy saw"
+    [megabytes] = set(re.findall(r"(?:max_size|request_buffers) (\d+)MB", route[2]))
+    assert int(megabytes) * 10**6 > relay.MAX_BODY, "a body too long is refused by the relay, in its own words"
+
+    lines = unit.read_text(encoding="utf-8").splitlines()
+    setup = (here / "setup.sh").read_text(encoding="utf-8")
+    [command] = [line.partition("=")[2] for line in lines if line.startswith("ExecStart=")]
+    assert f'install -o root -g root -m 755 "$here/{SCRIPT.name}" {command}\n' in setup
+    assert SCRIPT.read_text(encoding="utf-8").startswith("#!/opt/factorial-review/bin/python -I\n")
+    assert "python3 -m venv /opt/factorial-review " in setup, "where the script's first line looks for Python"
+    assert "StateDirectory=factorial-review" in lines, "systemd names the folder in STATE_DIRECTORY"
+    assert "DynamicUser=yes" in lines
+
+    files = dict(line.partition("=")[2].split(":") for line in lines if line.startswith("LoadCredential="))
+    assert files == {"smtp-password": "/etc/factorial/smtp-password", "model-key": "/etc/factorial/model-key"}
+    credentials = tmp_path / "credentials"
+    credentials.mkdir()
+    for name in files:
+        (credentials / name).write_text(f"the {name}\n", encoding="utf-8")
+    read = [line.partition("=")[2] for line in lines if line.startswith("EnvironmentFile=")]
+    assert read == ["/etc/factorial/feedback.env", "/etc/factorial/review.env"], "the mail settings are kept once"
+    examples = "".join((here / f"{Path(file).stem}.env.example").read_text(encoding="utf-8") for file in read)
+    environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
+    assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
+    with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
+        relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
+    filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}
+    systemd = {"STATE_DIRECTORY": str(tmp_path), "CREDENTIALS_DIRECTORY": str(credentials)}
+    given = relay.settings(environ | filled | systemd)
+    assert (given["budget"], given["mail"].password) == (0.0, "the smtp-password"), "closed until a budget is set"
+    assert (
+        relay.settings(environ | filled | systemd | {"REVIEW_DAILY_DOLLARS": "5"})["model"].api_key == "the model-key"
+    )

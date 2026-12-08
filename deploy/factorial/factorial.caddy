@@ -47,6 +47,23 @@ factori.al {
 		}
 	}
 
+	# Second opinion: a reader's own report, reviewed by a language model. The review relay (review_relay.py) mails
+	# the reader a code, sends the report's text to the model, and hands the model's tool calls to the reader's
+	# browser, which runs them. The relay takes a body of at most 1.5 MiB and says so in its own words; Caddy
+	# refuses one past 2 MB unread. The relay keeps numbers and fixed words, and nothing of a report; the log below
+	# keeps each request's line without its body, and no line holds which review it was for. An answer waits for
+	# the model, which can take minutes: Caddy sets no time limit on it.
+	@review path /api/review /api/review/*
+	handle @review {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy 127.0.0.1:8792 {
+			request_buffers 2MB
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
 	# How many readers each of the last 90 days had, numbers alone: usage.py --public writes it each hour, and the
 	# footer of every page draws it. A build carries a usage.json of no days, which this file takes the place of.
 	handle /usage.json {
