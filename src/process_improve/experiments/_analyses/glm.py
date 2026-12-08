@@ -81,6 +81,11 @@ def check_glm_options(family: str | None, link: str | None, dispersion: str | fl
         raise ValueError(f"A dispersion given as a number must be positive; got {dispersion!r}.")
     if information not in INFORMATIONS:
         raise ValueError(f"information must be one of {', '.join(map(repr, INFORMATIONS))}; got {information!r}.")
+    if dispersion == "ml" and family in _FIXED_DISPERSION:  # its likelihood has no finite maximum in it
+        raise ValueError(
+            f"The {family} family's likelihood has no dispersion to maximize, so dispersion='ml' has no estimate: "
+            "use 'pearson' or 'deviance' for an over-dispersed count, or leave it out to fix it at 1."
+        )
 
 
 def _trials(df: pd.DataFrame, trials: str | float | Sequence[float] | None) -> np.ndarray | None:
@@ -224,10 +229,14 @@ def run_glm(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fitted = model.fit()
+    _refuse_aliased_terms(exog)
     mu = np.asarray(fitted.mu, dtype=float)
     proportion = y if n is None else y / n
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
-    phi, method = _dispersion(dispersion, family, pearson, fitted, lambda: (glm_family, proportion, mu, weights))
+    exact = np.allclose(mu, proportion, rtol=0.0, atol=1e-10 * max(float(np.abs(proportion).max()), 1.0))
+    phi, method = _dispersion(
+        dispersion, family, pearson, fitted, lambda: (glm_family, proportion, mu, weights), exact=exact
+    )
     params = fitted.params.to_numpy(dtype=float)
     cov = np.linalg.inv(-model.hessian(params, scale=phi, observed=information == "observed"))
     z_crit = float(stats.norm.ppf(1 - alpha / 2))
@@ -276,19 +285,55 @@ def _dispersion(
     pearson: float,
     fitted: Any,  # noqa: ANN401 - statsmodels' GLM results
     ml_inputs: Callable[[], tuple[sm.families.Family, np.ndarray, np.ndarray, np.ndarray]],
+    *,
+    exact: bool,
 ) -> tuple[float, str]:
-    """Return the dispersion and how it was found: fixed, or estimated by Pearson, the deviance or likelihood."""
+    """Return the dispersion and how it was found: fixed, or estimated by Pearson, the deviance or likelihood.
+
+    A model that fits every run ``exact``-ly, as one with as many estimable terms as runs does, leaves
+    each estimate zero (the likelihood's too, which grows without bound as the dispersion falls), and
+    every standard error with it: it is refused.
+    """
     if isinstance(dispersion, (int, float)) and not isinstance(dispersion, bool):
         return float(dispersion), "fixed"
     if dispersion is None and family in _FIXED_DISPERSION:
         return 1.0, "fixed"
     method = dispersion if isinstance(dispersion, str) else "pearson"
     df_resid = float(fitted.df_resid)
+    if exact or df_resid <= 0:
+        saturated = " (it has as many estimable terms as runs)" if df_resid <= 0 else ""
+        raise ValueError(
+            f"The model fits every run exactly{saturated}, so the dispersion of the {family} family cannot be "
+            f"estimated by {method!r}: remove a term, add runs, or fix the dispersion at a number with "
+            "dispersion=<value>."
+        )
     if method == "pearson":
         return pearson / df_resid, method
     if method == "deviance":
         return float(fitted.deviance) / df_resid, method
     return _ml_dispersion(*ml_inputs()), method
+
+
+def _refuse_aliased_terms(exog: pd.DataFrame) -> None:
+    """Raise ``ValueError`` naming each term these runs cannot tell apart from the terms before it.
+
+    The fit itself goes through (statsmodels uses a pseudo-inverse), but the information matrix is
+    singular, so the coefficients have no standard errors.
+    """
+    matrix = exog.to_numpy(dtype=float)
+    if np.linalg.matrix_rank(matrix) == matrix.shape[1]:
+        return
+    kept: list[int] = []
+    aliased = []
+    for j, term in enumerate(exog.columns):
+        if np.linalg.matrix_rank(matrix[:, [*kept, j]]) > len(kept):
+            kept.append(j)
+        else:
+            aliased.append(str(term))
+    raise ValueError(
+        f"These runs cannot tell the terms {aliased} apart from the terms before them in the model, so their "
+        "coefficients cannot be estimated: remove them from the model, or add runs that separate them."
+    )
 
 
 def _coefficients(
