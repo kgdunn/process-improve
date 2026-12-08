@@ -254,6 +254,16 @@ def independent_null(m: int) -> np.ndarray:
     return sizes / _pseudo_standard_error(sizes)[:, None]
 
 
+def lenth_margins(pse: float, m: int, alpha: float) -> tuple[float, float]:
+    """Return Lenth's margin of error and simultaneous margin of error for ``m`` effects at level ``alpha``.
+
+    ``ME = t(1 - alpha/2; m/3) PSE``, and ``SME`` is the same with Lenth's ``gamma``, a Sidak
+    quantile, in place of ``1 - alpha/2``.
+    """
+    gamma = (1 + (1 - alpha) ** (1 / m)) / 2
+    return float(stats.t.ppf(1 - alpha / 2, df=m / 3) * pse), float(stats.t.ppf(gamma, df=m / 3) * pse)
+
+
 def beyond(null: np.ndarray, values: np.ndarray) -> np.ndarray:
     """Return the fraction of a sorted null sample at or beyond each value: its simulated p-value."""
     return 1 - np.searchsorted(null, values) / len(null)
@@ -334,9 +344,8 @@ def _run_lenth_method(
     t_margin, t_margin_simultaneous = float(np.quantile(one, 1 - alpha)), float(np.quantile(largest, 1 - alpha))
     if simulated:  # Lenth's t quantiles do not allow for the order of entry: the margins of the same null
         me, sme = t_margin * pse, t_margin_simultaneous * pse
-    else:  # Lenth's margins: a t quantile, and his gamma (a Sidak quantile) for the simultaneous one
-        me = stats.t.ppf(1 - alpha / 2, df=m / 3) * pse
-        sme = stats.t.ppf((1 + (1 - alpha) ** (1 / m)) / 2, df=m / 3) * pse
+    else:
+        me, sme = lenth_margins(pse, m, alpha)
 
     effect_list: list[dict[str, Any]] = [
         {
