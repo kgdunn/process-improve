@@ -1330,7 +1330,7 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[The review page](review/).** A report of a designed experiment is checked number by number,
+- **[Second opinion](review/).** A report of a designed experiment is checked number by number,
   and you watch each calculation run in your own browser.
   - *Details:* The page opens on a made-up report of a packaging experiment with five faults put
     there on purpose. One button runs its review. A table shows each calculation as it happens:
@@ -1457,7 +1457,7 @@ The app does not have these, so do not describe it as having them.
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
 - A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
-  the app, the design catalog, the concept map, the multivariate workbench and the review page
+  the app, the design catalog, the concept map, the multivariate workbench and Second opinion
   each say so and how to turn it on, rather than wait for ever.
 - A language other than English.
 - Browsers other than Chromium in its automated tests.
