@@ -16,11 +16,12 @@ So a number can only enter a review through ``Computed``, and ``check_review`` r
 
 Usage
 -----
-Check a review against the trace of its tool calls::
+Check a review against the trace of its tool calls, and against the document's text when you have it::
 
-    python review_schema.py review.json trace.jsonl
+    python review_schema.py review.json trace.jsonl [document.txt]
 
-It prints ``OK`` and the verdict, or what to fix, one problem per line.
+It prints ``OK`` and the verdict, or what to fix, one problem per line. With the document's text, a
+quotation that is not in the document is a problem too.
 
 Exit codes
 ----------
@@ -32,8 +33,10 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import statistics
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -151,7 +154,7 @@ class Dataset(Part):
     origin: Literal["printed", "image", "rebuilt"]
     where: Stated
     columns: list[Name] = Field(max_length=40)
-    rows: list[list[float | Name]] = Field(max_length=400)
+    rows: list[Annotated[list[float | Name], Field(max_length=40)]] = Field(max_length=400)
     anchors: list[Anchor] = Field(default=[], max_length=12)
     note: Text | None = None
 
@@ -339,10 +342,35 @@ def _citation_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     return problems
 
 
-def check_review(review: Review, trace: dict[str, dict]) -> list[str]:
+def _words(text: str) -> str:
+    """Reduce a text to its words, so that a line break, a ligature or a table's rule does not hide a quotation."""
+    return re.sub(r"[\s*_`|]+", " ", unicodedata.normalize("NFKC", text)).strip().casefold()
+
+
+def _quotations(node: object) -> list[str]:
+    """Return every quotation in a review: the text of each ``Stated``."""
+    if isinstance(node, Stated):
+        return [node.text]
+    if isinstance(node, BaseModel):
+        node = [getattr(node, name) for name in type(node).model_fields]
+    return [text for item in node for text in _quotations(item)] if isinstance(node, list) else []
+
+
+def quotation_problems(review: Review, document: str) -> list[str]:
+    """Return each quotation that is not in the document: the reviewer made it up, or changed its words."""
+    words = _words(document)
+    return [
+        f"quotation not in the document: {text!r}. Quote the document's own words"
+        for text in _quotations(review)
+        if _words(text) not in words
+    ]
+
+
+def check_review(review: Review, trace: dict[str, dict], document: str | None = None) -> list[str]:
     """Return what is wrong with a review, in words; an empty list means it may be shown.
 
     ``trace`` maps the id of each tool call to its record, which holds the call's ``output``.
+    ``document`` is the document's text, when there is one to check the quotations against.
     """
     problems = []
     if [c.id for c in review.checks] != list(CHECKS):
@@ -353,7 +381,7 @@ def check_review(review: Review, trace: dict[str, dict]) -> list[str]:
     order = [list(RATINGS).index(f.severity) for f in review.findings]
     if order != sorted(order):
         problems.append("findings: put the most serious first")
-    return problems
+    return problems + (quotation_problems(review, document) if document is not None else [])
 
 
 def load_trace(path: str | Path) -> dict[str, dict]:
@@ -364,7 +392,7 @@ def load_trace(path: str | Path) -> dict[str, dict]:
 
 def main(argv: list[str]) -> int:
     """Check one review and say what is wrong with it."""
-    if len(argv) != 2:
+    if len(argv) not in (2, 3):
         print(__doc__)
         return 1
     try:
@@ -372,7 +400,8 @@ def main(argv: list[str]) -> int:
     except ValidationError as error:
         print(f"the review does not fit the structure:\n{error}")
         return 1
-    problems = check_review(review, load_trace(argv[1]))
+    document = Path(argv[2]).read_text(encoding="utf-8") if len(argv) == 3 else None
+    problems = check_review(review, load_trace(argv[1]), document)
     print("\n".join(problems) or f"OK: {rating(review)}")
     return 1 if problems else 0
 

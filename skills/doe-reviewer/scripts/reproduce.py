@@ -67,7 +67,7 @@ def matches(value: float, output: object, path: str = "") -> list[tuple[float, s
     if isinstance(output, bool) or not isinstance(output, int | float):
         return []
     decimals = len(repr(float(value)).partition(".")[2].rstrip("0"))  # the checker's own rounding rule
-    if abs(output - value) > 0.5 * 10**-decimals + 1e-12:
+    if not abs(output - value) <= 0.5 * 10**-decimals + 1e-12:  # written so that a NaN matches nothing
         return []
     # A count that happens to equal the value (6 degrees of freedom, for an effect of 6.0) is the less likely source.
     return [(abs(output - value) + (1e-9 if isinstance(output, int) else 0), path)]

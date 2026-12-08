@@ -12,6 +12,10 @@ review. This page says why the structure is what it is.
 | Computed | A number a tool returned | `{"value": 6.0, "call": "T2", "data": "D1"}` | In a fixed-width face, with the tags of its call and its table |
 | Judged | The reviewer's opinion | The plain text fields: `reason`, `detail`, `consequence`, `action` | Plain text, with the evidence it rests on |
 
+A Stated text is the document's own words. Given the document's text, the
+checker refuses a quotation that is not in it (line breaks, ligatures and a
+table's rules aside).
+
 A number can enter a review only as a Computed value. The checker looks for it
 in the output of the call it names, at the precision it is written with: `6.0`
 matches 5.95 to 6.05, and `6.00` matches 5.995 to 6.005.

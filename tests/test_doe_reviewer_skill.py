@@ -106,6 +106,25 @@ def test_a_cause_goes_with_every_status_but_reproduced(skill: SimpleNamespace, r
     assert any("a cause goes with every status" in p for p in problems(skill, review, calls))
 
 
+def test_a_quotation_must_be_in_the_document(skill: SimpleNamespace, review: dict, calls: list) -> None:
+    """With the document's text, a quotation the document does not hold is refused; line breaks do not matter."""
+    schema, trace = skill.review_schema, {c["id"]: c for c in calls}
+    document = (EXAMPLE / "report.md").read_text(encoding="utf-8")
+    assert schema.check_review(schema.Review.model_validate(review), trace, document) == []
+    assert schema.check_review(schema.Review.model_validate(review), trace, document.replace(" ", "\n")) == []
+    review["conclusions"][0]["stated"]["text"] = "The seal is strong enough for every customer."
+    found = schema.check_review(schema.Review.model_validate(review), trace, document)
+    assert len(found) == 1
+    assert found[0].startswith("quotation not in the document: 'The seal is strong enough")
+
+
+def test_a_number_that_is_not_a_number_reaches_no_script(skill: SimpleNamespace, review: dict, calls: list) -> None:
+    """A NaN is in no call's output: the checker refuses it and the script holds no check of it."""
+    review["claims"][0]["recomputed"]["value"] = float("nan")
+    assert any("is not in the output" in p for p in problems(skill, review, calls))
+    assert "nan" not in skill.reproduce.script(review, calls).split("# every number")[1]
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -115,8 +134,9 @@ def test_a_cause_goes_with_every_status_but_reproduced(skill: SimpleNamespace, r
         lambda r: r["claims"][0].update(kind="vibes"),
         lambda r: r.update(schema_version="9.9"),
         lambda r: r.update(title="x" * 5000),
+        lambda r: r["reading"]["datasets"][0]["rows"].append([0.0] * 5000),
     ],
-    ids=["unknown field", "id with markup", "long id", "unknown kind", "other version", "very long title"],
+    ids=["unknown field", "id with markup", "long id", "unknown kind", "other version", "long title", "long row"],
 )
 def test_a_review_outside_the_structure_is_refused(
     skill: SimpleNamespace, review: dict, change: Callable[[dict], object]

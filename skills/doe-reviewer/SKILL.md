@@ -91,11 +91,13 @@ the statistics below count it.
 ## Check, then draw
 
 ```bash
-python scripts/review_schema.py review.json trace.jsonl    # prints OK and the verdict, or what to fix
+python scripts/review_schema.py review.json trace.jsonl document.txt   # prints OK and the verdict, or what to fix
 python scripts/render.py review.json trace.jsonl report.html
 ```
 
-Fix and rerun until the checker prints `OK`. The verdict in the headline is
+`document.txt` is the document's text, when you have it as text: the checker
+then refuses a quotation that is not in the document. Quote the document's own
+words, never a paraphrase. Fix and rerun until the checker prints `OK`. The verdict in the headline is
 derived from the most serious finding; you do not write it. `render.py` refuses
 a review the checker does not pass.
 

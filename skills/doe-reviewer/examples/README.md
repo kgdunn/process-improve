@@ -32,7 +32,7 @@ for input in design fit residuals curvature; do
   python scripts/review_tool.py call /tmp/trace.jsonl "$tool" "examples/inputs/$input.json"
 done
 
-python scripts/review_schema.py examples/review.json examples/trace.jsonl
+python scripts/review_schema.py examples/review.json examples/trace.jsonl examples/report.md
 # OK: Do not rely on the conclusions as written
 
 python scripts/reproduce.py examples/review.json examples/trace.jsonl > /tmp/reproduce_review.py
