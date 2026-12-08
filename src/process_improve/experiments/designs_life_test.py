@@ -77,6 +77,7 @@ from __future__ import annotations
 import functools
 import itertools
 import math
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -161,6 +162,7 @@ _SINGULAR = 1e8
 _MAX_CONDITION = 1e12
 #: The standard normal quantile of the 95% two-sided confidence interval.
 _Z_95 = float(ndtri(0.975))
+_LARGEST_LOG = math.log(sys.float_info.max)  # beyond it, exp() overflows
 
 
 def accelerated_life_test_plan(
@@ -813,6 +815,11 @@ def _summary(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> dict[
             f"censoring_time:\n{plan.to_string()}"
         )
     standard_error = math.sqrt(precision.variance / n_units)
+    if _Z_95 * standard_error > _LARGEST_LOG:
+        raise ValueError(
+            "The plan cannot estimate the life in use: the 95% interval of its quantile spans more than the largest "
+            "number a float holds. Test over a wider range of stress, or nearer use."
+        )
     return {
         "plan": plan,
         "quantile_standard_error": standard_error,

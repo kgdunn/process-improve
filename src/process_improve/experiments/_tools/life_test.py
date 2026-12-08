@@ -17,6 +17,9 @@ MAX_TOOL_STRESSES = 2
 #: The most units the fit takes from a tool call.
 MAX_TOOL_UNITS = 5000
 
+#: The most units a plan tests, chosen or given.
+MAX_TOOL_PLAN_UNITS = 100_000
+
 _RELATIONSHIPS = (
     "'arrhenius' for a temperature in degrees Celsius, 'inverse_power' for a positive stress such as a voltage, "
     "'linear' where the logarithm of life falls in a straight line with the stress"
@@ -30,8 +33,12 @@ class StressInput(BaseModel):
 
     relationship: Literal["arrhenius", "inverse_power", "linear"] = Field(..., description=_RELATIONSHIPS + ".")
     use: FiniteFloat = Field(..., description="The stress in use, where life is to be estimated.")
-    low: FiniteFloat | None = Field(None, description="The lowest level a plan may test. A plan needs it.")
-    high: FiniteFloat | None = Field(None, description="The highest level a plan may test. A plan needs it.")
+    low: FiniteFloat | None = Field(
+        None, description="The lowest level the tool may choose. Needed to choose a plan; not used with `plan`."
+    )
+    high: FiniteFloat | None = Field(
+        None, description="The highest level the tool may choose. Needed to choose a plan; not used with `plan`."
+    )
 
 
 class LifeTestPlanInput(BaseModel):
@@ -61,14 +68,19 @@ class LifeTestPlanInput(BaseModel):
     censoring_time: FiniteFloat = Field(
         ..., gt=0, description="The time the test stops; a unit not failed by then survives."
     )
-    n_units: int | None = Field(None, ge=2, le=100_000, description="The units to test. Needed unless `plan` is given.")
+    n_units: int | None = Field(
+        None,
+        ge=2,
+        le=MAX_TOOL_PLAN_UNITS,
+        description="The units to test. Needed unless `plan` is given; not used with it.",
+    )
     plan: list[dict[str, FiniteFloat]] | None = Field(
         None,
         min_length=1,
         max_length=50,
         description=(
             "A plan of your own to evaluate instead of choosing one: one dict per setting, with each stress by "
-            "name and 'n_units', the units tested there."
+            f"name and 'n_units', the units tested there, at most {MAX_TOOL_PLAN_UNITS} in all."
         ),
     )
     distribution: Literal["weibull", "lognormal"] = Field("weibull", description="The distribution of life.")
@@ -118,6 +130,8 @@ def accelerated_life_test_plan_tool(spec: LifeTestPlanInput) -> dict[str, Any]:
 
         stresses = {name: stress.model_dump(exclude_none=True) for name, stress in spec.stresses.items()}
         if spec.plan is not None:
+            if sum(row.get("n_units", 0) for row in spec.plan) > MAX_TOOL_PLAN_UNITS:
+                return {"error": f"The plan tests more than {MAX_TOOL_PLAN_UNITS} units, the most the tool takes."}
             found = evaluate_life_test_plan(
                 pd.DataFrame(spec.plan),
                 stresses,
@@ -182,7 +196,8 @@ class AnalyzeLifeTestInput(BaseModel):
         "their test stopped counted as survivors: the life in use and how it depends on each stress. Returns "
         "'coefficients' (one row per 'life_at_use', stress and 'sigma': the estimate, its standard error and "
         "confidence interval), 'quantile_at_use' (the life the given fraction fails by, in use, with its "
-        "interval), 'covariance', 'planning_values' (the estimates as accelerated_life_test_plan takes them, to "
+        "interval), 'covariance' (of the logarithm of the life at use, labelled 'log_life_at_use', each stress's "
+        "coefficient and 'sigma'), 'planning_values' (the estimates as accelerated_life_test_plan takes them, to "
         "plan a further test), 'log_likelihood', 'n_units' and 'n_failures'."
     ),
     input_model=AnalyzeLifeTestInput,

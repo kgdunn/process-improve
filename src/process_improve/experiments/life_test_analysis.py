@@ -172,6 +172,14 @@ def _finite(summary: dict[str, Any]) -> bool:
     return all(np.isfinite(values).all() for values in numbers)
 
 
+def _numbers(values: pd.Series) -> np.ndarray:
+    """Return a column as floats, NaN where a value is not a number."""
+    try:
+        return pd.to_numeric(values, errors="coerce").to_numpy(dtype=float)
+    except OverflowError:  # pandas raises, even when told to coerce, on an integer too large for a float
+        return np.full(len(values), np.nan)
+
+
 def _units(
     data: pd.DataFrame,
     stresses: Mapping[str, Mapping[str, Any]],
@@ -194,15 +202,13 @@ def _units(
         raise ValueError(f"data has more than one column named {twice[0]!r}.")
     if data[time].dtype.kind in "mM":
         raise ValueError(f"Every value of {time!r} must be a positive number, not a date or a duration.")
-    times = pd.to_numeric(data[time], errors="coerce").to_numpy(dtype=float)
+    times = _numbers(data[time])
     if not (np.isfinite(times) & (times > 0)).all():
         raise ValueError(f"Every value of {time!r} must be a positive number.")
-    is_failure = pd.to_numeric(data[failed], errors="coerce").to_numpy(dtype=float)
+    is_failure = _numbers(data[failed])
     if not np.isin(is_failure, (0.0, 1.0)).all():
         raise ValueError(f"Every value of {failed!r} must be 0 or 1, or a boolean.")
-    transformed = [
-        _transformed(name, stresses[name]["relationship"], pd.to_numeric(data[name], errors="coerce")) for name in names
-    ]
+    transformed = [_transformed(name, stresses[name]["relationship"], _numbers(data[name])) for name in names]
     x = np.column_stack([np.ones(len(times)), *[-(g - at) for g, at in zip(transformed, use, strict=True)]])
     if np.linalg.matrix_rank(x) < x.shape[1]:
         raise ValueError(

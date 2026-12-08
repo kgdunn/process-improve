@@ -86,3 +86,27 @@ def test_the_fit_tool_refuses_too_many_units_and_says_what_is_wrong() -> None:
     renamed = {"data": UNITS.rename(columns={"time": "hours"}).to_dict("records"), "stresses": AT_USE}
     assert "error" in execute_tool_call("analyze_life_test", renamed)
     assert "error" not in execute_tool_call("analyze_life_test", {**renamed, "time": "hours"})
+
+
+def test_the_plan_tool_refuses_a_plan_too_large_or_too_imprecise_to_report() -> None:
+    tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000}
+    huge = [{"temperature": 90, "n_units": 1e19}, {"temperature": 120, "n_units": 1e19}]
+    assert (
+        "more than 100000 units"
+        in execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": huge})["error"]
+    )
+    # Two levels a tenth of a volt apart, far from use: the interval's factor is beyond the largest float.
+    close = {
+        "stresses": {"voltage": {"relationship": "linear", "use": 0}},
+        "planning_values": {"life_at_use": 1e6, "sigma": 1.0, "voltage": 0.01},
+        "censoring_time": 1000,
+        "plan": [{"voltage": 500, "n_units": 50}, {"voltage": 500.1, "n_units": 50}],
+    }
+    assert "largest number a float holds" in execute_tool_call("accelerated_life_test_plan", close)["error"]
+
+
+def test_the_fit_tool_refuses_an_integer_too_large_for_a_float() -> None:
+    rows = UNITS.to_dict("records")
+    rows[0] = {**rows[0], "time": 10**400}
+    result = execute_tool_call("analyze_life_test", {"data": rows, "stresses": AT_USE})
+    assert "must be a positive number" in result["error"]
