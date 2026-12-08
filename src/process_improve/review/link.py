@@ -15,8 +15,9 @@ Usage
 It prints the link, or the reason there is none.
 
 shortcut: the app's study builder is not in the installed package, so this needs a checkout of the
-process-improve repository (by default, the one this file is in). Move the builder into the package
-when a review made in the browser needs its link, and drop the argument.
+process-improve repository (by default, the one this file is in). A review made in the browser has
+the app itself beside it, and makes its link there. Move the builder into the package when a review
+made from a shell, with the package installed, needs its link, and drop the argument.
 """
 
 from __future__ import annotations
@@ -39,6 +40,9 @@ REPOSITORY = Path(__file__).resolve().parents[3]
 BLOCK_NAMES = {"block", "blocks", "day", "replicate", "rep"}
 #: Columns the tools read as the order of the runs or their whole plots, and never as a factor.
 NOT_FACTORS = {"RunOrder", "WholePlot"}
+#: Why a review has no link: it checked no table of runs; or the app did not take its runs, and said why.
+NO_RUNS = "the review checked no table of runs, so there is no study to open"
+REFUSED = "Factorial does not open these runs"
 
 
 def load(path: Path) -> ModuleType:
@@ -128,6 +132,20 @@ def given_design(
     return asked
 
 
+def asked_of(
+    review: dict[str, Any], rows: list[dict[str, Any]], response: str | None
+) -> tuple[dict[str, Any], list[Any], str]:
+    """Return what the app is asked to make of the runs a link opens, the result of each, and what the link says.
+
+    ``rows`` and ``response`` are what :func:`runs_to_open` gave. The app's own code makes the design: from a
+    checkout here (:func:`link`), and in a browser's tab where the page has it (``web/review/bootstrap.py``).
+    """
+    named = response or next((r["name"] for r in review["reading"]["responses"]), "response")
+    asked = given_design(rows, response, review["reading"]["factors"], named)
+    results = [row[response] for row in rows] if response else [None] * len(rows)
+    return asked, results, f"{len(rows)} runs" if response else f"{len(rows)} planned runs"
+
+
 def pack(study: dict[str, Any], site: str = SITE) -> str:
     """Pack a study as the page's link does: raw deflate, then URL-safe base64 with its padding cut."""
     packer = zlib.compressobj(9, zlib.DEFLATED, -15)  # as the page's CompressionStream("deflate-raw")
@@ -141,21 +159,17 @@ def link(
     """Return the link and how many runs it opens; or None and the reason there is no link."""
     found = runs_to_open(review, calls)
     if found is None:
-        return None, "the review checked no table of runs, so there is no study to open"
+        return None, NO_RUNS
     build_script = repository / "scripts" / "build_web_app.py"
     if not build_script.is_file():
         return None, f"the app's study builder is not at {build_script}: give a checkout of the repository"
-    rows, response = found
-    named = response or next((r["name"] for r in review["reading"]["responses"]), "response")
     build = load(build_script)
     try:
-        asked = given_design(rows, response, review["reading"]["factors"], named)
+        asked, results, said = asked_of(review, *found)
         design = build.caller("the review's data")("api_make_design", asked)
     except (SystemExit, KeyError, ValueError, TypeError) as error:  # the app refused the runs, and said why
-        return None, f"Factorial does not open these runs: {error}"
-    results = [row[response] for row in rows] if response else [None] * len(rows)
-    study = build._campaign(str(review["title"]), design, results)
-    return pack(study, site), f"{len(rows)} runs" if response else f"{len(rows)} planned runs"
+        return None, f"{REFUSED}: {error}"
+    return pack(build._campaign(str(review["title"]), design, results), site), said
 
 
 def main(argv: list[str]) -> int:

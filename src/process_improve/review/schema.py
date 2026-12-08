@@ -428,17 +428,25 @@ def load_trace(path: str | Path) -> dict[str, dict]:
     return {call["id"]: call for call in map(json.loads, filter(str.strip, lines))}
 
 
+def checked(review: str | dict, trace: dict[str, dict], document: str | None = None) -> tuple[bool, str]:
+    """Return whether a review may be shown, and what ``check`` prints of it: OK and its rating, or what to fix.
+
+    ``review`` is the review as JSON text, or as the object that text holds.
+    """
+    try:
+        read = Review.model_validate_json(review) if isinstance(review, str) else Review.model_validate(review)
+    except ValidationError as error:
+        return False, f"the review does not fit the structure:\n{error}"
+    problems = check_review(read, trace, document)
+    return not problems, "\n".join(problems) or f"OK: {rating(read)}"
+
+
 def main(argv: list[str]) -> int:
     """Check one review and say what is wrong with it."""
     if len(argv) not in (2, 3):
         print(__doc__)
         return 1
-    try:
-        review = Review.model_validate_json(Path(argv[0]).read_text(encoding="utf-8"))
-    except ValidationError as error:
-        print(f"the review does not fit the structure:\n{error}")
-        return 1
     document = Path(argv[2]).read_text(encoding="utf-8") if len(argv) == 3 else None
-    problems = check_review(review, load_trace(argv[1]), document)
-    print("\n".join(problems) or f"OK: {rating(review)}")
-    return 1 if problems else 0
+    passed, said = checked(Path(argv[0]).read_text(encoding="utf-8"), load_trace(argv[1]), document)
+    print(said)
+    return 0 if passed else 1

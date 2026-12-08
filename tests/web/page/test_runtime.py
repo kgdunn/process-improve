@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 RUNTIME = json.loads(source("runtime.json"))
+#: Every package the pages take from PyPI: what a workbook is read and written with, and what a PDF is read with.
+FROM_PYPI = [*RUNTIME["micropip"], *RUNTIME["reading"]]
 
 
 #: The files that start Python in a worker: the module both pages share, and each page's worker.
@@ -35,7 +37,7 @@ def test_the_workers_read_runtime_json_and_keep_no_copy_of_it():
     for file in STARTERS:
         starter = source(file)
         assert RUNTIME["pyodide"] not in starter, "no Pyodide release written out"
-        for name in {*RUNTIME["packages"], *RUNTIME["fitting"], *RUNTIME["micropip"]} - by_role:
+        for name in {*RUNTIME["packages"], *RUNTIME["fitting"], *FROM_PYPI} - by_role:
             assert f'"{name}"' not in starter, f"{name} is written out in {file}"
 
 
@@ -73,12 +75,13 @@ def test_the_pyodide_release_is_an_exact_version():
 def test_every_package_from_pypi_is_pinned_to_one_version():
     """The packages the Pyodide release lacks; its own (``packages``) are fixed by the release."""
     assert RUNTIME["micropip"], "openpyxl reads and writes the workbooks"
-    for requirement in RUNTIME["micropip"]:
+    assert RUNTIME["reading"], "pypdf reads a report that is a PDF, on the review page"
+    for requirement in FROM_PYPI:
         assert re.fullmatch(r"[\w.-]+==[\w.]+", requirement), requirement
 
 
 def test_no_package_is_loaded_both_from_the_release_and_from_pypi():
-    from_pypi = {r.split("==")[0].lower().replace("_", "-") for r in RUNTIME["micropip"]}
+    from_pypi = {r.split("==")[0].lower().replace("_", "-") for r in FROM_PYPI}
     assert not from_pypi & {p.lower() for p in [*RUNTIME["packages"], *RUNTIME["fitting"]]}
 
 
@@ -109,12 +112,12 @@ def checker() -> ModuleType:
 
 
 def test_a_runtime_pinned_to_the_latest_releases_is_not_behind(checker):
-    pins = dict(requirement.split("==") for requirement in RUNTIME["micropip"])
+    pins = dict(requirement.split("==") for requirement in FROM_PYPI)
     assert checker.behind(RUNTIME, lambda: RUNTIME["pyodide"], pins.__getitem__) == []
 
 
 def test_each_pin_that_is_not_the_latest_release_is_reported(checker):
-    pins = dict(requirement.split("==") for requirement in RUNTIME["micropip"])
+    pins = dict(requirement.split("==") for requirement in FROM_PYPI)
     assert checker.behind(RUNTIME, lambda: "9.0.0", lambda _: "99.0") == [
         f"Pyodide: {RUNTIME['pyodide']} is pinned, and 9.0.0 is the latest release.",
         *(f"{name}: {pin} is pinned, and 99.0 is the latest release on PyPI." for name, pin in pins.items()),

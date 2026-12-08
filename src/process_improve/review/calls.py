@@ -122,6 +122,18 @@ def listing() -> dict[str, str]:
     return {spec["name"]: spec["description"].strip().splitlines()[0][:110] for spec in specs}
 
 
+def spec(tool: str) -> str | None:
+    """Return one tool's inputs in full, as ``spec`` prints them; None when no tool has that name."""
+    found = [each for each in _registry().get_tool_specs() if each["name"] == tool]
+    return json.dumps(found[0], indent=1) if found else None
+
+
+def printed(record: dict[str, Any]) -> str:
+    """Return what ``call`` prints of a call: its id, how it ended and its time, then its output."""
+    output = json.dumps(record["output"], default=str, indent=1)
+    return f"{record['id']} {record['outcome']} {record['seconds']} s\n{output}"
+
+
 def main(argv: list[str]) -> int:
     """Run one command: list, spec or call."""
     match argv:
@@ -129,15 +141,11 @@ def main(argv: list[str]) -> int:
             for name, line in listing().items():
                 print(f"{name:34s} {line}")
         case ["spec", tool]:
-            found = [s for s in _registry().get_tool_specs() if s["name"] == tool]
-            if not found:
-                print(f"no tool is named {tool!r}: see `list`")
-                return EXIT_USAGE
-            print(json.dumps(found[0], indent=1))
+            print(spec(tool) or f"no tool is named {tool!r}: see `list`")
+            return 0 if spec(tool) else EXIT_USAGE
         case ["call", trace, tool, source]:
             record = call(tool, _read_input(source), Path(trace))
-            print(record["id"], record["outcome"], f"{record['seconds']} s")
-            print(json.dumps(record["output"], default=str, indent=1))
+            print(printed(record))
             return 0 if record["outcome"] == "ok" else EXIT_TOOL_ERROR
         case _:
             print(__doc__)
