@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["process-improve>=2.7"]
+# ///
+"""Call a tool of the process-improve registry, and record the call in the review's trace.
+
+The trace is what makes a number in a review "computed": each line is one call, with its id
+(``T1``, ``T2``, ...), its input and its output. Each line also holds how the call ended and how
+long it took, so a set of traces says which tools a review needs, in what order, and where they fail.
+
+Usage
+-----
+List the tools, or show one tool's inputs in full::
+
+    python review_tool.py list
+    python review_tool.py spec analyze_experiment
+
+Call a tool. The input is JSON: a file, or a literal string. The call is appended to the trace::
+
+    python review_tool.py call trace.jsonl analyze_experiment input.json
+    python review_tool.py call trace.jsonl doe_knowledge '{"query": "resolution IV"}'
+
+How a call ends
+---------------
+ok        the tool returned a result
+invalid   the input did not fit the tool's inputs, or no tool has that name: the caller's mistake,
+          and a sign that the tool's description did not say enough
+refused   the tool took the input and returned an error: it cannot do this, and said why
+crashed   the tool raised an exception: a fault of the library, recorded with where it was raised
+
+Exit codes
+----------
+0   the tool returned a result
+1   bad usage (unknown tool, unreadable input, malformed JSON)
+2   the call was invalid, refused or crashed; it is in the trace all the same
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+import traceback
+from pathlib import Path
+from typing import Any
+
+EXIT_USAGE = 1
+EXIT_TOOL_ERROR = 2
+
+
+def _registry() -> Any:
+    """Import the tool registry, with an install hint if it is absent."""
+    try:
+        from process_improve import tool_spec
+    except ImportError as error:  # pragma: no cover - environment guard
+        sys.exit(f"process-improve is not installed ({error}). Install it with: pip install process-improve")
+    tool_spec.discover_tools()
+    return tool_spec
+
+
+def _where(error: BaseException) -> str | None:
+    """Return the last line of the library that the exception passed through, as ``file.py:line``."""
+    frames = [f for f in traceback.extract_tb(error.__traceback__) if "process_improve" in Path(f.filename).parts]
+    return f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else None
+
+
+def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
+    """Make one call, time it, and append it to the trace with how it ended. Return the trace's line."""
+    registry = _registry()
+    where = None
+    start = time.perf_counter()
+    try:
+        output = registry.execute_tool_call(tool, tool_input)
+        outcome = "refused" if isinstance(output, dict) and "error" in output else "ok"
+    except (registry.ToolInputInvalidError, ValueError) as error:  # ValueError: no tool has that name
+        known = tool in {spec["name"] for spec in registry.get_tool_specs()}
+        if known and not isinstance(error, registry.ToolInputInvalidError):
+            output, outcome, where = {"error": f"ValueError: {error}"}, "crashed", _where(error)
+        else:
+            output, outcome = {"error": str(error)}, "invalid"
+    except Exception as error:  # noqa: BLE001 - whatever a tool raises is a fault to record, not to hide
+        output = {"error": f"{type(error).__name__}: {error}"}
+        outcome, where = "crashed", _where(error)
+    seconds = round(time.perf_counter() - start, 3)
+    made = sum(1 for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()) if trace.exists() else 0
+    record = {"id": f"T{made + 1}", "tool": tool, "outcome": outcome, "seconds": seconds, "where": where}
+    record |= {"input": tool_input, "output": output}
+    with trace.open("a", encoding="utf-8") as lines:
+        lines.write(json.dumps(record, default=str) + "\n")
+    return record
+
+
+def _read_input(source: str) -> dict[str, Any]:
+    """Read a tool's input: a JSON file, or JSON itself."""
+    path = Path(source)
+    text = path.read_text(encoding="utf-8") if len(source) < 1024 and path.is_file() else source
+    try:
+        tool_input = json.loads(text)
+    except json.JSONDecodeError as error:
+        sys.exit(f"the input is not JSON: {error}")
+    if not isinstance(tool_input, dict):
+        sys.exit("the input must be a JSON object")
+    return tool_input
+
+
+def main(argv: list[str]) -> int:
+    """Run one command: list, spec or call."""
+    match argv:
+        case ["list"]:
+            for spec in sorted(_registry().get_tool_specs(), key=lambda s: s["name"]):
+                print(f"{spec['name']:34s} {spec['description'].strip().splitlines()[0][:110]}")
+        case ["spec", tool]:
+            found = [s for s in _registry().get_tool_specs() if s["name"] == tool]
+            if not found:
+                print(f"no tool is named {tool!r}: see `list`")
+                return EXIT_USAGE
+            print(json.dumps(found[0], indent=1))
+        case ["call", trace, tool, source]:
+            record = call(tool, _read_input(source), Path(trace))
+            print(record["id"], record["outcome"], f"{record['seconds']} s")
+            print(json.dumps(record["output"], default=str, indent=1))
+            return 0 if record["outcome"] == "ok" else EXIT_TOOL_ERROR
+        case _:
+            print(__doc__)
+            return EXIT_USAGE
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

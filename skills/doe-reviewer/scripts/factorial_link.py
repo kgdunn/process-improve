@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["process-improve>=2.7"]
+# ///
+"""Make the link that opens a review's data in Factorial (https://factori.al/), as a study with its results.
+
+The study is packed after the ``#``, which a browser sends to no server (``web/campaign.js``,
+``LINK_KEY``). The runs are the ones the review's main fit used: the ``analyze_experiment`` call that
+the most claims cite. The study itself is built by the app's own code, so the page checks and opens it
+as it opens any link.
+
+Usage
+-----
+::
+
+    python factorial_link.py review.json trace.jsonl [repository]
+
+It prints the link, or the reason there is none.
+
+shortcut: the app's study builder is not in the installed package, so this needs a checkout of the
+process-improve repository (by default, the one this file is in). Move the builder into the package
+when the review page is built, and drop the argument.
+"""
+
+from __future__ import annotations
+
+import base64
+import importlib.util
+import json
+import re
+import sys
+import zlib
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+SITE = "https://factori.al/"
+REPOSITORY = Path(__file__).resolve().parents[3]
+BLOCK_NAMES = {"block", "blocks", "day", "replicate", "rep"}
+
+
+def load(path: Path) -> Any:
+    """Load a script of the repository as a module: the build, which holds the app's study builder."""
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    if spec is None or spec.loader is None:
+        msg = f"{path} could not be loaded"
+        raise ImportError(msg)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[path.stem] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def main_fit(review: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the fit to open: the analyze_experiment call the most claims cite, else the last one made."""
+    fits = [c for c in calls if c["tool"] == "analyze_experiment" and c["input"].get("response_column")]
+    fits = [c for c in fits if c["input"].get("design_matrix") and c.get("outcome", "ok") == "ok"]
+    cited = Counter(c["recomputed"]["call"] for c in review["claims"] if c.get("recomputed"))
+    return max(fits, key=lambda c: (cited[c["id"]], calls.index(c)), default=None)
+
+
+def number(text: object) -> float | None:
+    """Read a level the review wrote as text; None when it is a label."""
+    try:
+        return float(text)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def factor_of(column: str, values: list[Any], read: dict[str, Any] | None) -> tuple[dict[str, Any], list[Any]]:
+    """Return the app's factor for one column of the runs, and its settings in the factor's own units.
+
+    ``read`` is the factor as the review read it. A column coded -1 to +1 is put back in its units.
+    """
+    name, units = (read["name"], read.get("units") or "") if read else (column, "")
+    name = re.sub(r"\W+", "_", name).strip("_") or "factor"  # the app takes names that can name a column
+    numeric = all(isinstance(v, int | float) and not isinstance(v, bool) for v in values)
+    low, high = (number(read["low"]), number(read["high"])) if read else (None, None)
+    if numeric and low is not None and high is not None and max(map(abs, values)) <= 1:
+        values = [(low + high) / 2 + v * (high - low) / 2 for v in values]
+    elif numeric and read and {-1, 1} >= set(values):  # a coded column of a factor with two labels
+        values = [read["low"] if v < 0 else read["high"] for v in values]
+        numeric = False
+    if numeric:
+        return {"name": name, "low": min(values), "high": max(values), "units": units}, values
+    return {"name": name, "type": "categorical", "levels": list(dict.fromkeys(values)), "units": ""}, values
+
+
+def given_design(rows: list[dict[str, Any]], response: str, factors_read: list[dict[str, Any]]) -> dict[str, Any]:
+    """Describe the runs to the app: each factor with the name and units the review read, and the blocks."""
+    read = {f.get("column") or f["name"]: f for f in factors_read}
+    columns = [k for k in rows[0] if k != response]
+    block = next((k for k in columns if k.lower() in BLOCK_NAMES), None)
+    made = [factor_of(k, [row[k] for row in rows], read.get(k)) for k in columns if k != block]
+    asked = {
+        "design_type": "given",
+        "factors": [factor for factor, _ in made],
+        "response": re.sub(r"\W+", "_", response).strip("_") or "response",
+        "runs": [list(run) for run in zip(*(values for _, values in made), strict=True)],
+    }
+    if block:
+        order = list(dict.fromkeys(row[block] for row in rows))
+        asked["blocks"] = [order.index(row[block]) + 1 for row in rows]
+    return asked
+
+
+def pack(study: dict[str, Any], site: str = SITE) -> str:
+    """Pack a study as the page's link does: raw deflate, then URL-safe base64 with its padding cut."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)  # as the page's CompressionStream("deflate-raw")
+    packed = packer.compress(json.dumps(study, separators=(",", ":")).encode()) + packer.flush()
+    return f"{site}#c={base64.urlsafe_b64encode(packed).rstrip(b'=').decode()}"
+
+
+def link(
+    review: dict[str, Any], calls: list[dict[str, Any]], repository: Path = REPOSITORY, site: str = SITE
+) -> tuple[str | None, str]:
+    """Return the link and how many runs it opens; or None and the reason there is no link."""
+    fit = main_fit(review, calls)
+    if fit is None:
+        return None, "the review fitted no model to a table of runs, so there is no study to open"
+    build_script = repository / "scripts" / "build_web_app.py"
+    if not build_script.is_file():
+        return None, f"the app's study builder is not at {build_script}: give a checkout of the repository"
+    rows, response = fit["input"]["design_matrix"], fit["input"]["response_column"]
+    build = load(build_script)
+    try:
+        asked = given_design(rows, response, review["reading"]["factors"])
+        design = build.caller("the review's data")("api_make_design", asked)
+    except (SystemExit, KeyError, ValueError, TypeError) as error:  # the app refused the runs, and said why
+        return None, f"Factorial does not open these runs: {error}"
+    study = build._campaign(str(review["title"]), design, [row[response] for row in rows])
+    return pack(study, site), f"{len(rows)} runs"
+
+
+def main(argv: list[str]) -> int:
+    """Print the link for one review."""
+    if len(argv) not in (2, 3):
+        print(__doc__)
+        return 1
+    review = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
+    lines = Path(argv[1]).read_text(encoding="utf-8").splitlines()
+    made, said = link(review, [json.loads(line) for line in lines if line.strip()], *map(Path, argv[2:3]))
+    print(made or said)
+    return 0 if made else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
