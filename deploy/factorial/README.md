@@ -378,6 +378,9 @@ What it keeps, in `/var/lib/factorial-review`:
 - `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
   for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
   the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
+  The page shows its counts to everyone, as two Pareto charts: the reviews, the calls of each tool, and the
+  calls by how they ended. The relay counts the file once a day, takes the reviews that ended before today
+  (UTC), and gives no counts until there are 5 of them.
 - `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
   ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
   its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
@@ -403,7 +406,8 @@ curl -s https://factori.al/api/review
 ```
 
 The last line prints `{"ok": true, "open": true, "set_up": true, "trial": true, ...}`. `set_up` says the
-relay has a budget, and `trial` that `REVIEW_ONLY` lists addresses. With `"open": false` the relay runs and
+relay has a budget, and `trial` that `REVIEW_ONLY` lists addresses. `counts` is `null` until 5 reviews ended
+before today; from then on it holds what the page draws. With `"open": false` the relay runs and
 takes no report right now: the day's budget is spent, eight reviews are running, or the site's build has no
 `review/reviewer.json` yet, which the next deploy writes. The page then says "No room right now". An empty
 answer with status `502` means the relay is not running, and `sudo journalctl -u factorial-review` says why.

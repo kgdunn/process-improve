@@ -1346,7 +1346,11 @@ What a careful reader, or an organization, asks before using a tool.
     day. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer, and the page names what is kept so that you can ask for it to be
-    deleted. The form is off, under "Not open yet", until the site's server takes reports. At its
+    deleted. Under the form, "What the reviewer has done so far" says how many reports were
+    reviewed, and draws two Pareto charts of the calculations: one ranks the tools that were
+    called, the other how the calls ended, each with its running total. A tool's name opens
+    its code. The counts are a day behind, and appear from 5 reviews on. The form is off,
+    under "Not open yet", until the site's server takes reports. At its
     side are three made-up reports with faults put there on purpose: a plan, a set of results,
     and a finished analysis. Each opens as it was stored, at once: the report, the record of the
     review's calculations, and the review. One button runs the calculations again in your own

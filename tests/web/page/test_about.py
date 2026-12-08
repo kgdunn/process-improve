@@ -190,6 +190,10 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     assert "hashlib.blake2b(mailbox(to).encode(), key=self.key" in relay
     assert "a keyed hash of the address in that day's count" in said
     assert "def log_message(self, *_: object) -> None:" in relay, "no request line in the relay's own log"
+    counted_from = int(re.search(r"^COUNTED_FROM = ([0-9]+)$", relay, re.MULTILINE)[1])
+    assert f"from {counted_from} reviews on and a day late" in said, "when the page shows the log's counts"
+    assert 'if each["day"] < before' in relay, "a review is counted from the day after it ended"
+    assert '<section class="review__part" id="counts" aria-labelledby="counts-title" hidden>' in form
     box = re.search(r'<label for="keep"><input type="checkbox" id="keep" name="keep" checked[^>]*> (.+?)</label>', form)
     assert f'The form\'s box, "{box[1]}", is ticked until you untick it.' in said
     assert f'keeps a copy only if "{box[1]}" is ticked' in text
