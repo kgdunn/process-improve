@@ -165,6 +165,27 @@
     </div>
   </section>
 
+  <!-- What the review service has counted (counts.js): on show once it has reviewed enough reports that no one of
+       them can be told apart. Each chart is a table, so every bar has its name and its numbers in text. -->
+  <section class="review__part" id="counts" aria-labelledby="counts-title" hidden>
+    <h2 id="counts-title">What the reviewer has done so far</h2>
+    <p id="counts-said"></p>
+    <div class="review__charts">
+      <table class="pareto" id="counts-tools">
+        <caption>The tools it called</caption>
+        <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col" class="pareto__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <table class="pareto" id="counts-endings">
+        <caption>How the calls ended</caption>
+        <thead><tr><th scope="col">Ending</th><th scope="col">Calls</th><th scope="col" class="pareto__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">Each chart runs from the most calls to the fewest. A tool's name opens its code. Our server
+      counts each call's tool and how it ended, and nothing that a report holds. The counts are a day behind.</p>
+  </section>
+
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">
     <h2 id="yourself-title" tabindex="-1">Run it on your own computer</h2>
     <p>The reviewer is part of process-improve, the open-source package behind this site. An assistant on your

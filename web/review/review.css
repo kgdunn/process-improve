@@ -62,6 +62,23 @@ main.review { max-width: 1040px; }
   #examples-section { display: none; }
 }
 
+/* The counts: two Pareto charts, each drawn as a table. A row is one bar, with its name, its count and the running
+   total in text, so nothing is read from the bar alone. One color: a bar's length is its count, its place its rank. */
+.review__charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 24px 48px; align-items: start; margin-top: 16px; }
+table.pareto { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.pareto caption { padding-bottom: 6px; text-align: left; font-weight: 600; }
+table.pareto th, table.pareto td { padding: 5px 10px 5px 0; text-align: left; vertical-align: middle; }
+table.pareto thead th { border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.82rem; font-weight: 600; vertical-align: bottom; }
+/* The names take two fifths and the running total its few characters, so the bars keep the rest on a phone too. */
+table.pareto thead th:first-child { width: 40%; }
+table.pareto tbody th { font-weight: 400; overflow-wrap: anywhere; }
+table.pareto .pareto__running { width: 5.6rem; padding-right: 0; color: var(--muted); text-align: right; }
+@media (max-width: 640px) { table.pareto .pareto__running { width: 4.2rem; } }
+table.pareto tbody tr:hover { background: color-mix(in srgb, var(--mark-run) 8%, transparent); }
+.pareto__bar { display: flex; align-items: center; gap: 6px; }
+/* The bar leaves room for its count after its tip; its end is rounded and its start, on the baseline, is square. */
+.pareto__mark { flex: none; width: calc((100% - 3.5em) * var(--part)); min-width: 2px; height: 14px; border-radius: 0 4px 4px 0; background: var(--mark-run); }
+
 /* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
    light ground and white on the dark one, and it stays so once it has ended. */
 table.steps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

@@ -17,13 +17,14 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { codeOf, endingName, pareto, summary, toolName } from "./counts.js";
 import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
 
 /** What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls. */
-const state = { about: {}, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null };
+const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null };
 
 // ---------------------------------------------------------------------------
 // Python: the worker, or the test's native answers
@@ -281,9 +282,42 @@ function tell(id, words, kind = "") {
 /** How a refusal reads: the relay could not do it (red), or it says what to change or when to come back (ochre). */
 const refusal = (err) => (err.failed || !err.status || err.status >= 500 ? "error" : "todo");
 
+/** One Pareto chart: a row for each bar, with what it is called, its bar and count, and the running total. */
+function drawPareto(table, rows, name, link = () => null) {
+  const cell = (tag, className, ...holds) => {
+    const made = Object.assign(document.createElement(tag), { className });
+    made.append(...holds);
+    return made;
+  };
+  const drawn = rows.map((row) => {
+    const mark = cell("span", "pareto__mark");
+    mark.style.setProperty("--part", row.part);
+    const href = row.rest ? null : link(row.name);
+    // a long name may break after an underscore, so a narrow screen leaves room for the bar
+    const words = name(row).split(/(?<=_)/).flatMap((part, at) => (at ? [document.createElement("wbr"), part] : [part]));
+    const called = href ? cell("a", "", ...words) : cell("span", "", ...words);
+    if (href) Object.assign(called, { href, target: "_blank", rel: "noopener" });
+    const line = cell("tr", "", cell("th", "", called), cell("td", "", cell("span", "pareto__bar", mark, row.count.toLocaleString())), cell("td", "pareto__running", `${row.running}%`));
+    line.firstChild.scope = "row";
+    return line;
+  });
+  table.tBodies[0].replaceChildren(...drawn);
+}
+
+/** Show what the relay has counted, once it gives its counts: how many reports, and the two charts of the calls. */
+function drawCounts() {
+  const counts = own.info?.counts;
+  if (!counts) return;
+  $("counts-said").textContent = summary(counts);
+  drawPareto($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
+  drawPareto($("counts-endings"), pareto(counts.outcomes), endingName);
+  $("counts").hidden = false;
+}
+
 /** Open the form if the relay says it takes reports; say so if it has no room right now; else leave it off. */
 async function openDoor() {
   own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
+  drawCounts();
   const how = door(own.info, location.search);
   if (how === "closed") return;
   const note = $("own-closed");
@@ -456,9 +490,10 @@ async function start() {
   try {
     const stored = await fetch("examples.json", { cache: "no-store" });
     if (!stored.ok) throw new Error(`The examples could not be read (HTTP ${stored.status}).`);
-    const { tools, examples } = await stored.json();
+    const { tools, code, examples } = await stored.json();
     state.about = Object.fromEntries(tools.map((tool) => [tool.name, tool.about]));
-    state.examples = examples;
+    Object.assign(state, { code, examples });
+    drawCounts(); // again, now that each tool's name can link to its code
     $("tools-count").textContent = String(tools.length);
     listExamples();
     route();

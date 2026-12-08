@@ -171,6 +171,7 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert all(kind for _, kind in listed), "each says what kind of report it is"
     assert page.is_hidden("#shown"), "no example is opened for the reader"
     assert page.is_hidden("#status"), "Python is not started for a reader who has not asked"
+    assert page.is_hidden("#counts"), "no review service answers: there is nothing counted to show"
     assert page.asked == []
 
 
@@ -548,6 +549,78 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
 
     assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
     assert_the_case(desk.relay.cases / name, example, sent)
+
+
+#: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
+COUNTED = (
+    [("evaluate_design", "ok"), ("analyze_experiment", "ok"), ("robust_summary_stats", "ok")],
+    [("evaluate_design", "ok"), ("evaluate_design", "ok"), ("analyze_experiment", "ok")],
+    [("generate_design", "refused"), ("generate_design", "ok"), ("evaluate_design", "ok")],
+    [("evaluate_design", "ok"), ("analyze_experiment", "crashed"), ("analyze_experiment", "ok")],
+    [("evaluate_design", "ok"), ("?", "invalid")],
+    [("evaluate_design", "ok"), ("robust_summary_stats", "ok")],
+)
+PARETO = """(table) => Array.from(document.querySelectorAll(`#${table} tbody tr`), (row) => ({
+  cells: Array.from(row.cells, (cell) => cell.innerText.trim()),
+  link: row.querySelector('a')?.href ?? null,
+  bar: row.querySelector('.pareto__mark').getBoundingClientRect().width,
+}))"""
+
+
+def counted(desk: SimpleNamespace) -> None:
+    """Write six earlier reviews into the relay's journal, and have it count them at the next request."""
+    lines = []
+    for n, calls in enumerate(COUNTED):
+        steps = [
+            {"review": f"r{n}", "step": step, "name": "call", "tool": tool, "outcome": outcome}
+            for step, (tool, outcome) in enumerate(calls, 1)
+        ]
+        lines += [*steps, {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}"}]
+    desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    desk.relay.counts = ("", None)
+
+
+def test_what_the_reviewer_has_done_is_two_pareto_charts_and_a_tool_opens_its_code(page, desk, stored) -> None:
+    assert page.is_hidden("#counts"), "the relay has counted no review yet"
+    counted(desk)
+    page.reload()
+    page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
+    said = page.inner_text("#counts-said")
+    assert said.startswith("6 reports reviewed through "), said
+    assert said.endswith(
+        "5 of them ended with a review that passed its checker. The reviewer made 16 calls of the tools."
+    )
+
+    tools = page.evaluate(PARETO, "counts-tools")
+    assert [row["cells"] for row in tools] == [
+        ["evaluate_design", "7", "44%"],
+        ["analyze_experiment", "4", "69%"],
+        ["generate_design", "2", "81%"],
+        ["robust_summary_stats", "2", "94%"],
+        ["Not a tool", "1", "100%"],
+    ], "the most called first, with the running total"
+    code = stored["code"]
+    at = f"https://github.com/kgdunn/process-improve/blob/{code['commit']}/"
+    assert [row["link"] for row in tools] == [*(at + code["tools"][row["cells"][0]] for row in tools[:4]), None]
+    assert page.get_attribute("#counts-tools a", "target") == "_blank"
+    widths = [row["bar"] for row in tools]
+    assert widths == sorted(widths, reverse=True), "a bar is as long as its count"
+    assert widths[1] == pytest.approx(widths[0] * 4 / 7, abs=1)
+    assert widths[0] > 60, "the longest bar takes the room its column has"
+
+    endings = page.evaluate(PARETO, "counts-endings")
+    assert [row["cells"] for row in endings] == [
+        ["Done", "13", "81%"],
+        ["Failed", "1", "88%"],
+        ["Not accepted", "1", "94%"],
+        ["Refused", "1", "100%"],
+    ], "the words the table of calls uses for each ending"
+    assert all(row["link"] is None for row in endings)
+    assert page.evaluate("Array.from(document.querySelectorAll('#counts caption'), (each) => each.textContent)") == [
+        "The tools it called",
+        "How the calls ended",
+    ]
+    assert page.evaluate("document.querySelectorAll('#counts tbody th[scope=row]').length") == 9, "read as a table"
 
 
 def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk, example) -> None:
