@@ -16,8 +16,10 @@ from collections.abc import Iterable, Mapping
 from typing import Any, TypeVar, cast
 
 import pandas as pd
+from patsy import ModelDesc
 from patsy.categorical import CategoricalSniffer
 from patsy.missing import NAAction
+from patsy.parse_formula import ParseNode, parse_formula
 
 
 class UnsafeFormulaError(ValueError):
@@ -661,3 +663,61 @@ def forg(x: float, prec: int = 3) -> str:
     if (abs(x) >= 1e4) or (abs(x) < 1e-4):
         return f"{x:{width}.{prec}g}"
     return f"{x:{width}.{prec}f}"
+
+
+#: Past this many terms in the bound of :func:`check_term_count`, patsy is not asked to list them: 2**14
+#: terms took it 0.15 s, and 2**20 (twenty crossed factors) 13 s (#1682).
+_MOST_TERMS_LISTED = 2**14
+
+
+def check_term_count(formula: str) -> None:
+    """Raise ``ValueError`` if the right side of ``formula`` expands to more than ``settings.max_formula_terms`` terms.
+
+    The cap of SEC-19 (#268). The terms are first bounded from the parse tree, without listing them:
+    a bound within the cap passes, one past :data:`_MOST_TERMS_LISTED` is refused, and between the
+    two patsy lists the terms and they are counted. The intercept counts as a term, as patsy lists it.
+    """
+    from process_improve.config import settings  # noqa: PLC0415
+
+    cap = settings.max_formula_terms
+    tree = parse_formula(formula)
+    bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
+    if bound <= cap:
+        return
+    if bound > _MOST_TERMS_LISTED:
+        raise ValueError(
+            f"formula {formula!r} expands to as many as {bound} terms; the SEC-19 cap is "
+            f"settings.max_formula_terms={cap}."
+        )
+    n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
+    if n_terms > cap:
+        raise ValueError(
+            f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is settings.max_formula_terms={cap}."
+        )
+
+
+def _term_bound(node: ParseNode) -> tuple[int, frozenset[str]]:
+    """Return a bound on the terms a formula's parse tree expands to, and the variables it names.
+
+    Every term is a set of the variables, so there are at most 2**variables of them, and each
+    operator bounds them from its operands': ``a:b`` at most a * b, ``a * b`` and ``a / b`` a + b + a * b.
+    """
+    if node.type == "PYTHON_EXPR":
+        return 1, frozenset([node.token.extra])
+    if not node.args:  # a number, 0 or 1: the intercept, counted apart
+        return 0, frozenset()
+    operands = [_term_bound(arg) for arg in node.args]
+    names = frozenset().union(*(found for _, found in operands))
+    a = operands[0][0]
+    b = operands[1][0] if len(operands) > 1 else 0
+    if node.type == "+" or len(operands) == 1:
+        bound = a + b
+    elif node.type == "-":
+        bound = a
+    elif node.type == ":":
+        bound = a * b
+    elif node.type == "**" and node.args[1].type == "NUMBER":
+        bound = (a + 1) ** min(int(node.args[1].token.extra), len(names))
+    else:  # "*", "/", and anything else: every subset of the variables
+        bound = a + b + a * b if node.type in {"*", "/"} else 2 ** len(names)
+    return min(bound, 2 ** len(names)), names

@@ -111,9 +111,10 @@ class OptimizeResponsesInput(BaseModel):
     n_pareto_points: int = Field(
         21,
         ge=2,
+        le=101,  # each point is an optimization of its own (#1682)
         description=(
-            "Target number of weight vectors for method='pareto_front' (default 21). The front returned "
-            "is usually smaller, since dominated and duplicate solutions are dropped."
+            "Target number of weight vectors for method='pareto_front' (default 21, at most 101). The front "
+            "returned is usually smaller, since dominated and duplicate solutions are dropped."
         ),
     )
     region: dict[str, Any] | None = Field(

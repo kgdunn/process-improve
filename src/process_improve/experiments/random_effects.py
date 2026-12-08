@@ -37,6 +37,7 @@ import pandas as pd
 from patsy import ModelDesc
 from scipy import stats
 
+from process_improve.experiments._formula import check_term_count
 from process_improve.experiments.models import validate_formula_is_safe
 from process_improve.regression._variance_components import fit_variance_components, require_apart_from_residual
 from process_improve.univariate.metrics import _check_probability
@@ -180,6 +181,7 @@ def variance_components(
 def _response_and_terms(formula: str, columns: Sequence[str]) -> tuple[str, list[str]]:
     """Return a formula's response and its terms, ``a:b`` for an interaction, the intercept left out."""
     validate_formula_is_safe(formula, columns)
+    check_term_count(formula)
     description = ModelDesc.from_formula(formula)
     if len(description.lhs_termlist) != 1:
         raise ValueError(f"The formula {formula!r} must name one response on the left of '~'.")
