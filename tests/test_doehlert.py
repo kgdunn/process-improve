@@ -167,6 +167,11 @@ def test_a_center_that_is_not_a_run_of_the_shell_is_refused(onto, said):
         move_doehlert(factors, onto=onto)
 
 
+def test_a_move_of_one_factor_is_refused():
+    with pytest.raises(ValueError, match="A Doehlert design needs at least 2 factors; got 1"):
+        move_doehlert([Factor(name="T", low=100, high=140)], onto={"T": 140})
+
+
 def test_a_move_keeps_every_attribute_of_each_factor_and_a_hard_limit_is_not_moved(monkeypatch):
     factors = [
         Factor(name="T", low=100, high=140, units="degC"),
