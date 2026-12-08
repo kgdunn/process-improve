@@ -148,7 +148,8 @@ columns of any design, and the bound for any set of level counts.
   10 to 25 s from 28 runs on.
 - **Interactions** are not in the model. As in any main-effects design, a two-factor
   interaction that is active biases the main effects of other factors.
-- The design has 100 runs at most.
+- The search takes up to 100 runs. A stored, Hadamard or built array may have more: 127
+  two-level factors in 128 runs, or seventeen 16-level factors in 256.
 
 Space-filling designs: no model assumed
 ---------------------------------------

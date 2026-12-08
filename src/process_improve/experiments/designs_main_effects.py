@@ -70,7 +70,8 @@ _COLUMN_STARTS_AFTER = 5
 _SEARCH_WORK = 5_000_000
 _FEWEST_RESTARTS, _MOST_RESTARTS = 5, 500
 
-#: Most runs: the search's time grows with the cube of the runs, and takes a minute at 200.
+#: Most runs the search takes: its time grows with the cube of the runs, and is a minute at 200. A stored,
+#: Hadamard or built array of more runs is used.
 _MOST_RUNS = 100
 
 
@@ -328,6 +329,11 @@ def _levels_and_metadata(
     Two-level factors in a multiple of 4 runs take the columns of a Hadamard matrix, as the
     Plackett-Burman design does, and other factors an array built by :func:`constructed_array` when
     one fits; any other factors are searched.
+
+    Raises
+    ------
+    ValueError
+        If the factors are to be searched in more than ``_MOST_RUNS`` runs.
     """
     n_levels = [len(f.levels) if f.levels else 2 for f in factors]
     if set(n_levels) == {2} and n % 4 == 0:
@@ -335,6 +341,12 @@ def _levels_and_metadata(
         return (signs > 0).astype(np.int64), {key: metadata[key] for key in ("construction", "columns")}
     if (built := constructed_array(n, n_levels)) is not None:
         return built[0], {"construction": built[1]}
+    if n > _MOST_RUNS:
+        raise ValueError(
+            f"No orthogonal array of {n} runs for these factors is stored or built here, and the search is made "
+            f"for up to {_MOST_RUNS} runs. Ask for fewer runs, or use design_type='d_optimal' with "
+            "model_type='main_effects'."
+        )
     # The columns of most levels first: they leave the least freedom, and the rest fit around them.
     order = sorted(range(len(n_levels)), key=lambda i: -n_levels[i])
     found = _search(n, [n_levels[i] for i in order], check_random_state(random_state))
@@ -347,12 +359,11 @@ def _checked_runs(n_levels: list[int], n_runs: int | None) -> int:
     Raises
     ------
     ValueError
-        If ``n_runs`` is not a whole number, is fewer than the main effects need, is not a multiple
-        of every factor's level count, or is more than the search takes.
+        If ``n_runs`` is not a whole number, is fewer than the main effects need, or is not a multiple
+        of every factor's level count.
     """
     needed = 1 + sum(levels - 1 for levels in n_levels)
     step = math.lcm(*n_levels)
-    asked = n_runs is not None
     if n_runs is None:
         n_runs = least_runs(n_levels)
     elif isinstance(n_runs, bool) or int(n_runs) != n_runs:
@@ -366,12 +377,6 @@ def _checked_runs(n_levels: list[int], n_runs: int | None) -> int:
             f"factor uses its levels equally often, and at least {needed} runs, one for each parameter of the "
             f"main-effects model. Got {n_runs}; the nearest it can be is {' or '.join(map(str, nearest))}. For any "
             "other number of runs use design_type='d_optimal' with model_type='main_effects'."
-        )
-    if n_runs > _MOST_RUNS:
-        raise ValueError(
-            f"A main-effects plan is made for up to {_MOST_RUNS} runs; {n_runs} "
-            f"{'were asked for' if asked else 'are the fewest in which these factors can be orthogonal'}. "
-            "Use design_type='d_optimal' with model_type='main_effects'."
         )
     return n_runs
 
@@ -415,8 +420,9 @@ def main_effects_plan(
     Raises
     ------
     ValueError
-        If a factor is a mixture component, ``n_runs`` cannot be used (see above), or no design is
-        found in which every main effect can be estimated.
+        If a factor is a mixture component, ``n_runs`` cannot be used (see above), no array of that
+        size is stored or built and it is more than the search takes (100 runs), or no design is found
+        in which every main effect can be estimated.
     """
     mixture = [f.name for f in factors if f.type.value == "mixture"]
     if mixture:

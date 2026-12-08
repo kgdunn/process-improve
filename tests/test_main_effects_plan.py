@@ -589,12 +589,23 @@ def test_the_tool_makes_the_design():
         (6, "Got 6; the nearest it can be is 12"),
         (12.5, "whole number"),
         (True, "whole number"),
-        (108, "up to 100 runs; 108 were asked for"),
+        (108, "No orthogonal array of 108 runs .* the search is made for up to 100 runs"),
     ],
 )
 def test_a_number_of_runs_that_cannot_be_used_is_refused_with_the_nearest(budget, said):
     with pytest.raises(ValueError, match=said):
         main_effects_plan(factors_of([4, 3, 2, 2]), budget)
+
+
+@pytest.mark.parametrize(
+    ("n_levels", "n_runs", "construction"),
+    [([2] * 127, 128, "classical"), ([16] * 17, None, "D(16, 16, 16) from multiplication in GF(16)")],
+    ids=["Hadamard", "difference scheme"],
+)
+def test_an_array_of_more_runs_than_the_search_takes_is_used(n_levels, n_runs, construction):
+    """The 100-run limit is the search's: a Hadamard or built array of more runs is returned."""
+    design, metadata = main_effects_plan(factors_of(n_levels), n_runs)
+    assert (len(design), metadata["construction"], metadata["orthogonal"]) == (n_runs or 256, construction, True)
 
 
 def test_fewer_runs_than_parameters_are_refused():
