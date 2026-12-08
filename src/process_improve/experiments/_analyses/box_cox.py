@@ -24,6 +24,7 @@ stays below a critical value, and three conventions set that value:
 
 from __future__ import annotations
 
+import numbers
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -91,6 +92,12 @@ def _profile(y: np.ndarray, exog: np.ndarray) -> _Profile:
     return _Profile(lmbda, sse(lmbda), len(y), len(y) - basis.shape[1], sse, grid, values)
 
 
+def check_alpha(alpha: float) -> None:
+    """Raise ``ValueError`` unless ``alpha`` is a number strictly between 0 and 1."""
+    if not (isinstance(alpha, numbers.Real) and not isinstance(alpha, bool) and 0 < alpha < 1):
+        raise ValueError(f"alpha must be between 0 and 1; got {alpha!r}.")
+
+
 def _critical_sse(profile: _Profile, alpha: float, interval: str) -> float:
     """Return the residual sum of squares that bounds the ``1 - alpha`` interval, by the convention ``interval``."""
     if interval not in INTERVALS:
@@ -149,9 +156,10 @@ def box_cox_profile(
     Raises
     ------
     ValueError
-        If ``interval`` is not one of :data:`INTERVALS`, or is ``"t"`` or ``"chi2_residual"`` for a model that leaves
-        no residual degrees of freedom.
+        If ``alpha`` is not between 0 and 1, ``interval`` is not one of :data:`INTERVALS`, or ``interval`` is
+        ``"t"`` or ``"chi2_residual"`` for a model that leaves no residual degrees of freedom.
     """
+    check_alpha(alpha)
     profile = _profile(y, exog)
     return profile.lmbda, _limits(profile, _critical_sse(profile, alpha, interval))
 

@@ -147,3 +147,19 @@ def test_an_unknown_convention_is_refused():
     exog = np.asarray(dmatrix("C(method)", runs), dtype=float)
     with pytest.raises(ValueError, match="interval must be one of"):
         box_cox_profile(runs["y"].to_numpy(dtype=float), exog, interval="symmetric")
+
+
+@pytest.mark.parametrize("alpha", [0.0, 1.0, -0.1, float("nan"), True])
+def test_an_alpha_outside_zero_to_one_is_refused(alpha):
+    y = np.array([1.0, 2.0, 4.0, 3.0, 6.0, 5.0])
+    exog = np.column_stack([np.ones(6), np.arange(6.0)])
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        box_cox_profile(y, exog, alpha=alpha)
+
+
+def test_analyze_experiment_refuses_a_significance_level_outside_zero_to_one():
+    runs = pd.DataFrame({"A": [-1, 1, -1, 1, 0], "B": [-1, -1, 1, 1, 0], "y": [3.0, 5.0, 4.0, 7.0, 4.5]})
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        analyze_experiment(
+            runs, response_column="y", model="main_effects", analysis_type="box_cox", significance_level=0
+        )
