@@ -141,7 +141,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "max_matrix_cols": 500,  # SVD on 500 columns is the practical limit
     "max_formula_chars": 4_096,  # fit_linear_model formula string
     "max_formula_terms": 100,  # expanded patsy RHS terms
-    "max_result_chars": 50_000_000,  # one tool result, as compact JSON (#1682)
+    "max_result_chars": 200_000_000,  # one tool result, as compact JSON (#1682)
 }
 
 #: Mapping from knob name to environment-variable name. ``tool_safety``'s
@@ -348,10 +348,11 @@ class Settings:
         """Maximum length (chars) of a tool's result written as compact JSON.
 
         A small input can ask for a very large result, which the limits on the
-        input do not see. The default holds the largest full factorial the
-        ``generate_design`` tool builds (15 factors with names of 20 characters,
-        32 771 runs in coded and in actual units: about 29 million characters);
-        a caller that hands results to a language model may want far less.
+        input do not see. The default is a backstop: it holds what the tools
+        return at their own input limits, such as ``scale_data`` on 10 000 rows
+        of 500 columns (about 98 million characters). A caller that hands
+        results to a language model may want far less. In safe mode the worker
+        is given the value the caller has set here, on every platform.
         """
         return self._get("max_result_chars", _read_env_int)
 

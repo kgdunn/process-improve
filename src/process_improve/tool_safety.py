@@ -417,10 +417,15 @@ def _worker_ready() -> None:
     """Do nothing in a worker: the parent waits for this task to know the worker has started."""
 
 
-def _worker_run(tool_name: str, tool_input: dict[str, Any]) -> Any:  # noqa: ANN401
-    """Target function executed inside a worker process."""
+def _worker_run(tool_name: str, tool_input: dict[str, Any], max_result_chars: int | None = None) -> Any:  # noqa: ANN401
+    """Target function executed inside a worker process.
+
+    A spawned worker reads only the environment, so the caller's limit on the result is passed in.
+    """
     from process_improve.tool_spec import execute_tool_call  # noqa: PLC0415
 
+    if max_result_chars is not None:
+        settings.max_result_chars = max_result_chars
     return execute_tool_call(tool_name, tool_input)
 
 
@@ -658,7 +663,7 @@ def safe_execute_tool_call(  # noqa: PLR0913
         # several workers, of which a task that does nothing would start one.
         if executor is None:
             _start_worker(pool, tool_name, timeout)
-        return _submit(pool, _worker_run, tool_name, tool_input).result(timeout=timeout)
+        return _submit(pool, _worker_run, tool_name, tool_input, settings.max_result_chars).result(timeout=timeout)
     except FuturesTimeoutError as exc:
         raise ToolTimeoutError(
             f"Tool {tool_name!r} exceeded {timeout}s timeout",

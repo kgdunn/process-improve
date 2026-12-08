@@ -54,7 +54,7 @@ from process_improve.tool_safety import (
     shutdown_pool,
     validate_input,
 )
-from process_improve.tool_spec import _TOOL_REGISTRY, execute_tool_call, tool_spec
+from process_improve.tool_spec import _TOOL_REGISTRY, _check_result_size, execute_tool_call, tool_spec
 
 # Subprocess tests in this file register @tool_spec tools inline; those
 # registrations only survive into the worker when the pool is forked.
@@ -973,7 +973,7 @@ class TestSafeExecuteWithAnInProcessExecutor:
                 executor=executor,  # type: ignore[arg-type]
             )
         assert exc_info.value.details["tool_name"] == "_safety_test_echo"
-        assert executor.submitted == [(_worker_run, "_safety_test_echo", {"value": 1})]
+        assert executor.submitted == [(_worker_run, "_safety_test_echo", {"value": 1}, settings.max_result_chars)]
         assert executor.shutdowns == []
 
     def test_the_default_path_builds_and_tears_down_a_private_pool(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1059,6 +1059,16 @@ class TestResultLimit:
         with pytest.raises(ToolResultTooLargeError, match=r"max_result_chars=13\. Ask for less") as exc_info:
             execute_tool_call("_safety_test_echo", {"value": 42})
         assert exc_info.value.details == {"tool_name": "_safety_test_echo", "size": 14, "max_result_chars": 13}
+
+    def test_the_worker_takes_the_caller_s_limit(self) -> None:
+        """A spawned worker reads only the environment, so the parent passes its limit (#1713)."""
+        with pytest.raises(ToolResultTooLargeError):
+            _worker_run("_safety_test_echo", {"value": 42}, 5)
+        assert settings.max_result_chars == 5
+
+    def test_a_result_that_is_not_json_is_left_to_the_caller(self) -> None:
+        settings.max_result_chars = 1
+        _check_result_size("any", {(1, 2): 3})  # a key that is not a string: not measured, not refused
 
     @pytest.mark.slow
     def test_the_default_holds_the_largest_full_factorial(self) -> None:

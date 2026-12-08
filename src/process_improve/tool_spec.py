@@ -266,12 +266,15 @@ def _check_result_size(tool_name: str, result: Any) -> None:  # noqa: ANN401
     mode's worker, and so in the MCP server either way. The limits on the input do not bound
     the output: 20 factors in 25 runs once asked for a result of about a megabyte.
     """
-    size = len(json.dumps(result, default=str, separators=(",", ":")))
+    try:
+        size = len(json.dumps(result, default=str, separators=(",", ":")))
+    except (TypeError, ValueError):  # a key that is not a string, or a cycle: not JSON, so not sent as JSON either
+        return
     if size > settings.max_result_chars:
         raise ToolResultTooLargeError(
             f"The result of tool {tool_name!r} is {size} characters as JSON, more than "
-            f"settings.max_result_chars={settings.max_result_chars}. Ask for less: fewer runs, "
-            "factors, terms or metrics in one call.",
+            f"settings.max_result_chars={settings.max_result_chars}. Ask for less in one call: "
+            "fewer rows, columns, runs, factors, terms or metrics.",
             details={"tool_name": tool_name, "size": size, "max_result_chars": settings.max_result_chars},
         )
 

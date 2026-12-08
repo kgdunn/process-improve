@@ -58,8 +58,8 @@ def test_single_call_returns_json(monkeypatch: pytest.MonkeyPatch) -> None:
 
     out = asyncio.run(handler(value=5))
 
-    assert '"name": "echo"' in out
-    assert '"value": 5' in out
+    assert '"name":"echo"' in out
+    assert '"value":5' in out
 
 
 def test_non_dict_result_is_stringified(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,7 +94,7 @@ def test_concurrent_dispatch_does_not_block(monkeypatch: pytest.MonkeyPatch) -> 
     results = asyncio.run(run_two())
 
     assert len(results) == 2
-    assert all('"ok": true' in r for r in results)
+    assert all('"ok":true' in r for r in results)
 
 
 def test_tool_safety_error_returns_curated_payload(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,7 +141,7 @@ def test_safe_mode_routes_through_safe_execute(monkeypatch: pytest.MonkeyPatch) 
     out = asyncio.run(handler())
 
     assert calls == ["guarded"]
-    assert '"safe": true' in out
+    assert '"safe":true' in out
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +208,7 @@ def test_call_tool_dispatches_raw_arguments(monkeypatch: pytest.MonkeyPatch) -> 
     result = asyncio.run(server.call_tool(tool_name, arguments))
 
     assert seen == {"name": tool_name, "payload": arguments}
-    assert json.loads(result.content[0].text) == {"ok": True}
+    assert result.content[0].text == '{"ok":true}'  # compact, the form execute_tool_call's limit measures
 
 
 def test_main_runs_created_server(monkeypatch: pytest.MonkeyPatch) -> None:

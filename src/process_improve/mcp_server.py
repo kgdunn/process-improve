@@ -145,7 +145,7 @@ def _make_tool_handler(tool_name: str) -> Callable[..., Awaitable[str]]:
         try:
             result = await loop.run_in_executor(None, sync_call, tool_name, kwargs)
             if isinstance(result, dict):
-                return json.dumps(result, indent=2, default=str)
+                return json.dumps(result, default=str, separators=(",", ":"))  # as execute_tool_call measures it
             return str(result)
         except ToolSafetyError as exc:
             # Structured safety errors carry a curated, non-sensitive payload.
