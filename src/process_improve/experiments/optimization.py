@@ -2254,15 +2254,31 @@ def _simplex_weights(n_objectives: int, n_points: int) -> np.ndarray:
         fraction = np.linspace(0.0, 1.0, max(n_points, 2))
         return np.column_stack([fraction, 1.0 - fraction])
 
-    divisions = 1
-    while math.comb(divisions + n_objectives - 1, n_objectives - 1) < n_points:
-        divisions += 1
-
+    divisions = _simplex_divisions(n_objectives, n_points)
     rows = [
         np.diff((0, *cuts, divisions + n_objectives)) - 1
         for cuts in itertools.combinations(range(1, divisions + n_objectives), n_objectives - 1)
     ]
     return np.array(rows, dtype=float) / divisions
+
+
+def _simplex_divisions(n_objectives: int, n_points: int) -> int:
+    """Return the fewest divisions of the simplex whose lattice holds at least ``n_points`` weight vectors."""
+    divisions = 1
+    while math.comb(divisions + n_objectives - 1, n_objectives - 1) < n_points:
+        divisions += 1
+    return divisions
+
+
+def pareto_weight_count(n_objectives: int, n_points: int) -> int:
+    """Return how many weight vectors, each an optimization, a Pareto front of ``n_points`` takes.
+
+    The lattice for three objectives or more holds the next size up from ``n_points``, which can
+    be many more: 101 points for 10 objectives take 220 vectors, and for 30 objectives 465.
+    """
+    if n_objectives <= 2:
+        return 1 if n_objectives == 1 else max(n_points, 2)
+    return math.comb(_simplex_divisions(n_objectives, n_points) + n_objectives - 1, n_objectives - 1)
 
 
 def _non_dominated(utilities: np.ndarray) -> np.ndarray:

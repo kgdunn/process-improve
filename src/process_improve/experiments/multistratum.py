@@ -40,6 +40,7 @@ import pandas as pd
 from patsy import dmatrix
 from scipy import stats
 
+from process_improve.experiments._formula import check_term_count
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 
 _RANK_TOLERANCE = 1e-9
@@ -168,6 +169,7 @@ def multistratum_anova(
         if name not in table.columns:
             raise ValueError(f"The runs have no column {name!r}.")
     validate_formula_is_safe(f"{response or '_'} ~ {model}", [*table.columns, "_"])
+    check_term_count(model)
     factors = [c for c in table.columns if c != response]
     x = dmatrix(model, table[factors].astype(str), return_type="dataframe")
     treatments = [

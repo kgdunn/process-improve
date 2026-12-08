@@ -9,6 +9,7 @@ needing to fabricate a 32k-row matrix in memory.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from process_improve.config import settings
@@ -418,3 +419,150 @@ class TestModelParamsCaps:
         )
         assert "error" in result
         assert "max_matrix_rows" in result["error"]
+
+
+# ---------------------------------------------------------------------------
+# #1682: the term cap before patsy lists the terms, on every tool that takes a formula
+# ---------------------------------------------------------------------------
+
+
+class TestTermCapBeforeExpansion:
+    """Fifteen crossed factors are 2**15 terms; patsy took a minute to build multistratum_anova's matrix."""
+
+    CROSSED = "*".join("ABCDEFGHJKLMNOP")
+
+    def _rows(self) -> list[dict]:
+        return [
+            {**{n: (i >> j) & 1 for j, n in enumerate("ABCDEFGHJKLMNOP")}, "rep": i % 2, "y": float(i)}
+            for i in range(6)
+        ]
+
+    def test_multistratum_anova_refuses_the_crossed_model(self) -> None:
+        from process_improve.tool_spec import execute_tool_call
+
+        out = execute_tool_call(
+            "multistratum_anova", {"data": self._rows(), "model": self.CROSSED, "strata": "rep", "response_column": "y"}
+        )
+        assert "more than 16384 terms" in out["error"]
+
+    def test_variance_components_refuses_the_crossed_formula(self) -> None:
+        from process_improve.experiments.random_effects import variance_components
+
+        with pytest.raises(ValueError, match="max_formula_terms"):
+            variance_components(pd.DataFrame(self._rows()), f"y ~ {self.CROSSED}", ["rep"])
+
+    @pytest.mark.parametrize(
+        ("formula", "listed"),
+        [
+            ("y ~ " + "+".join("ABCDEFGHJKLMNOPQRSTU"), False),  # 21 terms: within the bound, not listed
+            ("y ~ (A + B + C + D + E + F + G + H + J + K) ** 2", True),  # bound 122, 56 terms: listed and counted
+            ("y ~ (A + B) ** 10", False),  # at most the four subsets of A and B
+        ],
+    )
+    def test_a_formula_within_the_cap_passes(self, formula: str, listed: bool, monkeypatch) -> None:
+        from process_improve.experiments import _formula
+
+        calls = []
+        real = _formula.ModelDesc.from_formula
+        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda f: calls.append(f) or real(f))
+        _formula.check_term_count(formula)
+        assert bool(calls) is listed
+
+    def test_twenty_crossed_factors_are_refused_without_listing_their_terms(self, monkeypatch) -> None:
+        from process_improve.experiments import _formula
+
+        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
+        with pytest.raises(ValueError, match="more than 16384 terms"):
+            _formula.check_term_count("y ~ " + "*".join("ABCDEFGHJKLMNOPQRSTU"))
+
+    def test_a_bound_past_the_cap_is_counted_exactly(self) -> None:
+        from process_improve.experiments._formula import check_term_count
+
+        with pytest.raises(ValueError, match="expanded to 128 terms"):
+            check_term_count("y ~ A * B * C * D * E * F * G")
+
+    def test_the_pareto_front_points_are_capped(self) -> None:
+        from process_improve.experiments._tools.optimize_responses import OptimizeResponsesInput
+
+        with pytest.raises(ValueError, match="less than or equal to 101"):
+            OptimizeResponsesInput.model_validate({"models": [], "goals": [], "n_pareto_points": 1000})
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            "y ~ A * B * C",
+            "y ~ (A + B + C) ** 2",
+            "y ~ A / B / C",
+            "y ~ (A + B) / C",
+            "y ~ A * B - A:B",
+            "y ~ A:B:C + D",
+            "y ~ A * B * C - 1",
+            "y ~ (A + B + C + D) ** 3 - A:B:C",
+            "y ~ I(A ** 2) + A * B",
+            "y ~ C(A) * B + np.log(C)",
+            "y ~ (A * B) : (C + D)",
+            "y ~ -1 + A + B",
+            "y ~ A / B / C / D",
+            "y ~ (A + B) / (C + D)",
+            "y ~ (A + B + C) ** 1",
+            "y ~ (A + B + C) ** 3",
+        ],
+    )
+    def test_the_bound_never_counts_fewer_terms_than_patsy(self, formula: str) -> None:
+        from patsy import ModelDesc
+        from patsy.parse_formula import parse_formula
+
+        from process_improve.experiments._formula import _term_bound
+
+        tree = parse_formula(formula)
+        bound = _term_bound(tree.args[-1])[0] + 1
+        assert bound >= len(ModelDesc.from_formula(formula).rhs_termlist)
+
+    def test_a_power_not_written_in_digits_bounds_every_subset_of_its_variables(self) -> None:
+        """Patsy refuses such a power when it lists the terms; the bound before that counts every subset."""
+        from patsy.parse_formula import parse_formula
+
+        from process_improve.experiments._formula import _term_bound
+
+        assert _term_bound(parse_formula("y ~ (A + B + C) ** 2.5").args[-1]) == (8, frozenset("ABC"))
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            "y ~ " + "/".join("ABCDEFGHJKLMNOP"),  # 15 terms: patsy adds one for each factor nested
+            "y ~ (" + " + ".join("ABCDEFGHJKLMNOPQ") + ") ** 1",  # 16 terms
+        ],
+    )
+    def test_a_short_model_of_many_factors_is_not_refused(self, formula: str, monkeypatch) -> None:
+        from process_improve.experiments import _formula
+
+        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
+        _formula.check_term_count(formula)
+
+    def test_nested_powers_are_refused_without_large_numbers(self) -> None:
+        import time
+
+        from process_improve.experiments._formula import check_term_count
+
+        names = [f"x{i}" for i in range(2000)]
+        formula = "y ~ " + "(" * 40 + "(" + "*".join(names[:12]) + " + " + " + ".join(names) + ")" + ")**2000" * 40
+        started = time.perf_counter()
+        with pytest.raises(ValueError, match="more than 16384 terms"):
+            check_term_count(formula)
+        assert time.perf_counter() - started < 1.0
+
+    @pytest.mark.parametrize(
+        ("n_responses", "n_points", "refused"), [(2, 101, False), (10, 55, False), (10, 101, True)]
+    )
+    def test_the_pareto_front_s_optimizations_are_capped(self, n_responses: int, n_points: int, refused: bool) -> None:
+        """Ten responses at 101 points take a lattice of 220 weights, each an optimization."""
+        from pydantic import ValidationError
+
+        from process_improve.experiments._tools.optimize_responses import OptimizeResponsesInput
+
+        spec = {"fitted_models": [{}] * n_responses, "method": "pareto_front", "n_pareto_points": n_points}
+        if refused:
+            with pytest.raises(ValidationError, match="takes 220 optimizations"):
+                OptimizeResponsesInput.model_validate(spec)
+        else:
+            OptimizeResponsesInput.model_validate(spec)
