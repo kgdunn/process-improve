@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 
 import numpy as np
 import pandas as pd
@@ -569,7 +569,31 @@ def _draw_limit(fig: go.Figure, setdict: dict[str, typing.Any], limit: Callable[
     )
 
 
-def spe_plot(  # noqa: C901
+def _component_column(model: BaseEstimator, frame: pd.DataFrame, n_components: int) -> tuple[int, Hashable]:
+    """Return the component count asked for, a negative one counted back from the last, and its column of ``frame``.
+
+    Most models label each column by its count. OPLS names them ``t_predictive``, ``t_orthogonal_1``,
+    ..., so there the column is the one in the count's place; reading the name as the count failed
+    (#1149). An adaptive model keeps the column of its full count only.
+    """
+    if n_components == 0:
+        raise ValueError("`n_components` must be >= 1, or specified with negative indexing.")
+    fitted = _fitted_n_components(model)
+    count = fitted + 1 + n_components if n_components < 0 else n_components
+    if count > fitted:
+        raise ValueError(f"`n_components` must be <= the number of components fitted ({fitted}); got {n_components}.")
+    if count < 1:
+        raise ValueError(f"`n_components` counts back at most {fitted} components from the last; got {n_components}.")
+    if count in frame.columns:
+        return count, count
+    if len(frame.columns) == fitted:
+        return count, frame.columns[count - 1]
+    raise ValueError(
+        f"`n_components` must be one of the counts this model keeps, {list(frame.columns)}; got {n_components}."
+    )
+
+
+def spe_plot(
     model: BaseEstimator,
     n_components: int = -1,
     items_to_highlight: dict[str, list] | None = None,
@@ -616,15 +640,7 @@ def spe_plot(  # noqa: C901
     >>> pca.spe_plot(settings={"conf_level": 0.99, "show_labels": True})
     """
     # TO CONSIDER: allow a setting `as_line`: which connects the points with line segments
-    if n_components < 0:
-        # Get the actual name of the last column in the model if negative indexing is used
-        n_components = model.spe_.columns[n_components]
-    elif n_components == 0:
-        raise ValueError("`n_components` must be >= 1, or specified with negative indexing.")
-
-    fitted = _fitted_n_components(model)
-    if not n_components <= fitted:
-        raise ValueError(f"`n_components` must be <= the number of components fitted ({fitted}); got {n_components}.")
+    n_components, column = _component_column(model, model.spe_, n_components)
 
     class Settings(BaseModel):
         """Validated display settings for the SPE plot."""
@@ -672,7 +688,7 @@ def spe_plot(  # noqa: C901
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.spe_.loc[default_index, n_components],
+            y=model.spe_.loc[default_index, column],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -687,7 +703,7 @@ def spe_plot(  # noqa: C901
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.spe_.loc[index, n_components],
+                y=model.spe_.loc[index, column],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
@@ -700,7 +716,7 @@ def spe_plot(  # noqa: C901
     # count as is being plotted. model.spe_limit() is hard-wired to the last
     # component, so for n_components < fitted it previously drew a limit that
     # is far too low and flagged nearly everything as an outlier.
-    _draw_limit(fig, setdict, lambda: spe_calculation(model.spe_[n_components], conf_level=setdict["conf_level"]))
+    _draw_limit(fig, setdict, lambda: spe_calculation(model.spe_[column], conf_level=setdict["conf_level"]))
     fig.add_hline(y=0, line_color=REFERENCE_LINE_COLOR)
     fig.update_layout(
         template=setdict["template"],
@@ -715,7 +731,7 @@ def spe_plot(  # noqa: C901
     return fig
 
 
-def t2_plot(  # noqa: C901
+def t2_plot(
     model: BaseEstimator,
     n_components: int = -1,
     items_to_highlight: dict[str, list] | None = None,
@@ -774,14 +790,7 @@ def t2_plot(  # noqa: C901
     >>> pca.t2_plot(settings={"conf_level": 0.99, "show_labels": True})
     """
     # TO CONSIDER: allow a setting `as_line`: which connects the points with line segments
-    if n_components < 0:
-        n_components = model.hotellings_t2_.columns[n_components]
-    elif n_components == 0:
-        raise ValueError("`n_components` must be >= 1, or specified with negative indexing.")
-
-    fitted = _fitted_n_components(model)
-    if not n_components <= fitted:
-        raise ValueError(f"`n_components` must be <= the number of components fitted ({fitted}); got {n_components}.")
+    n_components, column = _component_column(model, model.hotellings_t2_, n_components)
 
     class Settings(BaseModel):
         """Validated display settings for the Hotelling's T2 plot."""
@@ -828,7 +837,7 @@ def t2_plot(  # noqa: C901
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.hotellings_t2_.loc[default_index, n_components],
+            y=model.hotellings_t2_.loc[default_index, column],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -843,7 +852,7 @@ def t2_plot(  # noqa: C901
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.hotellings_t2_.loc[index, n_components],
+                y=model.hotellings_t2_.loc[index, column],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
@@ -855,14 +864,13 @@ def t2_plot(  # noqa: C901
     # The T2 limit must use the SAME component count as the plotted statistic.
     # model.hotellings_t2_limit() is hard-wired to the full model's A, so for
     # n_components < fitted it previously drew a limit that is too high,
-    # hiding genuine outliers. (Component names are 1-based integers, so the
-    # resolved ``n_components`` column label equals the component count.)
+    # hiding genuine outliers.
     _draw_limit(
         fig,
         setdict,
         lambda: hotellings_t2_limit(
             conf_level=setdict["conf_level"],
-            n_components=int(n_components),
+            n_components=n_components,
             n_rows=fitted_rows(model, model.hotellings_t2_.shape[0]),  # a weighted fit's, by weight (#1149)
             judged_rows=judged_rows,
         ),
