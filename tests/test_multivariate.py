@@ -8394,12 +8394,13 @@ def test_response_selector_counts_positions_from_0_and_refuses_in_full() -> None
         target_projection(pls, X, response="y9")
 
 
-def _two_feature_tp_model(direct_weights: list[float]) -> SimpleNamespace:
+def _two_feature_tp_model(direct_weights: list[float], r2y: float = 1.0) -> SimpleNamespace:
     """Return a one-response PLS stand-in whose regression vector is ``direct_weights``; it has no X scaler."""
     return SimpleNamespace(
         beta_coefficients_=pd.DataFrame({"y": [0.0, 0.0]}, index=["a", "b"]),
         direct_weights_=pd.DataFrame([[weight] for weight in direct_weights], index=["a", "b"]),
         y_loadings_=pd.DataFrame([[1.0]], index=["y"]),
+        r2y_per_variable_=pd.DataFrame([[r2y]], index=["y"]),
     )
 
 
@@ -8488,6 +8489,7 @@ def test_the_selectivity_ratio_s_f_critical_value_counts_each_feature_s_observed
         beta_coefficients_=pd.DataFrame({"y": [0.0, 0.0, 0.0]}, index=["a", "b", "c"]),
         direct_weights_=pd.DataFrame([[1.0], [2.0], [-1.0]], index=["a", "b", "c"]),
         y_loadings_=pd.DataFrame([[1.0]], index=["y"]),
+        r2y_per_variable_=pd.DataFrame([[1.0]], index=["y"]),
     )
     critical = selectivity_ratio(model, gaps, conf_level=0.9).attrs["f_critical"]
     expected = pd.Series([f_dist.ppf(0.9, n - 2, n - 3) for n in (10, 9, 8)], index=["a", "b", "c"], name="f_critical")
@@ -8541,16 +8543,41 @@ def test_target_projection_reads_object_data_as_numbers() -> None:
     pd.testing.assert_series_equal(selectivity_ratio(model, as_objects), selectivity_ratio(model, _TP_X))
 
 
-def test_target_projection_counts_a_norm_of_exactly_epsqrt_as_0() -> None:
-    """A regression vector, or TP scores, of norm exactly epsqrt (``2**-26``) count as ~0."""
+def test_target_projection_counts_an_r2y_of_eps_or_cancelled_scores_as_0() -> None:
+    """An R2Y of at most eps is a response X does not predict, and scores rounding could give are no spread.
+
+    A constant response has b = 0 and an R2Y of NaN. With w = (1, 1) / sqrt(2) the row (1, -1)
+    scores 0, as its two terms cancel, so the floor on the scores is set by their size, about 1,
+    not by the size of the second row's score alone.
+    """
     assert epsqrt == 2.0**-26
     message = "The regression vector for response 'y' is ~0; it is not predicted by X."
-    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        target_projection(_two_feature_tp_model([2.0**-26, 0.0]), _TP_X)
-    flat = pd.DataFrame([[2.0**-13, 5.0], [0.0, 3.0]], columns=["a", "b"])  # scores (2**-13, 0)
+    for weights, r2y in [([2.0**-26, 0.0], 2.0**-52), ([0.0, 0.0], np.nan)]:
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            target_projection(_two_feature_tp_model(weights, r2y), _TP_X)
+    assert target_projection(_two_feature_tp_model([2.0**-26, 0.0], 2.0**-51), _TP_X).weights.tolist() == [1.0, 0.0]
+
     message = "The target-projected scores have ~0 variance; cannot form the TP loading."
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        target_projection(_two_feature_tp_model([1.0, 0.0]), flat)
+        target_projection(_two_feature_tp_model([1.0, 1.0]), pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]))
+    spread = pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]])
+    assert target_projection(_two_feature_tp_model([1.0, 1.0]), spread).scores.iloc[1] > 0.0
+
+
+def test_target_projection_and_selectivity_ratio_do_not_depend_on_the_units() -> None:
+    """Without scaling, X in units of 1e-5 and Y in units of 1e-9 give the same TP weights and ratios.
+
+    Floors fixed in absolute terms refused both as ~0 (#1149).
+    """
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.standard_normal((30, 4)) * [1.0, 5.0, 10.0, 2.0], columns=list("abcd"))
+    y = pd.DataFrame({"y": X.to_numpy() @ [1.0, 0.2, 0.1, -0.5] + rng.standard_normal(30)})
+    model = PLS(n_components=2, scale=False).fit(X, y)
+    for x_unit, y_unit in [(1e-5, 1.0), (1.0, 1e-9), (1e-5, 1e-9)]:
+        small = PLS(n_components=2, scale=False).fit(X * x_unit, y * y_unit)
+        tp = target_projection(small, X * x_unit)
+        np.testing.assert_allclose(tp.weights, target_projection(model, X).weights, rtol=1e-9)
+        np.testing.assert_allclose(selectivity_ratio(small, X * x_unit), selectivity_ratio(model, X), rtol=1e-8)
 
 
 def test_selectivity_ratio_is_inf_with_no_residual_and_0_with_no_signal() -> None:

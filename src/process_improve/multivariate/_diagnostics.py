@@ -193,10 +193,13 @@ def _target_projection_arrays(
     # it does not repair the per-column unit mismatch. Use the scaled-space
     # regression vector (direct_weights_ @ y_loadings_.T) instead, and map X
     # into the same internal space via the model's own scaler when present.
-    b_scaled = model.direct_weights_.to_numpy() @ model.y_loadings_.to_numpy().T
-    b = b_scaled[:, list(beta.columns).index(label)]
+    column = list(beta.columns).index(label)
+    b = model.direct_weights_.to_numpy() @ model.y_loadings_.to_numpy()[column]
     norm_b = float(np.sqrt(b @ b))
-    if norm_b <= epsqrt:
+    # The response's R2Y, not the size of b, says whether X predicts it: R2Y has no units, while an
+    # absolute floor on b refused a response in units of 1e-9 as ~0 (#1149). An R2Y of eps is a
+    # predicted part of at most epsqrt times the response's own size.
+    if not norm_b or float(model.r2y_per_variable_.iloc[column, -1]) <= epsqrt**2:
         msg = f"The regression vector for response {label!r} is ~0; it is not predicted by X."
         raise ValueError(msg)
     w_tp = b / norm_b
@@ -213,7 +216,11 @@ def _target_projection_arrays(
     # observed), and a feature's loading on the scores of the rows where it is observed.
     t_tp = quick_regress(X_values, w_tp[:, np.newaxis], per="row").ravel()
     ttt = float(t_tp @ t_tp)
-    if ttt <= epsqrt:
+    # Against the size the same sums take with every term positive, which rounding scales with: an
+    # absolute floor refused X in units of 1e-5 as ~0 (#1149), and the total size of X would refuse
+    # scores whose columns are small beside a large column that w_tp leaves out.
+    scale = quick_regress(np.abs(X_values), np.abs(w_tp)[:, np.newaxis], per="row").ravel()
+    if ttt <= epsqrt**2 * float(scale @ scale):
         msg = "The target-projected scores have ~0 variance; cannot form the TP loading."
         raise ValueError(msg)
     p_tp = quick_regress(X_values, t_tp[:, np.newaxis], per="column").ravel()
@@ -268,8 +275,9 @@ def target_projection(model: BaseEstimator, X: DataMatrix, response: str | int |
     Raises
     ------
     ValueError
-        If the model is not a fitted PLS, the response selector is invalid, or
-        the regression vector / TP scores are degenerate (~0).
+        If the model is not a fitted PLS, the response selector is invalid, the
+        response's R2Y is at most machine epsilon (X does not predict it), or the
+        TP scores are no larger than rounding in ``X @ w`` could make them.
 
     References
     ----------
