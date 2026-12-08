@@ -14,10 +14,11 @@ that out from a fitted model:
 
 from __future__ import annotations
 
+import ast
 import math
 import numbers
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from scipy.optimize import nnls
@@ -30,7 +31,7 @@ from process_improve.experiments.optimization import (
     _parsed_terms,
     _ranges_from_coding,
 )
-from process_improve.experiments.region import DesignRegion
+from process_improve.experiments.region import DesignRegion, _exact_affine
 
 if TYPE_CHECKING:
     from process_improve.experiments.factor import DesignResult
@@ -107,7 +108,8 @@ def steepest_path(
         ``"4*X1 + 5*X2 + 6*X3 <= 371"`` or ``"X1 + X2 + X3 >= 26.4"``. Where the path meets
         one, it turns along it: its direction is the gradient less the part that would cross
         the limits it is on (Box and Draper, 2007, Sections 6.5 and 19.6), and it goes on to
-        the next limit. It stops where no direction within the limits improves the model.
+        the next limit. It stops where no direction within the limits has a positive slope along
+        that gradient; with curvature in the model, the response may still improve beyond there.
         The steps keep their length along the turns; the lead factor of ``{lead: amount}``
         moves ``amount`` a step on the first leg only.
 
@@ -182,7 +184,7 @@ def steepest_path(
             "improves it fastest."
         )
     way = slopes if goal == "maximize" else -slopes
-    texts, normals, bounds = _limits(constraints or [], names, ranges)
+    texts, normals, bounds = _limits([] if constraints is None else constraints, names, ranges)
     legs = _legs(start, way, normals, bounds)
     first = legs[0]
     lead, increment = _increment(first.direction, step, names, ranges)
@@ -307,6 +309,8 @@ def _limits(
     """Return linear limits as rows ``normal @ x <= bound`` in coded units, each with the text it came from."""
     if not isinstance(constraints, list) or not all(isinstance(text, str) for text in constraints):
         raise ValueError(f"constraints must be a list of linear limits, as ['A + B <= 10']; got {constraints!r}.")
+    if not constraints:  # a coding with low above high makes no region, and needs none
+        return [], np.zeros((0, len(names))), np.zeros(0)
     ends = {
         name: (float(ranges[name]["low"]), float(ranges[name]["high"])) if name in ranges else (-1.0, 1.0)
         for name in names
@@ -316,7 +320,8 @@ def _limits(
     half = np.array([(high - low) / 2.0 for low, high in ends.values()])
     texts, normals, bounds = [], [], []
     for text, form in zip(constraints, region.linear_forms(), strict=True):
-        if form is None:
+        # The path leaves the box, so a limit linear over the box only (abs(A) with A above 0) is not one.
+        if form is None or not _linear_by_its_syntax(text):
             raise ValueError(f"The path turns along linear limits only; {text!r} is not one.")
         coefficients, low, high = form
         actual = np.array([coefficients.get(name, 0.0) for name in names])
@@ -327,6 +332,12 @@ def _limits(
                 normals.append(sign * actual * half)
                 bounds.append(sign * (bound - actual @ centre))
     return texts, np.reshape(normals, (len(normals), len(names))), np.array(bounds)
+
+
+def _linear_by_its_syntax(text: str) -> bool:
+    """Return whether every side of a comparison is linear as written, so linear everywhere."""
+    compare = cast("ast.Compare", ast.parse(text, mode="eval").body)  # linear_forms read it as one comparison
+    return all(_exact_affine(side) is not None for side in [compare.left, *compare.comparators])
 
 
 def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.ndarray) -> list[_Leg]:
@@ -344,7 +355,7 @@ def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.nd
     while True:
         slack = room - units @ at
         # A limit the last leg met is on, whatever the rounding of the step that reached it left in its slack.
-        on = met | (np.abs(slack) <= _ON_LIMIT * (1.0 + np.abs(room) + np.abs(units @ at)))
+        on = met | (np.abs(slack) <= _ON_LIMIT * (1.0 + np.abs(room) + np.linalg.norm(at)))
         if not legs and np.any(slack[~on] < 0):
             raise ValueError("The base of the path breaks a limit; start it inside them.")
         multiples = nnls(units[on].T, way)[0] if on.any() else np.zeros(0)
@@ -352,7 +363,7 @@ def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.nd
         if np.linalg.norm(direction) <= _NO_SLOPE * np.linalg.norm(way):
             if not legs:
                 raise ValueError(
-                    "The base is where the limits stop the path: no direction within them improves the model."
+                    "The base is where the limits stop the path: no direction within them follows the gradient."
                 )
             return legs
         held = [
@@ -367,7 +378,9 @@ def _legs(start: np.ndarray, way: np.ndarray, normals: np.ndarray, bounds: np.nd
         reach = slack[ahead] / rate[ahead]
         leg.theta_end = float(reach.min())
         leg.meets = [int(row) for row in ahead[np.isclose(reach, leg.theta_end, rtol=1e-9, atol=0.0)]]
-        at, met = at + leg.theta_end * direction, np.isin(np.arange(len(room)), leg.meets)
+        # The limits the leg ran along are still on at its end, however long it was.
+        along = on & (np.abs(rate) <= _NO_SLOPE * np.linalg.norm(direction))
+        at, met = at + leg.theta_end * direction, along | np.isin(np.arange(len(room)), leg.meets)
 
 
 def _place(legs: list[_Leg], distance: float) -> tuple[int, float] | None:

@@ -296,7 +296,9 @@ class TestSteepestPathAlongLimits:
             (["A * B <= 1"], None, "linear limits only; 'A \\* B <= 1'"),
             (["C <= 1"], None, "Unknown name"),
             (["A <= -0.5"], None, "breaks a limit"),
-            (["A <= 0.5", "B <= 0"], {"A": 0.5}, "no direction within them improves"),
+            (["A <= 0.5", "B <= 0"], {"A": 0.5}, "no direction within them follows the gradient"),
+            ((), None, "must be a list"),
+            ("", None, "must be a list"),
         ],
     )
     def test_limits_the_path_cannot_take_are_refused(
@@ -304,6 +306,32 @@ class TestSteepestPathAlongLimits:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             steepest_path(_model({"A": 2.0, "B": 1.0}), base=base, constraints=constraints)
+
+    def test_a_limit_linear_over_the_ranges_only_is_refused(self) -> None:
+        """With A from 1 to 3, abs(A) <= 5 reads as A <= 5 there; the path, which leaves the ranges, may not use it."""
+        model = _model({"A": -2.0, "B": 1.0}, {"A": (1, 3), "B": (0, 1)})
+        for limit in ("abs(A) <= 5", "abs(A) + B <= 5"):
+            with pytest.raises(ValueError, match=r"linear limits only; 'abs\(A\)"):
+                steepest_path(model, constraints=[limit])
+
+    def test_a_path_without_limits_needs_no_region(self) -> None:
+        """A coding with its low end above its high makes no region; a path without limits went on as before."""
+        model = _model({"A": 2.0}, {"A": (120, 100)})
+        expected = steepest_path(model, n_steps=2)["steps"]
+        assert steepest_path(model, n_steps=2, constraints=[])["steps"] == expected
+        assert [row["actual"]["A"] for row in expected] == pytest.approx([110.0, 105.0, 100.0])
+
+    def test_a_limit_held_along_a_long_leg_is_held_at_its_end(self) -> None:
+        """Legs 1e8 coded units long left rounding in the slack of the limit they ran along.
+
+        The limit, dropped at the end of the leg, was taken again on the next: the legs alternated
+        between the two without end.
+        """
+        model = _model({"B": 3.0}, dict.fromkeys("ABC", (-1e-08, 1e-08)))
+        model["factor_names"] = ["A", "B", "C"]
+        path = steepest_path(model, 0.5, 5, constraints=["2*C <= A", "A + B >= 0", "A + B - C <= 1"])
+        assert len(path["legs"]) == 2
+        assert list(path["end"]["actual"].values()) == pytest.approx([-2.0, 2.0, -1.0], abs=1e-9)
 
 
 class TestNextDesign:
