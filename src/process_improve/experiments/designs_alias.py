@@ -136,10 +136,36 @@ def _refactored_swap_measures(
     return log_det, sums
 
 
+def _neighbours(settings: np.ndarray) -> list[np.ndarray]:
+    """Return, for each candidate, the candidates whose settings differ from its own in one factor only."""
+    pairs = [np.empty((0, 2), dtype=int)]
+    for factor in range(settings.shape[1]):
+        _, group = np.unique(np.delete(settings, factor, axis=1), axis=0, return_inverse=True)
+        order = np.argsort(group.ravel(), kind="stable")
+        ordered = group.ravel()[order]
+        # the members of a group lie next to each other in ``order``; a group holds one candidate per level
+        for gap in range(1, len(order)):
+            same = ordered[gap:] == ordered[:-gap]
+            if not same.any():
+                break
+            ahead, behind = order[gap:][same], order[:-gap][same]
+            pairs += [np.c_[ahead, behind], np.c_[behind, ahead]]
+    found = np.vstack(pairs)
+    found = found[np.lexsort((found[:, 1], found[:, 0]))]
+    return np.split(found[:, 1], np.searchsorted(found[:, 0], np.arange(1, len(settings))))
+
+
 def _least_aliased(
-    rows: np.ndarray, candidates: tuple[np.ndarray, np.ndarray], floor: float
+    rows: np.ndarray,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    neighbours: list[np.ndarray] | None = None,
 ) -> tuple[np.ndarray, float, float]:
     """Exchange runs for candidates while ``tr(A'A)`` falls, never taking ``log det(X1'X1)`` under ``floor``.
+
+    A run is exchanged for any candidate, or with ``neighbours`` only for those that differ
+    from it in one factor's setting: a coordinate exchange, which scores a few candidates per
+    run where the row exchange scores all of them.
 
     Between replacements with the same ``tr(A'A)`` the one with the larger determinant is
     taken, so the design returned is the most efficient of the least aliased ones it reaches.
@@ -156,11 +182,12 @@ def _least_aliased(
     while improved:
         improved = False
         for run in range(len(rows)):
-            log_dets, sums = _swap_measures((c1[rows], c2[rows]), run, candidates, floor)
+            pool = np.arange(len(c1)) if neighbours is None else np.r_[rows[run], neighbours[rows[run]]]
+            log_dets, sums = _swap_measures((c1[rows], c2[rows]), run, (c1[pool], c2[pool]), floor)
             least = sums.min()
             best = int(np.argmax(np.where(sums <= least + _TOL, log_dets, -np.inf)))
             if least < total - _TOL or (least <= total + _TOL and log_dets[best] > log_det + _TOL):
-                rows[run], log_det, total, improved = best, float(log_dets[best]), float(least), True
+                rows[run], log_det, total, improved = pool[best], float(log_dets[best]), float(least), True
     return rows, log_det, total
 
 
@@ -196,7 +223,11 @@ def _orthogonal_start(primary: np.ndarray, budget: int) -> list[np.ndarray]:
 
 
 def _search(
-    candidates: tuple[np.ndarray, np.ndarray], budget: int, min_d_efficiency: float, rng: np.random.Generator
+    candidates: tuple[np.ndarray, np.ndarray],
+    budget: int,
+    min_d_efficiency: float,
+    rng: np.random.Generator,
+    grid: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
     """Return the least aliased design found, and its measures beside the D-optimal design's.
 
@@ -208,13 +239,22 @@ def _search(
     (``_LOOSER_FLOORS``). Of all the designs reached, the least aliased one that meets the
     floor asked for is returned. When an exchange comes upon a design more efficient than
     the D-optimal search found, the floor is set from that design and the search repeated.
+
+    When every candidate is a point of a full grid (``grid`` holds their settings) and the
+    work would leave the row exchange fewer than ``_MAX_STARTS`` starts, the exchanges are
+    coordinate exchanges: a run moves along one factor at a time, and the work saved buys
+    more starts (#1653).
     """
     primary, alias = candidates
     n_coefficients = primary.shape[1]
     climbed = list(_climbed_starts(primary, budget, primary[:0], rng, Criterion.d()))
     climbed += _orthogonal_start(primary, budget)
     climbed.sort(key=lambda rows: -alias_measures(primary[rows], alias[rows])[0])
-    n_starts = int(np.clip(_START_WORK // (budget * primary.size * alias.shape[1]), _MIN_STARTS, _MAX_STARTS))
+    work = budget * primary.size * alias.shape[1]
+    neighbours = _neighbours(grid) if grid is not None and work * _MAX_STARTS > _START_WORK else None
+    if neighbours is not None:
+        work = work * (1 + np.mean([len(near) for near in neighbours])) // len(primary)
+    n_starts = int(np.clip(_START_WORK // work, _MIN_STARTS, _MAX_STARTS))
     starts = climbed[:n_starts] + list(rng.integers(len(primary), size=(n_starts, budget)))
     measured = [alias_measures(primary[rows], alias[rows]) for rows in starts]
     d_optimal = measured[0]
@@ -224,7 +264,7 @@ def _search(
         for looser in _LOOSER_FLOORS:
             lowered = floor + n_coefficients * np.log(looser)
             found += [
-                _least_aliased(rows, candidates, lowered)
+                _least_aliased(rows, candidates, lowered, neighbours)
                 for rows, (log_det, _) in zip(starts, measured, strict=True)
                 if log_det >= lowered
             ]
@@ -286,7 +326,9 @@ def alias_optimal_design(
 
     The search is a row exchange from many starts: exact on the small cases the tests
     enumerate, a heuristic on large ones, where two seeds can give designs whose
-    ``tr(A'A)`` differ by a few percent.
+    ``tr(A'A)`` differ by a few percent. On a large grid it is a coordinate exchange, which
+    moves a run along one factor at a time and so takes no time over the grid's ``2^k``
+    corners: fourteen two-level factors in 20 runs take seconds, not a minute.
     """
     rng = check_random_state(random_state)
     opts = options if options is not None else AliasOptions()
@@ -309,7 +351,10 @@ def alias_optimal_design(
     _check_candidates_support_model(counts, primary[:0], primary, opts.model_type)
     refuse_budget_below_model(budget, primary.shape[1], opts.model_type)
 
-    rows, measures = _search((primary, alias), budget, float(floor), rng)
+    on_grid = (
+        labels is None and not counts["grid_sampled"] and not counts["n_boundary_points"] + counts["n_vertex_points"]
+    )
+    rows, measures = _search((primary, alias), budget, float(floor), rng, np.c_[coded, cats] if on_grid else None)
     meta = {
         "backend": "candidate_exchange",
         "optimality_criterion": "alias_optimal",

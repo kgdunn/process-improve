@@ -333,3 +333,42 @@ def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it() 
     options = designs_alias.AliasOptions(min_d_efficiency=1.0)
     _, metadata = designs_alias.alias_optimal_design(factors, 16, None, options, random_state=0)
     assert metadata["log_det_information"] == pytest.approx(13 * np.log(16))
+
+
+# ---------------------------------------------------------------------------
+# The coordinate exchange on a large grid (#1653)
+# ---------------------------------------------------------------------------
+
+
+def test_each_candidate_s_neighbours_differ_from_it_in_one_factor_only():
+    full = np.array(list(itertools.product([-1.0, 0.0, 1.0], [-1.0, 1.0], [0, 1, 2, 3])))
+    some = full[np.random.default_rng(0).random(len(full)) < 0.6]
+    for candidates in (full, some, full[:1]):
+        for i, near in enumerate(designs_alias._neighbours(candidates)):
+            one_apart = np.flatnonzero((candidates != candidates[i]).sum(axis=1) == 1)
+            assert sorted(near.tolist()) == one_apart.tolist()
+
+
+def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(monkeypatch):
+    """With the work cut, every exchange moves a run along one factor, and the design still meets its floor."""
+    monkeypatch.setattr(designs_alias, "_START_WORK", 1)
+    pools: list = []
+    original = designs_alias._least_aliased
+
+    def recorded(rows, candidates, floor, neighbours=None):
+        pools.append(neighbours)
+        return original(rows, candidates, floor, neighbours)
+
+    monkeypatch.setattr(designs_alias, "_least_aliased", recorded)
+    found = build("ABCDEF", 12)
+    assert pools
+    assert all(near is not None for near in pools)
+    _, total = measures(settings(found, "ABCDEF"), "main_effects", "interactions")
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(2 / 3, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+
+    pools.clear()  # a candidate of the user's may have no neighbour: those keep the row exchange
+    build("ABC", 6, candidates=grid("ABC"))
+    assert pools
+    assert all(near is None for near in pools)

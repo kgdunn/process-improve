@@ -723,8 +723,9 @@ The search exchanges one run at a time from many starts. It is checked against e
 possible design on small cases, and it is a heuristic on large ones: for ten factors or
 more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
 few values of ``random_state``. The generated grid has ``2^k`` corners for ``k`` two-level
-factors, which sets the time: seconds up to twelve factors, minutes beyond. A smaller
-``candidates`` set shortens it.
+factors. Where it is too large for the exchange to try every corner from many starts, a run
+moves along one factor at a time (a coordinate exchange), so fourteen factors in 20 runs take
+seconds; beyond fourteen factors the grid is a sample of the corners.
 
 Jones, B. and Nachtsheim, C. J. (2011). Efficient designs with minimal aliasing.
 *Technometrics*, 53(1), 62-71.
