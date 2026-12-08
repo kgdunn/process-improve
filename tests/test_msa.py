@@ -273,3 +273,58 @@ def test_a_study_without_measurement_variance_is_refused():
     data["y"] = data["part"].astype(float)
     with pytest.raises(ValueError, match="the measurement system shows no variance"):
         gauge_rr_intervals(data, "y")
+    data["y"] = 0.1 * data["part"]  # 0.1 * part is not exact, so the other mean squares are rounding, not zero
+    with pytest.raises(ValueError, match="the measurement system shows no variance"):
+        gauge_rr_intervals(data, "y")
+
+
+def test_a_categorical_part_with_an_unused_category_is_the_parts_it_holds():
+    data = _houf()
+    expected = gauge_rr_intervals(data, "y")
+    data["part"] = pd.Categorical(data["part"], categories=range(1, 12))  # part 11 was never measured
+    data["operator"] = data["operator"].astype("category")
+    pd.testing.assert_frame_equal(gauge_rr_intervals(data, "y"), expected)
+
+
+def test_a_low_confidence_with_few_degrees_of_freedom_has_intervals():
+    """Ting et al.'s terms for the part's variance sum below zero here; the interval has no width there."""
+    data = pd.DataFrame(
+        {
+            "part": [0, 0, 0, 0, 1, 1, 1, 1],
+            "operator": [0, 0, 1, 1, 0, 0, 1, 1],
+            "y": [-0.54, -0.32, 0.41, 1.04, -0.13, 1.37, -0.67, 0.35],
+        }
+    )
+    table = gauge_rr_intervals(data, "y", confidence=np.float32(0.5))
+    assert (table["lower"] <= table["estimate"]).all()
+    assert (table["estimate"] <= table["upper"]).all()
+
+
+def test_an_estimate_lifted_by_a_component_set_to_zero_stays_within_its_interval():
+    """With the part's and the operator's variances below zero, the total adds an interaction its interval omits."""
+    table = _mls_intervals([0.001, 0.004, 3.961, 0.29], 2, 2, 2, 0.95)
+    assert table.loc["total", "upper"] == table.loc["total", "estimate"] == pytest.approx(1.8355 + 0.29)
+    assert (table["lower"] <= table["estimate"]).all()
+    assert (table["estimate"] <= table["upper"]).all()
+
+
+@pytest.mark.parametrize(
+    ("columns", "match"),
+    [
+        ({"operator": "gauge"}, "The column 'gauge' names a row of the table"),
+        ({"part": "total"}, "The column 'total' names a row of the table"),
+        ({"part": "y"}, "three different columns"),
+        ({"operator": "part"}, "three different columns"),
+    ],
+)
+def test_columns_that_would_name_two_rows_alike_are_refused(columns, match):
+    data = _houf().rename(columns={"operator": columns.get("operator", "operator")})
+    with pytest.raises(ValueError, match=match):
+        gauge_rr_intervals(data, "y", **columns)
+
+
+def test_columns_labelled_by_numbers_are_read():
+    data = _houf().rename(columns={"part": 0, "operator": 1, "y": 2})
+    table = gauge_rr_intervals(data, 2, part=0, operator=1)  # type: ignore[arg-type]
+    assert list(table.index)[:3] == [0, 1, "0:1"]
+    assert table.iloc[3:].equals(gauge_rr_intervals(_houf(), "y").iloc[3:])

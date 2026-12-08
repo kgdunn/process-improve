@@ -19,6 +19,8 @@ References
 AIAG (2010), *Measurement Systems Analysis Reference Manual*, 4th edition.
 Burdick, R. K., Borror, C. M. and Montgomery, D. C. (2005), *Design and Analysis of Gauge R&R
 Studies*, SIAM and ASA.
+Houf, R. E. and Berman, D. B. (1988), "Statistical analysis of power module thermal test equipment
+performance", *IEEE Transactions on Components, Hybrids, and Manufacturing Technology* 11(4), 516-520.
 Graybill, F. A. and Wang, C.-M. (1980), "Confidence intervals on nonnegative linear combinations of
 variances", *Journal of the American Statistical Association* 75(372), 869-873.
 Ting, N., Burdick, R. K., Graybill, F. A., Jeyaratnam, S. and Lu, T.-F. C. (1990), "Confidence
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 from collections.abc import Mapping
 from typing import Any
 
@@ -211,8 +214,9 @@ def gauge_rr_intervals(
         If a column is missing, a value is missing or not a number, the study is not balanced and
         crossed (fewer than 2 parts or operators, a part not measured by every operator, or the
         cells measured different numbers of times or once each), ``confidence`` is not between 0
-        and 1, or the measurements vary with the part alone, so the measurement system shows no
-        variance.
+        and 1, the measurements vary with the part alone, so the measurement system shows no
+        variance, or ``response``, ``part`` and ``operator`` are not three different columns, or
+        ``part`` or ``operator`` is named as a row of the table (``"gauge"``, say).
 
     See Also
     --------
@@ -226,7 +230,9 @@ def gauge_rr_intervals(
     et al. (1990); the gauge's and the total's are sums with positive coefficients, whose intervals
     are those of Graybill and Wang (1980); repeatability's is the exact chi-squared interval; and
     %GRR and ndc follow from the interval of the ratio of the part's variance to the gauge's
-    (Burdick, Borror and Montgomery, 2005, chapter 3). A lower limit below zero is set to zero.
+    (Burdick, Borror and Montgomery, 2005, chapter 3). A lower limit below zero is set to zero, and
+    the upper limit of the gauge or the total is raised to its estimate where setting a negative
+    component to zero lifts the estimate above it.
 
     Examples
     --------
@@ -242,8 +248,15 @@ def gauge_rr_intervals(
     >>> bool(table.loc["%GRR", "lower"] < table.loc["%GRR", "estimate"] < table.loc["%GRR", "upper"])
     True
     """
-    if isinstance(confidence, bool) or not isinstance(confidence, int | float) or not 0 < confidence < 1:
+    if isinstance(confidence, bool) or not isinstance(confidence, numbers.Real) or not 0 < confidence < 1:
         raise ValueError(f"confidence must be a number between 0 and 1, not {confidence!r}.")
+    if len({response, part, operator}) < 3:
+        raise ValueError(
+            f"response, part and operator must be three different columns; got {[response, part, operator]}."
+        )
+    taken = sorted({part, operator} & set(_ROWS[3:]))
+    if taken:
+        raise ValueError(f"The column {taken[0]!r} names a row of the table; rename it.")
     n_parts, n_operators, n_replicates, mean_squares = _crossed_mean_squares(measurements, response, part, operator)
     table = _mls_intervals(mean_squares, n_parts, n_operators, n_replicates, float(confidence))
     return table.rename(index={"part": part, "operator": operator, "part:operator": f"{part}:{operator}"})
@@ -275,8 +288,10 @@ def _crossed_mean_squares(
         raise ValueError(f"The response {response!r} must hold numbers.") from None
     if table[[part, operator]].isna().to_numpy().any() or not np.isfinite(values).all():
         raise ValueError("Every measurement needs its part, its operator and a finite value.")
-    table = table.assign(**{response: values})
-    counts = table.groupby([part, operator]).size()
+    table = table.copy()
+    table[response] = values
+    # observed=True: a categorical column's unused categories are not parts or operators of the study.
+    counts = table.groupby([part, operator], observed=True).size()
     n_parts, n_operators = table[part].nunique(), table[operator].nunique()
     n_replicates = int(counts.min())
     if (
@@ -288,10 +303,10 @@ def _crossed_mean_squares(
             "The study must be balanced and crossed: at least 2 parts and 2 operators, and every operator measuring "
             "every part the same number of times, at least twice."
         )
-    cells = table.pivot_table(index=part, columns=operator, values=response, aggfunc="mean")
+    cells = table.pivot_table(index=part, columns=operator, values=response, aggfunc="mean", observed=True)
     part_means, operator_means, grand = cells.mean(axis=1), cells.mean(axis=0), float(values.mean())
     interaction = cells.sub(part_means, axis=0).sub(operator_means, axis=1) + grand
-    within = values - table.groupby([part, operator])[response].transform("mean").to_numpy()
+    within = values - table.groupby([part, operator], observed=True)[response].transform("mean").to_numpy()
     mean_squares = [
         n_operators * n_replicates * float(((part_means - grand) ** 2).sum()) / (n_parts - 1),
         n_parts * n_replicates * float(((operator_means - grand) ** 2).sum()) / (n_operators - 1),
@@ -321,7 +336,8 @@ def _mls_intervals(
         low = g[first] ** 2 * s1**2 + h[second] ** 2 * s2**2 + g12 * s1 * s2
         high = h[first] ** 2 * s1**2 + g[second] ** 2 * s2**2 + h12 * s1 * s2
         estimate = (s1 - s2) / divisor
-        return estimate, estimate - math.sqrt(low) / divisor, estimate + math.sqrt(high) / divisor
+        # At a low confidence with few degrees of freedom Ting et al.'s terms can sum below zero: no width.
+        return estimate, estimate - math.sqrt(max(low, 0.0)) / divisor, estimate + math.sqrt(max(high, 0.0)) / divisor
 
     def positive(coefficients: tuple[float, ...], divisor: int) -> tuple[float, float, float]:
         """Sum of c_q S_q / divisor, every c_q >= 0, with Graybill and Wang's interval."""
@@ -330,7 +346,7 @@ def _mls_intervals(
         low, high = math.hypot(*(np.array(g) * terms)), math.hypot(*(np.array(h) * terms))
         return estimate, estimate - low / divisor, estimate + high / divisor
 
-    if s_o == s_po == s_e == 0:
+    if max(s_o, s_po, s_e) <= 1e-12 * max(mean_squares):  # rounding of measurements that vary with the part alone
         raise ValueError("The measurements vary with the part alone: the measurement system shows no variance.")
     rows = {
         "part": difference(0, 2, o * r),
@@ -340,7 +356,7 @@ def _mls_intervals(
         "gauge": positive((0, 1, p - 1, p * (r - 1)), p * r),
         "total": positive((p, o, p * o - p - o, p * o * (r - 1)), p * o * r),
     }
-    # The ratio of the part's variance to the gauge's, Burdick, Borror and Montgomery (2005), section 3.
+    # The ratio of the part's variance to the gauge's, Burdick, Borror and Montgomery (2005), chapter 3.
     f1, f2 = (stats.f.ppf(q, n[0], n[2]) for q in (1 - tail, tail))
     f3, f4 = (stats.f.ppf(q, n[0], n[1]) for q in (1 - tail, tail))
     rest = p * o * (r - 1) * s_e + o * (p - 1) * s_po
@@ -351,6 +367,8 @@ def _mls_intervals(
     part_estimate = max(rows["part"][0], 0.0)
     table.loc["gauge", "estimate"] = gauge = float(components.sum())  # the components as AIAG sets them
     table.loc["total", "estimate"] = total = gauge + part_estimate
+    # The intervals are about the mean squares' combinations; a component set to zero can lift an estimate past them.
+    table.loc[["gauge", "total"], "upper"] = table.loc[["gauge", "total"], ["estimate", "upper"]].max(axis=1)
     table.loc["%GRR"] = [
         100 * math.sqrt(gauge / total),
         100 / math.sqrt(1 + ratio_high),
