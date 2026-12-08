@@ -435,8 +435,9 @@ def checked(review: str | dict, trace: dict[str, dict], document: str | None = N
     """
     try:
         read = Review.model_validate_json(review) if isinstance(review, str) else Review.model_validate(review)
-    except ValidationError as error:
-        return False, f"the review does not fit the structure:\n{error}"
+    except ValidationError as error:  # a line for each problem: where it is, and what the structure asks for there
+        unfit = [f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}" for problem in error.errors()]
+        return False, "\n".join(["the review does not fit the structure:", *unfit])
     problems = check_review(read, trace, document)
     return not problems, "\n".join(problems) or f"OK: {rating(read)}"
 

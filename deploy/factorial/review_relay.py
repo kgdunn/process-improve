@@ -196,9 +196,10 @@ You have no shell and no files here. Where the instructions run a command, call 
 Each returns what its command prints: `call` gives the call's id (T1, T2, ...), how it ended and its time, then
 the tool's output.
 
-The tools run in the reader's browser. What `list` prints is at the end of the instructions. You are done when
-`check` returns OK: the reader's browser then draws the page, the Python code and the link. So do not ask for
-`page`, `code`, `link` or `stats`, and write nothing to the reader: they see the review, and no other word of yours.
+The tools run in the reader's browser. What `list` and `schema` print is at the end of the instructions: a
+review that does not fit that schema is refused, so write the review from it. You are done when `check` returns
+OK: the reader's browser then draws the page, the Python code and the link. So do not ask for `page`, `code`,
+`link` or `stats`, and write nothing to the reader: they see the review, and no other word of yours.
 """
 #: How a report reaches the model: between two tags with a number made for this review, which its text cannot guess.
 DOCUMENT = """\
@@ -759,7 +760,10 @@ class Server(http.server.ThreadingHTTPServer):
         try:
             brief = json.loads(self.brief.read_text(encoding="utf-8"))
             listed = "\n".join(f"- `{name}`: {line}" for name, line in sorted(brief["tools"].items()))
-            prompt = f"{PREAMBLE}\n{brief['instructions']}\n## The tools\n\n{listed}\n"
+            # Without the structure the model learns it from the checker, one refused review at a time.
+            structure = json.dumps(brief["structure"], separators=(",", ":"))
+            prompt = f"{PREAMBLE}\n{brief['instructions']}\n## The tools\n\n{listed}\n\n## What `schema` prints\n\n"
+            prompt += f"{structure}\n"
             tools, fixed = frozenset(brief["tools"]), {name: list(each) for name, each in brief["words"].items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             reason = "the reviewer's instructions are not on the server"

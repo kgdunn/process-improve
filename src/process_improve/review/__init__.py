@@ -45,9 +45,15 @@ def instructions() -> str:
 
 
 def brief() -> dict[str, Any]:
-    """Return what a reviewer with no shell is given: the instructions, each tool's line, a review's fixed words.
+    """Return what a reviewer with no shell is given: what the commands ``instructions``, ``list`` and ``schema`` print.
 
     A service that puts a language model between a reader and these tools sends the model this, as JSON, in
-    place of the commands ``instructions`` and ``list``. The fixed words let it count a review without keeping it.
+    place of those commands: the instructions, each tool's line, and the structure of a review as JSON Schema.
+    The fixed words of a review let the service count one without keeping it.
     """
-    return {"instructions": instructions(), "tools": listing(), "words": {name: list(of) for name, of in WORDS.items()}}
+    return {
+        "instructions": instructions(),
+        "tools": listing(),
+        "structure": Review.model_json_schema(),
+        "words": {name: list(of) for name, of in WORDS.items()},
+    }

@@ -38,6 +38,7 @@ REPORT = f"We ran a 2^3 factorial on the {TELLTALE} coating line. The mean thick
 BRIEF = {
     "instructions": "# Reviewing a document\n\nYou read and you judge. The tools compute.\n",
     "tools": {"evaluate_design": "Scores a design.", "analyze_experiment": "Fits a model to the runs."},
+    "structure": {"title": "Review", "type": "object", "required": ["title", "findings"]},
     "words": {
         "state": ["plan_only", "analysis_done"],
         "severity": ["changes_conclusion", "presentation"],
@@ -309,9 +310,10 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
     [system] = first["system"]
     assert system["text"].startswith("You are the reviewer of Second opinion")
     assert BRIEF["instructions"] in system["text"]
-    assert system["text"].endswith(
-        "- `analyze_experiment`: Fits a model to the runs.\n- `evaluate_design`: Scores a design.\n"
-    )
+    listed = "- `analyze_experiment`: Fits a model to the runs.\n- `evaluate_design`: Scores a design.\n"
+    structure = '{"title":"Review","type":"object","required":["title","findings"]}'
+    assert system["text"].endswith(f"{listed}\n## What `schema` prints\n\n{structure}\n")
+    assert "What `list` and `schema` print is at the end of the instructions" in system["text"]
     assert system["cache_control"] == first["cache_control"] == {"type": "ephemeral"}
     assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check"]
     mark = re.search(r"<document-([0-9a-f]{16})>\n", first["messages"][0]["content"])[1]
@@ -622,6 +624,8 @@ def test_the_relay_reads_the_brief_the_package_writes(model, clock, tmp_path):
     [system] = session.system
     assert "python -m process_improve.review check" in system["text"], "the instructions the commands print"
     assert "\n- `evaluate_design`: " in system["text"]
+    structure = system["text"].rpartition("## What `schema` prints\n\n")[2]
+    assert json.loads(structure) == review.Review.model_json_schema(), "the structure, to write a review from"
     assert {"evaluate_design", "analyze_experiment"} <= session.tools
     examples = sorted((SCRIPT.parents[2] / "skills" / "doe-reviewer" / "examples").glob("*/review.json"))
     assert len(examples) >= 3

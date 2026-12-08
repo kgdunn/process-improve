@@ -238,7 +238,8 @@ def test_the_command_says_what_to_fix(review: dict, tmp_path: Path, capsys: pyte
     assert "fixed order" in capsys.readouterr().out
     changed.write_text(json.dumps(review | {"extra_field": "x"}), encoding="utf-8")
     assert schema.main([str(changed), trace]) == 1
-    assert capsys.readouterr().out.startswith("the review does not fit the structure")
+    unfit = "the review does not fit the structure:\nextra_field: Extra inputs are not permitted\n"
+    assert capsys.readouterr().out == unfit, "a line for each problem: where it is, and what the structure asks"
 
 
 # --- the recorder --------------------------------------------------------------------------------
@@ -558,8 +559,10 @@ def test_the_command_lists_and_describes_the_tools(capsys: pytest.CaptureFixture
 
 
 def test_the_brief_holds_what_the_commands_print_and_every_fixed_word(capsys: pytest.CaptureFixture[str]) -> None:
-    """A reviewer with no shell is given the brief in place of ``instructions`` and ``list``."""
+    """A reviewer with no shell is given the brief in place of ``instructions``, ``list`` and ``schema``."""
     brief = json.loads(json.dumps(package_brief()))  # it is sent as JSON
+    assert command.main(["schema"]) == 0
+    assert json.loads(capsys.readouterr().out) == brief["structure"]
     assert command.main(["instructions"]) == 0
     assert capsys.readouterr().out == brief["instructions"] + "\n"
     assert command.main(["list"]) == 0
