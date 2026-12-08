@@ -216,6 +216,39 @@ def test_two_fractions_of_different_resolution_are_not_the_same_design():
     assert not same_design(four, three)
 
 
+def test_fractions_that_differ_only_in_a_long_word_are_told_apart_without_a_search(monkeypatch):
+    """I = ABCDEF and I = ABCDE share every sum of up to four columns, so they share a fingerprint (#1681).
+
+    The sums of five or six columns differ, and say so before the search for a relabelling, which would
+    otherwise try every assignment of the six columns and their signs.
+    """
+    six = coded("fractional_factorial", 6, generators=["F=ABCDE"], n_center_points=0)
+    five = coded("fractional_factorial", 6, generators=["F=ABCD"], n_center_points=0)
+    assert fingerprint(six) == fingerprint(five)
+    monkeypatch.setattr(design_measures, "relabelling", lambda *_, **__: pytest.fail("searched"))
+    assert not same_design(six, five)
+
+
+def test_the_relabelling_ignores_a_gap_in_a_column_it_does_not_use():
+    array = coded("plackett_burman", 7, n_center_points=0)
+    array[0, 6] = np.nan
+    assert relabelling(array[:, [4, 1]], array) is not None
+    assert relabelling(array[:, [6]], array) is None
+
+
+def test_a_fold_over_in_its_own_units_is_the_same_design_in_any_run_order():
+    """Its odd sums cancel to rounding that differs with the run order, of the size of the settings' products."""
+    half = np.array([[-26.9, 36.1, 14.1, 40.1, 9.1], [18.1, -9.9, 25.1, -30.9, -27.9], [-10.9, 17.1, -0.9, 28.1, 36.1]])
+    runs = np.vstack([half, -half])
+    assert same_design(runs, runs[[0, 3, 1, 4, 2, 5]])
+    huge = np.array([[1e70] * 5, [-1e70] * 5])  # products past the largest float: the search decides
+    assert same_design(huge, huge)
+
+
+def test_two_settings_within_rounding_of_one_another_are_two_levels():
+    assert projectivity(np.array([[1.0], [1.0000001]])) == 1
+
+
 def test_designs_of_other_sizes_or_with_a_gap_are_not_the_same_design():
     assert not same_design(SQUARE, SQUARE[:3])
     assert not same_design(SQUARE, np.array([[-1, -1], [1, -1], [-1, 1], [1, np.nan]]))

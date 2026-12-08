@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from scipy import stats
 
@@ -25,6 +26,7 @@ def _run_curvature_test(
     factor_cols: list[str],
     alpha: float = 0.05,
     group_cols: list[str] | None = None,
+    coded_df: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Test for curvature by comparing the center-point and factorial-point means against pure error.
 
@@ -42,6 +44,9 @@ def _run_curvature_test(
     group_cols : list[str] or None
         Columns that identify replicated runs for pure error; ``factor_cols`` when
         ``None`` (pass the block column too when the design is blocked).
+    coded_df : pandas.DataFrame or None
+        The same runs on a coded scale, where the center and two-level runs are looked for when
+        ``design_df`` has none, as when its factors are in their own units.
 
     Returns
     -------
@@ -53,15 +58,14 @@ def _run_curvature_test(
         the equivalent t statistic, ``difference / std_error``) on ``(1, df_pure_error)`` degrees
         of freedom, the p-value and the ``significant`` flag, or an ``error``.
     """
-    factors = design_df[factor_cols]
     y = design_df[response_col]
-
-    is_center = (factors == 0).all(axis=1)
+    is_center, is_factorial = _center_and_two_level(design_df[factor_cols])
+    if coded_df is not None and not (is_center.any() and is_factorial.any()):
+        is_center, is_factorial = _center_and_two_level(coded_df[factor_cols])
     n_center = int(is_center.sum())
     if n_center == 0:
         return {"curvature_test": {"error": "No center points in design."}}
 
-    is_factorial = factors.abs().eq(1).all(axis=1)
     n_factorial = int(is_factorial.sum())
     if n_factorial == 0:
         return {"curvature_test": {"error": "No factorial points found."}}
@@ -101,3 +105,13 @@ def _run_curvature_test(
             "n_factorial_points": n_factorial,
         }
     }
+
+
+def _center_and_two_level(factors: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Mark the runs with every factor at 0, and those with every factor at -1 or +1, to rounding.
+
+    A categorical factor has neither.
+    """
+    values = factors.apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+    is_center = np.isclose(values, 0.0, rtol=0.0, atol=1e-9).all(axis=1)
+    return is_center, np.isclose(np.abs(values), 1.0, rtol=0.0, atol=1e-9).all(axis=1)

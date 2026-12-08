@@ -8,8 +8,46 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from process_improve.config import settings
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
+
+#: The values of each metric that hold a row and a column per term (``alias_matrix``: a row per model term, a
+#: column per alias term). With two-factor interactions the terms grow as the square of the factors, so these grow
+#: as the fourth power: 20 factors returned 930 KB (#1682).
+_MATRICES = {
+    "information_matrix": ("xtx", "inverse", "estimate_correlations"),
+    "correlation": ("matrix",),
+    "column_correlation": ("matrix",),
+    "estimate_correlation": ("matrix",),
+    "alias_matrix": ("matrix",),
+}
+
+
+def _longer_side(matrix: Any) -> int:  # noqa: ANN401
+    """Return the longer side of a matrix given as its rows, or as a dict of rows by term."""
+    rows = list(matrix.values()) if isinstance(matrix, dict) else matrix
+    if rows is None or len(rows) == 0:
+        return 0
+    return max(len(rows), len(rows[0]))
+
+
+def _without_large_matrices(result: dict[str, Any]) -> dict[str, Any]:
+    """Leave out of ``result`` each matrix of more terms a side than ``settings.max_formula_terms``, and say so."""
+    cap = settings.max_formula_terms
+    for metric, keys in _MATRICES.items():
+        entry = result.get(metric)
+        if not isinstance(entry, dict):
+            continue
+        dropped = [key for key in keys if _longer_side(entry.get(key)) > cap]
+        for key in dropped:
+            entry.pop(key)
+        if dropped:
+            entry["left_out"] = (
+                f"{', '.join(dropped)}: more than {cap} terms (settings.max_formula_terms) a side. The summary "
+                "values are kept; evaluate fewer factors, or a smaller model, to see the matrix."
+            )
+    return result
 
 
 class EvaluateDesignInput(BaseModel):
@@ -60,7 +98,8 @@ class EvaluateDesignInput(BaseModel):
             "of pair), power, screening_power (average power of each kind of screening test; ignores the model), "
             "degrees_of_freedom, alias_structure, alias_matrix, "
             "confounding, resolution, defining_relation, clear_effects, "
-            "minimum_aberration, moment_aberration."
+            "minimum_aberration, moment_aberration. A matrix of more terms a side than the server's formula-term "
+            "cap (settings.max_formula_terms) is left out, its summary values kept, and 'left_out' says so."
         ),
     )
     effect_size: float | None = Field(
@@ -194,7 +233,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             alias_terms=spec.alias_terms,
             max_alias_order=spec.max_alias_order,
         )
-        return clean(result)
+        return clean(_without_large_matrices(result))
     except _TOOL_EXPECTED_EXCEPTIONS as e:
         logger.exception("Tool evaluate_design failed")
         return {"error": str(e)}
