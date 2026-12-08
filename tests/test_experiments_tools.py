@@ -923,6 +923,73 @@ def test_generate_design_tool_offers_every_design_type() -> None:
     assert set(typing.get_args(literal)) == set(_DESIGN_REGISTRY)
 
 
+def test_generate_design_tool_takes_every_argument_of_generate_design() -> None:
+    """A tool call reaches every argument; potential_terms, alias_terms and four more were missing (#1653)."""
+    import inspect
+
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+    from process_improve.experiments.designs import generate_design
+
+    deprecated = {"backend"}  # backend="pyoptex" goes in 3.0 (#1494)
+    assert set(inspect.signature(generate_design).parameters) - deprecated == set(GenerateDesignInput.model_fields)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "key", "value"),
+    [
+        ({"design_type": "d_optimal", "budget": 6, "potential_terms": ["A:B"], "tau": 2.0}, "tau", 2.0),
+        ({"design_type": "d_optimal", "budget": 6, "potential_terms": "interactions"}, "potential_terms", None),
+        ({"design_type": "alias_optimal", "budget": 8, "min_d_efficiency": 0.8}, "min_d_efficiency", 0.8),
+        ({"design_type": "alias_optimal", "budget": 8, "alias_terms": ["A:B"]}, "alias_terms", ["A:B"]),
+        ({"design_type": "maximum_entropy", "budget": 6, "theta": {"A": 2.0, "B": 0.5, "C": 1.0}}, "theta", None),
+        ({"design_type": "full_factorial", "n_blocks": 2, "block_generators": ["AB"]}, "blocking", None),
+    ],
+)
+def test_generate_design_tool_passes_the_design_family_arguments(arguments: dict, key: str, value: object) -> None:
+    """Each argument reaches the design: its metadata records it (``value`` None: as given, or present)."""
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
+
+    factors = [{"name": name, "low": -1, "high": 1} for name in "ABC"]
+    out = generate_design_tool(GenerateDesignInput(factors=factors, model_type="main_effects", **arguments))
+    assert "error" not in out, out
+    if value is not None:
+        assert out["metadata"][key] == value
+    elif key == "blocking":
+        assert out["metadata"]["blocking"]["generators"] == ["AB"]
+    elif key in arguments and isinstance(arguments[key], dict):
+        assert out["metadata"][key] == arguments[key]
+    else:
+        assert out["metadata"][key]
+
+
+def test_generate_design_tool_refuses_a_floor_outside_zero_to_one() -> None:
+    from pydantic import ValidationError
+
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+
+    for floor, bound in ((0.0, "greater_than"), (1.5, "less_than_equal")):
+        with pytest.raises(ValidationError) as refused:
+            GenerateDesignInput(factors=[{"name": "A"}], design_type="alias_optimal", min_d_efficiency=floor)
+        assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("min_d_efficiency",), bound)]
+    with pytest.raises(ValidationError) as refused:
+        GenerateDesignInput(factors=[{"name": "A"}], design_type="d_optimal", potential_terms="interactions", tau=0)
+    assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("tau",), "greater_than")]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "says"),
+    [
+        ({"design_type": "d_optimal", "tau": 5.0}, "give potential_terms with it"),
+        ({"design_type": "ccd", "min_d_efficiency": 0.2}, "needs design_type='alias_optimal'"),
+    ],
+)
+def test_generate_design_tool_refuses_a_setting_the_design_would_ignore(arguments: dict, says: str) -> None:
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+
+    with pytest.raises(ValueError, match=says):
+        GenerateDesignInput(factors=[{"name": "A"}, {"name": "B"}], **arguments)
+
+
 def test_generate_design_tool_enforces_constraints_and_returns_the_region() -> None:
     from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
@@ -202,11 +202,71 @@ class GenerateDesignInput(BaseModel):
             "of one level count take the array's least aliased columns of that count."
         ),
     )
+    block_generators: list[str] | None = Field(
+        None,
+        description=(
+            'The interaction words that define the blocks of a two-level full or fractional factorial, e.g. ["ADE", '
+            '"BCE"] for four blocks (join names longer than one letter with "*"), in place of the words the library '
+            "would choose. n_blocks, when given, must be 2 to the power of their number."
+        ),
+    )
+    potential_terms: str | list[str] | None = Field(
+        None,
+        description=(
+            "For design_type 'd_optimal': terms beyond model_type that may be active although the runs cannot "
+            "estimate them all, for a Bayesian D-optimal design. A larger model type ('interactions' or "
+            "'quadratic') or the terms by name, an interaction as 'A:B' and a square as 'A^2'. The budget must "
+            "cover the model_type terms only. Not with blocks, hard_to_change or mixture components."
+        ),
+    )
+    tau: float | None = Field(
+        None,
+        gt=0,
+        description=(
+            "With potential_terms only, the prior standard deviation of a potential term's coefficient in units of "
+            "the error standard deviation (default 1.0); near 0 the design is the D-optimal one for model_type alone."
+        ),
+    )
+    alias_terms: str | list[str] | None = Field(
+        None,
+        description=(
+            "For design_type 'alias_optimal': the terms left out of model_type whose aliasing with its terms is "
+            "made as small as possible, as a larger model type or the terms by name ('A:B', 'A^2'). Default: the "
+            "next larger model type. metadata['alias_sum_of_squares'] reports tr(A'A)."
+        ),
+    )
+    min_d_efficiency: float | None = Field(
+        None,
+        gt=0,
+        le=1,
+        description=(
+            "For design_type 'alias_optimal' only: the least D-efficiency the design may have, as a fraction of the "
+            "D-optimal design's for the same model, runs and candidates (default 0.9)."
+        ),
+    )
+    theta: dict[str, float] | None = Field(
+        None,
+        description=(
+            "For design_type 'maximum_entropy' and 'imse': the correlation parameter of each factor, by name, in "
+            "1 / (the factor's units squared); a larger value says the response changes faster along that factor."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
         description="Seed for the run order and any random search (default: 42).",
     )
+
+    @model_validator(mode="after")
+    def _settings_that_apply(self) -> GenerateDesignInput:
+        """Refuse a setting the design would ignore, rather than return a design made without it."""
+        if self.tau is not None and self.potential_terms is None:
+            msg = "tau is the prior of the potential_terms' coefficients: give potential_terms with it."
+            raise ValueError(msg)
+        if self.min_d_efficiency is not None and self.design_type != "alias_optimal":
+            msg = f"min_d_efficiency needs design_type='alias_optimal'; got design_type={self.design_type!r}."
+            raise ValueError(msg)
+        return self
 
 
 def _jsonable(value: Any) -> Any:  # noqa: ANN401
@@ -300,6 +360,12 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             candidates=pd.DataFrame(spec.candidates) if spec.candidates else None,
             random_state=spec.random_state,
             orthogonal_array=spec.orthogonal_array,
+            block_generators=spec.block_generators,
+            potential_terms=spec.potential_terms,
+            tau=1.0 if spec.tau is None else spec.tau,
+            alias_terms=spec.alias_terms,
+            min_d_efficiency=0.9 if spec.min_d_efficiency is None else spec.min_d_efficiency,
+            theta=spec.theta,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")
