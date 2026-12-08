@@ -940,7 +940,7 @@ def test_generate_design_tool_takes_every_argument_of_generate_design() -> None:
         ({"design_type": "d_optimal", "budget": 6, "potential_terms": ["A:B"], "tau": 2.0}, "tau", 2.0),
         ({"design_type": "d_optimal", "budget": 6, "potential_terms": "interactions"}, "potential_terms", None),
         ({"design_type": "alias_optimal", "budget": 8, "min_d_efficiency": 0.8}, "min_d_efficiency", 0.8),
-        ({"design_type": "alias_optimal", "budget": 8, "alias_terms": ["A:B"]}, "alias_terms", None),
+        ({"design_type": "alias_optimal", "budget": 8, "alias_terms": ["A:B"]}, "alias_terms", ["A:B"]),
         ({"design_type": "maximum_entropy", "budget": 6, "theta": {"A": 2.0, "B": 0.5, "C": 1.0}}, "theta", None),
         ({"design_type": "full_factorial", "n_blocks": 2, "block_generators": ["AB"]}, "blocking", None),
     ],
@@ -963,13 +963,31 @@ def test_generate_design_tool_passes_the_design_family_arguments(arguments: dict
 
 
 def test_generate_design_tool_refuses_a_floor_outside_zero_to_one() -> None:
+    from pydantic import ValidationError
+
     from process_improve.experiments._tools.generate_design import GenerateDesignInput
 
-    for floor in (0.0, 1.5):
-        with pytest.raises(ValueError, match="min_d_efficiency"):
+    for floor, bound in ((0.0, "greater_than"), (1.5, "less_than_equal")):
+        with pytest.raises(ValidationError) as refused:
             GenerateDesignInput(factors=[{"name": "A"}], design_type="alias_optimal", min_d_efficiency=floor)
-    with pytest.raises(ValueError, match="tau"):
-        GenerateDesignInput(factors=[{"name": "A"}], design_type="d_optimal", tau=0)
+        assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("min_d_efficiency",), bound)]
+    with pytest.raises(ValidationError) as refused:
+        GenerateDesignInput(factors=[{"name": "A"}], design_type="d_optimal", potential_terms="interactions", tau=0)
+    assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("tau",), "greater_than")]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "says"),
+    [
+        ({"design_type": "d_optimal", "tau": 5.0}, "give potential_terms with it"),
+        ({"design_type": "ccd", "min_d_efficiency": 0.2}, "needs design_type='alias_optimal'"),
+    ],
+)
+def test_generate_design_tool_refuses_a_setting_the_design_would_ignore(arguments: dict, says: str) -> None:
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+
+    with pytest.raises(ValueError, match=says):
+        GenerateDesignInput(factors=[{"name": "A"}, {"name": "B"}], **arguments)
 
 
 def test_generate_design_tool_enforces_constraints_and_returns_the_region() -> None:
