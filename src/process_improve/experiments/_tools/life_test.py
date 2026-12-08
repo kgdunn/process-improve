@@ -216,7 +216,7 @@ def analyze_life_test_tool(spec: AnalyzeLifeTestInput) -> dict[str, Any]:
         if len(spec.data) > MAX_TOOL_UNITS:
             return {"error": f"data has {len(spec.data)} units; the tool takes at most {MAX_TOOL_UNITS}."}
         found = analyze_life_test(
-            pd.DataFrame(spec.data),
+            pd.DataFrame(spec.data, dtype=object),  # pandas < 3 raises on an int beyond a float
             {name: stress.model_dump(exclude_none=True) for name, stress in spec.stresses.items()},
             time=spec.time,
             failed=spec.failed,
