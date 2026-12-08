@@ -181,8 +181,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     rng = check_random_state(random_state)
     seed = int(rng.integers(2**31))
     region = region or DesignRegion(factors)
-    # A categorical factor's levels may be numbers: the category type tells the model it has no order.
-    runs = runs.astype({f.name: "category" for f in factors if f.type == FactorType.categorical})
+    runs = runs.assign(**{f.name: _labelled(runs[f.name], f) for f in factors if f.type == FactorType.categorical})
     fit = fit_gaussian_process(runs[[*names, response]], response, names, noise=noise, random_state=seed)
     limits = _Limits(
         {
@@ -225,6 +224,20 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     # NaN while no run meets the limits: there is no best to scale by, nor an improvement on it.
     ratio = float(proposed["expected_improvement"].iloc[0] / scale) if scale else 0.0
     return SuggestedRuns(proposed, best, ratio, fit)
+
+
+def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
+    """Return a categorical factor's column as its own levels, each run's matched as text: 1 is the level "1".
+
+    The category type tells the model that levels written as numbers have no order, and the region draws the levels
+    as the factor holds them, so a run's level must be the same object for the model to know it.
+    """
+    by_text = {str(level): level for level in factor.levels or ()}
+    unknown = sorted({str(value) for value in column.dropna() if str(value) not in by_text})
+    if unknown:
+        msg = f"The runs hold {unknown} for {factor.name!r}, which are not among its levels {list(by_text)}."
+        raise ValueError(msg)
+    return pd.Categorical([by_text.get(str(value)) if pd.notna(value) else None for value in column])
 
 
 def _check(

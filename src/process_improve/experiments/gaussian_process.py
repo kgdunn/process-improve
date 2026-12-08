@@ -11,11 +11,11 @@ distance in each input:
 
     R_{ij} = \exp\Big(-\sum_k \theta_k (x_{ik} - x_{jk})^2\Big).
 
-A categorical input (a column of text, or of pandas' ``category`` type) takes, in place of the squared
-difference, 0 for two runs at the same level and 1 for two at different levels: two runs that differ in
-its level only are correlated by :math:`\exp(-\theta_k)`, whichever the two levels are (the
-exchangeable correlation of Qian, Wu and Wu, 2008). Mixture components (a blend's proportions) are
-numeric inputs like any other.
+A categorical input (a column of text that is not all numbers, or of pandas' ``category`` type) takes,
+in place of the squared difference, 0 for two runs at the same level and 1 for two at different
+levels: two runs that differ in its level only are correlated by :math:`\exp(-\theta_k)`, whichever
+the two levels are (the exchangeable correlation of Qian, Wu and Wu, 2008). Mixture components (a
+blend's proportions) are numeric inputs like any other.
 
 This is the model and the parameterization of Montgomery's Example 11.4, whose numbers
 commercial software printed: the inputs in their own units, :math:`\mu` and :math:`\sigma^2` by maximum
@@ -138,7 +138,7 @@ class GaussianProcessFit:
             its standard error is 0. A model with a noise term adds ``std_error_new_run``, the
             standard error of one new run there, which takes the noise in too.
         """
-        x = _matrix(points, self.inputs, self.levels)[0]
+        x = self._points(points)[0]
         r = np.exp(-_squared_differences(x, self.runs, self._unordered) @ self.theta)  # (m, n)
         ones = np.ones(len(self.runs))
         r_inv_r = linalg.cho_solve((self._factor, True), r.T)  # (n, m)
@@ -169,7 +169,7 @@ class GaussianProcessFit:
         GaussianProcessFit
             The model of every run, the new ones among them.
         """
-        added, levels = _matrix(points, self.inputs, self.levels)
+        added, levels = self._points(points)
         x = np.vstack([self.runs, added])
         y = np.concatenate([self._outputs, np.asarray(outputs, dtype=float)])
         squared = _squared_differences(x, x, self._unordered)
@@ -178,6 +178,14 @@ class GaussianProcessFit:
         return GaussianProcessFit(
             self.inputs, self.theta, mu, sigma2, criterion, weights, x, factor, self.noise_ratio, levels
         )
+
+    def _points(self, points: pd.DataFrame) -> tuple[np.ndarray, dict[str, tuple]]:
+        """Return :func:`_matrix` of new points, refusing a point with an input missing."""
+        x, levels = _matrix(points, self.inputs, self.levels)
+        if not np.isfinite(x).all():
+            msg = "Every point needs every input: a finite number, or a categorical input's level."
+            raise ValueError(msg)
+        return x, levels
 
     @property
     def _outputs(self) -> np.ndarray:
@@ -269,9 +277,9 @@ def fit_gaussian_process(
     Parameters
     ----------
     data : pandas.DataFrame
-        The runs: the inputs, in their own units, and the output. An input whose column is not
-        numeric (text, or pandas' ``category`` type) is categorical: give a categorical factor
-        with numeric levels the ``category`` type.
+        The runs: the inputs, in their own units, and the output. An input of pandas' ``category``
+        type, or of text that is not all numbers, is categorical: give a categorical factor with
+        numeric levels the ``category`` type. Numbers written as text are numbers.
     response : str
         The output's column.
     inputs : sequence of str or None
@@ -337,7 +345,7 @@ def _checked(
     """Return the inputs and the output as arrays, and the categorical inputs' levels, refusing data the model cannot
     fit; ``repeats`` allows runs at one setting, as a model with a noise term takes them.
     """
-    unordered = {name: () for name in names if name in data.columns and not pd.api.types.is_numeric_dtype(data[name])}
+    unordered = {name: () for name in names if name in data.columns and _categorical(data[name])}
     x, levels = _matrix(data, names, unordered)
     y = data[response].to_numpy(dtype=float)
     if len(y) < 3 or not names or not (np.isfinite(x).all() and np.isfinite(y).all()):
@@ -357,6 +365,18 @@ def _checked(
         msg = "Two runs share their inputs; a model that passes through every run cannot take two outputs there."
         raise ValueError(msg)
     return x, y, levels
+
+
+def _categorical(column: pd.Series) -> bool:
+    """Return whether an input is categorical: of pandas' ``category`` type, or text that is not all numbers.
+
+    Numbers written as text, as JSON can carry them, stay numbers.
+    """
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return True
+    return not pd.api.types.is_numeric_dtype(column) and bool(
+        pd.to_numeric(column.dropna(), errors="coerce").isna().any()
+    )
 
 
 def _matrix(
@@ -393,7 +413,7 @@ def _squared_differences(a: np.ndarray, b: np.ndarray, unordered: np.ndarray | N
     """
     found = (a[:, None, :] - b[None, :, :]) ** 2
     if unordered is not None:
-        found[..., unordered] = found[..., unordered] > 0
+        found[..., unordered] = np.sign(found[..., unordered])  # a missing level stays NaN
     return found
 
 

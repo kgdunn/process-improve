@@ -346,6 +346,18 @@ def test_levels_that_are_numbers_are_categorical():
     assert found.fit.levels == {"catalyst": (1, 2, 3)}
 
 
+def test_a_run_s_level_is_matched_to_the_factor_s_levels_as_text():
+    """Runs that hold 1, 2, 3 for the levels "1", "2", "3" are at those levels, not at three others (#1728)."""
+    written = [_CATALYST[0], Factor(name="catalyst", type="categorical", levels=["1", "2", "3"])]
+    runs = _catalyst_runs().replace({"catalyst": {"a": "1", "b": "2", "c": "3"}})
+    found = suggest_next_runs(written, runs.assign(catalyst=runs["catalyst"].astype(int)), "y", random_state=1)
+    same = suggest_next_runs(written, runs, "y", random_state=1)
+    assert found.fit.levels == same.fit.levels == {"catalyst": ("1", "2", "3")}
+    pd.testing.assert_frame_equal(found.runs, same.runs)
+    with pytest.raises(ValueError, match=r"\['4'\] for 'catalyst', which are not among its levels"):
+        suggest_next_runs(written, runs.assign(catalyst=["4", *runs["catalyst"][1:]]), "y")
+
+
 def test_a_level_s_limits_hold_while_the_settings_move():
     """Catalyst b is allowed only from x = 0.6, so the best run is b at 0.6, inside its limit."""
     region = DesignRegion(_CATALYST, ["not (catalyst == 'b' and x < 0.6)"])

@@ -360,6 +360,25 @@ def test_a_missing_level_is_refused():
         fit_gaussian_process(_by_level().assign(c=lambda d: d["c"].where(d.index != 3)), "y")
 
 
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_point_with_a_level_missing_is_refused(missing):
+    """A missing level matches no run's level, so it is refused, as a missing number is (#1728)."""
+    fit = fit_gaussian_process(_by_level(), "y")
+    point = pd.DataFrame({"x": [0.5], "c": [missing]}, dtype=object).astype({"x": float})
+    with pytest.raises(ValueError, match="Every point needs every input"):
+        fit.predict(point)
+    with pytest.raises(ValueError, match="Every point needs every input"):
+        fit.with_runs(point, np.array([1.0]))
+
+
+def test_numbers_written_as_text_are_numbers():
+    """Numbers that JSON carries as text fit as they did before categorical inputs: as numbers (#1728)."""
+    runs = _by_level().drop(columns="c")
+    as_text = fit_gaussian_process(runs.assign(x=runs["x"].astype(str)), "y")
+    assert as_text.levels == {}
+    np.testing.assert_array_equal(as_text.theta, fit_gaussian_process(runs, "y").theta)
+
+
 def test_the_tool_takes_an_input_given_as_text():
     data = _by_level().round(4).to_dict("records")
     found = execute_tool_call("fit_gaussian_process", {"data": data, "response_column": "y"})
