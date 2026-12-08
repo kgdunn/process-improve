@@ -8,7 +8,7 @@ holds what a browser cannot be given: the model's key, the limits, and the count
 Caddy passes it ``/api/review`` and the three paths under it (``factorial.caddy``), with the reader's address in
 ``X-Real-IP``. It listens on ``127.0.0.1:8792`` and answers one request per connection, in JSON::
 
-    GET  /api/review         is it open, and the most characters a report may hold
+    GET  /api/review         is it open, the most characters a report may hold, and the counts of the tools
     POST /api/review/code    {email}                             mail that address a six-digit code
     POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
@@ -38,7 +38,8 @@ What it keeps (in ``STATE_DIRECTORY``, which systemd gives it):
 - ``reviews.jsonl``: one line for each call and one for each review, for the maintainer to learn how the tools
   serve: the tool, how the call ended, its time and sizes; a review's turns, tokens, cost, how it ended, and its
   findings, claims and checks counted by the fixed words of the review's structure. No address, no network, no
-  time of day, and no word or number of a document.
+  time of day, and no word or number of a document. ``GET`` gives the page its counts (``counts``): how many
+  reviews, and their tool calls by tool and by how they ended, through the day before.
 - ``cases/``: a folder for each review whose reader let it be kept (``keep``, a box on the form that the reader
   can untick). It holds the report's text, each tool call as the browser recorded it, the review if one passed,
   and the review's line of the journal: the files of a stored example of ``process_improve.review``, so its
@@ -117,6 +118,8 @@ RESULT_CHARACTERS = 100_000
 RECORD_CHARACTERS = 150_000
 CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
+#: The fewest reviews the page is given the counts of: one review could be told apart among fewer.
+COUNTED_FROM = 5
 #: How many reviews and codes a mailbox gets in a day (UTC), how many emails the relay sends in one, how many
 #: mailboxes a day's counts hold, and how many codes one network (a /24 of IPv4, a /48 of IPv6) may ask in an hour.
 PER_MAILBOX = 1
@@ -488,6 +491,42 @@ def number(value: object, most: float) -> float | None:
     return value if isinstance(value, int | float) and not isinstance(value, bool) and 0 <= value <= most else None
 
 
+def ranked(words: Iterable[str]) -> list[list[Any]]:
+    """Return each word with how often it came, the most often first: the bars of a Pareto chart, in order."""
+    return [[word, n] for word, n in sorted(Counter(words).items(), key=lambda each: (-each[1], each[0]))]
+
+
+def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
+    """Return what the journal says of the reviews that ended before a day, for the page to draw.
+
+    How many reviews, how many of them passed, the last day counted, and their tool calls ranked by tool and by
+    how they ended. Each word given is the relay's own (a tool of the build, an outcome, or ``UNKNOWN``), so the
+    page shows nothing that a browser sent. A day late, and None until ``COUNTED_FROM`` reviews are counted, so
+    that no reader's review can be told apart in what is shown.
+    """
+    ended, calls = {}, []
+    for line in journal:
+        try:
+            each = json.loads(line)
+        except ValueError:  # a line cut short when the relay was stopped
+            continue
+        if "ended" in each:
+            ended[each["review"]] = each
+        elif each.get("name") == "call":
+            calls.append(each)
+    counted = {name: each for name, each in ended.items() if each["day"] < before}
+    if len(counted) < COUNTED_FROM:
+        return None
+    mine = [call for call in calls if call["review"] in counted]
+    return {
+        "through": max(each["day"] for each in counted.values()),
+        "reviews": len(counted),
+        "passed": sum(each["ended"] == "passed" for each in counted.values()),
+        "tools": ranked(call["tool"] for call in mine),
+        "outcomes": ranked(call["outcome"] for call in mine),
+    }
+
+
 def compact(value: object) -> str:
     """Return a value as JSON with no space and no escape of a letter, which is how a browser writes and counts it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -524,7 +563,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
     server: Server
 
     def do_GET(self) -> None:
-        """Say whether the relay takes reviews now, and the most a report may hold.
+        """Say whether the relay takes reviews now, the most a report may hold, and the journal's counts.
 
         ``set_up`` says the relay was given a budget, so one that is not ``open`` is full for now and not closed;
         ``trial`` says it takes reports only from the addresses it lists.
@@ -534,7 +573,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
         else:
             server = self.server
             said = {"open": server.open(), "set_up": server.budget > 0, "trial": bool(server.only)}
-            self.reply(200, None, sent=said | {"characters": CHARACTERS, "kinds": KINDS})
+            self.reply(200, None, sent=said | {"characters": CHARACTERS, "kinds": KINDS, "counts": server.counted()})
 
     def do_POST(self) -> None:
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
@@ -646,6 +685,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.asked: dict[str, list[float]] = {}  # when each network asked for a code, within the hour
         self.codes: dict[str, tuple[str, float, int]] = {}  # each mailbox's code, when it ends, the tries left
         self.sessions: dict[str, Session] = {}  # each review that runs, by the token its browser holds
+        self.counts: tuple[str, dict[str, Any] | None] = ("", None)  # the day the journal was counted, and its counts
 
     # ----- the steps
     def open(self) -> bool:
@@ -916,6 +956,20 @@ class Server(http.server.ThreadingHTTPServer):
         with self.lock:
             self.held += sum(len(words.encode()) for words in holds.values())
         return True
+
+    def counted(self) -> dict[str, Any] | None:
+        """Return the journal's counts through yesterday (``counts``), read once a day."""
+        today = day(self.clock())
+        with self.lock:  # the journal is written under this lock: no line is read half written
+            if self.counts[0] != today:
+                # shortcut: the whole journal is read once a day, upgrade when it is past some 100 MB
+                try:
+                    lines = self.journal.read_text(encoding="utf-8").splitlines() if self.journal.is_file() else []
+                    self.counts = (today, counts(lines, today))
+                except (OSError, KeyError, TypeError) as error:  # the form must open whatever the journal holds
+                    log(f"the journal could not be counted ({type(error).__name__})")
+                    self.counts = (today, None)
+            return self.counts[1]
 
     def drop_idle(self) -> None:
         """End each review whose browser has been silent too long."""
