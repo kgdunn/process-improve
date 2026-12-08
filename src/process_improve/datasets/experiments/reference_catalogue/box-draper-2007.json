@@ -201423,58 +201423,56 @@
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y0",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y0",
-       "printed": "> 0.000",
-       "disagreement": "convention: for y0 alone the library's 95% interval for λ is (-0.64, -0.19) (numpy's profile likelihood agrees), which excludes λ = 0; the book's 'reasonable for all four' is a judgment across the responses",
-       "cause": "method"
+       "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y3",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y3",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y6",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y6",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y9",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y9",
        "printed": "> 0.000"
       }
