@@ -69,6 +69,8 @@ _GAIN = 1e-9
 _UNSTEADY = 0.05
 #: Tries at drawing a profile that is allowed and not yet in its set.
 _TRIES = 1000
+#: The most profiles whose rank is checked when combinations are forbidden.
+_MOST_PROFILES = 100_000
 
 _Attributes = Sequence[Factor | Mapping[str, Any]]
 _Rules = list[tuple[np.ndarray, np.ndarray]]
@@ -128,7 +130,7 @@ def choice_design(  # noqa: PLR0913
     n_choice_sets : int
         The choice sets one respondent sees.
     profiles_per_set : int
-        The profiles in each set, 2 or more.
+        The profiles in each set, 2 or more, or 1 or more with ``opt_out``.
     prior_mean : pandas.Series or sequence of float, optional
         The part-worths expected, by name or in the order above. Zero when not given: every
         profile is then taken as equally likely to be picked.
@@ -141,7 +143,11 @@ def choice_design(  # noqa: PLR0913
     interactions : sequence of pairs of str, optional
         Pairs of attributes whose part-worths depend on each other, such as ``[("brand",
         "price")]``. A pair adds a part-worth for each product of a part-worth of one with a
-        part-worth of the other, named ``"brand[a]:price"``.
+        part-worth of the other, named in the order of ``attributes``, ``"brand[a]:price"``. A
+        categorical attribute's own part-worths are then its part-worths at zero of a continuous
+        attribute it is paired with: at a price of zero, far from the prices shown. Give the
+        continuous attribute's levels from an origin of interest, such as the prices less the
+        lowest, to make them the part-worths there.
     opt_out : bool, default False
         Each set also offers "none of these", which has the part-worth ``"opt_out"``: its
         utility over a profile at the average of each categorical attribute's levels and at zero
@@ -163,11 +169,13 @@ def choice_design(  # noqa: PLR0913
     Raises
     ------
     TypeError
-        If a size is not a whole number.
+        If a size is not a whole number, ``interactions`` is not a list of pairs, or ``opt_out`` is not
+        True or False.
     ValueError
-        If the attributes, the sizes, the prior or the forbidden combinations cannot be used, the
-        sets are too few for the part-worths, or the part-worths expected are so far from zero
-        that a choice is certain to the precision of the arithmetic.
+        If the attributes, the sizes, the prior, the interactions or the forbidden combinations
+        cannot be used, the forbidden combinations leave no profiles that determine every
+        part-worth, the sets are too few for the part-worths, or the part-worths expected are so
+        far from zero that a choice is certain to the precision of the arithmetic.
 
     Warns
     -----
@@ -197,6 +205,7 @@ def choice_design(  # noqa: PLR0913
     n_sets, per_set = _check_sizes(n_choice_sets, profiles_per_set, model)
     mean, covariance = _prior(model, prior_mean, prior_covariance)
     rules = _rules(model, forbidden)
+    _check_allowed_profiles(model, rules)
     betas = _draws(mean, covariance, _DRAWS, rng)
     starts = range(_STARTS_LOCAL if covariance is None else _STARTS_BAYES)
     found = [_exchange(model, _start(model, (n_sets, per_set), rules, rng), betas, rules) for _ in starts]
@@ -256,9 +265,10 @@ def choice_d_error(  # noqa: PLR0913
         With a covariance the D-error is the average over a quasi-random sample of the prior.
     task : str or sequence of str, default "set"
         The column or columns that name the choice set.
-    interactions, opt_out : optional
-        The pairs of attributes that interact, and whether each set offers "none of these", as for
-        :func:`choice_design`.
+    interactions : sequence of pairs of str, optional
+        The pairs of attributes that interact, as for :func:`choice_design`.
+    opt_out : bool, default False
+        Whether each set offers "none of these", as for :func:`choice_design`.
     random_state : int, numpy.random.Generator or None
         Seed or generator for the sample of the prior.
 
@@ -269,9 +279,11 @@ def choice_d_error(  # noqa: PLR0913
 
     Raises
     ------
+    TypeError
+        If ``interactions`` is not a list of pairs, or ``opt_out`` is not True or False.
     ValueError
-        If the part-worths expected are so far from zero that a choice is certain to the precision
-        of the arithmetic.
+        If the attributes, the prior or the interactions cannot be used, or the part-worths
+        expected are so far from zero that a choice is certain to the precision of the arithmetic.
 
     Warns
     -----
@@ -309,8 +321,7 @@ def _model(attributes: _Attributes, interactions: Sequence[Sequence[str]] = (), 
         raise ValueError("attributes must be a sequence of one or more Factor objects, or the dicts that make them.")
     factors = [a if isinstance(a, Factor) else Factor(**a) for a in attributes]
     names = [factor.name for factor in factors]
-    if len(set(names)) < len(names):
-        raise ValueError(f"The attributes' names must differ; got {names}.")
+    pairs = _checked_pairs(names, interactions, opt_out)
     levels: list[list[Any]] = []
     codes, own_parameters = [], []
     for factor in factors:
@@ -327,7 +338,6 @@ def _model(attributes: _Attributes, interactions: Sequence[Sequence[str]] = (), 
         else:
             raise ValueError(f"Attribute {factor.name!r} must be categorical or continuous, not a mixture component.")
         levels.append(own)
-    pairs = _pairs(names, interactions)
     parameters = [name for own in own_parameters for name in own]
     parameters += [f"{p}:{q}" for a, b in pairs for p in own_parameters[a] for q in own_parameters[b]]
     parameters += [_OPT_OUT] * bool(opt_out)
@@ -337,12 +347,35 @@ def _model(attributes: _Attributes, interactions: Sequence[Sequence[str]] = (), 
     return _Model(names, levels, continuous, codes, parameters, pairs, bool(opt_out))
 
 
+def _checked_pairs(names: list[str], interactions: Sequence[Sequence[str]], opt_out: bool) -> list[tuple[int, int]]:
+    """Return the interactions as pairs of attribute numbers, once the names and ``opt_out`` are checked."""
+    if not isinstance(opt_out, (bool, np.bool_)):
+        raise TypeError(f"opt_out must be True or False, not {opt_out!r}.")
+    if len(set(names)) < len(names):
+        raise ValueError(f"The attributes' names must differ; got {names}.")
+    if opt_out and _OPT_OUT in names:
+        raise ValueError(f'An attribute named {_OPT_OUT!r} would be taken for "none of these": rename it.')
+    pairs = _pairs(names, interactions)
+    if pairs and any(":" in name for name in names):
+        raise ValueError(
+            f"With interactions, no attribute's name may hold ':', which joins a pair's names; got {names}."
+        )
+    return pairs
+
+
 def _pairs(names: list[str], interactions: Sequence[Sequence[str]]) -> list[tuple[int, int]]:
     """Return each interaction as the numbers of its two attributes, in the attributes' order, checked."""
+    if isinstance(interactions, (str, Mapping)):
+        raise TypeError(
+            f'interactions must be a list of pairs of attributes, such as [("a", "b")]; got {interactions!r}.'
+        )
     pairs: list[tuple[int, int]] = []
     for pair in interactions:
         if isinstance(pair, str) or len(pair) != 2 or len(set(pair)) != 2 or not set(pair) <= set(names):
-            raise ValueError(f"Each interaction must be a pair of two different attributes of {names}; got {pair!r}.")
+            raise ValueError(
+                f"Each interaction must be a pair of two different attributes of {names}, in a list such as "
+                f'[("a", "b")]; got {pair!r}.'
+            )
         found = tuple(sorted(names.index(name) for name in pair))
         if found in pairs:
             raise ValueError(f"The interaction {tuple(pair)!r} is given twice.")
@@ -361,8 +394,8 @@ def _check_sizes(n_choice_sets: int, profiles_per_set: int, model: _Model) -> tu
         if isinstance(value, bool) or not isinstance(value, numbers.Integral):
             raise TypeError(f"{name} must be a whole number, not {value!r}.")
     n_sets, per_set = int(n_choice_sets), int(profiles_per_set)
-    if per_set < 2:
-        raise ValueError(f"profiles_per_set must be at least 2, not {per_set}.")
+    if per_set < 2 - model.opt_out:  # beside "none of these", one profile is a choice
+        raise ValueError(f"profiles_per_set must be at least 2, or 1 with opt_out, not {per_set}.")
     n_parameters, contrasts = len(model.parameters), per_set - 1 + model.opt_out  # an answer to J alternatives: J - 1
     if n_sets * contrasts < n_parameters:
         raise ValueError(
@@ -439,6 +472,27 @@ def _is_allowed(profiles: np.ndarray, rules: _Rules) -> np.ndarray:
     return allowed
 
 
+def _check_allowed_profiles(model: _Model, rules: _Rules) -> None:
+    """Refuse forbidden combinations that leave no profiles to determine every part-worth, however many sets.
+
+    The answers determine the part-worths when the differences between the profiles allowed (and, with
+    "none of these", the profiles themselves) span them; no search can do better than all the profiles.
+    """
+    sizes = [len(own) for own in model.levels]
+    if not rules or math.prod(sizes) > _MOST_PROFILES:  # shortcut: too many to list; the search refuses them later
+        return
+    profiles = np.array(list(itertools.product(*map(range, sizes))))
+    rows = _coded(profiles[_is_allowed(profiles, rules)][None], model)[0]
+    _, values, right = np.linalg.svd(rows - (0 if model.opt_out else rows[:1]))
+    lost = right[(values > 1e-9 * values[0]).sum() :]
+    if len(lost):
+        named = [name for name, column in zip(model.parameters, lost.T, strict=True) if np.abs(column).max() > 1e-9]
+        raise ValueError(
+            f"The forbidden combinations leave no profiles that tell the part-worths {named} apart, however "
+            "many sets are shown: forbid fewer combinations, or drop an interaction of those attributes."
+        )
+
+
 def _start(model: _Model, shape: tuple[int, int], rules: _Rules, rng: np.random.Generator) -> np.ndarray:
     """Return sets drawn at random: each profile allowed, and no profile twice in a set."""
     n_sets, per_set = shape
@@ -486,7 +540,7 @@ def _probabilities(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
 
 def _information(x: np.ndarray, betas: np.ndarray) -> np.ndarray:
     """Return the information of one answer to each set, for each point of ``betas`` (the first axis)."""
-    # only differences within a set matter: taken from its first profile, a large common level costs no digits
+    # only differences within a set matter: taken from its first profile, a large common level costs few digits
     x = x - x[..., :1, :]
     p = _probabilities(x, betas)
     mean = np.einsum("r...j,...jk->r...k", p, x)
@@ -596,7 +650,8 @@ def choice_analysis(  # noqa: PLR0913
     Parameters
     ----------
     data : pandas.DataFrame
-        One row per profile shown to a respondent, with a column per attribute.
+        One row per profile shown to a respondent, with a column per attribute. "None of these" has
+        no row: with ``opt_out``, a task with no profile picked is a pick of it.
     attributes : sequence of Factor or dict
         The attributes, as for :func:`choice_design`. A continuous attribute may take any value.
     choice : str, default "choice"
@@ -613,6 +668,8 @@ def choice_analysis(  # noqa: PLR0913
         The confidence level of the intervals.
     interactions : sequence of pairs of str, optional
         The pairs of attributes that interact, as for :func:`choice_design`; ``price`` may not be in one.
+        A categorical attribute's part-worths are then its worth at zero of a continuous attribute it
+        is paired with.
     opt_out : bool, default False
         Each task also offered "none of these": a task with no profile picked is a pick of none.
 
@@ -631,17 +688,20 @@ def choice_analysis(  # noqa: PLR0913
 
     Raises
     ------
+    TypeError
+        If ``interactions`` is not a list of pairs, or ``opt_out`` is not True or False.
     ValueError
         If a column is missing, a level is not one of its attribute's, a task does not have two or
-        more profiles with one picked, ``price`` is not a continuous attribute, or there are too
-        few respondents to cluster on: the clustered standard errors need more respondents than
-        part-worths.
+        more profiles with one picked (one or more with at most one picked, with ``opt_out``), the
+        interactions cannot be used, ``price`` is not a continuous attribute, is in an interaction
+        or leaves no attribute outside one, or there are too few respondents to cluster on: the
+        clustered standard errors need more respondents than part-worths.
     numpy.linalg.LinAlgError
         If the answers do not determine every part-worth, as when an attribute never differs
         within a set.
     NoFiniteEstimateError
         If the part-worths have no finite estimate: some weighting of the attributes puts the
-        profile picked first in every set.
+        profile picked first in every set, or "none of these" is picked in every task or in none.
 
     Examples
     --------
@@ -669,6 +729,8 @@ def choice_analysis(  # noqa: PLR0913
         )
     if price is not None and len(model.names) == 1:
         raise ValueError(f"{price!r} is the only attribute: there is no other whose levels a price can be put on.")
+    if price is not None and len({a for pair in model.pairs for a in pair}) == len(model.names) - 1:
+        raise ValueError(f"Every attribute but {price!r} is in an interaction, so none has a willingness to pay.")
     x, groups, tasks = _rows(data, model, task)
     _check_columns(data, [choice])
     picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
@@ -694,7 +756,8 @@ def choice_analysis(  # noqa: PLR0913
     except NoFiniteEstimateError as error:
         raise NoFiniteEstimateError(
             "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
-            "first in every task (a level picked every time it was shown does this)."
+            'first in every task (a level picked every time it was shown does this, as does "none of these" '
+            "picked in every task or in none)."
         ) from error
     beta, covariance = np.asarray(fit["coefficients"]), np.asarray(fit["covariance"])
     contrasts, index = _contrasts(model)

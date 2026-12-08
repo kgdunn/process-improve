@@ -287,14 +287,29 @@ def test_the_design_is_reproducible_from_a_seed():
         ({"forbidden": [{"D": 1}]}, ValueError, "A forbidden combination names 'D'"),
         ({"forbidden": [{"A": 4}]}, ValueError, "gives 'A' the level 4"),
         ({"forbidden": [{}]}, ValueError, "must be a dict of attribute to level"),
-        ({"forbidden": [{"A": 1}, {"A": 2}, {"B": 1}, {"B": 2}, {"C": 1}]}, ValueError, "too few profiles are allowed"),
-        ({"forbidden": [{"A": 3}]}, ValueError, "No design found in 9 sets of 3 determines all 6 part-worths"),
+        (
+            {"attributes": ABC[:2], "profiles_per_set": 9, "forbidden": [{"A": 1, "B": 1}]},
+            ValueError,
+            "too few profiles are allowed",
+        ),
+        ({"forbidden": [{"A": 3}]}, ValueError, r"leave no profiles that tell the part-worths \['A\[1\]', 'A\[2\]'\]"),
+        ({"interactions": [("A", "B")], "forbidden": [{"A": 1, "B": 1}]}, ValueError, r"\[.*'A\[1\]:B\[1\]'"),
+        ({"interactions": "A,B"}, TypeError, "interactions must be a list of pairs"),
+        ({"interactions": ("A", "B")}, ValueError, r"""in a list such as \[\("a", "b"\)\]; got 'A'"""),
+        ({"opt_out": "no"}, TypeError, "opt_out must be True or False"),
     ],
 )
 @pytest.mark.usefixtures("few_starts")
 def test_designs_that_cannot_be_made_are_refused(arguments, error, match):
     with pytest.raises(error, match=match):
         choice_design(**{"attributes": ABC, "n_choice_sets": 9, "profiles_per_set": 3, "random_state": 1} | arguments)
+
+
+def test_a_search_that_finds_no_design_says_so(monkeypatch):
+    monkeypatch.setattr("process_improve.sensory.choice._determines", lambda _sets: False)
+    monkeypatch.setattr("process_improve.sensory.choice._STARTS_LOCAL", 1)
+    with pytest.raises(ValueError, match="No design found in 9 sets of 3 determines all 6 part-worths"):
+        choice_design(ABC, 9, 3, random_state=1)
 
 
 # --------------------------------------------------------------------------- the analysis
@@ -550,27 +565,30 @@ def test_the_published_d_error_with_an_interaction_from_the_argument(beta, d_err
     assert names[6:] == ["A[1]:B[1]", "A[1]:B[2]", "A[2]:B[1]", "A[2]:B[2]"]
 
 
+@pytest.mark.slow
 def test_a_design_with_an_interaction_estimates_it():
     design = choice_design(ABC, 9, 3, interactions=[("A", "B")], random_state=1)
     assert len(design["parameters"]) == 10
     assert design["d_error"] == pytest.approx(choice_d_error(design["sets"], ABC, interactions=[("A", "B")]))
-    assert design["d_error"] < 0.35  # the published design of the same size has 0.306
+    assert design["d_error"] < 0.31  # the published design of the same size has 0.306
     assert choice_d_error(design["sets"], ABC) < design["d_error"]  # fewer part-worths, each known better
 
 
+@pytest.mark.slow
 def test_an_interaction_is_recovered_and_reported():
     pairs = [("brand", "pack")]
     model = _model(PRODUCT, pairs)
     truth = np.r_[TRUE.to_numpy(), 0.4, -0.3]  # brand[a]:pack[small], brand[b]:pack[small]
     design = choice_design(PRODUCT, 12, 3, interactions=pairs, random_state=5)
     data = simulate_model(design["sets"], model, truth, 3000, np.random.default_rng(6))
-    found = choice_analysis(data, PRODUCT, interactions=pairs, price="price")
+    found = choice_analysis(data, PRODUCT, interactions=pairs)
     estimate, error = found["coefficients"].to_numpy(), np.sqrt(np.diag(found["covariance"]))
     assert np.abs(estimate - truth).max() < 4 * error.max()
     worth = found["part_worths"].loc["brand:pack", "part_worth"]
     assert list(worth.index) == ["a:small", "a:large", "b:small", "b:large", "c:small", "c:large"]
     assert worth.sum() == pytest.approx(0, abs=1e-12)  # effects coding: the cells add to zero across each level
-    assert list(found["willingness_to_pay"].index) == []  # brand and pack interact; price is the only other
+    with pytest.raises(ValueError, match="Every attribute but 'price' is in an interaction"):
+        choice_analysis(data, PRODUCT, interactions=pairs, price="price")
 
 
 def test_none_of_these_has_a_closed_form():
@@ -590,6 +608,7 @@ def test_none_of_these_has_a_closed_form():
     assert found["log_likelihood_null"] == pytest.approx(40 * np.log(0.5))
 
 
+@pytest.mark.slow
 def test_none_of_these_in_the_design():
     design = choice_design(PRODUCT, 8, 3, opt_out=True, random_state=2)
     assert design["parameters"][-1] == "opt_out"
@@ -599,8 +618,13 @@ def test_none_of_these_in_the_design():
     assert design["d_error"] == pytest.approx(choice_d_error(design["sets"], PRODUCT, opt_out=True))
     # Three profiles and none: three contrasts a set, so two sets determine five part-worths.
     assert choice_design(PRODUCT, 2, 3, opt_out=True, random_state=2)["d_error"] < np.inf
+    # One profile and none is a choice too: one contrast a set, so five sets.
+    single = choice_design(PRODUCT, 5, 1, opt_out=True, random_state=2)
+    assert len(single["sets"]) == 5
+    assert single["d_error"] == pytest.approx(choice_d_error(single["sets"], PRODUCT, opt_out=True))
 
 
+@pytest.mark.slow
 def test_the_constant_of_none_of_these_is_recovered():
     model = _model(PRODUCT, opt_out=True)
     truth = np.r_[TRUE.to_numpy(), -2.0]  # none against an average profile at a price of zero
@@ -636,5 +660,7 @@ def test_answers_with_none_of_these_are_checked(pilot):
         choice_analysis(pilot.assign(choice=1), PRODUCT, opt_out=True)
     with pytest.raises(ValueError, match="do not show two or more profiles with one picked"):
         choice_analysis(pilot.assign(choice=0), PRODUCT)  # without the option, a task with no pick is refused
-    with pytest.raises(ValueError, match="The part-worths' names must differ"):
+    with pytest.raises(ValueError, match="An attribute named 'opt_out' would be taken for \"none of these\""):
         _model([{"name": "opt_out", "low": 0.0, "high": 1.0}], opt_out=True)
+    with pytest.raises(ValueError, match="no attribute's name may hold ':'"):
+        _model([{"name": "a:b", "low": 0.0, "high": 1.0}, *ABC], [("A", "B")])
