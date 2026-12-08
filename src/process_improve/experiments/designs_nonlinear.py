@@ -108,13 +108,18 @@ _TINY = 1e-20
 _PROBE_POWER = 4
 #: The largest condition number of a scaled information matrix whose parameters all count as estimable.
 _MAX_CONDITION = 1e12
-#: The fit stops when the step's predicted fall in the deviance is this fraction of the response's variance (1 for a
-#: binomial or Poisson response): the relative offset criterion of Bates and Watts (1988), squared, at 1e-8.
-_FIT_TOLERANCE = 1e-16
-_MAX_ITERATIONS = 200
-_HALVINGS = 40
-#: A fitted probability or count mean this near its limit says the estimates have no finite value.
-_EDGE = 1e-10
+#: The fit stops when the relative offset of Bates and Watts (1988), the step's predicted fall in the deviance over
+#: the parameters and the deviance per degree of freedom, square rooted, is below this.
+_OFFSET = 1e-6
+_MAX_ITERATIONS = 1000
+#: Marquardt's damping of a step: where it starts, and where no step lowers the deviance by more than rounding.
+_DAMPING = 1e-3
+_MOST_DAMPING = 1e16
+#: Once the fit has stopped, this many more steps show whether a mean is still heading for the edge of what the
+#: response allows, and so whether the estimates run off to infinity.
+_PROBE_STEPS = 10
+#: A fitted probability or count mean this near its limit is at it, to rounding (10 times the machine precision).
+_EDGE = 10 * float(np.finfo(float).eps)
 
 _Mean = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
@@ -131,6 +136,7 @@ class _Problem:
     mean: _Mean
     response: str
     complex_step: bool = False
+    scale: np.ndarray | None = None  # the size of each parameter for its derivative's step; else its largest value
 
     def gradients(self, coded: np.ndarray) -> np.ndarray:
         """Return, per setting and parameter value, the mean's derivatives over the square root of the variance.
@@ -153,7 +159,7 @@ class _Problem:
         amount, has no subtraction and so no rounding error. Central differences serve a model that does not
         take complex numbers.
         """
-        size = np.abs(self.values).max(axis=0)
+        size = np.abs(self.values).max(axis=0) if self.scale is None else self.scale.copy()
         size[size == 0.0] = 1.0
         slopes = np.empty((len(settings), len(self.values), len(self.parameters)))
         for j in range(len(self.parameters)):
@@ -348,8 +354,10 @@ def fit_nonlinear(
 ) -> dict[str, Any]:
     r"""Fit a nonlinear model to the runs by maximum likelihood, ready to add runs with :func:`nonlinear_design`.
 
-    The fit is Fisher scoring with step halving: Gauss-Newton for a normal response, and iteratively
-    reweighted least squares for a binomial or Poisson one, with the model's mean in place of a link.
+    The fit is Fisher scoring with Marquardt's damping: Gauss-Newton for a normal response, and
+    iteratively reweighted least squares for a binomial or Poisson one, with the model's mean in place
+    of a link. It stops when the step left is 1e-6 of the estimates' standard errors (the relative
+    offset of Bates and Watts).
 
     Parameters
     ----------
@@ -399,8 +407,10 @@ def fit_nonlinear(
         finite or outside what the response allows, too few runs (a normal response needs one more
         run than parameters, to estimate its variance), a start that gives a mean the response
         cannot have, runs that cannot tell the parameters apart, a fit that does not converge, or
-        estimates that run off to infinity (a fitted probability or count mean of almost 0, or a
-        probability of almost 1).
+        estimates that run off to infinity, where the fitted mean keeps moving towards the edge of
+        what the response can have (a probability of 0 or 1, or a count mean of 0).
+    TypeError
+        If ``runs`` is not a ``DataFrame``.
 
     References
     ----------
@@ -428,21 +438,25 @@ def fit_nonlinear(
         raise ValueError(
             "start is a mapping from each parameter's name to a finite number: the value the fit starts from."
         )
+    if not isinstance(runs, pd.DataFrame):
+        raise TypeError("runs is a DataFrame of the runs that are made, with a column per factor and the response.")
     parameters = [str(name) for name in start]
     problem = _problem(model, factors, parameters, np.array([[float(v) for v in start.values()]]), response)
     settings = _fixed_settings(runs, problem.factors, "runs")
     observed = _observed(runs, response_column, response, len(parameters))
-    estimates, information, deviance = _scored(problem, settings, observed)
+    estimates, deviance = _scored(problem, settings, observed)
     fitted = problem.mean(settings, estimates[None, :])[:, 0]
-    margin = np.minimum(fitted, 1.0 - fitted) if response == "binomial" else fitted
-    edge = int(margin.argmin())
-    if response != "normal" and margin[edge] < _EDGE:
+    if response != "normal" and _runs_off(problem, settings, observed, estimates, deviance):
+        edge = int(_margin(response, fitted).argmin())
         raise ValueError(
-            f"The fit gives a mean of {fitted[edge]:g} at run {runs.index[edge]!r}, at the edge "
-            f"of what a {response} response can have: the estimates run off to infinity, as when the factors "
-            "separate the successes from the failures, or the counts are all 0 at some runs. Add runs where the "
-            "response changes, or fit a model with fewer parameters."
+            f"The fit takes the mean at run {runs.index[edge]!r} to {fitted[edge]:g}, towards the edge of what a "
+            f"{response} response can have, and does not settle: the estimates run off to infinity, or to where "
+            "the model gives a mean the response cannot have. The factors may separate the successes from the "
+            "failures, or the counts may be 0 where the model can make the mean 0. Add runs where the response "
+            "changes, or fit a model with fewer parameters."
         )
+    information = _scoring(problem, settings, observed, estimates)[0]
+    _check_estimable(information[None], parameters)
 
     normal = response == "normal"
     variance = deviance / (len(observed) - len(parameters)) if normal else 1.0
@@ -647,7 +661,10 @@ def _observed(runs: pd.DataFrame, column: str, response: str, n_parameters: int)
     """Return the response at each run, checked against what the response allows."""
     if column not in runs.columns:
         raise ValueError(f"runs has no column {column!r} for the response.")
-    observed = runs[column].to_numpy(dtype=float)
+    try:
+        observed = runs[column].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError(f"The response {column!r} holds values that are not numbers.") from None
     valid = np.isfinite(observed)
     needs = "finite numbers"
     if response == "binomial":
@@ -682,12 +699,13 @@ def _deviance(problem: _Problem, settings: np.ndarray, observed: np.ndarray, val
     return float(2.0 * terms.sum())
 
 
-def _scored(problem: _Problem, settings: np.ndarray, observed: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
-    """Return the estimates, their information matrix and the deviance, by Fisher scoring with step halving.
+def _scored(problem: _Problem, settings: np.ndarray, observed: np.ndarray) -> tuple[np.ndarray, float]:
+    """Return the estimates and the deviance, by Fisher scoring with Marquardt's damping.
 
-    The step solves the information matrix against the score, both at the current values. Halving it until the
-    deviance falls keeps every step downhill: the information matrix is positive definite, so the step is a descent
-    direction, and a step of which no part lowers the deviance is one that rounding hides.
+    It stops when the relative offset of Bates and Watts (1988) is below ``_OFFSET``, or when no step lowers the
+    deviance by more than rounding. The undamped step solves the information matrix against the score, and its
+    predicted fall in the deviance, over the parameters and the deviance per degree of freedom, is the offset
+    squared.
     """
     values = problem.values[0]
     deviance = _deviance(problem, settings, observed, values)
@@ -696,27 +714,84 @@ def _scored(problem: _Problem, settings: np.ndarray, observed: np.ndarray) -> tu
             "The model gives a mean that is not finite, or not one the response can have, at a run with the start "
             "values. Change start."
         )
-    dof = len(observed) - len(values)
+    per_dof = len(values) / max(len(observed) - len(values), 1)
+    damping = _DAMPING
     for _ in range(_MAX_ITERATIONS):
-        at = replace(problem, values=values[None, :])
-        mean = at.mean(settings, at.values)[:, 0]
-        slopes = at.slopes(settings)[:, 0, :]
-        variance = RESPONSES[problem.response](mean)
-        information = slopes.T @ (slopes / variance[:, None])
-        _check_estimable(information[None], problem.parameters)
-        step = np.linalg.solve(information, slopes.T @ ((observed - mean) / variance))
-        decrease = step @ information @ step
-        if decrease <= _FIT_TOLERANCE * (deviance / dof if problem.response == "normal" else 1.0):
-            return values, information, deviance
-        for _ in range(_HALVINGS):
-            moved = _deviance(problem, settings, observed, values + step)
-            if moved < deviance:
-                break
-            step = step / 2.0
-        else:
-            return values, information, deviance  # no part of the step lowers the deviance: a minimum, to rounding
-        values, deviance = values + step, moved
+        information, score = scoring = _scoring(problem, settings, observed, values)
+        if score @ np.linalg.lstsq(information, score, rcond=None)[0] <= _OFFSET**2 * per_dof * deviance:
+            return values, deviance
+        taken = _step(problem, settings, observed, values, deviance, damping, scoring)
+        if taken is None:
+            return values, deviance
+        values, deviance, damping = taken
     raise ValueError(f"The fit did not converge in {_MAX_ITERATIONS} steps. Start nearer the estimates.")
+
+
+def _scoring(
+    problem: _Problem, settings: np.ndarray, observed: np.ndarray, values: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the information matrix and the score at one set of parameter values.
+
+    A central difference steps each parameter by a fraction of the larger of its value and its start, so that an
+    estimate near 0 is not differenced over a step too small to survive rounding.
+    """
+    at = replace(problem, values=values[None, :], scale=np.maximum(np.abs(values), np.abs(problem.values[0])))
+    mean = at.mean(settings, at.values)[:, 0]
+    slopes = at.slopes(settings)[:, 0, :]
+    variance = RESPONSES[problem.response](mean)
+    return slopes.T @ (slopes / variance[:, None]), slopes.T @ ((observed - mean) / variance)
+
+
+def _step(
+    problem: _Problem,
+    settings: np.ndarray,
+    observed: np.ndarray,
+    values: np.ndarray,
+    deviance: float,
+    damping: float,
+    scoring: tuple[np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, float, float] | None:
+    """Take one step that lowers the deviance: the new values, deviance and damping, or ``None`` if none does.
+
+    ``scoring`` is the information matrix and the score at ``values``. The information matrix's diagonal is
+    raised by ``damping`` times itself, ten times more until the step lowers the deviance; after a step that does,
+    the damping falls tenfold. Far from the estimates the steps are short and follow the score; near them they are
+    Fisher scoring's own.
+    """
+    information, score = scoring
+    while damping <= _MOST_DAMPING:
+        step = np.linalg.lstsq(information + damping * np.diag(np.diag(information)), score, rcond=None)[0]
+        moved = _deviance(problem, settings, observed, values + step)
+        if moved < deviance:
+            return values + step, moved, damping / 10.0
+        damping = 10.0 * max(damping, _DAMPING)
+    return None
+
+
+def _margin(response: str, mean: np.ndarray) -> np.ndarray:
+    """Return how far each mean is from the edge of what the response can have."""
+    return np.minimum(mean, 1.0 - mean) if response == "binomial" else mean
+
+
+def _runs_off(
+    problem: _Problem, settings: np.ndarray, observed: np.ndarray, values: np.ndarray, deviance: float
+) -> bool:
+    """Say whether the estimates run off to infinity: a mean at the edge, or one that more steps take closer to it.
+
+    At a finite estimate the steps after the fit stops change nothing; when the estimates have no finite value they
+    move the nearest mean on towards its limit, by a constant factor a step.
+    """
+    nearest = _margin(problem.response, problem.mean(settings, values[None, :])[:, 0]).min()
+    damping = 0.0  # undamped first: along the direction that runs off, the information is all but singular
+    for _ in range(_PROBE_STEPS):
+        taken = _step(
+            problem, settings, observed, values, deviance, damping, _scoring(problem, settings, observed, values)
+        )
+        if taken is None:
+            break
+        values, deviance, damping = taken
+    after = _margin(problem.response, problem.mean(settings, values[None, :])[:, 0]).min()
+    return bool(nearest < _EDGE or after < nearest / 10.0)
 
 
 def _check_n_runs(n_runs: int, n_fixed: int, n_parameters: int) -> int:
