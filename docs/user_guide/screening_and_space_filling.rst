@@ -114,10 +114,12 @@ one 3-level and five 2-level factors in 12 runs have a bound of zero and no arra
 ``process_improve.experiments.designs_main_effects`` give the measure for every pair of
 columns of any design, and the bound for any set of level counts.
 
-- **The number of runs** is a multiple of every factor's level count, so that each
-  factor uses its levels equally often, and at least the number of parameters of the
-  main-effects model. Without ``budget`` it is the fewest runs in which the factors
-  can be orthogonal. Another number is refused, with the nearest that can be used.
+- **The number of runs** is at least the number of parameters of the main-effects
+  model. Without ``budget`` it is the fewest runs in which the factors can be
+  orthogonal. When it is no multiple of a factor's level count, that factor uses its
+  levels as equally often as it can, its first levels one run more than the others, and
+  the bound and the search allow for that: one 3-level and three 2-level factors in 10
+  runs reach the bound.
 - **Arrays that are built, not searched.** A stored array of that size, or a Hadamard
   matrix for two-level factors, is used when it holds the factors. Otherwise an array
   is built when one here fits: a difference scheme developed into one ``r``-level and

@@ -61,18 +61,21 @@ def is_orthogonal(coded: np.ndarray) -> bool:
 
 
 def weighted_agreement(levels: np.ndarray) -> np.ndarray:
-    """Return delta from its definition: for each two runs, the level counts of the factors they agree on."""
-    n_levels = levels.max(axis=0) + 1
+    """Return delta from its definition, for each two runs (a run and itself too).
+
+    It is the sum, over the factors they agree on, of ``n`` over the number of runs at their level: the level
+    count, for a balanced column.
+    """
     n = len(levels)
-    delta = np.zeros((n, n), dtype=np.int64)
-    for i, j in itertools.permutations(range(n), 2):
-        delta[i, j] = sum(n_levels[k] for k in range(levels.shape[1]) if levels[i, k] == levels[j, k])
+    delta = np.zeros((n, n))
+    for i, j in itertools.product(range(n), repeat=2):
+        delta[i, j] = sum(n / np.sum(column == column[i]) for column in levels.T if column[i] == column[j])
     return delta
 
 
 def random_balanced(n: int, n_levels: list[int], rng: np.random.Generator) -> np.ndarray:
-    """Return ``n`` runs in which each column uses its levels equally often, in random order."""
-    return np.column_stack([rng.permutation(np.repeat(np.arange(count), n // count)) for count in n_levels])
+    """Return ``n`` runs in which each column uses its levels as equally often as it can, in random order."""
+    return np.column_stack([rng.permutation(np.sort(np.arange(n) % count)) for count in n_levels])
 
 
 def least_chi_square_of_a_pair(n: int, s: int, t: int) -> float:
@@ -133,10 +136,21 @@ def test_the_chi_square_takes_a_table_of_runs(design):
 
 
 @pytest.mark.parametrize(
-    ("n", "n_levels"), [(12, [3, 2, 2, 2]), (12, [4, 3, 2, 2]), (24, [6, 4, 3, 2, 2]), (18, [3, 3, 3, 2])]
+    ("n", "n_levels"),
+    [
+        (12, [3, 2, 2, 2]),
+        (12, [4, 3, 2, 2]),
+        (24, [6, 4, 3, 2, 2]),
+        (18, [3, 3, 3, 2]),
+        (10, [4, 3, 2]),
+        (7, [3, 2, 2]),
+    ],
 )
 def test_j2_above_its_bound_is_the_runs_times_the_chi_square(n, n_levels):
-    """The identity the search rests on, for random balanced columns, with delta from its definition."""
+    """The identity the search rests on, for random columns, with delta from its definition.
+
+    The last two sizes are no multiple of some level counts, so those columns use their levels unequally.
+    """
     rng = np.random.default_rng(n)
     for _ in range(5):
         levels = random_balanced(n, n_levels, rng)
@@ -149,6 +163,16 @@ def test_j2_is_at_its_bound_for_an_orthogonal_array():
     assert _j2_excess(weighted_agreement(full), [4, 3, 2]) == 0
 
 
+def cost_of(delta: np.ndarray, column: np.ndarray) -> float:
+    """Return the cost of a column from its definition.
+
+    It is the sum, over the pairs of runs at one of its levels (a run and itself too), of the weight of that
+    level times the pair's agreement on the other columns.
+    """
+    weight = len(column) / np.bincount(column)[column]
+    return float((delta * (column[:, None] == column[None, :]) * weight[:, None]).sum())
+
+
 @pytest.mark.parametrize(
     ("n", "n_levels"), [(12, [4, 3, 2, 2]), (18, [6, 3, 2]), (24, [6, 4, 3, 2]), (30, [5, 3, 2, 2])]
 )
@@ -158,12 +182,10 @@ def test_a_columns_cost_is_its_least_plus_its_chi_squares(n, n_levels):
     levels = random_balanced(n, n_levels, rng)
     chi_square = pairwise_chi_square(levels)
     for j, count in enumerate(n_levels):
-        column = levels[:, j]
-        others = weighted_agreement(np.delete(levels, j, axis=1))
-        cost = int((others * (column[:, None] == column[None, :]))[~np.eye(n, dtype=bool)].sum())
+        cost = cost_of(weighted_agreement(np.delete(levels, j, axis=1)), levels[:, j])
         least = sum(least_chi_square_of_a_pair(n, count, other) for k, other in enumerate(n_levels) if k != j)
-        above = n / count * (chi_square[j].sum() - least)
-        assert cost - _least_cost(n, n_levels, j) == pytest.approx(above, abs=1e-9)
+        above = n * (chi_square[j].sum() - least)
+        assert cost - _least_cost(n, n_levels, j) == pytest.approx(above, abs=1e-6)
         assert above >= -1e-9
 
 
@@ -186,38 +208,86 @@ def test_no_two_columns_of_six_runs_go_under_the_least_chi_square():
 
 
 def test_the_agreement_of_a_column():
-    assert _agreement(np.array([0, 1, 0, 2])).tolist() == [[0, 0, 1, 0], [0, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]]
+    """Two runs at level 0 of four, two at each of levels 1 and 2 alone: weights 4/2 and 4/1, a run with itself too."""
+    assert _agreement(np.array([0, 1, 0, 2]), 3).tolist() == [[2, 0, 2, 0], [0, 4, 0, 0], [2, 0, 2, 0], [0, 0, 0, 4]]
 
 
-def test_an_interchange_lowers_the_cost_and_none_is_left():
-    """The cost from its definition; no interchange of two runs lowers it at the end; J2 has not risen."""
+@pytest.mark.parametrize(
+    ("n", "others", "count"), [(12, [3, 2, 2], 2), (10, [3, 4, 2], 3), (11, [2, 3], 4)], ids=["balanced", "10", "11"]
+)
+def test_an_interchange_lowers_the_cost_and_none_is_left(n, others, count):
+    """The cost from its definition; no interchange of two runs lowers it at the end; J2 falls with it.
+
+    In 10 and 11 runs the columns use their levels unequally, so the weights differ from level to level.
+    """
     rng = np.random.default_rng(3)
-    n, others, count = 12, [3, 2, 2], 2
     levels = random_balanced(n, others, rng)
     delta = weighted_agreement(levels)
-    start = rng.permutation(np.repeat(np.arange(count), n // count))
+    start = rng.permutation(np.sort(np.arange(n) % count))
 
-    def cost(column: np.ndarray) -> int:
-        return int((delta * (column[:, None] == column[None, :]))[~np.eye(n, dtype=bool)].sum())
-
-    def excess(column: np.ndarray) -> int:
+    def excess(column: np.ndarray) -> float:
         return _j2_excess(weighted_agreement(np.column_stack([levels, column])), [*others, count])
 
     column, reported = _interchanged(delta, start, count)
-    assert reported == cost(column) <= cost(start)
+    assert reported == pytest.approx(cost_of(delta, column))
+    assert cost_of(delta, column) <= cost_of(delta, start)
     assert sorted(column) == sorted(start)
-    assert excess(column) <= excess(start)
-    # J2 moves with the cost: by the column's level count times the change in cost
-    assert excess(start) - excess(column) == count * (cost(start) - cost(column))
+    # J2 moves with the cost: the excess, half of J2 less its bound, by the change in cost
+    assert excess(start) - excess(column) == pytest.approx(cost_of(delta, start) - cost_of(delta, column))
     for a, b in itertools.combinations(range(n), 2):
         swapped = column.copy()
         swapped[[a, b]] = swapped[[b, a]]
-        assert cost(swapped) >= cost(column)
+        assert cost_of(delta, swapped) >= cost_of(delta, column) - 1e-9
 
 
 # ---------------------------------------------------------------------------
 # The number of runs
 # ---------------------------------------------------------------------------
+
+
+def columns_of(n: int, t: int) -> list[np.ndarray]:
+    """Return every column of ``n`` runs with as many runs at each of ``t`` levels as ``np.arange(n) % t`` has."""
+    counts = np.bincount(np.arange(n) % t)
+    columns = [np.zeros(n, dtype=np.int64)]
+    for level in range(1, t):
+        grown = []
+        for column in columns:
+            for runs in itertools.combinations(np.flatnonzero(column == 0), counts[level]):
+                placed = column.copy()
+                placed[list(runs)] = level
+                grown.append(placed)
+        columns = grown
+    return columns
+
+
+@pytest.mark.parametrize(("n", "s", "t"), [(5, 3, 2), (7, 2, 2), (7, 3, 3), (10, 3, 2), (10, 4, 3), (11, 3, 2)])
+def test_the_bound_is_the_least_chi_square_of_columns_that_use_their_levels_unequally(n, s, t):
+    """Every arrangement of the second column beside the first: the least chi-square is the bound (#1594).
+
+    Each column puts its runs at its levels as equally as it can, the first levels one run more.
+    """
+    first = np.sort(np.arange(n) % s)
+    found = min(pairwise_chi_square(np.column_stack([first, b]))[0, 1] for b in columns_of(n, t))
+    assert found == pytest.approx(least_chi_square(n, [s, t]), abs=1e-12)
+    assert found > 0
+
+
+@pytest.mark.parametrize(
+    ("n_levels", "n_runs"), [([3, 2], 5), ([3, 2, 2], 7), ([4, 3, 2, 2], 10), ([6, 2, 2, 2], 15), ([3, 3, 3, 3], 10)]
+)
+def test_runs_that_are_no_multiple_of_the_level_counts_give_the_nearest_design_to_orthogonal(n_levels, n_runs):
+    """Each factor uses its levels as equally often as the runs allow, and the design reaches the bound (#1594).
+
+    Before, a number of runs that was no multiple of every level count was refused.
+    """
+    coded, metadata = main_effects_plan(factors_of(n_levels), n_runs, random_state=0)
+    assert len(coded) == n_runs
+    for column, count in zip(levels_of(coded).T, n_levels, strict=True):
+        runs = np.bincount(column, minlength=count)
+        assert runs.max() - runs.min() == (n_runs % count > 0)
+    assert metadata["chi_square"] == pytest.approx(np.triu(pairwise_chi_square(coded)).sum())
+    assert metadata["chi_square"] == pytest.approx(metadata["chi_square_lower_bound"], abs=1e-9)
+    assert metadata["chi_square_lower_bound"] > 0
 
 
 @pytest.mark.parametrize(
@@ -584,17 +654,22 @@ def test_the_tool_makes_the_design():
 @pytest.mark.parametrize(
     ("budget", "said"),
     [
-        (10, "multiple of 12 runs.*at least 8 runs.*Got 10; the nearest it can be is 12"),
-        (30, "Got 30; the nearest it can be is 24 or 36"),
-        (6, "Got 6; the nearest it can be is 12"),
+        (6, r"at least 8 runs, one for each parameter .*; got 6\. The fewest in which they can be orthogonal are 24\."),
         (12.5, "whole number"),
         (True, "whole number"),
         (108, "No orthogonal array of 108 runs .* the search is made for up to 100 runs"),
     ],
 )
-def test_a_number_of_runs_that_cannot_be_used_is_refused_with_the_nearest(budget, said):
+def test_a_number_of_runs_that_cannot_be_used_is_refused(budget, said):
     with pytest.raises(ValueError, match=said):
         main_effects_plan(factors_of([4, 3, 2, 2]), budget)
+
+
+def test_fewer_runs_than_parameters_are_refused():
+    with pytest.raises(
+        ValueError, match=r"at least 12 runs.*got 8\. The fewest in which they can be orthogonal are 12"
+    ):
+        generate_design(factors_of([2] * 11), design_type=TYPE, budget=8)
 
 
 @pytest.mark.parametrize(
@@ -606,11 +681,6 @@ def test_an_array_of_more_runs_than_the_search_takes_is_used(n_levels, n_runs, c
     """The 100-run limit is the search's: a Hadamard or built array of more runs is returned."""
     design, metadata = main_effects_plan(factors_of(n_levels), n_runs)
     assert (len(design), metadata["construction"], metadata["orthogonal"]) == (n_runs or 256, construction, True)
-
-
-def test_fewer_runs_than_parameters_are_refused():
-    with pytest.raises(ValueError, match=r"at least 12 runs.*Got 8; the nearest it can be is 12"):
-        generate_design(factors_of([2] * 11), design_type=TYPE, budget=8)
 
 
 def test_a_mixture_component_is_refused():
