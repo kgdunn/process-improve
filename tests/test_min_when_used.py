@@ -175,6 +175,14 @@ class TestDesigns:
         assert used.max() == 1
         assert used.min() == 0
 
+    @pytest.mark.parametrize("design_type", ["sobol", "halton"])
+    def test_a_sequence_repeats_no_run_where_every_factor_is_left_out(self, design_type: str) -> None:
+        """A quarter of the sequence maps to (0, 0) when both factors can be left out; that run is kept once."""
+        runs = generate_design(FACTORS[:2], design_type=design_type, budget=16, random_state=1).design_actual
+        runs = runs[["A", "B"]]
+        assert not runs.duplicated().any()
+        assert (runs == 0).all(axis=1).sum() == 1
+
 
 class TestRegion:
     def test_a_trace_is_outside_the_region(self) -> None:

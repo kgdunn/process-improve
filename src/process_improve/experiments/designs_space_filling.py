@@ -30,9 +30,10 @@ Eleven methods, in two groups:
 
   - ``"sobol"`` and ``"halton"``: scrambled low-discrepancy sequences. In a
     constrained region the sequence is mapped to the region (onto the simplex for a
-    mixture) and its infeasible points are skipped, keeping the order of the rest. A
-    factor with a ``min_when_used``, or one a ``count_nonzero`` limit counts, is left out
-    for the lower half of its axis, so in about half the runs before the constraints act.
+    mixture) and its infeasible points, and any it repeats, are skipped, keeping the order
+    of the rest. In a box, a factor with a ``min_when_used``, or one a ``count_nonzero``
+    limit counts, is left out for the lower half of its axis, so in about half the runs
+    before the constraints act.
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
     smallest distance between runs.
@@ -222,20 +223,23 @@ def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.rando
     dim = k - 1 if region.kind == "mixture" else k
     engine = (qmc.Sobol if method == "sobol" else qmc.Halton)(d=dim, rng=rng)
     low = np.array([b[0] for b in region.bounds])
-    kept: list[np.ndarray] = []
+    points = np.empty((0, k))
     size = int(2 ** np.ceil(np.log2(max(n, 64))))
-    while (found := sum(len(p) for p in kept)) < n:
+    while len(points) < n:
         if engine.num_generated + size > _MAX_SEQUENCE_DRAWS:
             raise ValueError(
-                f"Only {found} of the first {engine.num_generated} {method} points fall inside the region, "
-                f"short of the {n} runs asked for: the region is too small a part of the factor space for a "
-                "sequence. Use method='maximin', which samples the region directly."
+                f"Only {len(points)} different runs of the first {engine.num_generated} {method} points fall inside "
+                f"the region, short of the {n} runs asked for: the region is too small a part of the factor space "
+                "for a sequence. Use method='maximin', which samples the region directly."
             )
         u = engine.random_base2(int(np.log2(size))) if method == "sobol" else engine.random(size)
-        points = low + (1.0 - low.sum()) * _to_simplex(u) if region.kind == "mixture" else _to_box(u, region)
-        kept.append(points[region.feasible(points)])
+        drawn = low + (1.0 - low.sum()) * _to_simplex(u) if region.kind == "mixture" else _to_box(u, region)
+        # A gap sends a lump of the sequence to the corner where every factor is left out. A run repeated
+        # adds nothing to a design that fills the space, so only the first of each is kept.
+        points = np.vstack([points, drawn[region.feasible(drawn)]])
+        points = points[np.sort(np.unique(points, axis=0, return_index=True)[1])]
         size = engine.num_generated  # double the total each round
-    return np.vstack(kept)[:n]
+    return points[:n]
 
 
 def smallest_distance(new: np.ndarray, fixed: np.ndarray) -> float:
