@@ -25,6 +25,7 @@ from process_improve.experiments import (
     generate_design,
     optimize_responses,
     pooled_pure_error,
+    reference_catalogue,
     stationary_point_region,
     surface_checks,
     third_order_contrasts,
@@ -508,7 +509,7 @@ class TestFitCanonicalForm:
             status, message = 0, "the limit on evaluations was reached"
 
         monkeypatch.setattr(surface_checks.optimize, "least_squares", lambda *_args, **_kwargs: Stopped())
-        with pytest.raises(ValueError, match="did not converge: the limit on evaluations"):
+        with pytest.raises(ValueError, match="did not converge from any start"):
             fit_canonical_form(_REACTOR, "y", _XYZ)
 
     def test_a_rising_ridge_without_a_slope_has_no_direction(self) -> None:
@@ -518,6 +519,74 @@ class TestFitCanonicalForm:
         )
         assert form["slope"] == 0
         assert form["slope_direction"] is None
+
+    def test_a_response_without_noise_has_no_f_test_and_no_negative_sum_of_squares(self) -> None:
+        grid = pd.DataFrame(list(itertools.product((-1.0, 0.0, 1.0), repeat=2)), columns=["x1", "x2"])
+        for y in (10 + 2 * grid.x1**2, 10 - 2 * (grid.x1 + grid.x2) ** 2):
+            fit = fit_canonical_form(grid.assign(y=y), "y", ["x1", "x2"])
+            assert all(row["sum_sq"] >= 0 for row in fit["anova"].values())
+            assert fit["anova"]["canonical_form"]["f"] is None  # tested against no error at all
+            assert fit["anova"]["remainder"]["f"] is None
+
+    def test_a_flat_valley_still_converges(self) -> None:
+        # scipy's default budget ran out here with the fit already at its minimum
+        y = [56.0366, 41.8773, 50.2562, 46.3543, 44.877, 43.9828, 35.5569, 44.918, 54.7727, 44.1888, 52.1874]
+        y += [48.1123, 39.6081, 35.5693, 50.0008, 50.0095, 50.0123]
+        fit = fit_canonical_form(_CCD3.assign(y=y), "y", _XYZ, curved_axes=2, rising=True)
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(1.7008138, rel=1e-6)
+
+    def test_the_search_starts_from_each_axis_of_the_second_order_fit(self) -> None:
+        # From the largest eigenvalue's axis, x1, the search starts where the residual is largest, and stays.
+        ccd = pd.DataFrame(
+            [(-1, -1), (1, -1), (-1, 1), (1, 1), (-_A, 0), (_A, 0), (0, -_A), (0, _A), (0, 0), (0, 0), (0, 0)],
+            columns=["x1", "x2"],
+        )
+        fit = fit_canonical_form(ccd.assign(y=-3 * ccd.x1**2 - 2.9 * ccd.x2**2 + 5 * ccd.x2), "y", ["x1", "x2"])
+        assert fit["axes"][0]["coefficients"] == pytest.approx({"x1": 0.0, "x2": 1.0}, abs=1e-6)
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(50.82, abs=0.01)
+
+    def test_two_starts_that_end_at_one_minimum_give_it_once(self) -> None:
+        # The second start, the plane that fits best as it stands, ends where the first does: the first is kept.
+        y = 50 - 3 * (_CCD3.x1 - 0.2) ** 2 - 2.8 * _CCD3.x2**2 + np.random.default_rng(8).normal(0, 1, len(_CCD3))
+        fit = fit_canonical_form(_CCD3.assign(y=y), "y", _XYZ)
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(136.58212, abs=1e-5)
+
+    @pytest.mark.dataset
+    def test_example_11_3_moves_the_plane_off_the_second_order_fits_axis(self) -> None:
+        # Box and Draper's Example 11.3: from the second-order fit's axis the residual would be 48.73
+        entry = next(
+            e for _, e, _, _ in reference_catalogue._each_check("box-draper-2007") if "planar-ridge" in e["name"]
+        )
+        settings, responses = reference_catalogue._coded_runs(entry, None)
+        runs = settings.assign(y=responses.iloc[:, 0].to_numpy(dtype=float))
+        fit = fit_canonical_form(runs, "y", list(settings.columns))
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(44.820, abs=1e-3)
+        assert fit["eigenvalues"] == pytest.approx([-3.7593], abs=1e-4)
+
+    def test_the_units_of_the_response_do_not_decide_whether_it_curves(self) -> None:
+        y = 50 - 3 * (_CCD3.x1 - 0.2) ** 2 + 0.01 * np.random.default_rng(3).normal(size=len(_CCD3))
+        fits = [fit_canonical_form(_CCD3.assign(y=y * scale), "y", _XYZ) for scale in (1.0, 1e-9)]
+        assert fits[1]["eigenvalues"][0] == pytest.approx(fits[0]["eigenvalues"][0] * 1e-9)
+
+    def test_curved_axes_may_be_a_numpy_integer(self) -> None:
+        runs = _CCD3.assign(y=60 - 3 * (_on(_CURVED) - 0.4) ** 2)
+        assert fit_canonical_form(runs, "y", _XYZ, np.int64(1))["n_parameters"] == 5
+
+    def test_an_axis_whose_two_largest_entries_tie_takes_the_first_as_positive(self) -> None:
+        across = (_CCD3.x2 - _CCD3.x1) / 2**0.5
+        for nudge in (0.0, 1e-13):
+            fit = fit_canonical_form(_CCD3.assign(y=50 - 2 * (across - 0.2) ** 2 + nudge * _CCD3.x1**2), "y", _XYZ)
+            assert _coefficients(fit["axes"][0]) == pytest.approx([0.5**0.5, -(0.5**0.5), 0.0], abs=1e-9)
+            assert fit["axes"][0]["constant"] == pytest.approx(0.2)  # x1 - x2 = -(x2 - x1)
+
+    def test_a_block_category_without_runs_changes_nothing(self) -> None:
+        unused = _REACTOR.assign(Block=pd.Categorical(_REACTOR.Block, categories=[1, 2, 3, 4, 5]))
+        fit, plain = (fit_canonical_form(t, "y", _XYZ, rising=True) for t in (unused, _REACTOR))
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(plain["anova"]["residual"]["sum_sq"])
+
+    def test_a_factor_named_twice_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="named twice"):
+            fit_canonical_form(_REACTOR, "y", ["x1", "x1", "x2"])
 
 
 def test_the_examples_in_the_docstrings_print_what_they_show() -> None:

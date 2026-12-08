@@ -221339,7 +221339,7 @@
      "check": {
       "kind": "canonical_fit",
       "key": "anova.remainder.sum_sq",
-      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2. The second-degree fit's 380.2 agrees.",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2. The second-degree fit's 380.2 has its own entry, where least squares gives 380.285.",
       "cause": "unexplained"
      }
     },
@@ -224306,7 +224306,7 @@
       "kind": "canonical_fit",
       "rising": true,
       "key": "stationary_response",
-      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
       "cause": "method"
      }
     },
@@ -224368,7 +224368,7 @@
       "kind": "canonical_fit",
       "rising": true,
       "key": "axes.0.constant",
-      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
       "cause": "method"
      }
     },
@@ -224385,7 +224385,7 @@
       "kind": "canonical_fit",
       "rising": true,
       "key": "slope",
-      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
       "cause": "method"
      }
     },
@@ -224404,7 +224404,7 @@
        "rising": true,
        "key": "slope_direction.x1",
        "printed": "0.683",
-       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
        "cause": "method"
       },
       {
@@ -224412,7 +224412,7 @@
        "rising": true,
        "key": "slope_direction.x2",
        "printed": "0.597",
-       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
        "cause": "method"
       },
       {
@@ -224420,7 +224420,7 @@
        "rising": true,
        "key": "slope_direction.x3",
        "printed": "0.420",
-       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives the book's 54.07, 6.924 and (0.683, 0.597, 0.420); the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). The residual sum of squares is 106.45 either way.",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
        "cause": "method"
       }
      ]
@@ -224438,7 +224438,7 @@
       "kind": "canonical_fit",
       "rising": true,
       "key": "anova.canonical_form.sum_sq",
-      "disagreement": "Rounding: the fit gives 2965.47, which the book cuts to one decimal; its parameters (11.4.15) give the same residual sum of squares, 106.45.",
+      "disagreement": "Rounding: the fit gives 2965.47, which the book cuts to one decimal; its parameters (11.4.15) give the same residual sum of squares, 77.62 with the blocks fitted.",
       "cause": "source_rounding"
      }
     },
