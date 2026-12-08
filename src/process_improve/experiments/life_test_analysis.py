@@ -16,6 +16,15 @@ contributes :math:`\ln S(z)` at its own censoring time. Each unit may stop at it
 The standard errors are from the observed information, the negative second derivatives of the
 log-likelihood at the estimates. The intervals of the life at use, of ``sigma`` and of a quantile
 of life are taken on the logarithm and carried back, so they stay positive.
+
+The likelihood-ratio interval of a quantity holds each value at which the log-likelihood, maximised
+over the other coefficients with the quantity held there, is within :math:`\chi^2_{1}(c) / 2` of its
+maximum, for the confidence level :math:`c` (Meeker and Escobar 1998, section 8.3). With few
+failures it is more accurate than the large-sample interval, and it need not be symmetric.
+
+References
+----------
+Meeker, W. Q. and Escobar, L. A. (1998), Statistical Methods for Reliability Data, Wiley.
 """
 
 from __future__ import annotations
@@ -26,7 +35,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
+from scipy import stats
+from scipy.optimize import brentq, minimize
 from scipy.special import log_ndtr, ndtri
 
 from process_improve.experiments.designs_life_test import LIFE_DISTRIBUTIONS, _stresses, _transformed
@@ -89,10 +99,12 @@ def analyze_life_test(
     dict[str, Any]
         ``coefficients``, a DataFrame with a row for ``life_at_use``, each stress and ``sigma``, as
         :func:`~process_improve.experiments.accelerated_life_test_plan` names its planning values,
-        and the columns ``estimate``, ``std_error``, ``ci_low`` and ``ci_high``; ``quantile_at_use``,
-        the ``quantile`` of life at the use conditions with its ``estimate``, ``ci_low``, ``ci_high``
-        and ``precision_factor`` (the interval runs from the estimate divided by it to the estimate
-        times it); ``covariance``, of the logarithm of the life at use, each stress's coefficient and
+        and the columns ``estimate``, ``std_error``, ``ci_low`` and ``ci_high`` (the large-sample
+        interval) and ``likelihood_ci_low`` and ``likelihood_ci_high`` (the likelihood-ratio
+        interval); ``quantile_at_use``, the ``quantile`` of life at the use conditions with its
+        ``estimate``, ``ci_low``, ``ci_high``, ``precision_factor`` (the interval runs from the
+        estimate divided by it to the estimate times it), ``likelihood_ci_low`` and
+        ``likelihood_ci_high``; ``covariance``, of the logarithm of the life at use, each stress's coefficient and
         ``sigma``, the order of the planning module's information; ``planning_values``, the
         estimates as a dict that the next plan takes; ``log_likelihood``; ``n_units``; and
         ``n_failures``.
@@ -122,6 +134,13 @@ def analyze_life_test(
     >>> fit = analyze_life_test(data, {"temperature": {"relationship": "arrhenius", "use": 50}})
     >>> fit["coefficients"]["estimate"].round(2).to_dict()
     {'life_at_use': 10836.9, 'temperature': 0.51, 'sigma': 0.44}
+
+    With ten failures the likelihood-ratio interval of the coefficient is not symmetric: it reaches
+    further above the estimate than the large-sample one does.
+
+    >>> ends = ["ci_low", "ci_high", "likelihood_ci_low", "likelihood_ci_high"]
+    >>> fit["coefficients"].loc["temperature", ends].round(2).tolist()
+    [0.27, 0.76, 0.27, 0.83]
     """
     if not _is_number(conflevel) or not 0.0 < conflevel < 1.0:
         raise ValueError(f"conflevel must be a number between 0 and 1. Got {conflevel!r}.")
@@ -155,6 +174,7 @@ def analyze_life_test(
             "The use conditions are too far from the stresses tested for these data: the life at use, or its "
             "interval, is beyond the largest number a float holds. Test at stresses further apart, or nearer use."
         )
+    _with_likelihood_intervals(summary, theta, (x, log_time, is_failure), (distribution, quantile, conflevel))
     return summary | {
         "log_likelihood": float(log_likelihood),
         "n_units": len(log_time),
@@ -312,3 +332,97 @@ def _summary(
         "planning_values": {"life_at_use": life, "sigma": float(sigma)}
         | {name: float(b) for name, b in zip(names, coefficients, strict=True)},
     }
+
+
+#: How many times the search for an end of a likelihood-ratio interval doubles its step before it calls the end open.
+_DOUBLINGS = 12
+
+
+def _with_likelihood_intervals(
+    summary: dict[str, Any],
+    theta: np.ndarray,
+    units: tuple[np.ndarray, np.ndarray, np.ndarray],
+    settings: tuple[str, float, float],
+) -> None:
+    """Add the likelihood-ratio interval of each coefficient and of the quantile at use to ``summary``.
+
+    Each quantity is a coordinate of the coefficients with ``sigma`` on its logarithm, or, for the
+    quantile, the logarithm of the life at use moved to the quantile, ``log life + sigma * z_p``.
+    Its interval holds the values at which the profile log-likelihood is within half the chi-square
+    quantile of its maximum: each end is found by bisection, from a step of twice the large-sample
+    half-width, doubled until it crosses. An end the likelihood never falls below is infinite (zero
+    on a scale of logarithms).
+    """
+    distribution, quantile, conflevel = settings
+    x, log_time, is_failure = units
+    z_p = LIFE_DISTRIBUTIONS[distribution].quantile(quantile)
+    phi = np.r_[theta[:-1], math.log(theta[-1])]
+    peak, _, _ = _log_likelihood(theta, x, log_time, is_failure, distribution)
+    drop = float(stats.chi2.ppf(conflevel, 1)) / 2.0
+    covariance = summary["covariance"].to_numpy()
+    jacobian = np.diag(np.r_[np.ones(len(phi) - 1), 1.0 / theta[-1]])  # from the coefficients and sigma to phi
+    phi_covariance = jacobian @ covariance @ jacobian
+    names = list(summary["coefficients"].index)
+    summary["coefficients"][["likelihood_ci_low", "likelihood_ci_high"]] = np.nan
+    for index, name in enumerate(names):
+        low, high = _likelihood_ends(index, 0.0, phi, phi_covariance, (peak - drop, units, distribution))
+        on_log = name in ("life_at_use", "sigma")
+        summary["coefficients"].loc[name, ["likelihood_ci_low", "likelihood_ci_high"]] = (
+            [math.exp(low), math.exp(high)] if on_log else [low, high]
+        )
+    low, high = _likelihood_ends(0, z_p, phi, phi_covariance, (peak - drop, units, distribution))
+    summary["quantile_at_use"] |= {"likelihood_ci_low": math.exp(low), "likelihood_ci_high": math.exp(high)}
+
+
+def _likelihood_ends(
+    index: int,
+    z_p: float,
+    phi: np.ndarray,
+    covariance: np.ndarray,
+    problem: tuple[float, tuple[np.ndarray, np.ndarray, np.ndarray], str],
+) -> tuple[float, float]:
+    """Return the ends of the likelihood-ratio interval of ``phi[index] + z_p * sigma`` (z_p is 0 but for the quantile).
+
+    ``problem`` holds the log-likelihood the ends fall to, the units and the distribution.
+    """
+    floor, (x, log_time, is_failure), distribution = problem
+    contrast = np.zeros(len(phi))
+    contrast[index] = 1.0
+    others = np.arange(len(phi)) != index
+    estimate = phi[index] + z_p * math.exp(phi[-1])
+    # The large-sample variance of the quantity, in phi: sigma = exp(phi[-1]) moves it by z_p * sigma per unit.
+    contrast[-1] += z_p * math.exp(phi[-1])
+    half_width = 2.0 * math.sqrt(max(contrast @ covariance @ contrast, 1e-12))
+    # BFGS works on the free coordinates in standard errors, so a stress in rpm or in krpm is the same problem.
+    centre, error = phi[others], np.sqrt(np.diag(covariance))[others]
+    start = [np.zeros(len(centre))]
+
+    def gap(value: float) -> float:
+        """Return the profile log-likelihood at ``value`` less the floor: positive inside the interval."""
+
+        def negative(standard: np.ndarray) -> tuple[float, np.ndarray]:
+            full = np.insert(centre + error * standard, index, 0.0)
+            full[index] = value - z_p * math.exp(full[-1])
+            theta = np.r_[full[:-1], math.exp(full[-1])]
+            log_likelihood, gradient, _ = _log_likelihood(theta, x, log_time, is_failure, distribution)
+            in_phi = np.r_[gradient[:-1], theta[-1] * gradient[-1]]
+            in_phi[-1] -= z_p * theta[-1] * in_phi[index]  # sigma moves the coordinate held, to keep the quantity
+            return -log_likelihood, -error * np.delete(in_phi, index)
+
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            found = minimize(negative, start[0], jac=True, method="BFGS", options={"gtol": 1e-9})
+        start[0] = found.x  # the next value starts from this one's maximum, which lies near it
+        return -float(found.fun) - floor
+
+    ends = []
+    for sign in (-1.0, 1.0):
+        start[0] = np.zeros(len(centre))
+        inside, step = 0.0, half_width  # the estimate is inside: the profile is at its maximum there
+        for _ in range(_DOUBLINGS):
+            if gap(estimate + sign * step) < 0:
+                ends.append(brentq(gap, estimate + sign * inside, estimate + sign * step, xtol=1e-10))
+                break
+            inside, step = step, 2 * step
+        else:
+            ends.append(sign * math.inf)
+    return ends[0], ends[1]
