@@ -724,7 +724,9 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   ![](chart-pictures/perturbation.webp)
 - **Average result at each setting.** A panel for each factor, its runs drawn behind the
   averages, with the model's interval for the mean at each setting, the other factors averaged
-  over the runs. *More charts.*
+  over the runs. A factor whose middle runs hold other factors' squares or interactions that its
+  end runs do not is marked with an asterisk: a bend in its line need not be its own.
+  *More charts.*
   ![](chart-pictures/main_effects.webp)
 - **Interaction of the two factors.** Whether one factor's effect depends on the other.
   *More charts.*

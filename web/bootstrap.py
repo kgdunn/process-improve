@@ -7101,6 +7101,9 @@ LINE_DASHES = ("solid", "dash", "dot", "dashdot", "longdash", "longdashdot")
 #: The three settings most designs run a factor at, as the plots of every factor at once name them.
 SETTING_WORDS = {-1.0: "Low", 0.0: "Middle", 1.0: "High"}
 
+#: The library's mark on a factor whose average at its middle setting holds other factors' curvature.
+MIDDLE_MARK = " *"
+
 
 def _titled(layout: dict, axis: str, text: str, **more: Any) -> None:  # noqa: ANN401
     """Title an axis of a figure's layout, keeping what the library set on it."""
@@ -7164,6 +7167,13 @@ def _dress_perturbation(figure: dict, w: dict) -> None:
 
 def _dress_main_effects(figure: dict, w: dict) -> None:
     layout = figure["layout"]
+    # The library stars a panel's title where the middle average holds other factors' curvature; the page drops
+    # the panels' titles, so the star moves to the factor's axis, and the caption says what it means.
+    starred = {
+        note["text"][: -len(MIDDLE_MARK)]
+        for note in layout.get("annotations", [])
+        if note.get("text", "").endswith(MIDDLE_MARK)
+    }
     for trace in figure["data"]:
         trace["x"] = [SETTING_WORDS.get(float(v), v) for v in trace["x"]]
         if trace.get("mode") != "markers":  # a factor's line, which its panel's axis names: not in the legend
@@ -7175,7 +7185,8 @@ def _dress_main_effects(figure: dict, w: dict) -> None:
     axes = sorted((key for key in layout if key.startswith("xaxis")), key=lambda key: int(key[5:] or 1))
     for axis, factor in zip(axes, w["drawn"], strict=False):
         order = {"categoryorder": "array", "categoryarray": list(SETTING_WORDS.values())}
-        _titled(layout, axis, _with_units(factor["name"], factor["units"]), **order)
+        star = MIDDLE_MARK if factor["name"] in starred else ""
+        _titled(layout, axis, _with_units(factor["name"], factor["units"]) + star, **order)
     _titled(layout, "yaxis", _with_units(f"Average {w['scaled']}", w["scale_units"]))
 
 

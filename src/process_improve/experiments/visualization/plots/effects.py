@@ -6,9 +6,12 @@ They operate on raw design data or analysis results.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pandas as pd
 
+from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _evaluate_model
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
@@ -35,10 +38,10 @@ class MainEffectsPlot(BasePlot):
     drawn by name. The runs are drawn behind the averages, and the panels share the response
     axis, so the slopes compare. A flat line indicates no effect; a steep line a large effect.
 
-    The average at a factor's middle level holds whatever the other factors' squares are in
-    those runs. Where they differ between its levels, as in a definitive screening design or a
-    central composite design, a bend in the line need not be this factor's own curvature: the
-    panel's title is marked with an asterisk, and the chart's title says why.
+    The average at a factor's middle level holds whatever the other factors' squares and
+    interactions are in those runs. Where they differ between its levels, as in a definitive
+    screening design or a central composite design, a bend in the line need not be this factor's
+    own curvature: the panel's title is marked with an asterisk, and the chart's title says why.
 
     Data sources
     ------------
@@ -60,16 +63,32 @@ class MainEffectsPlot(BasePlot):
         if response is None or response not in df.columns:
             return ChartSpec(title="Main Effects Plot - no response column")
 
-        # The factors, without the response, which is among the columns found when it was not named.
-        found = [f for f in self._get_factor_names() or df.columns if f in df.columns and f != response]
+        # The factors, without the response, which is among the columns found when it was not named, and without
+        # the columns a design carries beside its factors (its run order, its blocks).
+        found = [
+            f
+            for f in self._get_factor_names() or df.columns
+            if f in df.columns and f != response and f not in RESERVED_COLUMN_NAMES
+        ]
         factors = [f for f in self.factors_to_plot or found if f in df.columns and f != response]
-        squares = _coded_squares(df, found)
-        grand_mean = float(df[response].mean())
+        # Only the runs with a result are averaged, so only they say what the averages hold. A coded -0.0 is the
+        # level 0, not a level of its own.
+        observed = df[df[response].notna()].copy()
+        for f in factors:
+            observed[f] = observed[f].mask(observed[f] == 0, 0)
+        # The terms another factor's average may hold: those of the factors named, which may leave out a response.
+        terms = _second_order_terms(observed, self.factors_to_plot or found)
+        grand_mean = float(observed[response].mean())
         panels = [
-            self._factor_panel(df, factor, response, i, grand_mean, squares.drop(columns=factor, errors="ignore"))
+            self._factor_panel(
+                observed, factor, response, i, grand_mean, [t for key, t in terms.items() if factor not in key]
+            )
             for i, factor in enumerate(factors)
         ]
         marked = any(panel.title.endswith(_MIDDLE_MARK) for panel in panels)
+        if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again
+            for panel in panels:
+                panel.x_title = ""
         return ChartSpec(
             panels=panels,
             title=f"Main Effects Plot ({_MIDDLE_NOTE})" if marked else "Main Effects Plot",
@@ -79,7 +98,7 @@ class MainEffectsPlot(BasePlot):
         )
 
     def _factor_panel(
-        self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, squares: pd.DataFrame
+        self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, terms: list[pd.Series]
     ) -> PanelSpec:
         """Return one factor's panel: its runs, the line through its averages, and the grand mean."""
         runs = df[[factor, response]].dropna().sort_values(factor, kind="stable")
@@ -87,7 +106,7 @@ class MainEffectsPlot(BasePlot):
         averages = runs.groupby(factor, sort=True)[response].mean()
         label = self.factor_labels.get(factor, factor)
         title = label
-        if len(levels) > 2 and _middle_holds_squares(df[factor], squares):
+        if len(levels) > 2 and _middle_holds_terms(df[factor], terms):
             title = f"{label}{_MIDDLE_MARK}"
         x = Encoding(field="level", title=label, scale=ScaleType.category)
         y = Encoding(field="mean_response", title=f"Mean {response}")
@@ -140,28 +159,34 @@ class MainEffectsPlot(BasePlot):
         return df.columns[-1]
 
 
-#: The mark on the title of a factor whose middle average holds other factors' squares, and what it says.
+#: The mark on the title of a factor whose middle average holds other factors' curvature, and what it says.
 _MIDDLE_MARK = " *"
-_MIDDLE_NOTE = "* the middle average holds other factors' squares: a bend need not be the factor's own"
+_MIDDLE_NOTE = "* the middle average holds other factors' squares or interactions: a bend need not be the factor's own"
 
 
-def _coded_squares(df: pd.DataFrame, factors: list[str]) -> pd.DataFrame:
-    """Return the square of each numeric factor with three or more levels, coded to -1 to +1 by its range."""
-    numeric = df[[f for f in factors if f in df.columns]].apply(pd.to_numeric, errors="coerce")
-    numeric = numeric.loc[:, (numeric.nunique() > 2) & numeric.notna().all()]
-    low, high = numeric.min(), numeric.max()
-    return ((numeric - (low + high) / 2) / ((high - low) / 2)) ** 2
+def _second_order_terms(df: pd.DataFrame, factors: list[str]) -> dict[tuple[str, ...], pd.Series]:
+    """Return the second-order terms of the numeric factors, coded to -1 to +1 by their ranges, by their factors.
 
-
-def _middle_holds_squares(levels: pd.Series, squares: pd.DataFrame) -> bool:
-    """Say whether the average of another factor's square differs between this factor's levels.
-
-    Then the average at each level holds a different amount of that factor's curvature, and
-    the line through the averages bends where this factor may have none of its own.
+    A factor with three or more levels has its square; every pair of factors has its product.
     """
-    if squares.empty:
+    numeric = df[[f for f in factors if f in df.columns]].apply(pd.to_numeric, errors="coerce")
+    numeric = numeric.loc[:, (numeric.max() > numeric.min()) & numeric.notna().all()]
+    low, high = numeric.min(), numeric.max()
+    coded = (numeric - (low + high) / 2) / ((high - low) / 2)
+    terms: dict[tuple[str, ...], pd.Series] = {(f,): coded[f] ** 2 for f in coded if numeric[f].nunique() > 2}
+    terms.update({(a, b): coded[a] * coded[b] for a, b in itertools.combinations(coded, 2)})
+    return terms
+
+
+def _middle_holds_terms(levels: pd.Series, terms: list[pd.Series]) -> bool:
+    """Say whether the average of another factors' square or interaction differs between this factor's levels.
+
+    Then the average at each level holds a different amount of that term, and the line through
+    the averages bends where this factor may have no curvature of its own.
+    """
+    if not terms:
         return False
-    by_level = squares.groupby(levels.to_numpy()).mean()
+    by_level = pd.concat(terms, axis=1, ignore_index=True).groupby(levels.to_numpy()).mean()
     return not np.allclose(by_level, by_level.iloc[0], atol=1e-9)
 
 

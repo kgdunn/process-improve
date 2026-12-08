@@ -60,6 +60,9 @@ def test_the_further_charts_are_in_the_reader_s_words_and_units(api, held, simul
     assert figures["surface_3d"]["layout"]["scene"]["xaxis"]["ticktext"] == ["150", "175", "200"]
     assert figures["perturbation"]["layout"]["yaxis"]["title"]["text"] == "Predicted Yield [%]"
     assert lines_of(figures["main_effects"])[0]["x"] == ["Low", "Middle", "High"]
+    layout = figures["main_effects"]["layout"]
+    axes = [layout[key]["title"]["text"] for key in sorted(k for k in layout if k.startswith("xaxis"))]
+    assert all(axis.endswith(" *") for axis in axes), "a Box-Behnken design's middle averages hold the others' squares"
     assert figures["interaction"]["data"][0]["x"] == ["1", "2", "3"], "the settings of P, in bar"
     corners = next(t for t in figures["cube"]["data"] if t["name"] == "Vertices")
     assert corners["mode"] == "markers+text"

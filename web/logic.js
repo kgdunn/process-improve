@@ -1600,12 +1600,16 @@ export const CHARTS = {
   main_effects: {
     title: "Average result at each setting",
     more: true,
-    caption: (_, { averaged = false } = {}) =>
+    caption: (_, { averaged = false, middle = false } = {}) =>
       "The average of the runs made at each setting of a factor, whatever the others were at: these are your results. " +
       "Each factor has a panel of its own, with its runs as grey points behind the averages." +
       (averaged
         ? " The bar at each is the model's interval for the mean at that setting, with the other factors averaged over " +
           "the runs: an average far outside its bar is one the model does not account for."
+        : "") +
+      (middle
+        ? " A factor marked * has runs at its middle setting where the other factors' squares or interactions differ " +
+          "from those at its ends: a bend in its line need not be its own."
         : ""),
   },
   interaction: {

@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from process_improve.visualization.adapters.base import AbstractAdapter
+from process_improve.visualization.adapters.base import AbstractAdapter, category_order
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
     DOE_PALETTE,
@@ -727,11 +727,7 @@ class EChartsAdapter(AbstractAdapter):
             first = panel.layers[0]
             if first.x and first.x.scale.value == "category":
                 axis["type"] = "category"
-                # Each category once, in the order the layers first reach it: a layer of runs repeats them.
-                on_axis = [
-                    (layer, layer.x.field) for layer in panel.layers if layer.x and layer.x.scale.value == "category"
-                ]
-                axis["data"] = list(dict.fromkeys(row[field] for layer, field in on_axis for row in layer.data))
+                axis["data"] = category_order(panel)  # each once: a layer of runs repeats them
                 if "x" in panel.backend_hints.get("label_every_category", ""):
                     axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
             else:
