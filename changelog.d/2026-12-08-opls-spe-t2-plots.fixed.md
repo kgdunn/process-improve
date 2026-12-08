@@ -4,3 +4,6 @@
   carries it, or, where the model names its columns, the one in its place. A count an adaptive model
   does not keep, and a negative count past the first component, are refused with a `ValueError` that
   names the counts, not a `KeyError` or an `IndexError`.
+  Every column of OPLS's `spe_` holds the full model's SPE, so its `spe_plot` takes the full count only
+  and refuses a smaller one by name. A count that is not an integer (`True`, `1.0`) raises a `TypeError`
+  in both plots.

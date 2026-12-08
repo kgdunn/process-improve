@@ -63,14 +63,29 @@ def test_the_limit_line_is_drawn_only_when_show_limit_is_true(name: str, plot: s
     assert any(shape.y0 == 0 and shape.y1 == 0 for shape in hidden.layout.shapes)
 
 
-@pytest.mark.parametrize(("plot", "frame"), [("spe_plot", "spe_"), ("t2_plot", "hotellings_t2_")])
-def test_opls_plots_take_a_count_of_components_whatever_their_columns_are_called(plot: str, frame: str) -> None:
+def test_an_opls_t2_plot_takes_a_count_of_components_whatever_its_columns_are_called() -> None:
     """OPLS calls its columns t_predictive and t_orthogonal_1: the count picks one by its place (#1149)."""
     model = FITTED["OPLS"]()
-    values = getattr(model, frame)
     for count, column in ((1, 0), (2, 1), (-1, 1), (-2, 0)):
-        drawn = getattr(model, plot)(n_components=count, settings={"show_limit": False}).data[0].y
-        assert np.array_equal(drawn, values.iloc[:, column].to_numpy())
+        drawn = model.t2_plot(n_components=count, settings={"show_limit": False}).data[0].y
+        assert np.array_equal(drawn, model.hotellings_t2_.iloc[:, column].to_numpy())
+
+
+def test_an_opls_spe_plot_takes_the_full_count_only() -> None:
+    """Every column of OPLS's ``spe_`` holds the full model's SPE, so a smaller count has none to plot."""
+    model = FITTED["OPLS"]()
+    for count in (2, -1):
+        drawn = model.spe_plot(n_components=count, settings={"show_limit": False}).data[0].y
+        assert np.array_equal(drawn, model.spe_.iloc[:, -1].to_numpy())
+    with pytest.raises(ValueError, match=r"one of the counts this model keeps, \[2\]; got 1\."):
+        model.spe_plot(n_components=1)
+
+
+@pytest.mark.parametrize("count", [True, 1.0, -1.0])
+@pytest.mark.parametrize("plot", ["spe_plot", "t2_plot"])
+def test_a_count_of_components_is_an_integer(plot: str, count: object) -> None:
+    with pytest.raises(TypeError, match=r"`n_components` must be an integer"):
+        getattr(FITTED["PCA"](), plot)(n_components=count)
 
 
 @pytest.mark.parametrize("plot", ["spe_plot", "t2_plot"])
