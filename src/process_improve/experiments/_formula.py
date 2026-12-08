@@ -686,7 +686,7 @@ def check_term_count(formula: str) -> None:
         return
     if bound > _MOST_TERMS_LISTED:
         raise ValueError(
-            f"formula {formula!r} expands to as many as {bound} terms; the SEC-19 cap is "
+            f"formula {formula!r} expands to more than {_MOST_TERMS_LISTED} terms; the SEC-19 cap is "
             f"settings.max_formula_terms={cap}."
         )
     n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
@@ -696,28 +696,53 @@ def check_term_count(formula: str) -> None:
         )
 
 
-def _term_bound(node: ParseNode) -> tuple[int, frozenset[str]]:
+def _term_bound(root: ParseNode) -> tuple[int, frozenset[str]]:
     """Return a bound on the terms a formula's parse tree expands to, and the variables it names.
 
     Every term is a set of the variables, so there are at most 2**variables of them, and each
-    operator bounds them from its operands': ``a:b`` at most a * b, ``a * b`` and ``a / b`` a + b + a * b.
+    operator bounds them from its operands': ``a:b`` at most a * b, ``a * b`` a + b + a * b, ``a / b``
+    a + b (patsy adds one term for each of b's), and ``a ** n`` the (a + 1)**n - 1 products of up to n
+    of a's terms. Each bound stops just past :data:`_MOST_TERMS_LISTED`, so the numbers stay small
+    whatever the formula: past it, the formula is refused all the same.
     """
+    found: dict[int, tuple[int, frozenset[str]]] = {}
+    stack = [(root, False)]
+    while stack:  # each node after its operands, without recursion: a formula can nest thousands deep
+        node, ready = stack.pop()
+        if ready:
+            found[id(node)] = _node_bound(node, [found.pop(id(arg)) for arg in node.args])
+        else:
+            stack += [(node, True), *((arg, False) for arg in node.args)]
+    return found[id(root)]
+
+
+def _node_bound(node: ParseNode, operands: list[tuple[int, frozenset[str]]]) -> tuple[int, frozenset[str]]:
+    """Return :func:`_term_bound` of one node, from its operands' bounds and variables."""
     if node.type == "PYTHON_EXPR":
         return 1, frozenset([node.token.extra])
     if not node.args:  # a number, 0 or 1: the intercept, counted apart
         return 0, frozenset()
-    operands = [_term_bound(arg) for arg in node.args]
-    names = frozenset().union(*(found for _, found in operands))
+    names = frozenset().union(*(names for _, names in operands))
+    most = min(2 ** min(len(names), 15), _MOST_TERMS_LISTED + 1)  # 2**15 is already past the most listed
     a = operands[0][0]
     b = operands[1][0] if len(operands) > 1 else 0
+    power = _exponent(node.args[-1]) if node.type == "**" else None
     if node.type == "+" or len(operands) == 1:
         bound = a + b
     elif node.type == "-":
         bound = a
-    elif node.type == ":":
-        bound = a * b
-    elif node.type == "**" and node.args[1].type == "NUMBER" and node.args[1].token.extra.isdigit():
-        bound = (a + 1) ** min(int(node.args[1].token.extra), len(names))
-    else:  # "*", "/", and anything else: every subset of the variables
-        bound = a + b + a * b if node.type in {"*", "/"} else 2 ** len(names)
-    return min(bound, 2 ** len(names)), names
+    elif node.type in {":", "*"}:
+        bound = a * b + (a + b if node.type == "*" else 0)
+    elif node.type == "/":
+        bound = a + b
+    elif power is not None:
+        bound = (a + 1) ** min(power, len(names), 15) - 1  # with a >= 1, 15 factors make it past the most
+    else:  # anything else: every subset of the variables
+        bound = most
+    return min(bound, most), names
+
+
+def _exponent(node: ParseNode) -> int | None:
+    """Return the whole number a ``**`` raises to, or ``None`` when it is not one written in digits."""
+    text = "1" if node.type == "ONE" else node.token.extra if node.type == "NUMBER" else ""
+    return int(text) if text.isdigit() else None

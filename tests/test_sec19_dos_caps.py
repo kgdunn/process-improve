@@ -443,7 +443,7 @@ class TestTermCapBeforeExpansion:
         out = execute_tool_call(
             "multistratum_anova", {"data": self._rows(), "model": self.CROSSED, "strata": "rep", "response_column": "y"}
         )
-        assert "as many as 32768 terms" in out["error"]
+        assert "more than 16384 terms" in out["error"]
 
     def test_variance_components_refuses_the_crossed_formula(self) -> None:
         from process_improve.experiments.random_effects import variance_components
@@ -472,7 +472,7 @@ class TestTermCapBeforeExpansion:
         from process_improve.experiments import _formula
 
         monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
-        with pytest.raises(ValueError, match="as many as 1048576 terms"):
+        with pytest.raises(ValueError, match="more than 16384 terms"):
             _formula.check_term_count("y ~ " + "*".join("ABCDEFGHJKLMNOPQRSTU"))
 
     def test_a_bound_past_the_cap_is_counted_exactly(self) -> None:
@@ -502,6 +502,10 @@ class TestTermCapBeforeExpansion:
             "y ~ C(A) * B + np.log(C)",
             "y ~ (A * B) : (C + D)",
             "y ~ -1 + A + B",
+            "y ~ A / B / C / D",
+            "y ~ (A + B) / (C + D)",
+            "y ~ (A + B + C) ** 1",
+            "y ~ (A + B + C) ** 3",
         ],
     )
     def test_the_bound_never_counts_fewer_terms_than_patsy(self, formula: str) -> None:
@@ -513,3 +517,44 @@ class TestTermCapBeforeExpansion:
         tree = parse_formula(formula)
         bound = _term_bound(tree.args[-1])[0] + 1
         assert bound >= len(ModelDesc.from_formula(formula).rhs_termlist)
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            "y ~ " + "/".join("ABCDEFGHJKLMNOP"),  # 15 terms: patsy adds one for each factor nested
+            "y ~ (" + " + ".join("ABCDEFGHJKLMNOPQ") + ") ** 1",  # 16 terms
+        ],
+    )
+    def test_a_short_model_of_many_factors_is_not_refused(self, formula: str, monkeypatch) -> None:
+        from process_improve.experiments import _formula
+
+        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
+        _formula.check_term_count(formula)
+
+    def test_nested_powers_are_refused_without_large_numbers(self) -> None:
+        import time
+
+        from process_improve.experiments._formula import check_term_count
+
+        names = [f"x{i}" for i in range(2000)]
+        formula = "y ~ " + "(" * 40 + "(" + "*".join(names[:12]) + " + " + " + ".join(names) + ")" + ")**2000" * 40
+        started = time.perf_counter()
+        with pytest.raises(ValueError, match="more than 16384 terms"):
+            check_term_count(formula)
+        assert time.perf_counter() - started < 1.0
+
+    @pytest.mark.parametrize(
+        ("n_responses", "n_points", "refused"), [(2, 101, False), (10, 55, False), (10, 101, True)]
+    )
+    def test_the_pareto_front_s_optimizations_are_capped(self, n_responses: int, n_points: int, refused: bool) -> None:
+        """Ten responses at 101 points take a lattice of 220 weights, each an optimization."""
+        from pydantic import ValidationError
+
+        from process_improve.experiments._tools.optimize_responses import OptimizeResponsesInput
+
+        spec = {"fitted_models": [{}] * n_responses, "method": "pareto_front", "n_pareto_points": n_points}
+        if refused:
+            with pytest.raises(ValidationError, match="takes 220 optimizations"):
+                OptimizeResponsesInput.model_validate(spec)
+        else:
+            OptimizeResponsesInput.model_validate(spec)

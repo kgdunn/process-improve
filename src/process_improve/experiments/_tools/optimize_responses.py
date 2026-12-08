@@ -5,10 +5,15 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments.optimization import pareto_weight_count
 from process_improve.tool_spec import clean, tool_spec
+
+#: The most weight vectors of a Pareto front, each an optimization (#1682): twice the most points, as the
+#: lattice of weights for three responses or more holds the next size up from the points asked for.
+_MOST_PARETO_WEIGHTS = 202
 
 #: A coded (low, high) pair, as JSON: exactly two numbers.
 _Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
@@ -114,7 +119,9 @@ class OptimizeResponsesInput(BaseModel):
         le=101,  # each point is an optimization of its own (#1682)
         description=(
             "Target number of weight vectors for method='pareto_front' (default 21, at most 101). The front "
-            "returned is usually smaller, since dominated and duplicate solutions are dropped."
+            "returned is usually smaller, since dominated and duplicate solutions are dropped. For three "
+            f"responses or more the lattice of weights can hold more; past {_MOST_PARETO_WEIGHTS} the call is "
+            "refused."
         ),
     )
     region: dict[str, Any] | None = Field(
@@ -155,6 +162,20 @@ class OptimizeResponsesInput(BaseModel):
             "least 0.5 apart in coded units. Useful when another setting is cheaper, safer or easier to run."
         ),
     )
+
+    @model_validator(mode="after")
+    def _front_within_its_cap(self) -> OptimizeResponsesInput:
+        """Refuse a Pareto front whose lattice of weights holds more optimizations than the cap."""
+        if self.method == "pareto_front":
+            count = pareto_weight_count(len(self.fitted_models), self.n_pareto_points)
+            if count > _MOST_PARETO_WEIGHTS:
+                msg = (
+                    f"A Pareto front of {len(self.fitted_models)} responses at n_pareto_points="
+                    f"{self.n_pareto_points} takes {count} optimizations; the most is {_MOST_PARETO_WEIGHTS}. "
+                    "Ask for fewer points."
+                )
+                raise ValueError(msg)
+        return self
 
 
 def _as_bounds(
