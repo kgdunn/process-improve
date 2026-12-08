@@ -20,6 +20,11 @@ MAX_TOOL_COMBINATIONS = 5000
 Level = StrictBool | StrictInt | FiniteFloat | str
 
 
+def combination_count(sizes: list[int], strength: int) -> int:
+    """Return the number of combinations of the levels of any ``strength`` factors with these numbers of levels."""
+    return sum(math.prod(subset) for subset in itertools.combinations(sizes, strength))
+
+
 class CoveringArrayInput(BaseModel):
     """Input contract for ``covering_array``."""
 
@@ -84,8 +89,7 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
     try:
         from process_improve.experiments.covering_arrays import covering_array  # noqa: PLC0415
 
-        sizes = [len(column) for column in spec.levels.values()]
-        n_combinations = sum(math.prod(subset) for subset in itertools.combinations(sizes, spec.strength))
+        n_combinations = combination_count([len(column) for column in spec.levels.values()], spec.strength)
         if n_combinations > MAX_TOOL_COMBINATIONS:
             return {
                 "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to cover; the tool "
@@ -95,7 +99,7 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
             spec.levels,
             strength=spec.strength,
             disallowed=spec.disallowed,
-            existing_runs=None if spec.existing_runs is None else pd.DataFrame(spec.existing_runs),
+            existing_runs=pd.DataFrame(spec.existing_runs, dtype=object) if spec.existing_runs else None,
             random_state=spec.random_state,
         )
         return clean(

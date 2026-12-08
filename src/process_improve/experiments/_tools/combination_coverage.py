@@ -9,8 +9,11 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
-from process_improve.experiments._tools.covering_array import Level
+from process_improve.experiments._tools.covering_array import Level, combination_count
 from process_improve.tool_spec import clean, tool_spec
+
+#: The most combinations the tool checks: about 10 s at this many with a disallowed combination, far less without.
+MAX_TOOL_COMBINATIONS = 50_000
 
 
 class CombinationCoverageInput(BaseModel):
@@ -26,8 +29,9 @@ class CombinationCoverageInput(BaseModel):
         "[{'browser': 'chrome', 'system': 'linux'}, ...]. At most 1000 runs of 30 factors.",
     )
     strength: int = Field(2, ge=1, le=3, description="The number of factors in a combination.")
-    levels: dict[str, list[Level]] | None = Field(
+    levels: dict[str, Annotated[list[Level], Field(min_length=1, max_length=1000)]] | None = Field(
         None,
+        max_length=30,
         description="The levels of each factor, by its name. The default is the levels found in runs, so a level "
         "that no run holds is not missed unless it is given here.",
     )
@@ -75,7 +79,14 @@ def combination_coverage_tool(spec: CombinationCoverageInput) -> dict[str, Any]:
         changed = next((row for row, run in enumerate(spec.runs) if run.keys() != spec.runs[0].keys()), None)
         if changed is not None:
             return {"error": f"Run {changed} does not name the same factors as run 0. Every run names every factor."}
-        design = pd.DataFrame(spec.runs)
+        design = pd.DataFrame(spec.runs, dtype=object)  # as given: one dtype would read 1 as 1.0
+        sizes = [len(spec.levels.get(str(name), [])) if spec.levels else design[name].nunique() for name in design]
+        n_combinations = combination_count(sizes, spec.strength)
+        if n_combinations > MAX_TOOL_COMBINATIONS:
+            return {
+                "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to check; the tool "
+                f"checks at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
+            }
         result: dict[str, Any] = {
             "coverage": combination_coverage(design, spec.strength, levels=spec.levels, disallowed=spec.disallowed),
             "n_runs": len(design),
