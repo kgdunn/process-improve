@@ -21,9 +21,8 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
-from . import calls, link, render, reproduce, schema, stats
+from . import calls, instructions, link, render, reproduce, schema, stats
 
 COMMANDS = {"check": schema.main, "page": render.main, "code": reproduce.main, "link": link.main, "stats": stats.main}
 
@@ -35,9 +34,8 @@ def main(argv: list[str]) -> int:
             return calls.main(argv)
         case [command, *rest] if command in COMMANDS:
             return COMMANDS[command](rest)
-        case ["instructions"]:  # they ship with the code they describe, so the two cannot differ
-            for name in ("instructions.md", "structure.md"):
-                print(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+        case ["instructions"]:
+            print(instructions())
             return 0
         case ["schema"]:
             print(json.dumps(schema.Review.model_json_schema(), indent=1))

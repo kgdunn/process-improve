@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from process_improve.review import schema
+from process_improve.review import brief, schema
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
@@ -133,7 +133,9 @@ def test_the_build_stores_each_example_as_the_page_would_draw_it(
     build_script: ModuleType, glue: ModuleType, stored: dict, tmp_path: Path
 ) -> None:
     build_script.write_review(tmp_path)
-    assert [path.name for path in (tmp_path / "review").iterdir()] == ["examples.json"]
+    assert sorted(path.name for path in (tmp_path / "review").iterdir()) == ["examples.json", "reviewer.json"]
+    reviewer = json.loads((tmp_path / "review" / "reviewer.json").read_text(encoding="utf-8"))
+    assert reviewer == brief(), "what the server's reviewer is told: the package's own instructions, tools and words"
     written = json.loads((tmp_path / "review" / "examples.json").read_text(encoding="utf-8"))
     assert written == stored
     assert written["tools"] == ask(glue, "api_tools", {})["tools"], "each tool's line, with no Python started"

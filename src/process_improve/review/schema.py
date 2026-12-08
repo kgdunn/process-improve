@@ -33,7 +33,7 @@ import statistics
 import unicodedata
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -85,6 +85,16 @@ Kind = Literal[
 ]
 Severity = Literal["changes_conclusion", "limits_conclusion", "presentation"]  # most serious first
 Verdict = Literal["supported", "supported_with_caveat", "not_supported", "cannot_tell"]
+#: Every fixed word a review holds, by the field that holds it. Reviews counted by these words alone keep no word
+#: of the documents they are about.
+WORDS: dict[str, tuple[str, ...]] = {
+    "state": get_args(State),
+    "status": get_args(ClaimStatus) + get_args(CheckStatus),
+    "cause": get_args(Cause),
+    "kind": get_args(Kind),
+    "severity": get_args(Severity),
+    "verdict": get_args(Verdict),
+}
 
 # A review is written by a language model that read a document nobody vetted, and is then drawn as a page
 # and turned into a script. So an id is a plain word, every text has a longest length, and no list is endless.

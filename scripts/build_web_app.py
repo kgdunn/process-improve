@@ -179,8 +179,8 @@ APP_FILES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
-    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its examples beside it
-    # (write_review).
+    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its examples and the
+    # reviewer's instructions beside it (write_review).
     "review/index.html",
     "review/review.css",
     "review/app.js",
@@ -515,11 +515,19 @@ def review_examples() -> dict[str, Any]:
 
 
 def write_review(out_dir: Path) -> None:
-    """Write ``review/examples.json``, which the review page opens."""
+    """Write ``review/examples.json``, which the review page opens, and ``review/reviewer.json``.
+
+    The second is what the server gives the language model that reviews a reader's own report
+    (``deploy/factorial/review_relay.py``): the instructions, each tool's line and a review's fixed words. It is
+    written at the build, from the package the page runs, so the model is told of the tools the browser has.
+    """
+    from process_improve.review import brief  # noqa: PLC0415 - the docs environment has it
+
     folder = out_dir / "review"
     folder.mkdir(parents=True, exist_ok=True)
-    stored = json.dumps(review_examples(), separators=(",", ":"), allow_nan=False)
-    (folder / "examples.json").write_text(stored + "\n", encoding="utf-8")
+    for name, holds in {"examples.json": review_examples(), "reviewer.json": brief()}.items():
+        stored = json.dumps(holds, separators=(",", ":"), allow_nan=False)
+        (folder / name).write_text(stored + "\n", encoding="utf-8")
 
 
 BOOK_EXAMPLES = WEB_SRC / "book-examples.json"

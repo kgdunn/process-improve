@@ -447,8 +447,8 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
         "dollars": round((300 * 4 + 150 * 20 + 2000 * 5) / 1e6, 4),
         "tokens": {"input_tokens": 300, "output_tokens": 150, "cache_creation_input_tokens": 2000},
         "state": "analysis_done",
-        "findings": {"changes_conclusion": 1, "other": 1},
-        "claims": {"effect/reproduced/none": 1, "effect/differs/source_error": 1, "other/differs/source_error": 1},
+        "findings": {"changes_conclusion": 1, "?": 1},
+        "claims": {"effect/reproduced/-": 1, "effect/differs/source_error": 1, "?/differs/source_error": 1},
         "checks": {"ok": 2, "problem": 1},
         "conclusions": {"supported": 1},
     }  # fmt: skip
@@ -617,7 +617,7 @@ def test_what_a_browser_says_of_a_call_is_kept_only_in_the_relays_own_words(serv
     odd = {"outcome": TELLTALE, "seconds": "fast", "refused_parts": -1, "error": "yes", "passed": 1}
     assert turn(server, session, [asked], **odd)[1]["done"] == "stopped"
     line = journal(server)[0]
-    assert (line["tool"], line["outcome"], line["seconds"], line["refused_parts"]) == ("other", "other", None, None)
+    assert (line["tool"], line["outcome"], line["seconds"], line["refused_parts"]) == ("?", "?", None, None)
     assert "is_error" not in model.requests[1]["messages"][2]["content"][0]
 
 
@@ -711,8 +711,38 @@ def test_an_answers_cost_follows_the_models_prices():
 def test_a_review_that_is_not_one_is_counted_as_nothing():
     for odd in (None, [], "text", {"findings": "many", "reading": []}, {"claims": [1, None, []]}):
         counted = relay.tally(odd, BRIEF["words"])
-        assert counted["state"] == "none"
-        assert set(counted["claims"]) <= {"none/none/none"}
+        assert counted["state"] == "-"
+        assert set(counted["claims"]) <= {"-/-/-"}
+
+
+def test_the_relay_reads_the_brief_the_package_writes(model, clock, tmp_path):
+    """The site's build writes ``process_improve.review.brief()`` beside the page; the relay's prompt is made of it.
+
+    So the stand-in brief of the other tests has the shape of the real one, and a stored review of the package's
+    own examples is counted by the real words, with none of them unknown.
+    """
+    review = pytest.importorskip("process_improve.review")
+    path = tmp_path / "reviewer.json"
+    path.write_text(json.dumps(review.brief()), encoding="utf-8")
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == set(BRIEF)
+    with relay.Server(("127.0.0.1", 0), MAIL, model.client(), tmp_path, 5.0, brief=path, clock=clock) as server:
+        session = server.session("text", REPORT)
+    [system] = session.system
+    assert "python -m process_improve.review check" in system["text"], "the instructions the commands print"
+    assert "\n- `evaluate_design`: " in system["text"]
+    assert {"evaluate_design", "analyze_experiment"} <= session.tools
+    examples = sorted((SCRIPT.parents[2] / "skills" / "doe-reviewer" / "examples").glob("*/review.json"))
+    assert len(examples) >= 3
+    for example in examples:
+        counted = relay.tally(json.loads(example.read_text(encoding="utf-8")), session.words)
+        words = [
+            word
+            for name in ("findings", "claims", "checks", "conclusions")
+            for key in counted[name]
+            for word in key.split("/")
+        ]
+        assert relay.UNKNOWN not in [counted["state"], *words], example.parent.name
+        assert sum(counted["checks"].values()) == len(review.schema.CHECKS), "every question of a review is counted"
 
 
 def test_the_days_counts_start_afresh_at_midnight_utc(tmp_path, clock):

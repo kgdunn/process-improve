@@ -15,9 +15,39 @@ From a shell, ``python -m process_improve.review`` runs each of them: see ``__ma
 
 from __future__ import annotations
 
-from .calls import call, run
+from pathlib import Path
+from typing import Any
+
+from .calls import call, listing, run
 from .render import drawn, page
 from .reproduce import script
-from .schema import Review, check_review, load_trace, rating
+from .schema import WORDS, Review, check_review, load_trace, rating
 
-__all__ = ["Review", "call", "check_review", "drawn", "load_trace", "page", "rating", "run", "script"]
+__all__ = [
+    "Review",
+    "brief",
+    "call",
+    "check_review",
+    "drawn",
+    "instructions",
+    "load_trace",
+    "page",
+    "rating",
+    "run",
+    "script",
+]
+
+
+def instructions() -> str:
+    """Return how to make a review, then the structure a review has: what a reviewer reads first."""
+    here = Path(__file__).parent  # they ship with the code they describe, so the two cannot differ
+    return "\n".join((here / name).read_text(encoding="utf-8") for name in ("instructions.md", "structure.md"))
+
+
+def brief() -> dict[str, Any]:
+    """Return what a reviewer with no shell is given: the instructions, each tool's line, a review's fixed words.
+
+    A service that puts a language model between a reader and these tools sends the model this, as JSON, in
+    place of the commands ``instructions`` and ``list``. The fixed words let it count a review without keeping it.
+    """
+    return {"instructions": instructions(), "tools": listing(), "words": {name: list(of) for name, of in WORDS.items()}}

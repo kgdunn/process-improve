@@ -218,6 +218,9 @@ STOPS = {"max_tokens": "cut", "refusal": "refused"}
 CLOSED = "Second opinion takes no more reports now: try again later"
 #: How a call of a tool ends (``process_improve.review.calls``), and how a check does.
 OUTCOMES = frozenset({"ok", "invalid", "refused", "crashed", "passed", "failed"})
+#: What the journal holds for a value that was not given, and for one that is not a fixed word: a fixed word is
+#: neither, so a kind of number named "other" is not counted with a kind the relay does not know.
+ABSENT, UNKNOWN = "-", "?"
 
 
 class RefusedError(Exception):
@@ -436,14 +439,15 @@ def fault(block: Any) -> str | None:  # noqa: ANN401 - a tool call as the SDK gi
 def tally(review: object, words: Mapping[str, list[str]]) -> dict[str, Any]:
     """Count a review's findings, claims and checks by the fixed words of its structure, and by nothing else.
 
-    A value that is not one of ``words`` counts as "other", so no word that a document or a browser gave is kept.
+    A value that is not one of ``words`` counts as :data:`UNKNOWN`, so no word that a document or a browser gave
+    is kept.
     """
 
     def word(part: object, name: str) -> str:
         value = part.get(name) if isinstance(part, dict) else None
         if value is None:
-            return "none"
-        return value if isinstance(value, str) and value in words.get(name, ()) else "other"
+            return ABSENT
+        return value if isinstance(value, str) and value in words.get(name, ()) else UNKNOWN
 
     def counted(name: str, *by: str) -> dict[str, int]:
         parts = review.get(name) if isinstance(review, dict) else None
@@ -471,7 +475,7 @@ def result(given: object) -> dict[str, Any]:
     return {
         "output": text(output, "result", RESULT_CHARACTERS),
         "error": error is True,
-        "outcome": outcome if isinstance(outcome, str) and outcome in OUTCOMES else "other",
+        "outcome": outcome if isinstance(outcome, str) and outcome in OUTCOMES else UNKNOWN,
         "seconds": number(seconds, HOUR),
         "refused_parts": number(refused_parts, 1000),
         "passed": passed is True,
@@ -794,7 +798,7 @@ class Server(http.server.ThreadingHTTPServer):
             made, tool = given[block.id], block.input.get("tool")
             line = {"review": session.name, "step": session.calls, "name": block.name}
             if block.name != "check":
-                line["tool"] = tool if tool in session.tools else "other"
+                line["tool"] = tool if tool in session.tools else UNKNOWN
             sizes = {"asked": len(json.dumps(block.input)), "given": len(made["output"])}
             self.write(line | {key: made[key] for key in ("outcome", "seconds", "refused_parts")} | sizes)
         session.pending = []

@@ -16,10 +16,11 @@ import sys
 import zlib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
 import pytest
 
+import process_improve.review as review_package
 from process_improve.review import __main__ as command
 from process_improve.review import calls as recorder
 from process_improve.review import link as factorial_link
@@ -549,6 +550,20 @@ def test_the_command_lists_and_describes_the_tools(capsys: pytest.CaptureFixture
     assert command.main(["spec", "evaluate_design"]) == 0
     assert json.loads(capsys.readouterr().out)["name"] == "evaluate_design"
     assert command.main(["spec", "no_such_tool"]) == recorder.EXIT_USAGE
+
+
+def test_the_brief_holds_what_the_commands_print_and_every_fixed_word(capsys: pytest.CaptureFixture[str]) -> None:
+    """A reviewer with no shell is given the brief in place of ``instructions`` and ``list``."""
+    brief = json.loads(json.dumps(review_package.brief()))  # it is sent as JSON
+    assert command.main(["instructions"]) == 0
+    assert capsys.readouterr().out == brief["instructions"] + "\n"
+    assert command.main(["list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{name:34s} {line}" for name, line in brief["tools"].items()]
+    fixed = {name for name, value in vars(schema).items() if get_origin(value) is Literal}
+    assert fixed == {"State", "CheckStatus", "ClaimStatus", "Cause", "Kind", "Severity", "Verdict"}
+    in_the_brief = {word for words in brief["words"].values() for word in words}
+    assert in_the_brief == {word for name in fixed for word in get_args(getattr(schema, name))}, "no list left out"
+    assert brief["words"]["status"] == [*get_args(schema.ClaimStatus), *get_args(schema.CheckStatus)]
 
 
 @pytest.mark.slow

@@ -113,12 +113,18 @@ def _read_input(source: str) -> dict[str, Any]:
     return tool_input
 
 
+def listing() -> dict[str, str]:
+    """Return every tool by name, with the first line of its description: what ``list`` prints."""
+    specs = sorted(_registry().get_tool_specs(), key=lambda spec: spec["name"])
+    return {spec["name"]: spec["description"].strip().splitlines()[0][:110] for spec in specs}
+
+
 def main(argv: list[str]) -> int:
     """Run one command: list, spec or call."""
     match argv:
         case ["list"]:
-            for spec in sorted(_registry().get_tool_specs(), key=lambda s: s["name"]):
-                print(f"{spec['name']:34s} {spec['description'].strip().splitlines()[0][:110]}")
+            for name, line in listing().items():
+                print(f"{name:34s} {line}")
         case ["spec", tool]:
             found = [s for s in _registry().get_tool_specs() if s["name"] == tool]
             if not found:
