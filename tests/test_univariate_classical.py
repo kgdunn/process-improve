@@ -17,6 +17,8 @@ from process_improve.univariate import (
     classical,
     dunnett_value,
     f_value,
+    fmax_cdf,
+    fmax_value,
     kruskal_wallis_test,
     least_favorable_means,
     one_way_power,
@@ -29,6 +31,7 @@ from process_improve.univariate import (
     ttest_one_sample,
     variance_interval,
     z_value,
+    z_value_cdf,
     ztest,
 )
 
@@ -75,9 +78,9 @@ def test_dunnett_for_treatments_of_unequal_runs_takes_each_one_s_correlation():
     Comparisons i and j correlate by the root of c_i c_j; the value holds the multivariate t of those
     correlations at 95%, and equal parts give the value of one correlation.
     """
-    shares = [6 / 10, 6 / 10, 8 / 12]
-    d = dunnett_value(0.95, 3, 20, correlation=shares)
-    root = np.sqrt(shares)
+    fractions = [6 / 10, 6 / 10, 8 / 12]
+    d = dunnett_value(0.95, 3, 20, correlation=fractions)
+    root = np.sqrt(fractions)
     shape = np.outer(root, root)
     np.fill_diagonal(shape, 1.0)
     joint = stats.multivariate_t(shape=shape, df=20, seed=1)
@@ -92,6 +95,63 @@ def test_dunnett_refuses_what_it_cannot_compute():
         dunnett_value(1.5, 3, 16)
     with pytest.raises(ValueError, match="one for each of the 3 treatments"):
         dunnett_value(0.95, 3, 16, correlation=[0.5, 0.5])
+
+
+def test_the_normal_distribution_function_inverts_z_value():
+    """Box and Draper (2007), p. 113: F(eta - sigma), F(eta), F(eta + sigma) and F(eta - sigma / 2)."""
+    assert [round(z_value_cdf(z), 4) for z in (-1, 0, 1, -0.5)] == [0.1587, 0.5, 0.8413, 0.3085]
+    assert z_value_cdf(z_value(0.975)) == pytest.approx(0.975, abs=1e-12)
+
+
+@pytest.mark.parametrize("df", [1, 2.5, 4, 10, 100, 1000])
+def test_fmax_of_two_variances_is_the_two_sided_f_test(df: float) -> None:
+    """For k = 2, P(F_max < c) = P(1/c < F < c) on (df, df), from c near 1 to far in the tail."""
+    for c in (1.0001, 1.5, 3, 10, 1e3, 1e6, 1e10):
+        assert fmax_cdf(c, 2, df) == pytest.approx(1 - 2 * stats.f.sf(c, df, df), abs=1e-12)
+    assert fmax_value(0.95, 2, df) == pytest.approx(f_value(0.975, df, df), rel=1e-9)
+
+
+def test_fmax_at_one_degree_of_freedom_has_box_and_draper_s_closed_form() -> None:
+    """Table 6A.1, k = 2: P(max y^2 / min y^2 < G^4) = (2/pi)(arctan G^2 - arctan G^-2) for standard normal y."""
+    for g in (2**0.5, 2, 3, 4):
+        assert fmax_cdf(g**4, 2, 1) == pytest.approx(2 / math.pi * (math.atan(g**2) - math.atan(g**-2)), abs=1e-12)
+    assert round(100 * fmax_cdf(3**4, 2, 1), 2) == 85.91  # the table prints 85.7
+
+
+@pytest.mark.parametrize(("k", "df"), [(3, 1), (5, 1), (4, 3), (6, 10)])
+def test_fmax_of_several_variances_agrees_with_a_simulation(k: int, df: float) -> None:
+    """The fraction of 200,000 simulated ratios below c, within four of its standard errors."""
+    draws = np.random.default_rng(k * 100 + df).chisquare(df, (200_000, k))
+    ratio = draws.max(axis=1) / draws.min(axis=1)
+    for p in (0.25, 0.5, 0.9, 0.99):
+        c = fmax_value(p, k, df)
+        assert fmax_cdf(c, k, df) == pytest.approx(p, abs=1e-9)
+        assert np.mean(ratio < c) == pytest.approx(p, abs=4 * math.sqrt(p * (1 - p) / 200_000))
+
+
+def test_fmax_grows_with_the_number_of_variances_and_far_into_its_tail() -> None:
+    points = [fmax_value(0.95, k, 10) for k in range(2, 8)]
+    assert np.all(np.diff(points) > 0)
+    assert fmax_cdf(1.0, 3, 10) == 0.0
+    assert fmax_cdf(math.inf, 3, 10) == pytest.approx(1.0)
+    assert fmax_value(1 - 1e-10, 30, 1) > 1e20
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda: fmax_cdf(2.0, 1, 10), "at least 2"),
+        (lambda: fmax_cdf(2.0, 2.5, 10), "whole number"),
+        (lambda: fmax_cdf(2.0, 3, 0.5), "at least 1"),
+        (lambda: fmax_cdf(2.0, 3, math.inf), "at least 1"),
+        (lambda: fmax_cdf(math.nan, 3, 4), "NaN"),
+        (lambda: fmax_value(1.0, 3, 4), "p"),
+        (lambda: fmax_value(1 - 1e-12, 3, 4), "placed reliably"),
+    ],
+)
+def test_fmax_refuses_what_it_cannot_compute(call, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        call()
 
 
 def test_a_mean_against_a_stated_value():

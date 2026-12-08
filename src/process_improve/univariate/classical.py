@@ -4,7 +4,8 @@ r"""Classical tests and the percentage points of their distributions.
 The percentage points take a cumulative probability ``p`` first, as
 :func:`~process_improve.univariate.metrics.t_value` does, so the
 upper 5% point of :math:`F` on 3 and 16 degrees of freedom, :math:`F_{0.05,3,16}` in most tables,
-is ``f_value(0.95, 3, 16)``.
+is ``f_value(0.95, 3, 16)``. Hartley's :math:`F_{max}`, the largest of several variances over the
+smallest, has its distribution function, :func:`fmax_cdf`, beside its points, :func:`fmax_value`.
 
 The tests are the ones a first course in designed experiments uses before any model is fitted:
 a mean against a stated value, by :math:`t` or with :math:`\sigma` known by :math:`z`; two groups by
@@ -36,7 +37,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
-from scipy import integrate, optimize, stats
+from scipy import integrate, optimize, special, stats
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
@@ -72,7 +73,118 @@ def studentized_range_value(p: float, k: int, df: float) -> float:
     return float(stats.studentized_range.ppf(p, k, df))
 
 
-def _dunnett_probability(d: float, shares: np.ndarray, df: float, two_sided: bool) -> float:
+def z_value_cdf(z: float) -> float:
+    """Return the probability that a standard normal variable lies below ``z``: the inverse of :func:`z_value`."""
+    return float(stats.norm.cdf(z))
+
+
+def fmax_cdf(c: float, k: int, df: float) -> float:
+    r"""Return the probability that Hartley's :math:`F_{max}` of ``k`` variances, on ``df`` each, is below ``c``.
+
+    :math:`F_{max}` is the largest of ``k`` independent estimates of one variance over the
+    smallest, each on ``df`` degrees of freedom (Hartley, 1950). With :math:`f` and :math:`F` the
+    density and distribution function of :math:`\chi^2_{df}`, put the smallest at :math:`x` and
+    the other ``k - 1`` between :math:`x` and :math:`cx`:
+
+    .. math:: P(F_{max} < c) = k \int_0^\infty f(x) \left[F(cx) - F(x)\right]^{k-1} dx.
+
+    The integral is taken over :math:`\log x`, where the integrand is smooth at every ``df``, with
+    the two places it moves marked for the quadrature: the median of :math:`\chi^2_{df}`, and that
+    median over ``c``. For ``k = 2`` it is :math:`P(1/c < F_{df,df} < c)`, which it gives to
+    :math:`10^{-12}` or better for ``df`` up to 1000.
+
+    Parameters
+    ----------
+    c : float
+        The ratio of the largest variance to the smallest.
+    k : int
+        The number of variances, at least 2.
+    df : float
+        The degrees of freedom of each, at least 1.
+
+    Returns
+    -------
+    float
+        The probability, 0 for ``c`` of 1 or less.
+
+    Examples
+    --------
+    Box and Draper's (2007) Table 6A.1 at ``k = 2`` and ``G = 3``: :math:`y_1^2 / y_2^2` and its
+    inverse both below :math:`G^4` for two standard normal :math:`y`, on one degree of freedom each.
+
+    >>> round(fmax_cdf(3**4, 2, 1), 4)
+    0.8591
+    """
+    _check_fmax(k, df)
+    if math.isnan(c):
+        raise ValueError("c must be a number; got NaN.")
+    if c <= 1:
+        return 0.0
+    half = df / 2
+    log_scale = -half * math.log(2) - special.gammaln(half)
+
+    def integrand(log_x: float) -> float:  # the density of the smallest at x, times x for the change to log x
+        x = math.exp(log_x)
+        inside = special.chdtrc(df, x) - special.chdtrc(df, c * x)
+        return math.exp(log_scale + half * log_x - x / 2) * inside ** (k - 1)
+
+    low, high = math.log(stats.chi2.ppf(1e-17, df)), math.log(stats.chi2.isf(1e-17, df))  # all but 1e-16 of it
+    median = math.log(stats.chi2.median(df))
+    moves = sorted({min(max(point, low), high) for point in (median, median - math.log(c))} - {low, high})
+    found = integrate.quad(integrand, low, high, points=moves, limit=500, epsabs=1e-13, epsrel=1e-11)[0]
+    return float(min(k * found, 1.0))
+
+
+def fmax_value(p: float, k: int, df: float) -> float:
+    r"""Return the point of Hartley's :math:`F_{max}` below which ``p`` lies: the inverse of :func:`fmax_cdf`.
+
+    The test of ``k`` variances, each on ``df`` degrees of freedom, rejects their equality at 5%
+    when the largest over the smallest exceeds ``fmax_value(0.95, k, df)``. For ``k = 2`` this is
+    ``f_value(1 - (1 - p) / 2, df, df)``, the two-sided F test.
+
+    Parameters
+    ----------
+    p : float
+        The cumulative probability, 0.95 for a 5% test.
+    k : int
+        The number of variances, at least 2.
+    df : float
+        The degrees of freedom of each, at least 1.
+
+    Returns
+    -------
+    float
+        The point ``c`` with ``fmax_cdf(c, k, df) == p``.
+
+    Raises
+    ------
+    ValueError
+        For ``p`` outside (0, 1 - 1e-10], ``k`` below 2, or ``df`` below 1 or infinite.
+
+    Examples
+    --------
+    >>> round(fmax_value(0.95, 4, 10), 2)
+    5.67
+    """
+    _check_probability("p", p)
+    _check_fmax(k, df)
+    if p > 1 - 1e-10:  # fmax_cdf is good to about 1e-12, so a point further out is not placed reliably
+        raise ValueError(f"p must be at most 1 - 1e-10 for the point to be placed reliably; got {p}.")
+    high = 1.0  # the root is sought in log(c), which spans many decades at df = 1
+    while fmax_cdf(math.exp(high), k, df) < p:
+        high *= 2
+    return math.exp(optimize.brentq(lambda log_c: fmax_cdf(math.exp(log_c), k, df) - p, 0.0, high, xtol=1e-12))
+
+
+def _check_fmax(k: int, df: float) -> None:
+    """Refuse fewer than two variances, or degrees of freedom that are not a finite number of at least 1."""
+    if int(k) != k or k < 2:
+        raise ValueError(f"k must be a whole number of at least 2 variances; got {k}.")
+    if not 1 <= df < math.inf:  # below 1, the lower tail of chi-squared runs past the smallest float
+        raise ValueError(f"df must be a finite number of at least 1; got {df}.")
+
+
+def _dunnett_probability(d: float, fractions: np.ndarray, df: float, two_sided: bool) -> float:
     r"""Return the probability that every comparison with the control lies within ``d`` (or below it).
 
     Comparison i is :math:`\sqrt{c_i} W + \sqrt{1 - c_i} E_i` over the estimated standard deviation, with
@@ -81,7 +193,7 @@ def _dunnett_probability(d: float, shares: np.ndarray, df: float, two_sided: boo
     """
     nodes, weights = np.polynomial.hermite_e.hermegauss(48)
     weights = weights / math.sqrt(2 * math.pi)
-    root, rest = np.sqrt(shares)[:, None], np.sqrt(1 - shares)[:, None]
+    root, rest = np.sqrt(fractions)[:, None], np.sqrt(1 - fractions)[:, None]
 
     def given_scale(s: float) -> float:
         upper = stats.norm.cdf((d * s - root * nodes) / rest)
@@ -133,13 +245,13 @@ def dunnett_value(
     refused = "p must lie between 0 and 1, k must be at least 1, and correlation in [0, 1)."
     if not 0 < p < 1 or k < 1:
         raise ValueError(refused)
-    shares = np.full(k, correlation, dtype=float) if np.ndim(correlation) == 0 else np.asarray(correlation, float)
-    if not np.all((shares >= 0) & (shares < 1)):
+    fractions = np.full(k, correlation, dtype=float) if np.ndim(correlation) == 0 else np.asarray(correlation, float)
+    if not np.all((fractions >= 0) & (fractions < 1)):
         raise ValueError(refused)
-    if shares.shape != (k,):
-        raise ValueError(f"Give one correlation, or one for each of the {k} treatments; got {shares.size}.")
+    if fractions.shape != (k,):
+        raise ValueError(f"Give one correlation, or one for each of the {k} treatments; got {fractions.size}.")
     two_sided = alternative == "two-sided"
-    return float(optimize.brentq(lambda d: _dunnett_probability(d, shares, df, two_sided) - p, 1e-6, 50, xtol=1e-10))
+    return float(optimize.brentq(lambda d: _dunnett_probability(d, fractions, df, two_sided) - p, 1e-6, 50, xtol=1e-10))
 
 
 def _p_values(statistic: float, distribution: Any) -> dict[str, float]:  # noqa: ANN401 - a frozen scipy distribution
