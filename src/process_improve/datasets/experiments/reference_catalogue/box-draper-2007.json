@@ -9254,7 +9254,7 @@
       "quote": "All such designs are resolution III with complicated alias structures."
      },
      "check": {
-      "manual": "a nonregular design has no defining relation; each main effect is partly aliased with two-factor interactions (correlations of 1/3 for n = 12); the library reports no resolution for a design without generators",
+      "manual": "a nonregular design has no defining relation; each main effect is partly aliased with two-factor interactions (correlations of 1/3 for n = 12); evaluate_design finds the defining relation of a regular fraction from its runs, and for these runs, which are not one, reports no resolution and says why",
       "cause": "library_gap"
      }
     },
@@ -12348,7 +12348,7 @@
       "quote": "Use John's (1961, 1962) three-quarters of a 2_V^(8-2) design with 48 runs"
      },
      "check": {
-      "manual": "the 48 runs are three quarters of the 2_V^(8-2) with I = 12347 = 13568 (worked here: both words are + in every run); the book names no generators, and the library cannot find a design's defining relation from its runs (evaluate_design reports none without generators) and makes no three-quarter fraction",
+      "manual": "the 48 runs are three quarters of the 2_V^(8-2) with I = 12347 = 13568 (worked here: both words are + in every run); the book names no generators; evaluate_design finds the defining relation of a regular fraction from its runs, but 48 runs are not one, and the library makes no three-quarter fraction",
       "cause": "library_gap"
      }
     },
@@ -12362,7 +12362,7 @@
       "quote": "Each of the three-quarters is a 2_III^(8-4) fractional factorial"
      },
      "check": {
-      "manual": "runs 1 to 16, 17 to 32 and 33 to 48 are each a regular 2^(8-4) whose relation holds the words 125, 248, 346 and 567 with signs that differ by quarter (worked here); no check kind finds a fraction's resolution from its runs",
+      "manual": "runs 1 to 16, 17 to 32 and 33 to 48 are each a regular 2^(8-4) whose relation holds the words 125, 248, 346 and 567 with signs that differ by quarter (worked here); evaluate_design finds that relation, and resolution III, from each quarter's runs, but a check reads one number from one set of runs, and the value is a claim about all three quarters",
       "cause": "check_gap"
      }
     },
