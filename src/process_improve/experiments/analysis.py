@@ -1156,11 +1156,13 @@ def _handlers(
         return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info)
 
     def curvature() -> dict[str, Any]:
-        # The center and two-level runs are found on the coded scale, the coefficients' (#1678); mixture
-        # components, proportions that sum to 1, have none.
+        # Factors in their own units have their center and two-level runs where the coefficients' coding puts
+        # them (#1678); mixture components, proportions that sum to 1, have no coded scale.
         mixture = fit.mixture or _mixture_components(fit.df, fit.factor_cols)
-        runs = fit.df if mixture else fit.factor_coding()[0]
-        return _run_curvature_test(runs, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols)
+        coded = None if mixture else fit.factor_coding()[0]
+        return _run_curvature_test(
+            fit.df, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols, coded_df=coded
+        )
 
     def box_cox() -> dict[str, Any]:
         raw = fit.df.assign(**{fit.response_col: fit.raw_response})
