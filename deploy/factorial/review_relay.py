@@ -696,7 +696,10 @@ class Server(http.server.ThreadingHTTPServer):
             raise
 
     def turn(self, data: object, _: str) -> dict[str, Any]:
-        """Give the model what the browser's calls gave, and answer what it asks next."""
+        """Give the model what the browser's calls gave, and answer what it asks next.
+
+        A turn the model did not answer (502) changed nothing: the browser gives the same turn again.
+        """
         token, results = fields(data, "session", "results")
         with self.lock:
             session = self.sessions.get(token) if isinstance(token, str) else None
@@ -705,6 +708,11 @@ class Server(http.server.ThreadingHTTPServer):
         if not session.busy.acquire(blocking=False):
             raise RefusedError(409, "the model is still answering this review's last turn")
         try:
+            if session.owed and not session.pending:
+                # The model has this turn's results: it then asked for a call that did not fit its tool, and
+                # did not answer when told so. The browser gives the turn again, as after any answer that
+                # failed, and nothing in it is new.
+                results = {}
             if not isinstance(results, dict) or set(results) != {block.id for block in session.pending}:
                 raise RefusedError(400, "the results must be those of the calls the model asked for, each once")
             given = {name: result(each) for name, each in results.items()}

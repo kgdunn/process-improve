@@ -1,10 +1,8 @@
 """``deploy/factorial/review_relay.py``: what stands between a reader's browser and the model that reviews a report.
 
 Each test runs the relay on a free local port and sends it what the review page, behind Caddy, would send, or what
-anyone else could. Two stand-ins take the place of the outside world. The SMTP server keeps each email it is handed.
-The model's API is a local server that answers each request with the next message of the test's script, streamed as
-the real one streams it, and keeps what it was sent: so the relay talks to it through the model's own SDK, and a
-test reads the very request the model would get.
+anyone else could. Two stand-ins take the place of the outside world (``_relay.py``): an SMTP server that keeps each
+email it is handed, and a local server for the model's API, which the relay talks to through the model's own SDK.
 
 The relay must give the model only its own instructions and tools, let an address in only with the code mailed to
 it, stop a review and a day at their limits, and write nothing of a document to its journal or its log.
@@ -13,15 +11,10 @@ it, stop a review and a day at their limits, and write nothing of a document to 
 from __future__ import annotations
 
 import contextlib
-import email
-import email.policy
-import http.server
-import importlib.util
 import io
 import json
 import re
 import socket
-import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,29 +23,11 @@ import pytest
 
 from process_improve.review import __main__ as command
 from process_improve.review import brief as package_brief
-
-anthropic = pytest.importorskip("anthropic")
+from tests.deploy._relay import MAIL, SCRIPT, Model, Outbox, anthropic, relay, says, smtp, use
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from typing import Self
 
-SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "factorial" / "review_relay.py"
-
-
-def load():
-    spec = importlib.util.spec_from_file_location("review_relay", SCRIPT)
-    assert spec
-    assert spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up there
-    spec.loader.exec_module(module)
-    return module
-
-
-relay = load()
-
-MAIL = relay.Mail("smtp.example.net", 587, "sender@factori.al", "the password", "review@factori.al")
 READER = "reader@example.com"
 ORIGIN = "https://factori.al"
 HEADERS = {"Origin": ORIGIN, "Content-Type": "application/json", "X-Real-IP": "203.0.113.7"}
@@ -87,126 +62,12 @@ REVIEW = {
 
 
 # --------------------------------------------------------------------------- the stand-ins
-class Outbox:
-    """Each email the stand-in SMTP server was handed, parsed back from its bytes, and the error it raises instead."""
-
-    def __init__(self) -> None:
-        self.emails: list[Any] = []
-        self.sent_to: list[list[str]] = []
-        self.fail: Exception | None = None
-
-    def code(self) -> str:
-        """Return the code in the last email."""
-        return re.search(r"^    ([0-9]{6})$", self.emails[-1].get_content(), flags=re.MULTILINE)[1]
-
-
 @pytest.fixture
 def outbox(monkeypatch) -> Outbox:
     """Stand ``smtplib.SMTP`` in with a server that keeps each email it is handed."""
     box = Outbox()
-
-    class SMTP:
-        def __init__(self, *_: object, **__: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            pass
-
-        def starttls(self, context: object = None) -> None:
-            assert context is not None
-
-        def login(self, user: str, password: str) -> None:
-            assert (user, password) == (MAIL.user, MAIL.password)
-
-        def send_message(self, message: Any, from_addr: str, to_addrs: list[str]) -> None:  # noqa: ANN401
-            if box.fail:
-                raise box.fail
-            assert from_addr == MAIL.sender
-            box.sent_to.append(to_addrs)
-            box.emails.append(email.message_from_bytes(message.as_bytes(), policy=email.policy.default))
-
-    monkeypatch.setattr(relay.smtplib, "SMTP", SMTP)
+    monkeypatch.setattr(relay.smtplib, "SMTP", smtp(box))
     return box
-
-
-def use(name: str, **given: object) -> dict:
-    """Return one call of a tool, as the model asks for it."""
-    use.made = getattr(use, "made", 0) + 1
-    return {"type": "tool_use", "id": f"toolu_{use.made:04d}", "name": name, "input": given}
-
-
-def says(*content: dict, stop: str = "tool_use", **usage: int) -> dict:
-    """Return one answer of the model: its blocks, why it stopped, and the tokens it reports."""
-    return {"content": list(content), "stop_reason": stop, "usage": {"input_tokens": 100, "output_tokens": 50} | usage}
-
-
-def stream(message: dict) -> Iterator[tuple[str, dict]]:
-    """Yield the events the API streams for one message."""
-    usage = {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0} | message["usage"]
-    head = {"id": "msg_01", "type": "message", "role": "assistant", "model": relay.MODEL, "content": []}
-    yield "message_start", {"message": head | {"stop_reason": None, "stop_sequence": None, "usage": usage}}
-    for index, block in enumerate(message["content"]):
-        if block["type"] == "tool_use":
-            empty, deltas = {"input": {}}, [{"type": "input_json_delta", "partial_json": json.dumps(block["input"])}]
-        elif block["type"] == "thinking":
-            deltas = [{"type": "thinking_delta", "thinking": block["thinking"]}]
-            deltas += [{"type": "signature_delta", "signature": block["signature"]}]
-            empty = {"thinking": "", "signature": ""}
-        else:
-            empty, deltas = {"text": ""}, [{"type": "text_delta", "text": block["text"]}]
-        yield "content_block_start", {"index": index, "content_block": block | empty}
-        for delta in deltas:
-            yield "content_block_delta", {"index": index, "delta": delta}
-        yield "content_block_stop", {"index": index}
-    ending = {"stop_reason": message["stop_reason"], "stop_sequence": None}
-    yield "message_delta", {"delta": ending, "usage": {"output_tokens": usage["output_tokens"]}}
-    yield "message_stop", {}
-
-
-class Model(http.server.ThreadingHTTPServer):
-    """A stand-in for the model's API: ``script`` holds the answers to come (a number is an error's HTTP status), and
-    ``requests`` what it was sent.
-    """
-
-    daemon_threads = True
-
-    def __init__(self) -> None:
-        super().__init__(("127.0.0.1", 0), Answer)
-        self.script: list[dict | int] = []
-        self.requests: list[dict] = []
-
-    def client(self) -> Any:  # noqa: ANN401 - the SDK's client
-        """Return the SDK's client, sent here and told not to try twice."""
-        return anthropic.Anthropic(api_key="a-test-key", base_url=f"http://127.0.0.1:{self.server_port}", max_retries=0)
-
-
-class Answer(http.server.BaseHTTPRequestHandler):
-    server: Model
-
-    def do_POST(self) -> None:
-        assert self.path == "/v1/messages"
-        assert self.headers["Authorization"] == "Bearer a-test-key"
-        self.server.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-        answer = self.server.script.pop(0)
-        if isinstance(answer, int):
-            body = json.dumps({"type": "error", "error": {"type": "api_error", "message": "it broke"}}).encode()
-            self.send_response(answer)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for name, data in stream(answer):
-            self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
-
-    def log_message(self, *_: object) -> None:
-        pass
 
 
 @pytest.fixture
@@ -618,8 +479,7 @@ def test_a_turn_the_model_failed_can_be_sent_again(server, outbox, model):
     assert turn(server, session, [asked])[0] == 502, (
         "the relay answered the bad call itself, and the model failed again"
     )
-    assert turn(server, session, [asked])[0] == 400, "the browser's results were given: none is owed now"
-    assert turn(server, session, [])[1]["done"] == "stopped"
+    assert turn(server, session, [asked])[1]["done"] == "stopped", "the same turn again: nothing in it is new"
     last = model.requests[-1]["messages"]
     assert [message["role"] for message in last] == ["user", "assistant", "user", "assistant", "user"]
     assert last[4]["content"][0]["tool_use_id"] == bad["id"]
