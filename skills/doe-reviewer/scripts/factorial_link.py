@@ -36,7 +36,10 @@ from pathlib import Path
 from typing import Any
 
 SITE = "https://factori.al/"
-REPOSITORY = Path(__file__).resolve().parents[3]
+#: The checkout this skill sits in, three folders up. A copy of the scripts elsewhere has none (the review page of
+#: the browser app unpacks them two folders deep): ``link`` then answers that the study builder is not there.
+_ABOVE = Path(__file__).resolve().parents
+REPOSITORY = _ABOVE[min(3, len(_ABOVE) - 1)]
 BLOCK_NAMES = {"block", "blocks", "day", "replicate", "rep"}
 
 

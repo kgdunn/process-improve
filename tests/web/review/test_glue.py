@@ -147,3 +147,13 @@ def test_the_build_packs_the_reviewer_beside_the_page(build_script: ModuleType, 
         and line.split()[1] in {"render", "reproduce", "review_tool", "review_schema"}
     }
     assert {f"scripts/{name}.py" for name in imported} <= names, "every script the glue imports is in the archive"
+
+
+def test_the_packed_scripts_import_where_the_worker_unpacks_them(glue: ModuleType, build_script: ModuleType) -> None:
+    """The worker unpacks the archive at /reviewer, two folders deep: no script may look for a folder above that."""
+    del glue  # the skill's scripts are on Python's path: they import one another
+    for name in build_script.REVIEWER_FILES:
+        if name.endswith(".py"):
+            unpacked = f"/reviewer/{name}"
+            source = (build_script.REVIEWER / name).read_text(encoding="utf-8")
+            exec(compile(source, unpacked, "exec"), {"__name__": Path(name).stem, "__file__": unpacked})  # noqa: S102
