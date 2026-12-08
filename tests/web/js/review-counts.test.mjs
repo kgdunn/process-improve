@@ -1,9 +1,10 @@
-// What the reviewer has done so far (web/review/counts.js): the rows of each Pareto chart, what a row is called,
+// What the reviewer has done so far (web/review/counts.js): the rows of each Pareto chart and of the histogram of
+// the calls' times, what a row is called,
 // where a tool's code is, and the four numbers over the charts.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, pareto, toolName, totals } from "../../../web/review/counts.js";
+import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "../../../web/review/counts.js";
 import { STATES } from "../../../web/review/steps.js";
 
 describe("the rows of a Pareto chart", () => {
@@ -65,15 +66,33 @@ describe("where a tool's code is", () => {
   });
 });
 
-describe("the four numbers over the charts", () => {
-  const counts = { reviews: 1200, dollars: 512.4, through: "2026-10-17", outcomes: [["ok", 9000], ["refused", 400], ["crashed", 100]] };
+describe("the rows of the histogram of the calls' times", () => {
+  const milliseconds = { median: 135, edges: [10, 100, 1000], calls: [1, 6, 0, 3] };
 
-  test("the reports, their cost in dollars, the tool calls, and the calls that ended well", () => {
-    assert.deepEqual(totals(counts, "en-US"), [["Reports reviewed", "1,200"], ["Total cost", "$512.40"], ["Tool calls", "9,500"], ["Successful results", "9,000"]]);
+  test("a row for each bin, the shortest time first, named for its borders, an empty bin too", () => {
+    assert.deepEqual(histogram(milliseconds, "en-US"), [
+      { name: "Under 10", count: 1, rest: 0, part: 1 / 6, running: 10 },
+      { name: "10 to 100", count: 6, rest: 0, part: 1, running: 70 },
+      { name: "100 to 1,000", count: 0, rest: 0, part: 0, running: 70 },
+      { name: "1,000 or more", count: 3, rest: 0, part: 0.5, running: 100 },
+    ]);
+  });
+});
+
+describe("the four numbers over the charts", () => {
+  const counts = { reviews: 1200, dollars: 512.4, through: "2026-10-17", outcomes: [["ok", 9000], ["refused", 400], ["crashed", 100]], milliseconds: { median: 1234.5 } };
+  const third = (median) => totals({ ...counts, milliseconds: { median } }, "en-US")[2];
+
+  test("the reports, their cost in dollars, the median time of a tool call, and the calls that ended well", () => {
+    assert.deepEqual(totals(counts, "en-US"), [["Reports reviewed", "1,200"], ["Total cost", "$512.40"], ["Median time per tool call", "1,235 ms"], ["Successful results", "9,000"]]);
+  });
+
+  test("a short median keeps one decimal, and a long one none", () => {
+    assert.deepEqual([third(3.44), third(99.94), third(135), third(135.5)], [3.4, 99.9, 135, 136].map((ms) => ["Median time per tool call", `${ms} ms`]));
   });
 
   test("no call that ended well is zero, and not a gap", () => {
-    assert.deepEqual(totals({ ...counts, outcomes: [["crashed", 2]] }, "en-US").slice(2), [["Tool calls", "2"], ["Successful results", "0"]]);
+    assert.deepEqual(totals({ ...counts, outcomes: [["crashed", 2]] }, "en-US")[3], ["Successful results", "0"]);
   });
 
   test("the last day counted, in words", () => {

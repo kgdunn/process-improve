@@ -74,9 +74,11 @@ import shutil
 import smtplib
 import socket
 import ssl
+import statistics
 import sys
 import threading
 import time
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, field
 from email.headerregistry import Address
@@ -120,6 +122,9 @@ CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
 #: The fewest reviews the page is given the counts of: one review could be told apart among fewer.
 COUNTED_FROM = 5
+# The borders, in milliseconds, of the ten bins the page sorts a call's time into: under the first, between two
+# neighbors, and from the last on. Each bin is two to two and a half times as wide as the one before.
+MILLISECONDS = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
 #: How many reviews and codes a mailbox gets in a day (UTC), how many emails the relay sends in one, how many
 #: mailboxes a day's counts hold, and how many codes one network (a /24 of IPv4, a /48 of IPv6) may ask in an hour.
 PER_MAILBOX = 1
@@ -499,10 +504,11 @@ def ranked(words: Iterable[str]) -> list[list[Any]]:
 def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     """Return what the journal says of the reviews that ended before a day, for the page to draw.
 
-    How many reviews, what they cost in dollars, the last day counted, and their tool calls ranked by tool and by
-    how they ended. Each word given is the relay's own (a tool of the build, an outcome, or ``UNKNOWN``), so the
-    page shows nothing that a browser sent. A day late, and None until ``COUNTED_FROM`` reviews are counted, so
-    that no reader's review can be told apart in what is shown.
+    How many reviews, what they cost in dollars, the last day counted, and their tool calls: ranked by tool and by
+    how they ended, and their times as a median and as how many fall in each bin of ``MILLISECONDS``. Each word
+    given is the relay's own (a tool of the build, an outcome, or ``UNKNOWN``), so the page shows nothing that a
+    browser sent. A day late, and None until ``COUNTED_FROM`` reviews with a call among them are counted, so that
+    no reader's review can be told apart in what is shown.
     """
     ended, calls = {}, []
     for line in journal:
@@ -515,15 +521,19 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
         elif each.get("name") == "call":
             calls.append(each)
     counted = {name: each for name, each in ended.items() if each["day"] < before}
-    if len(counted) < COUNTED_FROM:
-        return None
     mine = [call for call in calls if call["review"] in counted]
+    if len(counted) < COUNTED_FROM or not mine:
+        return None
+    took = [1000 * call["seconds"] for call in mine]
+    bins = Counter(bisect_right(MILLISECONDS, each) for each in took)
+    times = [bins[n] for n in range(len(MILLISECONDS) + 1)]
     return {
         "through": max(each["day"] for each in counted.values()),
         "reviews": len(counted),
         "dollars": round(sum(each["dollars"] for each in counted.values()), 2),
         "tools": ranked(call["tool"] for call in mine),
         "outcomes": ranked(call["outcome"] for call in mine),
+        "milliseconds": {"median": round(statistics.median(took), 1), "edges": list(MILLISECONDS), "calls": times},
     }
 
 

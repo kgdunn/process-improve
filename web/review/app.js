@@ -17,7 +17,7 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
-import { codeOf, dayOf, endingName, pareto, toolName, totals } from "./counts.js";
+import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
@@ -282,29 +282,30 @@ function tell(id, words, kind = "") {
 /** How a refusal reads: the relay could not do it (red), or it says what to change or when to come back (ochre). */
 const refusal = (err) => (err.failed || !err.status || err.status >= 500 ? "error" : "todo");
 
-/** One Pareto chart: a row for each bar, with what it is called, its bar and count, and the running total. */
-function drawPareto(table, rows, name, link = () => null) {
+/** One chart of bars on their side: a row for each bar, with what it is called, its bar and count, and the running total. */
+function drawBars(table, rows, name, link = () => null) {
   const cell = (tag, className, ...holds) => {
     const made = Object.assign(document.createElement(tag), { className });
     made.append(...holds);
     return made;
   };
   const drawn = rows.map((row) => {
-    const mark = cell("span", "pareto__mark");
+    const mark = cell("span", "bars__mark");
     mark.style.setProperty("--part", row.part);
+    mark.hidden = !row.count; // an empty bin of the histogram has no bar, and still says 0
     const href = row.rest ? null : link(row.name);
     // a long name may break after an underscore, so a narrow screen leaves room for the bar
     const words = name(row).split(/(?<=_)/).flatMap((part, at) => (at ? [document.createElement("wbr"), part] : [part]));
     const called = href ? cell("a", "", ...words) : cell("span", "", ...words);
     if (href) Object.assign(called, { href, target: "_blank", rel: "noopener" });
-    const line = cell("tr", "", cell("th", "", called), cell("td", "", cell("span", "pareto__bar", mark, row.count.toLocaleString())), cell("td", "pareto__running", `${row.running}%`));
+    const line = cell("tr", "", cell("th", "", called), cell("td", "", cell("span", "bars__bar", mark, row.count.toLocaleString())), cell("td", "bars__running", `${row.running}%`));
     line.firstChild.scope = "row";
     return line;
   });
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: the four numbers, and the two charts of the calls. */
+/** Show what the relay has counted, once it gives its counts: the four numbers, and the three charts of the calls. */
 function drawCounts() {
   const counts = own.info?.counts;
   if (!counts) return;
@@ -315,8 +316,9 @@ function drawCounts() {
   };
   $("counts-totals").replaceChildren(...totals(counts).map(total));
   Object.assign($("counts-through"), { dateTime: counts.through, textContent: dayOf(counts.through) });
-  drawPareto($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
-  drawPareto($("counts-endings"), pareto(counts.outcomes), endingName);
+  drawBars($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
+  drawBars($("counts-endings"), pareto(counts.outcomes), endingName);
+  drawBars($("counts-times"), histogram(counts.milliseconds), (row) => row.name);
   $("counts").hidden = false;
 }
 

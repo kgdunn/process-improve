@@ -560,19 +560,21 @@ COUNTED = (
     [("evaluate_design", "ok"), ("?", "invalid")],
     [("evaluate_design", "ok"), ("robust_summary_stats", "ok")],
 )
+# How long each of those 16 calls took, in seconds, in the order they are written: the median is 135 ms.
+TOOK = (0.004, 6.0, 0.012, 0.25, 0.015, 3.0, 0.03, 0.4, 0.045, 1.5, 0.06, 0.7, 0.08, 0.18, 0.12, 0.15)
 PARETO = """(table) => Array.from(document.querySelectorAll(`#${table} tbody tr`), (row) => ({
   cells: Array.from(row.cells, (cell) => cell.innerText.trim()),
   link: row.querySelector('a')?.href ?? null,
-  bar: row.querySelector('.pareto__mark').getBoundingClientRect().width,
+  bar: row.querySelector('.bars__mark').getBoundingClientRect().width,
 }))"""
 
 
 def counted(desk: SimpleNamespace) -> None:
     """Write six earlier reviews into the relay's journal, and have it count them at the next request."""
-    lines = []
+    lines, took = [], iter(TOOK)
     for n, calls in enumerate(COUNTED):
         steps = [
-            {"review": f"r{n}", "step": step, "name": "call", "tool": tool, "outcome": outcome}
+            {"review": f"r{n}", "step": step, "name": "call", "tool": tool, "outcome": outcome, "seconds": next(took)}
             for step, (tool, outcome) in enumerate(calls, 1)
         ]
         end = {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}", "dollars": 0.4012}
@@ -581,7 +583,9 @@ def counted(desk: SimpleNamespace) -> None:
     desk.relay.counts = ("", None)
 
 
-def test_what_the_reviewer_has_done_is_two_pareto_charts_and_a_tool_opens_its_code(page, desk, stored) -> None:
+def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_opens_its_code(
+    page, desk, stored
+) -> None:
     assert page.is_hidden("#counts"), "the relay has counted no review yet"
     counted(desk)
     page.reload()
@@ -592,7 +596,7 @@ def test_what_the_reviewer_has_done_is_two_pareto_charts_and_a_tool_opens_its_co
     assert totals == [
         ["Reports reviewed", "6"],
         ["Total cost", "$2.41"],
-        ["Tool calls", "16"],
+        ["Median time per tool call", "135 ms"],
         ["Successful results", "13"],
     ], "four numbers, each with what it counts"
     number, name = (page.locator(f"#counts-totals {tag}").first.bounding_box()["y"] for tag in ("dd", "dt"))
@@ -626,11 +630,30 @@ def test_what_the_reviewer_has_done_is_two_pareto_charts_and_a_tool_opens_its_co
         ["Refused", "1", "100%"],
     ], "the words the table of calls uses for each ending"
     assert all(row["link"] is None for row in endings)
+
+    times = page.evaluate(PARETO, "counts-times")
+    assert [row["cells"] for row in times] == [
+        ["Under 10", "1", "6%"],
+        ["10 to 20", "2", "19%"],
+        ["20 to 50", "2", "31%"],
+        ["50 to 100", "2", "44%"],
+        ["100 to 200", "3", "63%"],
+        ["200 to 500", "2", "75%"],
+        ["500 to 1,000", "1", "81%"],
+        ["1,000 to 2,000", "1", "88%"],
+        ["2,000 to 5,000", "1", "94%"],
+        ["5,000 or more", "1", "100%"],
+    ], "a histogram on its side: ten bins of time, the shortest first"
+    assert page.inner_text("#counts-times thead th") == "Milliseconds"
+    lengths = [row["bar"] for row in times]
+    assert lengths[4] == max(lengths), "the bin with the most calls has the longest bar"
+    assert lengths[0] == pytest.approx(lengths[4] / 3, abs=1)
     assert page.evaluate("Array.from(document.querySelectorAll('#counts caption'), (each) => each.textContent)") == [
         "The tools it called",
         "How the calls ended",
+        "How long a call took",
     ]
-    assert page.evaluate("document.querySelectorAll('#counts tbody th[scope=row]').length") == 9, "read as a table"
+    assert page.evaluate("document.querySelectorAll('#counts tbody th[scope=row]').length") == 19, "read as a table"
 
 
 def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk, example) -> None:

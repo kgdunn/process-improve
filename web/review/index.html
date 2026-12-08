@@ -171,20 +171,27 @@
     <h2 id="counts-title">What the reviewer has done so far</h2>
     <dl class="review__totals" id="counts-totals"></dl>
     <div class="review__charts">
-      <table class="pareto" id="counts-tools">
+      <table class="bars" id="counts-tools">
         <caption>The tools it called</caption>
-        <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col" class="pareto__running">Running total</th></tr></thead>
+        <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
         <tbody></tbody>
       </table>
-      <table class="pareto" id="counts-endings">
+      <table class="bars" id="counts-endings">
         <caption>How the calls ended</caption>
-        <thead><tr><th scope="col">Ending</th><th scope="col">Calls</th><th scope="col" class="pareto__running">Running total</th></tr></thead>
+        <thead><tr><th scope="col">Ending</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
         <tbody></tbody>
       </table>
+      <table class="bars" id="counts-times">
+        <caption>How long a call took</caption>
+        <thead><tr><th scope="col">Milliseconds</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint">Counted through <time id="counts-through"></time>, a day behind. The cost is what the
+        language model costs us. A call's time is measured in the reader's browser, where the tools run. The first
+        two charts run from the most calls to the fewest, and the third from the shortest time to the longest. A
+        tool's name opens its code. Our server counts each call's tool, its time and how it ended, and nothing that
+        a report holds.</p>
     </div>
-    <p class="hint">Counted through <time id="counts-through"></time>, a day behind. The cost is what the language
-      model costs us. Each chart runs from the most calls to the fewest. A tool's name opens its code. Our server
-      counts each call's tool and how it ended, and nothing that a report holds.</p>
   </section>
 
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">

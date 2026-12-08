@@ -1347,9 +1347,11 @@ What a careful reader, or an organization, asks before using a tool.
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer, and the page names what is kept so that you can ask for it to be
     deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
-    reports reviewed, the total cost in dollars, the tool calls, and the successful results.
-    Two Pareto charts of the calculations follow: one ranks the tools that were called, the
-    other how the calls ended, each with its running total. A tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. The form is off,
+    reports reviewed, the total cost in dollars, the median time per tool call in
+    milliseconds, and the successful results. Three charts of the calculations follow, each
+    with its running total: a Pareto chart of the tools that were called, a Pareto chart of
+    how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
+    tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. The form is off,
     under "Not open yet", until the site's server takes reports. At its
     side are three made-up reports with faults put there on purpose: a plan, a set of results,
     and a finished analysis. Each opens as it was stored, at once: the report, the record of the

@@ -167,13 +167,15 @@ def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
 
 
 # --------------------------------------------------------------------------- the counts the page draws
-def reviewed(name: str, on: str, *calls: tuple[str, str], ended: str = "passed", dollars: float = 0.4012) -> list[str]:
-    """Return a review's lines of the journal: one for each tool call (its tool, how it ended), and its end."""
+def reviewed(
+    name: str, on: str, *calls: tuple[str, str], ended: str = "passed", dollars: float = 0.4012, seconds: float = 0.25
+) -> list[str]:
+    """Return a review's lines of the journal: one for each tool call (tool, how it ended, time), and its end."""
     steps = [
-        {"review": name, "step": n, "name": "call", "tool": tool, "outcome": outcome}
+        {"review": name, "step": n, "name": "call", "tool": tool, "outcome": outcome, "seconds": seconds}
         for n, (tool, outcome) in enumerate(calls, 1)
     ]
-    reads = {"review": name, "step": 0, "name": "spec", "tool": "evaluate_design", "outcome": "ok"}
+    reads = {"review": name, "step": 0, "name": "spec", "tool": "evaluate_design", "outcome": "ok", "seconds": 0.001}
     end = {"review": name, "ended": ended, "day": on, "dollars": dollars}
     return [json.dumps(line) for line in (reads, *steps, end)]
 
@@ -183,10 +185,10 @@ def counts_of(server) -> dict | None:
 
 
 EARLIER = [
-    *reviewed("a", "2026-10-14", ("evaluate_design", "ok"), ("analyze_experiment", "ok")),
+    *reviewed("a", "2026-10-14", ("evaluate_design", "ok"), ("analyze_experiment", "ok"), seconds=0.004),
     *reviewed("b", "2026-10-15", ("evaluate_design", "ok"), ("evaluate_design", "refused")),
-    *reviewed("c", "2026-10-15", ("analyze_experiment", "crashed"), ended="stopped", dollars=2.0),
-    *reviewed("d", "2026-10-16", ("evaluate_design", "ok"), ("?", "invalid")),
+    *reviewed("c", "2026-10-15", ("analyze_experiment", "crashed"), ended="stopped", dollars=2.0, seconds=6),
+    *reviewed("d", "2026-10-16", ("evaluate_design", "ok"), ("?", "invalid"), seconds=0.02),
     *reviewed("e", "2026-10-17"),
 ]
 
@@ -200,7 +202,9 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
         "dollars": 3.6,
         "tools": [["evaluate_design", 4], ["analyze_experiment", 2], ["?", 1]],
         "outcomes": [["ok", 4], ["crashed", 1], ["invalid", 1], ["refused", 1]],
+        "milliseconds": {"median": 20.0, "edges": list(relay.MILLISECONDS), "calls": [2, 0, 2, 0, 0, 2, 0, 0, 0, 1]},
     }, "the reviews that ended before today: their cost, and their tool calls most first; a cut line is passed over"
+    assert len(relay.MILLISECONDS) + 1 == 10, "ten bins of time; a call of 20 ms is in the bin that starts at 20"
 
     with server.journal.open("a", encoding="utf-8") as journal:
         journal.write("\n".join(reviewed("h", "2026-10-18", ("generate_design", "ok"))) + "\n")
@@ -215,6 +219,12 @@ def test_fewer_reviews_than_can_hide_one_are_not_counted(server):
     assert relay.COUNTED_FROM == 5
     server.journal.write_text("\n".join(EARLIER[: -len(reviewed("e", "2026-10-17"))]) + "\n", encoding="utf-8")
     assert counts_of(server) is None
+
+
+def test_reviews_with_no_tool_call_among_them_are_not_counted(server):
+    lines = [line for n in range(relay.COUNTED_FROM) for line in reviewed(f"r{n}", "2026-10-14")]
+    server.journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert counts_of(server) is None, "no chart of no calls, and no median of nothing"
 
 
 def test_a_journal_that_cannot_be_counted_leaves_the_form_open(server, capsys):

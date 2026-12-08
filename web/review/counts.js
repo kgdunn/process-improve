@@ -1,6 +1,7 @@
 // What the reviewer has done so far, apart from the document: the review relay counts its journal once a day (the
 // `counts` it answers with: deploy/factorial/review_relay.py), and the page shows four numbers and two Pareto charts
-// of them, the tool calls by tool and by how each ended. This module makes the numbers and each chart's rows.
+// of them, the tool calls by tool and by how each ended, and a histogram of the calls' times. This module makes
+// the numbers and each chart's rows.
 // It touches no document, so it is tested under Node.js.
 
 import { STATES } from "./steps.js";
@@ -11,19 +12,33 @@ export const REPOSITORY = "https://github.com/kgdunn/process-improve";
 /** The most rows a chart shows: past it, the last row adds up the rest. */
 export const ROWS_MOST = 10;
 
+/** Give each row its `part` (its bar's length as a fraction of the longest bar) and `running` (the total down to it, in percent). */
+function bars(rows) {
+  const [total, longest] = [rows.reduce((sum, row) => sum + row.count, 0), Math.max(...rows.map((row) => row.count))];
+  let soFar = 0;
+  return rows.map((row) => ({ ...row, part: longest ? row.count / longest : 0, running: total ? Math.round((100 * (soFar += row.count)) / total) : 0 }));
+}
+
 /**
  * The rows of a Pareto chart, from [name, count] pairs ranked most first. Each row holds its `name`, its `count`,
- * `part` (its bar's length as a fraction of the longest bar) and `running` (the total down to this row, as a
- * percentage of all). Past `most` rows the rest are added up in one last row, whose `rest` says how many it holds.
+ * `part` and `running`. Past `most` rows the rest are added up in one last row, whose `rest` says how many it holds.
  */
 export function pareto(ranked, most = ROWS_MOST) {
-  const sum = (pairs) => pairs.reduce((total, [, count]) => total + count, 0);
   const rows = ranked.slice(0, ranked.length > most ? most - 1 : most).map(([name, count]) => ({ name, count, rest: 0 }));
   const left = ranked.slice(rows.length);
-  if (left.length) rows.push({ name: null, count: sum(left), rest: left.length });
-  const [total, longest] = [sum(ranked), Math.max(...rows.map((row) => row.count))];
-  let soFar = 0;
-  return rows.map((row) => ({ ...row, part: row.count / longest, running: Math.round((100 * (soFar += row.count)) / total) }));
+  if (left.length) rows.push({ name: null, count: left.reduce((sum, [, count]) => sum + count, 0), rest: left.length });
+  return bars(rows);
+}
+
+/**
+ * The rows of a histogram on its side: one for each bin of time, the shortest first, whatever it holds. `edges`
+ * are the borders between the bins in milliseconds, and `calls` how many calls each bin holds (one more than the
+ * edges). A row is named for its bin: under the first edge, from one edge to the next, or the last edge or more.
+ */
+export function histogram({ edges, calls }, locale) {
+  const say = (edge) => edge.toLocaleString(locale);
+  const name = (at) => (at === 0 ? `Under ${say(edges[0])}` : at === edges.length ? `${say(edges[at - 1])} or more` : `${say(edges[at - 1])} to ${say(edges[at])}`);
+  return bars(calls.map((count, at) => ({ name: name(at), count, rest: 0 })));
 }
 
 /** What a row of the tools' chart is called: the tool, the rest added up, or a name the build has no tool for. */
@@ -46,15 +61,16 @@ export function codeOf(code, tool) {
 
 /**
  * The four numbers over the charts, each as [what it counts, the number]: the reports, what their reviews cost,
- * the tool calls, and the calls that ended well. The calls are added up from the chart of how they ended.
+ * the median time of a tool call, and the calls that ended well.
  */
-export function totals({ reviews, dollars, outcomes }, locale) {
-  const count = (pairs) => pairs.reduce((total, [, n]) => total + n, 0).toLocaleString(locale);
+export function totals({ reviews, dollars, outcomes, milliseconds }, locale) {
+  const median = milliseconds.median.toLocaleString(locale, { maximumFractionDigits: milliseconds.median < 100 ? 1 : 0 });
+  const done = outcomes.filter(([outcome]) => outcome === "ok").reduce((sum, [, count]) => sum + count, 0);
   return [
     ["Reports reviewed", reviews.toLocaleString(locale)],
     ["Total cost", dollars.toLocaleString(locale, { style: "currency", currency: "USD" })],
-    ["Tool calls", count(outcomes)],
-    ["Successful results", count(outcomes.filter(([outcome]) => outcome === "ok"))],
+    ["Median time per tool call", `${median} ms`],
+    ["Successful results", done.toLocaleString(locale)],
   ];
 }
 
