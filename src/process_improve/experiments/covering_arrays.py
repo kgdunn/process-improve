@@ -84,6 +84,7 @@ def covering_array(
     levels: Mapping[str, Sequence[Hashable]],
     strength: int = 2,
     disallowed: Sequence[Mapping[str, Hashable]] | None = None,
+    existing_runs: pd.DataFrame | None = None,
     random_state: int | np.random.Generator | None = None,
 ) -> dict[str, Any]:
     """Build runs that hold every combination of the levels of any ``strength`` factors.
@@ -99,6 +100,9 @@ def covering_array(
     disallowed : sequence of mapping, optional
         Combinations of levels that cannot be run together, each a mapping from factor to
         level: ``[{"browser": "safari", "system": "linux"}]``. No run holds one.
+    existing_runs : pandas.DataFrame, optional
+        Runs already made, one column per factor. The array keeps them, first and in their
+        order, and adds runs for the combinations they do not hold.
     random_state : int or numpy.random.Generator, optional
         The seed of the search. The same seed gives the same array.
 
@@ -106,16 +110,19 @@ def covering_array(
     -------
     dict
         ``"design"``
-            A DataFrame with one row per run and one column per factor.
+            A DataFrame with one row per run and one column per factor: the ``existing_runs``,
+            then the runs added.
         ``"lower_bound"``
-            A number of runs that no covering array for these factors is below. The design is
-            the smallest there is when it has this many runs.
+            A number of runs that no covering array for these factors, and that holds the
+            ``existing_runs``, is below. The design is the smallest there is when it has this
+            many runs.
 
     Raises
     ------
     ValueError
         When an argument is not one of those above, when there are more than 2,000,000
-        combinations to cover, or when ``disallowed`` leaves no run that is allowed.
+        combinations to cover, when ``disallowed`` leaves no run that is allowed, or when a run
+        of ``existing_runs`` holds a level that is not in ``levels`` or a disallowed combination.
     TypeError
         When ``disallowed`` is not a list.
 
@@ -145,12 +152,15 @@ def covering_array(
             f"strength must be a whole number from 1 to the number of factors, {len(names)}. Got {strength!r}."
         )
     coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    made = _made(existing_runs, names, values, coverage)
+    # The runs already made hold these combinations, so the runs added need not.
+    coverage.required[coverage.counts(made) > 0] = False
     rng = check_random_state(random_state)
     starts = [_greedy(coverage, rng)]
-    if not len(starts[0]):
+    if not len(starts[0]) and not len(made):
         raise ValueError("disallowed leaves no run that is allowed. Remove one of its combinations.")
     lower_bound = coverage.lower_bound()
-    if not coverage.disallowed:
+    if not coverage.disallowed and not len(made):
         pairs = _two_level_pairs(n_levels, strength)
         if pairs is not None:
             # No smaller array holds every pair of levels of this many two-level factors.
@@ -159,11 +169,11 @@ def covering_array(
         orthogonal = _bush(n_levels, strength)
         if orthogonal is not None:
             starts.append(orthogonal)
-    runs = _reduced(coverage, min(starts, key=len), lower_bound, rng)
+    runs = np.vstack([made, _reduced(coverage, min(starts, key=len), lower_bound, rng)])
     design = pd.DataFrame(
         {name: [values[column][level] for level in runs[:, column]] for column, name in enumerate(names)}
     )
-    return {"design": design, "lower_bound": int(lower_bound)}
+    return {"design": design, "lower_bound": len(made) + int(lower_bound)}
 
 
 def combination_coverage(
@@ -224,21 +234,8 @@ def combination_coverage(
         raise ValueError(
             f"strength must be a whole number from 1 to the number of factors, {len(names)}. Got {strength!r}."
         )
-    unknown = [
-        (name, level)
-        for name, column in zip(names, values, strict=True)
-        for level in found[name]
-        if level not in column
-    ]
-    if unknown:
-        raise ValueError(
-            f"The factor {unknown[0][0]!r} has the level {unknown[0][1]!r} in design, which is not in levels."
-        )
     coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
-    runs = np.column_stack(
-        [[column.index(level) for level in design[name]] for name, column in zip(names, values, strict=True)]
-    )
-    held = coverage.counts(runs) > 0
+    held = coverage.counts(_numbered(design, names, values, "design")) > 0
     rng = np.random.default_rng(0)
     for index in np.flatnonzero(coverage.required & ~held) if coverage.disallowed else ():
         if coverage.completed(coverage.combination(int(index)), rng) is None:
@@ -483,6 +480,31 @@ def _coded(disallowed: object, names: list[str], values: list[list[Hashable]]) -
     return coded
 
 
+def _numbered(runs: pd.DataFrame, names: list[str], values: list[list[Hashable]], label: str) -> np.ndarray:
+    """Return each run's level of each factor as its place among the factor's levels."""
+    for name, column in zip(names, values, strict=True):
+        unknown = [level for level in runs[name] if level not in column]
+        if unknown:
+            raise ValueError(f"The factor {name!r} has the level {unknown[0]!r} in {label}, which is not in levels.")
+    numbered = [[column.index(level) for level in runs[name]] for name, column in zip(names, values, strict=True)]
+    return np.array(numbered, dtype=int).T.reshape(len(runs), len(names))
+
+
+def _made(existing_runs: object, names: list[str], values: list[list[Hashable]], coverage: _Coverage) -> np.ndarray:
+    """Check the runs already made; return their levels as numbers, with no rows when there are none."""
+    if existing_runs is None:
+        return np.zeros((0, len(names)), dtype=int)
+    if not isinstance(existing_runs, pd.DataFrame) or sorted(map(str, existing_runs.columns)) != sorted(names):
+        raise ValueError(f"existing_runs must be a DataFrame with one column per factor: {', '.join(names)}.")
+    made = _numbered(
+        existing_runs.set_axis(list(map(str, existing_runs.columns)), axis=1), names, values, "existing_runs"
+    )
+    for row, run in enumerate(made):
+        if not coverage.allowed(run):
+            raise ValueError(f"Run {row} of existing_runs holds a disallowed combination.")
+    return made
+
+
 def _greedy(coverage: _Coverage, rng: np.random.Generator) -> np.ndarray:
     """Return runs that hold every combination an allowed run can hold, built one run at a time."""
     counts = np.zeros(len(coverage.required), dtype=int)
@@ -495,7 +517,7 @@ def _greedy(coverage: _Coverage, rng: np.random.Generator) -> np.ndarray:
     while True:
         missing = np.flatnonzero(coverage.required & (counts == 0))
         if not len(missing):
-            return np.array(runs).reshape(len(runs), len(coverage.n_levels))
+            return np.array(runs, dtype=int).reshape(len(runs), len(coverage.n_levels))
         fixed = coverage.combination(int(missing[0]))
         first = coverage.completed(fixed, rng)
         if first is None:

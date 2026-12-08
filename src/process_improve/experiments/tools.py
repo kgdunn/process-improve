@@ -50,12 +50,16 @@ from process_improve.experiments._tools.multistratum_anova import multistratum_a
 from process_improve.experiments._tools.yates_table import yates_table_tool
 from process_improve.experiments._tools.interaction_components import interaction_components_tool
 from process_improve.experiments._tools.query_concept_graph import query_concept_graph_tool
+from process_improve.experiments._tools.covering_array import covering_array_tool
+from process_improve.experiments._tools.combination_coverage import combination_coverage_tool
 
 __all__ = [
     "analyze_experiment_tool",
     "analyze_omars_tool",
     "augment_design_tool",
+    "combination_coverage_tool",
     "compare_designs_tool",
+    "covering_array_tool",
     "create_factorial_design",
     "doe_knowledge_tool",
     "evaluate_design_tool",
