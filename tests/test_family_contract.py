@@ -452,7 +452,7 @@ KNOWN_GAPS: dict[str, tuple[frozenset[str], str]] = _merged(
     _on(PLS_AND_SUBCLASSES | {"PCA", "BatchPCA"}, "#1149 aspect 10: the R² per component", "r2_per_component_"),
     _on(PLS_AND_SUBCLASSES | {"PCA", *BATCH}, "#1149 aspect 10: the cumulative R²", "r2_cumulative_"),
     _on(PLS_AND_SUBCLASSES | {"PCA", "BatchPLS"}, "#1149 aspect 10", *("r2_per_variable_", "projection_matrix")),
-    _on(PLS_AND_SUBCLASSES, "#1149 aspect 10: the R² of each Y column", "r2y_per_variable_"),
+    _on(PLS_AND_SUBCLASSES | {"BatchPLS"}, "#1149 aspect 10: the R² of each Y column", "r2y_per_variable_"),
     _on(_all_but("TPLS"), "#1149 aspect 10: TPLS names these its own way", *("explained_variance_", "n_samples_")),
     _on(
         _all_but("AdaptivePCA", "AdaptivePLS", "OPLS", "TPLS", *BATCH),

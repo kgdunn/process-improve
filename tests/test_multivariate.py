@@ -8543,8 +8543,8 @@ def test_target_projection_reads_object_data_as_numbers() -> None:
     pd.testing.assert_series_equal(selectivity_ratio(model, as_objects), selectivity_ratio(model, _TP_X))
 
 
-def test_target_projection_counts_an_r2y_of_eps_or_cancelled_scores_as_0() -> None:
-    """An R2Y of at most eps is a response X does not predict, and scores rounding could give are no spread.
+def test_target_projection_counts_an_r2y_of_epsqrt_or_cancelled_scores_as_0() -> None:
+    """An R2Y of at most epsqrt is a response X does not predict, and scores rounding could give are no spread.
 
     A constant response has b = 0 and an R2Y of NaN. With w = (1, 1) / sqrt(2) the row (1, -1)
     scores 0, as its two terms cancel, so the floor on the scores is set by their size, about 1,
@@ -8552,16 +8552,44 @@ def test_target_projection_counts_an_r2y_of_eps_or_cancelled_scores_as_0() -> No
     """
     assert epsqrt == 2.0**-26
     message = "The regression vector for response 'y' is ~0; it is not predicted by X."
-    for weights, r2y in [([2.0**-26, 0.0], 2.0**-52), ([0.0, 0.0], np.nan)]:
+    for weights, r2y in [([2.0**-26, 0.0], 2.0**-26), ([0.0, 0.0], np.nan)]:
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             target_projection(_two_feature_tp_model(weights, r2y), _TP_X)
-    assert target_projection(_two_feature_tp_model([2.0**-26, 0.0], 2.0**-51), _TP_X).weights.tolist() == [1.0, 0.0]
+    assert target_projection(_two_feature_tp_model([2.0**-26, 0.0], 2.0**-25), _TP_X).weights.tolist() == [1.0, 0.0]
 
     message = "The target-projected scores have ~0 variance; cannot form the TP loading."
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         target_projection(_two_feature_tp_model([1.0, 1.0]), pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]))
     spread = pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]])
     assert target_projection(_two_feature_tp_model([1.0, 1.0]), spread).scores.iloc[1] > 0.0
+
+
+def test_target_projection_refuses_what_rounding_leaves_of_nothing() -> None:
+    """Rows at the mean, and a response orthogonal to X, leave rounding residue that is still refused.
+
+    Summed in the other order, the mean leaves the scaled rows at about 2e-15, not 0. The second
+    response is orthogonal to the constant and to every column of X, so its R2Y is rounding of 1 - SSE / SST.
+    """
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.standard_normal((30, 4)) * [1.0, 5.0, 10.0, 2.0] + 7.0, columns=list("abcd"))
+    noise = rng.standard_normal(30) * 10
+    basis, _ = np.linalg.qr(np.column_stack([np.ones(30), X]))
+    Y = pd.DataFrame({"y": X.to_numpy() @ [1.0, 0.2, 0.1, -0.5] + rng.standard_normal(30)})
+    Y["orthogonal"] = noise - basis @ (basis.T @ noise)
+    model = PLS(n_components=2).fit(X, Y)
+    at_the_mean = pd.DataFrame(np.tile(X.iloc[::-1].mean().to_numpy(), (5, 1)), columns=X.columns)
+    assert np.abs(model._x_scaler.transform(at_the_mean).to_numpy()).max() > 0.0
+    with pytest.raises(ValueError, match="have ~0 variance"):
+        target_projection(model, at_the_mean, response="y")
+    with pytest.raises(ValueError, match="'orthogonal' is ~0; it is not predicted by X"):
+        target_projection(model, X, response="orthogonal")
+
+
+def test_target_projection_of_scores_past_1e154_is_not_called_0() -> None:
+    """The squares of such scores overflow to inf, which once compared as ~0 against an infinite floor."""
+    huge = pd.DataFrame([[1e200, 0.0], [0.0, 1.0], [-1.0, 0.0]], columns=["a", "b"])
+    scores = target_projection(_two_feature_tp_model([1.0, 0.0]), huge).scores
+    np.testing.assert_array_equal(scores.to_numpy(), [1e200, 0.0, -1.0])
 
 
 def test_target_projection_and_selectivity_ratio_do_not_depend_on_the_units() -> None:

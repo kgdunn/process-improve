@@ -120,6 +120,8 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         (engineering) units of both blocks.
     r2_cumulative_ : pd.Series
         Cumulative R2 of the quality block after each component.
+    r2y_per_variable_ : pd.DataFrame of shape (n_targets, n_components)
+        Cumulative R2 of each quality variable after each component.
     rmse_ : pd.DataFrame of shape (n_targets, n_components)
         Root-mean-square error of the fit, on the original quality units.
     predictions_ : pd.DataFrame of shape (n_batches, n_targets)
@@ -322,6 +324,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         )
         self.y_loadings_ = self._pls.y_loadings_
         self.r2_cumulative_ = self._pls.r2_cumulative_
+        self.r2y_per_variable_ = self._pls.r2y_per_variable_
         self.explained_variance_ = self._pls.explained_variance_
         self.scores_ = self._pls.scores_
         self.spe_ = self._pls.spe_
