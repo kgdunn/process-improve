@@ -8,8 +8,35 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from process_improve.config import settings
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
+
+#: The values of each metric that hold a row and a column per term. With two-factor interactions the terms grow as
+#: the square of the factors, so these grow as the fourth power: 20 factors returned 930 KB (#1682).
+_MATRICES = {
+    "information_matrix": ("xtx", "inverse", "estimate_correlations"),
+    "correlation": ("matrix",),
+    "column_correlation": ("matrix",),
+}
+
+
+def _without_large_matrices(result: dict[str, Any]) -> dict[str, Any]:
+    """Leave out of ``result`` each matrix of more terms than ``settings.max_formula_terms``, and say so."""
+    cap = settings.max_formula_terms
+    for metric, keys in _MATRICES.items():
+        entry = result.get(metric)
+        if not isinstance(entry, dict):
+            continue
+        dropped = [key for key in keys if len(entry.get(key) or ()) > cap]
+        for key in dropped:
+            entry.pop(key)
+        if dropped:
+            entry["left_out"] = (
+                f"{', '.join(dropped)}: more than {cap} terms (settings.max_formula_terms) a side. The summary "
+                "values are kept; evaluate fewer factors, or a smaller model, to see the matrix."
+            )
+    return result
 
 
 class EvaluateDesignInput(BaseModel):
@@ -192,7 +219,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             alias_terms=spec.alias_terms,
             max_alias_order=spec.max_alias_order,
         )
-        return clean(result)
+        return clean(_without_large_matrices(result))
     except _TOOL_EXPECTED_EXCEPTIONS as e:
         logger.exception("Tool evaluate_design failed")
         return {"error": str(e)}

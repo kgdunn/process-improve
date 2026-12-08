@@ -13,6 +13,7 @@ import json
 import pathlib
 import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -298,6 +299,22 @@ class TestEvaluateDesign:
             },
         )
         assert "error" in result
+
+    @pytest.mark.parametrize(("n_factors", "left_out"), [(10, False), (20, True)])
+    def test_a_matrix_of_more_terms_than_the_cap_is_left_out(self, n_factors: int, left_out: bool) -> None:
+        """20 factors and their interactions (211 terms) returned 930 KB; 10 (56 terms) keep the matrices (#1682)."""
+        settings = np.random.default_rng(1).choice([-1, 1], size=(n_factors + 5, n_factors)).tolist()
+        rows = [{f"x{j}": value for j, value in enumerate(row)} for row in settings]
+        metrics = ["information_matrix", "correlation", "column_correlation", "alias_structure", "confounding"]
+        result = execute_tool_call(
+            "evaluate_design", {"design_matrix": rows, "model": "interactions", "metric": metrics}
+        )
+        assert "error" not in result, result
+        assert ("matrix" not in result["column_correlation"]) is left_out
+        assert ("xtx" not in result["information_matrix"]) is left_out
+        assert ("left_out" in result["correlation"]) is left_out
+        assert "max_abs_r" in result["column_correlation"]  # the summary stays
+        assert (len(json.dumps(result, default=str)) < 20_000) is left_out  # 930 KB before
 
 
 # ---------------------------------------------------------------------------
