@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._random import check_random_state
+from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments.designs_constrained import (
+    _MOST_ORTHOGONAL_RUNS,
     ConstrainedOptions,
     Criterion,
     _assemble_design,
@@ -170,6 +172,29 @@ _MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
 _LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
 
 
+def _orthogonal_start(primary: np.ndarray, budget: int) -> list[np.ndarray]:
+    """Return the candidates' rows that make an orthogonal two-level design of ``budget`` runs, if they hold one.
+
+    Its X'X is ``budget`` times the identity, so no design is more D-efficient, and the locally
+    D-optimal starts can miss it: the floor would then be set from a less efficient design (#1652).
+    A model matrix of +1 and -1 with one column of ones takes the columns of a Hadamard matrix.
+    """
+    ones = np.all(primary == 1, axis=0)
+    if (
+        ones.sum() != 1
+        or not np.all(np.abs(primary) == 1)
+        or not primary.shape[1] - 1 < budget <= _MOST_ORTHOGONAL_RUNS
+    ):
+        return []
+    if (found := hadamard_matrix(budget)) is None:
+        return []
+    target = np.ones((budget, primary.shape[1]))
+    target[:, ~ones] = found[0][:, 1 : primary.shape[1]]
+    index = {row.tobytes(): i for i, row in enumerate(primary.astype(float))}
+    rows = [index.get(row.tobytes()) for row in target]
+    return [] if None in rows else [np.array(rows)]
+
+
 def _search(
     candidates: tuple[np.ndarray, np.ndarray], budget: int, min_d_efficiency: float, rng: np.random.Generator
 ) -> tuple[np.ndarray, dict[str, float]]:
@@ -187,6 +212,7 @@ def _search(
     primary, alias = candidates
     n_coefficients = primary.shape[1]
     climbed = list(_climbed_starts(primary, budget, primary[:0], rng, Criterion.d()))
+    climbed += _orthogonal_start(primary, budget)
     climbed.sort(key=lambda rows: -alias_measures(primary[rows], alias[rows])[0])
     n_starts = int(np.clip(_START_WORK // (budget * primary.size * alias.shape[1]), _MIN_STARTS, _MAX_STARTS))
     starts = climbed[:n_starts] + list(rng.integers(len(primary), size=(n_starts, budget)))
