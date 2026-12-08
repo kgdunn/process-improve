@@ -99,6 +99,7 @@ from process_improve.experiments.marginal_means import marginal_means_prediction
 from process_improve.experiments.multistratum import multistratum_anova
 from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
+from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses
 from process_improve.experiments.projections import evaluate_projections
 from process_improve.experiments.pseudocomponents import u_simplex_check
@@ -2208,6 +2209,24 @@ def _design_measure(experiment: dict, check: dict) -> float:
     return float("nan") if found is None else float(found)
 
 
+def _optimal_measure(_experiment: dict, check: dict) -> float:
+    """Return a number of the D-optimal design measure over a grid of candidates (:func:`optimal_measure`).
+
+    ``check["levels"]`` gives each factor's candidate levels in coded units and ``check["model"]`` the model
+    (``"quadratic"`` by default). With ``check["at"]``, a setting, the number is the fraction of the measure there;
+    otherwise ``check["key"]`` reads the result, ``"determinant"`` or ``"max_variance"``. ``"percent": true``
+    returns the number times 100.
+    """
+    result = optimal_measure(check["levels"], check.get("model", "quadratic"))
+    if check.get("at"):
+        points = result["support_points"]
+        at = (points[list(check["at"])] == pd.Series(check["at"])).all(axis=1)
+        found = float(points.loc[at, "fraction"].sum()) if at.any() else float("nan")  # as _design_measure
+    else:
+        found = _read(result, check["key"])
+    return 100 * found if check.get("percent") else found
+
+
 def _design_structure(experiment: dict, check: dict) -> float:
     """Return a count of what a design's runs are made of, as the library's ``design_structure`` gives it.
 
@@ -3560,6 +3579,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "design_property": lambda _e, c: _design_property(c),
     "design_metric": _design_metric,
     "design_measure": _design_measure,
+    "optimal_measure": _optimal_measure,
     "design_structure": _design_structure,
     "projections": _projections,
     "library_value": lambda _e, c: _library_value(c),
