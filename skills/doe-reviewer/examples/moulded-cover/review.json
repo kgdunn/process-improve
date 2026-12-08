@@ -1,0 +1,645 @@
+{
+ "schema_version": "0.2",
+ "title": "Shrinkage of a moulded cover",
+ "summary": "The document holds 16 runs and a plan for their analysis. The plan would miss part of what the runs show. Run 7 is far out of line with the other runs, and the two days differ, so the day belongs in the model. With all 16 runs, the planned analysis and the analysis with the day find the same two effects, mould temperature and holding pressure, because run 7 hides the rest. With run 7 set aside and the day in the model, the day, cooling time and the interaction of mould temperature and holding pressure are clear as well. Table 1 is also not the design the text describes: on day 2, run 14 has the settings of run 16, and one setting was not run. The runs were made in the same fixed order on both days, so a drift within a day cannot be told from the effect of cooling time.",
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "changes_conclusion",
+   "title": "Run 7 is far out of line with the other runs",
+   "detail": "Run 7 (40 °C, 700 bar, 20 s, day 1) gave 1.56 %. Run 15, at the same settings on day 2, gave 1.21 %. In the model with the day, the externally studentized residual of run 7 is 18.0 and its Cook's distance is 1.1. The next largest externally studentized residual, -2.9, is that of run 15.",
+   "evidence": [
+    "outliers",
+    "T3",
+    "T4",
+    "T5"
+   ],
+   "consequence": "This one run decides what the analysis finds. In the model with the day, the residual mean square is 0.0126 with run 7, and only mould temperature and holding pressure stand out. With run 7 set aside it is 0.00031, and the day, cooling time and the interaction of mould temperature and holding pressure are clear too. The effects change as well: mould temperature from 0.16 to 0.23 %, and holding pressure from -0.29 to -0.36 %. The setting of run 7 is also the one the other runs point to as the best. Run 15 is under the limit of 1.40 % there, and run 7 is over it.",
+   "action": "Check the record of run 7: the settings, the measurement, and whether 1.56 was copied wrongly. If a cause is found, correct the result or repeat the run. If none is found, report the analysis with run 7 and without it. Do not drop the run without saying so."
+  },
+  {
+   "id": "F2",
+   "severity": "changes_conclusion",
+   "title": "The day belongs in the model",
+   "detail": "The plan leaves the day out because the two days repeat the same settings. But runs repeated on another day make the day a block: the runs of one day have in common whatever differed between the days. With run 7 set aside the day is clear (p-value 0.000015): day 1 lies 0.052 % below the mean of the two days. With all 16 runs, run 7 hides the day (p-value 0.58), and the analysis with the day finds the same two effects as the planned one.",
+   "evidence": [
+    "blocking",
+    "error_estimate",
+    "C5",
+    "T4",
+    "T5",
+    "T6"
+   ],
+   "consequence": "Left out, the difference between the days is counted as noise, so the 9 degrees of freedom do not estimate the noise alone. With run 7 set aside, the residual mean square is 0.0045 without the day and 0.00031 with it, and the standard error of the effect of holding pressure is 0.037 % against 0.010 %. Cooling time and the interaction of mould temperature and holding pressure are then close to the 5 % level (p-values 0.040 and 0.031) and no longer clear.",
+   "action": "Fit the day as a block. With all 16 runs that leaves 8 degrees of freedom for the noise, not 9."
+  },
+  {
+   "id": "F3",
+   "severity": "limits_conclusion",
+   "title": "Table 1 is not the design the text describes",
+   "detail": "The text says all eight settings were run on each day. In Table 1, day 2 does not hold them: run 14 is at 60 °C, 700 bar and 20 s, the same as run 16, and no run of day 2 is at 60 °C, 500 bar and 20 s. Either Table 1 is misprinted, or run 14 was made at the wrong pressure. The result of run 14 points to the second. At 700 bar it fits the other runs (externally studentized residual 0.70). At 500 bar it does not (-9.6). Both fits have the day in the model and leave run 7 out.",
+   "evidence": [
+    "design_as_stated",
+    "runs_complete",
+    "balance",
+    "T2",
+    "T4",
+    "T5",
+    "T7",
+    "T8"
+   ],
+   "consequence": "The runs can be analyzed as printed. The design is a little out of balance (the largest correlation between two columns is 0.126, and the largest variance inflation is 1.06), and every effect of the model can still be estimated. But on day 2 nothing was run at 60 °C, 500 bar and 20 s, so that setting rests on run 6 alone (leverage 0.78). If Table 1 is changed to 500 bar without a check, the residual mean square rises from 0.00031 to 0.0046.",
+   "action": "Look up the pressure of run 14 in the machine record. Analyze the runs as they were made, and say in the report that day 2 is not a full repeat of day 1."
+  },
+  {
+   "id": "F4",
+   "severity": "limits_conclusion",
+   "title": "The runs were made in the same fixed order on both days",
+   "detail": "The document says that on each day the runs were made in the order of Table 1. That is the standard order of the design, not a random one. On both days every run at 10 s was made before every run at 20 s.",
+   "evidence": [
+    "randomization",
+    "T5"
+   ],
+   "consequence": "A drift within a day, such as a mould that warms up, cannot be told from the effect of cooling time. That effect (-0.094 % with the day in the model and run 7 set aside) may hold some drift. The residuals show no drift (lag-1 autocorrelation -0.14), but residuals cannot show a drift that follows a factor.",
+   "action": "Make any further runs in a random order within each day. Before acting on the effect of cooling time, confirm it with a few runs made in a random order."
+  }
+ ],
+ "reading": {
+  "objective": "Find which settings of the moulding machine lower the shrinkage of the cover. The drawing allows 1.40 % at most.",
+  "state": "data_no_analysis",
+  "factors": [
+   {
+    "name": "Mould temperature",
+    "kind": "numeric",
+    "low": "40",
+    "high": "60",
+    "units": "°C",
+    "column": "MouldTemp"
+   },
+   {
+    "name": "Holding pressure",
+    "kind": "numeric",
+    "low": "500",
+    "high": "700",
+    "units": "bar",
+    "column": "Pressure"
+   },
+   {
+    "name": "Cooling time",
+    "kind": "numeric",
+    "low": "10",
+    "high": "20",
+    "units": "s",
+    "column": "CoolTime"
+   }
+  ],
+  "responses": [
+   {
+    "name": "Shrinkage",
+    "units": "%",
+    "goal": "minimize"
+   }
+  ],
+  "design_stated": {
+   "text": "The design is a 2^3 factorial, made twice: all eight settings were run on Monday and again on Tuesday, 16 runs in all.",
+   "page": 1
+  },
+  "design_found": "16 runs of three two-level factors, made on two days, with no centre runs. Day 1 (runs 1 to 8) is the full 2^3 factorial, each setting once. Day 2 (runs 9 to 16) is not: runs 14 and 16 are both at 60 °C, 700 bar and 20 s, and no run is at 60 °C, 500 bar and 20 s. The day is a block. On both days the runs are in the standard order, and the document says they were made in that order.",
+  "datasets": [
+   {
+    "id": "D1",
+    "origin": "printed",
+    "where": {
+     "text": "Table 1. Runs and results",
+     "page": 1
+    },
+    "columns": [
+     "Run",
+     "Day",
+     "Mould temperature",
+     "Holding pressure",
+     "Cooling time",
+     "Shrinkage"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      40,
+      500,
+      10,
+      1.65
+     ],
+     [
+      2,
+      1,
+      60,
+      500,
+      10,
+      1.79
+     ],
+     [
+      3,
+      1,
+      40,
+      700,
+      10,
+      1.19
+     ],
+     [
+      4,
+      1,
+      60,
+      700,
+      10,
+      1.52
+     ],
+     [
+      5,
+      1,
+      40,
+      500,
+      20,
+      1.55
+     ],
+     [
+      6,
+      1,
+      60,
+      500,
+      20,
+      1.71
+     ],
+     [
+      7,
+      1,
+      40,
+      700,
+      20,
+      1.56
+     ],
+     [
+      8,
+      1,
+      60,
+      700,
+      20,
+      1.45
+     ],
+     [
+      9,
+      2,
+      40,
+      500,
+      10,
+      1.78
+     ],
+     [
+      10,
+      2,
+      60,
+      500,
+      10,
+      1.88
+     ],
+     [
+      11,
+      2,
+      40,
+      700,
+      10,
+      1.32
+     ],
+     [
+      12,
+      2,
+      60,
+      700,
+      10,
+      1.62
+     ],
+     [
+      13,
+      2,
+      40,
+      500,
+      20,
+      1.65
+     ],
+     [
+      14,
+      2,
+      60,
+      700,
+      20,
+      1.55
+     ],
+     [
+      15,
+      2,
+      40,
+      700,
+      20,
+      1.21
+     ],
+     [
+      16,
+      2,
+      60,
+      700,
+      20,
+      1.51
+     ]
+    ],
+    "anchors": [
+     {
+      "column": "Shrinkage",
+      "statistic": "mean",
+      "value": 1.56,
+      "stated": {
+       "text": "The mean shrinkage of the 16 runs is 1.56 %.",
+       "page": 1
+      }
+     },
+     {
+      "column": "Shrinkage",
+      "statistic": "min",
+      "value": 1.19,
+      "stated": {
+       "text": "The lowest, 1.19 %, was run 3.",
+       "page": 1
+      }
+     },
+     {
+      "column": "Run",
+      "statistic": "count",
+      "value": 16,
+      "stated": {
+       "text": "16 runs in all",
+       "page": 1
+      }
+     }
+    ],
+    "note": "The factors are in their own units, as printed. In the tool calls their columns are MouldTemp, Pressure and CoolTime, the day is the column Block (Day in call T2), and RunOrder is the number of the run. The fits (T3 to T7) take the factors in their own units. The checks of the design (T2 and T8) take them in coded units: -1 for the low level and +1 for the high level, and in T2 -1 for day 1 and +1 for day 2. T5 and T6 use this table without run 7. T7 uses a changed copy of it, without run 7 and with run 14 at 500 bar, so its number carries no tag of a table."
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "design_as_stated",
+   "status": "problem",
+   "reason": "Day 1 is the 2^3 factorial, each setting once. Day 2 is not: run 14 has the settings of run 16, and 60 °C, 500 bar, 20 s is missing. So Table 1 is not a 2^3 factorial made twice. Read at 700 bar, as printed, the result of run 14 fits the other runs (externally studentized residual 0.70). Read at 500 bar it does not (-9.6). Both fits have the day in the model and leave run 7 out.",
+   "evidence": [
+    {
+     "value": 0.70,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": -9.6,
+     "call": "T7",
+     "data": null
+    }
+   ]
+  },
+  {
+   "id": "runs_complete",
+   "status": "problem",
+   "reason": "Day 1 has every setting once. On day 2 the setting 60 °C, 500 bar, 20 s is missing, and 60 °C, 700 bar, 20 s was run twice (runs 14 and 16). The tool finds 1 degree of freedom of pure error within the days. A full repeat on each day has none.",
+   "evidence": [
+    {
+     "value": 1,
+     "call": "T4",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "balance",
+   "status": "concern",
+   "reason": "Because of run 14 the design is out of balance. Holding pressure is correlated with mould temperature, with cooling time and with the day: 0.126 each, in coded units. In a 2^3 factorial made twice none of them is correlated. The loss is small: the largest variance inflation in the planned model is 1.06.",
+   "evidence": [
+    {
+     "value": 0.126,
+     "call": "T2",
+     "data": "D1"
+    },
+    {
+     "value": 1.06,
+     "call": "T8",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "aliasing",
+   "status": "ok",
+   "reason": "The runs hold a full factorial in the three factors, so no main effect or two-factor interaction is aliased with another, or with the day. The largest correlation between two columns is 0.126, in coded units. The three-factor interaction is not in the planned model: it is the 1 degree of freedom of lack of fit.",
+   "evidence": [
+    {
+     "value": 0.126,
+     "call": "T2",
+     "data": "D1"
+    },
+    {
+     "value": 1,
+     "call": "T8",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "blocking",
+   "status": "problem",
+   "reason": "Each day is a block of eight runs. Day 2 is not the full set of settings the text says it is (run 14), and the plan leaves the day out of the model. With run 7 set aside the day is clear: p-value 0.000015, with day 1 lying 0.052 % below the mean of the two days. With all 16 runs its p-value is 0.58, because run 7 hides it.",
+   "evidence": [
+    {
+     "value": 0.000015,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": -0.052,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": 0.58,
+     "call": "T4",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "randomization",
+   "status": "problem",
+   "reason": "The document says the runs of each day were made in the order of Table 1, which is the standard order. On both days every run at 10 s came before every run at 20 s, so a drift within a day would look like an effect of cooling time. With the day in the model and run 7 set aside, the residuals show no dependence in run order (lag-1 autocorrelation -0.14). Residuals cannot show a drift that follows a factor.",
+   "evidence": [
+    {
+     "value": -0.14,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "error_estimate",
+   "status": "concern",
+   "reason": "The noise is estimated from the runs repeated on the other day. As planned (9 degrees of freedom, the day left out) the estimate also holds the difference between the days. With run 7 set aside, the residual mean square is 0.0045 without the day and 0.00031 with it. Only runs 14 and 16 are repeats within one day: 1 degree of freedom of pure error.",
+   "evidence": [
+    {
+     "value": 9,
+     "call": "T3",
+     "data": "D1"
+    },
+    {
+     "value": 0.0045,
+     "call": "T6",
+     "data": "D1"
+    },
+    {
+     "value": 0.00031,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": 1,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "curvature",
+   "status": "concern",
+   "reason": "Each factor has two levels and there are no centre runs, so the design cannot see curvature. The model is a straight line between the two levels of each factor. That matters if a setting between the levels is chosen.",
+   "evidence": []
+  },
+  {
+   "id": "power",
+   "status": "ok",
+   "reason": "The document names no size of effect that matters and no estimate of the noise. For the planned model and the 16 runs as printed, the power to detect a coefficient of one standard deviation of the noise (the coefficient is half the change from low to high) is 0.93 at the 5 % level. The tool worked this out without the day in the model. With the day in the model and run 7 set aside, the largest standard error of an effect is 0.010 %, small beside the distance from the mean of the runs (1.56 %) to the limit (1.40 %).",
+   "evidence": [
+    {
+     "value": 0.93,
+     "call": "T8",
+     "data": "D1"
+    },
+    {
+     "value": 0.010,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "data_as_analyzed",
+   "status": "not_applicable",
+   "reason": "The document holds no analysis: it says the analysis has not been made yet.",
+   "evidence": []
+  },
+  {
+   "id": "model",
+   "status": "problem",
+   "reason": "Main effects and two-factor interactions suit a 2^3 factorial, and the lack of fit is not significant (p-value 0.89 with the day in the model and run 7 set aside, a test with only 1 degree of freedom of pure error). But the planned model leaves out the day, which is a block of the design.",
+   "evidence": [
+    {
+     "value": 0.89,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "residuals",
+   "status": "concern",
+   "reason": "For the planned model and all 16 runs, the residual of run 7 stands far from the others. With run 7 set aside and the day left out, the residuals follow the day: they depend on one another in run order (lag-1 autocorrelation 0.60) and are not normal (Shapiro-Wilk p-value 0.026). With run 7 set aside and the day in the model, they support the model: Shapiro-Wilk p-value 0.29, Breusch-Pagan p-value 0.51.",
+   "evidence": [
+    {
+     "value": 0.60,
+     "call": "T6",
+     "data": "D1"
+    },
+    {
+     "value": 0.026,
+     "call": "T6",
+     "data": "D1"
+    },
+    {
+     "value": 0.29,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": 0.51,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "outliers",
+   "status": "problem",
+   "reason": "Run 7 is out of line. Its externally studentized residual is 3.9 in the planned model and 18.0 in the model with the day, where its Cook's distance is 1.1. With run 7 set aside, the largest externally studentized residual is -3.2 (run 16). That is worth a look, but it is not far enough out to set a second run aside.",
+   "evidence": [
+    {
+     "value": 3.9,
+     "call": "T3",
+     "data": "D1"
+    },
+    {
+     "value": 18.0,
+     "call": "T4",
+     "data": "D1"
+    },
+    {
+     "value": 1.1,
+     "call": "T4",
+     "data": "D1"
+    },
+    {
+     "value": -3.2,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  }
+ ],
+ "claims": [
+  {
+   "id": "C1",
+   "quantity": "Largest shrinkage the drawing allows",
+   "kind": "other",
+   "stated": {
+    "text": "which is 1.40 % at most",
+    "page": 1
+   },
+   "recomputed": null,
+   "status": "not_checked",
+   "cause": "not_a_result",
+   "note": "A requirement of the drawing, not a result of the runs."
+  },
+  {
+   "id": "C2",
+   "quantity": "Mean shrinkage of the 16 runs",
+   "kind": "mean",
+   "stated": {
+    "text": "The mean shrinkage of the 16 runs is 1.56 %.",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 1.56,
+    "call": "T1",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C3",
+   "quantity": "Lowest shrinkage",
+   "kind": "other",
+   "stated": {
+    "text": "The lowest, 1.19 %, was run 3.",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 1.19,
+    "call": "T1",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": "Table 1 has 1.19 at run 3."
+  },
+  {
+   "id": "C4",
+   "quantity": "Number of runs",
+   "kind": "design_property",
+   "stated": {
+    "text": "16 runs in all",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 16,
+    "call": "T4",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": "The fit with the day (call T4) used 16 runs."
+  },
+  {
+   "id": "C5",
+   "quantity": "Degrees of freedom left by the planned model",
+   "kind": "degrees_of_freedom",
+   "stated": {
+    "text": "the 9 degrees of freedom left over will estimate the noise",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 9,
+    "call": "T3",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": "The count is right for the planned model. With the day in the model 8 are left (call T4). Finding F2 says what the 9 hold besides noise."
+  }
+ ],
+ "conclusions": [
+  {
+   "stated": {
+    "text": "The two days are repeats of the same eight settings, so the day will be left out of the model.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "Table 1 does not hold the same eight settings on day 2 (run 14). And runs repeated on another day are a block, so the day goes in the model. With run 7 set aside the two days differ clearly.",
+   "evidence": [
+    "F2",
+    "F3",
+    "blocking",
+    "T5"
+   ]
+  },
+  {
+   "stated": {
+    "text": "A model with the three main effects and their two-factor interactions will be fitted to the 16 results, and the 9 degrees of freedom left over will estimate the noise.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "The terms suit the design and the count of 9 is right. But the 9 degrees of freedom hold more than noise: the difference between the days, and run 7. The residual mean square is 0.0117 as planned, and 0.00031 with the day in the model and run 7 set aside.",
+   "evidence": [
+    "F1",
+    "F2",
+    "C5",
+    "T3",
+    "T5"
+   ]
+  }
+ ],
+ "next_steps": [
+  {
+   "action": "Before any analysis, check two records: the result of run 7, and the holding pressure of run 14.",
+   "reason": "These two runs decide what the analysis finds (findings F1 and F3)."
+  },
+  {
+   "action": "Fit the planned model with the day as a block. Report it with run 7 and without it, unless the record explains run 7.",
+   "reason": "The day is part of the design. With the day in the model and run 7 set aside, the model explains the runs closely (R-squared 0.996) and the residuals support it.",
+   "call": "T5"
+  },
+  {
+   "action": "Confirm the best settings with new runs: low mould temperature, high holding pressure. Make them in a random order, on more than one day, and add runs at the centre of the three factors.",
+   "reason": "The fitted shrinkage of runs 3, 11 and 15, all at 40 °C and 700 bar, is 1.21, 1.31 and 1.20 %, under the limit of 1.40 %. New runs in a random order test that without the drift a fixed order can hide, and centre runs show curvature, which these runs cannot.",
+   "call": "T5"
+  }
+ ],
+ "not_checked": [
+  "How the shrinkage was measured and how well the measurement repeats: the document does not say.",
+  "Which of the text and Table 1 is right about run 14. The tools show only that its result fits a run at 700 bar.",
+  "The noise as a standard deviation in % of shrinkage. The tools return the residual mean square, not its square root, so the power is given for an effect in units of the noise.",
+  "The power with the day in the model. evaluate_design leaves a block out of a named model, and says so in a note of call T8.",
+  "Curvature: the design has no centre runs."
+ ]
+}

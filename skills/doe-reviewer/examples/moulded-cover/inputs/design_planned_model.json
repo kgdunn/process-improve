@@ -1,0 +1,108 @@
+{
+ "design_matrix": [
+  {
+   "Block": 1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Block": 2,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  }
+ ],
+ "model": "interactions",
+ "metric": [
+  "degrees_of_freedom",
+  "vif",
+  "power"
+ ],
+ "effect_size": 1.0,
+ "sigma": 1.0
+}
