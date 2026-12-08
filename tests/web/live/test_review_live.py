@@ -10,6 +10,7 @@ the designed-experiments page's deploy.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,6 +20,10 @@ from tests.web.live.conftest import new_context
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+#: What a second run, made in a browser, changes in the drawn review: how long each call took, and the ".0" of a
+#: whole number in a call's input, which JSON written by JavaScript does not keep.
+CHANGED = re.compile(r"<td>[0-9.e-]+ s</td>|(?<=[0-9])\.0(?![0-9])")
 
 
 @pytest.fixture
@@ -65,5 +70,5 @@ def test_the_built_page_shows_a_stored_review_then_makes_it_again_under_pyodide(
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
     assert "Seal strength" in page.frame_locator("#report").locator("h1").text_content()
     made = page.evaluate("window.__review.state.report.html")
-    assert len(made) == len(stored), "the browser draws the review the build stored, but for the calls' times"
+    assert CHANGED.sub("", made) == CHANGED.sub("", stored), "the browser draws the review that the build stored"
     assert console.unexpected() == []
