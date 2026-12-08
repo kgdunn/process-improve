@@ -152,6 +152,15 @@ def test_the_build_stores_each_example_as_the_page_would_draw_it(
     assert written == stored
     assert written["tools"] == ask(glue, "api_tools", {})["tools"], "each tool's line, with no Python started"
 
+    code = written["code"]
+    assert code["commit"] == build_script.commit(), "the code a tool's name links to is the code of this build"
+    assert sorted(code["tools"]) == [tool["name"] for tool in written["tools"]], "every tool has its code"
+    for where in code["tools"].values():
+        path, line = where.split("#L")
+        assert path.startswith("src/process_improve/"), where
+        source = (build_script.ROOT / path).read_text(encoding="utf-8").splitlines()
+        assert source[int(line) - 1].startswith("@tool_spec("), "the line the tool starts at"
+
     states = [each["review"]["reading"]["state"] for each in written["examples"]]
     assert states == sorted(states, key=["plan_only", "data_no_analysis", "analysis_done"].index), "a plan comes first"
     folders = {path.parent.name for path in build_script.REVIEW_EXAMPLES.glob("*/review.json")}

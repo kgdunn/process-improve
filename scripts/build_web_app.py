@@ -36,6 +36,7 @@ import hashlib
 import html
 import http.server
 import importlib.util
+import inspect
 import itertools
 import json
 import math
@@ -512,7 +513,25 @@ def review_examples() -> dict[str, Any]:
         examples.append({"name": folder.name, **asked, "stored": ask("api_report", asked)})
     order = get_args(State)
     examples.sort(key=lambda example: order.index(example["review"]["reading"]["state"]))
-    return {"tools": ask("api_tools", {})["tools"], "examples": examples}
+    return {"tools": ask("api_tools", {})["tools"], "code": tool_code(), "examples": examples}
+
+
+def tool_code() -> dict[str, Any]:
+    """Say where each tool's code is: the commit this build is of, and each tool's file and first line.
+
+    The review page links a tool's name to it, so a reader opens the code that ran, and not what the branch holds
+    later. A tool whose code is outside this checkout (the package installed from a wheel) gets no link.
+    """
+    from process_improve import tool_spec  # noqa: PLC0415 - the docs environment has it
+
+    tool_spec.get_tool_specs()  # the tools register themselves when they are first asked for
+    found = {}
+    for name, tool in sorted(tool_spec._TOOL_REGISTRY.items()):  # the registry holds the functions themselves
+        function = inspect.unwrap(tool)
+        path = Path(inspect.getsourcefile(function) or "").resolve()
+        if path.is_relative_to(ROOT):
+            found[name] = f"{path.relative_to(ROOT).as_posix()}#L{inspect.getsourcelines(function)[1]}"
+    return {"commit": commit(), "tools": found}
 
 
 def write_review(out_dir: Path) -> None:
