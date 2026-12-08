@@ -1,5 +1,6 @@
 """Tests for mixture designs in orthogonal blocks (Box and Draper 2007, section 18.5)."""
 
+import doctest
 import itertools
 import warnings
 
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.experiments import designs_mixture_blocks
 from process_improve.experiments.designs_mixture_blocks import blocks_orthogonal, orthogonal_mixture_blocks
 
 
@@ -101,6 +103,38 @@ def test_the_centroid_is_the_best_common_run(n_components: int) -> None:
         assert found["determinant"] < best["determinant"]
 
 
+def test_a_pure_component_can_beat_the_centroid() -> None:
+    """For four components the default common run is Box and Draper's centroid, not the best one."""
+    vertex = orthogonal_mixture_blocks(4, common_run=[1, 0, 0, 0])
+    assert vertex["determinant"] == pytest.approx(1.358954e-6, rel=1e-5)
+    assert vertex["determinant"] > orthogonal_mixture_blocks(4)["determinant"]
+
+
+def test_the_warning_names_the_levels_and_the_common_run() -> None:
+    with pytest.warns(UserWarning, match=r"levels \[0\.0, 0\.5, 0\.5\] and the common run"):
+        orthogonal_mixture_blocks(3, levels=[0, 0.5, 0.5])
+
+
+@pytest.mark.parametrize("levels", [[0.8, 0.2, 1 - 0.8 - 0.2], np.array([0.1, 0.2, 0.7], dtype=np.float32)])
+def test_levels_that_add_to_1_in_floating_point(levels: list) -> None:
+    found = orthogonal_mixture_blocks(3, levels=levels)
+    assert found["levels"].min() >= 0
+    assert found["levels"].sum() == pytest.approx(1, abs=1e-15)
+
+
+def test_a_numpy_integer_number_of_components() -> None:
+    assert len(orthogonal_mixture_blocks(np.int64(3))["design"]) == 8
+
+
+def test_the_examples_run() -> None:
+    finder = doctest.DocTestFinder()
+    runner = doctest.DocTestRunner()
+    for test in finder.find(designs_mixture_blocks, globs=vars(designs_mixture_blocks)):
+        runner.run(test)
+    assert runner.failures == 0
+    assert runner.tries > 0
+
+
 def test_named_components() -> None:
     design = orthogonal_mixture_blocks(3, components=["flour", "water", "yeast"])["design"]
     assert design.columns.tolist() == ["flour", "water", "yeast", "Block"]
@@ -112,6 +146,8 @@ def test_named_components() -> None:
         ({"n_components": 2}, "3 or 4 components"),
         ({"n_components": 5}, "3 or 4 components"),
         ({"n_components": True}, "3 or 4 components"),
+        ({"n_components": 3.0}, "3 or 4 components"),
+        ({"n_components": np.array(3)}, "3 or 4 components"),
         ({"n_components": 3, "levels": [0.5, 0.5]}, "3 finite numbers"),
         ({"n_components": 3, "levels": [-0.1, 0.5, 0.6]}, "none below 0"),
         ({"n_components": 3, "levels": [np.nan, 0.5, 0.5]}, "finite numbers"),
@@ -122,7 +158,8 @@ def test_named_components() -> None:
         ({"n_components": 3, "common_run": [0.5, 0.6, 0]}, "common_run must add to 1"),
         ({"n_components": 3, "components": ["a", "b"]}, "3 distinct names"),
         ({"n_components": 3, "components": ["a", "a", "b"]}, "3 distinct names"),
-        ({"n_components": 3, "components": ["a", "b", "Block"]}, "none of them 'Block'"),
+        ({"n_components": 3, "components": ["a", "b", "Block"]}, "none of them RunOrder, Block, WholePlot"),
+        ({"n_components": 3, "components": ["a", "b", "RunOrder"]}, "none of them RunOrder"),
         ({"n_components": 3, "components": "abc"}, "3 distinct names"),
         ({"n_components": 3, "components": ["a", "b", 3]}, "3 distinct names"),
     ],
@@ -153,6 +190,38 @@ class TestBlocksOrthogonal:
         assert not blocks_orthogonal(twice, "Block")
         assert blocks_orthogonal(pd.concat([found, found.assign(Block=found["Block"] + 2)]), "Block")
 
+    def test_the_book_table_as_printed(self) -> None:
+        """Table 18.13 prints the levels to three places, so its runs add to 0.999 or 1."""
+        rows = [(0, 0.168, 0.832), (0.168, 0.832, 0), (0.832, 0, 0.168)]
+        mates = [(0, 0.832, 0.168), (0.168, 0, 0.832), (0.832, 0.168, 0)]
+        centroid = (0.333, 0.333, 0.333)
+        design = pd.DataFrame([*rows, centroid, *mates, centroid], columns=["x1", "x2", "x3"])
+        design["Block"] = [1] * 4 + [2] * 4
+        assert blocks_orthogonal(design, "Block")
+        design.loc[0, "x1"] = 0.02
+        with pytest.raises(ValueError, match="add to one total"):
+            blocks_orthogonal(design, "Block")
+
+    def test_a_small_total(self) -> None:
+        """The tolerance is relative to the terms, so components scaled to 1e-4 are judged alike."""
+        design = pd.DataFrame(
+            {
+                "x1": [1, 0, 0, 1 / 3, 1 / 3, 1 / 3],
+                "x2": [0, 1, 0, 1 / 3, 1 / 3, 1 / 3],
+                "x3": [0, 0, 1, 1 / 3, 1 / 3, 1 / 3],
+                "block": [("pure", 1)] * 3 + [("centroid", 2)] * 3,
+            }
+        )
+        small = design.assign(x1=design["x1"] * 1e-4, x2=design["x2"] * 1e-4, x3=design["x3"] * 1e-4)
+        assert blocks_orthogonal(small, "block", model="scheffe_linear")
+        assert not blocks_orthogonal(small, "block")
+
+    def test_a_looser_tolerance(self) -> None:
+        found = orthogonal_mixture_blocks(3)["design"]
+        found.loc[0, ["x2", "x3"]] += [1e-5, -1e-5]
+        assert not blocks_orthogonal(found, "Block")
+        assert blocks_orthogonal(found, "Block", tol=1e-4)
+
     def test_the_components_named_leave_other_columns_out(self) -> None:
         found = orthogonal_mixture_blocks(3)["design"].assign(y=np.arange(8.0))
         assert blocks_orthogonal(found, "Block", ["x1", "x2", "x3"])
@@ -164,7 +233,7 @@ class TestBlocksOrthogonal:
         [
             (None, ("Batch",), "no column 'Batch'"),
             (None, ("Block", ["x1", "x9"]), "no column 'x9'"),
-            (None, ("Block", []), "at least one component"),
+            (None, ("Block", []), "runs and components"),
             ({"Block": [1, 1, 1, np.nan, 2, 2, 2, 2]}, ("Block",), "missing label"),
             ({"x1": ["a"] * 8}, ("Block",), "finite numbers only"),
             ({"x1": [np.nan] * 8}, ("Block",), "finite numbers only"),
@@ -176,6 +245,14 @@ class TestBlocksOrthogonal:
             design = design.assign(**change)
         with pytest.raises(ValueError, match=message):
             blocks_orthogonal(design, *args)
+
+    def test_an_empty_design(self) -> None:
+        with pytest.raises(ValueError, match="runs and components"):
+            blocks_orthogonal(orthogonal_mixture_blocks(3)["design"].iloc[:0], "Block")
+
+    def test_components_as_one_string(self) -> None:
+        with pytest.raises(TypeError, match="not the string"):
+            blocks_orthogonal(orthogonal_mixture_blocks(3)["design"], "Block", "x1")
 
     def test_an_unknown_model(self) -> None:
         with pytest.raises(ValueError, match="Unknown mixture model"):

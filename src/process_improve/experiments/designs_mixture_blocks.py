@@ -60,7 +60,7 @@ from scipy.optimize import minimize
 
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
-from process_improve.experiments.designs_utils import BLOCK_COL
+from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -74,10 +74,15 @@ _SQUARES = {
         ("acbd", "badc", "cdab", "dbca", "adcb", "badc", "cbad", "dcba"),
     ),
 }
-#: How far apart, as a fraction of the total, the levels the search starts from lie.
+#: The search starts from the levels in steps of 1/_GRID.
 _GRID = 20
-#: Tolerance on a total of proportions, and on a block's mean of a model term.
+#: Tolerance on a proportion's sign and on |X'X|'s logarithm, where rounding blurs a tie.
 _TOL = 1e-9
+#: Tolerance on a total of given proportions, which a float32 or a rounded value misses by more than _TOL.
+_SUM_TOL = 1e-6
+#: How far apart the components' totals may lie, as a fraction of the largest: a response left among the
+#: components is caught, and a table printed to three decimals (1/3 as 0.333) is not.
+_TOTALS_TOL = 1e-2
 
 
 def _proportions(values: Sequence[float], q: int, what: str) -> np.ndarray:
@@ -87,11 +92,12 @@ def _proportions(values: Sequence[float], q: int, what: str) -> np.ndarray:
     ):
         raise ValueError(f"{what} must be {q} numbers; got {values!r}.")
     found = np.asarray(values, dtype=float)
-    if found.shape != (q,) or not np.isfinite(found).all() or (found < 0).any():
+    if found.shape != (q,) or not np.isfinite(found).all() or (found < -_TOL).any():
         raise ValueError(f"{what} must be {q} finite numbers, none below 0; got {values!r}.")
-    if abs(found.sum() - 1.0) > _TOL:
-        raise ValueError(f"{what} must add to 1, as the proportions of one blend do; they add to {found.sum():.6g}.")
-    return found
+    if abs(found.sum() - 1.0) > _SUM_TOL:
+        raise ValueError(f"{what} must add to 1, as the proportions of one blend do; they add to {found.sum():.9g}.")
+    found = np.clip(found, 0.0, None)  # a value rounded just below 0, as 1 - 0.8 - 0.2 is
+    return found / found.sum()
 
 
 def _runs(levels: np.ndarray, common_run: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -117,9 +123,11 @@ def _best_levels(q: int, common_run: np.ndarray) -> np.ndarray:
     grid = (
         np.array([*point, _GRID - sum(point)]) / _GRID for point in itertools.product(range(_GRID + 1), repeat=q - 1)
     )
-    start = max(
-        (levels for levels in grid if levels.min() >= 0), key=lambda levels: _log_determinant(levels, common_run)
-    )
+    candidates = [levels for levels in grid if levels.min() >= 0]
+    values = np.array([_log_determinant(levels, common_run) for levels in candidates])
+    # Orderings of one set of levels often tie: take the first in order, so rounding does not choose.
+    tied = [tuple(levels) for levels, value in zip(candidates, values, strict=True) if value >= values.max() - _TOL]
+    start = np.array(min(tied))
     polished = minimize(
         lambda levels: -_log_determinant(levels, common_run),
         start,
@@ -156,8 +164,10 @@ def orthogonal_mixture_blocks(
         square is one ordering of them. ``None`` searches for the levels that make
         :math:`|X'X|` largest.
     common_run : sequence of float or None, default None
-        The blend run once in every block, adding to 1. ``None`` takes the centroid, where
-        :math:`|X'X|` is largest for both designs (Box and Draper 2007, section 18.5).
+        The blend run once in every block, adding to 1. ``None`` takes the centroid, as Box and
+        Draper (2007, section 18.5) do: with the levels searched for three components, it makes
+        :math:`|X'X|` largest. It need not otherwise: for four components, or with ``levels``
+        given, a pure component as the common run can give a larger :math:`|X'X|`.
     components : sequence of str or None, default None
         The component names, ``x1``, ``x2``, ... when ``None``.
 
@@ -178,7 +188,8 @@ def orthogonal_mixture_blocks(
     Warns
     -----
     UserWarning
-        When the ``levels`` given leave the Scheffé quadratic model with no unique fit.
+        When the ``levels`` and the ``common_run`` leave the Scheffé quadratic model with no
+        unique fit.
 
     Examples
     --------
@@ -190,7 +201,7 @@ def orthogonal_mixture_blocks(
     >>> found["design"].groupby("Block").size().tolist()
     [9, 9]
     """
-    if isinstance(n_components, bool) or n_components not in _SQUARES:
+    if not isinstance(n_components, numbers.Integral) or isinstance(n_components, bool) or n_components not in _SQUARES:
         raise ValueError(
             f"Orthogonal blocks from mated Latin squares are built for 3 or 4 components; got {n_components!r}."
         )
@@ -201,17 +212,21 @@ def orthogonal_mixture_blocks(
         or len(names) != q
         or len(set(names)) != q
         or not all(isinstance(name, str) for name in names)
-        or BLOCK_COL in names
+        or any(name in RESERVED_COLUMN_NAMES for name in names)
     ):
-        raise ValueError(f"components must be {q} distinct names, none of them {BLOCK_COL!r}; got {components!r}.")
+        raise ValueError(
+            f"components must be {q} distinct names, none of them {', '.join(RESERVED_COLUMN_NAMES)}; "
+            f"got {components!r}."
+        )
     common = np.full(q, 1.0 / q) if common_run is None else _proportions(common_run, q, "common_run")
     chosen = _best_levels(q, common) if levels is None else _proportions(levels, q, "levels")
     x, blocks = _runs(chosen, common)
     log_determinant = _log_determinant(chosen, common)
     if log_determinant == -math.inf:
         warnings.warn(
-            f"The levels {chosen.tolist()} leave the Scheffé quadratic model with no unique fit: |X'X| is 0. "
-            "Leave levels out to search for the best ones.",
+            f"The levels {chosen.tolist()} and the common run {common.tolist()} leave the Scheffé quadratic "
+            "model with no unique fit: |X'X| is 0. Leave levels out to search for the best ones, or move the "
+            "common run.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
@@ -226,6 +241,7 @@ def blocks_orthogonal(
     components: Sequence[str] | None = None,
     *,
     model: str = "scheffe_quadratic",
+    tol: float = 1e-9,
 ) -> bool:
     """Whether the blocks of a mixture design are orthogonal to a Scheffé model.
 
@@ -245,6 +261,9 @@ def blocks_orthogonal(
     model : str, default "scheffe_quadratic"
         The Scheffé model: ``"scheffe_linear"``, ``"scheffe_quadratic"``,
         ``"scheffe_special_cubic"`` or ``"scheffe_cubic"``.
+    tol : float, default 1e-9
+        How far a block's mean of a term may lie from the design's, as a fraction of the largest
+        term; raise it for a design printed with rounded proportions.
 
     Returns
     -------
@@ -254,8 +273,9 @@ def blocks_orthogonal(
     Raises
     ------
     ValueError
-        If a column is missing, the components hold a value that is not a finite number, a
-        block label is missing, or the runs' components do not add to one total.
+        If the design has no runs, a column is missing, the components hold a value that is not a
+        finite number, a block label is missing, or the runs' components do not add to one total
+        (to within 1% of it).
 
     Examples
     --------
@@ -269,10 +289,14 @@ def blocks_orthogonal(
     >>> blocks_orthogonal(swapped, "Block")
     False
     """
+    if isinstance(components, str):
+        raise TypeError(f"components must be a list of column names, not the string {components!r}.")
     names = [column for column in design.columns if column != blocks] if components is None else list(components)
     missing = [name for name in [blocks, *names] if name not in design.columns]
-    if missing or not names:
-        raise ValueError(f"The design has no column {missing[0]!r}." if missing else "Name at least one component.")
+    if missing or not names or design.empty:
+        raise ValueError(
+            f"The design has no column {missing[0]!r}." if missing else "Give a design with runs and components."
+        )
     if design[blocks].isna().any():
         raise ValueError(f"Every run needs a block; {blocks!r} has a missing label.")
     try:
@@ -282,13 +306,13 @@ def blocks_orthogonal(
     if not np.isfinite(x).all():
         raise ValueError(f"The components {names} must hold finite numbers only.")
     totals = x.sum(axis=1)
-    if np.ptp(totals) > _TOL * max(1.0, float(np.abs(totals).max())):
+    if np.ptp(totals) > _TOTALS_TOL * float(np.abs(totals).max()):
         raise ValueError(
             f"The components {names} of each run must add to one total, as a mixture's do; "
-            f"they add to between {totals.min():.6g} and {totals.max():.6g}. Name the components."
+            f"they add to between {totals.min():.9g} and {totals.max():.9g}. Name the components."
         )
     terms = scheffe_matrix(x, model)
     overall = terms.mean(axis=0)
-    labels = design[blocks].to_numpy()
-    scale = _TOL * max(1.0, float(np.abs(terms).max()))
-    return all(np.abs(terms[labels == label].mean(axis=0) - overall).max() <= scale for label in pd.unique(labels))
+    codes = pd.factorize(design[blocks])[0]  # labels of any kind, tuples too
+    scale = tol * float(np.abs(terms).max())
+    return all(np.abs(terms[codes == code].mean(axis=0) - overall).max() <= scale for code in np.unique(codes))
