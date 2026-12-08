@@ -427,7 +427,7 @@ async function review(event) {
   $("code").value = ""; // a code is good for one review
   showOwn();
   own.kept = Boolean(first.case); // the relay names the case it will keep: none when the box was not ticked
-  $("kept").textContent = `This report is kept as the test case ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus();
   const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");

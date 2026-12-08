@@ -124,9 +124,10 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     assert 'on "Review my report" the text goes through the site\'s server to Anthropic' in said
     assert "We keep a copy only if the box below is ticked." in form
     assert '<input type="checkbox" id="keep" name="keep" checked' in form, "ticked until the user unticks it"
-    assert 'box "Keep my report as a test case" is ticked, as it is until the user unticks it' in said
-    assert "Keep my report as a test case</label>" in form
-    assert '""Keep my report as a test case"" is ticked' in source("docs/_static/security-questionnaire.csv")
+    box = re.search(r'name="keep" checked[^>]*> (.+?)</label>', form)[1]
+    assert box == "You may keep my upload to improve this tool"
+    assert f'box "{box}" is ticked, as it is until the user unticks it' in said
+    assert f'""{box}"" is ticked' in source("docs/_static/security-questionnaire.csv")
     relay = source("deploy/factorial/review_relay.py")
     assert "import anthropic" in relay, "the provider the page names"
     assert re.search(r"^PER_MAILBOX = 1$", relay, re.MULTILINE)

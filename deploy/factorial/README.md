@@ -378,8 +378,8 @@ What it keeps, in `/var/lib/factorial-review`:
 - `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
   for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
   the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
-- `cases/`: a folder for each review whose reader left "Keep my report as a test case" ticked, which it is
-  until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
+- `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
+  ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
   its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
   of `reviews.jsonl`). No address and no network. A case is kept however its review ended, so the reports
   the reviewer failed on are there too. The folder's name is the review's name in `reviews.jsonl`, and the

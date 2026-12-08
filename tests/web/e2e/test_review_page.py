@@ -155,7 +155,7 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert "The text goes to our server and to Anthropic" in said
     assert "We keep a copy only if the box below is ticked." in said
     assert page.is_checked("#keep"), "a review is kept as a test case unless its reader unticks the box"
-    assert page.inner_text("label[for=keep]").strip() == "Keep my report as a test case"
+    assert page.inner_text("label[for=keep]").strip() == "You may keep my upload to improve this tool"
     meant = page.inner_text(f"#{page.get_attribute('#keep', 'aria-describedby')}")
     assert "Your email address is not kept with them. Untick the box and we keep no copy." in meant
 
@@ -513,7 +513,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
     assert "The review is running" in page.inner_text("#own-said")
     assert page.input_value("#code") == "", "a code is good for one review"
-    told = "This report is kept as the test case ([0-9a-f]{12}), with its calculations and its review. To have it "
+    told = "This report is kept under the name ([0-9a-f]{12}), with its calculations and its review. To have it "
     name = re.fullmatch(
         told + "deleted, send us that name through Feedback on Factorial's start page.", said_kept(page)
     )[1]

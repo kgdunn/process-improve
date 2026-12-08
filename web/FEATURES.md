@@ -1343,9 +1343,10 @@ What a careful reader, or an organization, asks before using a tool.
     a row of a table added when the calculation starts. The review is drawn when it passes its
     check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
-    day. A box, "Keep my report as a test case", is ticked until you untick it: we then keep the
-    report's text, its calculations and its review, without your address, to test the reviewer,
-    and the page names the kept case so that you can ask for it to be deleted. The form is off, under "Not open yet", until the site's server takes reports. At its
+    day. A box, "You may keep my upload to improve this tool", is ticked until you untick
+    it: we then keep the report's text, its calculations and its review, without your address,
+    to test the reviewer, and the page names what is kept so that you can ask for it to be
+    deleted. The form is off, under "Not open yet", until the site's server takes reports. At its
     side are three made-up reports with faults put there on purpose: a plan, a set of results,
     and a finished analysis. Each opens as it was stored, at once: the report, the record of the
     review's calculations, and the review. One button runs the calculations again in your own
