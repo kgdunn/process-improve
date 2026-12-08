@@ -5,7 +5,8 @@ Safe execution wrapper for process-improve tool calls.
 Adds the four guard rails needed to expose the tool registry over an
 untrusted transport (public MCP server, hosted REST API, etc.):
 
-1. Input-size validation (reject oversize arrays/strings before work).
+1. Input-size validation (reject oversize arrays/strings before work), and a
+   limit on the size of the result, which ``execute_tool_call`` applies on every path.
 2. Wall-clock timeout via subprocess isolation.
 3. Memory cap per subprocess (POSIX; best-effort on Windows).
 4. Structured error types so callers can distinguish failure modes.
@@ -203,6 +204,12 @@ class ToolInputTooLargeError(ToolSafetyError):
     """Input exceeded an allowed size limit (cells, string length, depth)."""
 
     code = "input_too_large"
+
+
+class ToolResultTooLargeError(ToolSafetyError):
+    """The tool's result, written as JSON, is longer than ``settings.max_result_chars``."""
+
+    code = "result_too_large"
 
 
 class ToolInputInvalidError(ToolSafetyError):
@@ -605,6 +612,8 @@ def safe_execute_tool_call(  # noqa: PLR0913
         Wall-clock overrun of the tool, or of its worker's start-up.
     ToolMemoryExceededError:
         Worker subprocess died unexpectedly (likely OOM).
+    ToolResultTooLargeError:
+        The result is longer than ``settings.max_result_chars`` as JSON (raised in the worker).
     ValueError:
         Unknown tool name (propagated from ``execute_tool_call``).
     """
