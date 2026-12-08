@@ -349,9 +349,9 @@ def _with_likelihood_intervals(
     Each quantity is a coordinate of the coefficients with ``sigma`` on its logarithm, or, for the
     quantile, the logarithm of the life at use moved to the quantile, ``log life + sigma * z_p``.
     Its interval holds the values at which the profile log-likelihood is within half the chi-square
-    quantile of its maximum: each end is found by bisection, from a step of twice the large-sample
-    half-width, doubled until it crosses. An end the likelihood never falls below is infinite (zero
-    on a scale of logarithms).
+    quantile of its maximum. Each end is bracketed by a step of two large-sample standard errors,
+    doubled until the profile falls below that, and then found by Brent's method. An end the
+    likelihood never falls below is infinite (zero on a scale of logarithms).
     """
     distribution, quantile, conflevel = settings
     x, log_time, is_failure = units
@@ -364,14 +364,15 @@ def _with_likelihood_intervals(
     phi_covariance = jacobian @ covariance @ jacobian
     names = list(summary["coefficients"].index)
     summary["coefficients"][["likelihood_ci_low", "likelihood_ci_high"]] = np.nan
-    for index, name in enumerate(names):
-        low, high = _likelihood_ends(index, 0.0, phi, phi_covariance, (peak - drop, units, distribution))
-        on_log = name in ("life_at_use", "sigma")
-        summary["coefficients"].loc[name, ["likelihood_ci_low", "likelihood_ci_high"]] = (
-            [math.exp(low), math.exp(high)] if on_log else [low, high]
-        )
-    low, high = _likelihood_ends(0, z_p, phi, phi_covariance, (peak - drop, units, distribution))
-    summary["quantile_at_use"] |= {"likelihood_ci_low": math.exp(low), "likelihood_ci_high": math.exp(high)}
+    with np.errstate(over="ignore"):  # an end past e**709 on a scale of logarithms is infinite
+        for index, name in enumerate(names):
+            low, high = _likelihood_ends(index, 0.0, phi, phi_covariance, (peak - drop, units, distribution))
+            on_log = name in ("life_at_use", "sigma")
+            summary["coefficients"].loc[name, ["likelihood_ci_low", "likelihood_ci_high"]] = (
+                np.exp([low, high]) if on_log else [low, high]
+            )
+        low, high = np.exp(_likelihood_ends(0, z_p, phi, phi_covariance, (peak - drop, units, distribution)))
+    summary["quantile_at_use"] |= {"likelihood_ci_low": float(low), "likelihood_ci_high": float(high)}
 
 
 def _likelihood_ends(
@@ -386,41 +387,59 @@ def _likelihood_ends(
     ``problem`` holds the log-likelihood the ends fall to, the units and the distribution.
     """
     floor, (x, log_time, is_failure), distribution = problem
+    others = np.arange(len(phi)) != index
     contrast = np.zeros(len(phi))
     contrast[index] = 1.0
-    others = np.arange(len(phi)) != index
+    contrast[-1] += z_p * math.exp(phi[-1])  # sigma = exp(phi[-1]) moves the quantity by z_p * sigma per unit
+    variance = float(contrast @ covariance @ contrast)
     estimate = phi[index] + z_p * math.exp(phi[-1])
-    # The large-sample variance of the quantity, in phi: sigma = exp(phi[-1]) moves it by z_p * sigma per unit.
-    contrast[-1] += z_p * math.exp(phi[-1])
-    half_width = 2.0 * math.sqrt(max(contrast @ covariance @ contrast, 1e-12))
-    # BFGS works on the free coordinates in standard errors, so a stress in rpm or in krpm is the same problem.
-    centre, error = phi[others], np.sqrt(np.diag(covariance))[others]
-    start = [np.zeros(len(centre))]
+    # Each fit starts where the large-sample estimates move the others with the quantity, which makes the profile a
+    # function of the value alone, and works in standard errors about there, so a stress's units do not matter.
+    slope = (covariance @ contrast)[others] / variance
+    error = np.sqrt(np.diag(covariance))[others]
+
+    def profile(value: float) -> float:
+        """Return the log-likelihood maximised over the others with the quantity held at ``value``."""
+
+        def negative(standard: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+            full = np.insert(phi[others] + slope * (value - estimate) + error * standard, index, value)
+            # A trial step can reach a log sigma far outside the interval; clamped there, sigma stays a positive
+            # float, the likelihood comes back non-finite or far below the floor, and trust-exact refuses the step.
+            sigma = math.exp(min(max(full[-1], -700.0), 700.0))
+            full[index] -= z_p * sigma
+            theta = np.r_[full[:-1], sigma]
+            log_likelihood, gradient, hessian = _log_likelihood(theta, x, log_time, is_failure, distribution)
+            scale = np.r_[np.ones(len(phi) - 1), sigma]  # from theta to phi
+            gradient, hessian = gradient * scale, hessian * np.outer(scale, scale)
+            hessian[-1, -1] += gradient[-1]
+            moved = np.eye(len(phi))[:, others]  # d phi / d the others
+            moved[index, -1] -= z_p * sigma  # the coordinate held moves with sigma, to keep the quantity
+            free = moved.T @ hessian @ moved
+            free[-1, -1] -= z_p * sigma * gradient[index]
+            return -log_likelihood, -error * (moved.T @ gradient), -free * np.outer(error, error)
+
+        with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+            found = minimize(
+                lambda s: negative(s)[:2],
+                np.zeros(len(error)),
+                jac=True,
+                hess=lambda s: negative(s)[2],
+                method="trust-exact",
+                options={"gtol": 1e-9},
+            )
+        return -float(found.fun)
 
     def gap(value: float) -> float:
-        """Return the profile log-likelihood at ``value`` less the floor: positive inside the interval."""
+        """Return the profile less the floor: positive inside the interval, and a value out of reach far below it."""
+        return max(profile(value) - floor, -1e300)
 
-        def negative(standard: np.ndarray) -> tuple[float, np.ndarray]:
-            full = np.insert(centre + error * standard, index, 0.0)
-            full[index] = value - z_p * math.exp(full[-1])
-            theta = np.r_[full[:-1], math.exp(full[-1])]
-            log_likelihood, gradient, _ = _log_likelihood(theta, x, log_time, is_failure, distribution)
-            in_phi = np.r_[gradient[:-1], theta[-1] * gradient[-1]]
-            in_phi[-1] -= z_p * theta[-1] * in_phi[index]  # sigma moves the coordinate held, to keep the quantity
-            return -log_likelihood, -error * np.delete(in_phi, index)
-
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            found = minimize(negative, start[0], jac=True, method="BFGS", options={"gtol": 1e-9})
-        start[0] = found.x  # the next value starts from this one's maximum, which lies near it
-        return -float(found.fun) - floor
-
+    half_width = 2.0 * math.sqrt(variance)
     ends = []
     for sign in (-1.0, 1.0):
-        start[0] = np.zeros(len(centre))
         inside, step = 0.0, half_width  # the estimate is inside: the profile is at its maximum there
         for _ in range(_DOUBLINGS):
             if gap(estimate + sign * step) < 0:
-                ends.append(brentq(gap, estimate + sign * inside, estimate + sign * step, xtol=1e-10))
+                ends.append(brentq(gap, estimate + sign * inside, estimate + sign * step, xtol=1e-10 * half_width))
                 break
             inside, step = step, 2 * step
         else:

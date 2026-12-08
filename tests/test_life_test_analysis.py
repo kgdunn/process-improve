@@ -422,3 +422,39 @@ def test_an_end_the_likelihood_never_falls_below_is_open(monkeypatch):
         0.0,
         math.inf,
     ]
+
+
+DOCSTRING_UNITS = pd.DataFrame(
+    {
+        "temperature": [100] * 6 + [130] * 6,
+        "time": [310, 520, 690, 800, 1000, 1000, 95, 150, 210, 260, 330, 450],
+        "failed": [1, 1, 1, 1, 0, 0] + [1] * 6,
+    }
+)
+
+
+@pytest.mark.parametrize("units", [1e-6, 1e6])
+def test_the_likelihood_intervals_do_not_depend_on_the_units_of_a_stress(units):
+    """A pressure in Pa, not MPa: the slope's ends scale with it, and the search does not run away (#1554)."""
+    ends = ["likelihood_ci_low", "likelihood_ci_high"]
+    plain = analyze_life_test(DOCSTRING_UNITS, {"temperature": {"relationship": "linear", "use": 50}})
+    scaled = analyze_life_test(
+        DOCSTRING_UNITS.assign(temperature=DOCSTRING_UNITS["temperature"] * units),
+        {"temperature": {"relationship": "linear", "use": 50 * units}},
+    )
+    assert (scaled["coefficients"].loc["temperature", ends] * units).tolist() == pytest.approx(
+        plain["coefficients"].loc["temperature", ends].tolist(), rel=1e-6
+    )
+    assert scaled["quantile_at_use"]["likelihood_ci_high"] == pytest.approx(
+        plain["quantile_at_use"]["likelihood_ci_high"], rel=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    "stress", [{"relationship": "linear", "use": -300}, {"relationship": "arrhenius", "use": -100}]
+)
+def test_a_use_far_from_the_stresses_tested_still_has_likelihood_intervals(stress):
+    """Far out, a fit of the profile can step to a sigma that overflows; it is refused as a step, not raised."""
+    fit = analyze_life_test(DOCSTRING_UNITS, {"temperature": stress})
+    at_use = fit["quantile_at_use"]
+    assert 0 < at_use["likelihood_ci_low"] < at_use["estimate"] < at_use["likelihood_ci_high"]
