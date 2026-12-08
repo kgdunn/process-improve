@@ -164,6 +164,40 @@ def test_the_levels_are_the_callers_own() -> None:
 # --------------------------------------------------------------------------- run counts that are known
 
 
+@pytest.mark.parametrize("disallowed", [None, NOT_TOGETHER])
+def test_runs_already_made_are_kept_first_and_the_rest_is_added(disallowed: list[dict] | None) -> None:
+    """The array keeps the runs made, first and in their order, and covers what they do not hold."""
+    made = allowed_runs(BROWSERS, NOT_TOGETHER).sample(5, random_state=1)
+    result = covering_array(BROWSERS, disallowed=disallowed, existing_runs=made, random_state=0)
+    design = result["design"]
+    assert_covers(design, BROWSERS, 2, disallowed)
+    pd.testing.assert_frame_equal(design.iloc[:5], made.reset_index(drop=True))
+    # The added runs hold at least one run of each combination of the set with the most combinations not yet held.
+    largest = max(
+        len(set(itertools.product(*(BROWSERS[name] for name in columns))) - set(map(tuple, made[list(columns)].values)))
+        for columns in itertools.combinations(BROWSERS, 2)
+    )
+    assert result["lower_bound"] >= 5 + largest
+    assert len(design) >= result["lower_bound"]
+
+
+@pytest.mark.parametrize("disallowed", [None, [{"a": 0, "b": 0}]])
+def test_runs_that_already_cover_are_the_whole_array(disallowed: list[dict] | None) -> None:
+    """Nothing is added when the runs made hold every combination that can be run."""
+    levels = {"a": [0, 1], "b": [0, 1]}
+    made = allowed_runs(levels, disallowed).iloc[::-1]
+    result = covering_array(levels, disallowed=disallowed, existing_runs=made, random_state=0)
+    pd.testing.assert_frame_equal(result["design"], made.reset_index(drop=True))
+    assert result["lower_bound"] == len(made)
+
+
+def test_no_runs_made_gives_the_array_without_them() -> None:
+    """An empty frame of runs made changes nothing."""
+    empty = pd.DataFrame({name: [] for name in BROWSERS})
+    seeded = covering_array(BROWSERS, existing_runs=empty, random_state=3)
+    pd.testing.assert_frame_equal(seeded["design"], covering_array(BROWSERS, random_state=3)["design"])
+
+
 def most_factors(n_runs: int) -> int:
     """Return the most two-level factors that an array of ``n_runs`` runs holds every pair of levels of.
 
@@ -280,7 +314,15 @@ def test_the_search_removes_runs_from_the_greedy_array() -> None:
     assert coverage.lower_bound() < len(reduced) < len(greedy)
     assert_covers(pd.DataFrame(reduced, columns=list(levels)), levels, 2)
     # No search of this length takes the nine-run bound: the smallest array has more runs.
-    assert module._one_run_fewer(coverage, reduced[:10].copy(), np.random.default_rng(0)) is None
+    assert module._one_run_fewer(coverage, reduced[:10].copy(), np.random.default_rng(0), 30_000) == (None, 30_000)
+
+
+def test_the_moves_of_all_run_counts_together_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The total budget bounds the time: with none left, the search returns the array it was given."""
+    coverage = module._Coverage.of(np.full(8, 3), 2, [])
+    greedy = module._greedy(coverage, np.random.default_rng(0))
+    monkeypatch.setattr(module, "_MAX_TOTAL_MOVES", 0)
+    np.testing.assert_array_equal(module._reduced(coverage, greedy, 9, np.random.default_rng(0)), greedy)
 
 
 # --------------------------------------------------------------------------- the pieces
@@ -316,10 +358,42 @@ def test_a_run_is_completed_only_when_an_allowed_run_exists() -> None:
     assert coverage.completed({0: 0, 1: 0}, rng) is None
     none_left = module._coded([{"a": 0, "b": 0}, {"a": 0, "b": 1}], names, values)
     coverage = module._Coverage.of(np.full(3, 2), 2, none_left)
-    for _ in range(10):
-        assert coverage.completed({0: 0}, rng) is None
     assert not coverage.allowed(np.array([0, 1, -1]))
     assert coverage.allowed(np.array([0, -1, -1]))
+    for _ in range(10):
+        assert coverage.completed({0: 0}, rng) is None
+    # The search showed that no run holds a at 0, so a at 0 alone is now disallowed.
+    assert not coverage.allowed(np.array([0, -1, -1]))
+
+
+def test_a_level_that_no_run_can_hold_does_not_send_the_search_through_every_factor() -> None:
+    """x0 at 0 is impossible only through x1, so the factors of a disallowed combination go first (#1553).
+
+    The search went back through every factor before x1, three times longer for each: minutes at 16 factors.
+    """
+    levels = numbered(14, 3)
+    disallowed = [{"x0": 0, "x1": level} for level in range(3)]
+    result = covering_array(levels, disallowed=disallowed, random_state=0)
+    assert_covers(result["design"], levels, 2, disallowed)
+    assert not (result["design"]["x0"] == 0).any()
+
+
+def test_a_combination_that_no_run_holds_is_kept_as_disallowed() -> None:
+    """Once the search shows that no allowed run holds a combination, the next search skips it at once."""
+    names, values = ["a", "b", "c"], [[0, 1], [0, 1], [0, 1]]
+    coverage = module._Coverage.of(np.full(3, 2), 2, module._coded([{"a": 0, "b": 0}, {"a": 0, "b": 1}], names, values))
+    assert coverage.completed({0: 0, 2: 1}, np.random.default_rng(0)) is None
+    assert [(factors.tolist(), held.tolist()) for factors, held in coverage.disallowed[2:]] == [([0, 2], [0, 1])]
+
+
+def test_a_search_that_tries_too_many_levels_stops_with_a_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Disallowed pairs can pose a colouring of four factors, all linked, with three colours: there is none."""
+    names = [f"x{index}" for index in range(4)]
+    clashes = [{a: colour, b: colour} for a, b in itertools.combinations(names, 2) for colour in range(3)]
+    coverage = module._Coverage.of(np.full(4, 3), 2, module._coded(clashes, names, [[0, 1, 2]] * 4))
+    monkeypatch.setattr(module, "_MAX_SEARCH_TRIES", 5)
+    with pytest.raises(ValueError, match=r"tried more than 5 levels\. The disallowed combinations are too entangled"):
+        coverage.completed({}, np.random.default_rng(0))
 
 
 # --------------------------------------------------------------------------- coverage of a set of runs
@@ -458,6 +532,21 @@ def test_arguments_that_are_refused(arguments: dict, message: str) -> None:
         covering_array(**arguments)
 
 
+@pytest.mark.parametrize(
+    ("existing_runs", "message"),
+    [
+        ([[0, 1, 0]], "existing_runs must be a DataFrame with one column per factor: x0, x1, x2"),
+        (pd.DataFrame({"x0": [0], "x1": [1]}), "existing_runs must be a DataFrame with one column per factor"),
+        (pd.DataFrame({"x0": [0], "x1": [1], "x2": [2]}), "The factor 'x2' has the level 2 in existing_runs"),
+        (pd.DataFrame({"x0": [1, 0], "x1": [1, 0], "x2": [1, 1]}), "Run 1 of existing_runs holds a disallowed"),
+    ],
+)
+def test_runs_made_that_are_refused(existing_runs: object, message: str) -> None:
+    """Runs already made are refused when they do not name the factors, or hold what cannot be run."""
+    with pytest.raises(ValueError, match=message):
+        covering_array(numbered(3, 2), disallowed=[{"x0": 0, "x2": 1}], existing_runs=existing_runs)
+
+
 @pytest.mark.parametrize("disallowed", [{"x0": 0}, 5, "x0"])
 def test_disallowed_that_is_not_a_list(disallowed: object) -> None:
     """Disallowed combinations are given as a list."""
@@ -505,3 +594,113 @@ def test_failure_arguments_that_are_refused(arguments: dict, message: str) -> No
     """The failing combinations are refused when the runs or the outcomes cannot be used."""
     with pytest.raises(ValueError, match=message):
         failing_combinations(**arguments)
+
+
+# The agent tools: covering_array builds the runs, combination_coverage checks them and lists the suspects.
+
+BROWSER_RUNS = allowed_runs(BROWSERS, NOT_TOGETHER).sample(12, random_state=0).to_dict("records")
+
+
+def test_the_tool_builds_a_covering_array_that_keeps_the_runs_made() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    tool_input = {"levels": BROWSERS, "disallowed": NOT_TOGETHER, "existing_runs": BROWSER_RUNS[:2]}
+    result = execute_tool_call("covering_array", tool_input)
+    design = pd.DataFrame(result["design"])
+    assert_covers(design, BROWSERS, 2, NOT_TOGETHER)
+    assert result["design"][:2] == BROWSER_RUNS[:2]
+    assert result["n_runs"] == len(design) >= result["lower_bound"]
+
+
+def test_the_tool_refuses_more_combinations_than_it_covers() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    result = execute_tool_call("covering_array", {"levels": numbered(20, 10)})
+    assert result["error"].startswith("There are 19,000 combinations of 2 levels to cover; the tool covers at most")
+
+
+def test_the_coverage_tool_refuses_more_combinations_than_it_checks() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    result = execute_tool_call("combination_coverage", {"runs": [{"x0": 0, "x1": 0}], "levels": numbered(2, 1000)})
+    assert result["error"].startswith("There are 1,000,000 combinations of 2 levels to check; the tool checks at most")
+
+
+def test_the_tools_keep_each_level_as_given() -> None:
+    """A level comes back as it was given, of its own type: 1 is not 1.0, and True is not 1."""
+    from process_improve.tool_spec import execute_tool_call
+
+    big = 2**53 + 1  # no float holds it
+    levels = {"a": [big, 0.5, "x"], "b": [1, 2.5]}
+    result = execute_tool_call("covering_array", {"levels": levels, "existing_runs": [{"a": big, "b": 1}]})
+    assert result["design"][0] == {"a": big, "b": 1}
+    assert {type(run["b"]) for run in result["design"]} == {int, float}
+    assert execute_tool_call("combination_coverage", {"runs": result["design"], "levels": levels})["coverage"] == 1.0
+    for given, held in (([True, 2], 1), ([0, 1], True)):
+        result = execute_tool_call(
+            "covering_array", {"levels": {"a": given, "b": [0, 1]}, "existing_runs": [{"a": held, "b": 0}]}
+        )
+        assert result["error"] == f"The factor 'a' has the level {held!r} in existing_runs, which is not in levels."
+
+
+def test_the_tool_reads_an_empty_list_as_no_run_made() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    tool_input = {"levels": BROWSERS, "random_state": 0}
+    assert execute_tool_call("covering_array", {**tool_input, "existing_runs": []}) == execute_tool_call(
+        "covering_array", tool_input
+    )
+
+
+def test_a_missing_level_in_the_runs_made_is_refused() -> None:
+    made = pd.DataFrame({"x0": pd.array([0, None], dtype="Int64"), "x1": [0, 1], "x2": [1, 0]})
+    with pytest.raises(ValueError, match="The factor 'x0' has the level <NA> in existing_runs, which is not in levels"):
+        covering_array(numbered(3, 2), existing_runs=made)
+
+
+def test_the_tools_pass_on_what_the_functions_refuse() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    result = execute_tool_call("covering_array", {"levels": BROWSERS, "disallowed": [{"browser": "edge"}]})
+    assert "which is not a level in levels" in result["error"]
+    result = execute_tool_call("combination_coverage", {"runs": BROWSER_RUNS, "passed": [True]})
+    assert "one True or False for each of the 12 runs" in result["error"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        ("covering_array", {"levels": BROWSERS, "strength": 4}),
+        ("covering_array", {"levels": {"a": [0, 1, 0.5, "x"] * 3}}),
+        ("covering_array", {"levels": BROWSERS, "seed": 1}),
+        ("combination_coverage", {"runs": BROWSER_RUNS, "passed": [1] * 12}),
+        ("combination_coverage", {"runs": []}),
+    ],
+)
+def test_the_schemas_refuse_what_the_tools_do_not_take(tool: str, tool_input: dict) -> None:
+    from process_improve.tool_safety import ToolInputInvalidError
+    from process_improve.tool_spec import execute_tool_call
+
+    with pytest.raises(ToolInputInvalidError):
+        execute_tool_call(tool, tool_input)
+
+
+def test_the_coverage_tool_lists_the_combinations_only_in_failing_runs() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    passed = [not (run["browser"] == "firefox" and run["locale"] == "ja") for run in BROWSER_RUNS]
+    result = execute_tool_call("combination_coverage", {"runs": BROWSER_RUNS, "passed": passed, "levels": BROWSERS})
+    design = pd.DataFrame(BROWSER_RUNS)
+    assert result["coverage"] == combination_coverage(design, levels=BROWSERS)
+    expected = failing_combinations(design, passed)
+    assert result["failing_combinations"] == expected.to_dict("records")
+    assert {"browser": "firefox", "locale": "ja"} in [row["combination"] for row in result["failing_combinations"]]
+    assert "failing_combinations" not in execute_tool_call("combination_coverage", {"runs": BROWSER_RUNS})
+
+
+def test_the_coverage_tool_wants_the_same_factors_in_every_run() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    runs = [*BROWSER_RUNS[:3], {"browser": "chrome"}]
+    result = execute_tool_call("combination_coverage", {"runs": runs})
+    assert result["error"] == "Run 3 does not name the same factors as run 0. Every run names every factor."

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.knowledge import doe_knowledge
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
+    from process_improve.experiments.life_test_analysis import analyze_life_test
     from process_improve.experiments.marginal_means import marginal_means_prediction
     from process_improve.experiments.model_comparison import compare_models, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
@@ -87,7 +88,12 @@ if TYPE_CHECKING:
         variance_components,
     )
     from process_improve.experiments.region import DesignRegion
-    from process_improve.experiments.run_order import run_order_trends, time_trends, trend_robust_run_order
+    from process_improve.experiments.run_order import (
+        cost_aware_run_order,
+        run_order_trends,
+        time_trends,
+        trend_robust_run_order,
+    )
     from process_improve.experiments.run_sheet import read_run_sheet, run_sheet
     from process_improve.experiments.separating import (
         NotSeparableError,
@@ -154,6 +160,7 @@ _WHERE = {
     "knowledge": ("doe_knowledge",),
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
     "least_squares_means": ("Comparisons", "least_squares_means"),
+    "life_test_analysis": ("analyze_life_test",),
     "marginal_means": ("marginal_means_prediction",),
     "model_comparison": ("compare_models", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
@@ -180,7 +187,7 @@ _WHERE = {
         "variance_components",
     ),
     "region": ("DesignRegion",),
-    "run_order": ("run_order_trends", "time_trends", "trend_robust_run_order"),
+    "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
     "sequential": ("next_design", "NoSteepestDirectionError", "steepest_path"),
@@ -269,6 +276,7 @@ __all__ = [
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
+    "analyze_life_test",
     "analyze_omars",
     "augment_design",
     "balanced_incomplete_block_design",
@@ -279,6 +287,7 @@ __all__ = [
     "compare_designs",
     "compare_models",
     "constraint_through_cuts",
+    "cost_aware_run_order",
     "covering_array",
     "cross_arrays",
     "defining_relation",

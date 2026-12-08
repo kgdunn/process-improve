@@ -313,6 +313,8 @@ export function pageLayout(layout, height, colours = palette(), { width = 0, bar
     hoverlabel: { bgcolor: colours.panel, bordercolor: colours.line, font: { color: colours.fg, size: 12 } },
     separators,
     template: { ...layout.template, data: { ...layout.template?.data, contour: [contourDefaults(colours)] } },
+    // The axes of a chart of panels beyond the first (xaxis2, yaxis2, ...), in the page's colors too.
+    ...Object.fromEntries(Object.keys(layout).filter((key) => /^[xy]axis\d+$/.test(key)).map((key) => [key, axis(layout[key])])),
     xaxis: axis(layout.xaxis, width && width - margin.l - margin.r - bar),
     yaxis: axis(layout.yaxis, height - margin.t - margin.b),
   };

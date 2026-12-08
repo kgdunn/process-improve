@@ -38,6 +38,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_life_test
    :members: accelerated_life_test_plan, evaluate_life_test_plan
 
+.. automodule:: process_improve.experiments.life_test_analysis
+   :members: analyze_life_test
+
 .. automodule:: process_improve.experiments.covering_arrays
    :members: covering_array, combination_coverage, failing_combinations
 

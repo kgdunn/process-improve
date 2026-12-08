@@ -1110,6 +1110,12 @@ def test_adaptive_pca_names_a_count_of_no_component_before_it_reads_the_data() -
         AdaptivePCA(n_components=0).fit(pd.DataFrame(index=range(10)))
 
 
+def test_adaptive_pls_names_a_count_of_no_component_before_it_reads_the_data() -> None:
+    """AdaptivePLS checks the setting first too, so the two classes refuse the same call alike (#1149)."""
+    with pytest.raises(ValueError, match=r"^n_components must be >= 1; got 0\.$"):
+        AdaptivePLS(n_components=0).fit(pd.DataFrame(index=range(10)), pd.DataFrame({"y": range(10)}))
+
+
 @pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
 @pytest.mark.parametrize("window", [10, 19])
 def test_a_window_too_short_for_the_rolling_spe_limit_is_refused(

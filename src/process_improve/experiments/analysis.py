@@ -88,6 +88,7 @@ from process_improve.experiments._analyses.split_plot import (
 from process_improve.experiments._analyses.transforms import transform_response, validate_transform
 from process_improve.experiments._formula import (
     block_levels,
+    check_term_count,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -712,15 +713,8 @@ def _check_formula(formula: str, df: pd.DataFrame) -> None:
 
     ``lm`` refuses both as well.
     """
-    from process_improve.config import settings  # noqa: PLC0415
-
     validate_contrast_levels(formula, df)
-    n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
-    if n_terms > settings.max_formula_terms:
-        raise ValueError(
-            f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is "
-            f"settings.max_formula_terms={settings.max_formula_terms}."
-        )
+    check_term_count(formula)
 
 
 def _code_factor(column: pd.Series) -> tuple[pd.Series, dict[str, Any] | None]:

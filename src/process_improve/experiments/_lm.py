@@ -20,6 +20,7 @@ from statsmodels.regression.linear_model import OLS
 
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
+    check_term_count,
     forg,
     real_names,
     stand_ins_for,
@@ -305,6 +306,7 @@ def lm(
     fit_data = data.rename(columns=stand_ins) if stand_ins else data
     validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True)
     validate_contrast_levels(model_spec, data)
+    check_term_count(fit_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
 
     pre_model = smf.ols(fit_spec, data=fit_data)
     # SEC-19 (#268): a formula like ``y ~ (A+B+C+D+E)**5`` expands to
