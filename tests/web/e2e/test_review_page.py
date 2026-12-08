@@ -605,7 +605,9 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     assert number < name, "the number is drawn over its name"
     assert page.locator("#counts-totals").bounding_box()["y"] < page.locator("#counts-tools").bounding_box()["y"]
     assert page.get_attribute("#counts-through", "datetime") == "2026-11-25"
-    assert page.inner_text("#counts-through") == "November 25, 2026"
+    assert page.inner_text("#counts-through") == "25 November 2026", "the day first, whatever the browser's language"
+    said = " ".join(page.inner_text("#counts .hint").split())
+    assert said == "Counted through 25 November 2026. Our server counts the calls, and nothing that a report holds."
 
     tools = page.evaluate(PARETO, "counts-tools")
     assert [row["cells"] for row in tools] == [

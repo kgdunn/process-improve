@@ -4,7 +4,7 @@
 // the numbers and each chart's rows.
 // It touches no document, so it is tested under Node.js.
 
-import { STATES } from "./steps.js";
+import { STATES, day } from "./steps.js";
 
 /** Where the package's code is read. */
 export const REPOSITORY = "https://github.com/kgdunn/process-improve";
@@ -73,5 +73,5 @@ export function totals({ reviews, dollars, recomputed, milliseconds }, locale) {
   ];
 }
 
-/** The last day the counts hold, in words. */
-export const dayOf = (through, locale) => new Date(`${through}T00:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** The last day the counts hold, in words, as the page writes every date: the day, the month, the year. */
+export const dayOf = (through) => day(new Date(`${through}T00:00:00`));

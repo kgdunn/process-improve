@@ -91,7 +91,8 @@ describe("the four numbers over the charts", () => {
     assert.deepEqual([third(3.44), third(99.94), third(135), third(135.5)], [3.4, 99.9, 135, 136].map((ms) => ["Median time per tool call", `${ms} ms`]));
   });
 
-  test("the last day counted, in words", () => {
-    assert.equal(dayOf(counts.through, "en-GB"), "17 October 2026");
+  test("the last day counted, in words: the day, the month, the year, whatever the reader's language", () => {
+    assert.equal(dayOf(counts.through), "17 October 2026");
+    assert.equal(dayOf("2026-01-02"), "2 January 2026");
   });
 });
