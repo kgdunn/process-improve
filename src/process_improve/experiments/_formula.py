@@ -716,7 +716,7 @@ def _term_bound(node: ParseNode) -> tuple[int, frozenset[str]]:
         bound = a
     elif node.type == ":":
         bound = a * b
-    elif node.type == "**" and node.args[1].type == "NUMBER":
+    elif node.type == "**" and node.args[1].type == "NUMBER" and node.args[1].token.extra.isdigit():
         bound = (a + 1) ** min(int(node.args[1].token.extra), len(names))
     else:  # "*", "/", and anything else: every subset of the variables
         bound = a + b + a * b if node.type in {"*", "/"} else 2 ** len(names)

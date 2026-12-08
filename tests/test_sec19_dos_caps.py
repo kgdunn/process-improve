@@ -486,3 +486,30 @@ class TestTermCapBeforeExpansion:
 
         with pytest.raises(ValueError, match="less than or equal to 101"):
             OptimizeResponsesInput.model_validate({"models": [], "goals": [], "n_pareto_points": 1000})
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            "y ~ A * B * C",
+            "y ~ (A + B + C) ** 2",
+            "y ~ A / B / C",
+            "y ~ (A + B) / C",
+            "y ~ A * B - A:B",
+            "y ~ A:B:C + D",
+            "y ~ A * B * C - 1",
+            "y ~ (A + B + C + D) ** 3 - A:B:C",
+            "y ~ I(A ** 2) + A * B",
+            "y ~ C(A) * B + np.log(C)",
+            "y ~ (A * B) : (C + D)",
+            "y ~ -1 + A + B",
+        ],
+    )
+    def test_the_bound_never_counts_fewer_terms_than_patsy(self, formula: str) -> None:
+        from patsy import ModelDesc
+        from patsy.parse_formula import parse_formula
+
+        from process_improve.experiments._formula import _term_bound
+
+        tree = parse_formula(formula)
+        bound = _term_bound(tree.args[-1])[0] + 1
+        assert bound >= len(ModelDesc.from_formula(formula).rhs_termlist)
