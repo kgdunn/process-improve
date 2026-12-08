@@ -37,7 +37,7 @@ def _as_values(values: Mapping[str, float] | Sequence[float] | pd.Series, what: 
     if len(series) < 2:
         raise ValueError(f"Give at least two {what}; {len(series)} were given.")
     if not series.index.is_unique:
-        raise ValueError(f"The {what} repeat a name: {sorted(set(series.index[series.index.duplicated()]))}.")
+        raise ValueError(f"The {what} repeat a name: {list(dict.fromkeys(series.index[series.index.duplicated()]))}.")
     if not np.isfinite(series.to_numpy()).all():
         raise ValueError(f"The {what} must be finite numbers; {list(series.index[~np.isfinite(series)])} are not.")
     return series
@@ -123,8 +123,8 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
     ------
     ValueError
         For fewer than two effects, a repeated name, a missing or infinite estimate, ``alpha``
-        outside (0, 1), or when half or more of the estimates are exactly 0, which makes the
-        pseudo standard error 0.
+        outside (0, 1), or a pseudo standard error of 0, as when many of the estimates are
+        exactly 0.
 
     Examples
     --------
@@ -143,7 +143,8 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
     pse = float(_pseudo_standard_error(sizes[np.newaxis, :])[0])
     if pse == 0:
         raise ValueError(
-            "Half or more of the effects are exactly 0, so Lenth's pseudo standard error is 0 and sets no margin."
+            "Lenth's pseudo standard error is 0, so it sets no margin: the median size of the effects, or of those "
+            "left after trimming the large ones, is 0, as when many of them are exactly 0."
         )
     me, sme = lenth_margins(pse, len(series), alpha)
     one, largest = _independent_samples(len(series))
@@ -170,7 +171,9 @@ def _factors_of(name: str) -> list[str]:
     return list(name) if re.fullmatch(r"[A-Z]+|[1-9]+", name) else [name]
 
 
-def aberrant_run(effects: Mapping[str, float] | pd.Series, active: Sequence[str] = ()) -> dict[str, Any]:
+def aberrant_run(
+    effects: Mapping[str, float] | pd.Series, active: str | Sequence[str] = (), factors: Sequence[str] | None = None
+) -> dict[str, Any]:
     """Look for one observation in error in an unreplicated two-level factorial, from its effects alone.
 
     In a factorial of ``N`` runs, an observation too large by ``delta`` adds ``delta / (N/2)``
@@ -179,16 +182,22 @@ def aberrant_run(effects: Mapping[str, float] | pd.Series, active: Sequence[str]
     row of signs, or its opposite for an observation too small (Box and Draper, 2007,
     Appendix 4B, after Daniel, 1959). Each run is scored by how many of the inlying effects
     agree with its row of signs, and how many with the opposite. A run far ahead of the others
-    is suspect.
+    is suspect; when two or more runs share the lead, none stands out.
 
     Parameters
     ----------
     effects : mapping of str to float or pandas.Series
         The ``2**k - 1`` effects of a full factorial in ``k`` factors, each named by its
-        factors: ``"A:B"``, ``"AB"`` or ``"12"``. Give them on the scale of an effect, the
-        difference of two averages, for the estimated error to be in the units of the response.
-    active : sequence of str
-        The effects to set aside as real, such as :func:`lenth`'s ``active``.
+        factors: ``"A:B"``, or ``"AB"`` and ``"12"`` when every factor is one capital letter or
+        one of the digits 1 to 9. Give them on the scale of an effect, the difference of two
+        averages, for the estimated error to be in the units of the response.
+    active : str or sequence of str
+        The effect, or effects, to set aside as real, such as :func:`lenth`'s ``active``.
+    factors : sequence of str, optional
+        The factors in the order of the design's columns, the first changing fastest, which
+        numbers the runs. By default the letters or digits in order when each factor is one
+        character, and otherwise the order in which the main effects are given, as
+        :func:`yates_table` and ``analyze_experiment`` give them.
 
     Returns
     -------
@@ -199,14 +208,15 @@ def aberrant_run(effects: Mapping[str, float] | pd.Series, active: Sequence[str]
         their column and with its opposite, and ``error``, the least-squares estimate of how
         much the run's observation is too large (negative: too small) were it the only one in
         error; ``suspected_run``, the run with the most agreements either way, and its
-        ``error``; and ``inlying``, the number of effects compared.
+        ``error``, both None when two or more runs share the most; and ``inlying``, the number
+        of effects compared.
 
     Raises
     ------
     ValueError
         For a repeated name or a missing or infinite estimate; when the names do not make up
-        the effects of a full factorial; or when ``active`` names an effect not given, or every
-        one of them.
+        the effects of a full factorial; when ``active`` names an effect not given, or every
+        one of them; or when ``factors`` does not list each factor once.
 
     Examples
     --------
@@ -220,20 +230,26 @@ def aberrant_run(effects: Mapping[str, float] | pd.Series, active: Sequence[str]
     (13, 12, 13)
     """
     series = _as_values(effects, "effects")
-    if unknown := sorted(set(active) - set(series.index)):
+    active = [active] if isinstance(active, str) else list(active)
+    if unknown := [name for name in active if name not in series.index]:
         raise ValueError(f"{unknown} are named active but are not among the effects.")
     terms = {name: _factors_of(str(name)) for name in series.index}
-    factors = sorted({factor for term in terms.values() for factor in term}, key=lambda f: (len(f), f))
-    k = len(factors)
+    named = sorted({factor for term in terms.values() for factor in term})
+    k = len(named)
     if (
-        len({frozenset(term) for term in terms.values() if len(set(term)) == len(term)}) != len(terms)
+        len({frozenset(term) for term in terms.values() if len(set(term)) == len(term)}) != 2**k - 1
         or len(terms) != 2**k - 1
     ):
         raise ValueError(
-            f"The effects must be the {2**k - 1} effects of a full factorial in the factors {factors}, each naming "
-            f"a different set of them; {len(terms)} were given."
+            f"The effects must be the {2**k - 1} effects of a full factorial in the factors {named}, each naming a "
+            f"different set of them; {len(terms)} were given. A name without colons is read letter by letter only "
+            "when it is in capitals or the digits 1 to 9 ('AB', '13'); write the others with colons ('a:b')."
         )
-    inlying = series.drop(list(active))
+    if factors is None:
+        factors = named if all(len(f) == 1 for f in named) else [term[0] for term in terms.values() if len(term) == 1]
+    elif sorted(factors) != named:
+        raise ValueError(f"factors must list each of the factors {named} once; got {list(factors)}.")
+    inlying = series.drop(active)
     if inlying.empty:
         raise ValueError("Every effect is named active, so none is left to compare with the runs.")
 
@@ -241,14 +257,16 @@ def aberrant_run(effects: Mapping[str, float] | pd.Series, active: Sequence[str]
     column = {factor: j for j, factor in enumerate(factors)}
     signs = np.column_stack([levels[:, [column[f] for f in terms[name]]].prod(axis=1) for name in inlying.index])
     estimates = inlying.to_numpy()
-    runs = pd.DataFrame(levels, columns=factors, index=pd.RangeIndex(1, 2**k + 1, name="run"))
+    runs = pd.DataFrame(levels, columns=list(factors), index=pd.RangeIndex(1, 2**k + 1, name="run"))
     runs["matches"] = (signs == np.sign(estimates)).sum(axis=1)
     runs["opposite"] = (signs == -np.sign(estimates)).sum(axis=1)
     runs["error"] = 2**k / 2 * signs @ estimates / len(estimates)
-    suspected = 1 + int(np.argmax(np.maximum(runs["matches"], runs["opposite"])))
+    most = np.maximum(runs["matches"].to_numpy(), runs["opposite"].to_numpy())
+    leaders = np.flatnonzero(most == most.max())
+    suspected = int(leaders[0]) + 1 if len(leaders) == 1 else None
     return {
         "runs": runs,
         "suspected_run": suspected,
-        "error": float(runs["error"].to_numpy()[suspected - 1]),
+        "error": None if suspected is None else float(runs["error"].to_numpy()[suspected - 1]),
         "inlying": len(estimates),
     }

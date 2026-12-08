@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import aberrant_run, analyze_experiment, lenth, normal_plot_line
+from process_improve.experiments import aberrant_run, analyze_experiment, lenth, normal_plot_line, yates_table
 
 EXERCISE_4_2 = {"1": 18, "2": 21, "12": 3, "3": 6, "13": 0, "23": 4, "123": -1, "4": 24}
 EXERCISE_4_2 |= {"14": -8, "24": 11, "124": -9, "34": 3, "134": 1, "234": 1, "1234": -2}
@@ -40,7 +40,10 @@ SAMPLE_4B_1 += [6.97, 7.04, 7.08, 7.10, 7.24, 7.33, 7.39, 7.51, 7.94, 8.08]
 def test_lenth_and_the_line_through_the_rest_give_the_books_answers(
     effects: dict[str, float], pse: float, me: float, active: list[str], slope: float
 ) -> None:
-    """Lenth's PSE and ME flag the book's active effects; the rest replotted have the book's slope."""
+    """Lenth's PSE and ME flag the book's active effects; the rest's line has the catalogue's least-squares slope.
+
+    The book reads 5.25, 8 and "roughly 40" off lines drawn by eye.
+    """
     result = lenth(effects)
     assert result["pseudo_standard_error"] == pytest.approx(pse, abs=0.005)
     assert result["margin_of_error"] == pytest.approx(me, abs=0.05)
@@ -75,8 +78,13 @@ def test_lenth_agrees_with_the_analysis_of_the_runs() -> None:
     assert alone["margin_of_error"] == pytest.approx(fitted["ME"])
     assert alone["simultaneous_margin_of_error"] == pytest.approx(fitted["SME"])
     for entry in fitted["effects"]:
-        assert alone["effects"].loc[entry["term"], "p_value"] == pytest.approx(entry["p_value"])
-        assert alone["effects"].loc[entry["term"], "beyond_margin"] == entry["active_ME"]
+        row = alone["effects"].loc[entry["term"]]
+        assert row["t_ratio"] == pytest.approx(entry["t_ratio"])
+        assert row["p_value"] == pytest.approx(entry["p_value"])
+        assert row["p_value_simultaneous"] == pytest.approx(entry["p_value_simultaneous"])
+        assert row["beyond_margin"] == entry["active_ME"]
+        assert row["beyond_simultaneous_margin"] == entry["active_SME"]
+    assert (alone["effects"]["t_ratio"] < 0).any()  # the sign is kept
 
 
 def test_the_line_of_a_sample_estimates_its_mean_and_standard_deviation() -> None:
@@ -125,13 +133,17 @@ def test_an_observation_too_small_is_found_with_its_size() -> None:
         (lambda: lenth(pd.Series([1.0, 2.0], index=["A", "A"])), "repeat a name"),
         (lambda: lenth({"A": 1.0, "B": float("nan")}), "finite"),
         (lambda: lenth({"A": 1.0, "B": 2.0}, alpha=1.0), "alpha"),
-        (lambda: lenth({"A": 0.0, "B": 0.0, "C": 5.0}), "exactly 0"),
+        (lambda: lenth({"A": 0.0, "B": 0.0, "C": 5.0}), "pseudo standard error is 0"),
+        (lambda: lenth(dict(zip("ABCDEFGHIJKLMNO", [0.0] * 7 + [1.0] * 6 + [10.0] * 2, strict=True))), "is 0"),
         (lambda: normal_plot_line([1.0]), "at least two"),
         (lambda: aberrant_run(TABLE_4B_2, active=["5"]), "not among the effects"),
         (lambda: aberrant_run({"1": 1.0, "2": 2.0}), "full factorial"),
         (lambda: aberrant_run({"1": 1.0, "2": 2.0, "21": 3.0, "12": 4.0}), "full factorial"),
         (lambda: aberrant_run({"1": 1.0, "2": 2.0, "11": 3.0}), "full factorial"),
         (lambda: aberrant_run({"A": 1.0, "B": 2.0, "AB": 3.0}, active=["A", "B", "AB"]), "none is left"),
+        (lambda: aberrant_run({"a": 1.0, "b": 2.0, "ab": 3.0}), "with colons"),
+        (lambda: aberrant_run({"A": 1.0, "B": 2.0, "AB": 3.0}, factors=["A"]), "each of the factors"),
+        (lambda: lenth(pd.Series([1.0, 2.0, 3.0, 4.0], index=[1, 1, "a", "a"])), "repeat a name"),
     ],
 )
 def test_what_cannot_be_judged_is_refused(call: object, message: str) -> None:
@@ -153,3 +165,28 @@ def test_the_examples_in_the_docstrings_run() -> None:
     result = doctest.testmod(importlib.import_module("process_improve.experiments.effect_estimates"), report=False)
     assert result.attempted > 0
     assert result.failed == 0
+
+
+def test_named_factors_keep_the_order_of_the_design() -> None:
+    """Run 2 of a design in Time, Temperature and pH (Time fastest), too large by 6, through yates_table."""
+    design = pd.DataFrame(
+        [[a, b, c] for c in (-1, 1) for b in (-1, 1) for a in (-1, 1)], columns=["Time", "Temperature", "pH"]
+    )
+    design["y"] = 10.0 * design["Temperature"]
+    design.loc[1, "y"] += 6
+    table = yates_table(design, "y").set_index("effect")["estimate"].drop("mean")
+    check = aberrant_run(table, active="Temperature")  # one name, not its letters
+    assert check["inlying"] == 6
+    assert list(check["runs"].columns[:3]) == ["Time", "Temperature", "pH"]
+    assert (check["suspected_run"], check["error"]) == (2, pytest.approx(6.0))
+    reordered = aberrant_run(table, active=["Temperature"], factors=["pH", "Temperature", "Time"])
+    assert reordered["suspected_run"] == 5  # Time high, the others low, in the order given
+
+
+def test_no_run_is_named_when_two_share_the_lead_and_a_zero_effect_counts_for_neither() -> None:
+    effects = {"A": 1.0, "B": 1.0, "AB": 1.0, "C": 5.0, "AC": 5.0, "BC": 5.0, "ABC": 5.0}
+    tied = aberrant_run(effects, active=["C", "AC", "BC", "ABC"])  # runs 4 and 8 both match A, B and AB
+    assert tied["suspected_run"] is None
+    assert tied["error"] is None
+    with_zero = aberrant_run({"A": 1.0, "B": -2.0, "AB": 0.0})
+    assert (with_zero["runs"]["matches"] + with_zero["runs"]["opposite"] == 2).all()
