@@ -219,6 +219,28 @@ _MAX_BASE_BLOCKS = 20
 
 _Blocks = list[tuple[int, ...]]
 
+#: Base blocks that the bounded search misses, keyed by (v, k, lambda): the runs the treatments make, as
+#: ``(m, cycles, fixed)`` of :class:`_Cycles`, and the base blocks. Found by a longer run of the same search; the
+#: design they develop into is checked before it is returned, as every design is.
+_STORED_BASE_BLOCKS: dict[tuple[int, int, int], tuple[tuple[int, int, int], _Blocks]] = {
+    (25, 4, 1): (
+        (5, 5, 0),
+        [
+            (0, 1, 6, 11),
+            (0, 2, 14, 21),
+            (5, 6, 18, 20),
+            (3, 5, 7, 23),
+            (8, 10, 11, 20),
+            (6, 10, 12, 16),
+            (0, 13, 15, 16),
+            (3, 6, 15, 17),
+            (3, 16, 20, 21),
+            (14, 19, 20, 22),
+        ],
+    ),
+    (41, 5, 1): ((41, 1, 0), [(0, 1, 4, 11, 29), (0, 2, 8, 17, 22)]),
+}
+
 
 def balanced_incomplete_block_design(
     n_treatments: int,
@@ -247,7 +269,8 @@ def balanced_incomplete_block_design(
     - a difference family found by search: base blocks developed modulo :math:`m`, the
       treatments one cycle of :math:`m` (a cyclic design) or several (Bose's method of mixed
       differences), with or without a fixed point. No two base blocks are translates of each
-      other, so no block repeats;
+      other, so no block repeats. The search is bounded; for 25 treatments in blocks of 4 and 41
+      in blocks of 5, each pair once, base blocks found by a longer search are stored;
     - when :math:`r = k + \lambda`, a symmetric design of :math:`a + r` treatments in blocks of
       :math:`r` built as above, less one block and its treatments (a residual design);
     - a design of a smaller :math:`\lambda` repeated.
@@ -515,7 +538,7 @@ def _build(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:
         if found is not None:
             return [tuple(sorted(set(range(v)) - set(block))) for block in found[0]], f"the complements of {found[1]}"
     else:
-        for attempt in (_affine_plane, _projective_plane, _difference_family, _residual):
+        for attempt in (_affine_plane, _projective_plane, _stored, _difference_family, _residual):
             blocks = attempt(v, k, concurrences)
             if blocks is not None:
                 return blocks
@@ -553,6 +576,14 @@ def _projective_plane(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] 
 
     lines = [tuple(i for i, point in enumerate(points) if meets(line, point)) for line in points]
     return lines, f"the lines of the projective plane over the field of {q} elements"
+
+
+def _stored(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:
+    """Return the design the stored base blocks develop into, if there are any for it."""
+    if (v, k, concurrences) not in _STORED_BASE_BLOCKS:
+        return None
+    runs, base = _STORED_BASE_BLOCKS[v, k, concurrences]
+    return _developed(base, _Cycles(*runs))
 
 
 def _residual(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:

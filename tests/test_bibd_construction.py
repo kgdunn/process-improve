@@ -81,6 +81,8 @@ def test_the_catalogue_s_designs_are_made_up_to_a_relabelling(source, name, trea
         (15, 3, None, "developed modulo 7", 7, 1),
         (16, 4, None, "the lines of the affine plane over the field of 4 elements", 5, 1),
         (21, 5, None, "the lines of the projective plane over the field of 4 elements", 5, 1),
+        (25, 4, None, "developed modulo 5 within each of the runs 0-4, 5-9, 10-14, 15-19, 20-24", 8, 1),
+        (41, 5, None, "the base blocks (0, 1, 4, 11, 29), (0, 2, 8, 17, 22) developed modulo 41", 10, 1),
         (28, 7, None, "developed modulo 37, less one block and its treatments (a residual design)", 9, 2),
         (6, 3, 30, ", 3 times", 15, 6),
     ],
@@ -202,14 +204,14 @@ def test_the_runs_feed_bibd_analysis():
         ),
         ((15, 10, 21), r"its complement, in blocks of 5, would be a design where r = k \+ lambda"),
         (
-            (25, 4, 50),
+            (24, 4, 138),
             (
-                r"No construction here gives 25 treatments in blocks of 4 in 50 blocks; the necessary conditions hold, "
-                r"so the design may still exist\. The smallest built has 100 blocks \(lambda = 2\)\.$"
+                r"No construction here gives 24 treatments in blocks of 4 in 138 blocks; the necessary conditions "
+                r"hold, so the design may still exist\. The smallest built has 414 blocks \(lambda = 9\)\.$"
             ),
         ),
         ((23, 5, 253), r"No construction here gives 23 treatments in blocks of 5 in 253 blocks; .* may still exist\.$"),
-        ((25, 21, 50), r"No construction here gives 25 treatments in blocks of 21 in 50 blocks"),
+        ((24, 20, 138), r"No construction here gives 24 treatments in blocks of 20 in 138 blocks"),
     ],
 )
 def test_a_design_that_cannot_be_made_is_refused_with_the_reason(arguments, match):
