@@ -59296,7 +59296,7 @@
    "responses": [],
    "design": {
     "type": "D/G-optimal measure design",
-    "details": "second-order model on the square region RO with vertices (±1, ±1); the share of the runs at the vertices, the midpoints of the edges and the centre",
+    "details": "second-order model on the square region RO with vertices (±1, ±1); the fraction of the runs at the vertices, the midpoints of the edges and the centre",
     "treatment_factors": 2
    },
    "runs": {
@@ -59353,7 +59353,7 @@
      ]
     ],
     "coded": false,
-    "notes": "the book gives the measure in words (p. 475) and marks it at the support points of Figure 14.8b; the rows list the support points, vertices, edge midpoints and centre, with the share of the runs at each"
+    "notes": "the book gives the measure in words (p. 475) and marks it at the support points of Figure 14.8b; the rows list the support points, vertices, edge midpoints and centre, with the fraction of the runs at each"
    },
    "expected": [
     {
@@ -59462,20 +59462,56 @@
       "kind": "optimal_measure",
       "levels": {
        "temperature": [
-        -1,
-        0,
-        1
+        -1.0,
+        -0.9,
+        -0.8,
+        -0.7,
+        -0.6,
+        -0.5,
+        -0.4,
+        -0.3,
+        -0.2,
+        -0.1,
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
        ],
        "time": [
-        -1,
-        0,
-        1
+        -1.0,
+        -0.9,
+        -0.8,
+        -0.7,
+        -0.6,
+        -0.5,
+        -0.4,
+        -0.3,
+        -0.2,
+        -0.1,
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
        ]
       },
       "key": "max_variance",
       "printed": "6"
      },
-     "analysis": "the Kiefer-Wolfowitz equivalence: the largest standardized prediction variance over the candidates is p = 6, the number of terms of the second-order model, and the measure is optimal exactly when it is"
+     "analysis": "the Kiefer-Wolfowitz equivalence: over a grid of 21 levels a factor, the largest standardized prediction variance is p = 6, the number of terms of the second-order model, at the nine points of the measure; the measure is optimal over the whole square exactly when it is"
     },
     {
      "what": "information minima",

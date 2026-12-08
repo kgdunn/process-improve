@@ -2220,7 +2220,8 @@ def _optimal_measure(_experiment: dict, check: dict) -> float:
     result = optimal_measure(check["levels"], check.get("model", "quadratic"))
     if check.get("at"):
         points = result["support_points"]
-        found = float(points.loc[(points[list(check["at"])] == pd.Series(check["at"])).all(axis=1), "fraction"].sum())
+        at = (points[list(check["at"])] == pd.Series(check["at"])).all(axis=1)
+        found = float(points.loc[at, "fraction"].sum()) if at.any() else float("nan")  # as _design_measure
     else:
         found = _read(result, check["key"])
     return 100 * found if check.get("percent") else found

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -97,10 +99,33 @@ def test_a_mixture_model() -> None:
     np.testing.assert_allclose(points["fraction"], 1 / 6, atol=1e-6)
 
 
+def test_a_fine_grid_converges() -> None:
+    """The multiplicative steps alone stop at 20,000 short of the optimum here; with the exchange they converge."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        measure = optimal_measure({"x": np.linspace(-1, 1, 201)}, model="x + I(x**2) + I(x**3)")
+
+    points = measure["support_points"]
+    near = [points.loc[(points["x"] - x).abs() < 0.01, "fraction"].sum() for x in (-1, -(5**-0.5), 5**-0.5, 1)]
+    np.testing.assert_allclose(near, 0.25, atol=1e-5)  # +-1/sqrt(5) falls between two settings, which split its run
+    assert measure["max_variance"] <= 4 * (1 + 1e-9)
+
+
+def test_factors_far_from_zero_give_the_measure_of_coded_ones() -> None:
+    """The fractions do not depend on the units, though T and T**2 are all but collinear over 1000 to 1002."""
+    measure = optimal_measure({"T": [1000, 1001, 1002], "P": [3, 4, 5]})
+    coded = optimal_measure(SQUARE)
+
+    np.testing.assert_allclose(measure["support_points"]["fraction"], coded["support_points"]["fraction"], rtol=1e-6)
+    assert measure["max_variance"] == pytest.approx(6.0, rel=1e-8)
+    assert measure["determinant"] == pytest.approx(coded["determinant"], rel=1e-6)
+
+
 def test_the_steps_stop_at_their_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(optimal_measures, "_MAX_STEPS", 0)
 
-    measure = optimal_measure(SQUARE)
+    with pytest.warns(RuntimeWarning, match="have not converged after 0 steps"):
+        measure = optimal_measure(SQUARE)
 
     np.testing.assert_allclose(measure["support_points"]["fraction"], 1 / 9)
     assert measure["max_variance"] > 6.0
@@ -116,8 +141,23 @@ def test_the_steps_stop_at_their_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         (pd.DataFrame({"x": [0.0, np.inf, 1.0]}), {}, "holds a setting that is not finite"),
         ({"x": [-1, 1]}, {"model": "quadratic"}, "The 2 candidate settings cannot estimate the 3 terms"),
         (SQUARE, {"design": pd.DataFrame({"x1": [0.0]})}, "design has no column for 'x2'"),
+        ({"x": [-1, -1, 1]}, {"model": "main_effects"}, "candidates holds a setting more than once"),
+        ({"fraction": [-1, 0, 1], "x": [-1, 0, 1]}, {}, "'fraction' names the column of the fractions"),
+        (SQUARE, {"design": pd.DataFrame({"x1": [0.0, np.nan], "x2": [0.0, 0.0]})}, "design needs at least one"),
+        (SQUARE, {"design": pd.DataFrame({"x1": [0.0, np.inf], "x2": [0.0, 0.0]})}, "design holds a setting that is"),
+        (SQUARE, {"design": pd.DataFrame({"x1": [], "x2": []})}, "design needs at least one setting"),
+        (
+            pd.DataFrame({"x": [-1.0, 1.0] * 2, "kind": ["a", "a", "b", "b"]}),
+            {"model": "main_effects", "design": pd.DataFrame({"x": [0.0], "kind": ["c"]})},
+            "design has a level that no candidate has",
+        ),
     ],
 )
 def test_what_is_refused(candidates: object, kwargs: dict, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         optimal_measure(candidates, **kwargs)  # type: ignore[arg-type]
+
+
+def test_a_design_that_is_not_a_table_is_refused() -> None:
+    with pytest.raises(TypeError, match="design is a DataFrame of runs"):
+        optimal_measure(SQUARE, design=[[0.0, 0.0]])  # type: ignore[arg-type]
