@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from scipy import stats
 
@@ -31,7 +32,8 @@ def _run_curvature_test(
     Parameters
     ----------
     design_df : pandas.DataFrame
-        Factor settings and the response, in coded units.
+        Factor settings and the response, in coded units (``analyze_experiment`` codes the factors
+        first, from the ``coding`` ranges or else each factor's own low and high).
     response_col : str
         Name of the response column.
     factor_cols : list[str]
@@ -53,15 +55,16 @@ def _run_curvature_test(
         the equivalent t statistic, ``difference / std_error``) on ``(1, df_pure_error)`` degrees
         of freedom, the p-value and the ``significant`` flag, or an ``error``.
     """
-    factors = design_df[factor_cols]
+    # A categorical factor has no center; a coded midpoint can differ from 0 by rounding.
+    factors = design_df[factor_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     y = design_df[response_col]
 
-    is_center = (factors == 0).all(axis=1)
+    is_center = np.isclose(factors, 0.0, rtol=0.0, atol=1e-9).all(axis=1)
     n_center = int(is_center.sum())
     if n_center == 0:
         return {"curvature_test": {"error": "No center points in design."}}
 
-    is_factorial = factors.abs().eq(1).all(axis=1)
+    is_factorial = np.isclose(np.abs(factors), 1.0, rtol=0.0, atol=1e-9).all(axis=1)
     n_factorial = int(is_factorial.sum())
     if n_factorial == 0:
         return {"curvature_test": {"error": "No factorial points found."}}
