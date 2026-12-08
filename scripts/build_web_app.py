@@ -50,7 +50,7 @@ import zipfile
 from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -179,7 +179,7 @@ APP_FILES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
-    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its example beside it
+    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its examples beside it
     # (write_review).
     "review/index.html",
     "review/review.css",
@@ -404,11 +404,11 @@ def committed_at(sha: str | None) -> str | None:
 
 
 @functools.cache
-def load_bootstrap() -> ModuleType:
-    """Load ``web/bootstrap.py`` from its file, as ``web/worker.js`` loads it into Pyodide."""
-    spec = importlib.util.spec_from_file_location("web_bootstrap", WEB_SRC / "bootstrap.py")
+def load_bootstrap(file: str = "bootstrap.py") -> ModuleType:
+    """Load a page's Python from its file under ``web/``, as the page's worker loads it into Pyodide."""
+    spec = importlib.util.spec_from_file_location(f"web_{Path(file).parent.name}_bootstrap", WEB_SRC / file)
     if spec is None or spec.loader is None:
-        raise SystemExit("web/bootstrap.py could not be loaded")
+        raise SystemExit(f"web/{file} could not be loaded")
     bootstrap = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bootstrap)
     return bootstrap
@@ -473,38 +473,53 @@ def worked_example() -> dict[str, Any]:
 
 
 #: The book's examples that the page opens by name: ``?book=<name>`` opens ``book/<name>.json``, built from each.
-#: The reviewer's worked example that the review page opens: a made-up report, its review and the calls behind it.
-REVIEW_EXAMPLE = ROOT / "skills" / "doe-reviewer" / "examples" / "seal-strength"
+#: The reviewer's worked examples, which the review page shows: each folder holds a made-up report, the review of it
+#: and the record of the review's tool calls.
+REVIEW_EXAMPLES = ROOT / "skills" / "doe-reviewer" / "examples"
 
 
-def review_example() -> dict[str, Any]:
-    """Return what the review page opens: a made-up report, the calls its review made, the review and its link.
+def review_examples() -> dict[str, Any]:
+    """Return what the review page shows: each tool's short line, and each worked example as it was stored.
 
-    The calls carry no outputs: the page makes each one again in the reader's browser, and the review is checked
-    against what they give there. The link opens the runs of the review's main fit in Factorial.
+    An example is a made-up report, the review of it, the record of the review's calls, the link that opens its
+    runs in Factorial, and the review drawn as a page with the Python code that reproduces it. The page is drawn
+    here by ``web/review/bootstrap.py``, which also draws a review made in the browser: so a stored review opens at
+    once, no language model reads its report again, and Python does not start. The examples come in the order of
+    what they review: a plan, a set of results, a finished analysis.
     """
     from process_improve.review import link as review_link  # noqa: PLC0415 - the docs environment has it
+    from process_improve.review.schema import State  # noqa: PLC0415
 
-    lines = (REVIEW_EXAMPLE / "trace.jsonl").read_text(encoding="utf-8").splitlines()
-    calls = [json.loads(line) for line in lines if line.strip()]
-    review = json.loads((REVIEW_EXAMPLE / "review.json").read_text(encoding="utf-8"))
-    link, said = review_link.link(review, calls, ROOT)
-    if link is None:
-        raise SystemExit(f"The review page's example has no link: {said}")
-    return {
-        "document": (REVIEW_EXAMPLE / "report.md").read_text(encoding="utf-8"),
-        "calls": [{key: call[key] for key in ("id", "tool", "input")} for call in calls],
-        "review": review,
-        "link": link,
-        "said": said,
-    }
+    glue = load_bootstrap("review/bootstrap.py")
+
+    def ask(fn: str, request: dict[str, Any]) -> dict[str, Any]:
+        reply = json.loads(getattr(glue, fn)(json.dumps(request)))
+        if not reply.pop("ok"):
+            raise SystemExit(f"{fn} failed on the review page's examples: {reply['error']}")
+        return reply
+
+    examples = []
+    for folder in sorted(path.parent for path in REVIEW_EXAMPLES.glob("*/review.json")):
+        review = json.loads((folder / "review.json").read_text(encoding="utf-8"))
+        lines = (folder / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        calls = glue._clean([json.loads(line) for line in lines if line.strip()])  # as the page holds a call it made
+        link, said = review_link.link(review, calls, ROOT)
+        if link is None:
+            raise SystemExit(f"The review page's example {folder.name} has no link: {said}")
+        document = (folder / "report.md").read_text(encoding="utf-8")
+        asked = {"review": review, "calls": calls, "document": document, "link": link, "said": said}
+        examples.append({"name": folder.name, **asked, "stored": ask("api_report", asked)})
+    order = get_args(State)
+    examples.sort(key=lambda example: order.index(example["review"]["reading"]["state"]))
+    return {"tools": ask("api_tools", {})["tools"], "examples": examples}
 
 
 def write_review(out_dir: Path) -> None:
-    """Write ``review/example.json``, which the review page opens."""
+    """Write ``review/examples.json``, which the review page opens."""
     folder = out_dir / "review"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "example.json").write_text(json.dumps(review_example(), separators=(",", ":")) + "\n", encoding="utf-8")
+    stored = json.dumps(review_examples(), separators=(",", ":"), allow_nan=False)
+    (folder / "examples.json").write_text(stored + "\n", encoding="utf-8")
 
 
 BOOK_EXAMPLES = WEB_SRC / "book-examples.json"

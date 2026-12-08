@@ -27,9 +27,15 @@ def glue() -> ModuleType:
 
 
 @pytest.fixture(scope="module")
-def example(build_script: ModuleType) -> dict[str, Any]:
-    """Return the example the build writes for the page."""
-    return build_script.review_example()
+def stored(build_script: ModuleType) -> dict[str, Any]:
+    """Return what the build writes for the page: each tool's line, and the examples as they were stored."""
+    return build_script.review_examples()
+
+
+@pytest.fixture(scope="module")
+def example(stored: dict[str, Any]) -> dict[str, Any]:
+    """Return the stored example of a finished analysis, which the tests run again here."""
+    return next(each for each in stored["examples"] if each["name"] == "seal-strength")
 
 
 def ask(glue: ModuleType, fn: str, payload: dict) -> dict:
@@ -39,13 +45,16 @@ def ask(glue: ModuleType, fn: str, payload: dict) -> dict:
 
 def made(glue: ModuleType, example: dict) -> list[dict]:
     """Make each call of the example, and return the trace's lines."""
-    return [ask(glue, "api_call", call)["call"] for call in example["calls"]]
+    asked = [{key: call[key] for key in ("id", "tool", "input")} for call in example["calls"]]
+    return [ask(glue, "api_call", call)["call"] for call in asked]
 
 
 def test_every_tool_has_a_line_of_seven_to_ten_words(glue: ModuleType) -> None:
     tools = ask(glue, "api_tools", {})["tools"]
     assert [tool["name"] for tool in tools] == sorted(tool["name"] for tool in tools)
-    assert {tool["name"] for tool in tools} == set(glue.ABOUT), "a line for each tool the registry holds, and no other"
+    # Tests of the registry add tools of their own to it, named for tests: they are no part of the package.
+    tools = [tool for tool in tools if not tool["name"].startswith(("_", "test_"))]
+    assert {tool["name"] for tool in tools} == set(glue.ABOUT), "a line for each tool of the package, and no other"
     lengths = {tool["name"]: len(tool["about"].split()) for tool in tools}
     assert {name: n for name, n in lengths.items() if not 7 <= n <= 10} == {}
 
@@ -120,11 +129,24 @@ def test_what_is_not_json_crosses_as_text_or_as_nothing(glue: ModuleType) -> Non
     assert cleaned == {"a": None, "b": [1, None], "3": "x", "c": None, "d": True}
 
 
-def test_the_build_writes_the_example_beside_the_page(build_script: ModuleType, tmp_path: Path) -> None:
+def test_the_build_stores_each_example_as_the_page_would_draw_it(
+    build_script: ModuleType, glue: ModuleType, stored: dict, tmp_path: Path
+) -> None:
     build_script.write_review(tmp_path)
-    assert [path.name for path in (tmp_path / "review").iterdir()] == ["example.json"]
-    example = json.loads((tmp_path / "review" / "example.json").read_text(encoding="utf-8"))
-    assert set(example) == {"document", "calls", "review", "link", "said"}
-    assert all(set(call) == {"id", "tool", "input"} for call in example["calls"]), "no outputs: the page makes them"
-    assert example["link"].startswith("https://factori.al/#c=")
-    assert example["said"] == "12 runs"
+    assert [path.name for path in (tmp_path / "review").iterdir()] == ["examples.json"]
+    written = json.loads((tmp_path / "review" / "examples.json").read_text(encoding="utf-8"))
+    assert written == stored
+    assert written["tools"] == ask(glue, "api_tools", {})["tools"], "each tool's line, with no Python started"
+
+    states = [each["review"]["reading"]["state"] for each in written["examples"]]
+    assert states == sorted(states, key=["plan_only", "data_no_analysis", "analysis_done"].index), "a plan comes first"
+    folders = {path.parent.name for path in build_script.REVIEW_EXAMPLES.glob("*/review.json")}
+    assert {each["name"] for each in written["examples"]} == folders
+    for each in written["examples"]:
+        assert set(each) == {"name", "document", "calls", "review", "link", "said", "stored"}
+        assert each["link"].startswith("https://factori.al/#c="), "every example opens in Factorial"
+        assert all({"id", "tool", "started", "seconds", "outcome", "input", "output"} <= set(c) for c in each["calls"])
+        drawn = ask(glue, "api_report", {key: each[key] for key in ("review", "calls", "document", "link", "said")})
+        assert {key: drawn[key] for key in ("html", "script", "rating", "title")} == each["stored"], (
+            "the page's own code"
+        )
