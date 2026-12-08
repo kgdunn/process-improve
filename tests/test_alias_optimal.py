@@ -64,8 +64,8 @@ def settings(result, names: str) -> np.ndarray:
 
 
 def build(names: str, budget: int, **kwargs):
-    kwargs = {"model_type": "main_effects", "random_state": 1} | kwargs
-    return generate_design(factors_named(names), "alias_optimal", budget=budget, **kwargs)
+    kwargs = {"model_type": "main_effects", "random_state": 1, "factors": factors_named(names)} | kwargs
+    return generate_design(design_type="alias_optimal", budget=budget, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -368,7 +368,11 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(2 / 3, abs=1e-9)
     assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
 
-    pools.clear()  # a candidate of the user's may have no neighbour: those keep the row exchange
-    build("ABC", 6, candidates=grid("ABC"))
-    assert pools
-    assert all(near is None for near in pools)
+    # a candidate of the user's, or a grid a rule has cut, may leave a run no neighbour: those keep the row exchange
+    levels = [Factor(name=name, type="categorical", levels=["x", "y"]) for name in "KL"]
+    rule = Constraint(expression="not (K == 'x' and L == 'x')")
+    for kwargs in ({"candidates": grid("ABC")}, {"factors": [*factors_named("ABC"), *levels], "constraints": [rule]}):
+        pools.clear()
+        build("ABC", 8, **kwargs)
+        assert pools
+        assert all(near is None for near in pools)

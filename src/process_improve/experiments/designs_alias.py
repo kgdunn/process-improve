@@ -241,9 +241,10 @@ def _search(
     the D-optimal search found, the floor is set from that design and the search repeated.
 
     When every candidate is a point of a full grid (``grid`` holds their settings) and the
-    work would leave the row exchange fewer than ``_MAX_STARTS`` starts, the exchanges are
+    work would leave the row exchange fewer than ``_MIN_STARTS`` starts, the exchanges are
     coordinate exchanges: a run moves along one factor at a time, and the work saved buys
-    more starts (#1653).
+    more starts (#1653). Short of that the row exchange is kept: near the switch the
+    coordinate exchange saves no time and reaches more aliased designs.
     """
     primary, alias = candidates
     n_coefficients = primary.shape[1]
@@ -251,7 +252,7 @@ def _search(
     climbed += _orthogonal_start(primary, budget)
     climbed.sort(key=lambda rows: -alias_measures(primary[rows], alias[rows])[0])
     work = budget * primary.size * alias.shape[1]
-    neighbours = _neighbours(grid) if grid is not None and work * _MAX_STARTS > _START_WORK else None
+    neighbours = _neighbours(grid) if grid is not None and work * _MIN_STARTS > _START_WORK else None
     if neighbours is not None:
         work = work * (1 + np.mean([len(near) for near in neighbours])) // len(primary)
     n_starts = int(np.clip(_START_WORK // work, _MIN_STARTS, _MAX_STARTS))
@@ -326,9 +327,10 @@ def alias_optimal_design(
 
     The search is a row exchange from many starts: exact on the small cases the tests
     enumerate, a heuristic on large ones, where two seeds can give designs whose
-    ``tr(A'A)`` differ by a few percent. On a large grid it is a coordinate exchange, which
-    moves a run along one factor at a time and so takes no time over the grid's ``2^k``
-    corners: fourteen two-level factors in 20 runs take seconds, not a minute.
+    ``tr(A'A)`` differ by a few percent. On a grid too large for the row exchange it is a
+    coordinate exchange, which moves a run along one factor at a time and so scores a run's
+    neighbours at each exchange, not every point of the grid: fourteen two-level factors in
+    20 runs take seconds, not a minute.
     """
     rng = check_random_state(random_state)
     opts = options if options is not None else AliasOptions()
@@ -351,9 +353,9 @@ def alias_optimal_design(
     _check_candidates_support_model(counts, primary[:0], primary, opts.model_type)
     refuse_budget_below_model(budget, primary.shape[1], opts.model_type)
 
-    on_grid = (
-        labels is None and not counts["grid_sampled"] and not counts["n_boundary_points"] + counts["n_vertex_points"]
-    )
+    # a constraint removes points of the grid, which can leave a run no neighbour to move to
+    on_grid = labels is None and not constraints
+    on_grid = on_grid and not (counts["grid_sampled"] or counts["n_boundary_points"] or counts["n_vertex_points"])
     rows, measures = _search((primary, alias), budget, float(floor), rng, np.c_[coded, cats] if on_grid else None)
     meta = {
         "backend": "candidate_exchange",
