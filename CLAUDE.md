@@ -162,6 +162,8 @@ below are the ones most often got wrong in an agent session.
   messages: say "fraction" (a recipe's parts are fractions that add up to 1.0).
   "Share" as a verb is fine.
 - **Say "Python code", never "the Python"**, in the app and the docs.
+- **Dates are written day first**: 25 November 2026, never November 25, 2026, in
+  the app, the docs and messages.
 - **Red text in `web/` says something failed.** A line that says what the reader
   should change takes the class `todo` (ochre): see
   [`CONTRIBUTING.md`](CONTRIBUTING.md#writing-for-the-browser-app).
