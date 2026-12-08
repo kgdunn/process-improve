@@ -324,3 +324,12 @@ def test_candidates_that_cannot_estimate_the_model_are_refused():
     one_setting_of_a = grid("ABC")[lambda frame: frame["A"] > 0]
     with pytest.raises(ValueError, match="cannot support a 'main_effects' model"):
         build("ABC", 6, candidates=one_setting_of_a)
+
+
+@pytest.mark.slow
+def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it() -> None:
+    """12 factors in 16 runs: the D-optimal starts reached 97.8% of the orthogonal design, reported as 100% (#1652)."""
+    factors = [Factor(name=f"x{i}", low=-1, high=1) for i in range(12)]
+    options = designs_alias.AliasOptions(min_d_efficiency=1.0)
+    _, metadata = designs_alias.alias_optimal_design(factors, 16, None, options, random_state=0)
+    assert metadata["log_det_information"] == pytest.approx(13 * np.log(16))

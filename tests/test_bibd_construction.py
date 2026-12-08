@@ -81,6 +81,8 @@ def test_the_catalogue_s_designs_are_made_up_to_a_relabelling(source, name, trea
         (15, 3, None, "developed modulo 7", 7, 1),
         (16, 4, None, "the lines of the affine plane over the field of 4 elements", 5, 1),
         (21, 5, None, "the lines of the projective plane over the field of 4 elements", 5, 1),
+        (25, 4, None, "developed modulo 5 within each of the runs 0-4, 5-9, 10-14, 15-19, 20-24", 8, 1),
+        (41, 5, None, "the base blocks (0, 1, 4, 11, 29), (0, 2, 8, 17, 22) developed modulo 41", 10, 1),
         (28, 7, None, "developed modulo 37, less one block and its treatments (a residual design)", 9, 2),
         (6, 3, 30, ", 3 times", 15, 6),
     ],
@@ -202,14 +204,14 @@ def test_the_runs_feed_bibd_analysis():
         ),
         ((15, 10, 21), r"its complement, in blocks of 5, would be a design where r = k \+ lambda"),
         (
-            (25, 4, 50),
+            (24, 4, 138),
             (
-                r"No construction here gives 25 treatments in blocks of 4 in 50 blocks; the necessary conditions hold, "
-                r"so the design may still exist\. The smallest built has 100 blocks \(lambda = 2\)\.$"
+                r"No construction here gives 24 treatments in blocks of 4 in 138 blocks; the necessary conditions "
+                r"hold, so the design may still exist\. The smallest built has 414 blocks \(lambda = 9\)\.$"
             ),
         ),
         ((23, 5, 253), r"No construction here gives 23 treatments in blocks of 5 in 253 blocks; .* may still exist\.$"),
-        ((25, 21, 50), r"No construction here gives 25 treatments in blocks of 21 in 50 blocks"),
+        ((24, 20, 138), r"No construction here gives 24 treatments in blocks of 20 in 138 blocks"),
     ],
 )
 def test_a_design_that_cannot_be_made_is_refused_with_the_reason(arguments, match):
@@ -269,3 +271,16 @@ def test_the_check_refuses_blocks_that_are_not_a_design():
     assert _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)], 4, 3, 2)
     assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2)], 4, 3, 2), "a block of the wrong size"
     assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 2)], 4, 3, 2), "pairs together unequally often"
+
+
+@pytest.mark.parametrize(
+    ("a", "k", "n_blocks", "ending", "distinct"),
+    [
+        (25, 4, 700, "developed modulo 25, 7 times", 100),  # lambda = 2 seven times, not lambda = 1 fourteen
+        (41, 5, 656, "developed modulo 41, 8 times", 82),  # one count of repeats, not "2 times, 2 times, 2 times"
+    ],
+)
+def test_a_repeated_design_is_the_one_with_the_most_blocks_repeated_the_fewest_times(a, k, n_blocks, ending, distinct):
+    design = balanced_incomplete_block_design(a, k, n_blocks=n_blocks, random_state=0)
+    assert design["construction"].endswith(ending)
+    assert len(set(blocks_of(design["runs"]))) == distinct

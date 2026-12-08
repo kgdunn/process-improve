@@ -2347,17 +2347,20 @@ def _is_intercept_col(name: str) -> bool:
 
 
 def _find_correlated_aliases(
-    X_full: np.ndarray, col_names: list[str], col_idx: int, nonzero: np.ndarray, threshold: float
+    standardized: np.ndarray, col_names: list[str], col_idx: int, threshold: float
 ) -> list[tuple[int, int]]:
-    """Find the columns highly correlated with column *col_idx*, each with the sign of the correlation."""
-    aliases: list[tuple[int, int]] = []
-    for j in range(X_full.shape[1]):
-        if j == col_idx or not nonzero[j] or _is_intercept_col(col_names[j]):
-            continue
-        corr = np.corrcoef(X_full[:, col_idx], X_full[:, j])[0, 1]
-        if abs(corr) > threshold:
-            aliases.append((j, 1 if corr > 0 else -1))
-    return aliases
+    """Find the columns highly correlated with column *col_idx*, each with the sign of the correlation.
+
+    ``standardized`` holds the columns centred and scaled to unit standard deviation (a constant column
+    all zeros), so one product gives column *col_idx*'s correlation with every column: one call of
+    ``np.corrcoef`` per pair took 7 s for the alias structure of 20 factors and their interactions (#1682).
+    """
+    corr = standardized[:, col_idx] @ standardized / len(standardized)
+    return [
+        (int(j), 1 if corr[j] > 0 else -1)
+        for j in np.flatnonzero(np.abs(corr) > threshold)
+        if j != col_idx and not _is_intercept_col(col_names[j])
+    ]
 
 
 def _term_word(column: str, factor_names: list[str]) -> str:
@@ -2385,13 +2388,14 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
 
     stddevs = X_full.std(axis=0)
     nonzero = stddevs > np.sqrt(np.finfo(float).eps)
+    standardized = np.where(nonzero, (X_full - X_full.mean(axis=0)) / np.where(nonzero, stddevs, 1.0), 0.0)
 
     alias_chains: list[str] = []
     listed: set[int] = set()
     for i in range(X_full.shape[1]):
         if _is_intercept_col(col_names[i]) or not nonzero[i] or i in listed or orders[i] > min(2, ctx.max_alias_order):
             continue
-        aliases = _find_correlated_aliases(X_full, col_names, i, nonzero, threshold=_FULL_ALIAS_THRESHOLD)
+        aliases = _find_correlated_aliases(standardized, col_names, i, threshold=_FULL_ALIAS_THRESHOLD)
         listed.update(j for j, _ in aliases)
         shown = [
             (_term_word(col_names[j], ctx.factor_names), s) for j, s in aliases if orders[j] <= ctx.max_alias_order

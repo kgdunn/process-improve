@@ -165,3 +165,56 @@ def test_the_tool_fits_a_glm(coupons):
     )
     result = analyze_experiment_tool(spec)
     assert result["glm"]["coefficients"][1]["exp_coefficient"] == pytest.approx(1.18, abs=0.005)
+
+
+@pytest.mark.parametrize(
+    ("family", "dispersion"),
+    [("gamma", None), ("inverse_gaussian", None), ("gaussian", "deviance"), ("gamma", "ml"), ("poisson", "pearson")],
+)
+def test_a_saturated_model_cannot_estimate_its_dispersion(family, dispersion):
+    """#1680: two runs, two parameters, so no residual df: a dispersion to estimate is refused by name."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0], "y": [2.0, 3.0]})
+    options = {"family": family} | ({"dispersion": dispersion} if dispersion else {})
+    with pytest.raises(ValueError, match=r"fits every run exactly \(it has as many estimable terms as runs\)"):
+        analyze_experiment(runs, response_column="y", analysis_type="glm", **options)
+
+
+@pytest.mark.parametrize(("family", "dispersion"), [("gaussian", "pearson"), ("gamma", "deviance")])
+def test_an_exact_fit_with_residual_df_cannot_estimate_its_dispersion(family, dispersion):
+    """Four runs, two terms, and the response a line in A: the estimate would be zero (or -1e-16)."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": [2.0, 3.0, 2.0, 3.0]})
+    with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
+        analyze_experiment(runs, response_column="y", analysis_type="glm", family=family, dispersion=dispersion)
+
+
+@pytest.mark.parametrize("family", ["poisson", "gamma"])
+def test_aliased_terms_are_named(family):
+    """B is A in every run: the information matrix is singular, and the refusal says which term to drop."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "B": [-1.0, 1.0, -1.0, 1.0], "y": [2.0, 5.0, 3.0, 4.0]})
+    with pytest.raises(ValueError, match=r"cannot tell the terms \['B'\] apart"):
+        analyze_experiment(runs, response_column="y", model="A + B", analysis_type="glm", family=family)
+
+
+@pytest.mark.parametrize("family", ["poisson", "binomial"])
+def test_a_maximum_likelihood_dispersion_is_refused_for_counts(family):
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": [0.0, 1.0, 1.0, 1.0]})
+    with pytest.raises(ValueError, match="has no dispersion to maximize"):
+        analyze_experiment(runs, response_column="y", analysis_type="glm", family=family, dispersion="ml")
+
+
+@pytest.mark.parametrize("options", [{"family": "poisson"}, {"family": "gamma", "dispersion": 2.0}])
+def test_a_saturated_model_with_a_fixed_dispersion_is_fitted(options):
+    runs = pd.DataFrame({"A": [-1.0, 1.0], "y": [2.0, 3.0]})
+    fit = analyze_experiment(runs, response_column="y", analysis_type="glm", **options)["glm"]
+    assert fit["df_residual"] == 0.0
+    assert fit["dispersion_method"] == "fixed"
+
+
+def test_the_tool_returns_the_refusal_of_a_saturated_model():
+    spec = AnalyzeExperimentInput(
+        design_matrix=[{"A": -1, "y": 2.0}, {"A": 1, "y": 3.0}],
+        response_column="y",
+        analysis_type="glm",
+        family="gamma",
+    )
+    assert "remove a term, add runs" in analyze_experiment_tool(spec)["error"]

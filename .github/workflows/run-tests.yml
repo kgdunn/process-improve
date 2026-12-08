@@ -151,12 +151,21 @@ jobs:
     - name: Fetch the Pyodide distribution the app loads
       if: steps.select.outputs.run == 'true'
       run: uv run python -m tests.web._pyodide
+    # The page also downloads, when a call first needs them, the plotly wheel and Plotly.js of the
+    # plotly release this environment resolved (the build pins it: scripts/build_web_app.py), which
+    # web/runtime.json does not name. A GitHub cache is never saved again under a key it has, so the
+    # key carries that release; a new one starts from the cache of the same runtime.json (#1627).
+    - name: Read the plotly release the page installs on demand
+      if: steps.select.outputs.run == 'true'
+      id: plotly
+      run: echo "version=$(uv run python -c 'from importlib.metadata import version; print(version("plotly"))')" >> "$GITHUB_OUTPUT"
     - name: Cache the downloads of the page in the browser
       if: steps.select.outputs.run == 'true'
       uses: actions/cache@v6
       with:
         path: ~/.cache/process-improve/cdn
-        key: web-app-cdn-${{ hashFiles('web/runtime.json') }}
+        key: web-app-cdn-${{ hashFiles('web/runtime.json') }}-plotly-${{ steps.plotly.outputs.version }}
+        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}
     - name: Install Chromium for Playwright
       if: steps.select.outputs.run == 'true'
       uses: ./.github/actions/install-chromium
@@ -208,11 +217,15 @@ jobs:
       uses: ./.github/actions/setup-env
       with:
         python-version: "3.13"
+    - name: Read the plotly release the page installs on demand
+      id: plotly
+      run: echo "version=$(uv run python -c 'from importlib.metadata import version; print(version("plotly"))')" >> "$GITHUB_OUTPUT"
     - name: Cache the downloads of the page in the browser
       uses: actions/cache@v6
       with:
         path: ~/.cache/process-improve/cdn
-        key: web-app-cdn-${{ hashFiles('web/runtime.json') }}
+        key: web-app-cdn-${{ hashFiles('web/runtime.json') }}-plotly-${{ steps.plotly.outputs.version }}
+        restore-keys: web-app-cdn-${{ hashFiles('web/runtime.json') }}
     - name: Install WebKit for Playwright
       # The image holds the browsers and their packages; this finds them there and downloads nothing.
       run: uv run --with playwright==1.64.1 playwright install webkit

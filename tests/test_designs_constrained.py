@@ -27,6 +27,7 @@ from process_improve.experiments.designs_constrained import (
     _ExchangeState,
     _greedy_start,
     _n_starts,
+    _orthogonal_runs,
     _phi_p,
     _polytope_vertices,
     _quadratic_forms,
@@ -590,6 +591,60 @@ class TestRowExchange:
         assert _n_starts(Criterion.d(), small, 12) == _MAX_STARTS
         assert _n_starts(Criterion.d(), large, 55) == _N_STARTS
         assert _n_starts(Criterion.e(), small, 12) == _N_STARTS  # E scores every swap at each step
+
+
+class TestOrthogonalDesign:
+    """A main-effects model in two-level factors gets the orthogonal design that the exchange can miss (#1652)."""
+
+    @pytest.mark.parametrize(
+        ("k", "n_runs", "seed"),
+        [
+            *[(12, 16, seed) for seed in (0, 1, 2, 3, 42)],  # missed at every seed before
+            *[(8, 12, seed) for seed in (0, 1, 2, 3, 42)],  # missed at seed 1
+            (11, 12, 0),
+            pytest.param(15, 16, 0, marks=pytest.mark.slow),
+        ],
+    )
+    def test_d_optimal_main_effects_design_is_orthogonal(self, k: int, n_runs: int, seed: int) -> None:
+        factors = _cube(k)
+        design = generate_design(factors, "d_optimal", budget=n_runs, model_type="main_effects", random_state=seed)
+        x = np.column_stack([np.ones(n_runs), design.design[[f.name for f in factors]].to_numpy(float)])
+        np.testing.assert_allclose(x.T @ x, n_runs * np.eye(k + 1), atol=1e-9)  # 100% D-efficiency
+
+    @pytest.mark.parametrize(
+        ("criterion", "key", "best"),
+        [("d_optimal", "log_det_information", 9 * np.log(12)), ("a_optimal", "trace_criterion", 9 / 12)],
+    )
+    def test_a_two_level_categorical_factor_takes_a_column(self, criterion: str, key: str, best: float) -> None:
+        factors = [*_cube(7), Factor(name="C", type="categorical", levels=["a", "b"])]
+        options = ConstrainedOptions(model_type="main_effects", criterion=criterion)
+        design, meta = constrained_optimal_design(factors, 12, [], options, random_state=1)
+        assert meta[key] == pytest.approx(best)
+        assert sorted(pd.DataFrame(design, columns=[f.name for f in factors])["C"].value_counts()) == [6, 6]
+
+    @pytest.mark.parametrize(
+        ("categorical", "n_runs", "options"),
+        [
+            ([], 8, ConstrainedOptions(model_type="interactions")),
+            ([], 8, ConstrainedOptions(model_type="main_effects", n_blocks=2)),
+            ([], 10, ConstrainedOptions(model_type="main_effects")),  # no Hadamard matrix of order 10
+            ([], 3, ConstrainedOptions(model_type="main_effects")),  # three factors need four runs
+            (
+                [Factor(name="C", type="categorical", levels=list("abc"))],
+                8,
+                ConstrainedOptions(model_type="main_effects"),
+            ),
+        ],
+    )
+    def test_no_orthogonal_design_where_it_would_not_be_optimal(
+        self, categorical: list[Factor], n_runs: int, options: ConstrainedOptions
+    ) -> None:
+        assert _orthogonal_runs(_Region(_cube(3), categorical, []), options, n_runs) is None
+
+    def test_a_constraint_keeps_the_exchange(self) -> None:
+        region = _Region(_cube(3), [], parse_constraint("X0 + X1 <= 1", {"X0", "X1", "X2"}))
+        assert _orthogonal_runs(region, ConstrainedOptions(model_type="main_effects"), 8) is None
+        assert _orthogonal_runs(_Region(_cube(3), [], []), ConstrainedOptions(model_type="main_effects"), 8) is not None
 
 
 class TestCandidateCap:

@@ -13,6 +13,7 @@ import json
 import pathlib
 import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -298,6 +299,46 @@ class TestEvaluateDesign:
             },
         )
         assert "error" in result
+
+    @pytest.mark.parametrize(("n_factors", "left_out"), [(10, False), (20, True)])
+    def test_a_matrix_of_more_terms_than_the_cap_is_left_out(self, n_factors: int, left_out: bool) -> None:
+        """20 factors and their interactions (211 terms) returned 930 KB; 10 (56 terms) keep the matrices (#1682)."""
+        settings = np.random.default_rng(1).choice([-1, 1], size=(n_factors + 5, n_factors)).tolist()
+        rows = [{f"x{j}": value for j, value in enumerate(row)} for row in settings]
+        metrics = ["information_matrix", "correlation", "column_correlation", "alias_structure", "confounding"]
+        result = execute_tool_call(
+            "evaluate_design", {"design_matrix": rows, "model": "interactions", "metric": metrics}
+        )
+        assert "error" not in result, result
+        assert ("matrix" not in result["column_correlation"]) is left_out
+        assert ("xtx" not in result["information_matrix"]) is left_out
+        assert ("left_out" in result["correlation"]) is left_out
+        assert "max_abs_r" in result["column_correlation"]  # the summary stays
+        assert (len(json.dumps(result, default=str)) < 20_000) is left_out  # 930 KB before
+
+    def test_the_matrices_of_a_model_the_runs_can_estimate_are_left_out(self) -> None:
+        """256 runs estimate 20 factors' interactions: the inverse and the estimates' correlations exist (#1693)."""
+        settings = np.random.default_rng(2).choice([-1, 1], size=(256, 20)).tolist()
+        rows = [{f"x{j}": value for j, value in enumerate(row)} for row in settings]
+        metrics = ["information_matrix", "estimate_correlation"]
+        result = execute_tool_call(
+            "evaluate_design", {"design_matrix": rows, "model": "interactions", "metric": metrics}
+        )
+        assert "error" not in result, result
+        assert result["information_matrix"]["left_out"].startswith("xtx, inverse, estimate_correlations:")
+        assert "matrix" not in result["estimate_correlation"]
+        assert "by_pair" in result["estimate_correlation"]
+
+    def test_an_alias_matrix_is_left_out_by_its_longer_side(self) -> None:
+        """30 main effects (31 rows) against their 435 interactions (columns): 277 KB before (#1693)."""
+        settings = np.random.default_rng(3).choice([-1, 1], size=(40, 30)).tolist()
+        rows = [{f"x{j}": value for j, value in enumerate(row)} for row in settings]
+        asked = {"design_matrix": rows, "model": "main_effects", "metric": ["alias_matrix", "information_matrix"]}
+        result = execute_tool_call("evaluate_design", asked)
+        assert "error" not in result, result
+        assert "matrix" not in result["alias_matrix"]
+        assert result["alias_matrix"]["max_abs"] > 0
+        assert "xtx" in result["information_matrix"], "31 terms: within the cap"
 
 
 # ---------------------------------------------------------------------------
@@ -921,6 +962,73 @@ def test_generate_design_tool_offers_every_design_type() -> None:
     annotation = GenerateDesignInput.model_fields["design_type"].annotation
     literal = next(arg for arg in typing.get_args(annotation) if typing.get_origin(arg) is typing.Literal)
     assert set(typing.get_args(literal)) == set(_DESIGN_REGISTRY)
+
+
+def test_generate_design_tool_takes_every_argument_of_generate_design() -> None:
+    """A tool call reaches every argument; potential_terms, alias_terms and four more were missing (#1653)."""
+    import inspect
+
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+    from process_improve.experiments.designs import generate_design
+
+    deprecated = {"backend"}  # backend="pyoptex" goes in 3.0 (#1494)
+    assert set(inspect.signature(generate_design).parameters) - deprecated == set(GenerateDesignInput.model_fields)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "key", "value"),
+    [
+        ({"design_type": "d_optimal", "budget": 6, "potential_terms": ["A:B"], "tau": 2.0}, "tau", 2.0),
+        ({"design_type": "d_optimal", "budget": 6, "potential_terms": "interactions"}, "potential_terms", None),
+        ({"design_type": "alias_optimal", "budget": 8, "min_d_efficiency": 0.8}, "min_d_efficiency", 0.8),
+        ({"design_type": "alias_optimal", "budget": 8, "alias_terms": ["A:B"]}, "alias_terms", ["A:B"]),
+        ({"design_type": "maximum_entropy", "budget": 6, "theta": {"A": 2.0, "B": 0.5, "C": 1.0}}, "theta", None),
+        ({"design_type": "full_factorial", "n_blocks": 2, "block_generators": ["AB"]}, "blocking", None),
+    ],
+)
+def test_generate_design_tool_passes_the_design_family_arguments(arguments: dict, key: str, value: object) -> None:
+    """Each argument reaches the design: its metadata records it (``value`` None: as given, or present)."""
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
+
+    factors = [{"name": name, "low": -1, "high": 1} for name in "ABC"]
+    out = generate_design_tool(GenerateDesignInput(factors=factors, model_type="main_effects", **arguments))
+    assert "error" not in out, out
+    if value is not None:
+        assert out["metadata"][key] == value
+    elif key == "blocking":
+        assert out["metadata"]["blocking"]["generators"] == ["AB"]
+    elif key in arguments and isinstance(arguments[key], dict):
+        assert out["metadata"][key] == arguments[key]
+    else:
+        assert out["metadata"][key]
+
+
+def test_generate_design_tool_refuses_a_floor_outside_zero_to_one() -> None:
+    from pydantic import ValidationError
+
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+
+    for floor, bound in ((0.0, "greater_than"), (1.5, "less_than_equal")):
+        with pytest.raises(ValidationError) as refused:
+            GenerateDesignInput(factors=[{"name": "A"}], design_type="alias_optimal", min_d_efficiency=floor)
+        assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("min_d_efficiency",), bound)]
+    with pytest.raises(ValidationError) as refused:
+        GenerateDesignInput(factors=[{"name": "A"}], design_type="d_optimal", potential_terms="interactions", tau=0)
+    assert [(e["loc"], e["type"]) for e in refused.value.errors()] == [(("tau",), "greater_than")]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "says"),
+    [
+        ({"design_type": "d_optimal", "tau": 5.0}, "give potential_terms with it"),
+        ({"design_type": "ccd", "min_d_efficiency": 0.2}, "needs design_type='alias_optimal'"),
+    ],
+)
+def test_generate_design_tool_refuses_a_setting_the_design_would_ignore(arguments: dict, says: str) -> None:
+    from process_improve.experiments._tools.generate_design import GenerateDesignInput
+
+    with pytest.raises(ValueError, match=says):
+        GenerateDesignInput(factors=[{"name": "A"}, {"name": "B"}], **arguments)
 
 
 def test_generate_design_tool_enforces_constraints_and_returns_the_region() -> None:

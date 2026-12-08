@@ -54,6 +54,7 @@ from process_improve.experiments._count_rules import (
     without_count_rules,
 )
 from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH, nfkc
+from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._formula import suggest_identifier
 from process_improve.experiments._region_geometry import box_vertices
 from process_improve.experiments._rules import Rules, compile_rules
@@ -96,6 +97,9 @@ _MAX_STARTS = 50
 _START_WORK = 400_000_000
 #: A greedy start step picks at random among candidates whose variance is within this fraction of the largest.
 _GREEDY_SLACK = 0.05
+#: Most runs for which an orthogonal design is tried beside the exchange (:func:`_orthogonal_runs`): building
+#: a Hadamard matrix of 2000 runs takes seconds.
+_MOST_ORTHOGONAL_RUNS = 512
 
 # ---------------------------------------------------------------------------
 # 1. Constraint expressions -> vectorized inequality functions g(x) <= 0
@@ -2601,7 +2605,8 @@ def constrained_optimal_design(
         value = _adjusted_for_blocks(criterion, value, block_labels, n_blocks)
     else:
         known = np.vstack([f_fixed, np.eye(p)[potential] / opts.tau])
-        rows, chosen, chosen_cats, value = select_runs(pool, budget - n_fixed, known, rng, criterion)
+        found = select_runs(pool, budget - n_fixed, known, rng, criterion)
+        rows, chosen, chosen_cats, value = _orthogonal_if_better(region, opts, criterion, found)
     design_rows = np.vstack([f_fixed, model_matrix(region, chosen, chosen_cats, model_type)])[:, ~potential]
     if len(chosen) != budget - n_fixed or np.linalg.matrix_rank(design_rows) < design_rows.shape[1]:
         raise ValueError(
@@ -2632,6 +2637,50 @@ def constrained_optimal_design(
         meta["candidate_source"] = "user"
         meta["selected_candidates"] = selection_counts(labels, rows)
     return _assemble_design(region, factors, chosen, chosen_cats, fixed_runs), meta
+
+
+def _orthogonal_runs(region: _Region, opts: ConstrainedOptions, n_runs: int) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return the coded settings and levels of an orthogonal two-level design of ``n_runs`` runs, or None.
+
+    For a main-effects model in factors of two levels over the whole box, the columns of a
+    Hadamard matrix give ``X'X = n I``. No design of settings in [-1, +1] has a larger
+    determinant (Hadamard's bound), and the random starts of the exchange can miss it (#1652).
+    """
+    categorical = [len(f.levels or []) for f in region.categorical]
+    n_factors = len(region.continuous) + len(categorical)
+    plain = (
+        opts.fixed_runs is None
+        and opts.candidates is None
+        and opts.potential_terms is None
+        and (opts.n_blocks or 1) == 1
+    )
+    whole_box = not region.inequalities and region.rules is None and not region.counts
+    if not (plain and whole_box and opts.model_type == "main_effects" and set(categorical) <= {2}):
+        return None
+    if not 0 < n_factors < n_runs <= _MOST_ORTHOGONAL_RUNS or (found := hadamard_matrix(n_runs)) is None:
+        return None
+    columns = found[0][:, 1 : n_factors + 1].astype(float)
+    k = len(region.continuous)
+    # Either level of a two-level categorical factor may take -1: a column's sign does not change X'X's determinant.
+    return columns[:, :k], (columns[:, k:] > 0).astype(int)
+
+
+def _orthogonal_if_better(
+    region: _Region,
+    opts: ConstrainedOptions,
+    criterion: Criterion,
+    found: tuple[np.ndarray | None, np.ndarray, np.ndarray, float],
+) -> tuple[np.ndarray | None, np.ndarray, np.ndarray, float]:
+    """Return the exchange's design ``found``, or the orthogonal design of as many runs when it scores better."""
+    orthogonal = _orthogonal_runs(region, opts, len(found[1]))
+    if orthogonal is None:
+        return found
+    x = model_matrix(region, *orthogonal, opts.model_type)
+    value = criterion.value(x.T @ x)
+    best = found[3]
+    if not np.isfinite(best) or value > best + 1e-9 * max(1.0, abs(best)):  # a tie keeps the exchange's design
+        return None, *orthogonal, value
+    return found
 
 
 def region_with_rules(factors: list[Factor], constraints: list[Constraint]) -> _Region:

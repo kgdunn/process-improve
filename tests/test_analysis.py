@@ -867,6 +867,49 @@ class TestCurvatureTest:
         result = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")
         assert result["curvature_test"] == {"error": "No factorial points found."}
 
+    @pytest.mark.parametrize("coding", ["auto", "actual"])
+    def test_factors_in_their_own_units_are_coded_first(self, coding: str) -> None:
+        """#1678: a 2^3 with four center runs in its own units gives the coded runs' test, whatever the coding."""
+        corners = [(t, p, d) for d in (0.5, 1.5) for p in (2, 4) for t in (140, 160)]
+        df = pd.DataFrame([*corners, *[(150, 3, 1.0)] * 4], columns=["Temperature", "Pressure", "Dwell"])
+        df["Strength"] = [16.3, 19.6, 16.5, 19.4, 17.3, 25.9, 17.8, 27.0, 21.4, 21.4, 21.8, 21.7]
+        coded = df.assign(**{c: (df[c] - df[c].iloc[-1]) / (df[c].max() - df[c].iloc[-1]) for c in df.columns[:3]})
+        found, expected = (
+            analyze_experiment(
+                runs, response_column="Strength", model="interactions", analysis_type="curvature_test", coding=coding
+            )["curvature_test"]
+            for runs in (df, coded)
+        )
+        assert found == pytest.approx(expected)
+        assert (found["n_center_points"], found["n_factorial_points"]) == (4, 8)
+        assert found["difference"] == pytest.approx(19.975 - 21.575)
+        assert found["F_statistic"] == pytest.approx(160.6, abs=0.05)
+
+    def test_the_coding_ranges_place_the_center(self) -> None:
+        """The coding range places the center; 0.1 and 0.3 code to -1 and +1 only to rounding, and still count.
+
+        A range wider than the runs puts them inside +/-1, so none is a two-level run.
+        """
+        df = pd.DataFrame({"A": [0.1, 0.3, 0.1, 0.3, 0.2, 0.2, 0.2], "B": [-1, -1, 1, 1, 0, 0, 0]})
+        df["y"] = [54.3, 60.3, 64.6, 68.0, 60.3, 62.3, 64.3]
+        options = {"response_column": "y", "model": "main_effects", "analysis_type": "curvature_test"}
+        ct = analyze_experiment(df, coding={"A": {"low": 0.1, "high": 0.3}}, **options)["curvature_test"]
+        assert ct["difference"] == pytest.approx(-0.50, abs=1e-12)
+        wide = analyze_experiment(df, coding={"A": {"low": 0.0, "high": 0.4}}, **options)["curvature_test"]
+        assert wide == {"error": "No factorial points found."}
+
+    @pytest.mark.parametrize(
+        "extra",
+        [[(-1.414, 0), (1.41421, 0), (0, -1.414), (0, 1.41421)], [(2.0, 0.0)]],
+        ids=["axial runs rounded differently", "a run beyond +1 on one side"],
+    )
+    def test_coded_runs_are_read_as_they_are(self, extra: list[tuple[float, float]]) -> None:
+        """Coded runs that are not symmetric about 0 are not coded again from their own low and high."""
+        runs = [(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0), (0, 0), (0, 0), *extra]
+        df = pd.DataFrame(runs, columns=["A", "B"]).assign(y=np.arange(len(runs), dtype=float) ** 0.5)
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")
+        assert (ct["curvature_test"]["n_center_points"], ct["curvature_test"]["n_factorial_points"]) == (3, 4)
+
     def test_curvature_needs_replicated_runs(self) -> None:
         """One center run gives no pure error to test the curvature against."""
         df = _two_factor_with_center().iloc[:5]
