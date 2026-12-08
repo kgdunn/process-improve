@@ -10,13 +10,20 @@ system's standard deviation as a percentage of the total (AIAG, 2010).
 :func:`msa_design` lays out the runs, gives each variance component's degrees of freedom, and,
 from planning values of the components, the spread of each estimate and of %GRR that the study
 will give. Analyze the measurements with
-:func:`~process_improve.experiments.random_effects.variance_components`.
+:func:`~process_improve.experiments.random_effects.variance_components`, and, for a study that
+crosses the parts with operators, put a confidence interval on each component and on %GRR with
+:func:`gauge_rr_intervals`.
 
 References
 ----------
 AIAG (2010), *Measurement Systems Analysis Reference Manual*, 4th edition.
 Burdick, R. K., Borror, C. M. and Montgomery, D. C. (2005), *Design and Analysis of Gauge R&R
 Studies*, SIAM and ASA.
+Graybill, F. A. and Wang, C.-M. (1980), "Confidence intervals on nonnegative linear combinations of
+variances", *Journal of the American Statistical Association* 75(372), 869-873.
+Ting, N., Burdick, R. K., Graybill, F. A., Jeyaratnam, S. and Lu, T.-F. C. (1990), "Confidence
+intervals on linear combinations of variance components that are unrestricted in sign", *Journal
+of Statistical Computation and Simulation* 35(3-4), 135-143.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from process_improve._random import check_random_state
 from process_improve.experiments.random_effects import ERROR, _nesting, expected_mean_squares
@@ -41,6 +49,9 @@ N_DRAWS = 20_000
 
 #: The planning quantiles: the median, and the middle 90% of the estimates.
 QUANTILES = (0.05, 0.5, 0.95)
+
+#: The confidence level of the intervals ``msa_design`` reports at the planning values.
+CONFIDENCE = 0.95
 
 
 def msa_design(
@@ -93,6 +104,10 @@ def msa_design(
           ``%GRR``, with the planning ``value``, the quantiles ``q05``, ``q50`` and ``q95`` of the
           estimate over :data:`N_DRAWS` simulated studies, and ``zero``, the fraction of studies
           whose estimate is zero.
+          For a study that crosses the parts with one other factor, and plans some measurement
+          variance, it also has ``lower`` and ``upper``: the 95% confidence interval of
+          :func:`gauge_rr_intervals` when each mean square of the study equals its expected value at
+          the planning values, the interval a typical study gives.
 
     Raises
     ------
@@ -135,8 +150,214 @@ def msa_design(
     )
     result: dict[str, Any] = {"runs": runs, "components": table}
     if components is not None:
-        result["precision"] = _precision(ems["ems"], df, own, _planning_values(components, terms), rng)
+        values = _planning_values(components, terms)
+        result["precision"] = _precision(ems["ems"], df, own, values, rng)
+        crossed = _crossed_terms(terms, part)
+        if crossed is not None and any(values[t] for t in (*crossed, ERROR)):
+            expected = {t: sum(k * values[c] for c, k in ems["ems"][t].items()) for t in terms}
+            other = crossed[0]
+            limits = _mls_intervals(
+                [expected[t] for t in (part, *crossed, ERROR)], levels[part], levels[other], n_replicates, CONFIDENCE
+            )
+            limits = limits.drop(index=["gauge", "total", "ndc"]).set_axis([part, *crossed, ERROR, "%GRR"])
+            result["precision"][["lower", "upper"]] = limits[["lower", "upper"]]
     return result
+
+
+def gauge_rr_intervals(
+    measurements: pd.DataFrame,
+    response: str,
+    part: str = "part",
+    operator: str = "operator",
+    confidence: float = 0.95,
+) -> pd.DataFrame:
+    r"""Return the variance components of a crossed gauge R&R study, and %GRR, each with a confidence interval.
+
+    Every part is measured the same number of times, at least twice, by every operator. The parts,
+    the operators and their interaction are random, and the components are the analysis-of-variance
+    estimates, a negative one set to zero as AIAG (2010) does. The intervals are the modified
+    large-sample (MLS) intervals of Burdick, Borror and Montgomery (2005), which reproduce the
+    limits commercial software prints for the gauge R&R data of Houf and Berman (1988) to the printed
+    digit.
+
+    Parameters
+    ----------
+    measurements : pandas.DataFrame
+        One row per measurement, with the part, the operator and the response.
+    response : str
+        The column of the measured values.
+    part, operator : str, default "part" and "operator"
+        The columns of the parts and of the operators (or instruments, or days).
+    confidence : float, default 0.95
+        The confidence level of each interval, which holds for that row alone.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``estimate``, ``lower`` and ``upper``, one row each for:
+
+        - the part's, the operator's and their interaction's variance (named by the columns), and
+          ``"Error"``, repeatability;
+        - ``"gauge"``, the measurement system's variance: the operator's, the interaction's and
+          repeatability together;
+        - ``"total"``, the gauge's and the part's;
+        - ``"%GRR"``, :math:`100\,\sigma_{\mathrm{gauge}} / \sigma_{\mathrm{total}}`;
+        - ``"ndc"``, the number of distinct categories, :math:`\sqrt{2}\,\sigma_{\mathrm{part}} /
+          \sigma_{\mathrm{gauge}}`, before AIAG (2010) rounds it down to a whole number.
+
+    Raises
+    ------
+    ValueError
+        If a column is missing, a value is missing or not a number, the study is not balanced and
+        crossed (fewer than 2 parts or operators, a part not measured by every operator, or the
+        cells measured different numbers of times or once each), ``confidence`` is not between 0
+        and 1, or the measurements vary with the part alone, so the measurement system shows no
+        variance.
+
+    See Also
+    --------
+    msa_design : Lays out the study, and gives these intervals at planning values of the components.
+
+    Notes
+    -----
+    With :math:`p` parts, :math:`o` operators, :math:`r` measurements of each part by each operator
+    and the mean squares :math:`S^2_P, S^2_O, S^2_{PO}, S^2_E`, the part's variance is
+    :math:`(S^2_P - S^2_{PO}) / (or)`, a difference of mean squares, whose interval is that of Ting
+    et al. (1990); the gauge's and the total's are sums with positive coefficients, whose intervals
+    are those of Graybill and Wang (1980); repeatability's is the exact chi-squared interval; and
+    %GRR and ndc follow from the interval of the ratio of the part's variance to the gauge's
+    (Burdick, Borror and Montgomery, 2005, chapter 3). A lower limit below zero is set to zero.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> rng = np.random.default_rng(0)
+    >>> runs = msa_design({"part": 10, "operator": 3}, n_replicates=2, random_state=0)["runs"]
+    >>> part_effect = rng.normal(0, 1.0, 10)[runs["part"] - 1]
+    >>> runs["width"] = 50 + part_effect + rng.normal(0, 0.2, len(runs))
+    >>> table = gauge_rr_intervals(runs, "width")
+    >>> list(table.index)
+    ['part', 'operator', 'part:operator', 'Error', 'gauge', 'total', '%GRR', 'ndc']
+    >>> bool(table.loc["%GRR", "lower"] < table.loc["%GRR", "estimate"] < table.loc["%GRR", "upper"])
+    True
+    """
+    if isinstance(confidence, bool) or not isinstance(confidence, int | float) or not 0 < confidence < 1:
+        raise ValueError(f"confidence must be a number between 0 and 1, not {confidence!r}.")
+    n_parts, n_operators, n_replicates, mean_squares = _crossed_mean_squares(measurements, response, part, operator)
+    table = _mls_intervals(mean_squares, n_parts, n_operators, n_replicates, float(confidence))
+    return table.rename(index={"part": part, "operator": operator, "part:operator": f"{part}:{operator}"})
+
+
+#: The rows of :func:`_mls_intervals`.
+_ROWS = ("part", "operator", "part:operator", "Error", "gauge", "total", "%GRR", "ndc")
+
+
+def _crossed_terms(terms: list[str], part: str) -> tuple[str, str] | None:
+    """Return the other factor's term and the interaction's, when the study crosses the parts with one factor."""
+    others = [t for t in terms if t not in (part, ERROR)]
+    plain = [t for t in others if ":" not in t and "(" not in t]
+    joined = [t for t in others if ":" in t]
+    return (plain[0], joined[0]) if len(others) == 2 and len(plain) == len(joined) == 1 else None
+
+
+def _crossed_mean_squares(
+    measurements: pd.DataFrame, response: str, part: str, operator: str
+) -> tuple[int, int, int, list[float]]:
+    """Return the parts', operators' and replicates' counts, and the mean squares of a balanced crossed study."""
+    missing = [c for c in (part, operator, response) if c not in measurements.columns]
+    if missing:
+        raise ValueError(f"The measurements have no column {missing}.")
+    table = measurements[[part, operator, response]]
+    try:
+        values = table[response].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError(f"The response {response!r} must hold numbers.") from None
+    if table[[part, operator]].isna().to_numpy().any() or not np.isfinite(values).all():
+        raise ValueError("Every measurement needs its part, its operator and a finite value.")
+    table = table.assign(**{response: values})
+    counts = table.groupby([part, operator]).size()
+    n_parts, n_operators = table[part].nunique(), table[operator].nunique()
+    n_replicates = int(counts.min())
+    if (
+        min(n_parts, n_operators, n_replicates) < 2
+        or len(counts) != n_parts * n_operators
+        or counts.max() > n_replicates
+    ):
+        raise ValueError(
+            "The study must be balanced and crossed: at least 2 parts and 2 operators, and every operator measuring "
+            "every part the same number of times, at least twice."
+        )
+    cells = table.pivot_table(index=part, columns=operator, values=response, aggfunc="mean")
+    part_means, operator_means, grand = cells.mean(axis=1), cells.mean(axis=0), float(values.mean())
+    interaction = cells.sub(part_means, axis=0).sub(operator_means, axis=1) + grand
+    within = values - table.groupby([part, operator])[response].transform("mean").to_numpy()
+    mean_squares = [
+        n_operators * n_replicates * float(((part_means - grand) ** 2).sum()) / (n_parts - 1),
+        n_parts * n_replicates * float(((operator_means - grand) ** 2).sum()) / (n_operators - 1),
+        n_replicates * float((interaction**2).to_numpy().sum()) / ((n_parts - 1) * (n_operators - 1)),
+        float((within**2).sum()) / (n_parts * n_operators * (n_replicates - 1)),
+    ]
+    return n_parts, n_operators, n_replicates, mean_squares
+
+
+def _mls_intervals(
+    mean_squares: list[float], n_parts: int, n_operators: int, n_replicates: int, confidence: float
+) -> pd.DataFrame:
+    """Return the estimates and MLS intervals of a crossed study's components, from its four mean squares."""
+    p, o, r = n_parts, n_operators, n_replicates
+    s_p, s_o, s_po, s_e = mean_squares
+    n = (p - 1, o - 1, (p - 1) * (o - 1), p * o * (r - 1))
+    tail = (1 - confidence) / 2
+    g = [1 - k / stats.chi2.ppf(1 - tail, k) for k in n]  # Graybill and Wang's G and H, by mean square
+    h = [k / stats.chi2.ppf(tail, k) - 1 for k in n]
+
+    def difference(first: int, second: int, divisor: int) -> tuple[float, float, float]:
+        """(S1 - S2) / divisor, with Ting et al.'s interval."""
+        s1, s2 = mean_squares[first], mean_squares[second]
+        f_high, f_low = (stats.f.ppf(q, n[first], n[second]) for q in (1 - tail, tail))
+        g12 = ((f_high - 1) ** 2 - g[first] ** 2 * f_high**2 - h[second] ** 2) / f_high
+        h12 = ((1 - f_low) ** 2 - h[first] ** 2 * f_low**2 - g[second] ** 2) / f_low
+        low = g[first] ** 2 * s1**2 + h[second] ** 2 * s2**2 + g12 * s1 * s2
+        high = h[first] ** 2 * s1**2 + g[second] ** 2 * s2**2 + h12 * s1 * s2
+        estimate = (s1 - s2) / divisor
+        return estimate, estimate - math.sqrt(low) / divisor, estimate + math.sqrt(high) / divisor
+
+    def positive(coefficients: tuple[float, ...], divisor: int) -> tuple[float, float, float]:
+        """Sum of c_q S_q / divisor, every c_q >= 0, with Graybill and Wang's interval."""
+        terms = np.array(coefficients) * mean_squares
+        estimate = float(terms.sum()) / divisor
+        low, high = math.hypot(*(np.array(g) * terms)), math.hypot(*(np.array(h) * terms))
+        return estimate, estimate - low / divisor, estimate + high / divisor
+
+    if s_o == s_po == s_e == 0:
+        raise ValueError("The measurements vary with the part alone: the measurement system shows no variance.")
+    rows = {
+        "part": difference(0, 2, o * r),
+        "operator": difference(1, 2, p * r),
+        "part:operator": difference(2, 3, r),
+        "Error": (s_e, n[3] * s_e / stats.chi2.ppf(1 - tail, n[3]), n[3] * s_e / stats.chi2.ppf(tail, n[3])),
+        "gauge": positive((0, 1, p - 1, p * (r - 1)), p * r),
+        "total": positive((p, o, p * o - p - o, p * o * (r - 1)), p * o * r),
+    }
+    # The ratio of the part's variance to the gauge's, Burdick, Borror and Montgomery (2005), section 3.
+    f1, f2 = (stats.f.ppf(q, n[0], n[2]) for q in (1 - tail, tail))
+    f3, f4 = (stats.f.ppf(q, n[0], n[1]) for q in (1 - tail, tail))
+    rest = p * o * (r - 1) * s_e + o * (p - 1) * s_po
+    ratio_low = max(p * (1 - g[0]) * (s_p - f1 * s_po) / (rest + o * (1 - g[0]) * f3 * s_o), 0.0)
+    ratio_high = max(p * (1 + h[0]) * (s_p - f2 * s_po) / (rest + o * (1 + h[0]) * f4 * s_o), 0.0)
+    table = pd.DataFrame(rows, index=["estimate", "lower", "upper"]).T.clip(lower=0.0)
+    components = table.loc[["operator", "part:operator", "Error"], "estimate"]
+    part_estimate = max(rows["part"][0], 0.0)
+    table.loc["gauge", "estimate"] = gauge = float(components.sum())  # the components as AIAG sets them
+    table.loc["total", "estimate"] = total = gauge + part_estimate
+    table.loc["%GRR"] = [
+        100 * math.sqrt(gauge / total),
+        100 / math.sqrt(1 + ratio_high),
+        100 / math.sqrt(1 + ratio_low),
+    ]
+    table.loc["ndc"] = [math.sqrt(2 * part_estimate / gauge), math.sqrt(2 * ratio_low), math.sqrt(2 * ratio_high)]
+    return table.loc[list(_ROWS)].rename_axis("component")
 
 
 def _check_layout(factors: Mapping[str, int], n_replicates: int, randomize: str, part: str) -> dict[str, int]:
