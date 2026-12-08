@@ -69,6 +69,11 @@ DF_METHODS = ("satterthwaite", "kenward_roger")
 #: Variance ratios searched before the refinement: zero, then 1e-8 to 1e8.
 _ETA_GRID = np.concatenate([[0.0], np.logspace(-8, 8, 81)])
 
+#: Kenward-Roger: below this, ``1 - a2/q`` and ``v1`` are rounding noise (a balanced layout gives
+#: about 1e-15 where they are exactly zero), and within ``_KR_TWO_DF`` of 2 the df are taken as 2
+#: (R's pbkrtest uses 1e-14 and 1e-2; a looser zero catches noise of tens of ulps).
+_KR_ZERO, _KR_TWO_DF = 1e-10, 1e-2
+
 #: Private names for patsy's ``C`` and ``Sum`` in a rewritten formula. A data column
 #: shadows a name in a formula, and ``C`` is a common factor name in designed experiments.
 _CODER, _SUM = "_pi_C", "_pi_Sum"
@@ -157,11 +162,17 @@ class _WaldTests:
         g = ((q + 1.0) * a1 - (q + 4.0) * a2) / ((q + 2.0) * a2)
         denominator = 3.0 * q + 2.0 * (1.0 - g)
         c1, c2, c3 = g / denominator, (q - g) / denominator, (q + 2.0 - g) / denominator
-        e_star = 1.0 / (1.0 - a2 / q)
-        v_star = (2.0 / q) * (1.0 + c1 * b) / ((1.0 - c2 * b) ** 2 * (1.0 - c3 * b))
-        rho = v_star / (2.0 * e_star**2)
+        # rho = V* / (2 E*^2), with E* = 1 / (1 - a2/q) and V* = (2/q) v0 / (v1^2 v2), written without
+        # dividing by E*: at 2 error df, 1 - a2/q and v1 both vanish and their ratio tends to 1; at 4,
+        # v2 vanishes and F(q, 4) has no finite variance, so rho is infinite and m is 4. Both limits
+        # are R's pbkrtest's, and rounding decides whether a balanced layout lands on them exactly.
+        mean_factor = 1.0 - a2 / q
+        v0, v1, v2 = 1.0 + c1 * b, 1.0 - c2 * b, 1.0 - c3 * b
+        ratio = 1.0 if abs(mean_factor) < _KR_ZERO and abs(v1) < _KR_ZERO else mean_factor / v1
+        rho = np.inf if v2 == 0 else ratio**2 * v0 / (q * v2)
         m = 4.0 + (q + 2.0) / (q * rho - 1.0)
-        scale = m / (e_star * (m - 2.0))
+        # At m = 2 the scale m (1 - a2/q) / (m - 2) is 0/0, and pbkrtest takes its limit, 1.
+        scale = 1.0 if abs(m - 2.0) < _KR_TWO_DF else m * mean_factor / (m - 2.0)
         return scale * f_value, m
 
 
