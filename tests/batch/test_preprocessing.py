@@ -481,6 +481,25 @@ class TestFindReferenceBatchForAnyNumberOfBatches:
         with pytest.raises(ValueError, match=r"number_of_reference_batches=3 exceeds the number of candidate batches"):
             find_reference_batch(batches, ["a", "b"], {**settings, "number_of_reference_batches": 3})
 
+    @pytest.mark.parametrize("n_batches", [3, 4, 5, 6])
+    def test_the_batch_at_the_mean_is_the_reference(self, n_batches: int) -> None:
+        """With ``n - 2`` components, the model leaves the residuals one direction, so no SPE screens (#1169).
+
+        The other batches' coordinates along it sum to minus the mean batch's: the 50% SPE limit
+        dropped the batch at the mean of the others in every one of 200 such sets, for 3 to 6 batches.
+        """
+        rng = np.random.default_rng(n_batches)
+        time = np.linspace(0, 1, 40)
+        offsets = rng.standard_normal((n_batches - 1, 2))
+        offsets -= offsets.mean(axis=0)
+        typical = pd.DataFrame({"a": np.sin(3 * time), "b": time**2})
+        batches = {
+            f"b{i}": typical + np.outer(time, offset) + 0.05 * rng.standard_normal((40, 2))
+            for i, offset in enumerate(offsets)
+        }
+        batches["mean"] = typical
+        assert find_reference_batch(batches, ["a", "b"], {"judged_rows": "fitted"}) == "mean"
+
     @pytest.mark.parametrize("n_batches", [3, 4, 5, 6, 8])
     @pytest.mark.parametrize("judged_rows", ["fitted", "new"])
     def test_a_reference_is_found_without_a_warning(self, n_batches: int, judged_rows: str) -> None:
