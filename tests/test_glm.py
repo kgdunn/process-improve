@@ -165,3 +165,33 @@ def test_the_tool_fits_a_glm(coupons):
     )
     result = analyze_experiment_tool(spec)
     assert result["glm"]["coefficients"][1]["exp_coefficient"] == pytest.approx(1.18, abs=0.005)
+
+
+@pytest.mark.parametrize(
+    ("family", "dispersion"),
+    [("gamma", None), ("inverse_gaussian", None), ("gaussian", "deviance"), ("gamma", "ml"), ("poisson", "pearson")],
+)
+def test_a_saturated_model_cannot_estimate_its_dispersion(family, dispersion):
+    """#1680: two runs, two parameters, so no residual df: a dispersion to estimate is refused by name."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0], "y": [2.0, 3.0]})
+    options = {"family": family} | ({"dispersion": dispersion} if dispersion else {})
+    with pytest.raises(ValueError, match="no residual degrees of freedom are left to estimate the dispersion"):
+        analyze_experiment(runs, response_column="y", analysis_type="glm", **options)
+
+
+@pytest.mark.parametrize("options", [{"family": "poisson"}, {"family": "gamma", "dispersion": 2.0}])
+def test_a_saturated_model_with_a_fixed_dispersion_is_fitted(options):
+    runs = pd.DataFrame({"A": [-1.0, 1.0], "y": [2.0, 3.0]})
+    fit = analyze_experiment(runs, response_column="y", analysis_type="glm", **options)["glm"]
+    assert fit["df_residual"] == 0.0
+    assert fit["dispersion_method"] == "fixed"
+
+
+def test_the_tool_returns_the_refusal_of_a_saturated_model():
+    spec = AnalyzeExperimentInput(
+        design_matrix=[{"A": -1, "y": 2.0}, {"A": 1, "y": 3.0}],
+        response_column="y",
+        analysis_type="glm",
+        family="gamma",
+    )
+    assert "remove a term, add runs" in analyze_experiment_tool(spec)["error"]

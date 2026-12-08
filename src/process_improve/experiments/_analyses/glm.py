@@ -284,6 +284,12 @@ def _dispersion(
         return 1.0, "fixed"
     method = dispersion if isinstance(dispersion, str) else "pearson"
     df_resid = float(fitted.df_resid)
+    if df_resid <= 0:  # the fit is exact, so every estimate (the ML one too) is zero or undefined
+        raise ValueError(
+            f"The model has as many parameters as runs, so no residual degrees of freedom are left to estimate "
+            f"the dispersion of the {family} family by {method!r}: remove a term, add runs, or fix the dispersion "
+            "at a number with dispersion=<value>."
+        )
     if method == "pearson":
         return pearson / df_resid, method
     if method == "deviance":
