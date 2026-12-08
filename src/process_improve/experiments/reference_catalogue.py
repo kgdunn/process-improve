@@ -91,6 +91,7 @@ from process_improve.experiments.designs_response_surface import (
     ccd_center_points,
     optimum_spread,
 )
+from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
@@ -107,6 +108,7 @@ from process_improve.experiments.random_effects import fixed_columns as _fixed_c
 from process_improve.experiments.run_order import run_order_trends
 from process_improve.experiments.separating import constraint_through_cuts
 from process_improve.experiments.sequential import steepest_path
+from process_improve.experiments.surface_checks import fit_canonical_form
 from process_improve.experiments.three_level_components import interaction_components
 from process_improve.experiments.trade_off import minimum_aberration_generators
 from process_improve.experiments.variance_dispersion import variance_dispersion
@@ -2635,6 +2637,21 @@ def _tukey(experiment: dict, check: dict) -> float:
     )
 
 
+def _canonical_fit(experiment: dict, check: dict) -> float:
+    """Return a number of the canonical form of a ridge fitted to the runs directly, by :func:`fit_canonical_form`.
+
+    ``check["curved_axes"]`` (default 1) and ``check["rising"]`` (default false) say which form, as that function
+    takes them; the factors are the entry's own, and a ``Block`` among them gives each block a level of its own.
+    ``check["key"]`` is a dot-separated path into the result, such as ``"axes.0.constant"`` or ``"anova.remainder.f"``.
+    """
+    settings, responses = _coded_runs(experiment, check.get("runs"))
+    response = check.get("response") or responses.columns[0]
+    table = settings.assign(**{response: responses[response].to_numpy(dtype=float)})
+    factors = [name for name in settings.columns if name != BLOCK_COL]
+    found = fit_canonical_form(table, response, factors, check.get("curved_axes", 1), rising=check.get("rising", False))
+    return _read(found, check["key"])
+
+
 def _nonadditivity(experiment: dict, check: dict) -> float:
     """Return a number of Tukey's one-degree-of-freedom test for nonadditivity of a two-factor layout.
 
@@ -3536,6 +3553,7 @@ def _connecting_letters(experiment: dict, check: dict, printed: str) -> tuple[st
 
 _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "axial_blend": _axial_blend,
+    "canonical_fit": _canonical_fit,
     "blocks_orthogonal": _blocks_orthogonal,
     "capability": _capability,
     "desirability": _desirability,

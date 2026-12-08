@@ -12,6 +12,8 @@ and how well is its stationary point located?
   set of replicates compared with its own mean.
 - :func:`stationary_point_region` gives the confidence region of the stationary point: the
   settings at which the fitted surface's slope does not differ significantly from zero.
+- :func:`fit_canonical_form` fits a ridge's canonical form to the runs directly, with fewer curved
+  axes than the second-order surface has, and tests what the rest of that surface adds (#971 K4).
 
 Whether the fitted values change by enough to read at all is ``analyze_experiment``'s
 ``model_summary["adequate_precision"]``, with a note in ``model_note`` when it is below 4.
@@ -25,7 +27,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy import optimize, stats
 
 from process_improve.experiments._analyses.lack_of_fit import pure_error
 from process_improve.experiments.designs_utils import BLOCK_COL
@@ -323,6 +325,271 @@ def stationary_point_region(
         "sigma": scale,
         "sigma_df": scale_df,
     }
+
+
+def fit_canonical_form(
+    design: pd.DataFrame,
+    response_col: str,
+    factor_cols: Sequence[str],
+    curved_axes: int = 1,
+    *,
+    rising: bool = False,
+) -> dict[str, Any]:
+    """Fit the canonical form of a ridge to the runs by least squares, with its approximate analysis of variance.
+
+    A second-order surface whose canonical analysis shows one or two large eigenvalues and the rest
+    near zero is a ridge. Box and Draper (2007, Section 11.3, Eq. 11.3.12, and Section 11.4,
+    Eq. 11.4.14) then fit the ridge's canonical form to the runs directly, with only the curved axes:
+
+    y = y_S + sum of lambda_i X_i^2 (+ slope * d'x along a rising ridge),  X_i = m_i'x + c_i,
+
+    where the m_i are orthonormal. The form is linear in y_S, the lambda's and the linear terms once
+    the plane of the curved axes is fixed, so the search is over that plane alone, from the plane
+    of the largest eigenvalues of the second-order fit (variable projection). The form leaves out
+    the second-order terms off that plane, and the analysis of variance tests them as the
+    ``remainder``: the second-order fit's residual sum of squares less this one's.
+
+    A stationary ridge (``rising=False``) has no slope off the curved axes: the response is the same
+    along every line of centres, X_i = 0. A rising ridge (``rising=True``) adds one slope, taken
+    perpendicular to the curved axes, so that each X_i is still centred where the response stops
+    changing along it. The parameters are y_S, the r(r + 1)/2 of the curved part, the r(k - r) of
+    the plane's position, and r linear terms, or k along a rising ridge.
+
+    Parameters
+    ----------
+    design : DataFrame
+        The runs: the factors and the response, and optionally a ``Block`` column, which gives
+        each block a level of its own in both fits. The factors are used in the units given: code
+        them first, as the canonical form depends on their scales.
+    response_col : str
+        The response column.
+    factor_cols : sequence of str
+        The factors of the surface, one or more.
+    curved_axes : int
+        The number of axes with curvature, r, from 1 to the number of factors. With every factor
+        curved and no slope the form is the second-order fit itself, rotated.
+    rising : bool
+        Whether the ridge rises: a slope along the axes that are not curved.
+
+    Returns
+    -------
+    dict
+        ``stationary_response`` y_S, for the runs' average block when there are blocks;
+        ``eigenvalues``, the lambda's, largest in size first; and
+        ``axes``, each X_i in the same order as its ``coefficients`` m_i (a dict by factor, signed
+        so that the largest in size is positive) and ``constant`` c_i. ``slope`` and
+        ``slope_direction`` d (a dict by factor) give the rise along a rising ridge; both are
+        ``None`` for a stationary one, and the direction is ``None`` when the slope is zero.
+        ``n_parameters`` is the count of the form's parameters, the mean included and the blocks
+        not. ``anova`` holds the rows of Box and Draper's Tables 11.3 and 11.6, each with
+        ``sum_sq``, ``df`` and ``mean_sq``: ``canonical_form`` (after the mean and the blocks),
+        ``remainder`` (the second-order fit's terms that the form leaves out) and ``residual``,
+        and the ``second_order_residual`` of the full second-order fit. The first two also carry
+        ``f`` and ``p_value``: the form tested against its own residual, and the remainder
+        against the second-order residual (``None`` when the remainder has no degrees of
+        freedom, as when every axis is curved).
+
+    Raises
+    ------
+    ValueError
+        If there is no factor, ``curved_axes`` is out of range, a rising ridge leaves no axis to
+        rise along, a run has a missing value, the response does not vary, the runs cannot estimate
+        every term of the second-order model, the second-order fit has no curvature, the form
+        leaves no residual, the search does not converge, or the fitted form is flat along one of
+        its curved axes.
+
+    Examples
+    --------
+    A surface without noise, whose one curved axis runs at 45 degrees to the two factors, and that
+    rises along the other axis at a slope of 1.
+
+    >>> import pandas as pd
+    >>> from process_improve.experiments import fit_canonical_form
+    >>> runs = pd.DataFrame(
+    ...     [(-1, -1), (1, -1), (-1, 1), (1, 1), (-1.4, 0), (1.4, 0), (0, -1.4), (0, 1.4), (0, 0), (0, 0)],
+    ...     columns=["x1", "x2"],
+    ... )
+    >>> along, across = (runs.x1 + runs.x2) / 2**0.5, (runs.x2 - runs.x1) / 2**0.5
+    >>> runs["y"] = 50 - 4 * (along - 0.2) ** 2 + across
+    >>> fit = fit_canonical_form(runs, "y", ["x1", "x2"], rising=True)
+    >>> round(fit["eigenvalues"][0], 2), round(fit["slope"], 2)
+    (-4.0, 1.0)
+    >>> {name: round(value, 2) for name, value in fit["axes"][0]["coefficients"].items()}
+    {'x1': 0.71, 'x2': 0.71}
+    >>> fit["anova"]["canonical_form"]["df"], fit["anova"]["remainder"]["df"]
+    (4, 1)
+    """
+    names = list(factor_cols)
+    x, y, blocks = _canonical_runs(design, response_col, names, curved_axes, rising=rising)
+    second, theta, curvatures, start = _second_order_fit(x, y, blocks, names)
+    k, r = len(names), curved_axes
+    curved_pairs = [(i, j) for i in range(r) for j in range(i, r)]
+    n_parameters = 1 + len(curved_pairs) + (k if rising else r) + r * (k - r)
+    residual_df = len(y) - n_parameters - blocks.shape[1]
+    if residual_df <= 0:
+        raise ValueError(
+            f"The form has {n_parameters} parameters, and {blocks.shape[1]} more for the blocks, and the runs are "
+            f"{len(y)}: it leaves no residual."
+        )
+    plane, matrix, coefficients = _plane_of_curved_axes(x, y, blocks, start[:, :r], start[:, r:], rising=rising)
+    sse = float(np.sum((y - matrix @ coefficients) ** 2))
+    form = _canonical_parameters(
+        plane, coefficients[: n_parameters - r * (k - r)], curved_pairs, float(np.abs(curvatures).max()), rising=rising
+    )
+    sse_second = float(np.sum((y - second @ theta) ** 2))
+    null = np.column_stack([np.ones(len(y)), blocks])  # the mean, and the blocks
+    sse_null = float(np.sum((y - null @ np.linalg.lstsq(null, y, rcond=None)[0]) ** 2))
+    anova = {
+        "canonical_form": _anova_row(sse_null - sse, n_parameters - 1),
+        "remainder": _anova_row(sse - sse_second, second.shape[1] - blocks.shape[1] - n_parameters),
+        "residual": _anova_row(sse, residual_df),
+        "second_order_residual": _anova_row(sse_second, len(y) - second.shape[1]),
+    }
+    _f_test(anova["canonical_form"], anova["residual"])
+    _f_test(anova["remainder"], anova["second_order_residual"])
+    return {
+        "stationary_response": form["stationary_response"],
+        "eigenvalues": form["eigenvalues"],
+        "axes": [
+            {"coefficients": dict(zip(names, map(float, axis), strict=True)), "constant": constant}
+            for axis, constant in zip(form["axes"].T, form["constants"], strict=True)
+        ],
+        "slope": form["slope"],
+        "slope_direction": (
+            None
+            if form["slope_direction"] is None
+            else dict(zip(names, map(float, form["slope_direction"]), strict=True))
+        ),
+        "n_parameters": n_parameters,
+        "anova": anova,
+    }
+
+
+def _canonical_runs(
+    design: pd.DataFrame, response_col: str, names: list[str], curved_axes: int, *, rising: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the factors, response and block columns of :func:`fit_canonical_form`, refusing what it cannot fit.
+
+    The blocks are a column for each block after the first, centred so that the constant is the runs' average block's.
+    """
+    k = len(names)
+    if not names:
+        raise ValueError("Name at least one factor of the surface.")
+    if isinstance(curved_axes, bool) or not isinstance(curved_axes, int) or not 1 <= curved_axes <= k:
+        raise ValueError(
+            f"curved_axes must be a whole number from 1 to {k}, the number of factors; got {curved_axes!r}."
+        )
+    if rising and curved_axes == k:
+        raise ValueError("A rising ridge rises along an axis that is not curved: ask for fewer curved axes.")
+    blocked = BLOCK_COL in design.columns
+    used = [*names, response_col, *([BLOCK_COL] if blocked else [])]
+    if design[used].isna().to_numpy().any():
+        raise ValueError(f"A run has a missing value in {used}; leave it out, or fill it in.")
+    x, y = design[names].to_numpy(dtype=float), design[response_col].to_numpy(dtype=float)
+    if np.ptp(y) == 0:
+        raise ValueError("The response does not vary, so it has no canonical form to fit.")
+    blocks = pd.get_dummies(design[BLOCK_COL], drop_first=True, dtype=float).to_numpy() if blocked else x[:, :0]
+    return x, y, blocks - blocks.mean(axis=0)
+
+
+def _second_order_fit(
+    x: np.ndarray, y: np.ndarray, blocks: np.ndarray, names: list[str]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the second-order fit's model matrix and coefficients, and the eigenvalues and eigenvectors of its B."""
+    k = len(names)
+    pairs = [(i, j) for i in range(k) for j in range(i, k)]
+    second = np.column_stack([np.ones(len(x)), x, *(x[:, i] * x[:, j] for i, j in pairs), blocks])
+    if np.linalg.matrix_rank(second) < second.shape[1]:
+        raise ValueError(
+            f"The runs cannot estimate every term of the second-order model in {names}: it has {second.shape[1]} "
+            f"terms and {len(x)} runs, and each factor needs three levels or more."
+        )
+    theta = np.linalg.lstsq(second, y, rcond=None)[0]
+    surface = _quadratic_matrix(theta[: 1 + k + len(pairs)], pairs, k)
+    if np.allclose(surface, 0):
+        raise ValueError("The second-order fit has no curvature, so the runs have no canonical form to fit.")
+    curvatures, axes = _eigen_by_size(surface)
+    return second, theta, curvatures, axes
+
+
+def _plane_of_curved_axes(
+    x: np.ndarray, y: np.ndarray, blocks: np.ndarray, curved: np.ndarray, others: np.ndarray, *, rising: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the plane of the curved axes that fits best, with the form's model matrix and coefficients on it.
+
+    The search starts from the plane of the columns of *curved* and moves it by r(k - r) numbers towards *others*:
+    one chart of every plane near the start. On a fixed plane the form is linear, so least squares gives the rest.
+    """
+    r = curved.shape[1]
+    curved_pairs = [(i, j) for i in range(r) for j in range(i, r)]
+
+    def fitted(shift: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        plane = np.linalg.qr(curved + others @ shift.reshape(-1, r))[0]
+        z = x @ plane
+        matrix = np.column_stack(
+            [np.ones(len(z)), *(z[:, i] * z[:, j] for i, j in curved_pairs), x if rising else z, blocks]
+        )
+        return plane, matrix, np.linalg.lstsq(matrix, y, rcond=None)[0]
+
+    def residuals(shift: np.ndarray) -> np.ndarray:
+        _, matrix, coefficients = fitted(shift)
+        return y - matrix @ coefficients
+
+    shift = np.zeros(r * others.shape[1])
+    if shift.size:  # with every axis curved the plane is the whole space: nothing to search
+        found = optimize.least_squares(residuals, shift, method="lm", xtol=1e-15, ftol=1e-15, gtol=1e-15)
+        if found.status <= 0:
+            raise ValueError(f"The search for the plane of the curved axes did not converge: {found.message}")
+        shift = found.x
+    return fitted(shift)
+
+
+def _canonical_parameters(
+    plane: np.ndarray, coefficients: np.ndarray, curved_pairs: list[tuple[int, int]], largest: float, *, rising: bool
+) -> dict[str, Any]:
+    """Return the canonical form's parameters from its fit on the plane of the curved axes.
+
+    The fit is c + z'Sz + h'z with z = P'x for the plane P, or c + z'Sz + g'x along a rising ridge.
+    The axes are P times the eigenvectors of S; each axis's linear term theta_i moves its centre to
+    c_i = theta_i / (2 lambda_i), and what is left of the linear terms, perpendicular to every axis, is the slope.
+    A curvature is flat when it is at most the library's tolerance of *largest*, the second-order fit's largest in size.
+    """
+    r = plane.shape[1]
+    curved = np.zeros((r, r))
+    for value, (i, j) in zip(coefficients[1 : 1 + len(curved_pairs)], curved_pairs, strict=True):
+        curved[i, j] = curved[j, i] = value if i == j else value / 2
+    linear = coefficients[1 + len(curved_pairs) :]
+    gradient = linear if rising else plane @ linear
+    eigenvalues, eigenvectors = _eigen_by_size(curved)
+    if np.abs(eigenvalues).min() <= _FLAT_EIGENVALUE_TOL * largest:
+        raise ValueError("The fitted form is flat along a curved axis: ask for fewer curved axes.")
+    axes = plane @ eigenvectors
+    axes *= np.sign(axes[np.abs(axes).argmax(axis=0), np.arange(r)])  # an axis has no sign: its largest entry positive
+    along = axes.T @ gradient
+    rest = gradient - axes @ along
+    slope = float(np.linalg.norm(rest)) if rising else None
+    return {
+        "stationary_response": float(coefficients[0] - np.sum(along**2 / (4 * eigenvalues))),
+        "eigenvalues": [float(value) for value in eigenvalues],
+        "axes": axes,
+        "constants": [float(value) for value in along / (2 * eigenvalues)],
+        "slope": slope,
+        "slope_direction": rest / slope if slope else None,
+    }
+
+
+def _anova_row(sum_sq: float, df: int) -> dict[str, Any]:
+    """Return a row of an analysis of variance: its sum of squares, degrees of freedom and mean square."""
+    return {"sum_sq": sum_sq, "df": df, "mean_sq": sum_sq / df if df > 0 else None}
+
+
+def _f_test(row: dict[str, Any], against: dict[str, Any]) -> None:
+    """Add to ``row`` its F test against the mean square of ``against``; ``None`` when either has no mean square."""
+    if row["mean_sq"] is None or against["mean_sq"] is None:
+        row["f"] = row["p_value"] = None
+        return
+    row["f"] = row["mean_sq"] / against["mean_sq"]
+    row["p_value"] = float(stats.f.sf(row["f"], row["df"], against["df"]))
 
 
 def _region_scale(residual: np.ndarray, n_terms: int, sigma: float | None) -> tuple[float, int | None]:

@@ -108,6 +108,7 @@ if TYPE_CHECKING:
         supplement,
     )
     from process_improve.experiments.surface_checks import (
+        fit_canonical_form,
         pooled_pure_error,
         stationary_point_region,
         third_order_contrasts,
@@ -190,7 +191,7 @@ _WHERE = {
     "simulations": ("grocery", "manufacture", "popcorn"),
     "strategy": ("recommend_strategy",),
     "structures": ("c", "Column", "expand_grid", "Expt", "gather", "supplement"),
-    "surface_checks": ("pooled_pure_error", "stationary_point_region", "third_order_contrasts"),
+    "surface_checks": ("fit_canonical_form", "pooled_pure_error", "stationary_point_region", "third_order_contrasts"),
     "three_level_components": ("interaction_components",),
     "trade_off": ("get_trade_off_table_entry", "trade_off_table", "TradeOffTableEntry"),
     "true_process": ("TrueProcess",),
@@ -297,6 +298,7 @@ __all__ = [
     "failing_combinations",
     "feasible_region",
     "fit_across_blocks",
+    "fit_canonical_form",
     "fit_gaussian_process",
     "from_pseudocomponents",
     "full_factorial",

@@ -1,7 +1,7 @@
 """Checks on a fitted response surface before it is read (#797).
 
-The note on a fit too imprecise to read, third-order contrasts, pooled pure error, and the confidence region of
-the stationary point.
+The note on a fit too imprecise to read, third-order contrasts, pooled pure error, the confidence region of
+the stationary point, and the canonical form of a ridge fitted directly (#971 K4).
 """
 
 from __future__ import annotations
@@ -21,10 +21,12 @@ from scipy import stats
 from process_improve.experiments import (
     Factor,
     analyze_experiment,
+    fit_canonical_form,
     generate_design,
     optimize_responses,
     pooled_pure_error,
     stationary_point_region,
+    surface_checks,
     third_order_contrasts,
 )
 
@@ -342,6 +344,180 @@ class TestStationaryPointRegion:
         region = stationary_point_region(_COMPOSITE, "y", _FACTORS)
         with pytest.raises(ValueError, match="2 values in the last axis"):
             region["contains"]([0.0, 0.0, 0.0])
+
+
+#: A three-factor composite design: the cube, the axial runs at 1.682 and three centre runs.
+_CCD3 = pd.DataFrame(
+    [
+        *itertools.product((-1.0, 1.0), repeat=3),
+        *(tuple(sign * 1.682 * (j == i) for j in range(3)) for i in range(3) for sign in (-1, 1)),
+        *[(0.0, 0.0, 0.0)] * 3,
+    ],
+    columns=["x1", "x2", "x3"],
+)
+_CURVED = np.array([1.0, 2.0, 2.0]) / 3  # a unit vector; its two largest entries are equal and of one sign
+_ACROSS = np.array([-4.0, 1.0, 1.0]) / 18**0.5  # a unit vector perpendicular to _CURVED
+_SLOPED = np.array([2.0, -1.0, 0.0]) / 5**0.5  # another unit vector perpendicular to _CURVED
+
+#: Box and Draper (2007), Table 11.4 (Example 11.4): the small reactor's composite design in four blocks, the
+#: axial runs at plus or minus the root of 2, and the concentration of the product.
+_A = 2**0.5
+_REACTOR = pd.DataFrame(
+    [
+        (1, -1, -1, 1, 40.0), (1, 1, -1, -1, 18.6), (1, -1, 1, -1, 53.8), (1, 1, 1, 1, 64.2), (1, 0, 0, 0, 53.5),
+        (1, 0, 0, 0, 52.7), (2, -1, -1, -1, 39.5), (2, 1, -1, 1, 59.7), (2, -1, 1, 1, 42.2), (2, 1, 1, -1, 33.6),
+        (2, 0, 0, 0, 54.1), (2, 0, 0, 0, 51.0), (3, -_A, 0, 0, 43.0), (3, _A, 0, 0, 43.9), (3, 0, -_A, 0, 47.0),
+        (3, 0, _A, 0, 62.8), (3, 0, 0, -_A, 25.6), (3, 0, 0, _A, 49.7), (4, -_A, 0, 0, 39.2), (4, _A, 0, 0, 46.3),
+        (4, 0, -_A, 0, 44.9), (4, 0, _A, 0, 58.1), (4, 0, 0, -_A, 27.0), (4, 0, 0, _A, 50.7),
+    ],
+    columns=["Block", "x1", "x2", "x3", "y"],
+)  # fmt: skip
+_XYZ = ["x1", "x2", "x3"]
+
+
+def _on(direction: np.ndarray) -> np.ndarray:
+    """Return each run of the three-factor composite design projected on a direction."""
+    return _CCD3.to_numpy() @ direction
+
+
+def _coefficients(axis: dict[str, float]) -> list[float]:
+    return [axis["coefficients"][name] for name in _XYZ]
+
+
+class TestFitCanonicalForm:
+    """Box and Draper's canonical form of a ridge, fitted to the runs directly (#971 K4)."""
+
+    def test_a_stationary_ridge_is_recovered_exactly(self) -> None:
+        runs = _CCD3.assign(y=60 - 3 * (_on(_CURVED) - 0.4) ** 2)
+        fit = fit_canonical_form(runs, "y", _XYZ)
+        assert fit["stationary_response"] == pytest.approx(60)
+        assert fit["eigenvalues"] == pytest.approx([-3])
+        assert _coefficients(fit["axes"][0]) == pytest.approx(_CURVED)
+        assert fit["axes"][0]["constant"] == pytest.approx(-0.4)
+        assert fit["slope"] is None
+        assert fit["slope_direction"] is None
+        assert fit["n_parameters"] == 5  # y_S, lambda, two for the axis's direction and its constant
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(0, abs=1e-12)
+        assert [fit["anova"][row]["df"] for row in ("canonical_form", "remainder", "residual")] == [4, 5, 12]
+
+    def test_a_rising_ridge_takes_its_slope_perpendicular_to_the_curved_axis(self) -> None:
+        # A linear term along the curved axis is not a slope: it moves the axis's centre, 1.6 / (2 * 4) = 0.2.
+        runs = _CCD3.assign(y=50 + 4 * _on(_CURVED) ** 2 + 1.6 * _on(_CURVED) + 2 * _on(_SLOPED))
+        fit = fit_canonical_form(runs, "y", _XYZ, rising=True)
+        assert fit["eigenvalues"] == pytest.approx([4])
+        assert fit["axes"][0]["constant"] == pytest.approx(0.2)
+        assert fit["stationary_response"] == pytest.approx(50 - 4 * 0.2**2)
+        assert fit["slope"] == pytest.approx(2)
+        assert [fit["slope_direction"][name] for name in _XYZ] == pytest.approx(_SLOPED)
+        assert fit["n_parameters"] == 7
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(0, abs=1e-12)
+
+    def test_two_curved_axes_come_largest_first_each_signed_by_its_largest_entry(self) -> None:
+        runs = _CCD3.assign(y=70 - 5 * (_on(_CURVED) - 0.2) ** 2 + 2 * (_on(_ACROSS) + 0.5) ** 2)
+        fit = fit_canonical_form(runs, "y", _XYZ, 2)
+        assert fit["eigenvalues"] == pytest.approx([-5, 2])
+        assert _coefficients(fit["axes"][0]) == pytest.approx(_CURVED)
+        assert _coefficients(fit["axes"][1]) == pytest.approx(-_ACROSS)  # -4 is its largest entry: signed positive
+        assert [axis["constant"] for axis in fit["axes"]] == pytest.approx([-0.2, -0.5])
+        assert fit["stationary_response"] == pytest.approx(70)
+        assert fit["n_parameters"] == 1 + 3 + 2 + 2  # y_S, the curved part, the linear terms, the plane
+
+    def test_with_every_axis_curved_the_form_is_the_second_order_fit(self) -> None:
+        fit = fit_canonical_form(_REACTOR.drop(columns="Block"), "y", _XYZ, 3)
+        x = _REACTOR[_XYZ].to_numpy()
+        pairs = [(i, j) for i in range(3) for j in range(i, 3)]
+        model = np.column_stack([np.ones(len(x)), x, *(x[:, i] * x[:, j] for i, j in pairs)])
+        theta = np.linalg.lstsq(model, _REACTOR["y"].to_numpy(), rcond=None)[0]
+        quadratic = np.zeros((3, 3))
+        for value, (i, j) in zip(theta[4:], pairs, strict=True):
+            quadratic[i, j] = quadratic[j, i] = value if i == j else value / 2
+        assert sorted(fit["eigenvalues"]) == pytest.approx(sorted(np.linalg.eigvalsh(quadratic)))
+        remainder = fit["anova"]["remainder"]
+        assert remainder["df"] == 0
+        assert remainder["sum_sq"] == pytest.approx(0, abs=1e-9)
+        assert remainder["mean_sq"] is remainder["f"] is remainder["p_value"] is None
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(fit["anova"]["second_order_residual"]["sum_sq"])
+
+    def test_each_block_takes_a_level_of_its_own(self) -> None:
+        block = np.where(np.arange(len(_CCD3)) < 8, 1, 2)  # the cube in one block, the axial and centre runs in another
+        runs = _CCD3.assign(Block=block, y=60 - 3 * (_on(_CURVED) - 0.4) ** 2 + 1.5 * (block == 2))
+        fit = fit_canonical_form(runs, "y", _XYZ)
+        assert fit["anova"]["residual"]["sum_sq"] == pytest.approx(0, abs=1e-12)
+        assert fit["anova"]["residual"]["df"] == len(runs) - 5 - 1
+        assert fit["stationary_response"] == pytest.approx(60 + 1.5 * 9 / 17)  # the runs' average block
+        unblocked = fit_canonical_form(runs.drop(columns="Block"), "y", _XYZ)
+        assert unblocked["anova"]["residual"]["sum_sq"] > 1
+
+    def test_box_and_draper_example_11_4(self) -> None:
+        """The small reactor's rising ridge (Eqs. 11.4.14 and 11.4.15, Table 11.6, pp. 358-359)."""
+        fit = fit_canonical_form(_REACTOR, "y", _XYZ, rising=True)
+        assert fit["eigenvalues"][0] == pytest.approx(-10.812, abs=5e-4)
+        assert _coefficients(fit["axes"][0]) == pytest.approx([-0.612, 0.104, 0.784], abs=5e-4)
+        canonical, remainder = fit["anova"]["canonical_form"], fit["anova"]["remainder"]
+        assert (canonical["sum_sq"], canonical["df"]) == (pytest.approx(2965.47, abs=5e-3), 6)
+        assert (remainder["df"], fit["anova"]["second_order_residual"]["df"]) == (3, 11)
+        assert remainder["f"] == pytest.approx(3.64, abs=5e-3)  # 12.93 / 3.55
+        assert remainder["p_value"] == pytest.approx(stats.f.sf(remainder["f"], 3, 11))
+        # The book holds alpha_10 at -0.301 and gets 54.07; the slope perpendicular to the axis moves it.
+        assert fit["axes"][0]["constant"] == pytest.approx(-0.2925, abs=5e-5)
+        assert fit["stationary_response"] == pytest.approx(54.013, abs=5e-4)
+        assert fit["slope"] == pytest.approx(6.921, abs=5e-4)
+
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            ({"factor_cols": []}, "at least one factor"),
+            ({"curved_axes": 0}, "curved_axes must be a whole number from 1 to 3"),
+            ({"curved_axes": 4}, "from 1 to 3"),
+            ({"curved_axes": True}, "from 1 to 3"),
+            ({"curved_axes": 1.0}, "from 1 to 3"),
+            ({"curved_axes": 3, "rising": True}, "not curved"),
+        ],
+    )
+    def test_refuses_what_it_cannot_fit(self, change: dict, message: str) -> None:
+        arguments = {"design": _REACTOR, "response_col": "y", "factor_cols": _XYZ, **change}
+        with pytest.raises(ValueError, match=message):
+            fit_canonical_form(**arguments)
+
+    @pytest.mark.parametrize(
+        ("runs", "message"),
+        [
+            (_REACTOR.assign(y=[np.nan, *_REACTOR["y"].iloc[1:]]), "missing value"),
+            (_REACTOR.assign(Block=[None, *_REACTOR["Block"].iloc[1:]]), "missing value"),
+            (_REACTOR.assign(y=5.0), "does not vary"),
+            (_REACTOR.iloc[:12], "cannot estimate every term"),  # the cube and centre runs: two levels only
+            (_REACTOR.assign(y=_REACTOR["x1"] + 2 * _REACTOR["x2"]), "no curvature"),
+        ],
+    )
+    def test_refuses_runs_it_cannot_fit(self, runs: pd.DataFrame, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            fit_canonical_form(runs, "y", _XYZ)
+
+    def test_refuses_a_form_that_leaves_no_residual(self) -> None:
+        runs = _REACTOR.iloc[[0, 1, 2, 3, *range(12, 18)]].drop(columns="Block")  # a half cube and the axial runs
+        with pytest.raises(ValueError, match="leaves no residual"):
+            fit_canonical_form(runs, "y", _XYZ, 3)
+
+    def test_refuses_a_curved_axis_the_fit_finds_flat(self) -> None:
+        runs = _CCD3.assign(y=60 - 3 * (_on(_CURVED) - 0.4) ** 2)  # one curved axis, and two flat
+        with pytest.raises(ValueError, match="flat along a curved axis"):
+            fit_canonical_form(runs, "y", _XYZ, 2)
+
+    def test_reports_a_search_that_does_not_converge(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        class Stopped:
+            status, message = 0, "the limit on evaluations was reached"
+
+        monkeypatch.setattr(surface_checks.optimize, "least_squares", lambda *_args, **_kwargs: Stopped())
+        with pytest.raises(ValueError, match="did not converge: the limit on evaluations"):
+            fit_canonical_form(_REACTOR, "y", _XYZ)
+
+    def test_a_rising_ridge_without_a_slope_has_no_direction(self) -> None:
+        # the fit c + lambda z^2 + g'x on the plane of x1, with no linear term at all
+        form = surface_checks._canonical_parameters(
+            np.eye(3)[:, :1], np.array([5.0, -2.0, 0.0, 0.0, 0.0]), [(0, 0)], 2.0, rising=True
+        )
+        assert form["slope"] == 0
+        assert form["slope_direction"] is None
 
 
 def test_the_examples_in_the_docstrings_print_what_they_show() -> None:
