@@ -1110,21 +1110,27 @@ class TestTaguchiArrayAndColumns:
         assert _word_length_pattern(orthogonal_array("L36(3^23)")[:, [0, 1, 11, 12]])[0] == 0.833333333
 
     @pytest.mark.parametrize(
-        ("array", "counts"),
-        [("L36(3^23)", {2: 5, 3: 8}), ("L54(2^1 3^25)", {2: 1, 3: 5}), ("L54(2^1 3^25)", {2: 1, 3: 12})],
+        ("array", "counts", "least"),
+        [
+            (None, {2: 4, 3: 3}, 1.236111111),  # the default L36; the least of all 72,600 sets
+            ("L36(3^23)", {2: 5, 3: 8}, 34.444444444),
+            ("L54(2^1 3^25)", {2: 1, 3: 5}, 0.0),  # clear of two-factor interactions, which the first columns are not
+            pytest.param("L54(2^1 3^25)", {2: 1, 3: 12}, None, marks=pytest.mark.slow),
+        ],
     )
-    def test_too_many_choices_to_try_are_improved_from_the_first_columns(
-        self, array: str, counts: dict[int, int]
+    def test_too_many_choices_to_try_are_improved_from_several_starts(
+        self, array: str | None, counts: dict[int, int], least: float | None
     ) -> None:
-        """Beyond the sets that can each be tried, exchanging columns lowers A3 below that of the first columns."""
+        """Beyond the sets that can each be tried, exchanges from several starts lower A3, to the least where known."""
         factors = self._mixed(counts)
         result = generate_design(factors, design_type="taguchi", orthogonal_array=array)
-        stored = orthogonal_array(array)
+        stored = orthogonal_array(result.metadata["orthogonal_array"])
         first = [
             j for s, k in counts.items() for j in [c for c in range(stored.shape[1]) if stored[:, c].max() + 1 == s][:k]
         ]
-        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float), (3,))
-        assert chosen < _word_length_pattern(stored[:, first], (3,))
+        (chosen,) = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float), (3,))
+        assert chosen < _word_length_pattern(stored[:, first], (3,))[0]
+        assert least is None or chosen == least
         assert len(set(result.metadata["columns"])) == len(factors)  # a column each
 
     def test_factors_of_several_level_counts_keep_their_columns(self) -> None:

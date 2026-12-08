@@ -878,7 +878,8 @@ def _plackett_burman_matrix(n: int) -> tuple[np.ndarray, str]:
 
 
 #: The most run-pair entries, summed over every set of columns, that the exhaustive column search adds up
-#: (about a second); beyond it the columns are improved one exchange at a time.
+#: (about a second for columns of one level count, a few for several); beyond it the columns are improved
+#: one exchange at a time.
 _EXHAUSTIVE_COLUMN_SEARCH = 3 * 10**7
 
 #: The most runs whose agreement moments, up to the sixth power, are exact in int64.
@@ -1080,32 +1081,40 @@ def _mixed_projection_columns(
     ``A3`` and ``A4`` are those of the generalized word-length pattern of Xu and Wu (2001), which for columns
     of several level counts are not ordered by the agreement moments :func:`projection_columns` uses. With
     ``y_c = s_c - 1`` for a column on which two runs agree and ``-1`` where they differ (the sum, over the
-    column's orthonormal contrasts, of the product of the two runs' values), ``N^2 A_j`` is the sum over every
-    pair of runs of the ``j``-th elementary symmetric polynomial of the ``y_c``. Newton's identities give it
-    from the power sums of the ``y_c``; the pairs of a run with itself add the same to every set of columns
-    of these level counts, and are left out. Every set is tried when there are few enough (as in
-    :func:`projection_columns`), the first of any tie kept, so a set of the first columns of each count that
-    is as good as any is unchanged. Otherwise the first and the last columns of each count are each improved
-    by the best exchange of a column for another of its count while that lowers the pattern, which can stop
-    short of the best set.
+    column's orthonormal contrasts, of the product of the two runs' values), ``N^2 A_j`` is the sum, over
+    every ordered pair of runs, a run with itself included, of the ``j``-th elementary symmetric polynomial
+    of the ``y_c``; Newton's identities give it from the power sums of the ``y_c``. Every set is tried when
+    there are few enough (as in :func:`projection_columns`), the first of any tie kept, so a set of the first
+    columns of each count that is as good as any is unchanged. Otherwise each start is improved by the best
+    exchange of a column for another of its count while that lowers the pattern, and the best result is
+    kept. The starts are the first and the last columns of each count, columns chosen one at a time, each
+    the best so far, from each of as many first columns as the same work as the exhaustive search allows,
+    and as many sets drawn at random with a fixed seed. It can stop short of the best set.
     """
     first, second = np.triu_indices(len(array), 1)
     agree = (array[first] == array[second]).T.astype(float)
     levels = np.array([int(array[:, c].max()) + 1 for c in range(array.shape[1])])
     # Column c adds (s_c - 1)^t to a pair's t-th power sum where the runs agree and (-1)^t where they differ.
     weighted = [((levels - 1) ** t - (-1) ** t)[:, None] * agree for t in range(1, 5)]
-    n_chosen = sum(counts.values())
+    # A run with itself agrees on every column: (s_c - 1)^t to each power sum.
+    weighted_self = np.column_stack([(levels - 1) ** t for t in range(1, 5)])
+
+    def symmetric(p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray) -> list[np.ndarray]:
+        """Return ``6 e3`` and ``24 e4`` from the power sums (Newton's identities)."""
+        return [p1**3 - 3 * p1 * p2 + 2 * p3, p1**4 - 6 * p1**2 * p2 + 3 * p2**2 + 8 * p1 * p3 - 6 * p4]
 
     def keys(sets: list[tuple[int, ...]]) -> np.ndarray:
+        """Return ``6 N^2 A3`` and ``24 N^2 A4`` of each set of columns, exact (whole numbers below 2**53)."""
         chosen = np.zeros((len(sets), array.shape[1]))
         np.put_along_axis(chosen, np.array(sets), 1.0, axis=1)
-        # Whole numbers well below 2**53, so the products are exact.
-        p1, p2, p3, p4 = (
-            np.rint(chosen @ w).astype(np.int64) + n_chosen * (-1) ** t for t, w in enumerate(weighted, 1)
+        n_chosen = np.array([len(columns) for columns in sets])[:, None]
+        pairs = symmetric(
+            *(np.rint(chosen @ w).astype(np.int64) + n_chosen * (-1) ** t for t, w in enumerate(weighted, 1))
         )
-        six_e3 = (p1**3 - 3 * p1 * p2 + 2 * p3).sum(axis=1)
-        twenty_four_e4 = (p1**4 - 6 * p1**2 * p2 + 3 * p2**2 + 8 * p1 * p3 - 6 * p4).sum(axis=1)
-        return np.column_stack([six_e3, twenty_four_e4])
+        itself = symmetric(*(np.rint(chosen @ weighted_self).astype(np.int64).T))
+        return np.column_stack(
+            [2 * pair.sum(axis=1) + len(array) * own for pair, own in zip(pairs, itself, strict=True)]
+        )
 
     order = sorted(counts)
     combined = [itertools.combinations(groups[s], counts[s]) for s in order]
@@ -1120,12 +1129,38 @@ def _mixed_projection_columns(
                 best = (tuple(found[i]), chunk[i])
         chosen = best[1]  # type: ignore[index]  # there is at least one set
     else:
+        candidates = [c for s in order for c in groups[s]]
+        one_greedy = len(first) * len(candidates) * sum(counts.values())  # a move for each column it adds
+        seeds = candidates[: max(1, _EXHAUSTIVE_COLUMN_SEARCH // one_greedy)]
+        rng = np.random.default_rng(0)  # a fixed seed: the same factors take the same columns on every call
         starts = [
             tuple(c for s in order for c in groups[s][: counts[s]]),
             tuple(c for s in order for c in groups[s][-counts[s] :]),
+            *(_greedy_mixed(seed, groups, counts, levels, keys) for seed in seeds),
+            *(tuple(int(c) for s in order for c in rng.choice(groups[s], counts[s], replace=False)) for _ in seeds),
         ]
         chosen = min((_exchanged_mixed(start, groups, levels, keys) for start in starts), key=lambda found: found[1])[0]
     return {s: sorted(c for c in chosen if levels[c] == s) for s in order}
+
+
+def _greedy_mixed(
+    seed: int,
+    groups: dict[int, list[int]],
+    counts: Counter[int],
+    levels: np.ndarray,
+    keys: Callable[[list[tuple[int, ...]]], np.ndarray],
+) -> tuple[int, ...]:
+    """Return ``counts[s]`` columns of each level count ``s``, added to ``seed`` one at a time, each the best so far."""
+    chosen: tuple[int, ...] = (seed,)
+    left = counts.copy()
+    left[int(levels[seed])] -= 1
+    while left.total():
+        moves: list[tuple[int, ...]] = [
+            (*chosen, c) for s, n in left.items() if n for c in groups[s] if c not in chosen
+        ]
+        chosen = moves[_least(keys(moves))]
+        left[int(levels[chosen[-1]])] -= 1
+    return chosen
 
 
 def _exchanged_mixed(
@@ -1194,9 +1229,9 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
     :func:`projection_columns` and :func:`_mixed_projection_columns`): four two-level factors in
     an L8 take columns 1, 2, 4 and 7, resolution IV. Otherwise each factor takes its own column
     (one with its level count, or else one whose levels divide evenly into its own, as a 6-level
-    column carries a 3-level factor), in order; the other columns are left unused. When that leaves a factor without a
-    column, a column whose level count is a product of two factors' counts carries both, as a
-    digit each of its level: the 6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level
+    column carries a 3-level factor), in order; the other columns are left unused. When that
+    leaves a factor without a column, a column whose level count is a product of two factors'
+    counts carries both, as a digit each of its level: the 6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level
     columns of Taguchi's L18 for one 2-level and seven 3-level factors. The chosen columns are
     checked to be balanced in every pair (strength 2) before use. No center points are added.
 
