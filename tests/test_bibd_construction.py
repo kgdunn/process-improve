@@ -271,3 +271,16 @@ def test_the_check_refuses_blocks_that_are_not_a_design():
     assert _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)], 4, 3, 2)
     assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2)], 4, 3, 2), "a block of the wrong size"
     assert not _is_bibd([(0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 2)], 4, 3, 2), "pairs together unequally often"
+
+
+@pytest.mark.parametrize(
+    ("a", "k", "n_blocks", "ending", "distinct"),
+    [
+        (25, 4, 700, "developed modulo 25, 7 times", 100),  # lambda = 2 seven times, not lambda = 1 fourteen
+        (41, 5, 656, "developed modulo 41, 8 times", 82),  # one count of repeats, not "2 times, 2 times, 2 times"
+    ],
+)
+def test_a_repeated_design_is_the_one_with_the_most_blocks_repeated_the_fewest_times(a, k, n_blocks, ending, distinct):
+    design = balanced_incomplete_block_design(a, k, n_blocks=n_blocks, random_state=0)
+    assert design["construction"].endswith(ending)
+    assert len(set(blocks_of(design["runs"]))) == distinct

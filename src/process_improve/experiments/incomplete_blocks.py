@@ -220,8 +220,9 @@ _MAX_BASE_BLOCKS = 20
 _Blocks = list[tuple[int, ...]]
 
 #: Base blocks that the bounded search misses, keyed by (v, k, lambda): the runs the treatments make, as
-#: ``(m, cycles, fixed)`` of :class:`_Cycles`, and the base blocks. Found by a longer run of the same search; the
-#: design they develop into is checked before it is returned, as every design is.
+#: ``(m, cycles, fixed)`` of :class:`_Cycles`, and the base blocks. Those of (25, 4, 1) were found by a longer run of
+#: the same search (budget 200,000, seed 19); those of (41, 5, 1) are the cyclic difference family given in #1644.
+#: The design they develop into is checked before it is returned, as every design is.
 _STORED_BASE_BLOCKS: dict[tuple[int, int, int], tuple[tuple[int, int, int], _Blocks]] = {
     (25, 4, 1): (
         (5, 5, 0),
@@ -270,10 +271,10 @@ def balanced_incomplete_block_design(
       treatments one cycle of :math:`m` (a cyclic design) or several (Bose's method of mixed
       differences), with or without a fixed point. No two base blocks are translates of each
       other, so no block repeats. The search is bounded; for 25 treatments in blocks of 4 and 41
-      in blocks of 5, each pair once, base blocks found by a longer search are stored;
+      in blocks of 5, each pair once, base blocks are stored;
     - when :math:`r = k + \lambda`, a symmetric design of :math:`a + r` treatments in blocks of
       :math:`r` built as above, less one block and its treatments (a residual design);
-    - a design of a smaller :math:`\lambda` repeated.
+    - a design of a smaller :math:`\lambda` repeated, the fewest times that give the design.
 
     Every design is checked before it is returned: each treatment in :math:`r` blocks, each pair in
     :math:`\lambda`. The search is bounded, so the default is the smallest design these
@@ -542,10 +543,10 @@ def _build(v: int, k: int, concurrences: int) -> tuple[_Blocks, str] | None:
             blocks = attempt(v, k, concurrences)
             if blocks is not None:
                 return blocks
-    for times in range(2, concurrences + 1):
+    for times in range(2, concurrences + 1):  # the fewest repeats of a design with no block repeated in it
         if concurrences % times == 0 and (concurrences // times) in _feasible_concurrences(v, k):
             found = _construct(v, k, concurrences // times)
-            if found is not None:
+            if found is not None and len(set(found[0])) == len(found[0]):
                 return found[0] * times, f"{found[1]}, {times} times"
     return None
 

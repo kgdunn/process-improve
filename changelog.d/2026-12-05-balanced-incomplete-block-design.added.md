@@ -10,9 +10,9 @@
   each block so that each treatment is equally often in each position, a Youden square when there
   are as many blocks as treatments. The treatment labels, the block order and the order within each
   block (or of the positions) are randomized, and the runs feed `bibd_analysis` directly. The six
-  BIBDs in the reference catalogue are made again up to a relabelling. Of the 52 sets of sizes with
-  r at most 10 that meet the necessary conditions, 40 are built and the two theorems show that 6
-  others do not exist; 25 treatments in blocks of 4 and 41 in blocks of 5, each pair once, come from
+  BIBDs in the reference catalogue are made again up to a relabelling. Of the 54 sets of sizes with
+  k from 3 to a/2 and r at most 10 that meet the necessary conditions, 40 are built and the two
+  theorems show that 8 others do not exist; 25 treatments in blocks of 4 and 41 in blocks of 5, each pair once, come from
   stored base blocks that the bounded search misses
   ([#1550](https://github.com/kgdunn/process-improve/issues/1550),
   [#1644](https://github.com/kgdunn/process-improve/issues/1644)).
