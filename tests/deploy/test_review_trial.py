@@ -67,6 +67,7 @@ def test_the_stored_examples_are_reviewed_kept_and_counted(model, tmp_path, caps
         assert each["wall_seconds"] >= 0
 
         kept = tmp_path / folder.name
+        assert not (kept / "refused.txt").exists(), "the checker refused no review"
         assert (kept / "sent.txt").read_text(encoding="utf-8") == (folder / "report.md").read_text(encoding="utf-8")
         assert len((kept / "calls.jsonl").read_text(encoding="utf-8").splitlines()) == len(stored)
         assert json.loads((kept / "review.json").read_text(encoding="utf-8"))["title"]
@@ -97,6 +98,25 @@ def test_a_turn_the_model_did_not_answer_is_asked_again_and_a_review_that_stops_
     assert (counted["report"], counted["ended"], counted["turns"], counted["steps"]) == ("My report", "stopped", 1, [])
     assert sorted(path.name for path in (tmp_path / "out" / "My report").iterdir()) == ["calls.jsonl", "sent.txt"]
     assert "The reviewer stopped before its review passed the checker." in capsys.readouterr().out
+
+
+def test_what_the_checker_refused_is_said_and_kept(model, tmp_path, capsys) -> None:
+    """Each refused review costs the whole review again, so a trial says why the checker refused it."""
+    folder = trial.examples()[0]
+    *calls, passes = asks(folder)
+    review = json.loads((folder / "review.json").read_text(encoding="utf-8"))
+    unfit = {key: value for key, value in review.items() if key not in ("title", "summary", "findings", "checks")}
+    model.script += [*calls, says(use("check", review=unfit)), passes]
+
+    assert trial.main([str(folder / "report.md"), "--out", str(tmp_path)], model=model.client()) == 0
+    [counted] = json.loads((tmp_path / "trial.json").read_text(encoding="utf-8"))
+    assert [step["outcome"] for step in counted["steps"] if step["name"] == "check"] == ["failed", "passed"]
+    kept = (tmp_path / "report" / "refused.txt").read_text(encoding="utf-8").splitlines()
+    assert kept[:2] == ["--- refused review 1", "the review does not fit the structure:"]
+    assert sorted(kept[2:]) == [f"{name}: Field required" for name in ("checks", "findings", "summary", "title")]
+    said = capsys.readouterr().out
+    shown = [line.strip() for line in said.splitlines() if line.startswith(" " * 8)]
+    assert shown == [*kept[1:4], "... and 2 more lines"], "the first lines of the refusal, under its row"
 
 
 def test_a_model_that_never_answers_leaves_the_report_unreviewed(model, tmp_path, capsys) -> None:

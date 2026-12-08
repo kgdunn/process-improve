@@ -407,7 +407,8 @@ open Second opinion to everyone, empty `REVIEW_ONLY` and `sudo systemctl restart
 **Before the server**, a review can be made on any computer that has a checkout and a key of the model's
 provider, with no browser, no email and no relay running. The script joins the relay and the page's Python in
 one process, so the review asks the model what the site asks it and stops at the same limits. It prints what
-each review cost, how it ended, and each tool's calls, time and outcomes:
+each review cost, how it ended, each tool's calls, time and outcomes, and why the checker refused a review:
+each refusal costs the whole review again, so they are the first thing to bring down.
 
 ```bash
 uv run python scripts/review_trial.py                # the three stored examples: at most two dollars each

@@ -10,10 +10,10 @@ and is counted in the lines the site's log would hold.
     uv run python scripts/review_trial.py                      # the three stored examples
     uv run python scripts/review_trial.py report.pdf plan.docx # reports of your own
 
-Each review is written to its own folder under ``--out``: the text that was sent, the calls made, and, when the
-review passed its check, the review and the page a reader gets. ``trial.json`` there holds the counts: what each
-review cost, how it ended, and each call's tool, time and outcome, in order. It holds each file's name, and no
-word of a report.
+Each review is written to its own folder under ``--out``: the text that was sent, the calls made, what the checker
+said of each review it refused, and, when a review passed, the review and the page a reader gets. ``trial.json``
+there holds the counts: what each review cost, how it ended, and each call's tool, time and outcome, in order. It
+holds each file's name, and no word of a report.
 """
 
 from __future__ import annotations
@@ -94,18 +94,28 @@ def answer(asked: dict, calls: list[dict], text: str) -> dict:
 
 def review(server, kind: str, text: str, pause=time.sleep) -> dict:
     """Carry one review from its first answer to its end: how it ended, its calls, and the review if it passed."""
-    token, calls, passed = secrets.token_urlsafe(16), [], None
+    token, calls, refused, passed = secrets.token_urlsafe(16), [], [], None
     reply = patiently(lambda: server.begin(token, "trial", 10**6, kind, text), pause)
     while "calls" in reply:
         results = {}
         for asked in reply["calls"]:
-            results[asked["id"]] = answer(asked, calls, text)
-            if results[asked["id"]]["passed"]:
+            result = results[asked["id"]] = answer(asked, calls, text)
+            if result["passed"]:
                 passed = asked["input"]["review"]
-            print(f"    {asked['name']:5} {asked['input'].get('tool', ''):28} {results[asked['id']]['outcome']}")
+            print(f"    {asked['name']:5} {asked['input'].get('tool', ''):28} {result['outcome']}")
+            if result["outcome"] == "failed":  # a review the checker refused: each one costs a whole review again
+                refused.append(result["output"])
+                print(why(result["output"]))
         turn = {"session": token, "results": results}
         reply = patiently(lambda turn=turn: server.turn(turn, ""), pause)
-    return {**reply, "calls": calls, "review": passed if reply["done"] == "passed" else None}
+    return {**reply, "calls": calls, "refused": refused, "review": passed if reply["done"] == "passed" else None}
+
+
+def why(said: str, most: int = 3, width: int = 110) -> str:
+    """Return the start of what the checker said of a review it refused: its first lines, and how many follow."""
+    lines = said.splitlines()
+    more = [f"... and {len(lines) - most} more lines"] if len(lines) > most else []
+    return "\n".join(f"        {line[:width]}" for line in [*lines[:most], *more])
 
 
 def report(path: Path) -> tuple[str, str] | None:
@@ -119,10 +129,13 @@ def report(path: Path) -> tuple[str, str] | None:
 
 
 def keep(folder: Path, text: str, made: dict) -> None:
-    """Write what a review left: the text sent, its calls, and the review with its page when it passed."""
+    """Write what a review left: the text sent, its calls, each refusal, and the review with its page if it passed."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "sent.txt").write_text(text, encoding="utf-8")
     (folder / "calls.jsonl").write_text("".join(json.dumps(call) + "\n" for call in made["calls"]), encoding="utf-8")
+    if made["refused"]:
+        refusals = (f"--- refused review {n}\n{said}\n" for n, said in enumerate(made["refused"], 1))
+        (folder / "refused.txt").write_text("".join(refusals), encoding="utf-8")
     if made["review"] is None:
         return
     (folder / "review.json").write_text(json.dumps(made["review"], indent=1), encoding="utf-8")
