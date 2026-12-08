@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments import Factor, fit_gaussian_process, suggest_next_runs
 from process_improve.experiments import expected_improvement as ei
@@ -104,9 +105,9 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
     drawn = region.sample(64, np.random.default_rng(0))
     monkeypatch.setattr(region, "sample", lambda n, rng: drawn)  # noqa: ARG005 - the region's own signature
     monkeypatch.setattr(region, "feasible", lambda coded: np.zeros(len(coded), dtype=bool))
-    best = float(runs["y"].min())
-    setting, gain = ei._best_setting(fit, FACTORS, region, best, ei._Aim("minimize"), np.random.default_rng(1))
-    gains = ei._expected_improvement(fit, ei._actual(drawn, FACTORS), best, ei._Aim("minimize"))
+    score = ei._Score(fit, ei._Limits({}, {}), float(runs["y"].min()), ei._Aim("minimize"))
+    setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1))
+    gains = score(ei._actual(drawn, FACTORS))
     assert gain == pytest.approx(gains.max())
     pd.testing.assert_frame_equal(setting, ei._actual(drawn[[int(np.argmax(gains))]], FACTORS))
 
@@ -147,6 +148,79 @@ def test_a_target_is_sought_between_runs_that_miss_it_on_either_side():
     assert found.improvement_ratio == pytest.approx(found.runs["expected_improvement"].iloc[0] / 3.0)
 
 
+# --------------------------------------------------------------------------- other responses held inside limits
+X_ONLY = [Factor(name="x", low=0.0, high=1.0)]
+
+
+def costed(xs: list[float]) -> pd.DataFrame:
+    """Return runs of y = sin(3x), largest at x = 0.52, and a second response, cost = x."""
+    return pd.DataFrame({"x": xs}).assign(y=lambda d: np.sin(3 * d["x"]), cost=lambda d: d["x"])
+
+
+def test_a_limit_on_another_response_keeps_the_next_run_where_it_is_likely_met():
+    """sin(3x) is largest at 0.52, but cost <= 0.4 holds the run below it; the best so far is the run at 0.4 (#1374)."""
+    runs = costed([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    free = suggest_next_runs(X_ONLY, runs, "y", noise=False).runs
+    held = suggest_next_runs(X_ONLY, runs, "y", noise=False, response_limits={"cost": (None, 0.4)})
+    assert free["x"].iloc[0] > 0.45
+    assert held.runs["x"].iloc[0] < 0.43
+    assert held.best == pytest.approx(np.sin(1.2)), "the run at 0.6 has the larger output, and breaks the limit"
+    assert list(held.runs.columns) == ["x", "predicted", "std_error", "expected_improvement", "cost", "within_limits"]
+    assert held.runs["cost"].iloc[0] == pytest.approx(held.runs["x"].iloc[0], abs=1e-3)
+    assert 0.0 < held.runs["within_limits"].iloc[0] <= 1.0
+
+
+def test_until_a_run_meets_the_limits_the_next_is_where_meeting_them_is_most_likely():
+    """No run reaches cost >= 0.7: there is no best to improve on, and the run goes past the runs made (#1374)."""
+    found = suggest_next_runs(X_ONLY, costed([0.0, 0.2, 0.4]), "y", noise=False, response_limits={"cost": (0.7, None)})
+    limited = fit_gaussian_process(costed([0.0, 0.2, 0.4])[["x", "cost"]], "cost", ["x"])
+    grid = limited.predict(pd.DataFrame({"x": np.linspace(0, 1, 201)}))
+    likeliest = stats.norm.sf((0.7 - grid["predicted"]) / grid["std_error"]).max()
+    assert found.runs["x"].iloc[0] > 0.6
+    assert found.runs["within_limits"].iloc[0] == pytest.approx(likeliest, abs=0.01)
+    assert np.isnan(found.best)
+    assert np.isnan(found.improvement_ratio)
+    assert np.isnan(found.runs["expected_improvement"].iloc[0])
+
+
+def test_in_a_batch_a_believed_run_inside_the_limits_becomes_the_best_to_improve_on():
+    """The first run of the batch is where the limit is likely met; the runs after it are judged by improvement too."""
+    found = suggest_next_runs(
+        X_ONLY, costed([0.0, 0.2, 0.4]), "y", noise=False, n_runs=3, response_limits={"cost": (0.7, None)}
+    )
+    assert np.isnan(found.runs["expected_improvement"].iloc[0])
+    assert found.runs["expected_improvement"].iloc[1:].notna().all()
+    assert (found.runs["within_limits"] > 0.5).all()
+
+
+def test_with_a_noise_term_a_run_meets_the_limits_by_its_predicted_means():
+    runs = pd.concat([costed([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])] * 2, ignore_index=True)
+    found = suggest_next_runs(X_ONLY, runs, "y", response_limits={"cost": (None, 0.5)})
+    met = runs["x"] <= 0.5  # cost = x is fitted closely, so its predicted means sit on the same side of 0.5
+    assert found.best == pytest.approx(found.fit.predict(runs.loc[met, ["x"]])["predicted"].max())
+
+
+@pytest.mark.parametrize(
+    ("limits", "refusal"),
+    [
+        ({"y": (0.0, None)}, "response_limits names 'y': name another response"),
+        ({"x": (0.0, None)}, "response_limits names 'x'"),
+        ({"purity": (0.0, None)}, "response_limits names 'purity'"),
+        ({"predicted": (0.0, None)}, "response_limits names 'predicted'"),
+        ({"cost": (None, None)}, r"response_limits\['cost'\] = \(None, None\): give \(low, high\)"),
+        ({"cost": (0.6, 0.2)}, r"response_limits\['cost'\] = \(0.6, 0.2\)"),
+        ({"cost": (float("inf"), None)}, "finite numbers with low below high"),
+        ({"cost": ("low", 1.0)}, "finite numbers with low below high"),
+        ({"cost": (True, 1.0)}, "finite numbers with low below high"),
+        ({"cost": 0.4}, r"response_limits\['cost'\] = 0.4"),
+        ({"cost": (0.0, 0.5, 1.0)}, "finite numbers with low below high"),
+    ],
+)
+def test_response_limits_it_cannot_work_with_are_refused_in_a_sentence(limits, refusal):
+    with pytest.raises(ValueError, match=refusal):
+        suggest_next_runs(X_ONLY, costed([0.0, 0.5, 1.0]).assign(predicted=0.0), "y", response_limits=limits)
+
+
 # --------------------------------------------------------------------------- the tool an agent calls
 def _tool_input(**change: object) -> dict:
     """Return the tool's input for twelve of Branin's runs, the factors as an agent gives them."""
@@ -183,6 +257,24 @@ def test_the_tool_says_when_little_is_left_to_gain():
 )
 def test_the_tool_answers_what_it_cannot_do_in_a_sentence(change, refusal):
     assert refusal in execute_tool_call("suggest_next_runs", _tool_input(**change))["error"]
+
+
+def test_the_tool_holds_another_response_inside_its_limits():
+    """response_limits reaches the function; while no run meets them the best and the ratio are null (#1374)."""
+    runs = _tool_input()["runs"]
+    found = execute_tool_call(
+        "suggest_next_runs",
+        _tool_input(runs=[{**r, "cost": r["x1"]} for r in runs], response_limits={"cost": [None, 0]}),
+    )
+    assert found["runs"][0]["cost"] <= 1.0
+    assert 0.0 < found["runs"][0]["within_limits"] <= 1.0
+    never = execute_tool_call(
+        "suggest_next_runs",
+        _tool_input(runs=[{**r, "cost": 1.0 + r["x1"] ** 2} for r in runs], response_limits={"cost": [None, 0]}),
+    )
+    assert never["best"] is None
+    assert never["improvement_ratio"] is None
+    assert never["little_to_gain"] is False
 
 
 def test_the_tool_seeks_a_target_and_refuses_one_without_its_value():

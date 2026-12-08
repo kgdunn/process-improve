@@ -61,6 +61,13 @@ class SuggestNextRunsInput(BaseModel):
             "the same output at the same inputs."
         ),
     )
+    response_limits: dict[str, tuple[float | None, float | None]] | None = Field(
+        None,
+        description=(
+            "Other responses to hold inside limits while response_column improves: each a column of runs, mapped "
+            "to [low, high], null for no limit on that side. Example: {'Purity': [98, null]}."
+        ),
+    )
     random_state: int = Field(42, description="Seed for the candidate settings and the model's fit.")
 
 
@@ -76,7 +83,10 @@ class SuggestNextRunsInput(BaseModel):
         "it), 'improvement_ratio' and "
         "'little_to_gain' (true below 1%: then make confirmation runs at the best settings instead), and the "
         "model's 'theta' and 'noise_ratio'. The loop: make the runs, append them with their results to runs, "
-        "and call again. Every run keeps the factors' ranges and the constraints."
+        "and call again. Every run keeps the factors' ranges and the constraints. With response_limits each run "
+        "also has each limited response's prediction and 'within_limits', the probability that all are inside "
+        "their limits, by which its expected improvement is multiplied; 'best' is the best run that meets them, "
+        "and null (with the ratio) while none does, when the runs go where meeting them is most likely."
     ),
     input_model=SuggestNextRunsInput,
     rng={"uses_rng": True, "seed_param": "random_state", "default_seed": 42},
@@ -87,6 +97,9 @@ class SuggestNextRunsInput(BaseModel):
 
     # "Four runs for tomorrow, keeping T + 25*P <= 250"
         -> ``suggest_next_runs(..., n_runs=4, constraints=["T + 25*P <= 250"])``
+
+    # "Raise the yield, keeping the purity at 98% or more"
+        -> ``suggest_next_runs(..., response_column="Yield", response_limits={"Purity": [98, None]})``
 
     # "Where next, to bring the viscosity to 1200?"
         -> ``suggest_next_runs(..., response_column="Viscosity", goal="target", target=1200)``
@@ -112,6 +125,7 @@ def suggest_next_runs_tool(spec: SuggestNextRunsInput) -> dict[str, Any]:
             region=DesignRegion(factors, spec.constraints) if spec.constraints else None,
             n_runs=spec.n_runs,
             noise=spec.noise,
+            response_limits=spec.response_limits,
             random_state=spec.random_state,
         )
         return clean(
