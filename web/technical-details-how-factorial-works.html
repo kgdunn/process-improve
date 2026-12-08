@@ -35,7 +35,8 @@
   <p class="about__back"><a href="./"><img src="favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
   <h1>How Factorial works</h1>
   <p class="lede">Factorial does all of its work in your browser. Your factors, results and analyses stay on your
-    device, unless you choose to send them: with Feedback, or encrypted, in a locker you share.</p>
+    device, unless you choose to send them: with Feedback, encrypted in a locker you share, or as a report for
+    <a href="review/">Second opinion</a> to review.</p>
 
   <!-- Each part answers a question a reader asks, in plain words. What only some readers ask (the names of the
        files, the formats, what a server writes down) is under the answer, in a fold: tests/web/page/test_about.py
@@ -47,7 +48,8 @@
     <li><strong>Your studies stay in this browser.</strong> They are saved as you work. A study file keeps a copy
       elsewhere.</li>
     <li><strong>Nothing is sent unless you send it.</strong> Feedback leaves when you press Send. A study you share
-      in a locker leaves encrypted, and the server cannot read it: <a href="#h-locker">see how</a>.</li>
+      in a locker leaves encrypted, and the server cannot read it: <a href="#h-locker">see how</a>. A report you send
+      for a second opinion leaves as text, for a language model to read: <a href="#h-servers">see who receives it</a>.</li>
     <li><strong>It works with no network.</strong> After a first visit, the page opens from a copy kept here.</li>
     <li><strong>Anyone can check it.</strong> The code is open, and this page says where to look.</li>
     <li><strong>You can run a copy of your own.</strong> Any web server can serve it.</li>
@@ -348,6 +350,9 @@
         will send. Your study is in it only if you tick the box.</li>
       <li><strong>A locker's study is encrypted before it is sent.</strong> factori.al keeps it, and cannot read it: the
         key is in the locker's link, which your browser does not send.</li>
+      <li><strong>A report sent for a second opinion is read by a language model.</strong> Only its text leaves your
+        device, and the page shows you that text first. It goes through factori.al to Anthropic, which runs the
+        model. factori.al keeps no copy.</li>
     </ul>
     <details class="fold">
       <summary>The details: what is written down, and for how long</summary>
@@ -382,6 +387,19 @@
         stops taking new lockers when it holds 256 MiB in all. A locker's name and token travel in a header that the web
         server's log leaves out, so the log does not say which locker a request was for.
         <a href="https://github.com/kgdunn/process-improve/blob/main/deploy/factorial/encrypted_study_locker.py" target="_blank" rel="noopener">Read the code</a>.</li>
+        <li><strong>A report reaches Second opinion only when you press "Review my report".</strong> Your browser takes
+        the text out of the file and shows it to you; the file itself, its layout and its pictures stay on your
+        device. The text, at most 200,000 characters, goes to the site's relay with your email address, which a code
+        mailed to it has confirmed. The relay passes the text to Anthropic, which runs the language model, with
+        the instructions this site's build wrote for the reviewer. Each calculation the model asks for runs in
+        your browser, and the relay passes its result back to the model: so Anthropic receives the text, the results
+        computed from it and the review. The relay holds the text and that conversation in memory while the review
+        runs, and writes neither down. Its log keeps a line for each calculation (the tool, its time, how it ended)
+        and a line for each review (its length, its cost, how it ended, and how many findings of each kind it has),
+        with no address and no word or number of the report. To count one review a day for an address, it keeps a
+        keyed hash of the address in that day's count, and starts the count afresh each day. The code is mailed through the email provider that sends the
+        site's mail. A copy of Factorial at another address sends nothing itself.
+        <a href="https://github.com/kgdunn/process-improve/blob/main/deploy/factorial/review_relay.py" target="_blank" rel="noopener">Read the code</a>.</li>
       </ul>
     </details>
   </section>
@@ -424,7 +442,8 @@
         how this site is built from the repository;</li>
         <li><a href="https://github.com/kgdunn/process-improve/tree/main/deploy/factorial" target="_blank" rel="noopener"><code>deploy/factorial/</code></a>:
         the server at factori.al, its configuration and what it logs, the relay that emails a report sent with
-        Feedback, and the encrypted study locker, which keeps a locker's encrypted study;</li>
+        Feedback, the encrypted study locker, which keeps a locker's encrypted study, and the relay that passes a
+        report sent for a second opinion to the language model;</li>
         <li><a href="https://github.com/kgdunn/process-improve/tree/main/tests/web" target="_blank" rel="noopener"><code>tests/web/</code></a>: the
         tests that check the page, in a real browser and under Pyodide, on every change.</li>
       </ul>

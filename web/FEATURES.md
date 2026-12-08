@@ -1331,20 +1331,24 @@ What a careful reader, or an organization, asks before using a tool.
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
-  design, its power, every number it prints and each conclusion. Three stored examples show a
-  review, and the page says how to run the reviewer on your own computer.
-  - *Details:* The page opens on the form that sends in a report of your own, a Word document,
-    a PDF or an Excel workbook, after a code sent to your email address. That form is not open
-    yet, and says so. At its side are three made-up reports with faults put there on purpose: a
-    plan, a set of results, and a finished analysis. Each opens as it was stored, at once: the
-    report, the record of the review's calculations, and the review, with its verdict, a button
-    that opens the runs in Factorial, the Python code that reproduces every number, and the
-    record of the calls to keep. One button runs the calculations again in your own browser. A
-    table then shows each one as it happens: its step, the tool, what the tool does, the time
-    it started, how long it took in milliseconds, and how it ended. Rows known from the start
-    wait in grey and turn to black, or to white in the dark mode, as each runs. A review whose
-    numbers do not match what the calculations gave is not drawn, and the page says why. The
-    last part gives the commands that run the reviewer on your own computer with the
+  design, its power, every number it prints and each conclusion. Send in a report of your own,
+  open one of three stored examples, or run the reviewer on your own computer.
+  - *Details:* The page opens on the form that sends in a report of your own: a Word document,
+    a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
+    it to you; only that text is sent, after a code mailed to your email address confirms the
+    address. A language model reads it, and each calculation it asks for runs in your browser, as
+    a row of a table added when the calculation starts. The review is drawn when it passes its
+    check, with its verdict, a button that opens the runs in Factorial, the Python code that
+    reproduces every number, and the record of the calls to keep. An address has one review a
+    day. The form is off, under "Not open yet", until the site's server takes reports. At its
+    side are three made-up reports with faults put there on purpose: a plan, a set of results,
+    and a finished analysis. Each opens as it was stored, at once: the report, the record of the
+    review's calculations, and the review. One button runs the calculations again in your own
+    browser. A table then shows each one as it happens: its step, the tool, what the tool does,
+    the time it started, how long it took in milliseconds, and how it ended. Rows known from the
+    start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
+    whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    The last part gives the commands that run the reviewer on your own computer with the
     assistant you choose. The app does not link to the page yet.
 
 ## The fine print

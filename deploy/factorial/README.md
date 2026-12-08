@@ -337,7 +337,7 @@ says why.
 ## Second opinion
 
 A reader's own report is reviewed by a language model that calls the app's tools. The tools run in the
-reader's browser (`web/review/`). The model's key cannot, so the page is to ask
+reader's browser (`web/review/`). The model's key cannot, so the page asks
 `https://factori.al/api/review`, and Caddy passes each request to [`review_relay.py`](review_relay.py), the
 review relay. It mails the reader a six-digit code to confirm the address. It sends the report's text to the
 model, under the instructions the site's build wrote (`review/reviewer.json`). It hands each tool call the
@@ -346,12 +346,21 @@ browser's checker passes it. The relay listens on `127.0.0.1:8792`, as an accoun
 each start, which can write only to `/var/lib/factorial-review`
 ([`factorial-review.service`](factorial-review.service)).
 
-**The page does not send it a report yet**: its form stands under "Not open yet". The relay is installed
-first, closed, so that it can be tried on the server before the page opens.
+**The relay's settings decide who can send a report.** The page asks the relay whether it takes reports, and
+opens its form when the answer says so:
+
+- With `REVIEW_DAILY_DOLLARS=0`, or with no relay running, the form stands under "Not open yet".
+- With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
+  and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
+- With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
+
+So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
 What it takes, and where it stops:
 
-- The text of a report, at most 200,000 characters. The file itself stays in the browser.
+- The text of a report, at most 200,000 characters. The browser takes it out of the file (Word, PDF, Excel
+  or plain text, at most 10 MB) and shows it to the reader first. The file itself stays in the browser, and
+  so do its pictures: a scanned report has no text to send, and the page says so.
 - To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
 - To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
 - A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
@@ -381,15 +390,29 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
-sudo nano /etc/factorial/review.env    # REVIEW_DAILY_DOLLARS=5
+sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com and REVIEW_DAILY_DOLLARS=5
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```
 
-The last line prints `{"ok": true, "open": true, ...}`. With `"open": false` the relay runs and takes no
-report: the day's budget is spent, eight reviews are running, or the site's build has no
-`review/reviewer.json` yet, which the next deploy writes. An empty answer with status `502` means the relay
-is not running, and `sudo journalctl -u factorial-review` says why.
+The last line prints `{"ok": true, "open": true, "set_up": true, "trial": true, ...}`. `set_up` says the
+relay has a budget, and `trial` that `REVIEW_ONLY` lists addresses. With `"open": false` the relay runs and
+takes no report right now: the day's budget is spent, eight reviews are running, or the site's build has no
+`review/reviewer.json` yet, which the next deploy writes. The page then says "No room right now". An empty
+answer with status `502` means the relay is not running, and `sudo journalctl -u factorial-review` says why.
+
+Then send a report of your own at `https://factori.al/review/?trial`, from an address in `REVIEW_ONLY`. To
+open Second opinion to everyone, empty `REVIEW_ONLY` and `sudo systemctl restart factorial-review`.
+
+**Before the server**, a review can be made on any computer that has a checkout and a key of the model's
+provider, with no browser, no email and no relay running. The script joins the relay and the page's Python in
+one process, so the review asks the model what the site asks it and stops at the same limits. It prints what
+each review cost, how it ended, and each tool's calls, time and outcomes:
+
+```bash
+uv run python scripts/review_trial.py                # the three stored examples: at most two dollars each
+uv run python scripts/review_trial.py report.pdf     # a report of your own
+```
 
 ```bash
 sudo cat /var/lib/factorial-review/reviews.jsonl    # what the reviews say of the tools
