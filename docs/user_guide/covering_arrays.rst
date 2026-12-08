@@ -87,6 +87,32 @@ The bound is not always a run count that can be reached. Here ``safari`` runs on
 its four locales take four ``mac`` runs, and ``chrome`` and ``firefox`` need a ``mac`` run each.
 With four runs for the locales on each of the other two systems, 14 runs is the smallest array.
 
+Runs already made
+-----------------
+
+Give runs that are already made as ``existing_runs``. The array keeps them, first and in their
+order, and adds runs only for the combinations they do not hold. Here four runs from an earlier
+test are kept, and ten runs are added:
+
+.. code-block:: python
+
+   import pandas as pd
+
+   made = pd.DataFrame(
+       {
+           "browser": ["chrome", "chrome", "firefox", "safari"],
+           "system": ["linux", "windows", "mac", "mac"],
+           "screen": ["large", "small", "large", "small"],
+           "locale": ["en", "de", "en", "fr"],
+       }
+   )
+   seeded = covering_array(levels, strength=2, disallowed=not_together, existing_runs=made, random_state=0)
+   print(len(seeded["design"]), seeded["lower_bound"])
+   # 14 12
+
+The array without the runs made has 14 runs too, so here the four runs already made take no
+extra run.
+
 How much a set of runs covers
 -----------------------------
 
