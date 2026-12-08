@@ -29,6 +29,9 @@ invalid   the input did not fit the tool's inputs, or no tool has that name: the
 refused   the tool took the input and returned an error: it cannot do this, and said why
 crashed   the tool raised an exception: a fault of the library, recorded with where it was raised
 
+A call that is ok can still hold a part that was refused (one analysis of several asked for), and
+warnings the library raised. The trace's line names those parts and counts those warnings.
+
 Exit codes
 ----------
 0   the tool returned a result
@@ -84,7 +87,10 @@ def call(tool: str, tool_input: dict[str, Any], trace: Path) -> dict[str, Any]:
         outcome, where = "crashed", _where(error)
     seconds = round(time.perf_counter() - start, 3)
     made = sum(1 for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()) if trace.exists() else 0
+    parts = output.items() if isinstance(output, dict) else ()
     record = {"id": f"T{made + 1}", "tool": tool, "outcome": outcome, "seconds": seconds, "where": where}
+    record["refused_parts"] = [name for name, part in parts if isinstance(part, dict) and "error" in part]
+    record["warnings"] = len(output.get("library_warnings", [])) if isinstance(output, dict) else 0
     record |= {"input": tool_input, "output": output}
     with trace.open("a", encoding="utf-8") as lines:
         lines.write(json.dumps(record, default=str) + "\n")

@@ -1,0 +1,72 @@
+{
+ "design_matrix": [
+  {
+   "Temperature": -1,
+   "Pressure": -1,
+   "Dwell": -1
+  },
+  {
+   "Temperature": 1,
+   "Pressure": -1,
+   "Dwell": -1
+  },
+  {
+   "Temperature": -1,
+   "Pressure": 1,
+   "Dwell": -1
+  },
+  {
+   "Temperature": 1,
+   "Pressure": 1,
+   "Dwell": -1
+  },
+  {
+   "Temperature": -1,
+   "Pressure": -1,
+   "Dwell": 1
+  },
+  {
+   "Temperature": 1,
+   "Pressure": -1,
+   "Dwell": 1
+  },
+  {
+   "Temperature": -1,
+   "Pressure": 1,
+   "Dwell": 1
+  },
+  {
+   "Temperature": 1,
+   "Pressure": 1,
+   "Dwell": 1
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0
+  }
+ ],
+ "model": "interactions",
+ "metric": [
+  "degrees_of_freedom",
+  "vif",
+  "power"
+ ],
+ "effect_size": 1.0,
+ "sigma": 0.4
+}

@@ -10,7 +10,8 @@ when it is there. The answer has four parts:
 
 tools     for each tool: how many calls, in how many reviews, how they ended, and the median time of one
 order     which tool a review calls first, and which tool follows which
-faults    where a call crashed (a fault of the library), by the line that raised
+faults    where a call crashed (a fault of the library), by the line that raised; and the parts of a call
+          that were refused while the call itself went through
 numbers   of the numbers the documents report: how many the tools reproduced, and why not for the rest.
           ``library_gap`` counts the numbers no tool computes, by kind of number.
 
@@ -63,10 +64,12 @@ def tools(traces: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
     ended: dict[str, Counter[str]] = defaultdict(Counter)
     seconds: dict[str, list[float]] = defaultdict(list)
     used: Counter[str] = Counter()
+    warned: Counter[str] = Counter()
     for calls in traces:
         used.update({c["tool"] for c in calls})
         for c in calls:
             ended[c["tool"]][outcome(c)] += 1
+            warned[c["tool"]] += bool(c.get("warnings"))
             if "seconds" in c:
                 seconds[c["tool"]].append(c["seconds"])
     rows = [
@@ -75,6 +78,7 @@ def tools(traces: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
             "calls": sum(by.values()),
             "reviews": used[tool],
             **{o: by[o] for o in OUTCOMES},
+            "warned": warned[tool],
             "median_seconds": round(statistics.median(seconds[tool]), 3) if seconds[tool] else None,
         }
         for tool, by in ended.items()
@@ -116,12 +120,15 @@ def summary(folder: Path) -> dict[str, Any]:
     traces = [calls for calls, _ in found]
     crashed = [c for calls in traces for c in calls if outcome(c) == "crashed"]
     faults = Counter(f"{c['tool']} at {c.get('where') or 'a line not recorded'}" for c in crashed)
+    made = [c for calls in traces for c in calls]
+    parts = Counter(f"{c['tool']}: {part}" for c in made for part in c.get("refused_parts", []))
     return {
         "reviews": len(found),
         "calls": sum(map(len, traces)),
         "tools": tools(traces),
         "order": order(traces),
         "faults": [list(x) for x in faults.most_common()],
+        "refused_parts": [list(x) for x in parts.most_common()],
         "numbers": numbers([review for _, review in found if review]),
     }
 
@@ -129,10 +136,10 @@ def summary(folder: Path) -> dict[str, Any]:
 def text(s: dict[str, Any], most: int = 8) -> str:
     """Return the counts as a report to read."""
     out = [f"{s['reviews']} reviews, {s['calls']} tool calls", "", "Tools"]
-    out.append(f"  {'tool':32s} calls reviews   ok invalid refused crashed median s")
+    out.append(f"  {'tool':32s} calls reviews   ok invalid refused crashed  warned median s")
     for r in s["tools"]:
         took = "" if r["median_seconds"] is None else f"{r['median_seconds']:.3f}"
-        ended = f"{r['ok']:4d} {r['invalid']:7d} {r['refused']:7d} {r['crashed']:7d}"
+        ended = f"{r['ok']:4d} {r['invalid']:7d} {r['refused']:7d} {r['crashed']:7d} {r['warned']:7d}"
         out.append(f"  {r['tool']:32s} {r['calls']:5d} {r['reviews']:7d} {ended} {took:>8s}")
     titles = {
         "first": "Called first",
@@ -142,6 +149,7 @@ def text(s: dict[str, Any], most: int = 8) -> str:
     for key, title in titles.items():
         out += ["", title] + [f"  {n:4d}  {what}" for what, n in s["order"][key][:most]]
     out += ["", "Faults of the library (a call that raised)"] + [f"  {n:4d}  {what}" for what, n in s["faults"]]
+    out += ["", "Parts of a call that were refused"] + [f"  {n:4d}  {what}" for what, n in s["refused_parts"]]
     n = s["numbers"]
     out += ["", f"Numbers the documents report: {n['reported']}"] + [f"  {k:4d}  {what}" for what, k in n["fate"]]
     out += ["", "Numbers no tool computes, by kind"] + [f"  {k:4d}  {what}" for what, k in n["library_gap_by_kind"]]
