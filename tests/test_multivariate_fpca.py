@@ -137,7 +137,7 @@ def test_a_request_for_more_components_than_the_curves_hold_is_clamped():
         ({"columns": list("abcdefghij")}, "Give the grid"),
         ({"cell": np.inf}, "infinite"),
         ({"blank_row": True}, "fewer than 2 measured points"),
-        ({"model": {"n_basis": 3}}, r"n_basis must be at least 4\. Got 3\."),
+        ({"model": {"n_basis": 3}}, r"n_basis must be at least 4; got 3\.$"),
         ({"model": {"smoothing": 0.0}}, "smoothing must be positive"),
         ({"model": {"n_components": 0}}, "n_components must be >= 1; got 0"),
     ],
@@ -206,3 +206,10 @@ def test_the_biscuit_spectra_need_few_components():
     assert model.n_basis_ == 40
     assert model.explained_variance_ratio_.iloc[:2].sum() > 0.98
     assert model.pca_.hotellings_t2_.shape == (72, 6)
+
+
+def test_the_n_basis_refusal_says_when_the_count_is_the_default() -> None:
+    """With n_basis left out, the count refused is the default for the grid, a number the caller never gave."""
+    curves = pd.DataFrame(np.random.default_rng(0).standard_normal((6, 3)), columns=[0.0, 1.0, 2.0])
+    with pytest.raises(ValueError, match=r"^n_basis must be at least 6; got 5, the default for 3 grid points\."):
+        FPCA(n_components=1, degree=5).fit(curves)

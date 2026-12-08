@@ -850,9 +850,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             lengths = np.sum(self.y_loadings_**2, axis=0)
             for a in range(A):
                 c_a = self.y_loadings_[:, [a]]
-                # A component along X alone (#913) has a Y-loading of zero. It is judged against the largest
-                # Y-loading, so in any units of Y (#1149).
-                if lengths[a] > epsqrt * lengths.max():  # pragma: no mutate - >= differs only at exactly the floor
+                # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
+                # however small its Y-loading, so in any units of each column of Y (#1149).
+                if lengths[a] > 0:
                     self.y_scores_[:, a] = (Y_deflated @ c_a / lengths[a]).flatten()
                 Y_deflated = Y_deflated - (self._scores[:, [a]] @ c_a.T)
 

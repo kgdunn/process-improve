@@ -451,9 +451,12 @@ class TestUncentredColumns:
                 "zero": [0.0] * 3,
                 "holds_inf": [np.inf, 1.0, 2.0],
                 "empty": [np.nan] * 3,
+                "one_value": [np.nan, np.nan, 2.0],
+                "one_zero": [np.nan, np.nan, 0.0],
             }
         )
-        assert _uncentred_columns(block) == ["spread_at_the_edge", "constant_at_the_edge", "subnormal_constant"]
+        expected = ["spread_at_the_edge", "constant_at_the_edge", "subnormal_constant", "one_value"]
+        assert _uncentred_columns(block) == expected
 
     def test_a_nullable_column_reads_pd_na_as_missing(self) -> None:
         """pd.NA in a nullable column is a missing value, as the estimators read it; it raised TypeError (#1081)."""
