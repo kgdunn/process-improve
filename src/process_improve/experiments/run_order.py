@@ -348,8 +348,9 @@ def trend_robust_run_order(
     }
 
 
-#: The most runs :func:`cost_aware_run_order` orders: each exchange solves a system of the runs' size. 64 runs take
-#: about a second with a budget of a few times the cheapest order's cost, and up to 20 s with one that does not bind.
+#: The most runs :func:`cost_aware_run_order` orders, and :func:`cost_aware_design` designs: each exchange scores the
+#: information of the whole design anew. 64 runs take about a second to order with a budget of a few times the
+#: cheapest order's cost, and up to 20 s with one that does not bind.
 MAX_COSTED_RUNS = 64
 
 #: Starts of the search: orders that go through the costly factors' settings a number of times, and random orders.
@@ -458,7 +459,7 @@ def cost_aware_run_order(
     starts += [rng.permutation(len(frame)) for _ in range(_COST_STARTS)]
     starts = [order for order in starts if _within(_change_cost(levels[order], costs), budget)]
     found = [_exchanged(order, x, levels, costs, budget, variance_ratio, rng) for order in starts]
-    best = max(found, key=lambda order: _log_information(x[order], levels[order], variance_ratio))
+    best = max(found, key=lambda order: float(_log_information(x[order], levels[order], variance_ratio)))
     return _ordered(frame, best, x, costly, variance_ratio, cheapest_cost=cheapest)
 
 
@@ -478,31 +479,43 @@ def _costed(
     frame = design.apply(pd.to_numeric, errors="coerce").astype(float)
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError("Every setting of the design must be a finite number, in coded units.")
+    return frame, _checked_costs(list(frame.columns), change_cost, budget, variance_ratio, of="a column of the design")
 
-    def number(value: object) -> bool:
-        return isinstance(value, Real) and not isinstance(value, bool) and bool(np.isfinite(float(value)))
 
+def _number(value: object) -> bool:
+    """Return whether a value is a finite real number, and not a bool."""
+    return isinstance(value, Real) and not isinstance(value, bool) and bool(np.isfinite(float(value)))
+
+
+def _checked_costs(
+    names: list[str], change_cost: Mapping[str, float], budget: float, variance_ratio: float, *, of: str
+) -> dict[str, float]:
+    """Check the costs of changes, the budget and the variance ratio; return the costly factors, the costliest first.
+
+    ``of`` says what a factor is to the caller (``"a column of the design"``), for the refusal of a cost.
+    """
     if not isinstance(change_cost, Mapping) or not all(
-        name in frame.columns and number(cost) and cost >= 0 for name, cost in change_cost.items()
+        name in names and _number(cost) and cost >= 0 for name, cost in change_cost.items()
     ):
-        raise ValueError(
-            f"change_cost maps each costly factor, a column of the design, to a cost of 0 or more. Got {change_cost!r}."
-        )
-    if not number(budget) or budget < 0:
+        raise ValueError(f"change_cost maps each costly factor, {of}, to a cost of 0 or more. Got {change_cost!r}.")
+    if not _number(budget) or budget < 0:
         raise ValueError(f"budget must be a finite number of 0 or more. Got {budget!r}.")
-    if not number(variance_ratio) or variance_ratio <= 0:
+    if not _number(variance_ratio) or variance_ratio <= 0:
         raise ValueError(f"variance_ratio must be a positive number. Got {variance_ratio!r}.")
     costly = {name: float(cost) for name, cost in change_cost.items() if cost > 0}
-    taken = [f"{name}_stretch" for name in costly if f"{name}_stretch" in frame.columns]
+    taken = [f"{name}_stretch" for name in costly if f"{name}_stretch" in names]
     if taken:
-        raise ValueError(f"design has a column {taken[0]!r}, the name of a stretch column in the result. Rename it.")
-    return frame, dict(sorted(costly.items(), key=lambda item: -item[1]))
+        raise ValueError(f"{taken[0]!r} is the name of a stretch column in the result: rename the factor that has it.")
+    return dict(sorted(costly.items(), key=lambda item: -item[1]))
 
 
 def _stretches(levels: np.ndarray) -> np.ndarray:
-    """Return, for each costly factor (column), the stretch of unchanged runs each run is in, from 0."""
-    changed = np.vstack([np.zeros((1, levels.shape[1]), dtype=bool), levels[1:] != levels[:-1]])
-    return np.cumsum(changed, axis=0)
+    """Return, for each costly factor (last axis), the stretch of unchanged runs (next-to-last axis) each run is in.
+
+    The stretches are numbered from 0; any leading axes are designs, numbered each on its own.
+    """
+    changed = levels[..., 1:, :] != levels[..., :-1, :]
+    return np.cumsum(np.concatenate([np.zeros_like(changed[..., :1, :]), changed], axis=-2), axis=-2)
 
 
 def _change_cost(levels: np.ndarray, costs: np.ndarray) -> float:
@@ -510,13 +523,24 @@ def _change_cost(levels: np.ndarray, costs: np.ndarray) -> float:
     return float(_stretches(levels)[-1] @ costs)
 
 
-def _log_information(x: np.ndarray, levels: np.ndarray, variance_ratio: float) -> float:
-    """Return log|X' V^-1 X| of the runs in order, each costly factor's stretches sharing an error."""
-    groups = _stretches(levels)
-    shared = sum((g[:, None] == g[None, :]).astype(float) for g in groups.T)
-    v = np.eye(len(x)) + variance_ratio * shared
-    sign, log_det = np.linalg.slogdet(x.T @ np.linalg.solve(v, x))
-    return float(log_det) if sign > 0 else -np.inf
+def _log_information(x: np.ndarray, levels: np.ndarray, variance_ratio: float, ridge: float = 0.0) -> np.ndarray:
+    r"""Return log|X' V^-1 X| of the runs in order, each costly factor's stretches sharing an error.
+
+    ``x`` holds the runs' model columns and ``levels`` their costly factors' levels; any leading axes are designs,
+    scored together. With :math:`Z` every costly factor's stretch indicators side by side,
+    :math:`V^{-1} = I - Z (I / \eta + Z^\top Z)^{-1} Z^\top` (Woodbury), so the solve is of the stretches' size,
+    not the runs'. ``ridge`` is added to the information's diagonal, so a design that cannot estimate the model
+    still has a finite score to improve on; without it such a design scores minus infinity.
+    """
+    information = np.swapaxes(x, -1, -2) @ x
+    if levels.shape[-1]:
+        groups = np.moveaxis(_stretches(levels), -1, 0)
+        z = np.concatenate([group[..., None] == np.arange(group.max() + 1) for group in groups], axis=-1).astype(float)
+        totals = np.swapaxes(z, -1, -2) @ x  # each stretch's sum of the model columns
+        inner = np.eye(z.shape[-1]) / variance_ratio + np.swapaxes(z, -1, -2) @ z
+        information = information - np.swapaxes(totals, -1, -2) @ np.linalg.solve(inner, totals)
+    sign, log_det = np.linalg.slogdet(information + ridge * np.eye(x.shape[-1]))
+    return np.where(sign > 0, log_det, -np.inf)
 
 
 def _cheapest_path(settings: np.ndarray, costs: np.ndarray) -> np.ndarray:
@@ -607,7 +631,7 @@ def _exchanged(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Exchange two runs at a time, in a random sequence, while an exchange within the budget adds information."""
-    order, score = order.copy(), _log_information(x[order], levels[order], ratio)
+    order, score = order.copy(), float(_log_information(x[order], levels[order], ratio))
     improved = True
     while improved:
         improved = False
@@ -616,7 +640,7 @@ def _exchanged(
             trial[[i, j]] = trial[[j, i]]
             if not _within(_change_cost(levels[trial], costs), budget):
                 continue
-            trial_score = _log_information(x[trial], levels[trial], ratio)
+            trial_score = float(_log_information(x[trial], levels[trial], ratio))
             if trial_score > score + 1e-9:
                 order, score, improved = trial, trial_score, True
     return order
@@ -643,5 +667,5 @@ def _ordered(
         "cost": _change_cost(levels, np.array(list(costly.values()))) if names else 0.0,
         "changes": {name: int(stretches[-1, k]) for k, name in enumerate(names)},
         "cheapest_cost": cheapest_cost,
-        "log_information": _log_information(x[order], levels, variance_ratio),
+        "log_information": float(_log_information(x[order], levels, variance_ratio)),
     }

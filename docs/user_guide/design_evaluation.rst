@@ -842,3 +842,27 @@ searches for the one whose estimates of the model's terms hold the most informat
 
 A budget below the cost of the cheapest order is refused, and the message gives that cost. With no
 costly factor, the order is the trend-robust one above.
+
+A design and its order within a budget
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When the runs are not chosen yet, :func:`~process_improve.experiments.cost_aware_design` chooses them
+and their order together. Each run costs ``run_cost`` and each change of a costly factor costs its
+``change_cost``; the total stays within the budget. A smaller design leaves more of the budget for
+changes, so the search compares a few numbers of runs, or keeps the one given as ``n_runs``. Each
+costly factor has its own stretches of unchanged runs, so two costly factors may change at
+different runs (a staggered-level design). With one costly factor its stretches are the whole plots
+of a split-plot design.
+
+.. code-block:: python
+
+   from process_improve.experiments import Factor, cost_aware_design
+
+   factors = [Factor(name=name, low=-1, high=1) for name in ("T", "P", "C")]
+   found = cost_aware_design(factors, {"T": 10.0, "P": 3.0}, budget=60.0, model="interactions", random_state=1)
+   found["n_runs"], found["cost"], found["changes"], found["cheapest_cost"]
+   found["design"]   # the runs in order, with T_stretch and P_stretch, the strata to analyse them with
+
+A budget below the cost of the cheapest design that estimates the model is refused, and the message
+gives that cost. With no costly factor, the design is the D-optimal one of
+:func:`~process_improve.experiments.generate_design`, in the trend-robust order.
