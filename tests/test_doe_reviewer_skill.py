@@ -219,7 +219,9 @@ def test_the_script_reproduces_every_number(skill: SimpleNamespace, review: dict
     """The script makes each call again and finds every computed number in what the call returns."""
     script = tmp_path / "reproduce_review.py"
     script.write_text(skill.reproduce.script(review, calls), encoding="utf-8")
-    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True, timeout=300)  # noqa: S603
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-X", "utf8", str(script)], capture_output=True, encoding="utf-8", check=True, timeout=300
+    )
     last = done.stdout.strip().splitlines()[-1]
     count = len(skill.reproduce.computed(review))
     assert "DIFF" not in done.stdout
