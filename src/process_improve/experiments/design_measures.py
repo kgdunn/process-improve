@@ -372,12 +372,18 @@ def projectivity(coded: np.ndarray, most: int = MOST_SUBSETS) -> int | None:
     if len(cube) < 2 or any(len(np.unique(column)) != 2 for column in cube.T):
         return None
     k = cube.shape[1]
+    bits = (cube > 0).astype(np.int64)
     best = 0
     for p in range(1, k + 1):
         if math.comb(k, p) > most:
             break
-        for subset in itertools.combinations(range(k), p):
-            if len({tuple(row) for row in cube[:, list(subset)]}) < 2**p:
+        if 2**p > len(cube):  # fewer runs than combinations
+            return best
+        subsets = np.array(list(itertools.combinations(range(k), p)), dtype=int)
+        for start in range(0, len(subsets), 2048):
+            # Each run's levels in the factors of a subset, as the bits of one number, and how many differ.
+            codes = np.sort((bits.T[subsets[start : start + 2048]] << np.arange(p)[:, None]).sum(axis=1), axis=1)
+            if (1 + (np.diff(codes, axis=1) != 0).sum(axis=1) < 2**p).any():
                 return best
         best = p
     return best
@@ -415,6 +421,12 @@ def relabelling(
         For each column of ``first``, the column of ``second`` and the sign (1 or -1); ``None`` when
         no relabeling makes the runs one, or none was found within ``most`` steps.
     """
+    if not (len(first) == len(second) and first.shape[1] <= second.shape[1]):
+        return None
+    targets, columns = _setting_codes(first, second)
+    # Each prefix of first's columns, its runs sorted, is compared at every step: sort it once.
+    wanted = [_sorted_runs(targets[:, : j + 1]) for j in range(first.shape[1])]
+    relabelled = np.empty_like(targets)
     chosen: list[tuple[int, int]] = []
     steps = 0
 
@@ -428,14 +440,31 @@ def relabelling(
             if column in used or steps > most:
                 continue
             chosen.append((column, sign))
-            relabelled = np.column_stack([second[:, c] * s for c, s in chosen])
-            if run_counts(first[:, : j + 1]) == run_counts(relabelled) and search(j + 1):
+            relabelled[:, j] = columns[column, 0 if sign == 1 else 1]
+            if np.array_equal(_sorted_runs(relabelled[:, : j + 1]), wanted[j]) and search(j + 1):
                 return True
             chosen.pop()
         return False
 
-    fits = len(first) == len(second) and first.shape[1] <= second.shape[1]
-    return list(chosen) if fits and search(0) else None
+    return list(chosen) if search(0) else None
+
+
+def _setting_codes(first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the settings of ``first``, and of each column of ``second`` and its negative, as integer codes.
+
+    The settings are rounded to 6 decimals, as :func:`run_counts` rounds them, and equal settings
+    share a code. A missing setting matches no other, as ``nan`` does not.
+    """
+    a, b = np.round(np.asarray(first, dtype=float), 6), np.round(np.asarray(second, dtype=float), 6)
+    levels = np.unique(np.concatenate([a.ravel(), b.ravel(), -b.ravel()]))
+    targets = np.where(np.isnan(a), -1, np.searchsorted(levels, a))
+    columns = np.stack([np.searchsorted(levels, b.T), np.searchsorted(levels, -b.T)], axis=1)
+    return targets, np.where(np.isnan(b.T)[:, None, :], -2, columns)
+
+
+def _sorted_runs(codes: np.ndarray) -> np.ndarray:
+    """Return the runs (rows) in lexical order: two designs have the same runs when these are equal."""
+    return codes[np.lexsort(codes.T[::-1])]
 
 
 def same_design(first: np.ndarray, second: np.ndarray) -> bool:
@@ -455,7 +484,26 @@ def same_design(first: np.ndarray, second: np.ndarray) -> bool:
     first, second = np.asarray(first, dtype=float), np.asarray(second, dtype=float)
     if first.shape != second.shape or np.isnan(first).any() or np.isnan(second).any():
         return False
-    return relabelling(first, second) is not None
+    return _same_high_order_sums(first, second) and relabelling(first, second) is not None
+
+
+def _same_high_order_sums(first: np.ndarray, second: np.ndarray) -> bool:
+    """Say whether the sizes of the sums of products of five or more columns agree, sorted, as they do for one design.
+
+    :func:`fingerprint` stops at four columns, so two fractions that differ only in a longer word share it,
+    and the search for a relabelling of one into the other then tries every assignment before it fails.
+    Past :data:`MOST_SUBSETS` sets of columns this says ``True``, and the search decides.
+    """
+    k = first.shape[1]
+    orders = range(5, k + 1)
+    if sum(math.comb(k, order) for order in orders) > MOST_SUBSETS:
+        return True
+    a, b = np.round(first, 6), np.round(second, 6)
+    for order in orders:
+        one, other = (np.sort(np.abs(_product_sums(x, order))) for x in (a, b))
+        if not np.allclose(one, other, rtol=1e-9, atol=1e-9 * max(1.0, float(one.max(initial=0.0)))):
+            return False
+    return True
 
 
 def fingerprint(coded: np.ndarray) -> str | None:
@@ -492,12 +540,18 @@ def fingerprint(coded: np.ndarray) -> str | None:
     for order in range(1, min(k, 4) + 1):
         if math.comb(k, order) > MOST_SUBSETS:
             break
-        sums = (np.prod(x[:, list(s)], axis=1).sum() for s in itertools.combinations(range(k), order))
-        parts.append(sorted(round(abs(float(v)), 4) for v in sums))
-    for order in range(1, min(k, 2) + 1):
-        sums = (np.prod(x[:, list(s)] ** 2, axis=1).sum() for s in itertools.combinations(range(k), order))
-        parts.append(sorted(round(float(v), 4) for v in sums))
+        parts.append(sorted(round(abs(v), 4) for v in _product_sums(x, order)))
+    parts.extend(sorted(round(v, 4) for v in _product_sums(x**2, order)) for order in range(1, min(k, 2) + 1))
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def _product_sums(x: np.ndarray, order: int) -> list[float]:
+    """Return, for every set of ``order`` columns, the sum over the runs of the product of their settings."""
+    subsets = np.array(list(itertools.combinations(range(x.shape[1]), order)), dtype=int)
+    sums: list[float] = []
+    for start in range(0, len(subsets), 2048):  # a few MB at a time
+        sums += np.prod(x.T[subsets[start : start + 2048]], axis=1).sum(axis=1).tolist()
+    return sums
 
 
 def design_classes(designs: dict[str, np.ndarray]) -> dict[str, str]:

@@ -216,6 +216,26 @@ def test_two_fractions_of_different_resolution_are_not_the_same_design():
     assert not same_design(four, three)
 
 
+def test_fractions_that_differ_only_in_a_long_word_are_told_apart_without_a_search(monkeypatch):
+    """I = ABCDEF and I = ABCDE share every sum of up to four columns, so they share a fingerprint (#1681).
+
+    The sums of five or six columns differ, and say so before the search for a relabelling, which would
+    otherwise try every assignment of the six columns and their signs.
+    """
+    six = coded("fractional_factorial", 6, generators=["F=ABCDE"], n_center_points=0)
+    five = coded("fractional_factorial", 6, generators=["F=ABCD"], n_center_points=0)
+    assert fingerprint(six) == fingerprint(five)
+    monkeypatch.setattr(design_measures, "relabelling", lambda *_, **__: pytest.fail("searched"))
+    assert not same_design(six, five)
+
+
+def test_the_relabelling_ignores_a_gap_in_a_column_it_does_not_use():
+    array = coded("plackett_burman", 7, n_center_points=0)
+    array[0, 6] = np.nan
+    assert relabelling(array[:, [4, 1]], array) is not None
+    assert relabelling(array[:, [6]], array) is None
+
+
 def test_designs_of_other_sizes_or_with_a_gap_are_not_the_same_design():
     assert not same_design(SQUARE, SQUARE[:3])
     assert not same_design(SQUARE, np.array([[-1, -1], [1, -1], [-1, 1], [1, np.nan]]))
