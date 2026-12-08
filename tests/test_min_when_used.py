@@ -158,6 +158,23 @@ class TestDesigns:
         amounts = result.design_actual[flat].to_numpy(dtype=float)
         assert amounts.reshape(30, 5, 3).sum(axis=2).min() >= 5 - 1e-6  # every bucket is represented
 
+    @pytest.mark.parametrize("design_type", ["sobol", "halton"])
+    def test_a_sequence_leaves_a_factor_out_as_often_as_it_uses_it(self, design_type: str) -> None:
+        """Mapped straight onto the box, no point of the sequence sat at 0, so no run left a factor out (#1259)."""
+        runs = generate_design(FACTORS, design_type=design_type, budget=16, random_state=1).design_actual
+        assert list((runs[["A", "B"]] == 0).sum()) == [8, 8]
+        assert (runs["A"].between(5, 50) | (runs["A"] == 0)).all()
+        assert (runs["B"].between(30, 50) | (runs["B"] == 0)).all()
+
+    @pytest.mark.parametrize("design_type", ["sobol", "halton"])
+    def test_a_sequence_keeps_a_limit_on_how_many_factors_are_used(self, design_type: str) -> None:
+        ruled = generate_design(
+            FACTORS, design_type=design_type, budget=16, constraints=["count_nonzero(A, B) <= 1"], random_state=1
+        ).design_actual
+        used = (ruled[["A", "B"]] > 0).sum(axis=1)
+        assert used.max() == 1
+        assert used.min() == 0
+
 
 class TestRegion:
     def test_a_trace_is_outside_the_region(self) -> None:

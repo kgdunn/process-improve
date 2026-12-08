@@ -30,7 +30,9 @@ Eleven methods, in two groups:
 
   - ``"sobol"`` and ``"halton"``: scrambled low-discrepancy sequences. In a
     constrained region the sequence is mapped to the region (onto the simplex for a
-    mixture) and its infeasible points are skipped, keeping the order of the rest.
+    mixture) and its infeasible points are skipped, keeping the order of the rest. A
+    factor with a ``min_when_used``, or one a ``count_nonzero`` limit counts, is left out
+    for the lower half of its axis, so in about half the runs before the constraints act.
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
     smallest distance between runs.
@@ -197,6 +199,19 @@ def _to_simplex(u: np.ndarray) -> np.ndarray:
     return np.diff(edges, axis=1)
 
 
+def _to_box(u: np.ndarray, region: DesignRegion) -> np.ndarray:
+    """Map points of the unit cube to coded units, a factor that can be left out at -1 for the lower half of its axis.
+
+    The upper half spreads that factor from its minimum to its high end, so it is left out
+    as often as it is used, the measure :meth:`DesignRegion.sample` draws from. Mapped
+    straight, no point sat at 0 and the design never left a factor out (#1259).
+    """
+    x = 2.0 * u - 1.0
+    for j, minimum in region.gaps if region.kind == "box" else []:
+        x[:, j] = np.where(x[:, j] > 0.0, minimum + (1.0 - minimum) * x[:, j], -1.0)
+    return x
+
+
 def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.random.Generator) -> np.ndarray:
     """Return the first ``n`` feasible points of a scrambled Sobol or Halton sequence mapped onto the region.
 
@@ -217,7 +232,7 @@ def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.rando
                 "sequence. Use method='maximin', which samples the region directly."
             )
         u = engine.random_base2(int(np.log2(size))) if method == "sobol" else engine.random(size)
-        points = low + (1.0 - low.sum()) * _to_simplex(u) if region.kind == "mixture" else 2.0 * u - 1.0
+        points = low + (1.0 - low.sum()) * _to_simplex(u) if region.kind == "mixture" else _to_box(u, region)
         kept.append(points[region.feasible(points)])
         size = engine.num_generated  # double the total each round
     return np.vstack(kept)[:n]
