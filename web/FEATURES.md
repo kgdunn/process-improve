@@ -1374,6 +1374,9 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
+    when it failed. The review reads as blocks one under the other, each as wide as the page: only
+    a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
     The last part, folded away until you open it or follow the link to it, gives the commands
     that run the reviewer on your own computer with the assistant you choose; the instruction
     names the file you chose in the form, when you chose one. The app does not

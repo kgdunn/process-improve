@@ -197,6 +197,46 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.asked == []
 
 
+#: What of the framed review could hold a swipe on a phone: whether the framed page can scroll, each part that is wider
+#: than the frame outside a table of runs, and each box that scrolls sideways.
+HOLDS = """() => {
+  const inside = document.getElementById('report').contentDocument;
+  const parts = [...inside.querySelectorAll('body *')];
+  const edge = inside.documentElement.clientWidth + 0.5;
+  return {
+    page: inside.documentElement.style.overflow,
+    wide: parts.filter((el) => !el.closest('.scroll') && el.getBoundingClientRect().right > edge)
+      .map((el) => el.tagName),
+    scroll: parts.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible')
+      .map((el) => el.className || el.tagName),
+  };
+}"""
+
+
+def test_on_a_phone_a_swipe_on_the_review_moves_the_page(page, example) -> None:
+    """The framed review never scrolls, nothing in it is wider than it, and only a table of runs scrolls sideways."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    shown(page)
+    page.wait_for_function("document.getElementById('report').contentDocument?.querySelector('h1')")
+    held = page.evaluate(HOLDS)
+    assert held["page"] == "hidden", "a frame that could scroll holds the swipe that was meant for the page"
+    assert held["wide"] == []
+    assert set(held["scroll"]) <= {"scroll", "PRE"}, "a table of runs, and the lines of the Python code"
+    assert page.frame_locator("#report").locator("table").count() == len(example["review"]["reading"]["datasets"])
+
+
+def test_a_row_of_the_calculations_is_shaded_by_how_its_call_stands(page) -> None:
+    """Green once it is done, ochre while it runs, red when it failed; a call that waits or was refused has none."""
+    shown(page)
+    page.wait_for_selector("#steps tr[data-state=ok]")
+    rows = "document.querySelectorAll('#steps tbody tr')"
+    page.evaluate(f"{rows}.forEach((row, n) => {{ row.dataset.state = ['ok', 'running', 'crashed', 'refused'][n]; }})")
+    page.wait_for_timeout(300)  # the shade fades in
+    shades = page.evaluate(f"Array.from({rows}, (row) => getComputedStyle(row).backgroundColor)")
+    assert len(set(shades)) == 4, "each state has its own shade"
+    assert shades[3] == "rgba(0, 0, 0, 0)", "a call that was refused has none: nothing failed"
+
+
 def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site) -> None:
     assert page.is_visible("#yourself-title"), "its heading is on the page, and opens it"
     assert page.is_hidden("#yourself pre"), "the rest is folded away: most readers send a report in"

@@ -168,7 +168,8 @@ const watching = [];
  * from a document cannot act on this page whatever it holds. The page's own script is taken out before the frame
  * gets it, with the button it served, since the page's button copies; a link to a study opens in a new tab. Once
  * drawn, the frame is as tall as the review, so the page scrolls and the frame does not, and it follows the page's
- * color mode.
+ * color mode. The framed page is told that it never scrolls: on a phone a frame that could scroll holds a swipe
+ * that was meant for the page.
  */
 function frameReview(html) {
   const frame = $("report");
@@ -176,6 +177,7 @@ function frameReview(html) {
   const review = new DOMParser().parseFromString(html, "text/html");
   for (const dead of review.querySelectorAll("script, #copy, #copied")) dead.remove();
   for (const link of review.querySelectorAll('a[href^="https:"]')) link.setAttribute("target", "_blank");
+  review.documentElement.style.overflow = "hidden";
   frame.addEventListener(
     "load",
     () => {
