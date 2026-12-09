@@ -61,6 +61,11 @@ if TYPE_CHECKING:
     from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
     from process_improve.experiments.life_test_analysis import analyze_life_test
     from process_improve.experiments.marginal_means import marginal_means_prediction
+    from process_improve.experiments.mixture_conversions import (
+        project_mixture,
+        proportions_to_ratios,
+        ratios_to_proportions,
+    )
     from process_improve.experiments.model_comparison import compare_models, compare_to_values, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
     from process_improve.experiments.msa import gauge_rr_intervals, msa_design
@@ -173,6 +178,7 @@ _WHERE = {
     "least_squares_means": ("Comparisons", "least_squares_means"),
     "life_test_analysis": ("analyze_life_test",),
     "marginal_means": ("marginal_means_prediction",),
+    "mixture_conversions": ("project_mixture", "proportions_to_ratios", "ratios_to_proportions"),
     "model_comparison": ("compare_models", "compare_to_values", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
     "msa": ("gauge_rr_intervals", "msa_design"),
@@ -357,6 +363,9 @@ __all__ = [
     "pooled_pure_error",
     "popcorn",
     "predict",
+    "project_mixture",
+    "proportions_to_ratios",
+    "ratios_to_proportions",
     "read_run_sheet",
     "recommend_next_step",
     "recommend_strategy",
