@@ -8966,17 +8966,25 @@ function failedLimitPart(proposed) {
     const add = el("button", "button", "Add this limit");
     add.type = "button";
     add.id = "add-failed-limit";
-    add.onclick = () => addFailedLimit(proposed.constraints);
+    add.onclick = () => addFailedLimit(proposed);
     part.append(add);
   }
   return [part];
 }
 
-/** Add a limit to the study on the page: to its run sheet's specification and to the limits in Plan, which stay in step. */
-async function addFailedLimit(constraints) {
-  state.design = { ...state.design, spec: { ...state.design.spec, constraints } };
-  setLimits(constraints);
-  state.planKey = planKey(); // the run sheet now holds the limit, so the plan has not changed since it was made
+/**
+ * Add the limit proposed to the study on the page: to its run sheet's specification and to the limits in Plan. Only the
+ * new limit is added, so a note edited in Plan since stays as it is. A plan that has not changed since the run sheet
+ * was made stays in step with it; one that has changed stays marked as changed.
+ */
+async function addFailedLimit(proposed) {
+  const added = proposed.constraints.at(-1);
+  const stale = planIsStale();
+  const stored = state.design.spec.constraints ?? [];
+  state.design = { ...state.design, spec: { ...state.design.spec, constraints: [...stored, added] } };
+  const { type: _, ...typed } = added;
+  setLimits([...currentLimits(), typed]);
+  if (!stale) state.planKey = planKey();
   renderStudyBar();
   scheduleSave();
   await analyseRuns();

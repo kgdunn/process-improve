@@ -387,6 +387,54 @@ def test_runs_for_the_model_leave_out_the_runs_that_failed_and_keep_to_the_limit
     assert before == sheet["rows"], "the runs before, the failed ones too, keep their cells"
 
 
+def keeps(expression: str, sheet: dict, row: list) -> bool:
+    """Say whether a limit, in the factors' names, keeps a run of the run sheet."""
+    names = [f["name"] for f in sheet["spec"]["factors"]]
+    return bool(eval(expression, {}, {n: row[sheet["columns"].index(n)] for n in names}))  # noqa: S307
+
+
+@pytest.mark.parametrize("out", [lambda run: run["A"] > 1.2, lambda run: run["A"] > 0 and run["B"] > 0])
+def test_a_star_run_past_the_ranges_is_cut_off_too(api, out):
+    """A rotatable design's star runs lie past the ranges: a failure there, or at a corner beside them, gets a limit."""
+    ccd = make(api, design_type="ccd", factors=factors_named("A", "B"), alpha="rotatable", n_center_points=1)
+    sheet = failed(ccd, out)
+    limit = api.ok("api_next_runs", sheet)["failed_limit"]["expression"]
+    assert all(keeps(limit, sheet, row) is (row[-1] != "failed") for row in sheet["rows"])
+
+
+def test_a_run_set_aside_was_made_and_the_limit_keeps_it(api):
+    """Run (1, 1, 1) failed and run (1, 1, -1) is set aside: it was made, so the limit must not rule it out."""
+    sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0 and run["C"] > 0)
+    names = sheet["columns"]
+    aside = next(
+        r for r in sheet["rows"] if (r[names.index("A")], r[names.index("B")], r[names.index("C")]) == (1, 1, -1)
+    )
+    sheet["responses"][sheet["rows"].index(aside)] = None  # the page holds a set-aside run's result back
+    proposed = api.ok("api_next_runs", {**sheet, "set_aside": [aside[1]]})["failed_limit"]
+    assert eval(proposed["expression"], {}, {"A": 1, "B": 1, "C": -1})  # noqa: S307
+    assert not eval(proposed["expression"], {}, {"A": 1, "B": 1, "C": 1})  # noqa: S307
+
+
+def test_limits_that_leave_too_little_room_offer_no_runs_for_the_model(api):
+    """The runs for the model cannot fit inside the limits: the next step offers none, and adding them is refused."""
+    half = make(api, design_type="fractional_factorial", factors=factors_named(*"ABC"), n_center_points=0,
+                resolution=3, aim="interactions")  # fmt: skip
+    sheet = {**held_of(half), "responses": [10.0, 12.0, 11.0, 14.0]}
+    tight = {**sheet, "spec": {**sheet["spec"], "constraints": [{"expression": "A + B + C <= -2.5", "type": "linear"}]}}
+    assert "optimal" not in {o["kind"] for o in api.ok("api_next_runs", tight)["offers"]}
+    assert "room enough inside your limits" in api.error("api_add_runs", {**tight, "kind": "optimal"})
+
+
+def test_when_every_run_failed_only_a_run_of_ones_own_is_added(api):
+    sheet = failed(make(api, design_type="full_factorial", factors=factors_named("A", "B"), n_center_points=0),
+                   lambda _run: True)  # fmt: skip
+    assert api.ok("api_next_runs", sheet)["offers"] == []
+    refused = api.error("api_add_runs", {**sheet, "kind": "optimal"})
+    assert refused == "Every run of the design failed, so no runs can be chosen from them."
+    own = api.ok("api_add_runs", {**sheet, "kind": "own", "settings": {"A": 0, "B": 0}})
+    assert own["added"] == 1
+
+
 def test_learn_names_the_runs_that_failed_apart_from_the_runs_still_to_do(api):
     sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
     orders = [row[1] for row in sheet["rows"] if row[-1] == "failed"]

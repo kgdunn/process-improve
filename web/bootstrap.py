@@ -12415,7 +12415,7 @@ def next_runs(request: dict) -> dict:
         return nothing | {"notes": [WHOLE_PLOT_EXTENSIONS]}
     recommendation, waiting = _recommended(request, spec)
     offers, notes = [], []
-    for kind in EXTENSIONS:
+    for kind in EXTENSIONS if design is not None else ():
         made = _extension(spec, design, kind)
         if made is None:
             continue
@@ -12444,23 +12444,33 @@ def _failed_limit(request: dict, spec: dict) -> dict[str, Any] | None:
     that failed, or the study has no numeric factor.
     """
     runs = _runs_frame(request, spec)
-    runs = runs[~(_confirming(runs) | _on_path(runs))]
+    runs = runs[~(_confirming(runs) | _on_path(runs))].reset_index(drop=True)
     failed = _failed(runs)
     measured = [r["name"] for r in _responses(spec) if r["name"] in runs.columns]
-    done = runs[measured].notna().any(axis=1) & ~failed
+    # A run set aside was made: the page holds its result back from the fit, not from the runs that can be run.
+    aside = runs[RUN_ORDER].isin(request.get("set_aside") or []) if RUN_ORDER in runs else False
+    done = (runs[measured].notna().any(axis=1) | aside) & ~failed
     factors = _factors(spec)
     numeric = [f for f in factors if f.type != "categorical"]
     if not failed.any() or not done.any() or not numeric:
         return None
-    if not _within_limits(spec, _coded(runs[failed], spec["factors"]).to_numpy(dtype=float)).any():
-        return None  # the limits rule them out already, as once the reader adds the one proposed
+    # A run the study's limits rule out already needs no new one, as once the reader adds the one proposed.
+    failed[failed] = _within_limits(spec, _coded(runs[failed], spec["factors"]).to_numpy(dtype=float))
+    if not failed.any():
+        return None
     order = runs.loc[failed, RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else []
     limits = spec.get("constraints") or []
     if len(limits) >= MAX_CONSTRAINTS:
         return {"runs": order, "problem": f"A study can have at most {MAX_CONSTRAINTS} limits on its settings."}
     actual = runs[[f.name for f in numeric]].to_numpy(dtype=float)
+    used = actual[(failed | done).to_numpy()]
+    # A run past the ranges (a star run, a run that left the plan) is cut on ranges that reach it.
+    reach = [
+        f.model_copy(update={"low": min(f.low, low), "high": max(f.high, high)})
+        for f, low, high in zip(numeric, used.min(axis=0), used.max(axis=0), strict=True)
+    ]
     try:
-        constraint = separating_constraint(numeric, actual[failed.to_numpy()], actual[done.to_numpy()])
+        constraint = separating_constraint(reach, actual[failed.to_numpy()], actual[done.to_numpy()])
     except NotSeparableError:
         return {
             "runs": order,
@@ -12469,8 +12479,10 @@ def _failed_limit(request: dict, spec: dict) -> dict[str, Any] | None:
                 "failed lies between runs that did not, or at their settings. Type a limit in [Plan]."
             ),
         }
-    named = "Run" if len(order) == 1 else "Runs"
-    note = f"{named} {', '.join(map(str, order))} failed"[:NOTE_LENGTH]
+    except ValueError:  # a factor's name cannot be written in a limit, say
+        return {"runs": order, "problem": "No limit can be written for these runs here. Type a limit in [Plan]."}
+    named = f"Run {order[0]}" if len(order) == 1 else f"Runs {', '.join(map(str, order))}" if order else "Runs"
+    note = f"{named} failed"[:NOTE_LENGTH]
     added = [*limits, {"expression": constraint.expression, "note": note}]
     return {
         "runs": order,
@@ -12961,7 +12973,7 @@ def add_runs(request: dict) -> dict:
     }
 
 
-def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any]:
+def _made_for(request: dict, spec: dict, design: pd.DataFrame | None, kind: str) -> dict[str, Any]:
     """Make the runs ``add_runs`` adds of one kind, or refuse, saying why the study cannot take them."""
     if _mixture(spec):
         raise ValueError("A mixture's runs are blends, and the runs [Learn] adds to a design are not.")
@@ -12969,6 +12981,8 @@ def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dic
         raise ValueError(
             "This design sets a factor once for each group of runs, and the runs [Learn] adds are made one by one."
         )
+    if design is None and kind != OWN:  # a run of the reader's own is not chosen from the runs
+        raise ValueError("Every run of the design failed, so no runs can be chosen from them.")
     if kind == RECOMMENDED:
         made = _recommended_runs(request, spec, design)
         if made is None:
@@ -12997,24 +13011,26 @@ EXTENSION_REFUSALS = {
     ),
     "center": "center runs take a two-level design of numeric factors, in no blocks, with no run at the center yet.",
     "optimal": (
-        "runs for the model the study aims to learn take numeric factors, no limits on the settings, and a model the "
-        "design cannot fit yet."
+        "runs for the model the study aims to learn take numeric factors, a model the design cannot fit yet, and "
+        "room enough inside your limits on the settings to fit it."
     ),
     "replicate": "the model leaves enough runs to estimate the noise already.",
 }
 
 
-def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
+def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame | None]:
     """Return the study's checked specification, its whole run sheet, and the runs of its design that did not fail.
 
-    A run that failed was not made, so the runs added to the study are chosen without it.
+    A run that failed was not made, so the runs added to the study are chosen without it. The design's runs are
+    None when every one of them failed.
     """
     spec = _checked_spec(request.get("spec") or {})
     runs = _runs_frame({"columns": request.get("columns"), "rows": request.get("rows")}, spec)
     failed = _failed(runs)
-    if (failed | _confirming(runs) | _on_path(runs)).all() and failed.any():
-        raise ValueError("Every run of the design failed, so no runs can be chosen from them.")
-    return spec, runs, _design_runs(runs[~failed])
+    made = runs[~failed]
+    if failed.any() and (made.empty or (_confirming(made) | _on_path(made)).all()):
+        return spec, runs, None
+    return spec, runs, _design_runs(made)
 
 
 def _last(sheet: pd.DataFrame, column: str) -> int:
@@ -13091,6 +13107,24 @@ def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None
             matrix = np.column_stack([model_matrix(coded, kinds, model), indicators])
             fits[model] = int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
     return next((m for m in reversed(MODELS) if fits.get(m)), MODELS[0])
+
+
+def _optimal_runs(frame: pd.DataFrame, formula: str, n_new: int, region: DesignRegion | None) -> dict[str, Any] | None:
+    """Add ``n_new`` D-optimal runs to ``frame`` for ``formula``; None where the limits leave too little room."""
+    try:
+        with _listening():  # the exchange's own notes are about its budget, which the page sets
+            return augment_design(
+                frame,
+                "add_runs_optimal",
+                target_model=formula,
+                n_additional_runs=n_new,
+                factor_names=list(frame.columns),
+                region=region,
+            )
+    except ValueError:
+        if region is None:
+            raise
+        return None
 
 
 def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | None:  # noqa: C901, PLR0911
@@ -13170,21 +13204,13 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
         aim = (spec.get("aim") or spec["model"]) if len(names) <= MAX_INTERACTION_FACTORS else MODELS[0]
         target = aim if aim in MODEL_WORDS else spec["model"] if spec["model"] in MODEL_WORDS else MODELS[0]
         n_terms, rank = _model_rank(coded, kinds, target)
-        if rank == n_terms:
+        # Where the axial runs fit a quadratic model, they keep the runs on a few levels.
+        if rank == n_terms or (target == "quadratic" and _extension(spec, design, "axial") is not None):
             return None
-        if target == "quadratic" and _extension(spec, design, "axial") is not None:
-            return None  # the axial runs fit it, and keep the runs on a few levels
         formula = _comparison_formula(target, names, []) if target == MAIN_QUADRATIC else target
-        n_new = n_terms - rank + SPARE_RUNS
-        with _listening():  # the exchange's own notes are about its budget, which the page sets
-            result = augment_design(
-                frame,
-                "add_runs_optimal",
-                target_model=formula,
-                n_additional_runs=n_new,
-                factor_names=names,
-                region=_spec_region(spec),
-            )
+        result = _optimal_runs(frame, formula, n_terms - rank + SPARE_RUNS, _spec_region(spec))
+        if result is None:
+            return None
         n_new = len(result["new_runs"])
         out |= {
             "label": f"Add {n_new} runs for the {MODEL_WORDS[target]} model",
