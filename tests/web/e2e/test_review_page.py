@@ -492,14 +492,19 @@ def said_kept(page: Any) -> str:  # noqa: ANN401
     return " ".join(page.inner_text("#kept").split())
 
 
-def assert_the_case(folder: Path, example: dict, sent: str) -> None:
-    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address."""
+def assert_the_case(folder: Path, example: dict, sent: str, made: list[dict]) -> None:
+    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address.
+
+    ``made`` is the calls as the page holds them. What a call gave is compared with that, and not with the stored
+    example: the last digits of a fit differ from one processor to the next, and the example was stored on one.
+    """
     case = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
     assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
     assert case["report.txt"].split() == sent.split()
     trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
-    stored = [(call["id"], call["tool"], call["input"], call["output"]) for call in example["calls"]]
-    assert [(call["id"], call["tool"], call["input"], call["output"]) for call in trace] == stored
+    assert trace == made, "each call as it ran here"
+    asked = [(call["id"], call["tool"], call["input"]) for call in example["calls"]]
+    assert [(call["id"], call["tool"], call["input"]) for call in trace] == asked, "and they are the example's calls"
     assert json.loads(case["review.json"]) == example["review"]
     assert READER not in "".join(case.values())
 
@@ -575,7 +580,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
 
     assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
-    assert_the_case(desk.relay.cases / name, example, sent)
+    assert_the_case(desk.relay.cases / name, example, sent, page.evaluate("window.__review.state.calls"))
 
 
 #: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
