@@ -230,8 +230,8 @@ def _run_effects(
     the same span) when residual degrees of freedom or a prior sigma are available;
     consumers such as the Pareto plot use this to draw effect-level error bars.
     With them comes ``effect_limits``, the limits a chart of effects draws at
-    ``alpha`` (#1679): ``t`` and ``bonferroni`` give each effect's limit, its
-    standard error times the critical value ``t_critical`` (two-sided, at ``alpha``)
+    ``alpha`` (#1679): ``individual`` and ``bonferroni`` give each effect's limit, its
+    standard error times the critical value ``individual_critical`` (two-sided, at ``alpha``)
     or ``bonferroni_critical`` (at ``alpha`` over the ``n_effects`` effects), on the
     ``df`` residual degrees of freedom. With a prior sigma the critical values are
     the normal's and ``df`` is None.
@@ -259,22 +259,22 @@ def _run_effects(
 
 
 def _effect_limits(ols_result: RegressionResultsWrapper, std_errors: dict[str, float], alpha: float) -> dict[str, Any]:
-    """Return the t and Bonferroni limits of a chart of effects: each standard error times a critical value."""
+    """Return the individual and Bonferroni limits of a chart of effects: each standard error times a critical value."""
     known = getattr(ols_result, "prior_sigma", None) is not None  # sigma is not estimated: the normal's quantiles
-    df = None if known else float(ols_result.df_resid)
+    df = None if known else int(ols_result.df_resid)
     n_effects = len(std_errors)
 
     def critical(level: float) -> float:
         return float(stats.norm.ppf(1 - level / 2) if df is None else stats.t.ppf(1 - level / 2, df))
 
-    t_critical, bonferroni_critical = critical(alpha), critical(alpha / max(n_effects, 1))
+    individual_critical, bonferroni_critical = critical(alpha), critical(alpha / max(n_effects, 1))
     return {
         "alpha": alpha,
         "df": df,
         "n_effects": n_effects,
-        "t_critical": t_critical,
+        "individual_critical": individual_critical,
         "bonferroni_critical": bonferroni_critical,
-        "t": {name: t_critical * error for name, error in std_errors.items()},
+        "individual": {name: individual_critical * error for name, error in std_errors.items()},
         "bonferroni": {name: bonferroni_critical * error for name, error in std_errors.items()},
     }
 

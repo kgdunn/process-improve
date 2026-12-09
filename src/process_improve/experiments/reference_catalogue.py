@@ -713,7 +713,7 @@ def _anova_df(out: dict, check: dict, _experiment: dict) -> float:
 
 
 def _percent_of_total(out: dict, check: dict, _experiment: dict) -> float:
-    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total about the mean."""
+    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total of ``r_squared``."""
     return _anova_row(out, check["term"])["percent_of_total"]
 
 
@@ -3762,7 +3762,8 @@ def _fit_check(experiment: dict, check: dict, printed: Any, fits: _Fits) -> tupl
         return _active(out, check)
     if kind not in _FIT_KINDS:
         raise KeyError(f"No check of the kind {kind!r}.")
-    found = float(_FIT_KINDS[kind](out, check, experiment))
+    value = _FIT_KINDS[kind](out, check, experiment)
+    found = math.nan if value is None else float(value)  # no number from the library disagrees with any printed
     found = found**2 if check.get("squared") else found  # a variance, from the standard error read
     found = 1 - found if check.get("complement") else found  # a confidence 1 - p, as some software prints it
     found = math.exp(found) if check.get("exp") else found  # a model of ln(s²) read back as a variance

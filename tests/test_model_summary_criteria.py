@@ -86,6 +86,31 @@ def test_a_saturated_fit_has_neither():
     assert found["press"] is None
 
 
+def test_a_run_of_leverage_one_in_real_units_has_no_press():
+    """A saturated 2^3 in the factors' units: rounding leaves each left-out residual near 0 over near 0."""
+    cube = np.array([[a, b, c] for c in (-1, 1) for b in (-1, 1) for a in (-1, 1)], dtype=float)
+    runs = pd.DataFrame(cube * [25, 0.5, 7.5] + [175, 2.0, 37.5], columns=["Temp", "Press", "Time"])
+    runs["y"] = np.round(np.random.default_rng(0).normal(60, 8, 8), 1)
+    found = analyze_experiment(runs, response_column="y", model="y ~ Temp*Press*Time", analysis_type="coefficients")
+    assert found["model_summary"]["press"] is None
+
+
+@pytest.mark.filterwarnings("ignore")  # the rank and rounded-blend warnings this case raises by design
+def test_an_aliased_term_leaves_a_rounded_mixture_s_percents_as_they_were():
+    """Blends rounded to 3 decimals sum to 1 only after rounding; the alias chain's refit keeps their constant."""
+    blends = np.round([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5], [1 / 3] * 3], 3)
+    half = [[-1, -1, 1], [1, -1, -1], [-1, 1, -1], [1, 1, 1]]  # z3 = z1 z2
+    runs = pd.DataFrame([[*b, *z] for b in blends for z in half], columns=["A", "B", "C", "z1", "z2", "z3"])
+    runs["y"] = runs[["A", "B", "C"]].to_numpy() @ [10, 20, 15] + 2 * runs["z1"]
+    runs["y"] += np.random.default_rng(7).normal(0, 0.5, len(runs))
+    residual = {}
+    for extra in ("", " + z1:z2"):
+        model = f"y ~ A + B + C + z1 + z2 + z3{extra} - 1"
+        table = analyze_experiment(runs, response_column="y", model=model, analysis_type="anova")["anova_table"]
+        residual[extra] = next(row["percent_of_total"] for row in table if row["source"] == "Residual")
+    assert residual[" + z1:z2"] == pytest.approx(residual[""])
+
+
 def test_each_anova_row_gives_its_percent_of_the_total_sum_of_squares():
     table = analyze_experiment(RUNS, response_column="y", model="y ~ A + B + A:B", analysis_type="anova")["anova_table"]
     percent = {row["source"]: row["percent_of_total"] for row in table}
@@ -108,8 +133,8 @@ def test_the_effect_limits_are_the_standard_error_times_the_t_or_bonferroni_valu
     critical = stats.norm.ppf if sigma else lambda q: stats.t.ppf(q, 8)
     assert limits["df"] == (None if sigma else 8)
     assert (limits["alpha"], limits["n_effects"]) == (alpha, 3)
-    assert limits["t_critical"] == pytest.approx(critical(1 - alpha / 2))
+    assert limits["individual_critical"] == pytest.approx(critical(1 - alpha / 2))
     assert limits["bonferroni_critical"] == pytest.approx(critical(1 - alpha / 6))
     for name, error in errors.items():
-        assert limits["t"][name] == pytest.approx(limits["t_critical"] * error)
+        assert limits["individual"][name] == pytest.approx(limits["individual_critical"] * error)
         assert limits["bonferroni"][name] == pytest.approx(limits["bonferroni_critical"] * error)

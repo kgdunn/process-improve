@@ -35,7 +35,6 @@ from process_improve._warnings import user_stacklevel
 # keep working unchanged.
 from process_improve.experiments._analyses._shared import (
     _compute_adequate_precision,
-    _compute_pred_r_squared,
     _no_intercept_note,
     _press_and_deviation,
     _sums_of_squares,
@@ -1335,7 +1334,7 @@ def analyze_experiment(  # noqa: PLR0913
         highest value of its model column: twice the coefficient for a main effect or
         interaction, the coefficient itself for a square such as ``I(A**2)``. With residual
         degrees of freedom or a ``sigma``, the effects have ``effect_std_errors``, and
-        ``effect_limits``: the t and Bonferroni limits at ``significance_level`` for a chart
+        ``effect_limits``: the individual and Bonferroni limits at ``significance_level`` for a chart
         of effects, and the degrees of freedom they use. A model with
         an ``I()`` term that is not a product of whole powers of the factors has no coded
         scale, so its effects and Lenth's method raise ``ValueError`` unless its numeric
@@ -2092,6 +2091,7 @@ def _model_summary(
     """Fit statistics of the fitted model."""
     with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no residual degrees of freedom
         r_squared_adj = float(ols_result.rsquared_adj)
+    press = _press_and_deviation(ols_result)
     return {
         # Report the formula under the caller's response name, not the fitted alias.
         "formula": f"{reported_response} ~{formula.split('~', 1)[1]}",
@@ -2099,13 +2099,13 @@ def _model_summary(
         **transform_info,
         "r_squared": float(ols_result.rsquared),
         "r_squared_adj": r_squared_adj,
-        "r_squared_pred": _compute_pred_r_squared(ols_result),
+        "r_squared_pred": press.pop("r_squared_pred"),
         "adequate_precision": _compute_adequate_precision(ols_result),
         "n_obs": int(ols_result.nobs),
         "df_model": int(ols_result.df_model),
         "df_residual": int(ols_result.df_resid),
         "mse_residual": float(ols_result.mse_resid),
-        **_press_and_deviation(ols_result),
+        **press,
         **_sums_of_squares(ols_result),
         **_fit_criteria(ols_result),
     }
