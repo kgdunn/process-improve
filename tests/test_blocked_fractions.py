@@ -21,7 +21,14 @@ import numpy as np
 import pytest
 
 from process_improve.experiments import Factor, generate_design
-from process_improve.experiments._blocking import _any_clear_words, _tail, block_tails, confounding_blocks
+from process_improve.experiments._blocking import (
+    _any_clear_words,
+    _sets_of_blocks,
+    _tail,
+    block_tails,
+    confounding_blocks,
+    defining_subgroup,
+)
 from process_improve.experiments.trade_off import (
     SearchLimitError,
     _candidate_words,
@@ -273,6 +280,15 @@ def test_eleven_factors_in_64_runs_and_16_blocks_confound_fewer_interactions() -
     assert _chosen(runs, 16) == best
 
 
+def test_fifteen_factors_in_64_runs_and_16_blocks() -> None:
+    """Scored word by word, all 194,580 sets of four alias classes took 100 s; the same best is found at once.
+
+    The fraction of least aberration splits so, with 10 block contrasts that hold a two-factor interaction.
+    """
+    runs = _design("ABCDEFGHJKLMNOP", budget=64).design.iloc[:, 1:].to_numpy(dtype=float)
+    assert _chosen(runs, 16) == (10, [-2] * 10 + [-3] * 5)
+
+
 # --------------------------------------------------------------------------- the design
 def test_five_factors_in_16_runs_and_8_blocks() -> None:
     """The case of the issue: the resolution IV fraction, in eight blocks of a run and its mirror image."""
@@ -358,11 +374,10 @@ def test_a_given_fraction_that_splits_is_no_longer_refused() -> None:
     assert len(design.metadata["blocking"]["confounded_with"]) == 15
 
 
-@pytest.mark.slow
-def test_a_fraction_whose_pool_holds_no_split_is_split_by_the_search_for_any() -> None:
-    """Twelve factors in 64 runs and 32 blocks: the search's pool of alias classes holds no set that splits them.
+def test_a_fraction_of_twelve_factors_in_64_runs_splits_into_32_pairs() -> None:
+    """Every set of blocks is scored, so 32 blocks are found: each a run and its mirror image.
 
-    The search for any split finds one: 32 blocks of a run and its mirror image.
+    Scored word by word, the sets of the longest words held none of them.
     """
     generators = ["G=ABC", "H=ABD", "J=ABE", "K=ABF", "L=ACD", "M=ACE"]
     with warnings.catch_warnings():
@@ -372,6 +387,32 @@ def test_a_fraction_whose_pool_holds_no_split_is_split_by_the_search_for_any() -
     assert runs.groupby("Block").size().tolist() == [2] * 32
     assert (runs.groupby("Block")[list("ABCDEFGHJKLM")].sum() == 0).all().all()
     assert len(design.metadata["blocking"]["confounded_with"]) == 31
+
+
+@pytest.mark.parametrize("n_base", [2, 3, 4, 5])
+def test_the_sets_of_blocks_are_counted_by_the_gaussian_binomial(n_base: int) -> None:
+    """Every set of ``b`` independent columns spans one set of block contrasts: count the distinct spans."""
+    for b in range(1, n_base + 1):
+        spans = {
+            frozenset(group)
+            for combo in itertools.combinations(range(1, 2**n_base), b)
+            if len(group := _span(combo)) == 2**b
+        }
+        assert _sets_of_blocks(n_base, b) == len(spans), (n_base, b)
+
+
+def test_the_search_for_any_split_takes_words_that_leave_the_main_effects_clear() -> None:
+    """It serves where the sets are too many to score; here it is called with every word of a fraction."""
+    generators = ["G=ABC", "H=ABD", "J=ABE", "K=ABF", "L=ACD", "M=ACE"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        runs = _design("ABCDEFGHJKLM", generators=generators).design.iloc[:, 1:].to_numpy(dtype=float)
+    subgroup = [0, *defining_subgroup(runs)]
+    pool = [word for word in range(1, 2**12) if word not in subgroup]
+    words = _any_clear_words(pool, 64, 12, 32, subgroup)
+    contrasts = _span(tuple(words)) - {0}
+    assert len(contrasts) == 31
+    assert min(min((c ^ d).bit_count() for d in subgroup) for c in contrasts) >= 2
 
 
 def test_the_tool_makes_the_design() -> None:
