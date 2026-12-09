@@ -228,7 +228,7 @@ def combination_coverage(
     disallowed : sequence of mapping or str, optional
         Combinations of levels that cannot be run together, each a mapping from factor to level
         or a rule, as in :func:`covering_array`. A combination that no allowed run can hold is not
-        counted.
+        counted, even where a run of ``design`` that holds a disallowed combination holds it.
 
     Returns
     -------
@@ -268,9 +268,13 @@ def combination_coverage(
             f"strength must be a whole number from 1 to the number of factors, {len(names)}. Got {strength!r}."
         )
     coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
-    held = coverage.counts(_numbered(design, names, values, "design")) > 0
+    runs = _numbered(design, names, values, "design")
+    held = coverage.counts(runs) > 0
+    # Only an allowed run shows that an allowed run can hold its combinations: one that only a disallowed
+    # run holds is checked as one no run holds is, whatever number of factors the disallowed one names.
+    shown = coverage.counts(runs[[coverage.allowed(run) for run in runs]]) > 0
     rng = np.random.default_rng(0)
-    for index in np.flatnonzero(coverage.required & ~held) if coverage.disallowed else ():
+    for index in np.flatnonzero(coverage.required & ~shown) if coverage.disallowed else ():
         if coverage.completed(coverage.combination(int(index)), rng) is None:
             coverage.required[index] = False
     return float((held & coverage.required).sum() / coverage.required.sum())

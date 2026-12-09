@@ -517,6 +517,26 @@ def test_coverage_agrees_with_a_count_over_the_full_factorial(seed: int) -> None
     assert combination_coverage(runs, strength, BROWSERS) == pytest.approx(direct)
 
 
+@pytest.mark.parametrize(
+    "disallowed",
+    [
+        [{"b": 2}],
+        ["b == 2"],
+        [{"a": a, "b": 2, "c": c} for a in (0, 1) for c in (0, 1)],
+    ],
+    ids=["one factor", "a rule", "three factors"],
+)
+def test_a_disallowed_run_does_not_count_what_no_allowed_run_can_hold(disallowed: list) -> None:
+    """The run (0, 2, 1) cannot be made; its pairs with b = 2 are not counted, however the cells are written (#1553).
+
+    With b below 2, an allowed run can hold 12 combinations of two levels, 4 for each pair of factors. The runs
+    (0, 0, 0) and (1, 1, 1) hold 6 of them, and the disallowed run adds (a, c) = (0, 1): 7 of 12.
+    """
+    levels = {"a": [0, 1], "b": [0, 1, 2], "c": [0, 1]}
+    runs = pd.DataFrame({"a": [0, 1, 0], "b": [0, 1, 2], "c": [0, 1, 1]})
+    assert combination_coverage(runs, 2, levels, disallowed) == pytest.approx(7 / 12)
+
+
 def test_coverage_takes_columns_that_are_not_text_and_levels_in_any_order() -> None:
     """Column names of any type serve, and ``levels`` may name the factors in another order."""
     runs = pd.DataFrame({0: [0, 0, 1, 1], 1: ["u", "v", "u", "v"]})
