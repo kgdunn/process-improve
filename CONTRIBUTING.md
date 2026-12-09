@@ -390,6 +390,8 @@ The page is read on a phone first, so each screen carries one idea that a reader
   line the class `todo`, or the status line the state `"todo"`, which says it in ochre beside the ochre
   diamond, and give its box `aria-invalid`, which has an ochre edge. Keep red (the class `error`) for what
   went wrong: an analysis that could not run, Python that could not start, a report that did not go.
+  The rows of the review page's calculations are shaded the same way, and green once done: there ochre
+  says a calculation is running.
   `tests/web/page/test_red_is_for_failures.py` counts each line that sets red, so a new one fails until its
   author has chosen.
 

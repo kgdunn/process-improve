@@ -123,7 +123,9 @@ table.bars--close tbody th { white-space: nowrap; }
 table.bars--close .bars__mark { height: 18px; border-radius: 0 3px 3px 0; }
 
 /* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
-   light ground and white on the dark one, and it stays so once it has ended. */
+   light ground and white on the dark one, and it stays so once it has ended. Its shade says where its call
+   stands: ochre while it runs, green once it is done, red when it failed. A call the tool refused, or did not
+   accept, has no shade: nothing failed, and nothing was computed. */
 table.steps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 table.steps th, table.steps td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table.steps th { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
@@ -132,16 +134,20 @@ table.steps .steps__step { width: 3ch; }
 table.steps .steps__started, table.steps .steps__state, table.steps .steps__tool { white-space: nowrap; }
 table.steps code { font-size: 0.9em; overflow-wrap: anywhere; }
 .steps__settings { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
-table.steps tbody tr { color: var(--fg); transition: color 0.2s ease; }
+table.steps tbody tr { color: var(--fg); transition: color 0.2s ease, background-color 0.2s ease; }
 table.steps tbody tr[data-state="waiting"] { color: var(--muted); }
 table.steps tbody tr[data-state="waiting"] code { color: inherit; }
-table.steps tbody tr[data-state="running"] { box-shadow: inset 3px 0 0 var(--accent); }
+table.steps tbody tr[data-state="running"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent); box-shadow: inset 3px 0 0 var(--warn);
+}
+table.steps tbody tr[data-state="ok"] { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+table.steps tbody tr[data-state="crashed"] { background: color-mix(in srgb, var(--error) 14%, transparent); }
 
-/* How a call ended is a word with a mark before it, so the color is not the only sign. */
+/* How a call ended is a word with a mark before it, so neither the shade nor the color is the only sign. */
 .steps__state::before { content: "○"; display: inline-block; width: 1.3em; }
 tr[data-state="running"] .steps__state::before {
   content: ""; width: 0.7em; height: 0.7em; margin-right: 0.45em; border: 2px solid var(--line);
-  border-top-color: var(--accent); border-radius: 50%; animation: review-turn 0.9s linear infinite;
+  border-top-color: var(--warn); border-radius: 50%; animation: review-turn 0.9s linear infinite;
 }
 tr[data-state="ok"] .steps__state::before { content: "✓"; color: var(--ok); }
 tr[data-state="refused"] .steps__state::before, tr[data-state="invalid"] .steps__state::before { content: "–"; }
