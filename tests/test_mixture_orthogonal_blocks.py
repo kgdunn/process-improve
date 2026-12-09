@@ -140,9 +140,35 @@ def test_named_components() -> None:
     assert design.columns.tolist() == ["flour", "water", "yeast", "Block"]
 
 
+@pytest.mark.slow  # the search for four components takes about 3 s
+def test_the_search_for_the_common_run_finds_a_pure_component_for_four_components() -> None:
+    """With the levels searched again, a pure component as the common run gives |X'X| about 10% larger."""
+    found = orthogonal_mixture_blocks(4, common_run="search")
+    np.testing.assert_allclose(found["common_run"], [1, 0, 0, 0])
+    np.testing.assert_allclose(found["levels"], [0, 0, (5 - 5**0.5) / 10, (5 + 5**0.5) / 10], atol=5e-5)
+    assert found["determinant"] == pytest.approx(1.358954e-6, rel=1e-5)
+    assert blocks_orthogonal(found["design"], "Block")
+
+
+def test_the_search_keeps_the_centroid_for_three_components() -> None:
+    searched = orthogonal_mixture_blocks(3, common_run="search")
+    np.testing.assert_allclose(searched["common_run"], [1 / 3] * 3)
+    assert searched["determinant"] == pytest.approx(orthogonal_mixture_blocks(3)["determinant"], rel=1e-9)
+
+
+@pytest.mark.parametrize("levels", [[0.0, 0.168, 0.832], [0.1, 0.2, 0.7]])
+def test_no_common_run_of_a_grid_beats_the_one_searched_for_given_levels(levels: list) -> None:
+    found = orthogonal_mixture_blocks(3, levels=levels, common_run="search")
+    np.testing.assert_allclose(found["levels"], levels)
+    grid = [np.array([i, j, 10 - i - j]) / 10 for i in range(11) for j in range(11 - i)]
+    best = max(orthogonal_mixture_blocks(3, levels=levels, common_run=run)["determinant"] for run in grid)
+    assert found["determinant"] >= best * (1 - 1e-9)
+
+
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
+        ({"n_components": 3, "common_run": "best"}, "common_run must be 3 proportions adding to 1, 'search' or None"),
         ({"n_components": 2}, "3 or 4 components"),
         ({"n_components": 5}, "3 or 4 components"),
         ({"n_components": True}, "3 or 4 components"),
