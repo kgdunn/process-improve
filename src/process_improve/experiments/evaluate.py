@@ -1137,15 +1137,17 @@ def _model_for_region(
 ) -> str | None:
     """Return the model to evaluate the design with: a mixture's model by its Scheffé name or as its formula.
 
-    A model given as a formula, or a name written out as one (a mixture-process model), is held to
-    ``settings.max_formula_terms`` (SEC-19), as ``lm`` holds the model it fits.
+    A model name written out here as a formula (a mixture-process model) is held to ``settings.max_formula_terms``
+    (SEC-19): the caller did not see its terms, so the ``evaluate_design`` tool's check of the model it was given
+    cannot count them. A formula the caller wrote is the caller's: the tool checks it, and a library caller may
+    evaluate a design under a larger model (the full second-order model of 19 factors has 196 terms).
     """
     given = model
     if isinstance(region, DesignRegion) and region.kind == "mixture":
         model = _mixture_model(model, design_matrix, region)
     elif isinstance(region, DesignRegion) and region.kind == "mixture_process":
         model = _mixture_process_formula(model, design_matrix, region)
-    if given is not None and model not in _NAMED_MODELS:
+    if given is not None and model != given and model not in _NAMED_MODELS:
         check_term_count(_model_rhs(design_df, model, factor_names))
     return model
 
