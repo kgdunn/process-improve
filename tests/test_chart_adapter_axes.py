@@ -13,7 +13,7 @@ import pytest
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments.visualization.plots.registry import create_plot
-from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter, _grid_labels, _round_out
+from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter, _grid_labels, _grid_place, _round_out
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
 from process_improve.visualization.colors import CANNOT_RUN_FILL, ECHARTS_VISUAL_MAP_COLORS
 from process_improve.visualization.spec import (
@@ -397,6 +397,28 @@ class TestGridPlaces:
         assert option["yAxis"]["data"] == ["10", "20", "40"]
         assert option["series"][0]["data"][0] == ["A", 0, 0.0]
         assert option["series"][1]["data"] == [["B", 1.5]]
+
+    def test_a_second_grid_on_other_points_is_placed_on_the_first(self) -> None:
+        """Lines over part of a shaded grid: the cell at x = 5 of the lines is at the shaded grid's x = 5."""
+        lines = self._heatmap([4, 5, 6], [4, 5, 6], contours={"coloring": "lines", "start": 0.5, "end": 8.5})
+        lines = LayerSpec(mark=MarkType.contour, data=[], style=lines.style)
+        option = _echarts(self._heatmap(list(range(11)), list(range(11))), lines)
+        assert {(x, y) for x, y, _ in option["series"][1]["data"]} <= {
+            (float(x), float(y)) for x in (4, 5, 6) for y in (4, 5, 6)
+        }
+        assert option["series"][1]["data"], "the lines are drawn"
+        assert option["series"][0]["data"][12][:2] == [1, 1], "the first grid keeps its indices"
+
+    @pytest.mark.parametrize(
+        ("value", "grid", "place"),
+        [(4, [1, 2, 3, 3], 3.0), (0, [1, 1, 2, 3], 0.0), (4, [3, 3, 2, 1], 0.0), (2, [1, 2, 2, 3], 1.0)],
+    )
+    def test_a_point_given_twice_at_an_end_puts_a_value_beyond_it_at_the_edge(self, value, grid, place) -> None:
+        assert _grid_place(value, grid) == place
+
+    def test_numpy_numbers_are_placed(self) -> None:
+        assert _grid_place(np.float32(1.5), [1, 2]) == 0.5
+        assert _grid_place(np.int64(2), [1, 2, 3]) == 1.0
 
     def test_a_contour_of_far_too_many_levels_stops_at_plotly_s_limit(self) -> None:
         contour = self._heatmap(

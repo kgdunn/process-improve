@@ -728,7 +728,7 @@ class Surface3DPlot(BasePlot):
 
     Same computation as :class:`ContourPlot` but rendered as an
     interactive 3D surface. With a ``region`` that has limits on the settings,
-    the surface is ``NaN`` (not drawn) over the settings that cannot be run.
+    the surface is ``None`` (null in JSON, not drawn) over the settings that cannot be run.
 
     With ``design_data``, the runs on the slice drawn are points at their measured
     response (``response_column``), on the scale the model was fitted on, so a run's

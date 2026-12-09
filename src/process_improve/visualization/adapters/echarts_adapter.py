@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -249,6 +250,11 @@ class EChartsAdapter(AbstractAdapter):
             }
         # shortcut: ECharts rounds a place on a category axis to a whole category, so a run or a line is drawn
         # at the grid's nearest point, at most half a step away; draw on value axes if a grid is ever coarse.
+        # Each grid layer, and no other, is drawn as one heatmap series, in the layers' order.
+        grids_drawn = [series for series in option["series"] if series["type"] == "heatmap"]
+        grid_layers = [layer for layer in layers if layer.mark in (MarkType.heatmap, MarkType.contour)]
+        for layer, series in zip(grid_layers, grids_drawn, strict=True):
+            _onto_first_grid(series, layer.style, numbers)
         for series in option["series"]:
             _onto_grid(series, *numbers)
         if all(numbers):
@@ -1072,9 +1078,26 @@ def _grid_place(value: Any, grid: list[float] | None) -> Any:  # noqa: ANN401
         points, places = points[::-1], places[::-1]
     inner = int(np.clip(np.searchsorted(points, value) - 1, 0, len(points) - 2))
     step = points[inner + 1] - points[inner]
-    if step == 0:  # a grid point given twice: its first place
-        return float(places[inner])
+    if step == 0:  # a grid point given twice at an end: the edge, on the side the value is
+        return float(places[inner + 1] if value > points[inner] else places[inner])
     return round(float(places[inner] + (value - points[inner]) / step * (places[inner + 1] - places[inner])), 3)
+
+
+def _onto_first_grid(series: dict[str, Any], style: dict[str, Any], numbers: list[list[float] | None]) -> None:
+    """Move a grid's cells from the indices of its own grid of numbers to their places on the panel's first grid.
+
+    A second grid on other points (a contour's lines over part of a shaded grid) would otherwise be drawn at the
+    first grid's points with its indices.
+    """
+    own = [list(style.get("x_grid", [])), list(style.get("y_grid", []))]
+    moved = [
+        grid if first is not None and grid != first and len(_numbers(grid)) == len(grid) else None
+        for grid, first in zip(own, numbers, strict=True)
+    ]
+    for cell in series["data"] if any(moved) else []:
+        for axis, (grid, first) in enumerate(zip(moved, numbers, strict=True)):
+            if grid is not None:
+                cell[axis] = _grid_place(grid[cell[axis]], first)
 
 
 def _onto_grid(series: dict[str, Any], x_grid: list[float] | None, y_grid: list[float] | None) -> None:
@@ -1103,7 +1126,7 @@ def _onto_grid(series: dict[str, Any], x_grid: list[float] | None, y_grid: list[
 
 def _numbers(values: Any) -> list[float]:  # noqa: ANN401
     """Return the finite numbers among ``values``, leaving out None, text and NaN."""
-    return [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    return [float(v) for v in values if isinstance(v, Real) and not isinstance(v, bool) and math.isfinite(v)]
 
 
 def _on_axis(panel: PanelSpec, axis: str, *, second: bool = False) -> list[LayerSpec]:
