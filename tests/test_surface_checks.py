@@ -21,6 +21,7 @@ from scipy import stats
 from process_improve.experiments import (
     Factor,
     analyze_experiment,
+    curvature_contrast,
     fit_canonical_form,
     generate_design,
     optimize_responses,
@@ -146,6 +147,72 @@ def _composite_of(response: Callable[[float, float], float]) -> pd.DataFrame:
     a = math.sqrt(2)
     points = [(-1, -1), (1, -1), (-1, 1), (1, 1), (-a, 0), (a, 0), (0, -a), (0, a), (0, 0), (0, 0)]
     return pd.DataFrame([(x, z, response(x, z)) for x, z in points], columns=["a", "b", "y"])
+
+
+#: Box and Draper, Table 13.7: a composite design in two blocks, the 2^2 twice with one center run, then the axial
+#: runs at alpha = 2 with five center runs. The response was made from a known surface plus error.
+_TWO_BLOCKS = pd.DataFrame(
+    [
+        (1, -1, -1, 37.5), (1, -1, -1, 38.3), (1, 1, -1, 34.7), (1, 1, -1, 35.1), (1, -1, 1, 27.7), (1, -1, 1, 29.2),
+        (1, 1, 1, 12.2), (1, 1, 1, 11.4), (1, 0, 0, 30.1), (2, -2, 0, 30.2), (2, 2, 0, 16.1), (2, 0, -2, 31.4),
+        (2, 0, 2, 16.7), (2, 0, 0, 30.5), (2, 0, 0, 29.9), (2, 0, 0, 29.9), (2, 0, 0, 29.8), (2, 0, 0, 30.2),
+    ],
+    columns=["Block", "x1", "x2", "y"],
+)  # fmt: skip
+
+
+class TestCurvatureContrast:
+    def test_box_and_draper_s_contrast_and_its_standard_deviation(self) -> None:
+        """(13.8.26) to (13.8.29): c2 - c2' = 1.3925, with a standard deviation of 0.7520 at their s^2 = 0.457."""
+        out = curvature_contrast(_TWO_BLOCKS, "y", ["x1", "x2"], sigma=math.sqrt(0.457))
+        assert out["cube_curvature"] == pytest.approx(28.2625 - 30.1)
+        assert out["star_curvature"] == pytest.approx(2 / 4 * (23.6 - 30.06))
+        assert out["contrast"] == pytest.approx(1.3925)
+        assert out["std_error"] == pytest.approx(0.7520, abs=5e-5)
+        assert (out["alpha"], out["sigma_df"]) == (2.0, None)
+
+    def test_by_default_the_noise_is_the_pure_error_within_each_block(self) -> None:
+        """The printed runs give a pure error of 2.177 on 8 degrees of freedom: cube pairs and star centers."""
+        out = curvature_contrast(_TWO_BLOCKS.rename(columns={"Block": "Blocks"}), "y", ["x1", "x2"], block_col="Blocks")
+        assert out["sigma"] ** 2 * out["sigma_df"] == pytest.approx(2.177)
+        assert out["sigma_df"] == 8
+
+    def test_bhh_s_composite_design_with_its_centre_runs_in_each_block(self) -> None:
+        """Table 15.4: the cube block's curvature against its two center runs, the star block's against its two."""
+        out = curvature_contrast(_COMPOSITE, "y", _FACTORS, sigma=1.0)
+        star = 2 / 1.4**2 * ((83.3 + 81.2 + 81.2 + 79.5) / 4 - 86.5)
+        assert out["contrast"] == pytest.approx((78.8 + 84.5 + 91.2 + 77.4) / 4 - 88.25 - star)
+        assert out["std_error"] == pytest.approx(math.sqrt(1 / 4 + 1 / 2 + (2 / 1.4**2) ** 2 * (1 / 4 + 1 / 2)))
+
+    def test_a_second_order_surface_and_a_block_shift_give_no_contrast(self) -> None:
+        x1, x2, block = _TWO_BLOCKS["x1"], _TWO_BLOCKS["x2"], _TWO_BLOCKS["Block"]
+        runs = _TWO_BLOCKS.assign(
+            y=30 - 4 * x1 - 6 * x2 - 1.7 * x1**2 - 1.4 * x2**2 - 3.4 * x1 * x2 + 5.0 * (block == 2)
+        )
+        assert curvature_contrast(runs, "y", ["x1", "x2"], sigma=1.0)["contrast"] == pytest.approx(0.0, abs=1e-12)
+
+    def test_a_quartic_term_gives_its_coefficient_times_one_less_alpha_squared(self) -> None:
+        """The cube puts x1^4 at 1 on each run; the star block, scaled by k / alpha^2, puts it at alpha^2."""
+        runs = _TWO_BLOCKS.assign(y=0.5 * _TWO_BLOCKS["x1"] ** 4)
+        assert curvature_contrast(runs, "y", ["x1", "x2"], sigma=1.0)["contrast"] == pytest.approx(0.5 * (1 - 2.0**2))
+
+    @pytest.mark.parametrize(
+        ("runs", "options", "message"),
+        [
+            (_TWO_BLOCKS, {"factor_cols": ["x1"]}, "two factors or more"),
+            (_TWO_BLOCKS.drop(columns="Block"), {}, "no 'Block' column"),
+            (_TWO_BLOCKS.assign(Block=[2, *[1] * 8, *[2] * 9]), {}, "each need one block of their own"),
+            (_TWO_BLOCKS.assign(Block=1), {}, "each need one block of their own"),
+            (_TWO_BLOCKS.drop(index=8), {}, "Each block needs a center run"),
+            (_TWO_BLOCKS.assign(x1=_TWO_BLOCKS["x1"].replace(-2, -1.5)), {}, "one distance from the center"),
+            (_TWO_BLOCKS.drop_duplicates(subset=["Block", "x1", "x2"]), {}, "no replicated runs"),
+        ],
+    )
+    def test_what_is_not_a_two_block_composite_design_is_refused(
+        self, runs: pd.DataFrame, options: dict, message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            curvature_contrast(runs, "y", **{"factor_cols": ["x1", "x2"], **options})
 
 
 class TestPooledPureError:

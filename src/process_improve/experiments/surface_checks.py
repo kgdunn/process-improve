@@ -8,6 +8,9 @@ and how well is its stationary point located?
 
 - :func:`third_order_contrasts` compares, for each factor, the slope its axial runs give with the
   slope its factorial runs give, which agree under a second-order model.
+- :func:`curvature_contrast` compares the curvature a composite design run in two blocks measures in
+  its cube block with the curvature it measures in its star block, which agree under a second-order
+  model.
 - :func:`pooled_pure_error` pools the replicated runs of every design of one investigation, each
   set of replicates compared with its own mean.
 - :func:`stationary_point_region` gives the confidence region of the stationary point: the
@@ -129,6 +132,119 @@ def third_order_contrasts(
             "std_error": scale * math.sqrt(variance),
         }
     return {"contrasts": contrasts, "sigma": scale, "sigma_df": scale_df}
+
+
+def curvature_contrast(
+    design: pd.DataFrame,
+    response_col: str,
+    factor_cols: Sequence[str],
+    block_col: str = BLOCK_COL,
+    sigma: float | None = None,
+) -> dict[str, Any]:
+    """Return the curvature a two-block composite design measures in its cube block less that of its star block.
+
+    A composite design is often run in two blocks: the factorial cube with center runs, then the axial
+    runs with center runs of their own. Each block measures the sum of the quadratic coefficients
+    against its own center, so a block effect cancels. The cube block gives
+    ``c2 = ybar_c - ybar_c0``, and the star block gives ``c2' = (k / alpha^2) (ybar_s - ybar_s0)``,
+    with ``k`` factors and the axial runs at distance ``alpha``. Under a second-order model the two
+    agree. Their difference ``c2 - c2'`` many standard errors from zero says the quadratic does not
+    hold over the whole design, or the curvature changed between the blocks (Box and Draper, 2007,
+    Section 13.8, Eqs. 13.8.26 to 13.8.29). Its standard error is ``sigma (1/nc + 1/nc0 + (k^2 /
+    alpha^4) (1/ns + 1/ns0))^(1/2)``, with ``nc`` and ``ns`` the cube and axial runs, and ``nc0`` and
+    ``ns0`` the center runs of each block.
+
+    Parameters
+    ----------
+    design : DataFrame
+        The runs: the factors in coded units (-1 and +1 at the cube's levels), the block and the
+        response.
+    response_col : str
+        The response column.
+    factor_cols : sequence of str
+        The factors, two or more.
+    block_col : str
+        The column of the blocks: one holds the cube runs, the other the axial runs, and each has
+        center runs. ``"Block"`` by default.
+    sigma : float or None
+        The standard deviation of one run, when it is known beforehand. By default it is the pure
+        error of the replicated runs, each set compared with its own mean within its block.
+
+    Returns
+    -------
+    dict
+        ``cube_curvature`` (``c2``), ``star_curvature`` (``c2'``), their difference ``contrast`` and
+        its ``std_error``; ``alpha``, the axial distance; ``sigma``, the standard deviation used, and
+        ``sigma_df`` its degrees of freedom when it comes from the runs (``None`` for a given ``sigma``).
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than two factors; no ``block_col``; the cube runs or the axial runs are
+        not each in one block of their own; a block has no center run; the axial runs are not all at
+        one distance; or there are no replicated runs and no ``sigma``.
+
+    Examples
+    --------
+    Box and Draper's (2007, Table 13.7) composite design in two factors: a cube of 8 runs with one
+    center run, then 4 axial runs at alpha = 2 with 5 center runs. With their s^2 = 0.457 the
+    contrast is 1.39, with a standard error of 0.75.
+
+    >>> import pandas as pd
+    >>> from process_improve.experiments import curvature_contrast
+    >>> runs = pd.DataFrame(
+    ...     [(-1, -1, 1, 37.5), (-1, -1, 1, 38.3), (1, -1, 1, 34.7), (1, -1, 1, 35.1), (-1, 1, 1, 27.7),
+    ...      (-1, 1, 1, 29.2), (1, 1, 1, 12.2), (1, 1, 1, 11.4), (0, 0, 1, 30.1), (-2, 0, 2, 30.2),
+    ...      (2, 0, 2, 16.1), (0, -2, 2, 31.4), (0, 2, 2, 16.7), (0, 0, 2, 30.5), (0, 0, 2, 29.9),
+    ...      (0, 0, 2, 29.9), (0, 0, 2, 29.8), (0, 0, 2, 30.2)],
+    ...     columns=["x1", "x2", "Block", "y"],
+    ... )
+    >>> out = curvature_contrast(runs, "y", ["x1", "x2"], sigma=0.457 ** 0.5)
+    >>> round(out["contrast"], 4), round(out["std_error"], 4)
+    (1.3925, 0.752)
+    """
+    names = list(factor_cols)
+    if len(names) < 2:
+        raise ValueError(f"A composite design has two factors or more; got {names}.")
+    if block_col not in design.columns:
+        raise ValueError(f"The design has no {block_col!r} column to tell its cube block from its star block.")
+    x = design[names].to_numpy(dtype=float)
+    y = design[response_col].to_numpy(dtype=float)
+    blocks = design[block_col].to_numpy()
+    zero = np.isclose(x, 0.0)
+    kinds = {
+        "cube": np.all(np.isclose(np.abs(x), 1.0), axis=1),
+        "axial": (~zero).sum(axis=1) == 1,
+        "center": zero.all(axis=1),
+    }
+    homes = {kind: set(blocks[runs]) for kind, runs in kinds.items() if kind != "center"}
+    if not all(len(home) == 1 for home in homes.values()) or homes["cube"] == homes["axial"]:
+        raise ValueError(
+            f"The cube runs and the axial runs each need one block of their own in {block_col!r}; the cube runs are "
+            f"in {sorted(homes['cube'], key=str)} and the axial runs in {sorted(homes['axial'], key=str)}."
+        )
+    cube_block, star_block = (blocks == next(iter(homes[kind])) for kind in ("cube", "axial"))
+    cube, axial = kinds["cube"] & cube_block, kinds["axial"] & star_block
+    cube_center, star_center = kinds["center"] & cube_block, kinds["center"] & star_block
+    if not (cube_center.any() and star_center.any()):
+        raise ValueError("Each block needs a center run, which its curvature is measured against.")
+    distances = np.abs(x[axial]).max(axis=1)
+    if not np.allclose(distances, distances[0]):
+        raise ValueError(f"The axial runs need one distance from the center; they are at {sorted(set(distances))}.")
+    alpha, k = float(distances[0]), len(names)
+    scale, scale_df = _run_sigma(design, response_col, [*names, block_col], sigma)  # replicates within a block
+    cube_curvature = float(y[cube].mean() - y[cube_center].mean())
+    star_curvature = float(k / alpha**2 * (y[axial].mean() - y[star_center].mean()))
+    weight = 1 / cube.sum() + 1 / cube_center.sum() + (k / alpha**2) ** 2 * (1 / axial.sum() + 1 / star_center.sum())
+    return {
+        "cube_curvature": cube_curvature,
+        "star_curvature": star_curvature,
+        "contrast": cube_curvature - star_curvature,
+        "std_error": scale * math.sqrt(weight),
+        "alpha": alpha,
+        "sigma": scale,
+        "sigma_df": scale_df,
+    }
 
 
 def pooled_pure_error(designs: Sequence[pd.DataFrame], response_col: str, factor_cols: Sequence[str]) -> dict[str, Any]:
@@ -739,7 +855,7 @@ def _run_sigma(
     """Return the standard deviation of one run, given or from the replicated runs, and its degrees of freedom."""
     if sigma is not None:
         return _positive(sigma), None
-    groups = [*names, BLOCK_COL] if BLOCK_COL in design.columns else names
+    groups = [*names, BLOCK_COL] if BLOCK_COL in design.columns and BLOCK_COL not in names else names
     ss, df = pure_error(design, response_col, groups)
     if df == 0:
         raise ValueError("The design has no replicated runs to estimate the noise from: give sigma.")
