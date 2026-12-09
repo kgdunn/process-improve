@@ -683,6 +683,10 @@ def forg(x: float, prec: int = 3) -> str:
 #: terms took it 0.15 s, and 2**20 (twenty crossed factors) 13 s (#1682).
 _MOST_TERMS_LISTED = 2**14
 
+#: Python's tokenizer, which patsy reads a formula with, stops at 201 parentheses open at once. patsy then
+#: fails an ``assert``, and under ``python -O`` it reads on into a parse error that names no cause.
+_MOST_PARENTHESES_OPEN = 200
+
 
 def check_term_count(formula: str) -> None:
     """Raise ``ValueError`` if the right side of ``formula`` expands to more than ``settings.max_formula_terms`` terms.
@@ -694,11 +698,12 @@ def check_term_count(formula: str) -> None:
     from process_improve.config import settings  # noqa: PLC0415
 
     cap = settings.max_formula_terms
-    # patsy's parser recurses once a term and asserts on its tokens; neither is an answer to send a caller.
-    try:
+    if max(itertools.accumulate((char == "(") - (char == ")") for char in formula), default=0) > _MOST_PARENTHESES_OPEN:
+        raise UnsafeFormulaError(FORMULA_TOO_DEEP)
+    try:  # patsy's parser recurses once a term: that is no answer to send a caller
         tree = parse_formula(formula)
         bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
-    except (RecursionError, AssertionError) as error:
+    except RecursionError as error:
         raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     if bound <= cap:
         return
