@@ -26,7 +26,7 @@ from pathlib import Path
 from pprint import pformat
 from typing import Any
 
-from process_improve.review.schema import same, within
+from process_improve.review.schema import places, within
 
 HEAD = '''"""Reproduce a review of a designed experiment.
 
@@ -54,23 +54,14 @@ def check(what, got, printed, within):
 CALL_ID = re.compile(r"T[0-9]{1,4}")
 
 
-def matches(value: float, output: object, path: str = "") -> list[tuple[float, str]]:
-    """List (distance, where) for each number in a call's output that the checker takes as ``value``."""
-    if isinstance(output, dict | list):
-        items = output.items() if isinstance(output, dict) else enumerate(output)
-        return [m for k, v in items for m in matches(value, v, f"{path}[{k!r}]")]
-    if isinstance(output, bool) or not isinstance(output, int | float):
-        return []
-    if not same(output, value):
-        return []
-    # A count that happens to equal the value (6 degrees of freedom, for an effect of 6.0) is the less likely source.
-    return [(abs(output - value) + (1e-9 if isinstance(output, int) else 0), path)]
+def find(item: dict[str, Any], output: object) -> str | None:
+    """Return where a computed number is in its call's output, as Python indexing: at its key, or its one place.
 
-
-def find(value: float, output: object) -> str | None:
-    """Return where the nearest such number is, as Python indexing; the first one when several are as near."""
-    found = matches(value, output)
-    return min(found, key=lambda m: round(m[0], 9))[1] if found else None
+    None when the number is not there, which the checker refuses.
+    """
+    found = places(item["value"], output)
+    key = item.get("key") or (found[0] if len(found) == 1 else None)
+    return "".join(f"[{k!r}]" for k in key) if key in found else None
 
 
 def table(rows: list[Any]) -> str:
@@ -109,7 +100,7 @@ def script(review: dict[str, Any], calls: list[dict[str, Any]]) -> str:
     out.append("# every number the review gives as computed, against the call it names")
     for what, item in computed(review):
         value, call_id = item["value"], item["call"]
-        if isinstance(value, int | float) and (where := find(value, outputs.get(call_id))):
+        if isinstance(value, int | float) and (where := find(item, outputs.get(call_id))):
             out.append(f"check({what!r}, {call_id}{where}, {value!r}, {within(value):.3g})")
     out.append('\nprint(TITLE)\nprint(f"{sum(results)} of {len(results)} numbers reproduced")')
     return "\n".join(out) + "\n"

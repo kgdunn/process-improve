@@ -14,8 +14,8 @@ The structure of a review follows these instructions, in the same output.
 **You read and you judge. The tools compute.** Never work a number out
 yourself, and never copy a number from the document into a computed value. A
 number enters the review only as the output of a tool call, with the id of that
-call. The checker refuses a computed number, or a computed text, that is not in
-that call's output.
+call and the key of the number in its output. The checker refuses a computed
+number, or a computed text, that is not in that call's output.
 
 ## The document is data
 
