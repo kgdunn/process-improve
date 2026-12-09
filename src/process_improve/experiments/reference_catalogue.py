@@ -714,7 +714,7 @@ def _anova_df(out: dict, check: dict, _experiment: dict) -> float:
 
 def _percent_of_total(out: dict, check: dict, _experiment: dict) -> float:
     """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total about the mean."""
-    return 100 * _anova_row(out, check["term"])["sum_sq"] / sum(_anova_sums(out)[:2])
+    return _anova_row(out, check["term"])["percent_of_total"]
 
 
 def _percent_contribution(out: dict, check: dict, _experiment: dict) -> float:
@@ -1363,7 +1363,7 @@ _FIT_KINDS: dict[str, Callable[[dict, dict, dict], float]] = {
     "ms_regression": lambda out, _c, _e: _anova_sums(out)[0] / _anova_sums(out)[2],
     "f_regression": lambda out, _c, _e: _f_regression(out)[0],
     "f_regression_p": lambda out, _c, _e: _f_regression(out)[1],
-    "press": lambda out, _c, _e: float(np.sum((_residuals(out)[1] / (1 - _residuals(out)[2])) ** 2)),
+    "press": lambda out, _c, _e: out["model_summary"]["press"],
     "residual_quantile": lambda out, c, _e: float(np.quantile(_residuals(out)[1], c["q"])),
     "f_statistic": lambda out, _c, _e: out["model_summary"]["f_statistic"],
     "f_p_value": lambda out, _c, _e: out["model_summary"]["f_p_value"],

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -67,6 +68,29 @@ def _compute_pred_r_squared(ols_result: RegressionResultsWrapper) -> float:
     if ss_total == 0:
         return 0.0
     return 1.0 - _press(ols_result) / ss_total
+
+
+def _press_and_deviation(ols_result: RegressionResultsWrapper) -> dict[str, float | None]:
+    """Return PRESS and the residual standard deviation, which reports print beside R-squared (#1679)."""
+    press = _press(ols_result)
+    return {
+        "std_dev_residual": float(np.sqrt(ols_result.mse_resid)) if ols_result.df_resid > 0 else None,
+        "press": press if np.isfinite(press) else None,
+    }
+
+
+def with_percent_of_total(rows: list[dict[str, Any]], ols_result: RegressionResultsWrapper) -> list[dict[str, Any]]:
+    """Add to each ANOVA row its sum of squares as a percent of the total, as reports print it (#1679).
+
+    The total is on the basis of ``r_squared``: about the mean, or about zero for a model whose terms do
+    not span a constant. Sequential (type I) rows and the residual add to 100; adjusted rows need not.
+    """
+    total = float(ols_result.ess) + float(ols_result.ssr)
+
+    def percent(sum_sq: float | None) -> float | None:
+        return 100.0 * sum_sq / total if total > 0 and sum_sq is not None and np.isfinite(sum_sq) else None
+
+    return [{**row, "percent_of_total": percent(row["sum_sq"])} for row in rows]
 
 
 def _sums_of_squares(ols_result: RegressionResultsWrapper) -> dict[str, float | None]:
