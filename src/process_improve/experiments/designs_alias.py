@@ -83,10 +83,12 @@ class AliasOptions:
         rows. They count towards the budget, the search never exchanges them, and the D-optimal
         design the floor is set from holds them too.
     n_blocks : int or None
-        Blocks the design is run in. The block effects join the model, a run is exchanged only
-        for a candidate of its own block, and both measures are for the model's terms adjusted
-        for the blocks: their aliasing with the blocks does not bias the factor effects. The
-        fixed runs, already made, are a block of their own.
+        Blocks the design is run in. The block effects join the model, a run is exchanged for
+        a candidate of its own block or trades blocks with another run, and both measures are
+        for the model's terms adjusted for the blocks: their aliasing with the blocks does not
+        bias the factor effects. The intercept counted is the average of the block intercepts
+        (block effects that sum to zero), so with blocks of unequal sizes a small block weighs
+        in it as much as a large one. The fixed runs, already made, are a block of their own.
     """
 
     model_type: str = "main_effects"
@@ -241,7 +243,36 @@ def _least_aliased(
             best = int(np.argmax(np.where(sums <= least + _TOL, log_dets, -np.inf)))
             if least < total - _TOL or (least <= total + _TOL and log_dets[best] > log_det + _TOL):
                 rows[run], log_det, total, improved = pool[best], float(log_dets[best]), float(least), True
+        if not improved and blocks is not None and (traded := _traded(rows, candidates, floor, fixed, blocks)):
+            rows, log_det, total, improved = *traded, True
     return rows, log_det, total
+
+
+def _traded(
+    rows: np.ndarray,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    fixed: tuple[np.ndarray, np.ndarray],
+    blocks: _Blocks,
+) -> tuple[np.ndarray, float, float] | None:
+    """Return the design after the best trade of two runs' blocks, and its measures, or None if no trade gains.
+
+    The exchange swaps a run only for a candidate of its own block, so it can stop where two
+    runs, each moved to the other's block, would make the design less aliased or, as aliased,
+    more efficient: the interchange step of Cook and Nachtsheim (1989). A trade keeps the block sizes.
+    """
+    n_points = len(candidates[0]) // len(np.unique(blocks.segment))
+    copy, point = np.divmod(rows, n_points)
+    log_det, total = alias_measures(*_with_fixed(fixed, candidates, rows), blocks.n_counted)
+    best = None
+    for i, k in zip(*np.nonzero(copy[:, None] < copy[None, :]), strict=True):
+        trial = rows.copy()
+        trial[[i, k]] = point[[i, k]] + n_points * copy[[k, i]]
+        trial_log_det, trial_total = alias_measures(*_with_fixed(fixed, candidates, trial), blocks.n_counted)
+        gains = trial_total < total - _TOL or (trial_total <= total + _TOL and trial_log_det > log_det + _TOL)
+        if gains and trial_log_det >= floor:
+            best, log_det, total = trial, trial_log_det, trial_total
+    return None if best is None else (best, log_det, total)
 
 
 #: The search starts from this many locally D-optimal designs and as many random ones: more for a small
@@ -319,10 +350,14 @@ def _search(
     climbed = list(_climbed_starts(primary, budget, fixed[0], rng, criterion))
     climbed += _orthogonal_start(primary, budget)  # beside fixed runs too, it can be the most efficient start
     climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
-    work = budget * primary.size * alias.shape[1]
+    # an exchange scores the candidates of one block only: a blocked pool holds one copy per block
+    n_points = len(primary) if blocks is None else len(primary) // len(np.unique(blocks.segment))
+    work = budget * n_points * primary.shape[1] * alias.shape[1]
     neighbours = _neighbours(grid) if grid is not None and work * _MIN_STARTS > _START_WORK else None
     if neighbours is not None:
-        work = work * (1 + np.mean([len(near) for near in neighbours])) // len(primary)
+        work = work * (1 + np.mean([len(near) for near in neighbours])) // n_points
+        # ``grid`` holds the points once; in block b's copy they are offset by b times their number
+        neighbours = [near + n_points * copy for copy in range(len(primary) // n_points) for near in neighbours]
     n_starts = int(np.clip(_START_WORK // work, _MIN_STARTS, _MAX_STARTS))
     random_starts = list(rng.integers(len(primary), size=(n_starts, budget)))
     if blocks is not None:
@@ -400,13 +435,15 @@ def alias_optimal_design(
         The coded design and its metadata. ``metadata["alias_sum_of_squares"]`` is
         ``tr(A'A)`` and ``metadata["d_efficiency_relative_to_d_optimal"]`` the D-efficiency
         as a fraction of the D-optimal design's, whose own ``tr(A'A)`` is
-        ``metadata["alias_sum_of_squares_of_d_optimal"]``.
+        ``metadata["alias_sum_of_squares_of_d_optimal"]``. With ``n_blocks``,
+        ``metadata["block_labels"]`` holds each run's block, numbered from 1, the fixed runs in block 1.
 
     Raises
     ------
     ValueError
         If ``min_d_efficiency`` is not in (0, 1], the alias terms are not terms beyond the
-        model, or the budget or the candidates cannot estimate the model.
+        model, or the budget or the candidates cannot estimate the model, with the block
+        effects when there are blocks.
 
     Notes
     -----
@@ -418,7 +455,7 @@ def alias_optimal_design(
     ``tr(A'A)`` differ by a few percent. On a grid too large for the row exchange it is a
     coordinate exchange, which moves a run along one factor at a time and so scores a run's
     neighbours at each exchange, not every point of the grid: fourteen two-level factors in
-    20 runs take seconds, not a minute.
+    20 runs take seconds, not a minute, and about twice as long in two blocks.
     """
     rng = check_random_state(random_state)
     opts = options if options is not None else AliasOptions()
@@ -451,11 +488,11 @@ def alias_optimal_design(
     refuse_budget_short_of_fixed_runs(fixed[0], primary.shape[1], budget)
 
     # a constraint removes points of the grid, which can leave a run no neighbour to move to
-    on_grid = labels is None and not constraints and not (opts.n_blocks or 1) > 1
+    on_grid = labels is None and not constraints
     on_grid = on_grid and not (counts["grid_sampled"] or counts["n_boundary_points"] or counts["n_vertex_points"])
     grid = np.c_[coded, cats] if on_grid else None
     n_points, blocks = len(primary), None
-    if (n_blocks := opts.n_blocks or 1) > 1:
+    if (n_blocks := int(opts.n_blocks or 1)) > 1:
         pool, alias, fixed, blocks = _in_blocks(
             CandidatePool(coded, cats, primary, None), alias, fixed, n_blocks, budget
         )

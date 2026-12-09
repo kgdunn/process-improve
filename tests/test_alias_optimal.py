@@ -255,6 +255,19 @@ def test_eight_runs_in_two_blocks_keep_the_main_effects_clear_of_the_blocks():
     assert found.metadata["blocking"]["method"] == "optimal_exchange"
 
 
+@pytest.mark.slow
+def test_eight_factors_in_two_blocks_of_eight_runs_reach_the_blocked_resolution_four_fraction():
+    """The 2^(8-4) fraction blocked on an interaction chain: no aliasing at full efficiency, not a design it beats."""
+    found = build("ABCDEFGH", 16, n_blocks=2)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1)
+
+
+def test_a_whole_number_of_blocks_given_as_a_float_is_taken():
+    found = build("ABC", 8, n_blocks=2.0)
+    assert found.design["Block"].value_counts().tolist() == [4, 4]
+
+
 def test_a_center_run_kept_first_and_the_resolution_four_half_fraction_after_it():
     found = build("ABCD", 9, fixed_runs=pd.DataFrame({name: [0.0] for name in "ABCD"}))
     x = settings(found, "ABCD")
@@ -507,6 +520,14 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(2 / 3, abs=1e-9)
     assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+
+    # in blocks, each block's copy of the grid has its own neighbours, so a run moves within its block
+    pools.clear()
+    blocked = build("ABCDEF", 12, n_blocks=2)
+    assert pools
+    assert all(near is not None and len(near) == 2 * 2**6 for near in pools)
+    assert blocked.design["Block"].value_counts().tolist() == [6, 6]
+    assert blocked.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
 
     # a candidate of the user's, or a grid a rule has cut, may leave a run no neighbour: those keep the row exchange
     levels = [Factor(name=name, type="categorical", levels=["x", "y"]) for name in "KL"]

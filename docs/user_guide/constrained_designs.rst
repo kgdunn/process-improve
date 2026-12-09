@@ -721,17 +721,21 @@ chosen from three levels have no aliasing of the interactions at 94.9% of the D-
 design's efficiency. Constraints, a candidate set, categorical factors and ``fixed_runs``
 work as for a D-optimal design: the fixed runs come first, and the floor is set from the
 D-optimal design that holds them too. With ``n_blocks`` the block effects join the model,
-a run is exchanged only for a candidate of its own block, and both measures are for the
-model's terms adjusted for the blocks: a left-out term aliased with the blocks biases no
-factor effect. Three factors in eight runs in two blocks give the full factorial, each
-block a half of it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A
-replicated design is split into blocks after it is chosen. ``hard_to_change`` and mixture
-components are refused.
+a run is exchanged for a candidate of its own block or trades blocks with another run, and
+both measures are for the model's terms adjusted for the blocks: a left-out term aliased with
+the blocks biases no factor effect. The intercept counted is the average of the block
+intercepts, so with blocks of unequal sizes a small block weighs in it as much as a large
+one. Three factors in eight runs in two blocks give the full factorial, each block a half of
+it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A replicated design
+is split into blocks after it is chosen, and its measures are those of one replicate without
+blocks. ``hard_to_change`` and mixture components are refused.
 
 The search exchanges one run at a time from many starts. It is checked against every
 possible design on small cases, and it is a heuristic on large ones: for ten factors or
 more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
-few values of ``random_state``. The generated grid has ``2^k`` corners for ``k`` two-level
+few values of ``random_state``. In blocks it can also stop short of the least aliased design
+on small cases (blocks of 4 and 3 runs of two factors on three levels, for one), so compare
+seeds there too. The generated grid has ``2^k`` corners for ``k`` two-level
 factors. Where it is too large for the exchange to try every corner from even a few starts,
 and no constraint removes points of it, a run moves along one factor at a time (a coordinate
 exchange), so fourteen factors in 20 runs take seconds. A smaller ``candidates`` set also

@@ -1449,8 +1449,8 @@ def generate_design(  # noqa: PLR0913
         larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
         ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
         for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
-        ``candidates``, ``constraints`` and ``fixed_runs`` are honored; blocks and
-        ``hard_to_change`` are refused.
+        ``candidates``, ``constraints``, ``fixed_runs`` and ``n_blocks`` are honored;
+        ``hard_to_change`` is refused.
     min_d_efficiency : float
         For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
         a fraction of the D-optimal design's for the same model, runs, candidates and
