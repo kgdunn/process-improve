@@ -1340,7 +1340,11 @@ What a careful reader, or an organization, asks before using a tool.
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
     it to you; only that text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
-    a row of a table added when the calculation starts. The review is drawn when it passes its
+    a row of a table added when the calculation starts. The page goes to that table when the review
+    starts, keeps the line that says what is happening on the screen as rows are added, and brings
+    the review to the screen when it is ready; if you scroll to another part of the page, it leaves
+    you there. An answer of the model that does not reach your browser is asked for again, so a
+    phone that changes network or sleeps does not end the review. The review is drawn when it passes its
     check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
     day. A box, "You may keep my upload to improve this tool", is ticked until you untick
@@ -1361,8 +1365,9 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
-    The last part gives the commands that run the reviewer on your own computer with the
-    assistant you choose. The app does not link to the page yet.
+    The last part, folded away until you open it or follow the link to it, gives the commands
+    that run the reviewer on your own computer with the assistant you choose. The app does not
+    link to the page yet.
 
 ## The fine print
 

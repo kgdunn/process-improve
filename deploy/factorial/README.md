@@ -393,6 +393,19 @@ A report's text and the conversation about it are held in memory while the revie
 ends or after 30 minutes with no word from the browser: a kept case is all that stays. The model's provider
 receives both.
 
+An answer of the relay can be lost on its way to the browser: a phone changes network or sleeps, or a proxy
+before the relay stops waiting for the model. The page then gives the same turn again, and the relay answers
+it as it did before: the model is asked once, and each call is counted once. For that the relay holds, for 30
+minutes after a review ends, how it ended, in fixed words. A review whose browser never comes back is ended
+as `abandoned`, the next time the page asks whether reports are taken.
+
+**To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
+`/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
+review that did not pass its checker: the review's name, how it ended (`stopped`, `cut`, `refused`, `turns`,
+`calls`, `dollars` or `abandoned`), its turns, its calls, its cost, and whether its case is kept. The email
+holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
+to a reader whose review failed. The alerts count in the relay's emails of the day.
+
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
 `setup.sh` installed the model's SDK in `/opt/factorial-review`, and made the relay's two files where only
@@ -401,7 +414,7 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
-sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com and REVIEW_DAILY_DOLLARS=5
+sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com, REVIEW_DAILY_DOLLARS=5, REVIEW_ALERT_EMAIL=you@example.com
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```
