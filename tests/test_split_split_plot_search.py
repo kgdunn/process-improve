@@ -371,10 +371,40 @@ def test_the_replicate_of_a_strip_plot_design_has_new_rows_and_columns():
     assert set(design.iloc[12:]["Column"]) == {5, 6, 7, 8}
 
 
-@pytest.mark.parametrize("budget", [7, 8, 10, 11, 13])
-def test_a_budget_that_is_not_a_grid_is_refused(budget):
-    with pytest.raises(ValueError, match=rf"budget={budget} is not such a product; the smallest is 9"):
+@pytest.mark.parametrize(
+    ("budget", "nearest"),
+    [
+        (7, "the smallest is 9"),
+        (8, "the smallest is 9"),
+        (10, "the nearest are 9 and 12"),
+        (11, "the nearest are 9 and 12"),
+        (13, "the nearest are 12 and 15"),
+    ],
+)
+def test_a_budget_that_is_not_a_grid_is_refused(budget, nearest):
+    with pytest.raises(ValueError, match=rf"budget={budget} is not such a product; {nearest}\."):
         nested(budget, crossed=True)
+
+
+@pytest.mark.parametrize(
+    ("factors", "model_type", "grid"),
+    [(FOUR[:3], "main_effects", (3, 3)), (FOUR, "interactions", (3, 4)), (FOUR, "main_effects", (3, 3))],
+    ids=["7 runs by default", "11 runs by default", "9 runs by default"],
+)
+def test_without_a_budget_a_strip_plot_design_rounds_up_to_a_grid(factors, model_type, grid):
+    """The default budget is raised to the next rows times columns, not refused (#1571)."""
+    result = nested(None, crossed=True, factors=factors, model_type=model_type)
+    assert (result.metadata["n_rows"], result.metadata["n_columns"]) == grid
+    assert len(result.design) == grid[0] * grid[1]
+
+
+def test_without_a_budget_a_strip_plot_design_after_fixed_runs_rounds_up_to_a_grid():
+    """One fixed run of three factors needs 7 runs by default; the grid holds 9, and the run comes first."""
+    names = [f.name for f in FOUR[:3]]
+    first = nested(9, crossed=True, factors=FOUR[:3]).design[names].iloc[:1]
+    result = nested(None, crossed=True, factors=FOUR[:3], fixed_runs=first)
+    assert len(result.design) == 9
+    assert result.design[names].iloc[0].tolist() == first.iloc[0].tolist()
 
 
 # --------------------------------------------------------------------------- what generate_design refuses

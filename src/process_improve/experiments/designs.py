@@ -1457,8 +1457,8 @@ def generate_design(  # noqa: PLR0913
         ``True``, with ``hard_to_change`` and ``very_hard_to_change``, gives a strip-plot
         (two-way split-plot) design: the ``very_hard_to_change`` factors are set once for each
         row, the ``hard_to_change`` factors once for each column, and every row meets every
-        column in one run, so ``budget`` is the rows times the columns. The design has ``Row``
-        and ``Column`` columns.
+        column in one run, so ``budget`` is the rows times the columns; without ``budget``, the
+        default is raised to the next such product. The design has ``Row`` and ``Column`` columns.
 
     Returns
     -------

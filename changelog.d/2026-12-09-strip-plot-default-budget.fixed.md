@@ -1,0 +1,1 @@
+- `generate_design(..., crossed=True)` without a `budget` no longer fails with "budget=N is not such a product" for a budget the caller never gave: the default number of runs is raised to the next rows times columns. A budget that is not such a product is refused with the nearest products below and above it, not only the smallest (#1571).
