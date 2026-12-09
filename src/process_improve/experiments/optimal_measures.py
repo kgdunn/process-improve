@@ -214,7 +214,9 @@ def _fractions(basis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         inverse, variances = _variances(basis[kept], fractions)
         excess = max(variances.max() - n_parameters, 0.0)  # in units of variance, not a fraction of p
         bound = n_parameters * (1 + excess / 2 - math.sqrt(excess * (4 + excess - 4 / n_parameters)) / 2)
-        alive = variances >= bound
+        # Near the optimum the bound reaches p, and a support point's variance, p in exact arithmetic, can round
+        # below it: the slack keeps that point, and keeping a candidate only costs a step.
+        alive = variances >= bound * (1 - _TOLERANCE)
         fractions = fractions[alive] * variances[alive] / n_parameters
         kept, fractions = kept[alive], fractions / fractions.sum()
     else:

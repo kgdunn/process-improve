@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import warnings
 
 import numpy as np
@@ -84,6 +85,16 @@ def test_a_table_of_candidates_and_a_categorical_factor() -> None:
 
     assert len(points) == 4
     np.testing.assert_allclose(points["fraction"], 0.25)
+
+
+def test_the_order_of_the_candidates_does_not_change_the_measure() -> None:
+    """A support point's variance, which reaches p at the optimum, can round below the bound and was dropped."""
+    candidates = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "kind": ["a"] * 3 + ["b"] * 3})
+
+    for order in itertools.islice(itertools.permutations(range(6)), None, None, 12):
+        points = optimal_measure(candidates.iloc[list(order)], model="main_effects")["support_points"]
+        assert len(points) == 4, order
+        np.testing.assert_allclose(points["fraction"], 0.25)
 
 
 def test_a_mixture_model() -> None:
