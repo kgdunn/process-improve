@@ -367,6 +367,15 @@ def _dispatch_mixture(
     )
 
 
+def _dispatch_mixture_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import mixture_screening_design  # noqa: PLC0415
+
+    return mixture_screening_design(factors, kwargs.get("constraints"))
+
+
 def _dispatch_taguchi(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -515,7 +524,7 @@ def _refuse_mixture_in_box_family(factors: list[Factor], design_type: str) -> No
 
     if not any(f.type == FactorType.mixture for f in factors):
         return
-    allowed = {"mixture", *_OPTIMAL_FAMILIES, *ANY_REGION}
+    allowed = {"mixture", "mixture_screening", *_OPTIMAL_FAMILIES, *ANY_REGION}
     if design_type not in allowed:
         raise ValueError(
             f"design_type={design_type!r} places runs in a box of factor settings, so it cannot give mixture "
@@ -553,6 +562,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "k_optimal": functools.partial(_dispatch_optimal_family, "k_optimal"),
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
+    "mixture_screening": _dispatch_mixture_screening,
     "taguchi": _dispatch_taguchi,
     "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
@@ -740,7 +750,16 @@ _OWN_CENTER_RUNS = frozenset({"dsd", "omars", "omars_ilp"})
 
 #: Design types whose run count the design structure fixes, so a budget cannot change it.
 _FIXED_SIZE = frozenset(
-    {"full_factorial", "fractional_factorial", "plackett_burman", "box_behnken", "doehlert", "ccd", "taguchi"}
+    {
+        "full_factorial",
+        "fractional_factorial",
+        "plackett_burman",
+        "box_behnken",
+        "doehlert",
+        "ccd",
+        "taguchi",
+        "mixture_screening",
+    }
 )
 
 
@@ -1177,6 +1196,7 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
+        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
         ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
         orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
@@ -1651,7 +1671,7 @@ def generate_design(  # noqa: PLR0913
         alpha=meta.pop("alpha_value", None),
         metadata=meta,
         # Mixture designs return proportions (actual units), not coded
-        is_actual=design_type == "mixture" or all_mixture,
+        is_actual=design_type in {"mixture", "mixture_screening"} or all_mixture,
         n_leading_fixed=int(meta.get("n_fixed_runs", 0)),
         randomize=not split_plot,
         block_generators=block_generators,

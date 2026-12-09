@@ -576,6 +576,55 @@
     - "McLean & Anderson (1966)"
     - "Cornell (2002), Experiments with Mixtures, 3rd ed."
 
+- id: mixture_screening
+  display_name: "Mixture Screening Design"
+  category: mixture
+  description:
+    novice: >
+      A first experiment on a blend of many ingredients, to find the few whose
+      amount changes the result. Each ingredient is tried alone, in a blend
+      rich in it, in the even blend of all of them, and left out of the blend.
+    intermediate: >
+      For q components the design has 3q + 1 blends: the q pure blends, the q
+      axial check blends midway between the centroid and each pure blend, the
+      overall centroid, and the q end-effect blends, each leaving one component
+      out. Each component's effect is read along its Cox direction, the line
+      through the centroid on which the other components keep their ratios, from
+      the linear Scheffé model, with a standard error.
+    expert: >
+      Snee and Marquardt (1976) screen the components of a mixture with the
+      vertices, interior points and end effects of the simplex. Every run but
+      the centroid lies on a Cox axis, four of them on each, so the design fits
+      the linear Scheffé model with 2q + 1 degrees of freedom to spare, but the
+      blending terms of pairs are not all estimable for four or more
+      components. Lower bounds leave a
+      smaller simplex, and the design is built in L-pseudocomponents.
+  suitable_for:
+    - "Many ingredients, few of which are expected to matter"
+    - "A first, linear look at a blend before a design for blending terms"
+  properties:
+    resolution: "Not applicable: the design is for the linear Scheffé model"
+    orthogonal: false
+    rotatable: false
+    supports_quadratic: "No: blending terms of pairs are not all estimable from four components on"
+    supports_interaction: "No"
+  min_runs:
+    formula: "3q + 1: the pure, axial check and end-effect blends of each of the q components, and the centroid"
+    examples: {"4": 13, "6": 19, "10": 31}
+  supports_models:
+    - scheffe_linear
+  can_augment_to: []
+  advantages:
+    - "Four blends on each component's Cox axis, from leaving it out to the pure component"
+    - "Degrees of freedom to spare, which show curvature along the axes"
+  disadvantages:
+    - "Covers only the simplex, or the smaller simplex that lower bounds leave"
+  common_misconceptions:
+    - "A small effect means the component can be left out - it means the response changes little along its Cox axis through the centroid"
+  references:
+    - "Snee & Marquardt (1976)"
+    - "Cornell (2002), Experiments with Mixtures, 3rd ed."
+
 - id: supersaturated
   display_name: "Supersaturated Design"
   category: screening

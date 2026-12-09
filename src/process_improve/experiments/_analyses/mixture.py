@@ -25,10 +25,12 @@ not computed.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from patsy import DesignInfo, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 #: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
@@ -221,25 +223,51 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
     linear = list(components)
     reference, low, high = cox_reference(ols_result.model.data.frame[linear])
 
+    data = ols_result.model.data
+    # The formula's patsy DesignInfo: statsmodels 0.15 holds it as model_spec, 0.14 (Pyodide's) as design_info.
+    info = getattr(data, "model_spec", None) or data.design_info
+    # No residual degrees of freedom, no variance: statsmodels would divide by zero, with a warning.
+    covariance = np.asarray(ols_result.cov_params(), dtype=float) if ols_result.df_resid > 0 else None
+
     effects: dict[str, float] = {}
+    std_errors: dict[str, float | None] = {}
     spans: dict[str, list[float]] = {}
     for i, component in enumerate(linear):
         start, stop = _cox_span(reference, low, high, i)
         ends = pd.DataFrame([_cox_blend(reference, i, start), _cox_blend(reference, i, stop)], columns=linear)
         predicted = np.asarray(ols_result.predict(ends), dtype=float)
         effects[component] = float(predicted[1] - predicted[0])
+        std_errors[component] = None if covariance is None else _contrast_std_error(ols_result, info, ends, covariance)
         spans[component] = [start, stop]
     return {
         "effects": effects,
+        "effect_std_errors": std_errors,
         "effect_direction": "cox",
         "effect_reference": {c: float(v) for c, v in zip(linear, reference, strict=True)},
         "effect_range": spans,
         "effects_note": (
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             "its Cox direction (the other components keeping their relative proportions) through the "
-            "reference blend, over the span listed in effect_range. Non-linear blending terms are included."
+            "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
+            "effect_std_errors gives each effect's standard error, None when no degrees of freedom are left."
         ),
     }
+
+
+def _contrast_std_error(
+    ols_result: RegressionResultsWrapper,
+    info: DesignInfo,
+    ends: pd.DataFrame,
+    covariance: np.ndarray,
+) -> float | None:
+    """Return the standard error of the fitted response at the second blend of *ends* minus that at the first.
+
+    The difference is a contrast of the coefficients: the model's row at one blend minus its row at the other.
+    """
+    rows = pd.DataFrame(np.asarray(build_design_matrices([info], ends)[0]), columns=info.column_names)
+    start, stop = rows[ols_result.model.exog_names].to_numpy(dtype=float)
+    variance = float((stop - start) @ covariance @ (stop - start))
+    return math.sqrt(variance) if np.isfinite(variance) and variance >= 0 else None
 
 
 def run_mixture_lenth() -> dict[str, Any]:
