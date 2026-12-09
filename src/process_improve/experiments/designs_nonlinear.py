@@ -508,9 +508,16 @@ def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarra
                 f"Factor {factor.name!r} is not a continuous factor with a low and a high; a nonlinear design "
                 "varies continuous factors only."
             )
+        if factor.min_when_used is not None:
+            raise ValueError(
+                f"Factor {factor.name!r} has a min_when_used, which a nonlinear design does not take: it places runs "
+                "anywhere between a factor's low and high."
+            )
     names = [factor.name for factor in factors]
     if len(set(names)) != len(names):
         raise ValueError(f"Two factors have the same name: {names}.")
+    if "n_runs" in names:
+        raise ValueError("No factor may be named 'n_runs', the support points' column of the runs at each.")
     return names, np.array([f.low for f in factors], dtype=float), np.array([f.high for f in factors], dtype=float)
 
 

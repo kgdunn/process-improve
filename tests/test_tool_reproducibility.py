@@ -257,6 +257,21 @@ SAMPLE_INPUTS: dict[str, dict[str, Any] | Callable[[], dict[str, Any]]] = {
         ],
         "stresses": {"temperature": {"relationship": "arrhenius", "use": 50}},
     },
+    "nonlinear_design": {
+        "model": "v_max * substrate / (k_m + substrate)",
+        "factors": [{"name": "substrate", "low": 0, "high": 10}],
+        "parameter_priors": {"v_max": 2.0, "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": 0.5}},
+        "n_runs": 4,
+    },
+    "fit_nonlinear": {
+        "model": "v_max * substrate / (k_m + substrate)",
+        "factors": [{"name": "substrate", "low": 0, "high": 10}],
+        "runs": [
+            {"substrate": s, "rate": r} for s, r in [(1.0, 0.65), (1.0, 0.62), (10.0, 1.78), (10.0, 1.82), (2.5, 1.11)]
+        ],
+        "response_column": "rate",
+        "start": {"v_max": 2.0, "k_m": 1.5},
+    },
     # simulation: reveal_simulator reads the hidden model from the host context the test sets up
     "reveal_simulator": {"sim_id": "sim"},
     "simulate_batch_campaign": {"n_batches": 5},
