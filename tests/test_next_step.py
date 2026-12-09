@@ -469,6 +469,11 @@ class TestNoPolynomialFits:
     def test_a_model_that_fits_proposes_nothing(self) -> None:
         assert next_step._expected_improvement_step(SimpleNamespace(lack_of_fit={"significant": False})) == (None, "")
 
+    def test_categorical_factors_alone_have_no_quadratic_to_miss(self) -> None:
+        study = SimpleNamespace(names=["Supplier"], numeric=[False])
+        ctx = SimpleNamespace(study=study, model=SimpleNamespace(judged={}), active_factors={0})
+        assert next_step._quadratic_misses(ctx) is False
+
     def test_a_budget_too_small_for_the_runs_stops(self) -> None:
         runs = self._face_centred()
         y = _not_quadratic(runs, 0)
