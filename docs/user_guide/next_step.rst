@@ -308,6 +308,19 @@ added. ``metadata["already_made"]`` marks the runs that need not be made again:
     wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), n_center_points=1)
     print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 13 6
 
+``metadata["factors"]`` holds the factors of the design just made, with their moved ranges, so the
+next move, or the next factor, starts from it. When the new design has more center runs than the
+earlier one made, ``earlier_center_points`` says how many were made, and the rest are new runs:
+
+.. code-block:: python
+
+    again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
+    print(again.design_actual["T"].min(), again.design_actual["T"].max())  # 140.0 180.0
+    wider = add_doehlert_factor(
+        again.metadata["factors"], Factor(name="t", low=10, high=30), n_center_points=3, earlier_center_points=1
+    )
+    print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 15 8
+
 Each column of the shell is stretched to its factor's range, so every factor reaches its low and
 its high. The factors do not have the same number of levels: the first has 5, the last 3 and
 those between 7, so list last the factor that is hardest to set. The design is neither rotatable

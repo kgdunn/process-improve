@@ -166,7 +166,8 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     -------
     DesignResult
         The new design. ``metadata["already_made"]`` holds one flag per run of ``design_actual``: true
-        for a run of the design moved, each of its runs counted once.
+        for a run of the design moved, each of its runs counted once. ``metadata["factors"]`` holds
+        the factors with their moved ranges, to give to a later move or added factor.
 
     Raises
     ------
@@ -181,6 +182,9 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     >>> moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
     >>> moved.n_runs, sum(moved.metadata["already_made"])
     (7, 4)
+    >>> again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
+    >>> again.design_actual["T"].max()
+    np.float64(180.0)
     """
     from process_improve.experiments.designs import generate_design  # noqa: PLC0415
 
@@ -211,17 +215,19 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     ]
     result = generate_design(moved, design_type="doehlert", n_center_points=n_center_points)
     result.metadata["already_made"] = _already_made(result, earlier, factors)
+    result.metadata["factors"] = moved
     return result
 
 
-def add_doehlert_factor(factors: list[Factor], new_factor: Factor, n_center_points: int = 3) -> DesignResult:
+def add_doehlert_factor(
+    factors: list[Factor], new_factor: Factor, n_center_points: int = 3, earlier_center_points: int | None = None
+) -> DesignResult:
     """Return the Doehlert design of ``factors`` and ``new_factor``, and which runs the design of ``factors`` made.
 
     Every run of the design in ``k`` factors, with the new factor at the middle of its range, is a run
     of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs. The earlier runs count only if
     the new factor was held at that middle while they were made. The new factor is the last, with
-    3 levels. The earlier design is taken to have had ``n_center_points`` center runs too: each is
-    marked as made.
+    3 levels.
 
     Parameters
     ----------
@@ -231,12 +237,21 @@ def add_doehlert_factor(factors: list[Factor], new_factor: Factor, n_center_poin
         The factor to add, continuous.
     n_center_points : int
         The number of center runs of the new design.
+    earlier_center_points : int or None
+        The number of center runs the earlier design made; None takes ``n_center_points``. Center
+        runs of the new design beyond these are new runs.
 
     Returns
     -------
     DesignResult
         The design in ``k + 1`` factors. ``metadata["already_made"]`` holds one flag per run of
         ``design_actual``: true for a run of the earlier design, each counted once.
+        ``metadata["factors"]`` holds ``factors`` and ``new_factor``, to give to a later move.
+
+    Raises
+    ------
+    ValueError
+        If a factor has no ``low`` and ``high``, or ``earlier_center_points`` is not a whole number of 1 or more.
 
     Examples
     --------
@@ -248,10 +263,22 @@ def add_doehlert_factor(factors: list[Factor], new_factor: Factor, n_center_poin
     """
     from process_improve.experiments.designs import generate_design  # noqa: PLC0415
 
-    earlier = generate_design(factors, design_type="doehlert", n_center_points=n_center_points)
+    if earlier_center_points is None:
+        earlier_center_points = n_center_points
+    if (
+        isinstance(earlier_center_points, bool)
+        or not isinstance(earlier_center_points, int)
+        or earlier_center_points < 1
+    ):
+        raise ValueError(
+            f"earlier_center_points must be a whole number, 1 or more: a Doehlert design without a center run "
+            f"cannot fit the quadratic model; got {earlier_center_points!r}."
+        )
+    earlier = generate_design(factors, design_type="doehlert", n_center_points=earlier_center_points)
     middle = float(_ranges([new_factor]).mean())
     settings = earlier.design_actual[[f.name for f in factors]].to_numpy(dtype=float)
     runs = np.column_stack([settings, np.full(earlier.n_runs, middle)])
     result = generate_design([*factors, new_factor], design_type="doehlert", n_center_points=n_center_points)
     result.metadata["already_made"] = _already_made(result, runs, [*factors, new_factor])
+    result.metadata["factors"] = [*factors, new_factor]
     return result
