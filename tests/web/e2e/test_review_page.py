@@ -377,6 +377,31 @@ def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
     assert page.get_attribute("#steps", "role") == "table", "drawn as cards, and still read out as a table"
 
 
+def test_what_a_review_asks_and_how_stand_side_by_side_and_stack_on_a_narrow_screen(page) -> None:
+    asks, how = (page.locator(".review__points ul").nth(which) for which in range(2))
+    assert asks.locator("li").all_inner_texts() == [
+        "Is the design sound?",
+        "Could it detect what matters?",
+        "Does every number reproduce?",
+        "Do the conclusions follow?",
+    ]
+    assert how.locator("li").all_inner_texts() == [
+        "A reviewer reads the report.",
+        "Open-source tools do every calculation.",
+        "You can watch each one run.",
+    ]
+    left, right = asks.bounding_box(), how.bounding_box()
+    assert left["y"] == right["y"] and left["x"] + left["width"] <= right["x"], "side by side on a wide screen"
+    line = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.review__points')).lineHeight)")
+    heights = page.locator(".review__points li").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
+    assert max(heights) < 2 * line, "side by side only where each line has the room it takes"
+    for width in (700, 360, 300):
+        page.set_viewport_size({"width": width, "height": 780})
+        left, right = asks.bounding_box(), how.bounding_box()
+        assert left["x"] == right["x"] and left["y"] + left["height"] <= right["y"], f"one column at {width}px"
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
+
+
 # --------------------------------------------------------------------------- a report of the reader's own
 
 
