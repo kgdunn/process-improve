@@ -402,8 +402,13 @@ before the relay stops waiting for the model. The page then gives the same turn 
 it as it did before: the model is asked once, and each call is counted once. For that the relay holds, for 30
 minutes after a review ends, how it ended, in fixed words. So that only a turn waits for the model, `start`
 asks it nothing: the page's first turn, which holds no result, does. `start` is answered again as it was,
-with the same code, until that first turn; with another report, the second takes the first's place. A page that is loaded again gives its last turn again, and so
-carries on: its tab keeps that turn, the report's text and the calls so far until the review ends.
+with the same code, until that first turn; with another report, the second takes the first's place. A page
+that is loaded again gives its last turn again, and so carries on: its tab keeps that turn, the report's text
+and the calls so far until the review ends.
+
+The page and the relay do not arrive together: a merge sends the page, and `setup.sh` the relay. A change to
+both goes to the relay first. An older page works with this relay, as its first turn holds no result either;
+this page gives `start` 60 seconds, which an older relay, that asked the model in `start`, can exceed.
 
 A review ends with no review in one of these ways, and the journal's line says which:
 
