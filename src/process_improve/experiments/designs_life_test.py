@@ -656,7 +656,7 @@ def _reweighted(test: _LifeTest, units: tuple[np.ndarray, np.ndarray], start: np
         bounds=[(0.0, 1.0)] * len(start),
         constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": np.ones_like}],
         # SLSQP stops only once the fractions add up to 1 within ftol, and the rounding of a sum of 27 fractions
-        # can pass 1e-15: so a tighter ftol ran every search of three stresses to maxiter.
+        # can pass 1e-15: so a tighter ftol ran most searches of three stresses to maxiter.
         options={"ftol": 1e-12, "maxiter": 500},
     )
     fractions = np.clip(result.x, 0.0, None) / np.clip(result.x, 0.0, None).sum()

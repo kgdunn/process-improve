@@ -507,6 +507,8 @@ def test_the_fractions_of_three_stresses_are_found_before_the_iteration_limit(mo
 
     def counted(*args: object, **kwargs: object) -> optimize.OptimizeResult:
         result = optimize.minimize(*args, **kwargs)
+        if not iterations:
+            assert len(args[1]) == 27, "the first choice is over every setting of three stresses at 3 levels"  # type: ignore[arg-type]
         iterations.append(result.nit)
         return result
 
