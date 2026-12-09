@@ -265,8 +265,11 @@ class EChartsAdapter(AbstractAdapter):
                 s["yAxisIndex"] = idx
             all_series.extend(panel_series)
 
-        shared = [idx for idx, panel in enumerate(spec.panels) if panel.backend_hints.get("share_y")]
-        if shared:  # one response axis: the panels' slopes compare
+        groups: dict[Any, list[int]] = {}  # the panels that share a response axis, by the hint's value
+        for idx, panel in enumerate(spec.panels):
+            if group := panel.backend_hints.get("share_y"):
+                groups.setdefault(group, []).append(idx)
+        for shared in groups.values():  # one response axis: the panels' slopes compare
             values = [
                 row[layer.y.field]
                 for idx in shared
@@ -412,6 +415,8 @@ class EChartsAdapter(AbstractAdapter):
             "data": data,
             "symbolSize": size,
         }
+        if str(layer.style.get("symbol", "")).startswith("line-ew"):  # Plotly's tick across: ECharts has no such symbol
+            series |= {"symbol": "rect", "symbolSize": [size, 2]}
         if colors:
             _check_per_point_style(layer, "colors", colors, len(data))
             series["data"] = [{"value": d, "itemStyle": {"color": c}} for d, c in zip(data, colors, strict=True)]

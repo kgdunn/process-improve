@@ -9,6 +9,7 @@ to dispatch by ``plot_type`` string.
 from __future__ import annotations
 
 import inspect
+import math
 import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
@@ -151,7 +152,18 @@ _CODED_HOLD_LIMIT = 3.0
 
 
 def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
-    """Warn of numeric hold values far outside the coded range: they read as values in actual units."""
+    """Warn of numeric hold values far outside the coded range: they read as values in actual units.
+
+    Raises
+    ------
+    ValueError
+        If a hold value is a number that is not finite.
+    """
+    infinite = {
+        name: value for name, value in hold_values.items() if isinstance(value, float) and not math.isfinite(value)
+    }
+    if infinite:
+        raise ValueError(f"hold_values must be finite numbers; got {infinite}.")
     beyond = {
         name: value
         for name, value in hold_values.items()
@@ -228,7 +240,7 @@ class BasePlot(ABC):
         design_data: list[dict[str, Any]] | None = None,
         response_column: str | None = None,
         factors_to_plot: list[str] | None = None,
-        hold_values: dict[str, float] | None = None,
+        hold_values: dict[str, float | str] | None = None,
         highlight_significant: bool = True,
         confidence_level: float = 0.95,
         factor_labels: dict[str, str] | None = None,
@@ -242,7 +254,7 @@ class BasePlot(ABC):
         self.design_data = design_data or []
         self.response_column = response_column
         self.factors_to_plot = factors_to_plot
-        self.hold_values = hold_values or {}
+        self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels for the profiler
         _warn_of_uncoded_hold_values(self.hold_values)
         self.highlight_significant = highlight_significant
         self.confidence_level = confidence_level

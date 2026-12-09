@@ -2743,6 +2743,17 @@ def _check_alternatives(n_alternatives: int) -> int:
     return n_alternatives
 
 
+#: What a model holds of the scatter of its predictions: the profiler's confidence band is worked from them.
+_SCATTER_KEYS = ("unscaled_covariance", "mse_residual", "df_residual", "prior_sigma")
+
+
+def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
+    """Return what a model holds of its predictions' scatter, from it or its summary, as _new_run_scatter reads it."""
+    summary = model.get("model_summary") or {}
+    found = {key: model.get(key, summary.get(key)) for key in _SCATTER_KEYS}
+    return {key: value for key, value in found.items() if value is not None}
+
+
 def _desirability_result(  # noqa: PLR0913
     *,
     fitted_models: list[dict[str, Any]],
@@ -2765,8 +2776,9 @@ def _desirability_result(  # noqa: PLR0913
         The optimum from :func:`_optimize_desirability`, plus
         ``"response_intervals"`` when *fitted_results* is supplied, plus
         ``"responses"``, which pairs each model's coefficients with its
-        specification limits so the result can be passed straight to the
-        overlay plot.
+        specification limits and importance, with what the model holds of the
+        scatter of its predictions, and with its factor coding, so the result
+        can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
     for goal in aligned_goals:
@@ -2800,6 +2812,9 @@ def _desirability_result(  # noqa: PLR0913
             "name": model.get("response_name", f"Response {i + 1}"),
             "coefficients": model.get("coefficients", []),
             **{key: goal[key] for key in carried if key in goal},
+            "importance": importances[i],  # response_importance, when given, in place of the goal's
+            **_scatter_of(model),
+            **({"factor_coding": model["factor_coding"]} if model.get("factor_coding") else {}),
         }
         for i, (model, goal) in enumerate(zip(fitted_models, aligned_goals, strict=True))
     ]
@@ -3273,8 +3288,12 @@ def _matrix_over(model: dict[str, Any], points: pd.DataFrame, name: str) -> tupl
     return matrix, np.array([float(entry["coefficient"]) for entry in model["coefficients"]])
 
 
-def _new_run_scatter(model: dict[str, Any], matrix: np.ndarray) -> tuple[np.ndarray, float] | None:
+def _new_run_scatter(
+    model: dict[str, Any], matrix: np.ndarray, *, new_run: bool = True
+) -> tuple[np.ndarray, float] | None:
     """Return the standard error of one new run at each row of a model's matrix, and the fit's degrees of freedom.
+
+    With ``new_run=False`` it is the standard error of the mean response there, the fitted value's own.
 
     None when the model does not hold its residual mean square, its residual degrees of freedom and its
     unscaled covariance, or has no degrees of freedom left to estimate the error from. A model that holds
@@ -3290,7 +3309,7 @@ def _new_run_scatter(model: dict[str, Any], matrix: np.ndarray) -> tuple[np.ndar
     if mse is None or df is None or covariance is None or float(df) <= 0:
         return None
     leverage = np.einsum("ij,jk,ik->i", matrix, np.asarray(covariance, dtype=float), matrix)
-    return np.sqrt(float(mse) * (1.0 + leverage)), float(df)
+    return np.sqrt(float(mse) * (float(new_run) + leverage)), float(df)
 
 
 def feasible_region(

@@ -185,7 +185,8 @@ class PlotlyAdapter(AbstractAdapter):
         subtitles = [p.title for p in spec.panels]
         fig = make_subplots(rows=rows, cols=cols, subplot_titles=subtitles)
 
-        shared_with: str | None = None  # the y axis of the first panel that shares its response axis
+        # The y axis of the first panel of each group that shares a response axis: the hint's value names the group.
+        shared_with: dict[Any, str] = {}
         for idx, panel in enumerate(spec.panels):
             row = idx // cols + 1
             col = idx % cols + 1
@@ -198,11 +199,11 @@ class PlotlyAdapter(AbstractAdapter):
             fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
             if axis := _category_axis(panel):
                 fig.update_xaxes(**axis, row=row, col=col)
-            if panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
-                if shared_with is None:
-                    shared_with = "y" if idx == 0 else f"y{idx + 1}"
+            if group := panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
+                if group not in shared_with:
+                    shared_with[group] = "y" if idx == 0 else f"y{idx + 1}"
                 else:
-                    fig.update_yaxes(matches=shared_with, row=row, col=col)
+                    fig.update_yaxes(matches=shared_with[group], row=row, col=col)
 
             for ann in panel.annotations:
                 self._add_annotation(fig, ann, row=row, col=col)
@@ -312,6 +313,7 @@ class PlotlyAdapter(AbstractAdapter):
             opacity=layer.opacity,
             hoverinfo=layer.style.get("hoverinfo"),  # None leaves it to Plotly: the point's x and y
             showlegend=layer.style.get("show_legend"),  # None leaves it to Plotly: shown
+            legendgroup=layer.style.get("legend_group"),
         )
 
     def _scatter_trace(

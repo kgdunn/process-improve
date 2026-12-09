@@ -29,6 +29,7 @@ class VisualizeDoeInput(BaseModel):
         "main_effects",
         "interaction",
         "perturbation",
+        "profiler",
         "actual_vs_predicted",
         "residuals_vs_fitted",
         "normal_probability",
@@ -59,7 +60,7 @@ class VisualizeDoeInput(BaseModel):
             "Results from fit_linear_model or analyze_experiment. "
             "Should contain keys like 'coefficients', 'effects', "
             "'residual_diagnostics', 'lenth_method', 'model_summary'. "
-            "For overlay and desirability_contour: the result of optimize_responses, as it is."
+            "For overlay, desirability_contour and profiler: the result of optimize_responses, as it is."
         ),
     )
     design_data: list[dict[str, Any]] | None = Field(
@@ -81,11 +82,12 @@ class VisualizeDoeInput(BaseModel):
             "from data."
         ),
     )
-    hold_values: dict[str, float] | None = Field(
+    hold_values: dict[str, float | str] | None = Field(
         None,
         description=(
             "Coded values for factors not being plotted (default 0 = center; for overlay and "
-            "desirability_contour of an optimizer's result, the best settings). E.g. {'C': 0.5}. For ternary: the "
+            "desirability_contour of an optimizer's result, the best settings). E.g. {'C': 0.5}. For profiler, a "
+            "factor of labels is held at one of its labels, e.g. {'Catalyst': 'B'}. For ternary: the "
             "proportions of the components not drawn (default: the reference blend's)."
         ),
     )
@@ -180,8 +182,10 @@ class VisualizeDoeInput(BaseModel):
     name="visualize_doe",
     description=(
         "Generate DOE visualizations from analysis results or design data. "
-        "Supports 26 plot types: significance plots (pareto, half_normal, daniel), "
-        "factor-effect plots (main_effects, interaction, perturbation), "
+        "Supports 27 plot types: significance plots (pareto, half_normal, daniel), "
+        "factor-effect plots (main_effects, interaction, perturbation, and profiler: the fitted model along each "
+        "factor through one point, with its confidence band, and for the result of optimize_responses a row for "
+        "each response and one of the composite desirability through the best settings), "
         "diagnostic plots (actual_vs_predicted, residuals_vs_fitted, normal_probability, residuals_vs_order, "
         "box_cox), "
         "response-surface plots (contour, surface_3d, prediction_variance), "
