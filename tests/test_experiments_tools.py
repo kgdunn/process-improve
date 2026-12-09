@@ -665,6 +665,31 @@ def test_negative_seed_is_rejected_by_the_schema(tool: str, args: dict) -> None:
 
 
 class TestOptimizeResponses:
+    def test_steepest_ascent_turns_along_the_region_s_constraint(self) -> None:
+        """#798: the tool passes the design's region to the path, which stops crossing its limit."""
+        result = execute_tool_call(
+            "optimize_responses",
+            {
+                "fitted_models": [
+                    {
+                        "factor_names": ["T", "D"],
+                        "coefficients": [{"term": "T", "coefficient": 2.0}, {"term": "D", "coefficient": 1.0}],
+                        "response_name": "y",
+                    }
+                ],
+                "method": "steepest_ascent",
+                "n_steps": 4,
+                "region": {
+                    "factors": [{"name": "T", "low": 100, "high": 150}, {"name": "D", "low": 20, "high": 60}],
+                    "constraints": ["3*T + 5*D <= 600"],
+                },
+            },
+        )
+        path = result["steepest_path"]
+        assert path["legs"][0]["meets"] == ["3*T + 5*D <= 600"]
+        assert path["legs"][0]["end"]["actual"] == pytest.approx({"T": 130.0, "D": 42.0})
+        assert all(3 * step["actual"]["T"] + 5 * step["actual"]["D"] <= 600 + 1e-9 for step in path["steps"])
+
     def test_stationary_point_quadratic(self) -> None:
         """Stationary-point optimization on a small quadratic model."""
         result = execute_tool_call(

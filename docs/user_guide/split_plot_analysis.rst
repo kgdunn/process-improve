@@ -247,8 +247,8 @@ design. For data from elsewhere, name the columns: ``whole_plot=["Lot", "Cycle"]
 Both designs are D-optimal by default (``design_type="i_optimal"`` or ``"a_optimal"`` for
 the others), for a variance of each kind of plot that is half the run-to-run variance.
 ``evaluate_design(design, random_effects={"WholePlot": 0.5, "SubPlot": 0.5})`` and
-``compare_designs`` score them with those variances. Constraints, fixed runs, a candidate
-set and blocks are not yet taken with two kinds of plot.
+``compare_designs`` score them with those variances. Both take ``constraints`` and
+``fixed_runs``; a candidate set and blocks are not yet taken with two kinds of plot.
 
 How the analysis works
 ----------------------
