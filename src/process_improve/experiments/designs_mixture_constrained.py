@@ -316,6 +316,9 @@ def _drop_redundant_rows(a_mat: np.ndarray, b_vec: np.ndarray) -> tuple[np.ndarr
             b_eq=[1.0],
             bounds=[(None, None)] * q,
             method="highs",
+            # HiGHS stops within 1e-7 of the optimum by default, more than _TOL: a row nearly parallel to
+            # another would then pass for implied, and the vertices that need it would be lost (#973).
+            options={"primal_feasibility_tolerance": _TOL / 10, "dual_feasibility_tolerance": _TOL / 10},
         )
         implied = result.status == 0 and -result.fun <= b_vec[r] + _TOL
         keep[r] = not implied

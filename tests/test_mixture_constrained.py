@@ -156,6 +156,18 @@ class TestExtremeVertices:
             assert lp.status == 0
             assert (vertices @ c).min() == pytest.approx(lp.fun, abs=1e-9)
 
+    def test_two_nearly_parallel_constraints_keep_every_vertex(self) -> None:
+        """#973: they cross at B = 0.25, and each holds the region on one side of it.
+
+        At its default tolerance the linear program found one of them implied by the other, and the
+        region lost the two vertices that need it.
+        """
+        cuts = [Constraint(expression="A + B <= 0.5"), Constraint(expression="A + 1.0000001*B <= 0.500000025")]
+        vertices = extreme_vertices(*mixture_inequalities(FULL, cuts))
+        b_at_a_zero = 0.500000025 / 1.0000001
+        want = [[0, 0, 1], [0.5, 0, 0.5], [0.25, 0.25, 0.5], [0, b_at_a_zero, 1 - b_at_a_zero]]
+        np.testing.assert_allclose(sorted(vertices.tolist()), sorted(want), atol=1e-9)
+
     def test_edge_midpoints_lie_on_the_boundary(self) -> None:
         a_mat, b_vec = mixture_inequalities(BOUNDED, [CAP])
         candidates = mixture_candidates(a_mat, b_vec)
