@@ -9,6 +9,7 @@ multiplicative algorithm for the best design measure.
 
 from __future__ import annotations
 
+import itertools
 import math
 import warnings
 
@@ -158,6 +159,62 @@ def test_two_factors() -> None:
     # The grid holds the optimum's settings, (0, 0), (2, 0) and (0, 4): a run moved by 2 / |coefficient|.
     assert _support(result) == pytest.approx(np.array([[0, 0], [0, 4], [2, 0]]), abs=1e-6)
     assert result["expected_log_determinant"] == pytest.approx(best, abs=1e-9)
+
+
+def test_a_constraint_on_one_factor_is_a_narrower_range() -> None:
+    """``substrate <= 5`` leaves the range 0 to 5, so the runs are those of ``high=5``."""
+    priors = {"v_max": 2.0, "k_m": 1.5}
+    narrow = nonlinear_design(MICHAELIS_MENTEN, [Factor(name="substrate", low=0, high=5)], priors, n_runs=4)
+    limited = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, priors, n_runs=4, constraints=["substrate <= 5"])
+
+    assert _support(limited) == pytest.approx(np.array([[1.5 * 5 / (2 * 1.5 + 5)], [5.0]]), rel=1e-6)
+    assert _support(limited) == pytest.approx(_support(narrow), rel=1e-9)
+    assert limited["expected_log_determinant"] == pytest.approx(narrow["expected_log_determinant"], abs=1e-9)
+
+
+def test_a_constraint_between_two_factors() -> None:
+    """``x1 + x2 <= 3`` cuts off the run at (0, 4) of :func:`test_two_factors`: no triple inside does better."""
+    factors = [Factor(name="x1", low=0, high=5), Factor(name="x2", low=0, high=5)]
+    result = nonlinear_design("exp(a + b * x1 + c * x2)", factors, {"a": 2.0, "b": -1.0, "c": -0.5}, n_runs=3,
+                              response="poisson", random_state=3, constraints=["x1 + x2 <= 3"])  # fmt: skip
+
+    grid = np.linspace(0, 3, 13)
+    points = np.array([(u, v) for u in grid for v in grid if u + v <= 3])
+    mean = np.exp(2.0 - points[:, 0] - 0.5 * points[:, 1])
+    rows = np.sqrt(mean)[:, None] * np.column_stack([np.ones(len(points)), points])
+    triples = rows[np.array(list(itertools.combinations(range(len(points)), 3)))]
+    best = float(np.linalg.slogdet(np.einsum("tri,trj->tij", triples, triples))[1].max())
+
+    assert (result["design"].sum(axis=1) <= 3 + 1e-9).all()
+    assert _support(result) == pytest.approx(np.array([[0, 0], [0, 3], [2, 0]]), abs=1e-6)
+    assert result["expected_log_determinant"] >= best - 1e-9
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_a_curved_constraint_is_kept_and_fixed_runs_need_not_keep_it() -> None:
+    """Runs inside a circle, added to a run outside it: every chosen run is inside, and the design is the best."""
+    factors = [Factor(name="x1", low=0, high=5), Factor(name="x2", low=0, high=5)]
+    fixed = pd.DataFrame({"x1": [5.0], "x2": [5.0]})
+    result = nonlinear_design("exp(a + b * x1 + c * x2)", factors, {"a": 2.0, "b": -1.0, "c": -0.5}, n_runs=3,
+                              response="poisson", fixed_runs=fixed, constraints=["x1**2 + x2**2 <= 9"])  # fmt: skip
+
+    assert ((result["design"] ** 2).sum(axis=1) <= 9 + 1e-6).all()
+    assert result["d_efficiency_lower_bound"] > 0.99
+
+
+@pytest.mark.parametrize(
+    ("constraints", "message"),
+    [
+        (["x1 + x2 <= -1"], "too few to place runs in"),
+        (["x1 + rate <= 3"], "Unknown name"),
+        (["x1 + x2 == 3"], "only <, <=, >, >= are supported"),
+        ("x1 <= 3", "wrap a single limit in a list"),
+    ],
+)
+def test_constraints_that_are_refused(constraints: object, message: str) -> None:
+    factors = [Factor(name="x1", low=0, high=5), Factor(name="x2", low=0, high=5)]
+    with pytest.raises((ValueError, TypeError), match=message):
+        nonlinear_design("exp(-rate * x1) * x2", factors, {"rate": 1.0}, n_runs=2, constraints=constraints)
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +541,9 @@ def test_the_result() -> None:
 
 
 def test_a_search_from_a_singular_design_reports_it() -> None:
-    value, place = nonlinear._climbed(lambda _coded: -math.inf, np.array([[0.25, 0.5]]))
+    factors = [Factor(name="x1", low=0, high=1), Factor(name="x2", low=0, high=1)]
+    problem = nonlinear._problem("exp(-rate * x1) * x2", factors, ["rate"], np.array([[1.0]]), "normal")
+    value, place = nonlinear._climbed(lambda _coded: -math.inf, np.array([[0.25, 0.5]]), problem)
 
     assert value == -math.inf
     assert place.tolist() == [[0.25, 0.5]]
