@@ -20,7 +20,7 @@ from scipy import linalg
 from scipy.cluster.hierarchy import leaves_list, linkage, optimal_leaf_ordering
 from scipy.stats import f as f_dist
 from sklearn.base import BaseEstimator
-from sklearn.utils import Bunch
+from sklearn.utils import Bunch, assert_all_finite
 
 from .._linalg import safe_inverse
 from ..univariate.metrics import _check_probability
@@ -213,6 +213,9 @@ def _target_projection_arrays(
     if x_scaler is not None:
         x_frame = x_scaler.transform(x_frame)
     X_values = x_frame.to_numpy(dtype=float)
+    # A model's scaler refuses an infinite cell, as predict does; without one (scale=False) it came
+    # back as infinite scores, with no error.
+    assert_all_finite(X_values, allow_nan=True, input_name="X")
     # A missing cell made every score, loading and ratio NaN (#1114). It is skipped, as NIPALS
     # skips it: a row's score is regressed on the observed part of w_tp (0 for a row with nothing
     # observed), and a feature's loading on the scores of the rows where it is observed.
@@ -223,8 +226,8 @@ def _target_projection_arrays(
     # (#1149): the floor is then set by the size the same sums take with every term positive. The
     # norms scale as they go (BLAS nrm2), so scores past 1e154 do not overflow into a false "~0".
     size = quick_regress(np.abs(X_values), np.abs(w_tp)[:, np.newaxis], per="row").ravel()
-    floor = np.sqrt(epsqrt) if x_scaler is not None else epsqrt * linalg.norm(size, check_finite=False)
-    if linalg.norm(t_tp, check_finite=False) <= floor:
+    floor = np.sqrt(epsqrt) if x_scaler is not None else epsqrt * linalg.norm(size)
+    if linalg.norm(t_tp) <= floor:
         msg = "The target-projected scores have ~0 variance; cannot form the TP loading."
         raise ValueError(msg)
     p_tp = quick_regress(X_values, t_tp[:, np.newaxis], per="column").ravel()
