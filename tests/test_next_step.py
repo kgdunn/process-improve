@@ -358,6 +358,84 @@ class TestLackOfFit:
         assert next_step._lack_of_fit_step(self._context(significant, judged)) is None
 
 
+def _not_quadratic(runs: pd.DataFrame, seed: int) -> np.ndarray:
+    """Return a response with cubic terms in A and B, which no quadratic in them fits, and noise of 0.5."""
+    a, b = runs["A"].to_numpy(dtype=float), runs["B"].to_numpy(dtype=float)
+    noise = np.random.default_rng(seed).normal(0, 0.5, len(a))
+    return 50 + 3 * a - 8 * a**2 + 6 * a**2 * b - 5 * b**2 + 6 * a * b**2 + noise
+
+
+class TestNoPolynomialFits:
+    """A lack of fit that the full quadratic model leaves: runs where a Gaussian process expects the most to gain."""
+
+    @staticmethod
+    def _face_centred() -> pd.DataFrame:
+        factors = _factors("AB")
+        return (
+            generate_design(factors, design_type="ccd", alpha="face_centered", n_center_points=5)
+            .design_actual[["A", "B"]]
+            .astype(float)
+        )
+
+    def test_runs_by_expected_improvement_when_the_full_quadratic_misses(self) -> None:
+        runs = self._face_centred()
+        step = recommend_next_step(_factors("AB"), runs.assign(y=_not_quadratic(runs, 0)), "y", ranges_can_move=False)
+        assert step["action"] == "add_runs_by_expected_improvement"
+        assert step["action"] in ACTIONS
+        assert step["n_runs"] == 3
+        assert step["evidence"]["lack_of_fit"]["p_value"] < 0.001
+        assert {"I(A ** 2)", "I(B ** 2)"} <= set(step["model"]["terms"])
+        assert "no polynomial model describes the response" in step["reasons"][0]
+        assert "Gaussian process" in step["reasons"][1]
+        made = pd.DataFrame(step["runs"])
+        assert list(made.columns) == ["A", "B"]
+        assert made.abs().to_numpy().max() <= 1
+        assert [a["action"] for a in step["alternatives"]] == ["confirm"]
+
+    def test_little_more_to_gain_confirms_the_optimum(self) -> None:
+        """The cubic of the face-centred design is best at a corner already run: nothing much is left to find."""
+        runs = self._face_centred()
+        a, b = runs["A"], runs["B"]
+        y = 50 + 5 * a + 4 * b - 6 * a**2 + 8 * a**2 * b + 8 * a * b**2
+        y += np.random.default_rng(1).normal(0, 0.5, len(runs))
+        step = recommend_next_step(_factors("AB"), runs.assign(y=y), "y", ranges_can_move=False)
+        assert step["action"] == "confirm"
+        assert "the model is off somewhere in the region" in step["reasons"][-2]
+        assert step["reasons"][-1].startswith("A Gaussian process of every run expects at most 0.87% more")
+        assert step["reasons"][-1].endswith("little more to gain.")
+
+    def test_a_categorical_factor_is_set_at_one_of_its_levels(self) -> None:
+        """Nine runs at the old level and four at the new: the runs proposed name a level, never a coded value."""
+        runs = self._face_centred()
+        factors = [*_factors("AB"), Factor(name="C", type="categorical", levels=["old", "new"])]
+        both = pd.concat([runs.assign(C="old"), runs.iloc[:4].assign(C="new")], ignore_index=True)
+        y = _not_quadratic(both, 0) - 2.0 * (both["C"] == "new")
+        step = recommend_next_step(factors, both.assign(y=y), "y", ranges_can_move=False)
+        assert step["action"] == "add_runs_by_expected_improvement"
+        assert {r["C"] for r in step["runs"]} == {"old", "new"}
+
+    def test_a_process_that_cannot_be_modelled_falls_back_to_the_optimum(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise ValueError("Every input must vary over the runs; ['C'] do not.")
+
+        monkeypatch.setattr(next_step, "suggest_next_runs", refuse)
+        runs = self._face_centred()
+        step = recommend_next_step(_factors("AB"), runs.assign(y=_not_quadratic(runs, 0)), "y", ranges_can_move=False)
+        assert step["action"] == "confirm"
+        assert step["reasons"][-1] == (
+            "A Gaussian process of every run cannot be fitted: Every input must vary over the runs; ['C'] do not."
+        )
+
+    def test_a_model_that_fits_proposes_nothing(self) -> None:
+        assert next_step._expected_improvement_step(SimpleNamespace(lack_of_fit={"significant": False})) == (None, "")
+
+    def test_a_budget_too_small_for_the_runs_stops(self) -> None:
+        runs = self._face_centred()
+        y = _not_quadratic(runs, 0)
+        step = recommend_next_step(_factors("AB"), runs.assign(y=y), "y", ranges_can_move=False, budget=2)
+        assert step["action"] == "stop"
+
+
 class TestNothingStandsOut:
     """The gate on whether anything stands out from the noise, and what follows when nothing does."""
 

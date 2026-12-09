@@ -12407,7 +12407,14 @@ WIDENED = "widened"
 RESULTS_FIRST = "Once every run has its result, the results say what to run next."
 
 #: The steps whose runs Learn adds to the run sheet, as ``add_runs`` adds the runs of an extension.
-ADDED_STEPS = ("add_center_points", "replicate", "de_alias", "augment_to_rsm", "add_runs_for_model")
+ADDED_STEPS = (
+    "add_center_points",
+    "replicate",
+    "de_alias",
+    "augment_to_rsm",
+    "add_runs_for_model",
+    "add_runs_by_expected_improvement",
+)
 
 #: The kind ``add_runs`` takes for the runs the results call for: :func:`_recommended`'s step, made again from the
 #: same request, which gives the same runs.

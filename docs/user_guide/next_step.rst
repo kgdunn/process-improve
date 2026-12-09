@@ -58,7 +58,7 @@ actions so far. Some actions ask for more:
        reply may ask for the confirmation again: add the runs that missed to ``runs``, and
        pass only the new ones as ``confirmation_runs``.
    * - ``add_center_points``, ``replicate``, ``de_alias``, ``augment_to_rsm``,
-       ``add_runs_for_model``
+       ``add_runs_for_model``, ``add_runs_by_expected_improvement``
      - Make them and append them to ``runs``.
    * - ``widen_ranges``
      - Set each factor's range to ``new_ranges`` and start the runs afresh with the ones given.
@@ -135,9 +135,14 @@ The rules, in order
    The lack of fit counts when the model the terms were judged in shows it, even when the final
    model's own test does not: the final model holds only some of those terms, so it misses the
    repeats too, and its own test has less power.
-7. The best settings sit at an **edge**, and the goal improves past it by more than twice the
+7. A **lack of fit that remains** once the runs fit the full quadratic model in every factor
+   with some evidence of an effect: no polynomial describes the response over the ranges. Three
+   runs go where a Gaussian process of every run expects the most improvement on the best so far
+   (:func:`~process_improve.experiments.suggest_next_runs`),
+   each round, until it expects less than 1% more; the optimum is then confirmed.
+8. The best settings sit at an **edge**, and the goal improves past it by more than twice the
    noise per coded unit: when the ranges may move, four runs along the path of steepest ascent.
-8. Otherwise, **confirm** at the predicted optimum.
+9. Otherwise, **confirm** at the predicted optimum.
 
 How the terms are judged
 ------------------------
