@@ -12,11 +12,16 @@ from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
-#: The most factors a tool call takes: a design of 30 runs in 3 factors takes about 6 s, in 5 factors 30 s.
+#: The most factors a tool call takes.
 MAX_TOOL_FACTORS = 3
 
 #: The most runs a design tool call chooses.
 MAX_TOOL_NEW_RUNS = 30
+
+#: The most n_runs x parameters^2 x factors a design tool call takes. The search's time grows about as that
+#: product: at 200 the slowest measured call (a model differenced for want of a formula for its slopes) took
+#: about 3 s, and 4 parameters in 2 factors with 30 runs (2400) took 30 s.
+MAX_TOOL_WORK = 200
 
 #: The most parameters a model of a tool call has.
 MAX_TOOL_PARAMETERS = 8
@@ -85,7 +90,12 @@ class NonlinearDesignInput(BaseModel):
             "'parameter_values' that fit_nonlinear returns. Give this or parameter_priors."
         ),
     )
-    n_runs: int = Field(..., ge=1, le=MAX_TOOL_NEW_RUNS, description="The number of runs to choose.")
+    n_runs: int = Field(
+        ...,
+        ge=1,
+        le=MAX_TOOL_NEW_RUNS,
+        description=f"The number of runs to choose. n_runs x parameters^2 x factors may be at most {MAX_TOOL_WORK}.",
+    )
     response: Literal["normal", "binomial", "poisson"] = Field("normal", description=_RESPONSE)
     fixed_runs: list[dict[str, Any]] | None = Field(
         None,
@@ -96,13 +106,23 @@ class NonlinearDesignInput(BaseModel):
             "to them. To add runs after a fit, pass the fit's parameter_values and its runs here."
         ),
     )
-    random_state: int = Field(42, description="Seed of the search's starts and the run order.")
+    random_state: int = Field(42, ge=0, description="Seed of the search's starts and the run order.")
 
     @model_validator(mode="after")
     def _one_prior(self) -> NonlinearDesignInput:
-        """Take the prior one way, not two."""
+        """Take the prior one way, not two, and no more parameters in a table than in a mapping."""
         if (self.parameter_priors is None) == (self.parameter_values is None):
             raise ValueError("Give parameter_priors or parameter_values, not both and not neither.")
+        if any(len(row) > MAX_TOOL_PARAMETERS for row in self.parameter_values or []):
+            raise ValueError(f"A row of parameter_values may hold at most {MAX_TOOL_PARAMETERS} parameters.")
+        n_parameters = len(self.parameter_priors or {}) or max(len(row) for row in self.parameter_values or [{}])
+        work = self.n_runs * n_parameters**2 * len(self.factors)
+        if work > MAX_TOOL_WORK:
+            raise ValueError(
+                f"n_runs x parameters^2 x factors is {self.n_runs} x {n_parameters}^2 x {len(self.factors)} = {work}; "
+                f"a tool call takes at most {MAX_TOOL_WORK}, as the search's time grows with it. Ask for fewer runs, "
+                "or call nonlinear_design from Python."
+            )
         return self
 
 

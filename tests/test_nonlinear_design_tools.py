@@ -64,7 +64,10 @@ def test_the_fit_and_then_the_runs_to_add() -> None:
         ({"parameter_priors": None}, "not neither"),
         ({"factors": [{"name": f"x{i}", "low": 0, "high": 1} for i in range(4)]}, "at most 3"),
         ({"n_runs": 31}, "less than or equal to 30"),
+        ({"n_runs": 30, "factors": [*FACTORS, {"name": "pH", "low": 6, "high": 8}]}, r"30 x 2\^2 x 2 = 240"),
         ({"parameter_priors": {"v_max": 2.0, "k_m": {"distribution": "gamma", "mean": 1.0}}}, "distribution"),
+        ({"parameter_priors": None, "parameter_values": [{f"p{i}": 1.0 for i in range(9)}]}, "at most 8 parameters"),
+        ({"random_state": -1}, "greater than or equal to 0"),
     ],
 )
 def test_the_design_tool_refuses_an_input_outside_its_contract(change, message) -> None:
@@ -79,6 +82,7 @@ def test_the_design_tool_refuses_an_input_outside_its_contract(change, message) 
         ({"model": "v_max * substrate / (k_m + temperature)"}, "temperature"),
         ({"parameter_priors": {"v_max": 2.0, "k_m": {"distribution": "normal", "mean": 1.5}}}, "prior of 'k_m'"),
         ({"fixed_runs": [{"rate": 1.0}]}, "no column for 'substrate'"),
+        ({"factors": [{"name": "substrate", "low": 0, "high": 10, "min_when_used": 5}]}, "min_when_used"),
     ],
 )
 def test_the_design_tool_says_what_the_function_refuses(change, message) -> None:
