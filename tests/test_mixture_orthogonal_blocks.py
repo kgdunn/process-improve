@@ -140,7 +140,6 @@ def test_named_components() -> None:
     assert design.columns.tolist() == ["flour", "water", "yeast", "Block"]
 
 
-@pytest.mark.slow  # the search for four components takes about 3 s
 def test_the_search_for_the_common_run_finds_a_pure_component_for_four_components() -> None:
     """With the levels searched again, a pure component as the common run gives |X'X| about 10% larger."""
     found = orthogonal_mixture_blocks(4, common_run="search")
@@ -156,6 +155,7 @@ def test_the_search_keeps_the_centroid_for_three_components() -> None:
     assert searched["determinant"] == pytest.approx(orthogonal_mixture_blocks(3)["determinant"], rel=1e-9)
 
 
+@pytest.mark.filterwarnings("ignore:The levels .* leave the Scheffé quadratic model with no unique fit")
 @pytest.mark.parametrize("levels", [[0.0, 0.168, 0.832], [0.1, 0.2, 0.7]])
 def test_no_common_run_of_a_grid_beats_the_one_searched_for_given_levels(levels: list) -> None:
     found = orthogonal_mixture_blocks(3, levels=levels, common_run="search")
@@ -163,6 +163,14 @@ def test_no_common_run_of_a_grid_beats_the_one_searched_for_given_levels(levels:
     grid = [np.array([i, j, 10 - i - j]) / 10 for i in range(11) for j in range(11 - i)]
     best = max(orthogonal_mixture_blocks(3, levels=levels, common_run=run)["determinant"] for run in grid)
     assert found["determinant"] >= best * (1 - 1e-9)
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_a_search_with_levels_that_fit_with_no_common_run_warns_once() -> None:
+    """No common run fits the model with two equal levels: the search stops at the grid, with no advice to move it."""
+    with pytest.warns(UserWarning, match=r"Leave levels out to search for the best ones\.$"):
+        found = orthogonal_mixture_blocks(3, levels=[0, 0.5, 0.5], common_run="search")
+    assert found["determinant"] == 0.0
 
 
 @pytest.mark.parametrize(

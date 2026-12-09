@@ -78,8 +78,6 @@ _SQUARES = {
 }
 #: The search starts from the levels in steps of 1/_GRID.
 _GRID = 20
-#: Most rounds of the search that holds the common run and the levels in turn.
-_ROUNDS = 20
 #: Tolerance on a proportion's sign and on |X'X|'s logarithm, where rounding blurs a tie.
 _TOL = 1e-9
 #: Tolerance on a total of given proportions, which a float32 or a rounded value misses by more than _TOL.
@@ -132,6 +130,8 @@ def _best_blend(q: int, score: Callable[[np.ndarray], float]) -> np.ndarray:
     # Orderings of one set of levels often tie: take the first in order, so rounding does not choose.
     tied = [tuple(blend) for blend, value in zip(candidates, values, strict=True) if value >= values.max() - _TOL]
     start = np.array(min(tied))
+    if values.max() == -math.inf:  # no blend of the grid fits the model: there is nothing to polish
+        return start
     polished = minimize(
         lambda blend: -score(blend),
         start,
@@ -154,25 +154,10 @@ def _best_levels(q: int, common_run: np.ndarray) -> np.ndarray:
 def _best_pair(q: int) -> tuple[np.ndarray, np.ndarray]:
     """Return the levels and the common run that make |X'X| largest together.
 
-    Each is searched with the other held, in turn, until |X'X| stops growing, from the centroid
-    as the common run and from each pure component; the search can stop at a local optimum, and
-    for four components the centroid is one. The best pair reached is returned, the first of a tie.
+    The common run is the best of the centroid and the pure components, with the levels searched
+    for each; the first of a tie is kept. For four components the centroid is not the best of them.
     """
-    starts = (np.full(q, 1.0 / q), *np.eye(q))
-    found = []
-    for start in starts:
-        pair = (_best_levels(q, start), start)
-        for _ in range(_ROUNDS):
-
-            def with_levels(common: np.ndarray, levels: np.ndarray = pair[0]) -> float:
-                return _log_determinant(levels, common)
-
-            common = _best_blend(q, with_levels)
-            levels = _best_levels(q, common)
-            if _log_determinant(levels, common) <= _log_determinant(*pair) + _TOL:
-                break
-            pair = (levels, common)
-        found.append(pair)
+    found = [(_best_levels(q, common), common) for common in (np.full(q, 1.0 / q), *np.eye(q))]
     values = [_log_determinant(*pair) for pair in found]
     return found[next(i for i, value in enumerate(values) if value >= max(values) - _TOL)]
 
@@ -203,9 +188,10 @@ def orthogonal_mixture_blocks(
         Draper (2007, section 18.5) do: with the levels searched for three components, it makes
         :math:`|X'X|` largest. It need not otherwise: for four components, or with ``levels``
         given, a pure component as the common run can give a larger :math:`|X'X|`. ``"search"``
-        searches for the common run that makes :math:`|X'X|` largest, with the ``levels`` given,
-        or together with the levels (for four components a pure component, and :math:`|X'X|`
-        about 10% larger than at the centroid).
+        searches for the common run that makes :math:`|X'X|` largest with the ``levels`` given.
+        Without ``levels``, it takes the best of the centroid and the pure components as the
+        common run, with the levels searched for each: for four components a pure component, and
+        :math:`|X'X|` about 10% larger than at the centroid.
     components : sequence of str or None, default None
         The component names, ``x1``, ``x2``, ... when ``None``.
 
@@ -221,7 +207,8 @@ def orthogonal_mixture_blocks(
     ------
     ValueError
         If ``n_components`` is not 3 or 4, the ``levels`` or ``common_run`` are not proportions
-        adding to 1, or the ``components`` are not that many distinct names.
+        adding to 1, ``common_run`` is a string other than ``"search"``, or the ``components`` are
+        not that many distinct names.
 
     Warns
     -----
@@ -272,8 +259,8 @@ def orthogonal_mixture_blocks(
     if log_determinant == -math.inf:
         warnings.warn(
             f"The levels {chosen.tolist()} and the common run {common.tolist()} leave the Scheffé quadratic "
-            "model with no unique fit: |X'X| is 0. Leave levels out to search for the best ones, or move the "
-            "common run.",
+            "model with no unique fit: |X'X| is 0. Leave levels out to search for the best ones"
+            + ("." if searching else ", or move the common run."),
             UserWarning,
             stacklevel=user_stacklevel(),
         )
