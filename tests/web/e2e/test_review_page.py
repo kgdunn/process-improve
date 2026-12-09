@@ -194,6 +194,7 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.is_hidden("#shown"), "no example is opened for the reader"
     assert page.is_hidden("#status"), "Python is not started for a reader who has not asked"
     assert page.is_hidden("#counts"), "no review service answers: there is nothing counted to show"
+    assert page.is_hidden("#sofar")
     assert page.asked == []
 
 
@@ -738,9 +739,14 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     page, desk, stored
 ) -> None:
     assert page.is_hidden("#counts"), "the relay has counted no review yet"
+    assert page.is_hidden("#sofar")
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
+    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar-title", "#counts-totals", "#own", "#counts")]
+    assert top == sorted(top), "the four numbers stand at the top of the page, over the form; the charts are under it"
+    assert page.inner_text("#sofar-title") == "What the reviewer skill has done so far"
+    assert page.get_attribute("#sofar a", "href") == "#counts", "a link at the numbers goes to their charts"
     totals = page.eval_on_selector_all(
         "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
     )

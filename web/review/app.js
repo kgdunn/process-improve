@@ -382,7 +382,7 @@ function drawBars(table, rows, name, link = () => null) {
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: the four numbers, and the three charts of the calls. */
+/** Show what the relay has counted, once it gives its counts: four numbers at the top, and three charts of the calls. */
 function drawCounts() {
   const counts = own.info?.counts;
   if (!counts) return;
@@ -396,6 +396,7 @@ function drawCounts() {
   drawBars($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
   drawBars($("counts-endings"), pareto(counts.outcomes), endingName);
   drawBars($("counts-times"), histogram(counts.milliseconds), (row) => row.name);
+  $("sofar").hidden = false;
   $("counts").hidden = false;
 }
 

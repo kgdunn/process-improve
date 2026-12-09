@@ -55,6 +55,16 @@
     </div>
   </div>
 
+  <!-- The four numbers of what the review service has counted (counts.js), at the top of the page: on show once it
+       has reviewed enough reports that no one of them can be told apart. The charts of the same counts are under
+       the form (#counts). Its title is no heading, as the titles of the two lists over it are none: the page's
+       first heading is the form's. -->
+  <section class="review__sofar" id="sofar" aria-labelledby="sofar-title" hidden>
+    <p id="sofar-title">What the reviewer skill has done so far</p>
+    <dl class="review__totals" id="counts-totals"></dl>
+    <p class="hint"><a href="#counts">Charts of its tool calls</a> are further down.</p>
+  </section>
+
   <!-- Without JavaScript nothing here can run, so the page says what to do; what needs no script stays on show:
        how a report is sent in, and how to run the reviewer on a computer of your own (review.css). -->
   <noscript>
@@ -189,11 +199,10 @@
     </div>
   </section>
 
-  <!-- What the review service has counted (counts.js): on show once it has reviewed enough reports that no one of
-       them can be told apart. Each chart is a table, so every bar has its name and its numbers in text. -->
+  <!-- The charts of what the review service has counted (counts.js), on show with the four numbers at the top
+       (#sofar). Each chart is a table, so every bar has its name and its numbers in text. -->
   <section class="review__part" id="counts" aria-labelledby="counts-title" hidden>
-    <h2 id="counts-title">What the reviewer skill has done so far</h2>
-    <dl class="review__totals" id="counts-totals"></dl>
+    <h2 id="counts-title">The reviewer skill's tool calls so far</h2>
     <div class="review__charts">
       <table class="bars" id="counts-tools">
         <caption>The tools it called</caption>
