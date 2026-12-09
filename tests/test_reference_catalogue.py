@@ -331,7 +331,7 @@ def test_a_trailing_zero_is_a_printed_digit():
 
 
 def test_a_blocking_arrangement_is_compared_by_how_many_interactions_of_each_order_it_confounds():
-    """The factors of a full factorial are interchangeable: 124, 134, 23 is as good as the library's ABC, ABD, CD."""
+    """The factors of a full factorial are interchangeable: 124, 134, 23 is as good as the library's ABD, ACD, BC."""
     from process_improve.experiments.reference_catalogue import _block_confounding
 
     check = {"design": {"design_type": "full_factorial", "k": 4, "options": {"n_blocks": 4}}}

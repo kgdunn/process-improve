@@ -67,8 +67,11 @@ from process_improve.experiments._words import joined
 
 #: Largest number of block-generator sets the confounding search scores exhaustively.
 _MAX_GENERATOR_SETS = 200_000
-#: Largest number of sets of blocks scored one by one when the sets of words are too many to score.
-_MAX_SETS_OF_BLOCKS = 1_000_000
+#: Largest number of block contrasts (sets of blocks times the contrasts of each) for which every set of blocks
+#: is scored; past it, the sets of the longest words are. 2**26 takes about 2 s.
+_MAX_BLOCK_CONTRASTS = 2**26
+#: Block contrasts held in memory at once while sets of blocks are scored: about 32 MB of each array.
+_CONTRASTS_AT_ONCE = 2**22
 #: Random starts and passes of the block exchange.
 _EXCHANGE_STARTS = 4
 _EXCHANGE_PASSES = 30
@@ -230,7 +233,7 @@ def confounding_blocks(
         return _blocking_from_words(design, _given_generators(generators, names, b, subgroup), names, subgroup)
 
     n_base = k - (len(subgroup).bit_length() - 1)
-    if b > 1 and _sets_of_blocks(n_base, b) <= _MAX_SETS_OF_BLOCKS:
+    if b > 1 and _sets_of_blocks(n_base, b) << b <= _MAX_BLOCK_CONTRASTS:
         # Every set of blocks is scored, so None says there is none, as block_tails then finds too.
         best, clear = _best_set_of_blocks(k, b, subgroup), []
     else:
@@ -278,6 +281,8 @@ def _sets_of_blocks(n_base: int, b: int) -> int:
     the Gaussian binomial coefficient: the product over ``i < b`` of ``(2**(n_base - i) - 1) / (2**(i + 1) - 1)``,
     whose partial products are whole.
     """
+    if b > n_base:
+        return 0
     count = 1
     for i in range(b):
         count = count * (2 ** (n_base - i) - 1) // (2 ** (i + 1) - 1)
@@ -310,21 +315,39 @@ def _best_set_of_blocks(k: int, b: int, subgroup: list[int]) -> list[int] | None
     best, best_counts = None, None
     for pivots in itertools.combinations(range(n_base), b):
         free = [(row, j) for row, pivot in enumerate(pivots) for j in range(pivot + 1, n_base) if j not in pivots]
-        entries = np.arange(2 ** len(free))[:, None] >> np.arange(len(free)) & 1
-        rows = np.tile(np.array([1 << pivot for pivot in pivots]), (len(entries), 1))
-        for t, (row, j) in enumerate(free):
-            rows[:, row] |= entries[:, t] << j
-        contrasts = np.zeros((len(rows), 1), dtype=rows.dtype)
-        for row in rows.T:
-            contrasts = np.hstack([contrasts, contrasts ^ row[:, None]])
-        lengths = shortest[contrasts[:, 1:]]
-        counts = np.stack([(lengths == n).sum(axis=1) for n in range(1, k + 1)], axis=1)  # main effects first
-        first = np.lexsort(counts.T[::-1])[0]  # rows in order: the fewest main effects, then 2fis, ...
-        if counts[first, 0] == 0 and (best_counts is None or tuple(counts[first]) < best_counts):
-            best, best_counts = rows[first], tuple(counts[first])
+        # In slices, so the arrays stay small; a later slice must be strictly better, so a tie keeps the first.
+        for start in range(0, 2 ** len(free), max(1, _CONTRASTS_AT_ONCE >> b)):
+            entries = np.arange(start, min(start + max(1, _CONTRASTS_AT_ONCE >> b), 2 ** len(free)))
+            entries = entries[:, None] >> np.arange(len(free)) & 1
+            rows = np.tile(np.array([1 << pivot for pivot in pivots]), (len(entries), 1))
+            for t, (row, j) in enumerate(free):
+                rows[:, row] |= entries[:, t] << j
+            contrasts = np.zeros((len(rows), 1), dtype=rows.dtype)
+            for row in rows.T:
+                contrasts = np.hstack([contrasts, contrasts ^ row[:, None]])
+            lengths = shortest[contrasts[:, 1:]]
+            counts = np.stack([(lengths == n).sum(axis=1) for n in range(1, k + 1)], axis=1)  # main effects first
+            first = np.lexsort(counts.T[::-1])[0]  # rows in order: the fewest main effects, then 2fis, ...
+            if counts[first, 0] == 0 and (best_counts is None or tuple(counts[first]) < best_counts):
+                best, best_counts = rows[first], tuple(counts[first])
     if best is None:
         return None
-    return [min((columns[int(v)] ^ d for d in subgroup), key=lambda word: (-word.bit_count(), word)) for v in best]
+    return _generators(best, columns, shortest, subgroup)
+
+
+def _generators(rows: np.ndarray, columns: list[int], shortest: np.ndarray, subgroup: list[int]) -> list[int]:
+    """Return ``len(rows)`` independent words that span the block contrasts ``rows`` span, the longest first.
+
+    Any basis of the contrasts gives the same blocks, so the words are chosen as the scored words are elsewhere: the
+    longest shortest alias first, then the longest word, then the smallest mask. Each is the longest of its class.
+    """
+    span = _span([int(v) for v in rows])[1:]
+    word = {v: min((columns[v] ^ d for d in subgroup), key=lambda w: (-w.bit_count(), w)) for v in span}
+    picked: list[int] = []
+    for v in sorted(span, key=lambda v: (-shortest[v], -word[v].bit_count(), word[v])):
+        if len(picked) < len(rows) and v not in _span(picked):
+            picked.append(v)
+    return [word[v] for v in picked]
 
 
 def _blocking_from_words(design: np.ndarray, words: list[int], names: list[str], subgroup: list[int]) -> Blocking:

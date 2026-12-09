@@ -255,7 +255,7 @@ def _chosen(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
         (8, 32, 4),
         (10, 32, 8),
         (12, 32, 8),
-        pytest.param(14, 32, 4, marks=pytest.mark.slow),
+        (14, 32, 4),
     ],
 )
 def test_the_blocks_are_the_best_of_every_set_of_alias_classes(k: int, n_runs: int, n_blocks: int) -> None:
