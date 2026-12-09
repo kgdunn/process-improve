@@ -1,0 +1,16 @@
+- The ECharts figures of the designed-experiment plots now draw what the Plotly figures draw
+  ([#1616](https://github.com/kgdunn/process-improve/issues/1616)):
+  - A significance threshold, reference line or band beyond the data is in view: the axis is widened
+    to it, at round numbers. On a Pareto chart where no effect is significant, the ME and SME lines were
+    above the top of the axis.
+  - An axis of points or lines is fitted to the data, not started at zero; an axis of bars still starts
+    at zero.
+  - The axis titles are centered beside their axes, where a long one is no longer cut off.
+  - A figure of two or more named layers has a legend.
+  - A contour (the `contour`, `desirability_contour`, `prediction_variance` and `overlay` plots) is a
+    heat map with a color scale, in the library's surface colors; it was one solid color. The runs and
+    lines on it are placed on the grid, to the nearest grid point.
+  - The 3D surface is drawn over its factors' grid, colored by its height, and the cube plot draws its
+    twelve edges and writes the value at each corner.
+- `Encoding.domain` fixes the range of an axis in both the Plotly and the ECharts figure; it was
+  ignored.
