@@ -244,6 +244,19 @@ SAMPLE_INPUTS: dict[str, dict[str, Any] | Callable[[], dict[str, Any]]] = {
     },
     "covering_array": {"levels": {"a": [0, 1, 2], "b": [0, 1, 2], "c": ["x", "y"]}},
     "combination_coverage": {"runs": [{"a": 0, "b": 1}, {"a": 1, "b": 0}], "passed": [True, False]},
+    "accelerated_life_test_plan": {
+        "stresses": {"temperature": {"relationship": "arrhenius", "use": 50, "low": 60, "high": 120}},
+        "planning_values": {"life_at_use": 200_000, "sigma": 0.5, "temperature": 0.7},
+        "censoring_time": 5000,
+        "plan": [{"temperature": 90, "n_units": 60}, {"temperature": 120, "n_units": 40}],
+    },
+    "analyze_life_test": {
+        "data": [
+            {"temperature": t, "time": h, "failed": int(h < 1000)}
+            for t, h in [(100, 310), (100, 690), (100, 1000), (130, 95), (130, 210), (130, 450)]
+        ],
+        "stresses": {"temperature": {"relationship": "arrhenius", "use": 50}},
+    },
     # simulation: reveal_simulator reads the hidden model from the host context the test sets up
     "reveal_simulator": {"sim_id": "sim"},
     "simulate_batch_campaign": {"n_batches": 5},

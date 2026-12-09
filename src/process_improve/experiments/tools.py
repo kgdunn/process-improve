@@ -52,9 +52,12 @@ from process_improve.experiments._tools.interaction_components import interactio
 from process_improve.experiments._tools.query_concept_graph import query_concept_graph_tool
 from process_improve.experiments._tools.covering_array import covering_array_tool
 from process_improve.experiments._tools.combination_coverage import combination_coverage_tool
+from process_improve.experiments._tools.life_test import accelerated_life_test_plan_tool, analyze_life_test_tool
 
 __all__ = [
+    "accelerated_life_test_plan_tool",
     "analyze_experiment_tool",
+    "analyze_life_test_tool",
     "analyze_omars_tool",
     "augment_design_tool",
     "combination_coverage_tool",

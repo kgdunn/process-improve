@@ -1,0 +1,112 @@
+"""The agent tools of life tests: ``accelerated_life_test_plan`` and ``analyze_life_test`` (#1554)."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from process_improve.experiments import accelerated_life_test_plan, analyze_life_test, evaluate_life_test_plan
+from process_improve.tool_safety import ToolInputInvalidError
+from process_improve.tool_spec import discover_tools, execute_tool_call, get_tool_specs
+
+STRESSES = {"temperature": {"relationship": "arrhenius", "use": 50, "low": 60, "high": 120}}
+PLANNING = {"life_at_use": 200_000, "sigma": 0.5, "temperature": 0.7}
+UNITS = pd.DataFrame(
+    {
+        "temperature": [100] * 6 + [130] * 6,
+        "time": [310, 520, 690, 800, 1000, 1000, 95, 150, 210, 260, 330, 450],
+        "failed": [1, 1, 1, 1, 0, 0] + [1] * 6,
+    }
+)
+AT_USE = {"temperature": {"relationship": "arrhenius", "use": 50}}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _tools() -> None:
+    discover_tools()
+
+
+def test_both_tools_are_registered_and_refuse_unknown_keys() -> None:
+    specs = {spec["name"]: spec for spec in get_tool_specs(["accelerated_life_test_plan", "analyze_life_test"])}
+    assert all(spec["input_schema"]["additionalProperties"] is False for spec in specs.values())
+
+
+@pytest.mark.slow
+def test_the_plan_tool_gives_the_functions_plan() -> None:
+    tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "n_units": 100, "censoring_time": 5000}
+    result = execute_tool_call("accelerated_life_test_plan", tool_input)
+    expected = accelerated_life_test_plan(STRESSES, PLANNING, n_units=100, censoring_time=5000)
+    assert result["plan"] == expected["plan"].to_dict("records")
+    assert result["efficiency_lower_bound"] == pytest.approx(expected["efficiency_lower_bound"])
+
+
+def test_a_plan_of_ones_own_is_evaluated() -> None:
+    plan = [
+        {"temperature": 80, "n_units": 40},
+        {"temperature": 100, "n_units": 30},
+        {"temperature": 120, "n_units": 30},
+    ]
+    tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000, "plan": plan}
+    result = execute_tool_call("accelerated_life_test_plan", tool_input)
+    expected = evaluate_life_test_plan(pd.DataFrame(plan), STRESSES, PLANNING, 5000)
+    assert result["precision_factor"] == pytest.approx(expected["precision_factor"])
+    assert [row["expected_failures"] for row in result["plan"]] == pytest.approx(
+        expected["plan"]["expected_failures"].tolist()
+    )
+
+
+def test_the_plan_tool_needs_units_or_a_plan_and_at_most_two_stresses() -> None:
+    tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000}
+    assert "Give n_units" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
+    stresses = {f"s{i}": {"relationship": "linear", "use": 0, "low": 1, "high": 2} for i in range(3)}
+    with pytest.raises(ToolInputInvalidError, match="at most 2"):
+        execute_tool_call("accelerated_life_test_plan", {**tool_input, "n_units": 50, "stresses": stresses})
+    wrong = {**tool_input, "n_units": 50, "planning_values": {"sigma": 0.5}}
+    assert "error" in execute_tool_call("accelerated_life_test_plan", wrong)
+
+
+def test_the_fit_tool_gives_the_functions_fit() -> None:
+    result = execute_tool_call("analyze_life_test", {"data": UNITS.to_dict("records"), "stresses": AT_USE})
+    expected = analyze_life_test(UNITS, AT_USE)
+    assert [row["coefficient"] for row in result["coefficients"]] == ["life_at_use", "temperature", "sigma"]
+    assert [row["estimate"] for row in result["coefficients"]] == pytest.approx(
+        expected["coefficients"]["estimate"].tolist()
+    )
+    assert result["quantile_at_use"]["estimate"] == pytest.approx(expected["quantile_at_use"]["estimate"])
+    assert result["covariance"]["sigma"]["sigma"] == pytest.approx(expected["covariance"].loc["sigma", "sigma"])
+    assert (result["n_units"], result["n_failures"]) == (12, 10)
+
+
+def test_the_fit_tool_refuses_too_many_units_and_says_what_is_wrong() -> None:
+    from process_improve.experiments._tools.life_test import MAX_TOOL_UNITS
+
+    rows = UNITS.to_dict("records")
+    too_many = rows * (MAX_TOOL_UNITS // len(rows) + 1)
+    assert "at most" in execute_tool_call("analyze_life_test", {"data": too_many, "stresses": AT_USE})["error"]
+    renamed = {"data": UNITS.rename(columns={"time": "hours"}).to_dict("records"), "stresses": AT_USE}
+    assert "error" in execute_tool_call("analyze_life_test", renamed)
+    assert "error" not in execute_tool_call("analyze_life_test", {**renamed, "time": "hours"})
+
+
+def test_the_plan_tool_refuses_a_plan_too_large_or_too_imprecise_to_report() -> None:
+    tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000}
+    huge = [{"temperature": 90, "n_units": 1e19}, {"temperature": 120, "n_units": 1e19}]
+    assert (
+        "more than 100000 units"
+        in execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": huge})["error"]
+    )
+    # Two levels a tenth of a volt apart, far from use: the interval's factor is beyond the largest float.
+    close = {
+        "stresses": {"voltage": {"relationship": "linear", "use": 0}},
+        "planning_values": {"life_at_use": 1e6, "sigma": 1.0, "voltage": 0.01},
+        "censoring_time": 1000,
+        "plan": [{"voltage": 500, "n_units": 50}, {"voltage": 500.1, "n_units": 50}],
+    }
+    assert "largest number a float holds" in execute_tool_call("accelerated_life_test_plan", close)["error"]
+
+
+def test_the_fit_tool_refuses_an_integer_too_large_for_a_float() -> None:
+    rows = UNITS.to_dict("records")
+    rows[0] = {**rows[0], "time": 10**400}
+    result = execute_tool_call("analyze_life_test", {"data": rows, "stresses": AT_USE})
+    assert "must be a positive number" in result["error"]
