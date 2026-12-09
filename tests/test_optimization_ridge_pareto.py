@@ -16,6 +16,7 @@ import scipy.linalg
 
 from process_improve.experiments.optimization import (
     _extract_b_and_B,
+    _farthest_on_restrictions,
     _non_dominated,
     _pareto_front,
     _ridge_analysis,
@@ -746,6 +747,12 @@ def test_a_mixture_model_needs_restrictions_that_keep_the_total() -> None:
         optimize_responses([fit], method="ridge_analysis")
     with pytest.raises(ValueError, match="give the ridge restrictions that hold the components' total"):
         optimize_responses([fit], method="ridge_analysis", restrictions=["x3 == 0.08"])
+
+
+def test_the_farthest_point_on_a_restriction_is_a_vertex_unless_there_are_too_many() -> None:
+    """A + B + C + D = 0 in [-1, 1]^4 reaches (1, 1, -1, -1), 2 from the centre; twenty factors have 20 * 2**19."""
+    assert _farthest_on_restrictions(np.ones((1, 4)), np.zeros(4), [(-1.0, 1.0)] * 4) == pytest.approx(2.0)
+    assert _farthest_on_restrictions(np.ones((1, 20)), np.zeros(20), [(-1.0, 1.0)] * 20) is None
 
 
 def test_restrictions_go_with_ridge_analysis_only() -> None:
