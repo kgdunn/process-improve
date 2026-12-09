@@ -39,6 +39,7 @@ def test_a_possible_range_is_kept_by_the_design_and_the_study_and_runs_past_it_a
     page = blank_page
     opened(page, FACTORS)
     bound(page, "Lowest possible", "P").fill("0.7")  # two factors: the low axial run of P is at 0.586 bar
+    assert page.text_content("#possible-count") == "1", "kept as typed, before the box is left"
     bound(page, "Lowest possible", "P").press("Tab")
     assert page.text_content("#possible-count") == "1"
     generate(page, design_type="ccd", alpha="rotatable")

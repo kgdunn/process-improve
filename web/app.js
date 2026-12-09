@@ -1728,7 +1728,9 @@ function renderPossible() {
       input.size = 6;
       input.value = tr.dataset[key] ?? "";
       input.setAttribute("aria-label", `${words} setting of ${name}`);
-      input.addEventListener("change", () => {
+      // Kept at each keystroke, not when the box is left: a design search that comes back draws these rows again,
+      // and would take with it what was typed since.
+      input.addEventListener("input", () => {
         tr.dataset[key] = input.value.trim();
         renderPossibleCount();
         markStale();
