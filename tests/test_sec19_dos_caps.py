@@ -549,7 +549,9 @@ class TestTermCapBeforeExpansion:
         started = time.perf_counter()
         with pytest.raises(ValueError, match="more than 16384 terms"):
             check_term_count(formula)
-        assert time.perf_counter() - started < 1.0
+        # The check takes about 0.05 s, and 1.01 s once under coverage on a busy runner; the expansion
+        # it guards against does not end, so a wide limit still catches it.
+        assert time.perf_counter() - started < 10.0
 
     @pytest.mark.parametrize(
         ("n_responses", "n_points", "refused"), [(2, 101, False), (10, 55, False), (10, 101, True)]
