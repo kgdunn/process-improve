@@ -48,6 +48,7 @@ from process_improve.experiments._uniform_sampling import UniformSampler, _linea
 from process_improve.experiments.designs_constrained import (
     ConstrainedOptions,
     _compile,
+    budget_beside_fixed_runs,
     criterion_metadata,
     factor_lookup,
     fedorov_exchange,
@@ -695,10 +696,7 @@ def _blends(
     else:
         pool = _usable_blends(factors, candidates, limits, sets)
     if len(pool) == 0:
-        raise ValueError(
-            "Every candidate blend has a component between 0 and its min_when_used, or uses a number of components "
-            "that a count_nonzero limit does not allow."
-        )
+        raise ValueError(_NO_USABLE_BLEND)
     columns = np.arange(n_parameters)
     lost: list[str] = []
     if labels is None and np.linalg.matrix_rank(scheffe_matrix(pool, model)) < n_parameters:
@@ -786,6 +784,11 @@ def _fixed_run_metadata(fixed: np.ndarray, factors: list[Factor], limits: tuple,
 #: D-optimal one with ``_EXTRA_RUNS`` runs beyond the number of terms.
 _CLASSICAL_RUNS_PER_TERM = 3
 _EXTRA_RUNS = 5
+#: Raised when every candidate blend is removed by a ``min_when_used`` or a ``count_nonzero`` limit.
+_NO_USABLE_BLEND = (
+    "Every candidate blend has a component between 0 and its min_when_used, or uses a number of components "
+    "that a count_nonzero limit does not allow."
+)
 #: Point kinds in the design used without a budget, by Scheffé model.
 _EV_DESIGN = {
     "scheffe_linear": ("vertex", "centroid"),
@@ -892,14 +895,14 @@ def constrained_mixture_design(
         return model_rows(_uniform_blends(a_mat, b_vec, low, candidates["vertex"], rng))
 
     if budget is None and blends.labels is not None:
-        budget = blends.n_parameters + 3
+        budget = budget_beside_fixed_runs(model_rows(fixed), blends.n_parameters, 3)
     requested_budget = budget
     budget, n_classical = _budget_for_a_large_region(budget, candidates, model, len(columns))
     if budget is None and (blends.sampled or left_out or blends.lost or len(fixed)):
         # The design used without a budget is every vertex, which a sample of them is not, and its centroid
         # blends every component, traces included; nor is it built for a model with columns left out, or
         # beside runs already made.
-        budget = len(columns) + _EXTRA_RUNS
+        budget = budget_beside_fixed_runs(model_rows(fixed), len(columns), _EXTRA_RUNS)
     if budget is None:
         design = _unique_rows(np.vstack([candidates[kind] for kind in _EV_DESIGN[model]]))
         method, chosen = "extreme_vertices", None

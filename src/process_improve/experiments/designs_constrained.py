@@ -2405,6 +2405,15 @@ def _missing_rank(f_fixed: np.ndarray, n_parameters: int) -> int:
     return n_parameters - (int(np.linalg.matrix_rank(f_fixed)) if len(f_fixed) else 0)
 
 
+def budget_beside_fixed_runs(f_fixed: np.ndarray, n_parameters: int, extra: int) -> int:
+    """Return the budget used without one: ``extra`` runs past the model, and enough beside the fixed runs.
+
+    The fixed runs count in the budget, so it leaves room for the coefficients they do not estimate, and
+    for one run at least to choose.
+    """
+    return max(n_parameters + extra, len(f_fixed) + max(_missing_rank(f_fixed, n_parameters), 1))
+
+
 def refuse_budget_short_of_fixed_runs(f_fixed: np.ndarray, n_parameters: int, budget: int) -> None:
     """Raise when the budget leaves too few new runs to supply the rank the fixed runs lack.
 
