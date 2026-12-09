@@ -133,6 +133,24 @@ test are kept, and ten runs are added:
 The array without the runs made has 14 runs too, so here the four runs already made take no
 extra run.
 
+Each combination in more than one run
+-------------------------------------
+
+A failure that does not show every time, such as a timeout, can pass in the one run that holds
+its combination, and a run can be lost. With ``times=2`` every combination is in at least two
+runs. For the ten options above, the array takes 10 runs, fewer than two copies of the six-run
+array:
+
+.. code-block:: python
+
+   twice = covering_array(options, strength=2, times=2, random_state=0)
+   print(len(twice["design"]), twice["lower_bound"])
+   # 10 8
+
+Each pair of options has four combinations, each needed in two runs, so no such array has fewer
+than 8 runs. ``existing_runs`` and ``disallowed`` work as before: a combination that the runs
+already made hold once needs one more run.
+
 How much a set of runs covers
 -----------------------------
 
@@ -147,7 +165,18 @@ runs hold every pair that can be run, and over half of the combinations of three
    print(combination_coverage(design, strength=2, levels=levels, disallowed=not_together))
    # 1.0
    print(round(combination_coverage(design, strength=3, levels=levels, disallowed=not_together), 3))
-   # 0.578
+   # 0.567
+
+With ``times``, a combination counts only when at least that many runs hold it. The six-run
+array of the ten options holds half of their pairs twice, and the ten-run array all of them:
+
+.. code-block:: python
+
+   once = covering_array(options, strength=2, random_state=0)["design"]
+   print(combination_coverage(once, strength=2, times=2))
+   # 0.5
+   print(combination_coverage(twice["design"], strength=2, times=2))
+   # 1.0
 
 Pass ``levels`` when a level may be in no run at all. Without it, the levels are those found in
 the runs, and a level that is missing from every run is not counted as missed.
@@ -168,11 +197,10 @@ fails:
    #                                combination  n_factors  n_failing_runs
    # 0   {'browser': 'firefox', 'locale': 'ja'}          2               2
    # 1  {'browser': 'firefox', 'system': 'mac'}          2               1
-   # 2   {'system': 'linux', 'screen': 'large'}          2               1
-   # 3      {'system': 'linux', 'locale': 'ja'}          2               1
-   # 4      {'screen': 'small', 'locale': 'ja'}          2               1
+   # 2      {'system': 'linux', 'locale': 'ja'}          2               1
+   # 3      {'screen': 'small', 'locale': 'ja'}          2               1
 
-The cause is first in the list, because it is in both failing runs. The other four are each in
+The cause is first in the list, because it is in both failing runs. The other three are each in
 one failing run and in no passing run, so these runs alone cannot rule them out. A covering array
 shows that a failing combination exists; it does not always say which one. Run each candidate
 again, with the other factors changed, to confirm it.
@@ -206,6 +234,7 @@ Limits
 - The design is a covering array for certain. Its run count is the smallest only where it equals
   ``lower_bound``, or where an argument such as the one above shows it.
 - At most 2,000,000 combinations are covered. Lower ``strength`` or leave out factors for more.
-- Every level has the same weight: there is no way to ask for some combinations more than once.
+- Every combination is asked for the same number of times: there is no way to ask for some
+  combinations in more runs than others.
 - A covering array does not estimate the effect of a factor. Use
   :func:`~process_improve.experiments.generate_design` for that.
