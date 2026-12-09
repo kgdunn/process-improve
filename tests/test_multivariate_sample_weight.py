@@ -63,6 +63,30 @@ def test_sample_weight_ones_reproduces_unweighted_fit() -> None:
     np.testing.assert_allclose(weighted.r2_cumulative_.values, unweighted.r2_cumulative_.values, atol=1e-10)
 
 
+def test_weights_with_missing_cells_give_each_row_its_score() -> None:
+    """Weights of 1 give the unweighted fit with gaps in X and Y; a row of weight 0 with a gap gets a score (#1149).
+
+    The weighted fit rebuilt its scores as ``X @ direct_weights_``, so every row with a missing cell had none, and
+    the R-squared was taken over the complete rows alone.
+    """
+    X, Y = _latent_xy(40, 5, 2, seed=1)
+    rng = np.random.default_rng(1)
+    X = X.mask(rng.random(X.shape) < 0.15)
+    Y = Y.mask(rng.random(Y.shape) < 0.1)
+    unweighted = PLS(n_components=2).fit(X, Y)
+    for weights in (np.ones(len(X)), np.full(len(X), 2.0)):
+        weighted = PLS(n_components=2).fit(X, Y, sample_weight=weights)
+        for attr in ("scores_", "y_scores_", "r2_cumulative_", "spe_", "predictions_"):
+            np.testing.assert_allclose(getattr(weighted, attr).values, getattr(unweighted, attr).values, atol=1e-10)
+
+    half = np.r_[np.ones(25), np.zeros(15)]
+    weighted = PLS(n_components=2).fit(X, Y, sample_weight=half)
+    remaining = PLS(n_components=2).fit(X.iloc[:25], Y.iloc[:25])
+    np.testing.assert_allclose(weighted.scores_.values[:25], remaining.scores_.values, atol=1e-10)
+    assert np.isfinite(weighted.scores_.values).all()
+    assert X.iloc[25:].isna().any(axis=1).any()  # the rows of weight 0 have gaps
+
+
 def test_sample_weight_half_zero_equals_fit_on_remaining_half() -> None:
     """Zero weights effectively drop those rows: beta matches a fit on the surviving rows."""
     X, Y = _latent_xy(60, 5, 2, seed=7)

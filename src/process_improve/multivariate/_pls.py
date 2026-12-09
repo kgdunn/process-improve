@@ -708,9 +708,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             are ``sqrt(w)``-rescaled at NIPALS entry so the cross-products
             ``X' u`` and ``Y' t`` become weighted (see #394). Loadings,
             weights, and beta are invariant under the rescale; scores are
-            restored to the original sample scale at the end via
-            ``X @ direct_weights`` (cleaner than dividing by ``sqrt(w)``,
-            which would NaN at zero-weight rows).
+            rebuilt on the original sample scale at the end by projecting
+            each row, one component at a time, over the cells it has (not by
+            dividing by ``sqrt(w)``, which would NaN at zero-weight rows).
         """
         N = self.n_samples_
         K = self.n_features_in_
@@ -836,25 +836,25 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         # Weighted fit post-fix (#394): the NIPALS scores stored above are on
         # the sqrt(w)-rescaled rows (T_w = sqrt(W) @ T_orig). Recover
-        # original-scale scores by re-projecting the unweighted X / Y via the
-        # converged loadings: T = X @ W (P'W)^{-1}, the same identity that
-        # makes direct_weights_ meaningful. This rebuild correctly handles
-        # zero-weight rows (which NIPALS leaves as identically zero, but
-        # whose natural projected score is X[i] @ direct_weights).
+        # original-scale scores by projecting the unweighted rows again, one
+        # component at a time, as NIPALS does: over the cells each row has, so a
+        # row with a missing cell keeps its score (#1149). With every cell present
+        # this is T = X @ W (P'W)^{-1}, the identity behind direct_weights_. It
+        # also gives a zero-weight row, which NIPALS leaves at zero, its score.
         if sample_weight is not None:
-            self._scores = X_given @ _direct_weights(self._x_weights, self._x_loadings)
-            # y_scores are diagnostic only; the deflation identity
-            # u_a = Y_a c_a / (c_a' c_a) gives the natural y-side scores
-            # using the unweighted (deflated) Y.
-            Y_deflated = Y_given
+            x_left, y_left = X_given, Y_given
             lengths = np.sum(self.y_loadings_**2, axis=0)
             for a in range(A):
-                c_a = self.y_loadings_[:, [a]]
+                w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], self.y_loadings_[:, [a]]
+                t_a = quick_regress(x_left, w_a, per="row")
+                self._scores[:, a] = t_a.ravel()
+                x_left = x_left - t_a @ p_a.T
+                # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
                 # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
                 # however small its Y-loading, so in any units of each column of Y (#1149).
                 if lengths[a] > 0:
-                    self.y_scores_[:, a] = (Y_deflated @ c_a / lengths[a]).flatten()
-                Y_deflated = Y_deflated - (self._scores[:, [a]] @ c_a.T)
+                    self.y_scores_[:, a] = quick_regress(y_left, c_a, per="row").ravel()
+                y_left = y_left - t_a @ c_a.T
 
     def _fit_imputed(
         self,
