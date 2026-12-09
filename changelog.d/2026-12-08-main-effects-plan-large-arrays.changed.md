@@ -1,0 +1,1 @@
+- `design_type="main_effects_plan"` now returns a stored, Hadamard or built orthogonal array of more than 100 runs, such as 127 two-level factors in 128 runs or seventeen 16-level factors in 256 runs. The 100-run limit is now only that of the search, for factors no array holds; before, every plan above 100 runs was refused (#1594).
