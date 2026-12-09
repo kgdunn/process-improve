@@ -49,6 +49,14 @@ GATE = """(held) => {
   };
 }"""
 
+#: Stand in for the browser's hold on the screen: ``window.__locks`` lists each time it is asked for and let go.
+LOCKS = """() => { window.__locks = [];
+  const request = async (kind) => (window.__locks.push(kind), { release: async () => window.__locks.push("let go") });
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true }); }"""
+
+#: What the tab keeps of the review it is making (``RUNNING`` in the page's app.js), or null.
+HELD = "JSON.parse(sessionStorage.getItem('second-opinion-running'))"
+
 ROWS = """Array.from(document.querySelectorAll('#steps tbody tr'), (row) => ({
   id: row.dataset.id, state: row.dataset.state, color: getComputedStyle(row).color,
   cells: Array.from(row.cells, (cell) => cell.firstChild?.textContent ?? ''),
@@ -581,10 +589,12 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     signed_in(page, desk)
     assert desk.mail.sent_to == [[READER]]
     page.evaluate(GATE, "T2")
+    page.evaluate(LOCKS)
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
 
     # While it runs: a row is added as each call starts, the form is off, and an example does not take the table.
+    assert page.evaluate("window.__locks") == ["screen"], "a phone that sleeps would stop the review"
     rows = page.evaluate(ROWS)
     assert [(row["id"], row["state"]) for row in rows] == [("T1", "ok"), ("T2", "running")], "no row waits"
     assert rows[0]["cells"][1] == example["calls"][0]["tool"]
@@ -613,6 +623,8 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.asked == ["api_read", *["api_answer"] * 6, "api_study", "api_report"]
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
     assert page.inner_text("#own-said") == ""
+    assert page.evaluate("window.__locks") == ["screen", "let go"]
+    assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
 
     # What the model was given: the text on the page, then what each call printed here; and what the relay kept.
     first, *_, last = desk.model.requests
@@ -776,6 +788,101 @@ def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, 
     assert desk.model.requests == []
 
 
+#: What the page adds when the relay gave the address its review back.
+GIVEN_BACK = "This one does not count as your review of today: ask for a new code, and send the report again."
+
+
+def journal(desk: SimpleNamespace) -> list[dict]:
+    return [json.loads(line) for line in desk.relay.journal.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.slow
+def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    sent = page.text_content("#document")
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    told = said_kept(page)
+    held = page.evaluate(HELD)
+    assert (held["calls"], len(held["body"]["results"])) == ([], 1), "the turn it last gave: what the spec printed"
+    assert held["text"] == sent
+    assert len(desk.model.requests) == 2
+
+    page.once("dialog", lambda dialog: dialog.accept())  # the browser asks before a page with a review is left
+    page.reload()
+    finished(page)
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+    assert page.text_content("#document") == sent
+    assert said_kept(page) == told, "the same review, kept under the same name"
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    kept = journal(desk)
+    assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+    assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+    assert page.evaluate(HELD) is None
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+
+
+@pytest.mark.slow
+def test_a_review_that_is_cut_short_is_ended_at_the_relay_and_given_back(page, desk, example) -> None:
+    refusal = {"ok": False, "error": "the results must be those of the calls the model asked for, each once"}
+    page.context.route(re.compile(r"/api/review/turn$"), lambda route: route.fulfill(status=400, json=refusal))
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    lines = page.locator("#faults li")
+    assert lines.all_inner_texts() == [
+        "The review stopped: The results must be those of the calls the model asked for, each once.",
+        "We are sorry: the review was cut short, and the fault is not in your report.",
+        GIVEN_BACK,
+    ]
+    colors = lines.evaluate_all("(items) => items.map((item) => getComputedStyle(item).color)")
+    red, ochre = ink(page, "--error"), ink(page, "--warn")
+    assert colors == [red, red, ochre], "red for what failed, and ochre for what the reader can do"
+    line = journal(desk)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("broke", 400, True)
+    assert not desk.relay.sessions, "the review's place is free at once"
+    assert desk.model.requests == []
+    assert page.evaluate(HELD) is None
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert all("400" in error for error in page.errors), page.errors
+    page.errors.clear()  # the browser's console counts the refusal as an error
+
+
+@pytest.mark.slow
+def test_a_start_whose_answer_was_lost_is_sent_again_and_begins_one_review(page, desk, example) -> None:
+    lost = []
+
+    def loses_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if lost:
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        lost.append(route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/start", headers=headers))
+        route.abort()  # the relay answered, and its answer did not arrive
+
+    page.context.route(re.compile(r"/api/review/start$"), loses_the_first)
+    desk.model.script += [desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn")]
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('own-said').textContent.includes('Sending it again in 5 seconds')")
+    assert len(desk.relay.sessions) == 1, "the relay began the review whose answer was lost"
+    page.wait_for_selector("#status[data-state=error]", timeout=20_000)
+    assert page.locator("#faults li").first.inner_text() == "The reviewer stopped before its review passed the checker."
+    assert [line["ended"] for line in journal(desk)] == ["stopped"], "one review, and no second"
+    assert len(desk.mail.emails) == 1, "with the one code"
+    assert len(page.errors) == 1, page.errors
+    page.errors.clear()  # the browser's console counts the request that failed as an error
+
+
 #: Whether an element is on the screen, whole.
 ON_SCREEN = """(id) => { const { top, bottom } = document.getElementById(id).getBoundingClientRect();
   return top >= 0 && bottom <= window.innerHeight; }"""
@@ -825,6 +932,7 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.locator("#faults li").all_inner_texts() == [
         "The reviewer stopped before its review passed the checker.",
         "No review was made of this report.",
+        GIVEN_BACK,
     ]
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"

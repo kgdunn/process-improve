@@ -18,7 +18,7 @@
 // the review all run in the worker (worker.js, bootstrap.py).
 
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
+import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -204,13 +204,14 @@ function ready(made, source) {
 }
 
 /**
- * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line. A reader who
- * watched the review being made has the reason on the screen.
+ * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line, and then
+ * `todo`, what the reader can do about it. A reader who watched the review being made has the reason on the screen.
  */
-function showFaults(reason) {
+function showFaults(reason, todo = "") {
   const follows = watched();
-  const lines = reason.split("\n").filter(Boolean);
-  $("faults").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
+  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line }));
+  if (todo) lines.push(Object.assign(document.createElement("li"), { className: "todo", textContent: todo }));
+  $("faults").replaceChildren(...lines);
   $("faults").hidden = false;
   $("review").hidden = true;
   status("No review was drawn: the reason is under the table.", "error");
@@ -370,7 +371,7 @@ async function openDoor() {
   }
   note.hidden = true;
   const fields = $("own").querySelector("fieldset");
-  fields.disabled = false;
+  fields.disabled = own.running; // a review that this tab carries on with holds the form until it ends
   fields.removeAttribute("aria-describedby");
 }
 
@@ -476,7 +477,104 @@ async function drawOwn() {
   ready(await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said }), opens);
 }
 
-/** Send the report's text to the relay, and carry its review to the end: each call answered here as it is asked. */
+/**
+ * Where this tab keeps what it needs to carry on with the review it is making: the review's name at the relay, the
+ * report's text, the calls made so far, and the turn it last gave. A tab that is loaded again, or that the device
+ * put away and brought back, reads it and goes on. It is this tab's alone, and it is removed when the review ends.
+ */
+const RUNNING = "second-opinion-running";
+
+/** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
+function remember(body) {
+  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, review: own.review, body };
+  try {
+    sessionStorage.setItem(RUNNING, JSON.stringify(held));
+  } catch {
+    forget(); // no room for it, or no storage: a tab loaded again then starts afresh, and the review itself goes on
+  }
+}
+
+function forget() {
+  try {
+    sessionStorage.removeItem(RUNNING);
+  } catch {
+    // no storage: nothing was kept
+  }
+}
+
+/** The review this tab was making, as `remember` kept it, or null. */
+function remembered() {
+  try {
+    const held = JSON.parse(sessionStorage.getItem(RUNNING));
+    const whole = held && typeof held.session === "string" && typeof held.text === "string" && Array.isArray(held.calls) && held.body?.session === held.session;
+    return whole && held.kind in READ_FROM ? held : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keep the screen on while a review runs, where the browser can: a phone that sleeps stops the calculations, and
+ * loses the relay's answer. The browser lets go of the screen when the tab is hidden, so it is asked again when
+ * the tab is back.
+ */
+let screenOn = null;
+async function keepAwake() {
+  try {
+    if (!own.running) {
+      await screenOn?.release();
+      screenOn = null;
+    } else if (document.visibilityState === "visible") {
+      screenOn = await navigator.wakeLock?.request("screen");
+    }
+  } catch {
+    screenOn = null; // the browser said no (a low battery, or no permission): the review runs all the same
+  }
+}
+document.addEventListener("visibilitychange", keepAwake);
+
+/** What the page adds when the relay gave the address its review back. */
+const GIVEN_BACK = "This one does not count as your review of today: ask for a new code, and send the report again.";
+
+/**
+ * Carry a review to its end: each call answered here as it is asked. `first` is what the relay's "start" gave.
+ * `body` is the turn a tab that was loaded again had last given: it is given again, and the review goes on.
+ */
+async function carry(first, body = null) {
+  const fields = $("own").querySelector("fieldset");
+  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case) }); // the relay names the case it will keep
+  fields.disabled = true;
+  keepAwake();
+  tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").hidden = !own.kept;
+  $("shown-title").focus({ preventScroll: true });
+  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
+  thinking();
+  $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
+  try {
+    const turn = (given) => {
+      thinking();
+      return ask("turn", given);
+    };
+    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
+    const end = await converse(first, answerHere, { turn, waiting, saved: remember, body });
+    if (end.done === "passed" && own.review) await drawOwn();
+    else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
+  } catch (err) {
+    // The relay is told, so that it ends the review now and says whether the address has it back. One that has
+    // ended, or a relay that cannot be reached, answers nothing to act on.
+    const told = await ask("stop", { session: first.session, status: err.status ?? 0 }).catch(() => null);
+    showFaults(`The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`, told?.again ? GIVEN_BACK : "");
+  }
+  forget();
+  tell("own-said", "");
+  Object.assign(own, { running: false });
+  keepAwake();
+  fields.disabled = door(own.info, location.search) !== "open"; // as the form was when the page asked the relay
+}
+
+/** Send the report's text to the relay, and carry its review to the end. */
 async function review(event) {
   event.preventDefault();
   if (own.running) return;
@@ -490,38 +588,30 @@ async function review(event) {
   tell("own-said", "Sending your report's text...");
   let first;
   try {
-    first = await ask("start", { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked });
+    // An answer that is lost on its way is asked for again: the relay gives the same review, and starts no second.
+    const sent = { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked };
+    const waiting = (ms) => tell("own-said", `No answer came back. Sending it again in ${ms / 1000} seconds...`);
+    first = await patiently(() => ask("start", sent), { again: unheard, waiting });
   } catch (err) {
     tell("own-said", sentence(err.message), refusal(err));
     Object.assign(own, { running: false });
     fields.disabled = false;
     return;
   }
-  tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
   $("code").value = ""; // a code is good for one review
   showOwn();
-  own.kept = Boolean(first.case); // the relay names the case it will keep: none when the box was not ticked
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
-  $("kept").hidden = !own.kept;
-  $("shown-title").focus({ preventScroll: true });
-  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
-  thinking();
-  $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
-  try {
-    const turn = (body) => {
-      thinking();
-      return ask("turn", body);
-    };
-    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
-    const end = await converse(first, answerHere, { turn, waiting });
-    if (end.done === "passed" && own.review) await drawOwn();
-    else showFaults(`${end.said}\nNo review was made of this report.`);
-  } catch (err) {
-    showFaults(`The review stopped: ${sentence(err.message)}`);
-  }
-  tell("own-said", "");
-  Object.assign(own, { running: false });
-  fields.disabled = false;
+  await carry(first);
+}
+
+/** Carry on with the review this tab was making when it was loaded again. */
+async function resume() {
+  const held = remembered();
+  if (!held || own.running) return;
+  Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
+  showOwn();
+  Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
+  draw();
+  await carry({ session: held.session, case: held.case }, held.body);
 }
 
 /** A stored call as the page asks for it again: its id, its tool and its input, without what it gave before. */
@@ -541,6 +631,7 @@ async function start() {
   } catch (err) {
     $("examples").replaceChildren(Object.assign(document.createElement("li"), { className: "error", textContent: String(err.message || err) }));
   }
+  resume(); // after the examples: a table's row names its tool in the words they hold
 }
 
 $("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
@@ -558,7 +649,7 @@ const unfold = () => {
 };
 document.querySelector('a[href="#yourself"]').addEventListener("click", unfold);
 if (location.hash === "#yourself") unfold();
-// A review that is left is lost, with the address's review of the day: the browser asks before it goes.
+// A tab that is loaded again carries on with its review, and one that is closed loses it: the browser asks first.
 window.addEventListener("beforeunload", (event) => {
   if (own.running) event.preventDefault();
 });

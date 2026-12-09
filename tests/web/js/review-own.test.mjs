@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, MAX_FILE, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
+import { AGAIN, MAX_FILE, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -32,13 +32,32 @@ describe("a step of the relay", () => {
   test("a refusal is thrown in the relay's own words, with its status", async () => {
     await assert.rejects(
       ask("start", {}, async () => answer({ ok: false, error: "that is not the code" }, 403)),
-      (err) => err.message === "that is not the code" && err.status === 403,
+      (err) => err.message === "that is not the code" && err.status === 403 && err.heard === true,
     );
   });
 
   test("an answer that is not the relay's says which status came back", async () => {
     const page = { status: 502, json: async () => Promise.reject(new SyntaxError("not JSON")) };
-    await assert.rejects(ask("turn", {}, async () => page), (err) => err.message === "the review service did not answer (HTTP 502)" && err.status === 502);
+    await assert.rejects(ask("turn", {}, async () => page), (err) => err.message === "the review service did not answer (HTTP 502)" && err.status === 502 && err.heard === false);
+  });
+});
+
+describe("a request the relay answers the same when it is given twice", () => {
+  const START = { ok: true, session: "s1", calls: [] };
+
+  test("a start that got no answer of the relay's is sent again, and one the relay refused is not", async () => {
+    const waited = [];
+    const replies = [new TypeError("Failed to fetch"), Object.assign(new Error("no answer"), { status: 524, heard: false }), START];
+    const send = async () => {
+      const reply = replies.shift();
+      if (reply instanceof Error) throw reply;
+      return reply;
+    };
+    assert.equal(await patiently(send, { again: unheard, pause: async (ms) => waited.push(ms) }), START);
+    assert.deepEqual(waited, AGAIN.slice(0, 2));
+
+    const closed = Object.assign(new Error("takes no more reports now"), { status: 503, heard: true });
+    await assert.rejects(patiently(async () => Promise.reject(closed), { again: unheard, pause: assert.fail }), /no more reports/);
   });
 });
 
@@ -75,6 +94,39 @@ describe("a review, from the relay's first answer to its end", () => {
       { session: "s1", results: { c: "answer to c" } },
     ]);
     assert.equal(end, END);
+  });
+
+  test("the first turn holds no result, and each turn is saved before it is given", async () => {
+    const [turns, saved] = [[], []];
+    const replies = [calls("a"), END];
+    const turn = async (body) => {
+      assert.equal(saved.at(-1), body, "a page loaded again while the relay answers has this turn to give again");
+      turns.push(body);
+      return replies.shift();
+    };
+    const end = await converse({ session: "s1", calls: [] }, async () => "x", { turn, saved: (body) => saved.push(body) });
+    assert.deepEqual(turns, [
+      { session: "s1", results: {} },
+      { session: "s1", results: { a: "x" } },
+    ]);
+    assert.equal(end, END);
+  });
+
+  test("a page that was loaded again gives its last turn again, and goes on from the answer", async () => {
+    const [turns, saved, answered] = [[], [], []];
+    const replies = [calls("c"), END];
+    const body = { session: "s1", results: { a: "kept", b: "kept" } };
+    const answer = async (asked) => (answered.push(asked.id), "afresh");
+    const end = await converse({ session: "s1" }, answer, { turn: async (given) => (turns.push(given), replies.shift()), saved: (given) => saved.push(given), body });
+    assert.deepEqual(turns, [body, { session: "s1", results: { c: "afresh" } }]);
+    assert.deepEqual(answered, ["c"], "the calls of the turn that was kept are not made again");
+    assert.deepEqual(saved, [turns[1]], "the turn that was kept is not saved again");
+    assert.equal(end, END);
+  });
+
+  test("a page loaded again after the review ended is told how it ended", async () => {
+    const body = { session: "s1", results: { a: "kept" } };
+    assert.equal(await converse({ session: "s1" }, assert.fail, { turn: async () => END, body }), END);
   });
 
   test("a review that ended at its start asks nothing", async () => {

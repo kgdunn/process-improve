@@ -164,3 +164,5 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
 .review__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
 .review__frame { display: block; width: 100%; min-height: 20rem; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--bg); }
 .review__faults { color: var(--error); }
+/* What the reader can do next is not a failure: ochre, with the diamond in place of the bullet. */
+.review__faults .todo { list-style: none; color: var(--warn); }
