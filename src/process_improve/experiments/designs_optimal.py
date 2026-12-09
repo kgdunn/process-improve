@@ -126,8 +126,11 @@ def _n_model_parameters(factors: list[Factor], model_type: str) -> int:
     return n_parameters
 
 
-def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: str) -> int:
+def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: str, *, to: int | None = None) -> int:
     """Raise the default ``budget`` to the model's parameter count, warning when it does.
+
+    ``to`` is the number of runs the warning names, when the caller raises the budget further (a strip-plot
+    design's grid); the parameter count is still what is returned.
 
     Only the default budget reaches this floor: a budget the caller gave is refused by
     :func:`~process_improve.experiments.designs_utils.refuse_budget_below_model` when it is
@@ -148,7 +151,7 @@ def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: 
             model_type,
             len(factors),
             n_parameters,
-            n_parameters,
+            to or n_parameters,
         )
         return n_parameters
     return budget
@@ -719,6 +722,19 @@ def _strip_plot_budget(req: _OptimalRequest, budget: int) -> int:
     return next(b for b in itertools.count(start) if _strip_plot_grids(b, least_rows, least_columns))
 
 
+def _strip_plot_default(req: _OptimalRequest, settled: int | None) -> int:
+    """Return a strip-plot design's default runs: the default of any design, raised to the next grid.
+
+    ``settled`` is what blocks and fixed runs need, or None. A warning that the model needs more runs than
+    ``2 * k + 1`` names the runs the grid takes.
+    """
+    least = 2 * len(req.factors) + 1
+    grid = _strip_plot_budget(req, settled or max(least, _n_model_parameters(req.factors, req.model_type)))
+    if settled is None:
+        _floor_budget_at_model_size(req.factors, least, req.model_type, to=grid)
+    return grid
+
+
 def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tuple[np.ndarray, dict]:
     """Build a split-split-plot design, or a strip-plot design when the two kinds of plot are crossed.
 
@@ -775,14 +791,15 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         )
         design, meta = search.split_split_plot_design(req.factors, nested, options, req.random_state)
     else:
-        least_rows, least_columns = _strip_plot_least(req)
+        least = least_rows, least_columns = _strip_plot_least(req)
         grids = _strip_plot_grids(budget, least_rows, least_columns)
         if not grids:
             smallest = least_rows * least_columns
-            nearest = f"the smallest is {smallest}"
-            if budget > smallest:  # the product of the least counts is a grid, so one lies below
-                below = next(b for b in range(budget, 0, -1) if _strip_plot_grids(b, least_rows, least_columns))
-                nearest = f"the nearest are {below} and {_strip_plot_budget(req, budget)}"
+            # A grid below is named only if it can hold the model; the budget given can, so one above always can.
+            lowest = max(smallest, _n_model_parameters(req.factors, req.model_type))
+            below = next((b for b in range(budget - 1, lowest - 1, -1) if _strip_plot_grids(b, *least)), None)
+            above = _strip_plot_budget(req, budget)
+            nearest = f"the nearest are {below} and {above}" if below else f"the smallest that fits is {above}"
             raise ValueError(
                 f"A strip-plot design has a run where each row meets each column, with at least "
                 f"{least_rows} rows for the very-hard-to-change factors and at least {least_columns} "
@@ -873,8 +890,7 @@ def _dispatch_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.ndarray,
     _check_hard_to_change(req)
     settled = _settled_budget(req)
     if req.budget is None and req.crossed:  # every row meets every column, so the default rounds up to such a grid
-        default = settled or _floor_budget_at_model_size(req.factors, 2 * len(req.factors) + 1, req.model_type)
-        settled = _strip_plot_budget(req, default)
+        settled = _strip_plot_default(req, settled)
     if settled != req.budget:  # no budget was given: build with the default the blocks and fixed runs need
         return _dispatch_optimal(criterion, replace(req, budget=settled))
 

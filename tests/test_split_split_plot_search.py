@@ -374,8 +374,8 @@ def test_the_replicate_of_a_strip_plot_design_has_new_rows_and_columns():
 @pytest.mark.parametrize(
     ("budget", "nearest"),
     [
-        (7, "the smallest is 9"),
-        (8, "the smallest is 9"),
+        (7, "the smallest that fits is 9"),
+        (8, "the smallest that fits is 9"),
         (10, "the nearest are 9 and 12"),
         (11, "the nearest are 9 and 12"),
         (13, "the nearest are 12 and 15"),
@@ -384,6 +384,20 @@ def test_the_replicate_of_a_strip_plot_design_has_new_rows_and_columns():
 def test_a_budget_that_is_not_a_grid_is_refused(budget, nearest):
     with pytest.raises(ValueError, match=rf"budget={budget} is not such a product; {nearest}\."):
         nested(budget, crossed=True)
+
+
+def test_a_grid_too_small_for_the_model_is_not_named():
+    """Interactions of four factors have 11 coefficients, so the grid of 9 below 11 runs is not offered."""
+    with pytest.raises(ValueError, match=r"budget=11 is not such a product; the smallest that fits is 12\."):
+        nested(11, crossed=True, model_type="interactions")
+
+
+def test_the_warning_names_the_runs_of_the_grid(caplog):
+    """The model needs 11 runs, more than 2k + 1 = 9; the grid then takes 12, and the warning says 12."""
+    with caplog.at_level("WARNING", logger="process_improve.experiments.designs_optimal"):
+        result = nested(None, crossed=True, model_type="interactions")
+    assert len(result.design) == 12
+    assert "which has 11 coefficients; raising the budget to 12." in caplog.text
 
 
 @pytest.mark.parametrize(
