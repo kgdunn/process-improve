@@ -24,8 +24,9 @@ invalid   the input did not fit the tool's inputs, or no tool has that name: the
 refused   the tool took the input and returned an error: it cannot do this, and said why
 crashed   the tool raised an exception: a fault of the library, recorded with where it was raised
 
-A call that is ok can still hold a part that was refused (one analysis of several asked for), and
-warnings the library raised. The trace's line names those parts and counts those warnings.
+A call that is ok can still hold a part that was refused (one analysis of several asked for, or a
+measure that is null with a note on why), and warnings the library raised. The trace's line names
+those parts and counts those warnings.
 
 Exit codes
 ----------
@@ -64,6 +65,23 @@ def _where(error: BaseException) -> str | None:
     return f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else None
 
 
+def refused_parts(output: object) -> list[str]:
+    """Name the parts of an output that the tool did not give: each holds an error, or is null with a note on why.
+
+    ``evaluate_design`` gives a full factorial ``resolution: null`` and says in ``notes["resolution"]`` that it
+    is no fraction. That is the part refused as surely as one that holds an error.
+    """
+    if not isinstance(output, dict):
+        return []
+    notes = output.get("notes")
+    noted = notes if isinstance(notes, dict) else {}
+    return [
+        name
+        for name, part in output.items()
+        if (isinstance(part, dict) and "error" in part) or (part is None and noted.get(name))
+    ]
+
+
 def run(tool: str, tool_input: dict[str, Any], call_id: str) -> dict[str, Any]:
     """Make one call, time it, and return its line of the trace: how it ended, its input and its output."""
     registry = _registry()
@@ -83,9 +101,8 @@ def run(tool: str, tool_input: dict[str, Any], call_id: str) -> dict[str, Any]:
         output = {"error": f"{type(error).__name__}: {error}"}
         outcome, where = "crashed", _where(error)
     seconds = round(time.perf_counter() - start, 3)
-    parts = output.items() if isinstance(output, dict) else ()
     record = {"id": call_id, "tool": tool, "outcome": outcome, "started": started, "seconds": seconds, "where": where}
-    record["refused_parts"] = [name for name, part in parts if isinstance(part, dict) and "error" in part]
+    record["refused_parts"] = refused_parts(output)
     record["warnings"] = len(output.get("library_warnings", [])) if isinstance(output, dict) else 0
     return record | {"input": tool_input, "output": output}
 
