@@ -546,10 +546,11 @@ class TestTermCapBeforeExpansion:
 
         names = [f"x{i}" for i in range(2000)]
         formula = "y ~ " + "(" * 40 + "(" + "*".join(names[:12]) + " + " + " + ".join(names) + ")" + ")**2000" * 40
-        started = time.perf_counter()
+        # CPU time, not wall-clock: a macOS runner shared by the other workers took 2.5 s for 0.04 s of work.
+        started = time.process_time()
         with pytest.raises(ValueError, match="more than 16384 terms"):
             check_term_count(formula)
-        assert time.perf_counter() - started < 1.0
+        assert time.process_time() - started < 1.0
 
     @pytest.mark.parametrize(
         ("n_responses", "n_points", "refused"), [(2, 101, False), (10, 55, False), (10, 101, True)]

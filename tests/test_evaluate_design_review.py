@@ -17,6 +17,7 @@ from scipy import stats
 
 from process_improve.experiments import Factor, evaluate_all, evaluate_design, generate_design
 from process_improve.experiments.factor import DesignResult
+from process_improve.experiments.region import DesignRegion
 
 
 def _two_level(k: int, names: str = "ABCDEFGH") -> pd.DataFrame:
@@ -426,7 +427,44 @@ class TestBlocks:
     def test_ignored_blocks_are_reported(self) -> None:
         out = evaluate_design(self._blocked(), model="interactions", metric="degrees_of_freedom")
         assert out["degrees_of_freedom"]["residual"] == 1
-        assert "+ Block" in out["notes"]["blocks"]
+        assert "Give the model as '(A + B + C) ** 2 + Block'" in out["notes"]["blocks"]
+
+    def test_without_a_model_the_note_writes_out_the_default(self) -> None:
+        out = evaluate_design(self._blocked(), metric="degrees_of_freedom")
+        assert "Give the model as '(A + B + C) ** 2 + Block'" in out["notes"]["blocks"]
+
+    @pytest.mark.parametrize(
+        ("model", "region", "formula"),
+        [
+            ("scheffe_quadratic", None, "-1 + (A + B + C) ** 2 + Block"),
+            (None, "mixture", "-1 + (A + B + C) ** 2 + Block"),  # the default for a mixture, named once known
+            ("special_cubic", "mixture", "-1 + (A + B + C) ** 3 + Block"),  # a process name, read as Scheffe's
+        ],
+    )
+    def test_the_note_s_formula_puts_a_mixture_s_blocks_in_the_model(
+        self, model: str | None, region: str | None, formula: str
+    ) -> None:
+        """A mixture model has no intercept: the blocks take L - 1 columns, as the components already sum to 1."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (1 / 3, 1 / 3, 1 / 3)]
+        runs = pd.DataFrame([dict(A=a, B=b, C=c, Block=block) for block in (1, 2) for a, b, c in blends])
+        simplex = DesignRegion.from_dict(
+            {"kind": "mixture", "factors": [{"name": n, "type": "mixture", "low": 0, "high": 1} for n in "ABC"]}
+        )
+        asked = {"region": simplex if region else None, "metric": ["degrees_of_freedom", "d_efficiency"]}
+        left_out = evaluate_design(runs, model=model, **asked)
+        assert f"Give the model as '{formula}'" in left_out["notes"]["blocks"]
+        blocked = evaluate_design(runs, model=formula, **asked)
+        assert blocked["degrees_of_freedom"]["residual"] == left_out["degrees_of_freedom"]["residual"] - 1
+        assert blocked["d_efficiency"] is not None
+        assert "notes" not in blocked  # neither rank deficient nor a component left out
+
+    @pytest.mark.parametrize("response", ["Block", "RunOrder"])
+    def test_a_response_named_block_or_run_order_is_not_in_the_model(self, response: str) -> None:
+        runs = self._blocked().assign(RunOrder=range(8))
+        out = evaluate_design(runs, model=f"{response} ~ A + B + C", metric=["degrees_of_freedom", "clear_effects"])
+        assert out["degrees_of_freedom"]["model"] == 3
+        assert "Give the model as 'A + B + C + Block'" in out["notes"]["blocks"]
+        assert "RunOrder" not in str(out["clear_effects"])
 
     def test_single_block_is_not_reported(self) -> None:
         d = _two_level(3).assign(Block=1)
