@@ -3,24 +3,67 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 
 import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
 from patsy import ModelDesc, Term
-from statsmodels.regression.linear_model import OLSResults, RegressionResultsWrapper
+from statsmodels.regression.linear_model import OLS, OLSResults, RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 
+def least_squares(
+    formula: str, data: pd.DataFrame, weights: pd.Series | None = None, **kwargs: object
+) -> RegressionResultsWrapper:
+    """Fit ``formula`` by ordinary least squares, or by weighted least squares when ``weights`` are given.
+
+    The weights are matched to the runs by their labels in ``data``: a run without one is left out, as a
+    refit leaves out the runs the fit it repeats left out.
+    """
+    if weights is None:
+        return smf.ols(formula, data=data, **kwargs).fit()
+    return smf.wls(formula, data=data, weights=weights.reindex(data.index).to_numpy(dtype=float), **kwargs).fit()
+
+
+def fit_weights(ols_result: RegressionResultsWrapper) -> pd.Series | None:
+    """Return the weights of a weighted least-squares fit by the runs' labels, to refit it alike; None for OLS."""
+    model = ols_result.model
+    return None if isinstance(model, OLS) else pd.Series(model.weights, index=model.data.row_labels, dtype=float)
+
+
+def _run_weights(ols_result: RegressionResultsWrapper) -> np.ndarray:
+    """Return each run's weight: 1 for ordinary least squares, whose model holds ones."""
+    return np.asarray(ols_result.model.weights, dtype=float)
+
+
 def _press(ols_result: RegressionResultsWrapper) -> float:
-    """Return the prediction sum of squares: each run's residual when the fit leaves it out, squared and summed."""
+    """Return the prediction sum of squares: each run's residual when the fit leaves it out, squared and summed.
+
+    A weighted fit's residuals are weighted, each by the square root of its run's weight, which is
+    ordinary least squares on the whitened runs (statsmodels gives the influence of that fit only).
+    """
+    fit = ols_result
+    if fit_weights(ols_result) is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the rank warning was already given for the fit
+            fit = sm.OLS(ols_result.model.wendog, ols_result.model.wexog).fit()
     with np.errstate(divide="ignore", invalid="ignore"):  # a run the fit reproduces has a leverage of 1
-        return float(np.sum(ols_result.get_influence().resid_press ** 2))
+        return float(np.sum(fit.get_influence().resid_press ** 2))
+
+
+def _weighted_mean(ols_result: RegressionResultsWrapper) -> float:
+    """Return the response's mean, each run counted by its weight."""
+    return float(np.average(np.asarray(ols_result.model.endog, dtype=float), weights=_run_weights(ols_result)))
 
 
 def _compute_pred_r_squared(ols_result: RegressionResultsWrapper) -> float:
-    """Predicted R² from PRESS residuals, over the total sum of squares about the mean."""
-    ss_total = float(np.sum((ols_result.model.endog - ols_result.model.endog.mean()) ** 2))
+    """Predicted R² from PRESS residuals, over the total sum of squares about the mean; weighted, if the fit is."""
+    y = np.asarray(ols_result.model.endog, dtype=float)
+    ss_total = float(np.sum(_run_weights(ols_result) * (y - _weighted_mean(ols_result)) ** 2))
     if ss_total == 0:
         return 0.0
     return 1.0 - _press(ols_result) / ss_total
@@ -33,20 +76,22 @@ def _sums_of_squares(ols_result: RegressionResultsWrapper) -> dict[str, float | 
     squared responses, which adds the correction for the mean, n times the mean squared.
     ``ss_model`` is on the basis ``r_squared`` and the overall F test use: about the mean,
     or about zero for a model whose terms do not span a constant. ``ss_model_uncorrected``
-    is the sum of the squared fitted values, the model's sum about zero in either case.
+    is the sum of the squared fitted values, the model's sum about zero in either case. In a
+    weighted fit each run's square is counted by its weight, about the weighted mean.
     """
     y = np.asarray(ols_result.model.endog, dtype=float)
     fitted = np.asarray(ols_result.fittedvalues, dtype=float)
-    mean = float(y.mean())
-    ss_mean = len(y) * mean**2
-    ss_total = float(np.sum((y - mean) ** 2))
+    weights = _run_weights(ols_result)
+    mean = _weighted_mean(ols_result)
+    ss_mean = float(weights.sum()) * mean**2
+    ss_total = float(np.sum(weights * (y - mean) ** 2))
     deviation = float(np.sqrt(ols_result.mse_resid)) if ols_result.df_resid > 0 else float("nan")
     return {
         "ss_total": ss_total,
         "ss_mean": ss_mean,
-        "ss_total_uncorrected": float(y @ y),
+        "ss_total_uncorrected": float((weights * y) @ y),
         "ss_model": float(ols_result.ess),
-        "ss_model_uncorrected": float(fitted @ fitted),
+        "ss_model_uncorrected": float((weights * fitted) @ fitted),
         "ss_residual": float(ols_result.ssr),
         "coefficient_of_variation": 100.0 * deviation / mean if mean != 0 and np.isfinite(deviation) else None,
     }
@@ -65,14 +110,17 @@ def _without_blocks(ols_result: RegressionResultsWrapper, blocks: tuple[str, ...
         return {}
     y = np.asarray(ols_result.model.endog, dtype=float)
     exog = np.asarray(ols_result.model.exog, dtype=float)
+    weights = _run_weights(ols_result)
+    root = np.sqrt(weights)  # each run's row scaled by the root of its weight: weighted least squares
     blocks_only = np.column_stack([np.ones(len(y)), exog[:, columns]])
-    coefficients, _, rank, _ = np.linalg.lstsq(blocks_only, y, rcond=None)
-    within = float(np.sum((y - blocks_only @ coefficients) ** 2))  # the total less the blocks' sum of squares
+    coefficients, _, rank, _ = np.linalg.lstsq(root[:, None] * blocks_only, root * y, rcond=None)
+    # the total less the blocks' sum of squares
+    within = float(np.sum(weights * (y - blocks_only @ coefficients) ** 2))
     df_within, df_resid = len(y) - int(rank), float(ols_result.df_resid)
     rss = float(ols_result.ssr)
     defined = within > 0 and df_resid > 0  # else the blocks explain every difference, or nothing is left to test
     return {
-        "ss_blocks": float(np.sum((y - y.mean()) ** 2)) - within,
+        "ss_blocks": float(np.sum(weights * (y - _weighted_mean(ols_result)) ** 2)) - within,
         "r_squared_without_blocks": 1.0 - rss / within if defined else None,
         "r_squared_adj_without_blocks": 1.0 - (rss / df_resid) / (within / df_within) if defined else None,
         "r_squared_pred_without_blocks": 1.0 - _press(ols_result) / within if defined else None,
@@ -95,10 +143,16 @@ def average_fitted_variance(ols_result: RegressionResultsWrapper, variance: floa
 
     The leverages of the runs sum to p, the number of terms the model estimates (the rank of
     its matrix), so the average is p variance/n whatever the design (Box and Wetz).
-    ``variance`` is the error variance: the residual mean square unless one is given.
+    ``variance`` is the error variance: the residual mean square unless one is given. In a
+    weighted fit it is the variance of a run of weight 1, and each fitted value's variance is
+    x'(X'WX)^-1 x times it, averaged here over the runs.
     """
     error = float(ols_result.mse_resid) if variance is None else variance
-    return int(ols_result.model.rank) * error / int(ols_result.nobs)
+    if fit_weights(ols_result) is None:
+        return int(ols_result.model.rank) * error / int(ols_result.nobs)
+    exog = np.asarray(ols_result.model.exog, dtype=float)
+    unscaled = np.asarray(ols_result.normalized_cov_params, dtype=float)
+    return float(np.einsum("ij,jk,ik->", exog, unscaled, exog)) * error / int(ols_result.nobs)
 
 
 def _compute_adequate_precision(ols_result: RegressionResultsWrapper, variance: float | None = None) -> float:

@@ -111,6 +111,15 @@ class AnalyzeExperimentInput(BaseModel):
             "the response is then the number of successes. Omitted: the response is 0 or 1."
         ),
     )
+    weights: str | None = Field(
+        None,
+        description=(
+            "The column holding each run's weight, for weighted least squares: inversely proportional to the run's "
+            "error variance, such as the number of observations a response averages. Positive. Omitted: ordinary "
+            "least squares. Not with residual_diagnostics, lack_of_fit, curvature_test, model_selection, box_cox, "
+            "lenth_method, split_plot or glm."
+        ),
+    )
     dispersion: Literal["pearson", "deviance", "ml"] | float | None = Field(
         None,
         description=(
@@ -256,6 +265,7 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             direction=spec.direction,
             p_enter=spec.p_enter,
             p_leave=spec.p_leave,
+            weights=spec.weights,
         )
         # The inverse of X'X is for feasible_region, which no tool calls: a term's worth of numbers squared that
         # an agent would only have to read past.

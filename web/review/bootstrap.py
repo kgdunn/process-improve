@@ -76,7 +76,9 @@ SAID_MOST = 60_000
 #: What the table says each tool does, in seven to ten words. A tool with no line here is described by the first
 #: ten words of its own description.
 ABOUT = {
+    "accelerated_life_test_plan": "Chooses or evaluates the plan of an accelerated life test",
     "analyze_experiment": "Fits a model to the runs and tests its terms",
+    "analyze_life_test": "Fits failure times of a life test, censored units included",
     "analyze_omars": "Analyzes a definitive screening or OMARS design in stages",
     "augment_design": "Adds runs to a design that was already run",
     "boxplot": "Draws boxplots of numeric columns, one box per group",
