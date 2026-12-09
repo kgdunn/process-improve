@@ -1682,6 +1682,16 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: {**HALF_FRACTION, "kind": "foldover"},
         "The runs of a fold-over would fall outside your limits on the settings.",
     ),
+    "add runs: every run failed": (
+        "api_add_runs",
+        lambda ex: {
+            **ex["held"],
+            "kind": "optimal",
+            "columns": [*ex["held"]["columns"], "Confirmation run"],
+            "rows": [[*row, "failed"] for row in ex["held"]["rows"]],
+        },
+        "Every run of the design failed, so no runs can be chosen from them.",
+    ),
     "add runs: none called for": (
         "api_add_runs",
         _runs(kind="recommended"),  # the worked example's results call for a new study, not runs added to this one

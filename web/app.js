@@ -245,6 +245,7 @@ import {
   boxCoxSentence,
   boxWithin,
   bySignificance,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -5696,7 +5697,8 @@ function comparisonNotes(r) {
 function fitLines(r) {
   const aside = new Set(asideRuns().map(runOrderOf));
   const pending = r.pending_runs.filter((run) => !aside.has(run));
-  if (!several()) return fitStatistics(r.summary, r.n_completed, pending);
+  const failed = r.failed_runs ?? [];
+  if (!several()) return fitStatistics(r.summary, r.n_completed, pending, failed);
   const names = resultNames();
   const confirming = new Set(apartRows(state.design));
   const complete = completeRuns(state.results, names).filter((ok, i) => ok && !confirming.has(i)).length;
@@ -5704,7 +5706,7 @@ function fitLines(r) {
   const runs = partialRuns(state.results, names)
     .filter((i) => !confirming.has(i))
     .map((i) => state.design.rows[i][order] ?? i + 1);
-  const lines = fitStatistics(r.summary, complete, pending);
+  const lines = fitStatistics(r.summary, complete, pending, failed);
   if (runs.length) lines.splice(1, 0, partialSentence(runs, wordsOf(state.shown).label, r.n_completed));
   return lines;
 }
@@ -8920,6 +8922,7 @@ const nextOf = (result) => ({
   notes: result.notes ?? [],
   recommendation: result.recommendation ?? null,
   waiting: result.waiting ?? null,
+  failedLimit: result.failed_limit ?? null,
 });
 
 /**
@@ -8934,7 +8937,8 @@ function renderNext() {
   const best = state.best?.settings && !isMixture(design?.spec.design_type) ? state.best : null;
   const move = !called && Boolean(best) && movesOn(best);
   const rows = pathRows(design ?? { columns: [], rows: [] }).length;
-  const shown = called || next.waiting || move || next.offers.length || next.notes.length || rows || (design && suggestable(design));
+  const shown =
+    called || next.waiting || move || next.failedLimit || next.offers.length || next.notes.length || rows || (design && suggestable(design));
   $("#next").hidden = !design || !state.analysis || !shown;
   $("#to-next").hidden = $("#next").hidden;
   $("#next-empty").hidden = !$("#next").hidden;
@@ -8944,9 +8948,39 @@ function renderNext() {
     ...(called ? calledFor(called) : next.waiting ? [said("hint", next.waiting)] : []),
     ...pathPart(called?.path ?? null, called?.path_stopped),
     ...(move ? movedStudy(best) : []),
+    ...failedLimitPart(next.failedLimit),
     ...(next.offers.length || next.notes.length ? addedRuns(next, Boolean(called)) : []),
     ...suggestedPart(design),
   );
+}
+
+/**
+ * The limit the runs that failed suggest (bootstrap._failed_limit), with a button that adds it to the study's limits: the
+ * run sheet keeps its runs, and the runs added from then on keep to the limit.
+ */
+function failedLimitPart(proposed) {
+  if (!proposed) return [];
+  const part = el("div", "next__part next__failed", "");
+  part.append(el("h4", "", "A limit from the runs that failed"), said(proposed.problem ? "hint todo" : "hint", failedLimitWords(proposed)));
+  if (!proposed.problem) {
+    const add = el("button", "button", "Add this limit");
+    add.type = "button";
+    add.id = "add-failed-limit";
+    add.onclick = () => addFailedLimit(proposed.constraints);
+    part.append(add);
+  }
+  return [part];
+}
+
+/** Add a limit to the study on the page: to its run sheet's specification and to the limits in Plan, which stay in step. */
+async function addFailedLimit(constraints) {
+  state.design = { ...state.design, spec: { ...state.design.spec, constraints } };
+  setLimits(constraints);
+  state.planKey = planKey(); // the run sheet now holds the limit, so the plan has not changed since it was made
+  renderStudyBar();
+  scheduleSave();
+  await analyseRuns();
+  setStatus("The limit is added to your limits in [Plan]. The runs added from here keep to it.");
 }
 
 /** The most runs a model of every run is asked for at once (bootstrap.MAX_SUGGESTED), and the choices offered. */
