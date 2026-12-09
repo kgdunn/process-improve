@@ -53,12 +53,14 @@ from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import without_count_rules
 from process_improve.experiments.designs_constrained import (
     ConstrainedOptions,
+    budget_beside_fixed_runs,
     criterion_metadata,
     fedorov_exchange,
     make_criterion,
     selection_counts,
 )
 from process_improve.experiments.designs_mixture_constrained import (
+    _NO_USABLE_BLEND,
     _TOL,
     _fixed_blends,
     _fixed_run_metadata,
@@ -249,7 +251,7 @@ def mixture_of_mixtures_design(
         that break a constraint, hold a component between 0 and its ``min_when_used``, or
         use a number of components a ``count_nonzero`` limit does not allow are left out.
         ``fixed_runs``: blends already made, a column per component, kept as given (a
-        warning names those outside the region); the budget counts them, and the design
+        warning counts those outside the region); the budget counts them, and the design
         chooses the other runs beside them.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange's random starts and the region sample.
@@ -293,6 +295,8 @@ def mixture_of_mixtures_design(
         points, labels = _user_blends(factors, opts.candidates, *limits)
         usable = ~_traces(factors, points) & (True if sets is None else sets.allows(points))
         points, labels = points[usable], [label for label, keep in zip(labels, usable, strict=True) if keep]
+        if not len(points):
+            raise ValueError(_NO_USABLE_BLEND)
     fixed = _fixed_blends(factors, opts.fixed_runs)
     names = [f.name for f in factors]
 
@@ -308,7 +312,7 @@ def mixture_of_mixtures_design(
         )
     if budget is not None:
         refuse_budget_below_model(budget, p, repr(model.name))
-    budget = p + _EXTRA_RUNS if budget is None else budget
+    budget = budget_beside_fixed_runs(f_fixed, p, _EXTRA_RUNS) if budget is None else budget
     _refuse_budget_short_of_fixed_blends(f_fixed, budget)
 
     def region_rows() -> np.ndarray:

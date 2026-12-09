@@ -300,6 +300,18 @@ class TestDesigns:
         assert result.metadata["method"] == "d_optimal_extreme_vertices"
         assert _feasible(result.design[["x1", "x2", "x3"]].to_numpy(dtype=float), BOUNDED, [CAP]).all()
 
+    @pytest.mark.parametrize(
+        "candidates", [None, [[0.3, 0.5, 0.2], [0.5, 0.4, 0.1], [0.2, 0.7, 0.1], [0.45, 0.25, 0.3]]]
+    )
+    def test_without_a_budget_there_is_room_beside_the_runs_already_made(self, candidates: list | None) -> None:
+        """One blend made ten times estimates one of the three coefficients: two runs more are needed."""
+        made = pd.DataFrame([[0.3, 0.5, 0.2]] * 10, columns=["x1", "x2", "x3"])
+        given = None if candidates is None else pd.DataFrame(candidates, columns=["x1", "x2", "x3"])
+        options = ConstrainedOptions("scheffe_linear", fixed_runs=made, candidates=given)
+        design, meta = constrained_mixture_design(BOUNDED, None, options=options, random_state=0)
+        assert design.shape == (12, 3)
+        assert meta["n_fixed_runs"] == 10
+
     def test_unbounded_mixture_keeps_the_simplex_centroid(self) -> None:
         assert generate_design(FULL).metadata["method"] == "simplex_centroid"
 

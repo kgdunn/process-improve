@@ -460,6 +460,22 @@ class TestRunsAlreadyMadeAndCandidates:
         assert sum(result.metadata["selected_candidates"].values()) == 14
         assert str(len(lattice)) not in result.metadata["selected_candidates"]
 
+    def test_without_a_budget_there_is_room_beside_the_runs_already_made(self) -> None:
+        """24 runs that estimate all 12 coefficients: the default budget leaves one run to choose."""
+        made = pd.DataFrame(np.tile(_lattice_product([3, 2], [2, 1], [0.4, 0.6]), (2, 1)), columns=NAMES)
+        assert self._design(fixed_runs=made).n_runs == 25
+
+    def test_candidates_that_all_hold_a_trace_are_refused(self) -> None:
+        traces = pd.DataFrame([[0.1, 0.15, 0.15, 0.3, 0.3], [0.1, 0.3, 0.0, 0.6, 0.0]], columns=NAMES)
+        with pytest.raises(ValueError, match="Every candidate blend has a component between 0 and its min_when_used"):
+            generate_design(
+                _components(butter={"min_when_used": 0.15}),
+                design_type="d_optimal",
+                constraints=[FAT_TOTAL],
+                model_type=MODEL,
+                candidates=traces,
+            )
+
     def test_candidates_too_few_for_the_model_are_refused(self) -> None:
         corners = pd.DataFrame(_lattice_product([3, 2], [1, 1], [0.4, 0.6]), columns=NAMES)
         with pytest.raises(ValueError, match="cannot support"):
