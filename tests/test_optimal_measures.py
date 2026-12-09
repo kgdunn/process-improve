@@ -172,3 +172,25 @@ def test_what_is_refused(candidates: object, kwargs: dict, message: str) -> None
 def test_a_design_that_is_not_a_table_is_refused() -> None:
     with pytest.raises(TypeError, match="design is a DataFrame of runs"):
         optimal_measure(SQUARE, design=[[0.0, 0.0]])  # type: ignore[arg-type]
+
+
+def test_a_support_point_a_rounding_error_below_the_bound_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rounding can leave the excess at 0 and a support point's variance a hair below the number of terms."""
+    exact = optimal_measures._variances
+
+    def rounded(basis: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        inverse, variances = exact(basis, fractions)
+        n_parameters = basis.shape[1]
+        near = np.flatnonzero(np.abs(variances - n_parameters) < 1e-6)
+        variances[near] = n_parameters
+        if near.size:
+            variances[near[0]] = np.nextafter(n_parameters, 0)
+        return inverse, variances
+
+    monkeypatch.setattr(optimal_measures, "_variances", rounded)
+    candidates = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "kind": ["a"] * 3 + ["b"] * 3})
+
+    points = optimal_measure(candidates, model="main_effects")["support_points"]
+
+    assert len(points) == 4
+    np.testing.assert_allclose(points["fraction"], 0.25, atol=1e-6)
