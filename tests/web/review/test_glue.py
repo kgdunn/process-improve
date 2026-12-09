@@ -155,7 +155,10 @@ def test_the_build_stores_each_example_as_the_page_would_draw_it(
     code = written["code"]
     assert code["commit"] == build_script.commit(), "the code a tool's name links to is the code of this build"
     assert sorted(code["tools"]) == [tool["name"] for tool in written["tools"]], "every tool has its code"
-    for where in code["tools"].values():
+    # Tests of the registry add tools of their own to it, named for tests: they are no part of the package.
+    package = {name: where for name, where in code["tools"].items() if not name.startswith(("_", "test_"))}
+    assert set(package) == set(glue.ABOUT), "the tools of the package, each with its code"
+    for where in package.values():
         path, line = where.split("#L")
         assert path.startswith("src/process_improve/"), where
         source = (build_script.ROOT / path).read_text(encoding="utf-8").splitlines()
