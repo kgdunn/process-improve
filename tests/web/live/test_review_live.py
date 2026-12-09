@@ -82,6 +82,33 @@ def test_the_built_page_shows_a_stored_review_then_makes_it_again_under_pyodide(
     assert console.unexpected() == []
 
 
+def test_a_worker_that_did_not_load_is_started_again_and_the_calculations_run(review) -> None:
+    page, console = review
+    refused = []
+
+    def refuses_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if refused:
+            route.continue_()
+        else:
+            refused.append(route.request.url)
+            route.abort()  # as a network that drops out does: nothing in the worker will answer
+
+    page.context.route(re.compile(r"/review/worker\.js$"), refuses_the_first)
+    console.allow(r"worker\.js|Failed to load resource|ERR_FAILED")  # the browser's own line of the file it did not get
+    page.click("#examples a[href='#seal-strength']")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
+    page.click("#run")
+    page.wait_for_function(
+        "['ok', 'error'].includes(document.getElementById('status').dataset.state)"
+        " && /review|calculation/.test(document.getElementById('status').textContent)",
+        timeout=BOOT_TIMEOUT + 120_000,
+    )
+    assert "The review is ready" in page.text_content("#status"), page.text_content("#faults")
+    assert len(refused) == 1, "the page's Python was started a second time, and answered"
+    assert page.locator("#steps tbody tr[data-state='ok']").count() == 4
+    assert console.unexpected() == []
+
+
 def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
     chromium, app_url, request, monkeypatch, tmp_path
 ) -> None:
