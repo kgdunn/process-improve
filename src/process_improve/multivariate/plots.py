@@ -590,8 +590,7 @@ def _component_column(
     kept = [c for c in range(1, fitted + 1) if c in frame.columns or (named and (by_place or c == fitted))]
     count = fitted + 1 + n_components if n_components < 0 else n_components
     if count not in kept and len(kept) < fitted:  # name the counts that can be asked, out of range or not
-        shown = kept or list(frame.columns)
-        raise ValueError(f"`n_components` must be one of the counts this model keeps, {shown}; got {n_components}.")
+        raise ValueError(f"`n_components` must be one of the counts this model keeps, {kept}; got {n_components}.")
     if count > fitted:
         raise ValueError(f"`n_components` must be <= the number of components fitted ({fitted}); got {n_components}.")
     if count < 1:

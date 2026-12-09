@@ -77,8 +77,9 @@ def test_an_opls_spe_plot_takes_the_full_count_only() -> None:
     for count in (2, -1):
         drawn = model.spe_plot(n_components=count, settings={"show_limit": False}).data[0].y
         assert np.array_equal(drawn, model.spe_.iloc[:, -1].to_numpy())
-    with pytest.raises(ValueError, match=r"one of the counts this model keeps, \[2\]; got 1\."):
-        model.spe_plot(n_components=1)
+    for count in (1, 3, -3):  # out of range too, the refusal names the count kept
+        with pytest.raises(ValueError, match=rf"one of the counts this model keeps, \[2\]; got {count}\."):
+            model.spe_plot(n_components=count)
 
 
 @pytest.mark.parametrize("count", [True, 1.0, -1.0])
