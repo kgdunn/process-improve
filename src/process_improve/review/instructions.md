@@ -85,7 +85,7 @@ A call ends in one of four ways, and each means something different:
 
 | Ended | Meaning | What you do |
 |---|---|---|
-| `ok` | The tool returned a result | Use it. Look at `refused_parts`: one analysis of several can be refused inside an `ok` call |
+| `ok` | The tool returned a result | Use it. Look at `refused_parts`: one analysis of several, or one measure (null, with a note on why), can be refused inside an `ok` call |
 | `invalid` | The input did not fit the tool | Read the spec again and correct the input |
 | `refused` | The tool cannot do this, and said why | Do not work around it by computing the number yourself. The claim is `not_checked`, cause `library_gap` |
 | `crashed` | The tool raised an exception | The same, and say so in `not_checked`: it is a fault of the library |

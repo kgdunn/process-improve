@@ -732,23 +732,7 @@ def choice_analysis(  # noqa: PLR0913
     if price is not None and len({a for pair in model.pairs for a in pair}) == len(model.names) - 1:
         raise ValueError(f"Every attribute but {price!r} is in an interaction, so none has a willingness to pay.")
     x, groups, tasks = _rows(data, model, task)
-    _check_columns(data, [choice])
-    picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
-    if not np.all(np.isin(picked, (0.0, 1.0))):
-        raise ValueError(f"Each value of {choice!r} must be 0 or 1 (or False or True).")
-    least, most = (1, "at most one") if opt_out else (2, "one")  # with "none of these" one profile is a choice
-    wrong = [rows for rows in groups if len(rows) < least or picked[rows].sum() > 1 or picked[rows].sum() < 1 - opt_out]
-    if wrong:
-        by = [task] if isinstance(task, str) else list(task)
-        shown = "one or more profiles" if opt_out else "two or more profiles"
-        raise ValueError(
-            f"{len(wrong)} of the {len(groups)} tasks do not show {shown} with {most} picked; the first "
-            f"is {data.iloc[wrong[0][0]][by].to_dict()}."
-        )
-    alternatives = [_with_opt_out(x[rows], model) for rows in groups]
-    chosen = [
-        np.append(picked[rows] == 1, picked[rows].sum() == 0) if opt_out else picked[rows] == 1 for rows in groups
-    ]
+    alternatives, chosen = _alternatives(x, groups, _picked(data, choice, groups, task, model.opt_out), model)
     clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel, len(model.parameters))
     starts = np.r_[0, np.cumsum([len(rows) for rows in alternatives])[:-1]]
     try:
@@ -803,6 +787,38 @@ def _rows(
     tasks = _task_numbers(data, by)
     groups = np.split(np.argsort(tasks, kind="stable"), np.cumsum(np.bincount(tasks))[:-1])
     return _with_products(columns, model), groups, tasks
+
+
+def _picked(
+    data: pd.DataFrame, choice: str, groups: list[np.ndarray], task: str | Sequence[str], opt_out: bool
+) -> np.ndarray:
+    """Return True on each row picked, refusing a task without two or more profiles and one pick.
+
+    With "none of these" one profile is a choice, and a task with none picked is a pick of it.
+    """
+    _check_columns(data, [choice])
+    picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
+    if not np.all(np.isin(picked, (0.0, 1.0))):
+        raise ValueError(f"Each value of {choice!r} must be 0 or 1 (or False or True).")
+    least, most = (1, "at most one") if opt_out else (2, "one")
+    wrong = [rows for rows in groups if len(rows) < least or picked[rows].sum() > 1 or picked[rows].sum() < 1 - opt_out]
+    if wrong:
+        by = [task] if isinstance(task, str) else list(task)
+        shown = "one or more profiles" if opt_out else "two or more profiles"
+        raise ValueError(
+            f"{len(wrong)} of the {len(groups)} tasks do not show {shown} with {most} picked; the first "
+            f"is {data.iloc[wrong[0][0]][by].to_dict()}."
+        )
+    return picked == 1
+
+
+def _alternatives(
+    x: np.ndarray, groups: list[np.ndarray], picked: np.ndarray, model: _Model
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Return each task's rows, with that of "none of these" last when there is one, and which was picked."""
+    alternatives = [_with_opt_out(x[rows], model) for rows in groups]
+    chosen = [np.append(picked[rows], not picked[rows].any()) if model.opt_out else picked[rows] for rows in groups]
+    return alternatives, chosen
 
 
 def _contrasts(model: _Model) -> tuple[np.ndarray, pd.MultiIndex]:

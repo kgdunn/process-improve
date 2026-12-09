@@ -6,20 +6,23 @@ respondent. When tastes differ, the pooled part-worths are smaller than the aver
 seen through one set of part-worths, each respondent's answers look noisier than they are.
 
 The mixed logit model gives respondent :math:`n` part-worths of their own,
-:math:`\beta_n = b + s \odot z_n` with :math:`z_n` standard normal: each part-worth has a mean
-:math:`b_k` over the population and a spread :math:`s_k`, its standard deviation. The likelihood of
+:math:`\beta_n = b + L z_n` with :math:`z_n` standard normal: each part-worth has a mean
+:math:`b_k` over the population, and :math:`L L^T` is the covariance of the part-worths over the
+respondents. Without ``correlated``, :math:`L` is diagonal and its diagonal holds the spreads
+:math:`s_k`, the part-worths' standard deviations; with it, :math:`L` is lower-triangular, the
+Cholesky factor of any covariance (Train 2009, section 6.2). The likelihood of
 the answers :math:`y_n` of one respondent is the average over :math:`\beta_n` of the product of their
 conditional logit probabilities, which has no closed form. It is simulated with :math:`R`
 quasi-random draws for each respondent, and the simulated log-likelihood
 
 .. math::
 
-    \sum_n \log \frac{1}{R} \sum_r \prod_t P_{nt}(b + s \odot z_{nr})
+    \sum_n \log \frac{1}{R} \sum_r \prod_t P_{nt}(b + L z_{nr})
 
 is maximized (Train 2009, chapters 6 and 10).
 
 A respondent's own part-worths are then estimated from their answers: the draws
-:math:`b + s \odot z_{nr}`, each weighted by the likelihood of :math:`y_n` at that draw, are a
+:math:`b + L z_{nr}`, each weighted by the likelihood of :math:`y_n` at that draw, are a
 sample of the distribution of :math:`\beta_n` given :math:`y_n` (Revelt and Train 2000; Train
 2009, chapter 11). Its mean is the estimate, and its central ``conflevel`` the interval. Taken
 over the respondents, such intervals hold their part-worths as often as they say when the means
@@ -52,8 +55,7 @@ from scipy.special import logsumexp
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.sensory._conditional_logit import NoFiniteEstimateError, fit_conditional_logit
-from process_improve.sensory.choice import _contrasts, _model, _rows
-from process_improve.sensory.maxdiff import _check_columns
+from process_improve.sensory.choice import _alternatives, _contrasts, _model, _picked, _rows
 from process_improve.univariate.metrics import _check_probability
 
 if TYPE_CHECKING:
@@ -73,7 +75,7 @@ _LARGEST_ESTIMATE = 50.0
 _FEW_EFFECTIVE_DRAWS = 20
 
 
-def choice_mixed_logit(
+def choice_mixed_logit(  # noqa: PLR0913
     data: pd.DataFrame,
     attributes: _Attributes,
     choice: str = "choice",
@@ -82,13 +84,16 @@ def choice_mixed_logit(
     n_draws: int = 500,
     conflevel: float = 0.95,
     random_state: int | np.random.Generator | None = None,
+    interactions: Sequence[Sequence[str]] = (),
+    opt_out: bool = False,
+    correlated: bool = False,
 ) -> dict[str, Any]:
     r"""Fit the mixed logit model to a choice experiment, and estimate each respondent's part-worths.
 
     Every part-worth that :func:`~process_improve.sensory.choice.choice_analysis` estimates has here a
     mean over the respondents and a spread, its standard deviation; the part-worths of one
-    respondent are independent normal (see the module notes). The fit maximizes the simulated
-    likelihood, starting from the conditional logit fit.
+    respondent are normal, independent of each other or, with ``correlated``, correlated (see the
+    module notes). The fit maximizes the simulated likelihood, starting from the conditional logit fit.
 
     Parameters
     ----------
@@ -109,6 +114,15 @@ def choice_mixed_logit(
         respondent's distribution that their interval holds.
     random_state : int, numpy.random.Generator or None
         Seeds the scrambling of the draws; the same seed gives the same fit.
+    interactions : sequence of pairs of str, optional
+        The pairs of attributes that interact, as for ``choice_analysis``; each part-worth of an
+        interaction has its own mean and spread.
+    opt_out : bool, default False
+        Each task also offered "none of these", as for ``choice_analysis``: a task with no profile
+        picked is a pick of none, whose part-worth has a mean and a spread too.
+    correlated : bool, default False
+        Fit a full covariance of the part-worths over the respondents, not only their spreads. With
+        :math:`K` part-worths it has :math:`K (K + 1) / 2` terms, against :math:`K` spreads.
 
     Returns
     -------
@@ -122,6 +136,8 @@ def choice_mixed_logit(
           spread.
         - ``covariance``: of the means, by coefficient. With ``coefficients["mean"]`` it is a prior
           that :func:`~process_improve.sensory.choice.choice_design` takes.
+        - ``spread_covariance``: the covariance of the respondents' part-worths about their means,
+          by coefficient. Its diagonal is the spreads squared; without ``correlated`` it is diagonal.
         - ``respondents``: by respondent, attribute and level: the respondent's ``part_worth``,
           the mean of its distribution given their answers, with ``ci_low`` and ``ci_high``.
         - ``effective_draws``: by respondent, the number of equally weighted draws their weighted
@@ -133,14 +149,16 @@ def choice_mixed_logit(
     Raises
     ------
     TypeError
-        If ``n_draws`` is not a whole number, ``task`` is not a sequence of column names, or
-        ``random_state`` is not an integer, a generator or None.
+        If ``n_draws`` is not a whole number, ``task`` is not a sequence of column names,
+        ``random_state`` is not an integer, a generator or None, ``interactions`` is not a list of
+        pairs, or ``opt_out`` or ``correlated`` is not True or False.
     ValueError
         If a column is missing, a level is not one of its attribute's, a task does not have two or
-        more profiles with one picked, ``task`` does not name a respondent and a set, the
+        more profiles with one picked (one or more with at most one picked, with ``opt_out``),
+        the interactions cannot be used, ``task`` does not name a respondent and a set, the
         respondents' column is named ``attribute`` or ``level``, every respondent answers one task,
-        there are no more respondents than the model has means and spreads, or ``n_draws`` is
-        below 10.
+        there are no more respondents than the model has means and spreads (and correlations), or
+        ``n_draws`` is below 10.
     numpy.linalg.LinAlgError
         If the answers do not determine every part-worth, or the simulated likelihood is not
         curved like a maximum at the fit, so its information cannot be inverted.
@@ -163,10 +181,11 @@ def choice_mixed_logit(
     good guide.
 
     The coefficients of a categorical attribute are the part-worths of its levels but the last
-    (effects coding, as for ``choice_analysis``), and each has a normal spread of its own,
-    independent of the others. The last level's part-worth is minus the sum of the others, so its
-    spread follows from theirs; listing the levels in another order gives another model, with
-    another log-likelihood.
+    (effects coding, as for ``choice_analysis``). The last level's part-worth is minus the sum of
+    the others, so its spread follows from theirs. With independent spreads, listing the levels in
+    another order therefore gives another model, with another log-likelihood. With ``correlated``
+    it gives the same model, and the same fit but for the simulation's noise: any covariance of the
+    part-worths in one order is a covariance in another.
 
     The intervals of the means use the normal distribution, as for any maximum likelihood fit;
     those of ``choice_analysis`` use Student's t on the respondents.
@@ -206,11 +225,13 @@ def choice_mixed_logit(
         raise TypeError(f"task must be a sequence of column names, the respondent's first; got {task!r}.")
     if len(task) < 2:
         raise ValueError(f"task must name the respondent's column, then the set's; got {task!r}.")
-    model = _model(attributes)
+    if not isinstance(correlated, (bool, np.bool_)):
+        raise TypeError(f"correlated must be True or False, not {correlated!r}.")
+    model = _model(attributes, interactions, opt_out)
     if task[0] in _contrasts(model)[1].names:
         raise ValueError(f"The respondents' column may not be named {task[0]!r}, a name the results' index uses.")
     x, groups, _ = _rows(data, model, task)
-    picked = _picked(data, choice, groups, task)
+    picked = _picked(data, choice, groups, task, model.opt_out)
     owners, labels = _owners(data, task[0], groups)
     if np.bincount(owners).max() < 2:
         raise ValueError(
@@ -218,43 +239,32 @@ def choice_mixed_logit(
             "differ: the mixed logit model needs two or more tasks from a respondent."
         )
     n_parameters = len(model.parameters)
-    if len(labels) <= 2 * n_parameters:
+    n_spreads = n_parameters * (n_parameters + 1) // 2 if correlated else n_parameters
+    if len(labels) <= n_parameters + n_spreads:
+        kind = "means, spreads and correlations" if correlated else "means and spreads"
         raise ValueError(
-            f"The model has {2 * n_parameters} means and spreads, and needs more respondents than that; "
+            f"The model has {n_parameters + n_spreads} {kind}, and needs more respondents than that; "
             f"the data have {len(labels)}."
         )
     order = np.argsort(owners, kind="stable")  # each respondent's tasks together
-    groups = [groups[t] for t in order]
-    rows = np.concatenate(groups)
-    starts = np.r_[0, np.cumsum([len(g) for g in groups])[:-1]]
+    alternatives, chosen = _alternatives(x, [groups[t] for t in order], picked, model)
+    x_shown, picked_shown = np.vstack(alternatives), np.concatenate(chosen)
+    starts = np.r_[0, np.cumsum([len(rows) for rows in alternatives])[:-1]]
     try:
-        pooled = fit_conditional_logit(x[rows], starts, picked[rows])
+        pooled = fit_conditional_logit(x_shown, starts, picked_shown)
     except NoFiniteEstimateError as error:
         raise NoFiniteEstimateError(
             "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
-            "first in every task (a level picked every time it was shown does this)."
+            'first in every task (a level picked every time it was shown does this, as does "none of these" '
+            "picked in every task or in none)."
         ) from error
-    fit = _Fit(x[rows], starts, picked[rows], owners[order], n_draws, check_random_state(random_state))
+    rng = check_random_state(random_state)
+    fit = _Fit(x_shown, starts, picked_shown, owners[order], n_draws, rng, correlated=correlated)
     theta = fit.maximize(np.asarray(pooled["coefficients"]))
     return _results(fit, theta, model, labels, conflevel) | {
         "log_likelihood_pooled": float(pooled["log_likelihood"]),
         "n_tasks": len(groups),
     }
-
-
-def _picked(data: pd.DataFrame, choice: str, groups: list[np.ndarray], task: Sequence[str]) -> np.ndarray:
-    """Return True on each row picked, refusing a task without two or more profiles and one pick."""
-    _check_columns(data, [choice])
-    picked = pd.to_numeric(data[choice], errors="coerce").to_numpy(dtype=float)
-    if not np.all(np.isin(picked, (0.0, 1.0))):
-        raise ValueError(f"Each value of {choice!r} must be 0 or 1 (or False or True).")
-    wrong = [rows for rows in groups if len(rows) < 2 or picked[rows].sum() != 1]
-    if wrong:
-        raise ValueError(
-            f"{len(wrong)} of the {len(groups)} tasks do not show two or more profiles with one picked; the first "
-            f"is {data.iloc[wrong[0][0]][list(task)].to_dict()}."
-        )
-    return picked == 1
 
 
 def _owners(data: pd.DataFrame, respondent: str, groups: list[np.ndarray]) -> tuple[np.ndarray, pd.Index]:
@@ -267,7 +277,9 @@ class _Fit:
     """The simulated log-likelihood of the mixed logit model, its gradient, and its maximum.
 
     The columns are taken as differences from each task's first row and put on one scale, as the
-    conditional logit fit does; ``theta`` holds the means, then the spreads, on that scale.
+    conditional logit fit does; ``theta`` holds the means, then the spreads, on that scale. The
+    spreads are the entries of a lower-triangular factor ``L`` of the part-worths' covariance, row by
+    row: its diagonal alone without ``correlated``, the whole triangle with it.
     """
 
     def __init__(
@@ -278,6 +290,8 @@ class _Fit:
         owners: np.ndarray,
         n_draws: int,
         rng: np.random.Generator,
+        *,
+        correlated: bool = False,
     ) -> None:
         sizes = np.diff(np.append(starts, len(x)))
         x = x - np.repeat(x[starts], sizes, axis=0)
@@ -288,14 +302,23 @@ class _Fit:
         self.owner_of_row = np.repeat(owners, sizes)
         self.task_starts = np.r_[0, np.flatnonzero(np.diff(owners)) + 1]  # where each respondent's tasks start
         n_respondents, n_parameters = len(self.task_starts), x.shape[1]
+        self.lower = np.tril_indices(n_parameters) if correlated else np.diag_indices(n_parameters)
+        #: turns theta into the attributes' units: a mean by its column's scale, an entry of L by its row's
+        self.unscale = 1.0 / np.concatenate([self.scale, self.scale[self.lower[0]]])
         halton = stats.qmc.Halton(d=n_parameters, scramble=True, rng=rng)
         uniform = halton.random(n_respondents * n_draws).clip(1e-12, 1 - 1e-12)
         self.draws = stats.norm.ppf(uniform).reshape(n_respondents, n_draws, n_parameters)
 
-    def betas(self, theta: np.ndarray) -> np.ndarray:
-        """Return every respondent's part-worths at every draw, on the scaled columns."""
+    def factor(self, theta: np.ndarray) -> np.ndarray:
+        """Return the lower-triangular factor L that ``theta`` holds after the means."""
         n_parameters = self.x.shape[1]
-        return theta[:n_parameters] + theta[n_parameters:] * self.draws
+        factor = np.zeros((n_parameters, n_parameters))
+        factor[self.lower] = theta[n_parameters:]
+        return factor
+
+    def betas(self, theta: np.ndarray) -> np.ndarray:
+        """Return every respondent's part-worths at every draw, ``b + L z``, on the scaled columns."""
+        return theta[: self.x.shape[1]] + self.draws @ self.factor(theta).T
 
     def evaluate(self, theta: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
         """Return the log-likelihood, each respondent's scores, the draws' log-likelihoods, and the betas.
@@ -328,12 +351,10 @@ class _Fit:
             ],
             axis=2,
         )
-        scores = np.hstack(
-            [
-                np.einsum("nr,nrk->nk", posterior, per_draw),
-                np.einsum("nr,nrk->nk", posterior, per_draw * self.draws),
-            ]
-        )
+        weighted = posterior[:, :, None] * per_draw
+        # the derivative of beta_k by L_kj is z_j, so L_kj's score is the posterior mean of gradient_k z_j
+        by_factor = np.matmul(weighted.transpose(0, 2, 1), self.draws)[:, self.lower[0], self.lower[1]]
+        scores = np.hstack([weighted.sum(axis=1), by_factor])
         return log_likelihood, scores, draw_log_likelihood, betas
 
     def maximize(self, start: np.ndarray) -> np.ndarray:
@@ -344,7 +365,8 @@ class _Fit:
             log_likelihood, scores, _, _ = self.evaluate(theta)
             return -log_likelihood / n_respondents, -scores.sum(axis=0) / n_respondents
 
-        theta0 = np.concatenate([start * self.scale, np.full(len(start), _START_SPREAD)])
+        spreads = np.where(self.lower[0] == self.lower[1], _START_SPREAD, 0.0)  # independent, to start
+        theta0 = np.concatenate([start * self.scale, spreads])
         found = optimize.minimize(objective, theta0, jac=True, method="BFGS", options={"gtol": 1e-7, "maxiter": 1000})
         if np.abs(found.jac).max() > _GRADIENT_TOLERANCE:
             warnings.warn(
@@ -354,7 +376,7 @@ class _Fit:
                 stacklevel=user_stacklevel(),
             )
         if np.abs(found.x).max() > _LARGEST_ESTIMATE:
-            largest = np.abs(found.x / np.tile(self.scale, 2)).max()  # in the attributes' units
+            largest = np.abs(found.x * self.unscale).max()  # in the attributes' units
             warnings.warn(
                 f"The mixed logit fit ran to a mean or spread of {largest:.3g}: the simulated likelihood still "
                 "rises there, and the answers do not pin down the part-worths. More tasks per respondent help.",
@@ -382,9 +404,17 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
     """Return the population's part-worths, every respondent's, and the fit's summary, in the attributes' units."""
     n_parameters = len(model.parameters)
     log_likelihood, _, draw_log_likelihood, betas = fit.evaluate(theta)
-    unscale = np.tile(1.0 / fit.scale, 2)
-    covariance = fit.covariance(theta) * np.outer(unscale, unscale)
-    mean, spread = theta[:n_parameters] / fit.scale, np.abs(theta[n_parameters:]) / fit.scale
+    covariance = fit.covariance(theta) * np.outer(fit.unscale, fit.unscale)
+    mean, factor = theta[:n_parameters] / fit.scale, fit.factor(theta * fit.unscale)
+    tastes = factor @ factor.T  # the covariance of the respondents' part-worths
+    spread = np.sqrt(np.diag(tastes))
+    # the delta method: spread_k = sqrt(sum_j L_kj^2) moves by L_kj / spread_k with L_kj
+    row = fit.lower[0]
+    jacobian = np.zeros((n_parameters, len(row)))
+    jacobian[row, np.arange(len(row))] = np.divide(
+        factor[fit.lower], spread[row], out=np.zeros(len(row)), where=spread[row] > 0
+    )
+    spread_error = np.sqrt(np.einsum("ke,ef,kf->k", jacobian, covariance[n_parameters:, n_parameters:], jacobian))
     errors = np.sqrt(np.diag(covariance))
     quantile = float(stats.norm.ppf(0.5 + conflevel / 2))
     contrasts, index = _contrasts(model)
@@ -411,7 +441,7 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
                 "std_error": level_error,
                 "ci_low": level_mean - quantile * level_error,
                 "ci_high": level_mean + quantile * level_error,
-                "spread": np.sqrt((contrasts**2) @ spread**2),
+                "spread": np.sqrt(np.einsum("ik,kl,il->i", contrasts, tastes, contrasts)),
             },
             index=index,
         ),
@@ -420,13 +450,14 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
                 "mean": mean,
                 "std_error": errors[:n_parameters],
                 "spread": spread,
-                "spread_std_error": errors[n_parameters:],
+                "spread_std_error": spread_error,
             },
             index=pd.Index(model.parameters, name="coefficient"),
         ),
         "covariance": pd.DataFrame(
             covariance[:n_parameters, :n_parameters], index=model.parameters, columns=model.parameters
         ),
+        "spread_covariance": pd.DataFrame(tastes, index=model.parameters, columns=model.parameters),
         "respondents": pd.DataFrame(
             {
                 "part_worth": np.einsum("nr,nrl->nl", posterior, own).ravel(),
