@@ -356,6 +356,27 @@ def test_the_procedure_goes_through_the_workbook(api, held, simulated):
     assert "procedure" not in api.ok("api_read_workbook", plain)
 
 
+def test_a_procedure_pasted_with_control_characters_still_downloads(api, held, simulated):
+    """A sheet cannot hold U+000B, a slide's soft line break: the sheet has a line break, the page the text as typed."""
+    pasted = "Heat\x0bthen hold\x01."
+    book = api.ok("api_workbook", {**held, "responses": simulated["responses"], "procedure": pasted})
+    assert sheets_of(book["xlsx_base64"])["Procedure"].iloc[0, 0] == "Heat\nthen hold ."
+    assert api.ok("api_read_workbook", book)["procedure"] == pasted
+
+
+def test_a_procedure_of_spaces_is_no_procedure(api, held, simulated):
+    book = api.ok("api_workbook", {**held, "responses": simulated["responses"], "procedure": "   "})
+    assert "Procedure" not in sheets_of(book["xlsx_base64"])
+
+
+def test_the_procedure_is_counted_as_the_page_counts_it(api, held, simulated):
+    """A letter beyond the first 65,536 characters is two in JavaScript's count, and so in the page's limit."""
+    request = {**held, "responses": simulated["responses"]}
+    assert api.ok("api_workbook", {**request, "procedure": "\U0001d465" * 1000})
+    said = api.error("api_workbook", {**request, "procedure": "\U0001d465" * 1001})
+    assert said == "The procedure is not text of at most 2,000 characters."
+
+
 @pytest.mark.parametrize("procedure", [["Mix"], 7, "x" * 2001], ids=["a list", "a number", "too long"])
 def test_a_procedure_that_is_not_the_page_s_is_refused(api, held, simulated, procedure):
     said = api.error("api_workbook", {**held, "responses": simulated["responses"], "procedure": procedure})
