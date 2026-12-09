@@ -450,6 +450,6 @@ is coded too: ``"F": 0.0`` holds the flow at 15 L/min, the middle of its range. 
 response stays the first trace. The shading is a second, translucent trace, a constraint
 contour of the limits' slack at zero, which Plotly fills on the side that cannot be run;
 for a straight limit the slack is linear, so its edge is drawn straight. The 3D surface is
-``NaN`` where a setting cannot be run, and the ECharts option draws the shading as a
+``None`` (null in JSON) where a setting cannot be run, and the ECharts option draws the shading as a
 masked heatmap over the response's grid. Without a region, or with a region without
 limits, every figure is as it was.

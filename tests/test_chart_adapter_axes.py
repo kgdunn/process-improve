@@ -13,7 +13,7 @@ import pytest
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments.visualization.plots.registry import create_plot
-from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter, _grid_labels, _round_out
+from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter, _grid_labels, _grid_place, _round_out
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
 from process_improve.visualization.colors import CANNOT_RUN_FILL, ECHARTS_VISUAL_MAP_COLORS
 from process_improve.visualization.spec import (
@@ -364,6 +364,69 @@ class TestContour:
 # ---------------------------------------------------------------------------
 # 3D: a surface over its grid, and a wireframe's lines and labels
 # ---------------------------------------------------------------------------
+
+
+class TestGridPlaces:
+    """A grid's cells by their index, and a run or a line between the two grid points it lies between (#1749)."""
+
+    @staticmethod
+    def _heatmap(x_grid: list, y_grid: list, **style: object) -> LayerSpec:
+        z_matrix = [[float(i * len(x_grid) + j) for j in range(len(x_grid))] for i in range(len(y_grid))]
+        return LayerSpec(
+            mark=MarkType.heatmap, data=[], style={"x_grid": x_grid, "y_grid": y_grid, "z_matrix": z_matrix, **style}
+        )
+
+    def test_an_uneven_grid_draws_each_cell_once_and_places_runs_between_its_points(self) -> None:
+        option = _echarts(self._heatmap([1, 2, 10], [0, 1]), _layer(MarkType.scatter, [0, 1], xs=[2.0, 6.0]))
+        cells, runs = option["series"][0]["data"], option["series"][1]["data"]
+        assert sorted(x for x, _, _ in cells) == [0, 0, 1, 1, 2, 2], "x = 2 is the second category, not empty"
+        assert [x for x, _ in runs] == [1.0, 1.5], "6 is halfway from 2 to 10"
+
+    def test_a_grid_with_a_value_twice_draws_each_cell_once(self) -> None:
+        option = _echarts(self._heatmap([1, 2, 2, 3], [0, 1]))
+        assert sorted(x for x, _, _ in option["series"][0]["data"]) == [0, 0, 1, 1, 2, 2, 3, 3]
+
+    def test_a_falling_grid_places_runs_by_its_own_order(self) -> None:
+        option = _echarts(self._heatmap([0, 1], [30, 20, 0]), _layer(MarkType.scatter, [25.0, 10.0, 40.0]))
+        assert [y for _, y in option["series"][1]["data"]] == [0.5, 1.5, -1.0], "beyond the ends the end steps go on"
+
+    def test_names_beside_numbers_leave_the_names_and_place_the_numbers(self) -> None:
+        runs = _layer(MarkType.scatter, [30.0], xs=["B"])
+        option = _echarts(self._heatmap(["A", "B"], [10, 20, 40]), runs)
+        assert option["xAxis"]["data"] == ["A", "B"]
+        assert option["yAxis"]["data"] == ["10", "20", "40"]
+        assert option["series"][0]["data"][0] == ["A", 0, 0.0]
+        assert option["series"][1]["data"] == [["B", 1.5]]
+
+    def test_a_second_grid_on_other_points_is_placed_on_the_first(self) -> None:
+        """Lines over part of a shaded grid: the cell at x = 5 of the lines is at the shaded grid's x = 5."""
+        lines = self._heatmap([4, 5, 6], [4, 5, 6], contours={"coloring": "lines", "start": 0.5, "end": 8.5})
+        lines = LayerSpec(mark=MarkType.contour, data=[], style=lines.style)
+        option = _echarts(self._heatmap(list(range(11)), list(range(11))), lines)
+        assert {(x, y) for x, y, _ in option["series"][1]["data"]} <= {
+            (float(x), float(y)) for x in (4, 5, 6) for y in (4, 5, 6)
+        }
+        assert option["series"][1]["data"], "the lines are drawn"
+        assert option["series"][0]["data"][12][:2] == [1, 1], "the first grid keeps its indices"
+
+    @pytest.mark.parametrize(
+        ("value", "grid", "place"),
+        [(4, [1, 2, 3, 3], 3.0), (0, [1, 1, 2, 3], 0.0), (4, [3, 3, 2, 1], 0.0), (2, [1, 2, 2, 3], 1.0)],
+    )
+    def test_a_point_given_twice_at_an_end_puts_a_value_beyond_it_at_the_edge(self, value, grid, place) -> None:
+        assert _grid_place(value, grid) == place
+
+    def test_numpy_numbers_are_placed(self) -> None:
+        assert _grid_place(np.float32(1.5), [1, 2]) == 0.5
+        assert _grid_place(np.int64(2), [1, 2, 3]) == 1.0
+
+    def test_a_contour_of_far_too_many_levels_stops_at_plotly_s_limit(self) -> None:
+        contour = self._heatmap(
+            [0, 1, 2], [0, 1, 2], contours={"coloring": "lines", "start": 0.0, "end": 1e9, "size": 1e-3}
+        )
+        contour = LayerSpec(mark=MarkType.contour, data=[], style=contour.style)
+        option = _echarts(contour)
+        assert option["series"][0]["data"], "the lines of the first levels are drawn"
 
 
 class TestThreeD:
