@@ -68,10 +68,12 @@ from process_improve.regression import robust_regression
 from process_improve.sensory import (
     analyze_descriptive,
     choice_d_error,
+    choice_latent_class,
     choice_mixed_logit,
     mixed_assessor_model,
     validate_descriptive,
 )
+from process_improve.sensory import latent_class as _latent_class
 from process_improve.sensory import mixed_logit as _mixed_logit
 from process_improve.univariate import ttest_paired
 
@@ -288,6 +290,27 @@ def _mixed_logit_fit(n_draws: int, **bounds: float) -> object:
     brand = [{"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]}]
     with mock.patch.multiple(_mixed_logit, **bounds) if bounds else contextlib.nullcontext():
         return choice_mixed_logit(data, brand, n_draws=n_draws, random_state=0)
+
+
+def _latent_class_fit(**patched: object) -> object:
+    """Fit two classes to 30 respondents' picks between two brands in six tasks, with the module's names patched."""
+    rng = np.random.default_rng(0)
+    picked = rng.random((30, 6)) < 1 / (1 + np.exp(-np.repeat([2.0, -2.0], 15)[:, None]))
+    data = pd.DataFrame(
+        {
+            "respondent": np.repeat(np.arange(30), 12),
+            "set": np.tile(np.repeat(np.arange(6), 2), 30),
+            "brand": ["ours", "theirs"] * 180,
+            "choice": np.stack([picked, ~picked], axis=2).ravel().astype(int),
+        }
+    )
+    brand = [{"name": "brand", "type": "categorical", "levels": ["ours", "theirs"]}]
+    with mock.patch.multiple(_latent_class, **patched):
+        return choice_latent_class(data, brand, 2, random_state=0)
+
+
+def _singular(*_: object) -> np.ndarray:
+    raise np.linalg.LinAlgError("The likelihood is not curved like a maximum at the fit. Fewer classes help.")
 
 
 #: Each warning, by estimator family: the call that raises it, and a pattern its message matches.
@@ -713,6 +736,18 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Mixed logit: estimates that run off": (
         lambda: _mixed_logit_fit(50, _LARGEST_ESTIMATE=0.1),
         r"do not pin down the part-worths",
+    ),
+    "Latent class: a fit that stops before the gradient is near zero": (
+        lambda: _latent_class_fit(_GRADIENT_TOLERANCE=-1.0),
+        r"may not be the maximum",
+    ),
+    "Latent class: every start runs off": (
+        lambda: _latent_class_fit(_LARGEST_ESTIMATE=0.1),
+        r"do not pin down that class's part-worths",
+    ),
+    "Latent class: a likelihood flat at the fit": (
+        lambda: _latent_class_fit(_inverse_information=_singular),
+        r"Fewer classes help",
     ),
     # The other modules
     "Interactions: parents that are not centered and scaled": (

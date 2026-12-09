@@ -44,8 +44,8 @@ from __future__ import annotations
 
 import numbers
 import warnings
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -221,30 +221,68 @@ def choice_mixed_logit(  # noqa: PLR0913
         raise TypeError(f"n_draws must be a whole number, not {n_draws!r}.")
     if n_draws < _MIN_DRAWS:
         raise ValueError(f"n_draws must be at least {_MIN_DRAWS}; got {n_draws}.")
+    if not isinstance(correlated, (bool, np.bool_)):
+        raise TypeError(f"correlated must be True or False, not {correlated!r}.")
+    answers = _answers(data, attributes, choice, task, interactions, opt_out)
+    n_parameters = len(answers.model.parameters)
+    n_spreads = n_parameters * (n_parameters + 1) // 2 if correlated else n_parameters
+    if len(answers.labels) <= n_parameters + n_spreads:
+        kind = "means, spreads and correlations" if correlated else "means and spreads"
+        raise ValueError(
+            f"The model has {n_parameters + n_spreads} {kind}, and needs more respondents than that; "
+            f"the data have {len(answers.labels)}."
+        )
+    rng = check_random_state(random_state)
+    fit = _Fit(answers.x, answers.starts, answers.picked, answers.owners, n_draws, rng, correlated=correlated)
+    theta = fit.maximize(np.asarray(answers.pooled["coefficients"]))
+    return _results(fit, theta, answers.model, answers.labels, conflevel) | {
+        "log_likelihood_pooled": float(answers.pooled["log_likelihood"]),
+        "n_tasks": answers.n_tasks,
+    }
+
+
+class _Answers(NamedTuple):
+    """A choice experiment's answers, laid out by respondent, with the pooled fit that starts a model of them."""
+
+    model: _Model
+    labels: pd.Index  # the respondents
+    x: np.ndarray  # the rows shown, each respondent's tasks together
+    starts: np.ndarray  # where each task's rows start
+    picked: np.ndarray  # True on the row picked in each task
+    owners: np.ndarray  # each task's respondent, as a number, rising
+    pooled: dict[str, Any]  # the conditional logit fit to every task
+    n_tasks: int
+
+
+def _answers(
+    data: pd.DataFrame,
+    attributes: _Attributes,
+    choice: str,
+    task: Sequence[str],
+    interactions: Sequence[Sequence[str]],
+    opt_out: bool,
+    reserved: tuple[str, ...] = (),
+) -> _Answers:
+    """Check and lay out the answers of a model whose part-worths differ between respondents.
+
+    ``reserved`` names the results' index levels besides the attribute and level, which the
+    respondents' column may not take.
+    """
     if isinstance(task, str) or not isinstance(task, Sequence):
         raise TypeError(f"task must be a sequence of column names, the respondent's first; got {task!r}.")
     if len(task) < 2:
         raise ValueError(f"task must name the respondent's column, then the set's; got {task!r}.")
-    if not isinstance(correlated, (bool, np.bool_)):
-        raise TypeError(f"correlated must be True or False, not {correlated!r}.")
     model = _model(attributes, interactions, opt_out)
-    if task[0] in _contrasts(model)[1].names:
+    if task[0] in [*_contrasts(model)[1].names, *reserved]:
         raise ValueError(f"The respondents' column may not be named {task[0]!r}, a name the results' index uses.")
     x, groups, _ = _rows(data, model, task)
     picked = _picked(data, choice, groups, task, model.opt_out)
-    owners, labels = _owners(data, task[0], groups)
+    codes, labels = pd.factorize(data[task[0]], sort=True)
+    owners = np.array([codes[rows[0]] for rows in groups])
     if np.bincount(owners).max() < 2:
         raise ValueError(
-            "Every respondent answers one task, so the answers cannot tell how far the respondents' part-worths "
-            "differ: the mixed logit model needs two or more tasks from a respondent."
-        )
-    n_parameters = len(model.parameters)
-    n_spreads = n_parameters * (n_parameters + 1) // 2 if correlated else n_parameters
-    if len(labels) <= n_parameters + n_spreads:
-        kind = "means, spreads and correlations" if correlated else "means and spreads"
-        raise ValueError(
-            f"The model has {n_parameters + n_spreads} {kind}, and needs more respondents than that; "
-            f"the data have {len(labels)}."
+            "Every respondent answers one task, so the answers cannot tell how the respondents' part-worths "
+            "differ: the model needs two or more tasks from a respondent."
         )
     order = np.argsort(owners, kind="stable")  # each respondent's tasks together
     alternatives, chosen = _alternatives(x, [groups[t] for t in order], picked, model)
@@ -258,19 +296,28 @@ def choice_mixed_logit(  # noqa: PLR0913
             'first in every task (a level picked every time it was shown does this, as does "none of these" '
             "picked in every task or in none)."
         ) from error
-    rng = check_random_state(random_state)
-    fit = _Fit(x_shown, starts, picked_shown, owners[order], n_draws, rng, correlated=correlated)
-    theta = fit.maximize(np.asarray(pooled["coefficients"]))
-    return _results(fit, theta, model, labels, conflevel) | {
-        "log_likelihood_pooled": float(pooled["log_likelihood"]),
-        "n_tasks": len(groups),
-    }
+    return _Answers(
+        model, pd.Index(labels, name=task[0]), x_shown, starts, picked_shown, owners[order], pooled, len(groups)
+    )
 
 
-def _owners(data: pd.DataFrame, respondent: str, groups: list[np.ndarray]) -> tuple[np.ndarray, pd.Index]:
-    """Return the respondent of each task, as a number, and the respondents' labels."""
-    codes, labels = pd.factorize(data[respondent], sort=True)
-    return np.array([codes[rows[0]] for rows in groups]), pd.Index(labels, name=respondent)
+def _inverse_information(scores: Callable[[np.ndarray], np.ndarray], theta: np.ndarray, advice: str) -> np.ndarray:
+    """Return the covariance of ``theta``: the inverse of the information, by forward differences of the scores.
+
+    ``scores`` gives the gradient of the log-likelihood at ``theta``; ``advice`` ends the message when
+    the likelihood is not curved like a maximum there.
+    """
+    at = scores(theta)
+    forward = [scores(theta + step) for step in _STEP * np.eye(len(theta))]
+    hessian = (np.array(forward) - at) / _STEP
+    try:  # Cholesky refuses an information that is not positive definite, which inv would turn into NaN errors
+        factor = linalg.cho_factor(-(hessian + hessian.T) / 2)
+    except linalg.LinAlgError as error:
+        raise np.linalg.LinAlgError(
+            f"The likelihood is not curved like a maximum at the fit, so the estimates have no "
+            f"standard errors: {advice}"
+        ) from error
+    return linalg.cho_solve(factor, np.eye(len(theta)))
 
 
 class _Fit:
@@ -387,17 +434,11 @@ class _Fit:
 
     def covariance(self, theta: np.ndarray) -> np.ndarray:
         """Return the covariance of the means and spreads: the inverse of the information, by forward differences."""
-        at = self.evaluate(theta)[1].sum(axis=0)
-        forward = [self.evaluate(theta + step)[1].sum(axis=0) for step in _STEP * np.eye(len(theta))]
-        hessian = (np.array(forward) - at) / _STEP
-        try:  # Cholesky refuses an information that is not positive definite, which inv would turn into NaN errors
-            factor = linalg.cho_factor(-(hessian + hessian.T) / 2)
-        except linalg.LinAlgError as error:
-            raise np.linalg.LinAlgError(
-                "The simulated likelihood is not curved like a maximum at the fit, so the estimates have no "
-                "standard errors: the answers do not determine every mean and spread. More tasks per respondent help."
-            ) from error
-        return linalg.cho_solve(factor, np.eye(len(theta)))
+        return _inverse_information(
+            lambda at: self.evaluate(at)[1].sum(axis=0),
+            theta,
+            "the answers do not determine every mean and spread. More tasks per respondent help.",
+        )
 
 
 def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conflevel: float) -> dict[str, Any]:
