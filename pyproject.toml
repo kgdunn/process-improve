@@ -157,6 +157,12 @@ dev = [
     "ipykernel>=6.29",
     "tqdm-stubs>=0.2.1",
     "watchdog>=6.0.0",
+    # Test only: tests/deploy/test_review_relay.py runs factori.al's review relay, which calls a language model
+    # through this SDK, against a stand-in for the model's API. The package itself never imports it.
+    "anthropic>=2.18.0",
+    # Test only: what factori.al's review page reads a PDF with, in the browser (web/runtime.json pins it there).
+    # tests/web/review/test_glue.py runs the page's reader on a PDF.
+    "pypdf>=7.3.1",
 ]
 # The embedded graph database behind ``experiments.knowledge.ConceptGraph`` and the
 # ``query_concept_graph`` tool, so the tests of both run. Not a published extra: ``[all]``
@@ -384,6 +390,9 @@ convention = "numpy"
 ]
 "web/**" = [
     "INP001",  # loaded into Pyodide by web/worker.js, not imported as a package
+]
+"src/process_improve/review/*.py" = [
+    "T201",    # print() is how `python -m process_improve.review` answers
 ]
 "deploy/**" = [
     "INP001",  # installed on the server as commands, not imported as a package

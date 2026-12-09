@@ -2,7 +2,7 @@
 
 The script itself needs root and a server. Its last words come from one function, ``caddy_next``, which
 reads the Caddyfile it is given: these tests run that function, as the script wrote it, on Caddyfiles
-of their own.
+of their own. They run ``review_budgeted`` the same way, which decides whether the review relay is started.
 """
 
 from __future__ import annotations
@@ -21,16 +21,21 @@ SH = shutil.which("sh")
 pytestmark = pytest.mark.skipif(SH is None, reason="the server's setup script is run by sh")
 
 
+def run(function: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run one function of the script, as the script wrote it, with these arguments."""
+    setup = SETUP.read_text(encoding="utf-8")
+    body = re.search(rf"^{function}\(\) \{{\n.+?^\}}\n", setup, flags=re.MULTILINE | re.DOTALL)[0]
+    command = [SH, "-c", f'set -eu\n{body}{function} "$@"\n', "sh", *arguments]
+    return subprocess.run(command, capture_output=True, encoding="utf-8", check=False)  # noqa: S603
+
+
 def said(tmp_path: Path, caddyfile: str | None, block: str) -> str:
     """Run ``caddy_next`` on a Caddyfile holding this text (None: there is no file), and return what it says."""
-    setup = SETUP.read_text(encoding="utf-8")
-    function = re.search(r"^caddy_next\(\) \{\n.+?^\}\n", setup, flags=re.MULTILINE | re.DOTALL)[0]
     path = tmp_path / "Caddyfile"
     if caddyfile is not None:
         path.write_text(caddyfile, encoding="utf-8")
-    script = f'set -eu\n{function}caddy_next "$1" "$2"\n'
-    command = [SH, "-c", script, "sh", str(path), block]
-    done = subprocess.run(command, capture_output=True, encoding="utf-8", check=True)  # noqa: S603
+    done = run("caddy_next", str(path), block)
+    assert done.returncode == 0, done.stderr
     return done.stdout.replace(str(path), "Caddyfile")
 
 
@@ -76,3 +81,40 @@ def test_the_script_compares_the_block_before_it_installs_it():
     ]
     places = [setup.index(step) for step in steps]
     assert places == sorted(places)
+
+
+@pytest.mark.parametrize(
+    ("settings", "started"),
+    [
+        (None, False),  # no file: the relay was never set up
+        ("REVIEW_DAILY_DOLLARS=0\n", False),  # the example's value
+        ("REVIEW_DAILY_DOLLARS=\n", False),
+        ("REVIEW_DAILY_DOLLARS=0.00\n", False),
+        ("# REVIEW_DAILY_DOLLARS=5\nREVIEW_DAILY_DOLLARS=0\n", False),
+        ("REVIEW_DAILY_DOLLARS=5\n", True),
+        ("REVIEW_DAILY_DOLLARS=10\n", True),
+        ("REVIEW_DAILY_DOLLARS=0.50\n", True),
+        ("REVIEW_DAILY_DOLLARS=2.05\n", True),
+    ],
+)
+def test_the_review_relay_starts_only_with_a_days_budget_above_zero(tmp_path, settings, started):
+    """At 0 the relay would take no report, and before its mail settings are filled in it could not start."""
+    path = tmp_path / "review.env"
+    if settings is not None:
+        path.write_text(settings, encoding="utf-8")
+    assert (run("review_budgeted", str(path)).returncode == 0) is started
+
+
+def test_the_example_settings_keep_second_opinion_closed(tmp_path):
+    example = SETUP.with_name("review.env.example")
+    assert run("review_budgeted", str(example)).returncode != 0
+    setup = SETUP.read_text(encoding="utf-8")
+    assert '[ -e /etc/factorial/review.env ] || install -o root -g root -m 600 "$here/review.env.example"' in setup
+    assert "[ -e /etc/factorial/model-key ] || install -o root -g root -m 600 /dev/null" in setup, "only root reads it"
+
+
+def test_the_server_runs_the_sdk_the_tests_run_at_its_lowest():
+    """The 3.11 rows of CI install the lowest version ``pyproject.toml`` allows: the one the server is given."""
+    [pinned] = re.findall(r'^review_sdk="anthropic==([0-9.]+)"$', SETUP.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    project = (SETUP.parents[2] / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.findall(r'^\s*"anthropic>=([0-9.]+)",$', project, flags=re.MULTILINE) == [pinned]

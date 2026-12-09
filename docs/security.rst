@@ -15,6 +15,13 @@ In short
 - **Your data stays on your device.** Factorial does every calculation in the browser tab. A study
   leaves the device only when its user sends it, and a study shared with a colleague is encrypted
   in the browser first, with a key the server never receives.
+- **One page sends a document to a language model, when its user asks.** Second opinion
+  (https://factori.al/review/) reviews a report of a designed experiment. The browser takes the
+  text out of the file and shows it; on "Review my report" the text goes through the site's server
+  to Anthropic, which runs the model. The calculations still run in the browser. The server keeps
+  a copy of the text, with its calculations and its review and with no address, only if the form's
+  box "You may keep my upload to improve this tool" is ticked, as it is until the user unticks
+  it. Nothing else on the site calls an AI service.
 - **The page can reach four hosts and no other**, by its Content-Security-Policy: ``factori.al``,
   ``cdn.jsdelivr.net``, ``pypi.org`` and ``files.pythonhosted.org``. It sets no cookie and loads no
   tracking script.
@@ -46,6 +53,10 @@ Where each statement is shown
        a shared study is encrypted.
      - `How Factorial works <https://factori.al/technical-details-how-factorial-works.html>`_, which
        the tests hold to the code (``tests/web/page/test_about.py``).
+   * - What Second opinion sends when a report is sent in, who receives it, and what the server
+       writes down.
+     - ``deploy/factorial/review_relay.py``, and "What does a server see?" on
+       `How Factorial works <https://factori.al/technical-details-how-factorial-works.html>`_.
    * - The hosts a page may reach, and the headers every page is sent with.
      - ``deploy/factorial/factorial.caddy``
    * - How a release is built, signed and published, and its bill of materials.

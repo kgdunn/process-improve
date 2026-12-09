@@ -34,8 +34,12 @@ LOCK_TIMEOUT = 900
 
 
 def digest() -> str:
-    """Name a build by everything it is made from: the package, its metadata, the page and the build script."""
-    sources = [*(ROOT / "src").rglob("*"), ROOT / "pyproject.toml", BUILD_SCRIPT, *WEB.rglob("*")]
+    """Name a build by everything it is made from: the package, its metadata, the page and the build script.
+
+    The reviewer's examples are among them: the build writes them beside the review page.
+    """
+    reviewer = (ROOT / "skills" / "doe-reviewer").rglob("*")
+    sources = [*(ROOT / "src").rglob("*"), ROOT / "pyproject.toml", BUILD_SCRIPT, *WEB.rglob("*"), *reviewer]
     files = sorted(p for p in sources if p.is_file() and "__pycache__" not in p.parts and "node_modules" not in p.parts)
     hashed = hashlib.sha256()
     for path in files:

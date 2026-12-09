@@ -1,0 +1,23 @@
+# The Postgres that keeps Second opinion's journal on factori.al's server (README.md, "The journal in Postgres").
+#
+# It has no network at all: no port to publish, and no other container beside it. The one way in is
+# `docker exec` on the server, which the daily job uses (review_postgres.py) and which you use to ask it a
+# question. So the password below guards a door that does not exist; Postgres wants one to start with all the
+# same, and setup.sh makes it, at random, where only root can read it.
+#
+#     sudo docker compose -f /etc/factorial/review-postgres.compose.yml up -d
+name: factorial-review
+services:
+  postgres:
+    image: postgres:17
+    container_name: factorial-review-postgres
+    restart: unless-stopped
+    network_mode: none
+    env_file: /etc/factorial/review-postgres.env
+    environment:
+      POSTGRES_DB: review
+    volumes:
+      - factorial-review-postgres:/var/lib/postgresql/data
+volumes:
+  factorial-review-postgres:
+    name: factorial-review-postgres  # as it is, with no project name before it

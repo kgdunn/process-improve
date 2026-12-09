@@ -89,6 +89,9 @@ The other exception is a study a reader shares in a locker: the encrypted study 
 reader's browser with a key the server never holds ([Lockers](#lockers)). A locker's requests are logged
 as any other, with neither their body nor the header that names the locker.
 
+A third is installed and not yet open to readers: the text of a report sent to Second opinion. The review
+relay sends it to a language model and keeps counts, and no word of it ([Second opinion](#second-opinion)).
+
 ```bash
 sudo factorial-usage                        # the last 28 days, a row a day
 sudo factorial-usage --days 90 --by week    # a row a week
@@ -173,7 +176,10 @@ sudo sh factorial-setup/setup.sh factorial-setup/factorial_deploy.pub
 change it, and installs the SSH block ([`sshd.conf`](sshd.conf)) once `sshd -t` accepts it.
 It installs the site's Caddy block, [`factorial.caddy`](factorial.caddy), and makes its log
 owned by Caddy. It installs the feedback relay and its unit, and makes the relay's settings files
-once ([Feedback](#feedback)). It installs the encrypted study locker and its unit, and starts it ([Lockers](#lockers)). It ends by printing the value of `FACTORIAL_KNOWN_HOSTS` for step 5.
+once ([Feedback](#feedback)). It installs the encrypted study locker and its unit, and starts it ([Lockers](#lockers)).
+It installs the review relay, its unit and the model's SDK (`python3 -m venv`, which needs the package
+`python3-venv`, then `pip` from pypi.org), and leaves the relay off until it has a budget
+([Second opinion](#second-opinion)). It ends by printing the value of `FACTORIAL_KNOWN_HOSTS` for step 5.
 It needs the server's Python to be 3.12 or later, as Ubuntu 24.04's is. Running it again is safe.
 
 **3. Check the key**, from your machine:
@@ -328,6 +334,163 @@ It prints the locker server's refusal, `{"ok": false, "error": "there is no such
 answer with status `502` means the locker server is not running, and `sudo journalctl -u factorial-study-locker`
 says why.
 
+## Second opinion
+
+A reader's own report is reviewed by a language model that calls the app's tools. The tools run in the
+reader's browser (`web/review/`). The model's key cannot, so the page asks
+`https://factori.al/api/review`, and Caddy passes each request to [`review_relay.py`](review_relay.py), the
+review relay. It mails the reader a six-digit code to confirm the address. It sends the report's text to the
+model, under the instructions the site's build wrote (`review/reviewer.json`). It hands each tool call the
+model asks for to the browser, and gives the model what the call returned. A review is done when the
+browser's checker passes it. The relay listens on `127.0.0.1:8792`, as an account systemd makes for it at
+each start, which can write only to `/var/lib/factorial-review`
+([`factorial-review.service`](factorial-review.service)).
+
+**The relay's settings decide who can send a report.** The page asks the relay whether it takes reports, and
+opens its form when the answer says so:
+
+- With `REVIEW_DAILY_DOLLARS=0`, or with no relay running, the form stands under "Not open yet".
+- With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
+  and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
+- With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
+
+So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
+
+What it takes, and where it stops:
+
+- The text of a report, at most 200,000 characters. The browser takes it out of the file (Word, PDF, Excel
+  or plain text, at most 10 MB) and shows it to the reader first. The file itself stays in the browser, and
+  so do its pictures: a scanned report has no text to send, and the page says so.
+- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
+- To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
+- A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
+- All reviews of a day (UTC) stop at `REVIEW_DAILY_DOLLARS`. A running review holds back what it may still
+  cost, so the day's last reviews cannot overrun it together.
+
+The instructions and the list of tools come from the build, never from a request, so the relay cannot be
+used as a model with someone else's prompt. The browser runs the tools, so a reader who changes the page
+can give the model false results: they mislead a review of their own report, and nothing else.
+
+What it keeps, in `/var/lib/factorial-review`:
+
+- `day.json`: today's dollars and emails, and how many codes and reviews each mailbox had today. A mailbox
+  is held as a hash keyed by `key`, a secret made once, so the file holds no address.
+- `reviews.jsonl`: a line for each tool call (the tool, how the call ended, its time and sizes) and a line
+  for each review (its turns, tokens, cost, how it ended, and its findings, claims and checks counted by
+  the fixed words of a review). No address, no network, no time of day, and no word or number of a report.
+  The page shows its counts to everyone: the reviews, their cost in dollars, the median time of a call and
+  the numbers of the reports that the tools computed again as numbers, the calls of each tool and the calls by how they ended as two Pareto charts, and the calls' times
+  as a histogram of ten bins, with the first day counted. The relay counts the file once a day, takes the reviews that ended before today
+  (UTC), and gives no counts until there are 5 of them.
+- `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
+  ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
+  its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
+  of `reviews.jsonl`). No address and no network. A case is kept however its review ended, so the reports
+  the reviewer failed on are there too. The folder's name is the review's name in `reviews.jsonl`, and the
+  page gives it to the reader. All cases together stay under 1 GiB: past that, no more are kept.
+
+A report's text and the conversation about it are held in memory while the review runs, and dropped when it
+ends or after 30 minutes with no word from the browser: a kept case is all that stays. The model's provider
+receives both.
+
+**Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
+same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
+`setup.sh` installed the model's SDK in `/opt/factorial-review`, and made the relay's two files where only
+root can read them. Make the model's key in a workspace of its own, with a spending limit set at the
+provider: the relay's budget is the first limit, and the provider's holds if the relay is wrong.
+
+```bash
+sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
+sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com and REVIEW_DAILY_DOLLARS=5
+sudo systemctl enable --now factorial-review
+curl -s https://factori.al/api/review
+```
+
+The last line prints `{"ok": true, "open": true, "set_up": true, "trial": true, ...}`. `set_up` says the
+relay has a budget, and `trial` that `REVIEW_ONLY` lists addresses. `counts` is `null` until 5 reviews ended
+before today; from then on it holds what the page draws. With `"open": false` the relay runs and
+takes no report right now: the day's budget is spent, eight reviews are running, or the site's build has no
+`review/reviewer.json` yet, which the next deploy writes. The page then says "No room right now". An empty
+answer with status `502` means the relay is not running, and `sudo journalctl -u factorial-review` says why.
+
+Then send a report of your own at `https://factori.al/review/?trial`, from an address in `REVIEW_ONLY`. To
+open Second opinion to everyone, empty `REVIEW_ONLY` and `sudo systemctl restart factorial-review`.
+
+**Before the server**, a review can be made on any computer that has a checkout and a key of the model's
+provider, with no browser, no email and no relay running. The script joins the relay and the page's Python in
+one process, so the review asks the model what the site asks it and stops at the same limits. It prints what
+each review cost, how it ended, each tool's calls, time and outcomes, and why the checker refused a review:
+each refusal costs the whole review again, so they are the first thing to bring down.
+
+```bash
+uv run python scripts/review_trial.py                # the three stored examples: at most two dollars each
+uv run python scripts/review_trial.py report.pdf     # a report of your own
+```
+
+```bash
+sudo cat /var/lib/factorial-review/reviews.jsonl    # what the reviews say of the tools
+sudo cat /var/lib/factorial-review/day.json         # what today has cost
+```
+
+A case has the files of a stored example (`skills/doe-reviewer/examples/`), so the package's commands read
+it, and the trial script reviews its report again. Copy the cases to where your own user can read them first:
+
+```bash
+sudo cp -r /var/lib/factorial-review/cases ~/cases && sudo chown -R "$USER": ~/cases
+uv run python -m process_improve.review stats ~/cases              # each tool's calls, times and outcomes
+uv run python scripts/review_trial.py ~/cases/*/report.txt         # review each report again: this costs
+```
+
+A reader who asks for a case to be deleted sends its name, twelve characters, through Feedback:
+
+```bash
+sudo rm -r /var/lib/factorial-review/cases/0123456789ab    # and the same folder of any copy you made
+```
+
+### The journal in Postgres
+
+To ask the journal questions in SQL, and to keep its lines whatever becomes of the file, a daily job copies it
+into Postgres ([`review_postgres.py`](review_postgres.py)). Postgres runs in a container of its own
+([`review-postgres.compose.yml`](review-postgres.compose.yml)) that has no network at all: no port, and no
+container beside it. The one way in is `docker exec` on the server. The job is a program of its own, run by cron
+as root, so the relay, which answers the network, holds no password of a database and cannot reach one.
+
+`setup.sh` installs the job and the container's file, and starts nothing. Start the container once, then run the
+job by hand to see it work:
+
+```bash
+sudo docker compose -f /etc/factorial/review-postgres.compose.yml up -d
+sudo factorial-review-postgres
+```
+
+The second line answers `Postgres holds 12 reviews and 96 tool calls.`, with your own counts. Cron runs it each
+day from then on. It adds the lines Postgres does not have yet, so it can run any number of times, and while the
+container does not run it does nothing.
+
+Two tables hold what the journal holds and no more: `review`, a row for each review, with its whole line as
+JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Two views
+answer the first questions:
+
+```bash
+sudo docker exec -it factorial-review-postgres psql -U postgres review
+```
+
+```sql
+SELECT * FROM tool_statistics;    -- each tool: its calls, the percent that ended well, its median time
+SELECT * FROM tool_order;         -- which tool follows which within a review, the most frequent first
+SELECT day, count(*) AS reviews, sum(dollars) AS dollars FROM review GROUP BY day ORDER BY day;
+```
+
+The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
+Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The
+container keeps its data in the Docker volume `factorial-review-postgres`. Nothing backs that volume up: while
+the journal file is there, one run of the job fills an empty database again.
+
+To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review
+that is running is dropped. The model and its prices are `MODEL` and `PRICE` in the relay. The SDK's version
+is `review_sdk` in `setup.sh`, and the tests run at the same one (`pyproject.toml`). A change to any of them
+reaches the server when `setup.sh` runs again ([Feedback](#feedback) has the commands).
+
 ## Retiring the old app
 
 The old app ran from `/home/deploy/factorial` under Docker Compose, with nightly backups to
@@ -369,7 +532,14 @@ The last line rolls back without GitHub, as the workflow would.
 | [`feedback.env.example`](feedback.env.example) | `/etc/factorial/feedback.env`, if missing | The relay's settings |
 | [`encrypted_study_locker.py`](encrypted_study_locker.py) | `/usr/local/bin/factorial-study-locker` | The server that keeps each locker's encrypted study |
 | [`factorial-study-locker.service`](factorial-study-locker.service) | `/etc/systemd/system/factorial-study-locker.service` | Runs the locker |
+| [`review_relay.py`](review_relay.py) | `/usr/local/bin/factorial-review` | The relay between a reader's browser and the model that reviews a report |
+| [`factorial-review.service`](factorial-review.service) | `/etc/systemd/system/factorial-review.service` | Runs the review relay |
+| [`review.env.example`](review.env.example) | `/etc/factorial/review.env`, if missing | The review relay's settings |
+| [`review_postgres.py`](review_postgres.py) | `/usr/local/bin/factorial-review-postgres` | Copies the review relay's journal into Postgres |
+| [`review-postgres-daily.sh`](review-postgres-daily.sh) | `/etc/cron.daily/factorial-review-postgres` | Runs that copy each day |
+| [`review-postgres.compose.yml`](review-postgres.compose.yml) | `/etc/factorial/review-postgres.compose.yml` | The Postgres container, with no network |
 | [`setup.sh`](setup.sh) | (run once) | Installs each file above |
 
-[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay and the locker server, including
-what a leaked key, or anyone who finds their address, could send.
+[`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay, the locker server, the review
+relay, including what a leaked key, or anyone who finds their address, could send, and the copy of the journal
+into Postgres, in a Postgres the tests start.

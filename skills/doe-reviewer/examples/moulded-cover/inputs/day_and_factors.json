@@ -1,0 +1,106 @@
+{
+ "design_matrix": [
+  {
+   "Day": -1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Day": -1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": 1,
+   "Pressure": -1,
+   "CoolTime": -1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": -1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": -1,
+   "Pressure": -1,
+   "CoolTime": 1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": -1,
+   "Pressure": 1,
+   "CoolTime": 1
+  },
+  {
+   "Day": 1,
+   "MouldTemp": 1,
+   "Pressure": 1,
+   "CoolTime": 1
+  }
+ ],
+ "model": "main_effects",
+ "metric": [
+  "column_correlation",
+  "vif"
+ ],
+ "alias_terms": "interactions"
+}

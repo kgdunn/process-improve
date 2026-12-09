@@ -1,0 +1,53 @@
+# factori.al's review relay (review_relay.py), for Second opinion: it stands between a reader's browser and the
+# language model that reviews the reader's report. Caddy passes it /api/review. It mails the reader a code,
+# asks the model, hands the model's tool calls to the browser, which runs them, and stops at its limits.
+#
+# Installed as /etc/systemd/system/factorial-review.service by setup.sh, with the relay as
+# /usr/local/bin/factorial-review and the model's SDK in /opt/factorial-review. It sends its codes through the
+# feedback relay's mail server (/etc/factorial/feedback.env, /etc/factorial/smtp-password). Its own settings are
+# in /etc/factorial/review.env and the model's key, alone, in /etc/factorial/model-key; only root can read
+# either. It runs as an account systemd makes for it at each start, which can write only to its own folder,
+# /var/lib/factorial-review (StateDirectory): the day's counts, and reviews.jsonl, a line of numbers and fixed
+# words for each tool call and each review. No word of a report, and no address, is in either.
+#
+# To close Second opinion: set REVIEW_DAILY_DOLLARS=0 in /etc/factorial/review.env, then
+#     sudo systemctl restart factorial-review
+# To read what the reviews say of the tools: sudo cat /var/lib/factorial-review/reviews.jsonl
+
+[Unit]
+Description=Factorial review relay (factori.al/api/review)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/factorial-review
+EnvironmentFile=/etc/factorial/feedback.env
+EnvironmentFile=/etc/factorial/review.env
+LoadCredential=smtp-password:/etc/factorial/smtp-password
+LoadCredential=model-key:/etc/factorial/model-key
+StateDirectory=factorial-review
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+UMask=0077
+TasksMax=64
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target
