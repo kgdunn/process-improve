@@ -212,9 +212,7 @@ def _fractions(basis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             break
         fractions = _exchanged(basis[kept], fractions, variances, inverse)
         inverse, variances = _variances(basis[kept], fractions)
-        excess = max(variances.max() - n_parameters, 0.0)  # in units of variance, not a fraction of p
-        bound = n_parameters * (1 + excess / 2 - math.sqrt(excess * (4 + excess - 4 / n_parameters)) / 2)
-        alive = variances >= bound
+        alive = _may_carry_runs(variances, n_parameters)
         fractions = fractions[alive] * variances[alive] / n_parameters
         kept, fractions = kept[alive], fractions / fractions.sum()
     else:
@@ -226,6 +224,17 @@ def _fractions(basis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         )
     inverse = np.linalg.inv(basis[kept].T @ (fractions[:, None] * basis[kept]))
     return kept, fractions, ((basis @ inverse) * basis).sum(axis=1)
+
+
+def _may_carry_runs(variances: np.ndarray, n_parameters: int) -> np.ndarray:
+    """Return which settings are not below the bound of Harman and Pronzato (2007), so may carry runs of the optimum.
+
+    Once the design is optimal the bound is ``n_parameters``, and rounding can leave a support point just under it:
+    dropping one leaves too few settings to estimate the model. The stop's tolerance keeps them.
+    """
+    excess = max(variances.max() - n_parameters, 0.0)  # in units of variance, not a fraction of p
+    bound = n_parameters * (1 + excess / 2 - math.sqrt(excess * (4 + excess - 4 / n_parameters)) / 2)
+    return variances >= bound * (1 - _TOLERANCE)
 
 
 def _variances(basis: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

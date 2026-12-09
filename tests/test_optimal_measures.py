@@ -86,6 +86,17 @@ def test_a_table_of_candidates_and_a_categorical_factor() -> None:
     np.testing.assert_allclose(points["fraction"], 0.25)
 
 
+def test_a_support_point_that_rounding_puts_just_under_the_bound_is_kept() -> None:
+    """Once the design is optimal the bound is p; on Python 3.11 two of the four ends above fell 1e-15 under it.
+
+    Dropping them left the three settings of a saturated design, whose fourth end has variance 9, not 3.
+    """
+    variances = np.array([3.0 - 8.881784197001252e-16, 3.0, 3.0 - 8.881784197001252e-16, 3.0])
+    assert optimal_measures._may_carry_runs(variances, 3).all()
+    # Away from the optimum the bound still drops a setting: here it is 1.862 for a largest variance of 3.5.
+    np.testing.assert_array_equal(optimal_measures._may_carry_runs(np.array([1.8, 1.9, 3.5]), 3), [False, True, True])
+
+
 def test_a_mixture_model() -> None:
     """The Scheffe quadratic on the {3, 2} lattice puts a sixth of the runs at each vertex and midpoint."""
     lattice = pd.DataFrame(

@@ -1,0 +1,1 @@
+- `optimal_measure` could drop a true support point once its fractions were optimal: the bound of Harman and Pronzato that removes settings is then the number of parameters, and rounding left a support point 1e-15 under it. The measure came back on too few settings, a saturated design or worse (`LinAlgError`), depending on the platform. The bound now has the stop's tolerance.
