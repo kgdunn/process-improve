@@ -127,6 +127,9 @@ def test_a_row_left_out_is_projected_and_a_pls_predicts_new_rows(table: pd.DataF
         exclude=["r0"],
         cross_validate=False,
     )
+    # lists, not pandas Series, which the MCP server could only send as their printed form
+    assert isinstance(result["model"]["r2y_per_component"], list)
+    assert isinstance(result["model"]["r2y_cumulative"], list)
     session = result["session"]
     fit = Variant(kind="PLS", n_components=2, x_columns=("a", "b", "c", "d"), y_columns=("y",), excluded=("r0",)).fit(
         table

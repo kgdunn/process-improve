@@ -5,7 +5,8 @@ Safe execution wrapper for process-improve tool calls.
 Adds the four guard rails needed to expose the tool registry over an
 untrusted transport (public MCP server, hosted REST API, etc.):
 
-1. Input-size validation (reject oversize arrays/strings before work).
+1. Input-size validation (reject oversize arrays/strings before work), and a
+   limit on the size of the result, which ``execute_tool_call`` applies on every path.
 2. Wall-clock timeout via subprocess isolation.
 3. Memory cap per subprocess (POSIX; best-effort on Windows).
 4. Structured error types so callers can distinguish failure modes.
@@ -203,6 +204,12 @@ class ToolInputTooLargeError(ToolSafetyError):
     """Input exceeded an allowed size limit (cells, string length, depth)."""
 
     code = "input_too_large"
+
+
+class ToolResultTooLargeError(ToolSafetyError):
+    """The tool's result, written as JSON, is longer than ``settings.max_result_chars``."""
+
+    code = "result_too_large"
 
 
 class ToolInputInvalidError(ToolSafetyError):
@@ -410,10 +417,15 @@ def _worker_ready() -> None:
     """Do nothing in a worker: the parent waits for this task to know the worker has started."""
 
 
-def _worker_run(tool_name: str, tool_input: dict[str, Any]) -> Any:  # noqa: ANN401
-    """Target function executed inside a worker process."""
+def _worker_run(tool_name: str, tool_input: dict[str, Any], max_result_chars: int | None = None) -> Any:  # noqa: ANN401
+    """Target function executed inside a worker process.
+
+    A spawned worker reads only the environment, so the caller's limit on the result is passed in.
+    """
     from process_improve.tool_spec import execute_tool_call  # noqa: PLC0415
 
+    if max_result_chars is not None:
+        settings.max_result_chars = max_result_chars
     return execute_tool_call(tool_name, tool_input)
 
 
@@ -605,6 +617,8 @@ def safe_execute_tool_call(  # noqa: PLR0913
         Wall-clock overrun of the tool, or of its worker's start-up.
     ToolMemoryExceededError:
         Worker subprocess died unexpectedly (likely OOM).
+    ToolResultTooLargeError:
+        The result is longer than ``settings.max_result_chars`` as JSON (raised in the worker).
     ValueError:
         Unknown tool name (propagated from ``execute_tool_call``).
     """
@@ -649,7 +663,7 @@ def safe_execute_tool_call(  # noqa: PLR0913
         # several workers, of which a task that does nothing would start one.
         if executor is None:
             _start_worker(pool, tool_name, timeout)
-        return _submit(pool, _worker_run, tool_name, tool_input).result(timeout=timeout)
+        return _submit(pool, _worker_run, tool_name, tool_input, settings.max_result_chars).result(timeout=timeout)
     except FuturesTimeoutError as exc:
         raise ToolTimeoutError(
             f"Tool {tool_name!r} exceeded {timeout}s timeout",

@@ -162,6 +162,7 @@ short-circuit that redaction. Follow the existing pattern in
 - ``ToolInputInvalidError`` - schema / structural violation.
 - ``ToolTimeoutError`` - wall-clock budget exceeded.
 - ``ToolMemoryExceededError`` - worker process died.
+- ``ToolResultTooLargeError`` - the result is longer than ``settings.max_result_chars``.
 
 Inside a tool wrapper:
 

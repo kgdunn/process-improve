@@ -372,8 +372,8 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
     report["columns"] = _describe(work_set.loc[fit.variant.included(fit.table)])["columns"]
     if fit.variant.kind == "PLS":
         report["y_columns"] = list(fit.variant.y_columns)
-        report["r2y_per_component"] = fit.model.r2_per_component_
-        report["r2y_cumulative"] = fit.model.r2_cumulative_
+        report["r2y_per_component"] = fit.model.r2_per_component_.tolist()
+        report["r2y_cumulative"] = fit.model.r2_cumulative_.tolist()
     if cv is not None:
         report["cross_validation"] = {
             # Lists, as r2x_per_component is: ``clean`` leaves a pandas Series as it is, which is not JSON.
