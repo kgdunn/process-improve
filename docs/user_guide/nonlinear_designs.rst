@@ -129,40 +129,35 @@ Adding runs to a design
 -----------------------
 
 Once the first runs are made, the fit replaces the first prior, and the runs that are made count
-towards the information. Pass them as ``fixed_runs``, and the estimates with their uncertainty as
-the prior. A table of parameter values, one row per value, is a prior too; draws from the
-approximate distribution of the estimates keep the correlation between them, which the three
-distributions above cannot.
+towards the information. :func:`~process_improve.experiments.fit_nonlinear` fits the model to the
+runs by maximum likelihood, starting from the first guess. Its ``parameter_values`` are 256 sets of
+values spread over the approximate distribution of the estimates, so they keep the correlation
+between the estimates, which the three distributions above cannot. Pass them as the prior, and the
+runs as ``fixed_runs``.
 
 .. code-block:: python
 
    import numpy as np
-   import pandas as pd
-   from scipy.optimize import curve_fit
+   from process_improve.experiments import fit_nonlinear
 
    # Simulated rates stand in for the measurements here.
    rng = np.random.default_rng(7)
    runs = local["design"].copy()
    runs["rate"] = 2.2 * runs["substrate"] / (2.4 + runs["substrate"]) + rng.normal(0, 0.03, len(runs))
 
+   fit = fit_nonlinear(model, substrate, runs, "rate", start={"v_max": 2.0, "k_m": 1.5})
+   print(fit["estimates"].round(2).to_dict(), fit["standard_errors"].round(2).to_dict())
+   # {'v_max': 2.18, 'k_m': 2.4} {'v_max': 0.02, 'k_m': 0.07}
 
-   def rate(substrate, v_max, k_m):
-       return v_max * substrate / (k_m + substrate)
-
-
-   estimates, covariance = curve_fit(rate, runs["substrate"], runs["rate"], p0=[2.0, 1.5])
-   draws = pd.DataFrame(
-       rng.multivariate_normal(estimates, covariance, size=256), columns=["v_max", "k_m"]
-   )
-
-   more = nonlinear_design(model, substrate, draws, n_runs=4, fixed_runs=runs, random_state=0)
+   more = nonlinear_design(model, substrate, fit["parameter_values"], n_runs=4, fixed_runs=runs, random_state=0)
    print(more["support_points"].round(3))
    #    substrate  n_runs
-   # 0      1.659       2
+   # 0      1.657       2
    # 1     10.000       2
 
 The first guess of ``k_m`` was 1.5 and the fit gives 2.4, so the added runs on the rising part of
-the curve move to a higher concentration.
+the curve move to a higher concentration. A binomial or Poisson response is fitted the same way,
+with ``response="binomial"`` or ``response="poisson"``.
 
 Limits
 ------
