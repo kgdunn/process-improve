@@ -213,7 +213,8 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     assert page.is_visible("#yourself pre"), "its address opens it too"
     commands = page.locator("#yourself pre").all_inner_texts()
     assert commands[0] == "pip install process-improve"
-    assert "python -m process_improve.review instructions" in commands[1]
+    assert commands[1].startswith('Run "python -m process_improve.review instructions"')
+    assert commands[1].endswith("to review report.pdf"), "no file is chosen yet"
     assert "/plugin install doe-reviewer@process-improve" in commands[2]
     assert "Only Claude Code has been tested." in page.inner_text("#yourself")
 
@@ -823,6 +824,7 @@ def test_a_report_written_in_markdown_is_drawn_and_puts_nothing_of_its_own_on_th
         "The seal strength was measured on eight pouches, in newtons, and each run was made once. " * 2,
     ]
     choose(page, "\n".join(written), "Notes.md")
+    assert page.text_content("#yourself pre >> nth=1").endswith("to review Notes.md"), "to run it yourself"
     page.click("details.review__document summary")
     read = page.locator("#document-read")
     assert read.is_visible()

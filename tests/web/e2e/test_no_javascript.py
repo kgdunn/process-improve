@@ -47,6 +47,7 @@ def test_the_review_page_still_says_how_to_run_the_reviewer_yourself(no_script, 
     page = no_script.new_page()
     page.goto(f"{site}review/")
     assert page.locator("#own-title").is_visible()
+    page.click("#yourself summary")  # folded away, and opened by the browser itself
     assert page.locator("#yourself pre").first.inner_text() == "pip install process-improve"
     assert page.locator("#shown").is_hidden()
 

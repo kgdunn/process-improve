@@ -216,16 +216,15 @@
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">
     <details id="yourself-more">
     <summary><h2 id="yourself-title">Run it on your own computer</h2></summary>
-    <p>The reviewer is part of process-improve, the open-source package behind this site. An assistant on your
-      computer reads your report, and the package's tools check it there. Your report goes to the assistant you
-      choose, and nowhere else.</p>
+    <p>The reviewer is part of process-improve, an open-source package. Would you rather run the review on your
+      own computer? You need Python 3.11 or later, and an assistant that can run commands there.</p>
     <ol class="review__steps">
-      <li>Install the package. It needs Python 3.11 or later.
+      <li>Install the package.
         <pre><code>pip install process-improve</code></pre></li>
-      <li>Give your assistant this instruction, with the name of your file in it.
-        <pre><code>Run "python -m process_improve.review instructions" and follow what it prints, to review report.pdf</code></pre></li>
-      <li>Open the page it writes, <code>report.html</code>: the review, the Python code that reproduces it, and
-        the record of every tool call.</li>
+      <li>Give your assistant this instruction. It ends with the name of your file.
+        <pre><code>Run "python -m process_improve.review instructions" and follow what it prints, to review <span id="yourself-file">report.pdf</span></code></pre></li>
+      <li>Open <code>report.html</code>, the file your assistant writes. It holds the review, and the Python code
+        that reproduces the review.</li>
     </ol>
     <h3>In Claude Code</h3>
     <p>The <code>doe-reviewer</code> skill gives that instruction for you. Add it once, then ask for a review of
@@ -233,9 +232,8 @@
     <pre><code>/plugin marketplace add kgdunn/process-improve
 /plugin install doe-reviewer@process-improve</code></pre>
     <h3>With another assistant</h3>
-    <p>Step 2 is all an assistant needs when it can run commands on your computer, as the coding assistants of
-      OpenAI, Google, Cursor and GitHub can. The instructions are plain text, and each calculation is one command.
-      Only Claude Code has been tested.</p>
+    <p>The instruction in step 2 works with any assistant that can run commands on your computer. The coding
+      assistants of OpenAI, Google, Cursor and GitHub can. Only Claude Code has been tested.</p>
     </details>
   </section>
 </main>

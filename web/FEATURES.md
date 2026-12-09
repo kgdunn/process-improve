@@ -1375,7 +1375,8 @@ What a careful reader, or an organization, asks before using a tool.
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
     The last part, folded away until you open it or follow the link to it, gives the commands
-    that run the reviewer on your own computer with the assistant you choose. The app does not
+    that run the reviewer on your own computer with the assistant you choose; the instruction
+    names the file you chose in the form, when you chose one. The app does not
     link to the page yet.
 
 ## The fine print

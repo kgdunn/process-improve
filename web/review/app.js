@@ -451,6 +451,7 @@ function showOwn() {
 /** Take the text out of the file the reader chose, here, and show it: it is what is sent. */
 async function chosen() {
   const file = $("file").files[0];
+  $("yourself-file").textContent = file?.name ?? "report.pdf"; // the instruction to run it yourself names this file
   Object.assign(own, { name: "", kind: "", text: "" });
   if (!file) return tell("file-said", "");
   if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
