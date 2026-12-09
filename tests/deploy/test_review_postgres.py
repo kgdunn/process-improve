@@ -160,7 +160,7 @@ def asked(sockets: str, question: str) -> list[list[str]]:
     """Ask the tests' Postgres a question, and return its rows."""
     command = ["psql", "--host", sockets, "--username", "postgres", "--dbname", "review", "--no-psqlrc"]
     command += ["--tuples-only", "--no-align", "--field-separator", "|", "--command", question]
-    done = subprocess.run(command, check=True, capture_output=True, text=True)  # noqa: S603
+    done = subprocess.run(command, check=True, capture_output=True, encoding="utf-8")  # noqa: S603
     return [row.split("|") for row in done.stdout.splitlines()]
 
 
@@ -205,7 +205,8 @@ def test_the_views_give_each_tools_calls_and_times_and_which_tool_follows_which(
 @pytest.mark.integration
 @pytest.mark.slow
 def test_a_line_postgres_refuses_adds_nothing_and_says_why(server, sockets, capfd):
-    server.write_text("\n".join(written([JOURNAL[1], {"review": "cccccccccccc", "ended": "passed"}])) + "\n")
+    lines = written([JOURNAL[1], {"review": "cccccccccccc", "ended": "passed"}])
+    server.write_text("\n".join(lines) + "\n", encoding="utf-8")
     assert program.main([]) == 3, "psql's status for a script that stopped at an error"
     assert 'null value in column "day"' in capfd.readouterr().err
     assert asked(sockets, "SELECT count(*) FROM tool_call") == [["0"]], "all of a run is added, or none of it"

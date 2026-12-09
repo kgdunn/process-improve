@@ -141,7 +141,7 @@ def main(arguments: list[str]) -> int:
         runs = subprocess.run(  # noqa: S603 - fixed words, and no shell
             ["docker", "inspect", "--format", "{{.State.Running}}", CONTAINER],  # noqa: S607 - root's own PATH
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
     except FileNotFoundError:  # no Docker on this computer
@@ -153,7 +153,7 @@ def main(arguments: list[str]) -> int:
         ["docker", "exec", "--interactive", CONTAINER, *PSQL, "--set", "ON_ERROR_STOP=1"],  # noqa: S607
         input=sql,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
     sys.stdout.write(done.stdout.strip() + "\n" if done.stdout.strip() else "")
