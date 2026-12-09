@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import doctest
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from process_improve.experiments import (
     generate_design,
     move_doehlert,
 )
+from process_improve.experiments._tools.generate_design import _jsonable
 from process_improve.experiments.designs_doehlert import doehlert_shell
 
 TYPE = "doehlert"
@@ -252,6 +254,33 @@ def test_the_earlier_designs_center_runs_are_counted_as_made_up_to_those_it_had(
 def test_an_earlier_design_without_a_whole_number_of_center_runs_is_refused(earlier):
     with pytest.raises(ValueError, match="earlier_center_points must be a whole number, 1 or more"):
         add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), earlier_center_points=earlier)
+
+
+@pytest.mark.parametrize(("center", "earlier", "made"), [(np.int64(3), None, 9), (None, None, 9), (3, np.int64(1), 7)])
+def test_center_runs_may_be_numpy_integers_or_the_default(center, earlier, made):
+    wider = add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), center, earlier_center_points=earlier)
+    assert (wider.n_runs, sum(wider.metadata["already_made"])) == (15, made)
+
+
+def test_no_center_run_is_refused_in_the_name_the_caller_gave():
+    with pytest.raises(ValueError, match="n_center_points=0"):
+        add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), n_center_points=0)
+
+
+def test_the_factors_given_back_are_copies_that_json_can_carry():
+    factors = factors_of(2)
+    wider = add_doehlert_factor(factors, Factor(name="new", low=5, high=9))
+    wider.metadata["factors"][0].low = -1
+    assert factors[0].low != -1
+    moved = move_doehlert(factors, onto=generate_design(factors, design_type=TYPE).design_actual.iloc[0][["x1", "x2"]])
+    assert [type(f.low) for f in moved.metadata["factors"]] == [float, float]
+    assert json.loads(json.dumps(_jsonable(moved.metadata)))["factors"][0]["name"] == "x1"
+
+
+def test_a_factor_used_only_from_some_amount_up_is_not_moved_off_zero():
+    factors = [Factor(name="V", low=0, high=50, min_when_used=5), Factor(name="P", low=1, high=3)]
+    with pytest.raises(ValueError, match="min_when_used"):
+        move_doehlert(factors, onto={"V": 50, "P": 2})
 
 
 def test_a_factor_without_a_range_is_refused():

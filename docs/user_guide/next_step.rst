@@ -294,9 +294,10 @@ A design that moves with the study
 A Doehlert design fits the quadratic model in ``k^2 + k`` runs on a shell around its center,
 plus center runs: for two factors, a hexagon and its center. Two of its properties suit a study
 made in rounds. Centered on one of its own runs, the new design holds ``2k`` runs of the first,
-so a move towards an optimum costs ``k^2 - k`` new shell runs and its center runs. With one more factor, held at the
-middle of its range while the first runs were made, every run is kept and ``2(k + 1)`` are
-added. ``metadata["already_made"]`` marks the runs that need not be made again:
+so a move towards an optimum costs ``k^2 - k + 1`` new shell runs and ``n_center_points - 1`` new center runs.
+With one more factor, held at the middle of its range while the first runs were made, every run is
+kept and ``2(k + 1)`` are added. ``metadata["already_made"]`` marks the runs of the design just
+before, which need not be made again:
 
 .. code-block:: python
 
@@ -309,8 +310,10 @@ added. ``metadata["already_made"]`` marks the runs that need not be made again:
     print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 13 6
 
 ``metadata["factors"]`` holds the factors of the design just made, with their moved ranges, so the
-next move, or the next factor, starts from it. When the new design has more center runs than the
-earlier one made, ``earlier_center_points`` says how many were made, and the rest are new runs:
+next move, or the next factor, starts from it. Only the design just before is compared: a move
+back onto an earlier design repeats runs that ``already_made`` does not mark. When the new design
+has more center runs than the earlier one made, ``earlier_center_points`` says how many were made,
+and the rest are new runs:
 
 .. code-block:: python
 

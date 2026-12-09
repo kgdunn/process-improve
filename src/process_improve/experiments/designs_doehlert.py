@@ -30,6 +30,7 @@ Doehlert, D. H. (1970). Uniform shell designs. *Journal of the Royal Statistical
 from __future__ import annotations
 
 import math
+import numbers
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -209,8 +210,10 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     if fixed:
         raise ValueError(f"{fixed} have hard_limits, so their range cannot move; this move would shift it.")
     earlier = np.vstack([centers + shell * halves, centers])
+    # Validated again, as a later move or added factor takes these: a range that cannot start where it now does
+    # (a factor used only from some amount up starts at 0) is refused here, not passed on.
     moved = [
-        f.model_copy(update={"low": low + shift, "high": high + shift})
+        Factor.model_validate({**f.model_dump(), "low": float(low + shift), "high": float(high + shift)})
         for f, (low, high), shift in zip(factors, ranges, offset, strict=True)
     ]
     result = generate_design(moved, design_type="doehlert", n_center_points=n_center_points)
@@ -263,22 +266,23 @@ def add_doehlert_factor(
     """
     from process_improve.experiments.designs import generate_design  # noqa: PLC0415
 
-    if earlier_center_points is None:
-        earlier_center_points = n_center_points
-    if (
+    if earlier_center_points is not None and (
         isinstance(earlier_center_points, bool)
-        or not isinstance(earlier_center_points, int)
+        or not isinstance(earlier_center_points, numbers.Integral)
         or earlier_center_points < 1
     ):
         raise ValueError(
             f"earlier_center_points must be a whole number, 1 or more: a Doehlert design without a center run "
             f"cannot fit the quadratic model; got {earlier_center_points!r}."
         )
-    earlier = generate_design(factors, design_type="doehlert", n_center_points=earlier_center_points)
     middle = float(_ranges([new_factor]).mean())
+    result = generate_design([*factors, new_factor], design_type="doehlert", n_center_points=n_center_points)
+    centers = result.n_runs - (len(factors) + 1) * (len(factors) + 2)  # less the (k + 1)^2 + (k + 1) shell runs
+    # Earlier center runs past the new design's cannot match one, so the earlier design is built with no more.
+    made = centers if earlier_center_points is None else min(int(earlier_center_points), centers)
+    earlier = generate_design(factors, design_type="doehlert", n_center_points=made)
     settings = earlier.design_actual[[f.name for f in factors]].to_numpy(dtype=float)
     runs = np.column_stack([settings, np.full(earlier.n_runs, middle)])
-    result = generate_design([*factors, new_factor], design_type="doehlert", n_center_points=n_center_points)
     result.metadata["already_made"] = _already_made(result, runs, [*factors, new_factor])
-    result.metadata["factors"] = [*factors, new_factor]
+    result.metadata["factors"] = [f.model_copy() for f in [*factors, new_factor]]
     return result
