@@ -304,6 +304,40 @@ def test_the_recorder_names_a_refused_part_of_an_ok_call(calls: list) -> None:
     assert "effects" in record["output"], "and the others are made"
 
 
+def test_a_measure_that_is_null_with_a_note_is_a_refused_part() -> None:
+    """A full factorial has no resolution: evaluate_design gives null and says why, and the trace names the part."""
+    runs = [{"A": a, "B": b} for a in (-1, 1) for b in (-1, 1)]
+    record = recorder.run("evaluate_design", {"design_matrix": runs, "metric": ["resolution", "d_efficiency"]}, "T1")
+    assert record["outcome"] == "ok"
+    assert record["output"]["resolution"] is None
+    assert record["refused_parts"] == ["resolution"], "roman is null too, with no note of its own: it is not named"
+
+
+@pytest.mark.parametrize(
+    ("output", "named"),
+    [
+        ({"a": None, "notes": {"a": "why"}}, ["a"]),
+        ({"a": None, "notes": {"b": "why"}}, []),
+        ({"a": None, "notes": {"a": ""}}, []),
+        ({"a": None, "notes": "a sentence"}, []),
+        ({"a": {"error": "no"}, "b": None}, ["a"]),
+        ({"a": 0, "notes": {"a": "why"}}, []),
+        ([None], []),
+    ],
+)
+def test_which_parts_are_refused(output: object, named: list[str]) -> None:
+    assert recorder.refused_parts(output) == named
+
+
+def test_the_stored_examples_name_their_refused_parts() -> None:
+    """Each example's trace says what the recorder says of its outputs now."""
+    for trace in sorted((EXAMPLE.parent).glob("*/trace.jsonl")):
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            named = recorder.refused_parts(record["output"])
+            assert record["refused_parts"] == named, (trace.parent.name, record["id"])
+
+
 # --- the reproduction script ---------------------------------------------------------------------
 
 
