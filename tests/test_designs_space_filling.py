@@ -7,13 +7,14 @@ import pytest
 from scipy.spatial.distance import pdist
 from scipy.stats import qmc
 
-from process_improve.experiments import Constraint, DesignRegion, Factor, generate_design
+from process_improve.experiments import Constraint, DesignRegion, Factor, designs_space_filling, generate_design
 from process_improve.experiments.designs_space_filling import (
     ANY_REGION,
     BOX_ONLY,
     LATIN_HYPERCUBES,
     _log_phi_and_gradient,
     _to_simplex,
+    maxpro_criterion,
     space_filling_design,
 )
 
@@ -22,6 +23,8 @@ HEAT_FACTORS = [Factor(name="T", low=100, high=150), Factor(name="D", low=20, hi
 HEAT = [Constraint(expression="3*T + 5*D <= 600")]
 MIX = [Factor(name=n, type="mixture", low=0.1, high=0.6) for n in ("x1", "x2", "x3")]
 CAP = [Constraint(expression="x1 + x2 <= 0.8")]
+DISC_FACTORS = [Factor(name=n, low=-1, high=1) for n in "ABC"]
+DISC = [Constraint(expression="A**2 + B**2 <= 1")]
 
 
 def _random_lhs(n: int, k: int, seed: int) -> np.ndarray:
@@ -117,6 +120,24 @@ class TestConstrainedAndMixtureRegions:
         blends = _to_simplex(qmc.Sobol(d=2, rng=0).random_base2(12))
         np.testing.assert_allclose(blends.sum(axis=1), 1.0)
         np.testing.assert_allclose(blends.mean(axis=0), 1 / 3, atol=0.01)
+
+    @pytest.mark.parametrize(("factors", "limits"), [(DISC_FACTORS, DISC), (MIX, CAP)], ids=["disc", "mixture"])
+    def test_search_moves_runs_off_the_sample(self, factors, limits, monkeypatch) -> None:
+        """The continuous search spreads the runs further than the sample's points do, and stays in the region."""
+        searched = {m: space_filling_design(factors, 12, m, limits, random_state=0)[0] for m in ("maximin", "maxpro")}
+        monkeypatch.setattr(designs_space_filling, "_MOST_SEARCHED", 0)  # too many coordinates: no search
+        sampled = {m: space_filling_design(factors, 12, m, limits, random_state=0)[0] for m in ("maximin", "maxpro")}
+        for points in searched.values():
+            assert DesignRegion(factors, limits).feasible(points).all()
+        assert pdist(searched["maximin"]).min() > pdist(sampled["maximin"]).min()
+        assert maxpro_criterion(searched["maxpro"]) < maxpro_criterion(sampled["maxpro"])
+
+    def test_search_keeps_each_run_on_its_side_of_a_gap(self) -> None:
+        factors = [Factor(name="A", low=0, high=10, min_when_used=4), Factor(name="B", low=0, high=10)]
+        points, _ = space_filling_design(factors, 10, "maximin", random_state=0)  # coded: A = 4 is -0.2
+        left_out = points[:, 0] == -1
+        assert left_out.any()
+        assert (points[~left_out, 0] >= -0.2 - 1e-9).all()
 
     def test_reproducible(self) -> None:
         first, _ = space_filling_design(MIX, 10, "maximin", CAP, random_state=7)

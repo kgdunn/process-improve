@@ -286,8 +286,8 @@ levels of ``T`` and the two ends of ``P``.
 
 ``metadata["log_det_correlation"]`` reports the log determinant, 0 for uncorrelated runs
 and negative otherwise, and ``metadata["theta"]`` the values used. The search exchanges
-runs with points of a sample of the region and, on the plain box, follows with a
-continuous search, from up to 31 starts. The determinant has several local optima close to
+runs with points of a sample of the region and follows with a continuous search within
+the region, from up to 31 starts. The determinant has several local optima close to
 the best one, so two seeds can differ in the last half percent of the determinant to the
 power ``1 / n``.
 
@@ -402,8 +402,11 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
   a mixture, through a map that keeps uniform points uniform) and skip its infeasible
   points.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
-  boundary points, by a farthest-point build followed by exchanges. On the plain box a
-  bounded continuous search then moves them off the sample's points.
+  boundary points, by a farthest-point build followed by exchanges. A continuous search
+  within the region then moves them off the sample's points. In a constrained or mixture
+  region the search is made for up to 400 coordinates (runs times factors) only; a larger
+  design keeps the sample's points. ``"audze_eglais"``, ``"maximum_entropy"`` and
+  ``"maxpro"`` follow their exchanges with the same search.
 * ``"audze_eglais"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
 * ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
@@ -502,5 +505,5 @@ choice of the new runs changes them.
 Pass ``region=`` to keep the new runs to its limits, as for ``"add_runs_optimal"``. A
 mixture design is filled in the simplex its blends span, and its distances are in
 proportions. The new runs are chosen from a uniform sample of the region, which
-``random_state`` seeds; on the plain box ``"maxpro"`` then moves them by a continuous
-search.
+``random_state`` seeds; ``"maxpro"`` then moves them by a continuous search within the
+region.
