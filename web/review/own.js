@@ -49,29 +49,45 @@ export function door(info, search = "") {
 /** How long the page waits before it gives the relay a turn again, in ms: once for each wait. */
 export const AGAIN = [5000, 20000, 60000];
 
+/** While the model still answers a turn: how long the page waits to ask again, in ms, and how many times it asks. */
+export const STILL = 10000;
+export const STILL_MOST = 120;
+
+/**
+ * Whether a turn got no answer of the relay's: the request failed on its way (it has no status), or the answer was
+ * HTTP 502 or above. Those are the relay's own words for a model that did not answer and for no room, and what a
+ * proxy before the relay says when it stops waiting for the model.
+ */
+export const lost = (err) => !err.status || err.status >= 502;
+
 /**
  * Carry one review from the relay's first answer to its end.
  *
  * `first` is what "start" gave: the review's `session`, and the calls the model asks for or how the review ended
  * already. `answer(asked)` resolves to what one call, {id, name, input}, gave here, as the relay takes it: with
  * `record`, the call's line of the trace when the review is kept as a case, and null when it is not.
- * `turn(body)` gives the relay a turn's results. The relay keeps nothing of a turn the model did not answer (HTTP
- * 502) or that it had no room for (503), so that turn is given again after each of `waits`: `waiting(ms)` is told,
- * and `pause(ms)` waits. Resolves to {done, said}: how the review ended, in a word and in a sentence.
+ * `turn(body)` gives the relay a turn's results. A turn may be given twice: the relay keeps nothing of one the model
+ * did not answer, and answers one it has answered as it did before. So a turn whose answer is `lost` is given again
+ * after each of `waits`: `waiting(ms)` is told, and `pause(ms)` waits. An answer that was lost may still be in the
+ * making: the relay then says so (HTTP 409), and the page asks again each `still` ms, which uses up no wait.
+ * Resolves to {done, said}: how the review ended, in a word and in a sentence.
  */
-export async function converse(first, answer, { turn, waits = AGAIN, pause = (ms) => new Promise((go) => setTimeout(go, ms)), waiting = () => {} }) {
+export async function converse(first, answer, { turn, waits = AGAIN, still = STILL, pause = (ms) => new Promise((go) => setTimeout(go, ms)), waiting = () => {} }) {
   let reply = first;
   while (reply.calls) {
     const results = {};
     for (const asked of reply.calls) results[asked.id] = await answer(asked);
     const body = { session: first.session, results };
-    for (const ms of [...waits, null]) {
+    const left = { waits: [...waits], stills: STILL_MOST };
+    for (;;) {
       try {
         reply = await turn(body);
         break;
       } catch (err) {
-        if (ms === null || ![502, 503].includes(err.status)) throw err;
-        waiting(ms);
+        const making = err.status === 409 && left.stills-- > 0;
+        const ms = making ? still : lost(err) ? left.waits.shift() : undefined;
+        if (ms === undefined) throw err;
+        if (!making) waiting(ms);
         await pause(ms);
       }
     }
