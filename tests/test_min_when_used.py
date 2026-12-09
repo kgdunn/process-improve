@@ -18,6 +18,7 @@ from process_improve.experiments import (
     optimize_responses,
 )
 from process_improve.experiments import _uniform_sampling as sampling
+from process_improve.experiments._region_geometry import cells_meeting
 from process_improve.experiments._uniform_sampling import UniformSampler
 from process_improve.experiments.designs_constrained import build_candidates, region_with_rules
 from process_improve.experiments.factor import DesignResult, as_constraints
@@ -265,6 +266,159 @@ class TestRegion:
     def test_a_design_is_judged_on_its_determinant(self) -> None:
         result = generate_design(FACTORS, budget=8, model_type="main_effects", random_state=1)
         assert evaluate_design(result, model="main_effects", metric="d_efficiency")["d_efficiency"] > 50
+
+
+#: A is 0 or 6 to 10, B is 0 to 10, and A + B <= 12: the segment A = 0, and the piece A from 6 to 10 under the limit.
+GAPPED = [Factor(name="A", low=0, high=10, min_when_used=6), Factor(name="B", low=0, high=10)]
+
+
+class TestRegionPieces:
+    """The region's diagnostics leave out the gaps: a setting is in one of its pieces (#1259)."""
+
+    def test_the_fraction_is_that_of_the_settings_that_use_each_factor(self) -> None:
+        """Leaving a factor out puts a setting on a face of the box, which has no volume."""
+        assert DesignRegion(FACTORS).volume_fraction() == pytest.approx(0.9 * 0.4)  # A from 5, B from 30 of 50
+        assert DesignRegion(GAPPED, ["A + B <= 12"]).volume_fraction() == pytest.approx(0.16)  # 16 of 100
+
+    def test_the_fraction_by_quadrature_and_by_sample_agree(self) -> None:
+        """30 ln(10/6) of the 100 the box covers: A from 6 to 10 with B up to 30/A."""
+        region = DesignRegion(GAPPED, ["A * B <= 30"])
+        exact = 0.3 * np.log(10 / 6)
+        assert region.volume_fraction() == pytest.approx(exact, abs=1e-9)
+        assert region.volume_fraction(n_samples=2**16) == pytest.approx(exact, abs=0.005)  # sampled, gaps left out
+
+    def test_the_vertices_are_those_of_the_pieces(self) -> None:
+        """The corner (2, 10) the limit cuts is in A's gap; (6, 0) and (6, 6) are where the used piece starts."""
+        region = DesignRegion(GAPPED, ["A + B <= 12"])
+        vertices = region.vertices()
+        np.testing.assert_array_equal(vertices, [[0, 0], [0, 10], [6, 0], [6, 6], [10, 0], [10, 2]])
+        assert region.feasible((vertices - 5.0) / 5.0).all()
+        np.testing.assert_array_equal(DesignRegion(GAPPED).vertices()[:, 0], [0, 0, 6, 6, 10, 10])
+
+    def test_a_limit_can_keep_only_the_pieces_that_leave_a_factor_out(self) -> None:
+        """A at most 4 leaves A out: one piece, a segment along B."""
+        np.testing.assert_array_equal(DesignRegion(GAPPED, ["A <= 4"]).vertices(), [[0, 0], [0, 10]])
+        assert DesignRegion(GAPPED, ["A <= 4"]).volume_fraction() == 0.0
+        assert DesignRegion(GAPPED, ["A >= 2", "A <= 4"]).vertices().shape == (0, 2)
+        np.testing.assert_array_equal(DesignRegion(GAPPED[:1]).vertices(), [[0], [6], [10]])
+
+    def test_the_pieces_of_eight_factors_are_listed_by_their_own_dimensions(self) -> None:
+        """Cut from the whole box, the 256 pieces of eight factors under eight limits took 21 s; now well under 1 s."""
+        names = [f"X{i}" for i in range(8)]
+        factors = [Factor(name=name, low=0, high=10, min_when_used=3 + 0.5 * i) for i, name in enumerate(names)]
+        region = DesignRegion(factors, [f"{names[i]} + 2*{names[(i + 1) % 8]} <= {14 + i}" for i in range(8)])
+        vertices = region.vertices()
+        assert vertices.shape == (4685, 8)
+        assert region.feasible((vertices - 5.0) / 5.0).all()
+
+    def test_a_region_with_many_pieces_lists_no_vertices(self) -> None:
+        factors = [Factor(name=f"X{i}", low=0, high=10, min_when_used=5) for i in range(9)]
+        region = DesignRegion(factors)
+        with pytest.raises(ValueError, match="9 factors that can be left out, so 512 pieces"):
+            region.vertices()
+        shadow = region.shadow("X0", "X1")  # judged from the points of the box without its pieces
+        assert shadow["kind"] == "mask"
+        assert not np.array(shadow["z"])[:, 1:20].any()  # X0 from 0.25 to 5: in its gap
+
+    def test_the_shadow_marks_no_cell_in_a_gap(self) -> None:
+        z = np.array(DesignRegion(GAPPED, ["A + B <= 12"]).shadow("A", "B")["z"])  # z[cell of B, cell of A]
+        assert z[:, 0].all()  # A = 0, with any B
+        assert not z[:, 1:24].any()  # A from 0.25 to 6
+        assert z[:19, 30].all()
+        assert not z[19:, 30].any()  # A from 7.5 allows B up to 4.5, in cell 18
+
+    def test_a_shadow_away_from_the_gap_is_the_whole_square(self) -> None:
+        factors = [*GAPPED, Factor(name="C", low=0, high=10)]
+        assert np.array(DesignRegion(factors, ["A + B <= 12"]).shadow("B", "C")["z"]).all()  # A = 0 allows any B
+
+    def test_a_curved_region_is_searched_on_its_pieces(self) -> None:
+        """The flat piece A = 0 holds no point of the box's sample; points spread through it put it in the shadow."""
+        region = DesignRegion(GAPPED, ["A * B <= 30"])
+        z = np.array(region.shadow("A", "B")["z"])
+        assert z[:, 0].all()
+        assert not z[:, 1:24].any()
+        centroid = DesignRegion(GAPPED, ["A + B >= 19.99"]).centroid()  # too thin for the box's sample
+        assert centroid is not None
+        assert min(centroid.values()) > 9.99
+
+    def test_a_piece_with_too_many_vertices_is_not_listed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def too_many(*_args: object) -> np.ndarray:
+            raise ValueError("The region has more than 2 vertices; they are not listed.")
+
+        monkeypatch.setattr("process_improve.experiments.region.box_vertices", too_many)
+        with pytest.raises(ValueError, match="more than 2 vertices"):
+            DesignRegion(GAPPED, ["A + B <= 12"]).vertices()
+        # Too thin a corner for the box's sample, and its vertices are not listed: the sample's count, 0, stands.
+        region = DesignRegion([*GAPPED, Factor(name="C", low=0, high=10)], ["A * B * C <= 500", "A + B + C >= 29.99"])
+        assert region.volume_fraction() == 0.0
+
+    def test_a_slice_at_a_setting_in_a_gap_is_empty(self) -> None:
+        factors = [*GAPPED, Factor(name="C", low=0, high=10)]
+        region = DesignRegion(factors, ["A + B <= 12"])
+        assert region.slice_polygon("B", "C")["points"] == []  # A held at 5, the center of its range
+        assert region.slice_polygon("B", "C", {"A": 3})["points"] == []
+        assert region.slice_polygon("B", "C", {"A": 8})["points"] == [[0.0, 0.0], [4.0, 0.0], [4.0, 10.0], [0.0, 10.0]]
+
+    def test_a_slice_across_a_gap_is_a_mask(self) -> None:
+        sliced = DesignRegion(GAPPED, ["A + B <= 12"]).slice_polygon("A", "B")
+        z, a = np.array(sliced["z"]), np.array(sliced["x"])
+        assert sliced["kind"] == "mask"
+        np.testing.assert_array_equal(z.any(axis=0), (a == 0) | (a >= 6 - 1e-9))
+
+    def test_a_cell_meets_a_polygon_on_its_lower_edge_only(self) -> None:
+        """Cells hold their lower edges, as a point is binned: x = 0 is in the third of four cells, not the second."""
+        z = cells_meeting(np.array([[0.0, -1.0], [1.0, -1.0], [1.0, 1.0], [0.0, 1.0]]), 4)
+        np.testing.assert_array_equal(z, [[False, False, True, True]] * 4)
+        segment = cells_meeting(np.array([[-1.0, -1.0], [-1.0, 1.0]]), 4)  # on the box's edge
+        np.testing.assert_array_equal(segment, [[True, False, False, False]] * 4)
+        corner = cells_meeting(np.array([[1.0, 1.0]]), 4)  # the last cell holds its upper edges
+        assert corner.sum() == 1
+        assert corner[3, 3]
+        assert not cells_meeting(np.empty((0, 2)), 4).any()
+
+    def test_a_slanted_edge_misses_the_cell_beyond_it(self) -> None:
+        """The triangle under x + y <= -0.5 meets a cell with a corner under its edge, and not one wholly above it."""
+        z = cells_meeting(np.array([[-1.0, -1.0], [0.5, -1.0], [-1.0, 0.5]]), 4)
+        assert z[1, 1]  # x and y from -0.5 to 0: the corner (-0.5, -0.5) is under the edge
+        assert not z[2, 2]  # x and y from 0 to 0.5: every point has x + y >= 0
+        assert z[3, 0]  # its lower left corner is the corner (-1, 0.5)
+        assert not z[3, 1]  # x from -0.5 to 0, y from 0.5 to 1: every point has x + y >= 0
+
+    def test_a_slanted_edge_through_a_cell_s_upper_corner_misses_it(self) -> None:
+        """A cell does not hold its upper corner, so a polygon that touches it only there does not meet it."""
+        z = cells_meeting(np.array([[-0.5, 1.0], [1.0, -0.5], [1.0, 1.0]]), 4)  # x + y >= 0.5
+        assert not z[2, 1]  # x from -0.5 to 0, y from 0 to 0.5: x + y reaches 0.5 only at the corner (0, 0.5)
+        assert not z[1, 2]
+        assert z[2, 2]
+
+    def test_the_shadow_marks_only_cells_that_hold_an_allowed_setting(self) -> None:
+        z = np.array(DesignRegion(GAPPED, ["A + B >= 12"]).shadow("A", "B")["z"])  # z[cell of B, cell of A]
+        upper = np.linspace(0, 10, 41)[1:]  # a cell holds A + B >= 12 if its upper corner, not held, is past 12
+        expected = (upper[None, :] + upper[:, None] > 12) & (upper[None, :] > 6)  # A = 0 allows no B >= 12
+        np.testing.assert_array_equal(z, expected)
+
+    def test_the_vertices_of_all_the_pieces_are_capped_together(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("process_improve.experiments.region.MAX_VERTICES", 5)
+        with pytest.raises(ValueError, match="more than 5 vertices"):
+            DesignRegion(GAPPED, ["A + B <= 12"]).vertices()  # 2 on the segment A = 0, and 4 beside it
+
+    def test_a_mixture_component_s_gap_is_left_out_too(self) -> None:
+        x = Factor(name="x", type="mixture", min_when_used=0.5)
+        y, z = (Factor(name=name, type="mixture") for name in "yz")
+        assert DesignRegion([x, y, z]).volume_fraction() == pytest.approx(0.25)  # x >= 0.5: a quarter of the simplex
+        assert DesignRegion([x, y, z], ["y <= 0.2"]).volume_fraction() == pytest.approx(0.16)
+        assert DesignRegion([x, y, z], ["x <= 0.4"]).volume_fraction() == 0.0  # only the blends without x
+        process = Factor(name="T", low=0, high=10, min_when_used=6)
+        assert DesignRegion([x, y, z, process]).volume_fraction() == pytest.approx(0.25 * 0.4)
+
+    def test_a_level_whose_limits_allow_a_factor_only_where_it_is_left_out_is_drawn(self) -> None:
+        """Y keeps only the segment A = 0, which has no volume: the levels are weighed by their regions without gaps."""
+        levels = Factor(name="cat", type="categorical", levels=["X", "Y"])
+        region = DesignRegion([*GAPPED, levels], ["not (cat == 'Y' and A > 4)"])
+        frame = region.sample_frame(2000, np.random.default_rng(0))
+        at_y = frame["cat"] == "Y"
+        assert at_y.mean() == pytest.approx(0.4 / 1.4, abs=0.03)  # A up to 4 is 0.4 of the box, beside X's 1
+        assert (frame.loc[at_y, "A"] == -1).all()  # coded: A left out
 
 
 def _shares(points: np.ndarray) -> tuple[float, float, float]:
