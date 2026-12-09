@@ -255,6 +255,17 @@ class TestContour:
         assert option["series"][0]["markLine"]["data"][0]["xAxis"] == 2.0
         assert [end["yAxis"] for end in option["series"][0]["markArea"]["data"][0]] == [0.0, 3.0]
 
+    def test_a_contour_of_lines_without_limits_draws_eight_levels(self) -> None:
+        """Levels at 1/9 to 8/9 of the way along a grid of tenths: each is drawn at the grid point nearest to it."""
+        grid = np.linspace(0.0, 1.0, 11).tolist()
+        style = {"x_grid": grid, "y_grid": [0.0, 1.0], "z_matrix": [grid, grid], "contours_coloring": "lines"}
+        option = _echarts(LayerSpec(mark=MarkType.contour, data=[], name="y", color="#123456", style=style))
+        assert sorted({x for x, _, _ in option["series"][0]["data"]}) == [1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]
+        assert option["series"][0]["itemStyle"]["color"] == "#123456"
+        assert "visualMap" not in option
+        missing = {**style, "z_matrix": [[None] * 11] * 2}
+        assert _echarts(LayerSpec(mark=MarkType.contour, data=[], style=missing))["series"][0]["data"] == []
+
     def test_a_heatmap_of_names_keeps_them(self) -> None:
         heatmap = LayerSpec(
             mark=MarkType.heatmap,
