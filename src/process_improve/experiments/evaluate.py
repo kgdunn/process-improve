@@ -2031,17 +2031,17 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
                 "min_power": None if found is None else found.min(axis=0).tolist(),
             }
         )
-    found = {
+    result: dict[str, Any] = {
         "screening_power": {"effect_sizes": sizes, "sigma": float(sigma), "alpha": ctx.alpha, "hypotheses": hypotheses}
     }
     if all(h["status"] != "estimable" for h in hypotheses):  # a resolution III fraction: every test aliased
-        found["note"] = (
+        result["note"] = (
             "No test of the screening power study has a power: in each, the term tested cannot be told apart from a "
             "second-order term outside its model, or the model cannot be fitted (a main effect of a resolution III "
             "fraction is aliased with two-factor interactions). For the power of the coefficients of the model to "
             "be fitted, use the power metric."
         )
-    return found
+    return result
 
 
 #: Smallest alias weight treated as a real bias rather than rounding noise.
