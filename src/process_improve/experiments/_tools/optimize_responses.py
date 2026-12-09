@@ -132,7 +132,7 @@ class OptimizeResponsesInput(BaseModel):
             "to 1 for a mixture). The result then reports 'within_region'. For a Scheffe mixture model, "
             "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. "
             "'steepest_ascent' and 'steepest_descent' turn along a box region's constraints where the path "
-            "meets them; the box itself is no limit."
+            "meets them, and along the ends of a factor with hard_limits; the other ends are no limit."
         ),
     )
     flat_tolerance: float = Field(
