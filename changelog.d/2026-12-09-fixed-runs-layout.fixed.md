@@ -1,4 +1,1 @@
-- A split-split-plot or strip-plot design from `generate_design` now places each fixed run where its
-  whole plot and subplot, or its row and column, hold no fixed run with other settings. A design's own
-  runs, given as `fixed_runs`, can therefore be grown to a larger budget; before, the fixed runs took the
-  first places of the layout in their given order and were often refused (#1571).
+- A split-split-plot or strip-plot design from `generate_design` now searches for a place for each fixed run where its whole plot and subplot, or its row and column, hold no fixed run with other settings. Before, the fixed runs took the first places of the layout in their given order and were often refused, so a design's own runs, given as `fixed_runs`, could seldom be grown to a larger budget. The fixed runs take the plots of the new layout, not those they were run in. Fixed runs for which no place is found are refused with the layout's counts of plots, rows or columns, and the advice to choose another budget (#1571).

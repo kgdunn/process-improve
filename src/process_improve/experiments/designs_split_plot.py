@@ -39,6 +39,7 @@ search is that of the strip-plot design on these groups.
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import logging
 from dataclasses import dataclass, replace
@@ -977,41 +978,112 @@ def _check_fixed_groups(grid: _Grid, factors: list[Factor]) -> None:
                 raise ValueError(msg)
 
 
-def fixed_runs_first(
-    cells: Sequence[tuple[int, int]], fixed_runs: pd.DataFrame | None, staged: tuple[Sequence[str], Sequence[str]]
+#: The steps of the search for a place for each fixed run before it gives up (:func:`_placed`).
+_PLACEMENT_STEPS = 20_000
+
+
+def _fixed_runs_first(
+    cells: Sequence[tuple[int, int]],
+    fixed_runs: pd.DataFrame | None,
+    staged: tuple[Sequence[str], Sequence[str]],
+    crossed: bool,
 ) -> tuple[tuple[int, int], ...]:
-    """Return ``cells`` with the fixed runs' first, chosen so that every group of runs keeps one setting.
+    """Return ``cells`` with the fixed runs' cells first, chosen so that every group of runs keeps one setting.
 
-    ``cells`` holds each run's two groups, (whole plot, subplot) or (row, column), and ``staged`` names the
-    factors set once for a group of each kind. The fixed runs are the design's first runs, so the first cells
-    are theirs. Each fixed run in turn takes the first free cell whose two groups hold no fixed run with other
-    settings of their factors; a group that holds its settings already comes before one that holds no fixed
-    run, so the fixed runs fill few groups. The other cells follow in their order. If a fixed run finds no
-    such cell, ``cells`` are returned as given, and the search refuses the fixed runs that share a group.
+    Parameters
+    ----------
+    cells : Sequence[tuple[int, int]]
+        Each run's two groups: (whole plot, subplot), with subplots numbered over the whole
+        design, or (row, column).
+    fixed_runs : pandas.DataFrame or None
+        The runs already made, which are the design's first runs.
+    staged : tuple[Sequence[str], Sequence[str]]
+        The factors set once for a group of each kind.
+    crossed : bool
+        Whether the groups are rows and columns, which names them in the message.
 
-    shortcut: the first fit is taken, with no going back, so a placement that needs one may be missed; a
-    search over the placements would find it, if a design that is refused shows the need.
+    Returns
+    -------
+    tuple[tuple[int, int], ...]
+        The cells, the fixed runs' first and the others after them in their order. Fixed runs the
+        search refuses for another reason (no column for a factor, more runs than cells) leave
+        ``cells`` as given, so that the search names the reason.
+
+    Raises
+    ------
+    ValueError
+        If no cells are found where every whole plot and subplot, or row and column, holds
+        fixed runs with one setting of its factors.
     """
     cells = tuple(cells)
     names = {name for group in staged for name in group}
-    if fixed_runs is None or not 0 < len(fixed_runs) <= len(cells) or not names <= set(fixed_runs.columns):
-        return cells  # the search checks the fixed runs, and refuses them with the reason
+    columns = getattr(fixed_runs, "columns", None)
+    if fixed_runs is None or columns is None or not 0 < len(fixed_runs) <= len(cells) or not names <= set(columns):
+        return cells
     settings = [
         [tuple(round(v, 9) if isinstance(v, float) else v for v in run) for run in fixed_runs[list(group)].to_numpy()]
         for group in staged
     ]
+    chosen = _placed(cells, list(zip(*settings, strict=True)))
+    if chosen is None:
+        kinds = ("rows", "columns") if crossed else ("whole plots", "subplots")
+        counts = [len({cell[kind] for cell in cells}) for kind in (0, 1)]
+        msg = (
+            f"The {len(fixed_runs)} fixed runs find no place in the {len(cells)} runs of {counts[0]} {kinds[0]} and "
+            f"{counts[1]} {kinds[1]} where each of the {kinds[0]} keeps one setting of {list(staged[0])} and each of "
+            f"the {kinds[1]} one of {list(staged[1])}. Choose another budget, or call "
+            f"{'strip_plot_design' if crossed else 'split_split_plot_design'} with a layout that holds them."
+        )
+        raise ValueError(msg)
+    rest = sorted(set(range(len(cells))) - set(chosen))
+    return tuple(cells[i] for i in [*chosen, *rest])
+
+
+def _placed(cells: tuple[tuple[int, int], ...], wanted: list[tuple]) -> list[int] | None:
+    """Return a cell for each fixed run, whose groups then hold one setting each, or None if none is found.
+
+    ``wanted`` holds each fixed run's settings of the two kinds of group. A depth-first search places
+    the runs in order and goes back when a run finds no cell; a cell whose groups hold the run's
+    settings already is tried first, so the fixed runs fill few groups, and cells with the same two
+    groups are tried once. It gives up after ``_PLACEMENT_STEPS`` steps.
+    """
+    free: dict[tuple[int, int], list[int]] = {}
+    for i, cell in enumerate(cells):
+        free.setdefault(cell, []).append(i)
     held: tuple[dict[int, tuple], dict[int, tuple]] = ({}, {})
-    free, chosen = list(range(len(cells))), []
-    for wanted in zip(*settings, strict=True):
-        fits = [i for i in free if all(held[s].get(cells[i][s], wanted[s]) == wanted[s] for s in (0, 1))]
-        if not fits:
-            return cells
-        best = min(fits, key=lambda i: (cells[i][0] not in held[0], cells[i][1] not in held[1], i))
-        for s in (0, 1):
-            held[s][cells[best][s]] = wanted[s]
-        free.remove(best)
-        chosen.append(best)
-    return tuple(cells[i] for i in [*chosen, *free])
+    path: list[tuple[int, list[int]]] = []
+    tries = [_fits(free, held, wanted[0])]
+    for _ in range(_PLACEMENT_STEPS):
+        if tries[-1]:
+            cell, setting = tries[-1].pop(0), wanted[len(path)]
+            new = [kind for kind in (0, 1) if cell[kind] not in held[kind]]
+            for kind in new:
+                held[kind][cell[kind]] = setting[kind]
+            path.append((free[cell].pop(0), new))
+            if len(path) == len(wanted):
+                return [i for i, _ in path]
+            tries.append(_fits(free, held, wanted[len(path)]))
+            continue
+        tries.pop()
+        if not path:
+            return None
+        i, new = path.pop()
+        bisect.insort(free[cells[i]], i)
+        for kind in new:
+            del held[kind][cells[i][kind]]
+    return None
+
+
+def _fits(
+    free: dict[tuple[int, int], list[int]], held: tuple[dict[int, tuple], dict[int, tuple]], setting: tuple
+) -> list[tuple[int, int]]:
+    """Return the cells with a free place whose groups hold no other ``setting``, those holding it first."""
+    fits = [
+        cell
+        for cell, places in free.items()
+        if places and all(held[kind].get(cell[kind], setting[kind]) == setting[kind] for kind in (0, 1))
+    ]
+    return sorted(fits, key=lambda cell: (cell[0] not in held[0], cell[1] not in held[1], free[cell][0]))
 
 
 def _trials(model: _Model, levels: np.ndarray, runs: np.ndarray, j: int) -> np.ndarray:

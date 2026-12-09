@@ -753,7 +753,7 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
 
     Either search keeps to ``constraints`` and keeps ``fixed_runs`` as the design's first runs, in
     subplots, or rows and columns, chosen so that the fixed runs in a group share its settings
-    (:func:`~process_improve.experiments.designs_split_plot.fixed_runs_first`).
+    (:func:`~process_improve.experiments.designs_split_plot._fixed_runs_first`).
 
     Raises
     ------
@@ -786,7 +786,9 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         whole_plot = (np.arange(n_subplots) * n_whole_plots // n_subplots)[subplot]
         plots = zip(whole_plot.tolist(), subplot.tolist(), strict=True)
         nested = search.SplitSplitPlotLayout(
-            tuple(very_hard), tuple(hard), search.fixed_runs_first(tuple(plots), req.fixed_runs, (very_hard, hard))
+            tuple(very_hard),
+            tuple(hard),
+            search._fixed_runs_first(tuple(plots), req.fixed_runs, (very_hard, hard), crossed=False),
         )
         options = search.SplitSplitPlotOptions(
             criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs
@@ -809,7 +811,7 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
             )
         n_rows, n_columns = min(grids, key=lambda grid: (abs(grid[0] - grid[1]), grid[0]))
         cells = tuple((row, column) for row in range(n_rows) for column in range(n_columns))
-        cells = search.fixed_runs_first(cells, req.fixed_runs, (very_hard, hard))
+        cells = search._fixed_runs_first(cells, req.fixed_runs, (very_hard, hard), crossed=True)
         crossed = search.StripPlotLayout(tuple(very_hard), tuple(hard), cells)
         grid_options = search.StripPlotOptions(
             criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs

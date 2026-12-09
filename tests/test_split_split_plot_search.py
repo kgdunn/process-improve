@@ -26,11 +26,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import Factor, compare_designs, evaluate_design, generate_design
+from process_improve.experiments import Factor, compare_designs, designs_split_plot, evaluate_design, generate_design
 from process_improve.experiments.designs_split_plot import (
     SplitSplitPlotLayout,
     SplitSplitPlotOptions,
-    fixed_runs_first,
+    _fixed_runs_first,
     split_split_plot_design,
 )
 
@@ -433,11 +433,23 @@ def test_a_design_with_two_kinds_of_plot_grows_from_its_own_runs(crossed, groups
     assert grown.groupby(groups[1])["mix"].nunique().max() == 1
 
 
-def test_fixed_runs_that_no_layout_holds_are_still_refused():
+def test_a_nested_design_grows_by_one_run_when_the_fixed_runs_fill_its_subplots_another_way():
+    """The 12 runs of a design take 13 runs' subplots, three of a setting where the first fit put two (#1571)."""
+    names = [f.name for f in FOUR]
+    first = nested(12).design[names]
+    grown = nested(13, fixed_runs=first).design
+    assert grown[names].iloc[:12].to_numpy().tolist() == first.to_numpy().tolist()
+    assert grown.groupby("SubPlot")["mix"].nunique().max() == 1
+
+
+def test_fixed_runs_that_no_layout_holds_are_refused_with_what_to_change():
     """Four settings of the very-hard-to-change factor cannot share the three rows of a 3 by 3 grid."""
     runs = pd.DataFrame({"oven": [-1, 0, 0.5, 1], "mix": [1, 1, -1, -1], "time": [1, -1, -1, 1], "speed": [1] * 4})
-    with pytest.raises(ValueError, match=r"are in one group of runs, which shares one setting of 'oven'"):
+    message = r"The 4 fixed runs find no place in the 9 runs of 3 rows and 3 columns .* Choose another budget"
+    with pytest.raises(ValueError, match=message):
         nested(9, crossed=True, fixed_runs=runs.astype(float))
+    with pytest.raises(TypeError, match="fixed_runs must be a pandas DataFrame"):
+        nested(9, crossed=True, fixed_runs=runs.to_numpy())
 
 
 GRID = ((0, 0), (0, 1), (1, 0), (1, 1))
@@ -446,7 +458,13 @@ STAGED = (["oven"], ["mix"])
 
 def test_fixed_runs_first_takes_a_free_cell_whose_row_or_column_already_has_the_setting():
     runs = pd.DataFrame({"oven": [1.0, -1.0], "mix": [1.0, 1.0]})
-    assert fixed_runs_first(GRID, runs, STAGED) == ((0, 0), (1, 0), (0, 1), (1, 1))
+    assert _fixed_runs_first(GRID, runs, STAGED, crossed=True) == ((0, 0), (1, 0), (0, 1), (1, 1))
+
+
+def test_fixed_runs_first_goes_back_when_a_later_run_finds_no_cell():
+    """The first fit puts the second run in row 0; the third then needs row 0's column 0 too, so it goes back."""
+    runs = pd.DataFrame({"oven": [1.0, 1.0, 1.0], "mix": [1.0, 1.0, -1.0]})
+    assert _fixed_runs_first(GRID, runs, STAGED, crossed=True) == ((0, 0), (1, 0), (0, 1), (1, 1))
 
 
 @pytest.mark.parametrize(
@@ -455,13 +473,26 @@ def test_fixed_runs_first_takes_a_free_cell_whose_row_or_column_already_has_the_
         None,
         pd.DataFrame({"oven": [1.0], "time": [1.0]}),
         pd.DataFrame({"oven": [1.0] * 5, "mix": [1.0] * 5}),
-        pd.DataFrame({"oven": [1.0, -1.0, 1.0], "mix": [1.0, 1.0, -1.0]}),
+        {"oven": [1.0], "mix": [1.0]},
     ],
-    ids=["no fixed runs", "a factor missing", "more fixed runs than cells", "no cell fits the third run"],
+    ids=["no fixed runs", "a factor missing", "more fixed runs than cells", "not a data frame"],
 )
 def test_fixed_runs_first_leaves_the_cells_for_the_search_to_refuse(runs):
     cells = ((0, 0), (0, 0), (1, 1), (1, 1))
-    assert fixed_runs_first(cells, runs, STAGED) == cells
+    assert _fixed_runs_first(cells, runs, STAGED, crossed=False) == cells
+
+
+def test_fixed_runs_first_gives_up_after_its_steps(monkeypatch):
+    monkeypatch.setattr(designs_split_plot, "_PLACEMENT_STEPS", 1)
+    runs = pd.DataFrame({"oven": [1.0, -1.0], "mix": [1.0, 1.0]})
+    with pytest.raises(ValueError, match="The 2 fixed runs find no place"):
+        _fixed_runs_first(GRID, runs, STAGED, crossed=True)
+
+
+def test_fixed_runs_first_refuses_runs_no_cells_hold():
+    runs = pd.DataFrame({"oven": [1.0, -1.0, 1.0], "mix": [1.0, 1.0, -1.0]})
+    with pytest.raises(ValueError, match=r"in the 4 runs of 2 whole plots and 2 subplots .* split_split_plot_design"):
+        _fixed_runs_first(((0, 0), (0, 0), (1, 1), (1, 1)), runs, STAGED, crossed=False)
 
 
 # --------------------------------------------------------------------------- what generate_design refuses

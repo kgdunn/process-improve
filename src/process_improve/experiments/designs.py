@@ -1474,9 +1474,10 @@ def generate_design(  # noqa: PLR0913
         variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
         and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs. A whole plot
         or subplot that holds one keeps its settings for all its runs; in a strip-plot design, so
-        do its row and its column. Each fixed run takes a place in the layout whose plots, or row
-        and column, hold no fixed run with other settings, so a design's own runs can be grown to
-        a larger budget. Fixed runs that find no such place are refused: then call
+        do its row and its column. A search places each fixed run where its plots, or its row and
+        column, hold no fixed run with other settings, so a design's own runs can often be grown
+        to a larger budget. The fixed runs then take the plots of the new layout, not those they
+        were run in. Fixed runs for which no such place is found are refused: then call
         :func:`~process_improve.experiments.designs_split_plot.split_split_plot_design` or
         :func:`~process_improve.experiments.designs_split_plot.strip_plot_design` with a layout that fits.
     crossed : bool
