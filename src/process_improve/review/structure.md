@@ -125,7 +125,7 @@ The `call` command appends one line for each call:
 | `started` | When the call began: the date and the time to the second, in UTC |
 | `seconds` | How long the call took |
 | `where` | For a crash: the last line of the library the exception passed, as `file.py:line` |
-| `refused_parts` | The parts of an `ok` output that hold an error |
+| `refused_parts` | The parts of an `ok` output that hold an error, or are null with a note in `notes` on why |
 | `warnings` | How many warnings the library raised |
 | `input`, `output` | The call itself |
 
