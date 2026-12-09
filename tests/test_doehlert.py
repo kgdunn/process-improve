@@ -1,0 +1,237 @@
+"""Doehlert (uniform shell) designs: the design, moving it onto one of its runs, and adding a factor (#1373)."""
+
+from __future__ import annotations
+
+import doctest
+import itertools
+
+import numpy as np
+import pytest
+
+from process_improve.experiments import (
+    Factor,
+    add_doehlert_factor,
+    compare_designs,
+    designs,
+    designs_doehlert,
+    evaluate_design,
+    generate_design,
+    move_doehlert,
+)
+from process_improve.experiments.designs_doehlert import doehlert_shell
+
+TYPE = "doehlert"
+
+
+def factors_of(k: int) -> list[Factor]:
+    """Return ``k`` continuous factors, each with its own range."""
+    return [Factor(name=f"x{i + 1}", low=10.0 * i, high=10.0 * i + 4) for i in range(k)]
+
+
+def runs_of(design) -> np.ndarray:
+    """Return the coded runs of a design."""
+    return design.design[design.factor_names].to_numpy(dtype=float)
+
+
+@pytest.mark.parametrize("k", range(2, 11))
+def test_the_design_has_k_squared_plus_k_runs_on_a_shell_and_fits_the_quadratic_model(k):
+    design = generate_design(factors_of(k), design_type=TYPE, n_center_points=1)
+    runs = runs_of(design)
+    assert design.n_runs == k * k + k + 1
+    assert len({tuple(run) for run in runs}) == k * k + k + 1
+    pairs = itertools.combinations_with_replacement(range(k), 2)
+    model = np.column_stack([np.ones(len(runs)), runs, *[runs[:, i] * runs[:, j] for i, j in pairs]])
+    assert np.linalg.matrix_rank(model) == model.shape[1] == (k + 1) * (k + 2) // 2
+
+
+@pytest.mark.parametrize("k", range(2, 8))
+def test_every_run_of_the_shell_is_as_far_from_the_center_as_from_its_nearest_neighbours(k):
+    """In the shell's own units: undo the stretch of each column, to its largest setting."""
+    shell = doehlert_shell(k)
+    largest = [np.sqrt((j + 2) / (2 * (j + 1))) for j in range(k)]  # the j-th vertex's own coordinate
+    unstretched = np.vstack([shell * largest, np.zeros(k)])
+    distance = np.linalg.norm(unstretched[:, None] - unstretched[None], axis=2)
+    np.fill_diagonal(distance, np.inf)
+    assert np.allclose(np.linalg.norm(unstretched[:-1], axis=1), 1.0)
+    assert np.allclose(distance.min(axis=1), 1.0)
+
+
+@pytest.mark.parametrize("k", range(2, 8))
+def test_the_levels_are_five_seven_and_three_as_the_issue_lists(k):
+    design = generate_design(factors_of(k), design_type=TYPE, n_center_points=1)
+    runs = runs_of(design)
+    for j in range(k):
+        levels = sorted({round(value, 9) for value in runs[:, j]})
+        if j == 0:
+            expected = [-1, -0.5, 0, 0.5, 1]
+        elif j == k - 1:
+            expected = [-1, 0, 1]
+        else:
+            i = j + 1  # the factor's position, from 1
+            expected = sorted({0, 1, -1, 1 / (i + 1), -1 / (i + 1), i / (i + 1), -i / (i + 1)})
+        assert levels == pytest.approx(expected), j
+    assert list(design.metadata["n_levels"].values()) == [5, *[7] * (k - 2), 3]
+    assert design.metadata["construction"] == "doehlert_uniform_shell"
+
+
+def test_every_factor_reaches_its_own_low_and_high():
+    design = generate_design(factors_of(4), design_type=TYPE)
+    for i, name in enumerate(design.factor_names):
+        assert design.design_actual[name].min() == pytest.approx(10.0 * i)
+        assert design.design_actual[name].max() == pytest.approx(10.0 * i + 4)
+
+
+def test_two_factors_give_montgomerys_hexagon():
+    """Problem 11.10 of Montgomery (2013), in the reference catalogue: x2 printed to three decimals as 0.866."""
+    printed = [(1, 0), (0.5, 0.866), (-0.5, 0.866), (-1, 0), (-0.5, -0.866), (0.5, -0.866), *[(0, 0)] * 5]
+    factors = [Factor(name="x1", low=-1, high=1), Factor(name="x2", low=-np.sqrt(0.75), high=np.sqrt(0.75))]
+    design = generate_design(factors, design_type=TYPE, n_center_points=5)
+    made = np.round(design.design_actual[["x1", "x2"]].to_numpy(dtype=float), 3) + 0.0
+    assert sorted(map(tuple, made)) == sorted(printed)
+
+
+def test_the_number_of_center_runs_is_the_total_and_a_budget_does_not_change_the_design():
+    assert generate_design(factors_of(3), design_type=TYPE).n_runs == 12 + 3
+    assert generate_design(factors_of(3), design_type=TYPE, n_center_points=4).n_runs == 12 + 4
+    assert generate_design(factors_of(3), design_type=TYPE, budget=40).n_runs == 12 + 3
+    # The center runs are part of the construction, so replication leaves them single, as in a Box-Behnken design.
+    assert generate_design(factors_of(2), design_type=TYPE, n_center_points=2, n_replicates=2).n_runs == 2 * 6 + 2
+
+
+def test_the_design_can_be_evaluated_and_set_beside_a_box_behnken_design():
+    design = generate_design(factors_of(3), design_type=TYPE, n_center_points=1)
+    assert evaluate_design(design, model="quadratic")["d_efficiency"] > 0
+    beside = generate_design(factors_of(3), design_type="box_behnken", n_center_points=1)
+    compared = compare_designs({"Doehlert": design, "Box-Behnken": beside}, model="quadratic")
+    assert compared.values["Doehlert [n=13]"]["fits"] is True
+    assert compared.values["Doehlert [n=13]"]["residual_df"] == 3  # k (k - 1) / 2 for lack of fit
+
+
+@pytest.mark.parametrize(
+    ("factors", "options", "said"),
+    [
+        ([Factor(name="a", low=0, high=1)], {}, "at least 2 factors"),
+        (factors_of(2), {"n_center_points": 0}, "at least one center run"),
+        ([*factors_of(1), Factor(name="b", type="categorical", levels=["p", "q"])], {}, "categorical"),
+        ([Factor(name=n, type="mixture", low=0, high=1) for n in "ab"], {}, "mixture proportions"),
+    ],
+)
+def test_what_a_doehlert_design_cannot_take_is_refused(factors, options, said):
+    with pytest.raises(ValueError, match=said):
+        generate_design(factors, design_type=TYPE, **options)
+
+
+# ---------------------------------------------------------------------------
+# Moving the design, and adding a factor
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("k", range(2, 7))
+def test_a_move_onto_any_run_of_the_shell_keeps_two_k_runs(k):
+    factors = factors_of(k)
+    design = generate_design(factors, design_type=TYPE, n_center_points=1)
+    actual = design.design_actual[design.factor_names].to_numpy(dtype=float)
+    center = np.array([10.0 * i + 2 for i in range(k)])
+    kept = set()
+    for run in actual[~np.isclose(actual, center).all(axis=1)]:
+        moved = move_doehlert(factors, dict(zip(design.factor_names, run, strict=True)), n_center_points=1)
+        assert moved.n_runs == design.n_runs
+        made = np.array(moved.metadata["already_made"])
+        settings = moved.design_actual[moved.factor_names].to_numpy(dtype=float)
+        assert np.isclose(settings[made][:, None], actual[None]).all(axis=2).any(axis=1).all()
+        kept.add(int(made.sum()))
+    assert kept == {2 * k}
+
+
+def test_a_moved_design_is_centered_on_the_run_and_keeps_each_range_width():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2})
+    assert moved.design_actual["T"].min() == pytest.approx(120)
+    assert moved.design_actual["T"].max() == pytest.approx(160)
+    assert moved.design_actual["P"].min() == pytest.approx(1)
+    assert moved.design_actual["P"].max() == pytest.approx(3)
+
+
+@pytest.mark.parametrize(
+    ("onto", "said"),
+    [
+        ({"T": 120, "P": 2}, "not a run of the Doehlert design's shell"),  # the center itself
+        ({"T": 130, "P": 2.5}, "not a run of the Doehlert design's shell"),
+        ({"T": 140}, r"onto must give a setting of each factor \['T', 'P'\] and nothing else"),
+        ({"T": 140, "P": 2, "Q": 9}, "and nothing else; it gives"),
+    ],
+)
+def test_a_center_that_is_not_a_run_of_the_shell_is_refused(onto, said):
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    with pytest.raises(ValueError, match=said):
+        move_doehlert(factors, onto=onto)
+
+
+def test_a_move_of_one_factor_is_refused():
+    with pytest.raises(ValueError, match="A Doehlert design needs at least 2 factors; got 1"):
+        move_doehlert([Factor(name="T", low=100, high=140)], onto={"T": 140})
+
+
+def test_a_move_keeps_every_attribute_of_each_factor_and_a_hard_limit_is_not_moved(monkeypatch):
+    factors = [
+        Factor(name="T", low=100, high=140, units="degC"),
+        Factor(name="P", low=1, high=3, units="bar", hard_limits=True),
+    ]
+    given = []
+    make = designs.generate_design
+    monkeypatch.setattr(
+        designs, "generate_design", lambda moved, **options: given.append(moved) or make(moved, **options)
+    )
+    move_doehlert(factors, onto={"T": 140, "P": 2})  # along T: P stays where it is
+    assert [(f.units, f.hard_limits, f.low, f.high) for f in given[0]] == [
+        ("degC", False, 120, 160),
+        ("bar", True, 1, 3),
+    ]
+    with pytest.raises(ValueError, match=r"\['P'\] have hard_limits, so their range cannot move"):
+        move_doehlert(factors, onto={"T": 130, "P": 3})
+
+
+def test_onto_may_be_a_row_of_the_design_or_a_run_as_a_run_sheet_prints_it():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3), Factor(name="t", low=10, high=30)]
+    first = generate_design(factors, design_type=TYPE, n_center_points=1)
+    shell = first.design_actual[(first.design[first.factor_names] != 0).any(axis=1).to_numpy()][["T", "P", "t"]]
+    row = shell.iloc[0]  # a Series: its names, not its values, are the keys
+    assert sum(move_doehlert(factors, onto=row, n_center_points=1).metadata["already_made"]) == 6
+    thirds = shell[(shell["P"] - 2).abs().round(6) == round(1 / 3, 6)].iloc[0]  # P at 2 +/- 1/3: 2.333 printed
+    printed = {name: round(float(value), 3) for name, value in thirds.items()}
+    moved = move_doehlert(factors, onto=printed, n_center_points=1)
+    assert sum(moved.metadata["already_made"]) == 6
+    assert (moved.design_actual["P"] - 2).abs().max() > 1  # the range moved by a third, not by the printed 0.333
+
+
+def test_runs_already_made_are_found_far_from_zero():
+    """A range a hundredth wide at nine million: the runs are compared from the range's center."""
+    factors = [Factor(name="T", low=8852541.0, high=8852541.01), Factor(name="P", low=1, high=3)]
+    first = generate_design(factors, design_type=TYPE, n_center_points=1)
+    shell = first.design_actual[(first.design[first.factor_names] != 0).any(axis=1).to_numpy()][["T", "P"]]
+    for _, run in shell.iterrows():
+        assert sum(move_doehlert(factors, onto=run, n_center_points=1).metadata["already_made"]) == 4
+
+
+@pytest.mark.parametrize("k", range(2, 7))
+def test_another_factor_keeps_every_run_and_adds_two_k_plus_two(k):
+    factors = factors_of(k)
+    earlier = generate_design(factors, design_type=TYPE, n_center_points=1)
+    wider = add_doehlert_factor(factors, Factor(name="new", low=5, high=9), n_center_points=1)
+    made = np.array(wider.metadata["already_made"])
+    assert made.sum() == earlier.n_runs
+    assert wider.n_runs - made.sum() == 2 * (k + 1)
+    assert (wider.design_actual["new"].to_numpy()[made] == 7).all()  # held at the middle of its range
+    assert wider.factor_names[-1] == "new"
+
+
+def test_a_factor_without_a_range_is_refused():
+    with pytest.raises(ValueError, match="continuous factors with a low and a high"):
+        add_doehlert_factor(factors_of(2), Factor(name="c", type="categorical", levels=["p", "q"]))
+
+
+def test_the_examples_in_the_docstrings_run():
+    """The guide quotes these numbers (docs/user_guide/next_step.rst)."""
+    result = doctest.testmod(designs_doehlert, report=False)
+    assert result.attempted >= 4
+    assert result.failed == 0

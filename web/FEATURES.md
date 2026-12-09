@@ -1382,6 +1382,7 @@ takes for it and what the app takes:
 | `fractional_factorial` | 3 factors or more | 3 to 24 factors |
 | `plackett_burman` | 1 factor or more | 2 to 40 factors |
 | `box_behnken` | 3 factors or more | 3 to 7 factors |
+| `doehlert` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=doehlert). |
 | `ccd` | 2 factors or more | 2 to 7 factors |
 | `dsd` | 3 factors or more | 3 to 40 factors |
 | `omars` | 3 factors or more | 3 to 5 factors |

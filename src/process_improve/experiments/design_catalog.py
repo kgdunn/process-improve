@@ -156,6 +156,11 @@ FAMILIES: dict[str, Family] = {
         "Box, G. E. P. and Behnken, D. W. (1960), Some new three level designs for the study of quantitative "
         "variables, Technometrics",
     ),
+    "doehlert": Family(
+        "Doehlert",
+        1970,
+        "Doehlert, D. H. (1970), Uniform shell designs, J. Royal Statistical Society C (Applied Statistics)",
+    ),
     "supersaturated": Family(
         "Supersaturated",
         1962,
@@ -267,6 +272,7 @@ _FAMILY_RULES: tuple[tuple[str, str], ...] = (
     (r"\bdsd\b|definitive screening|conference matrix", "dsd"),
     (r"split|strip|whole.plot|restricted randomi", "split_plot"),
     (r"box-behnken|\bbbd\b", "box_behnken"),
+    (r"doehlert|uniform shell|hexagon", "doehlert"),
     (r"composite|\bccd\b|\bcc[cif]\b|axial|star points", "ccd"),
     (r"supersaturated", "supersaturated"),
     (r"taguchi|orthogonal arra|inner array|outer array|crossed arrays?", "orthogonal_array"),
@@ -300,6 +306,7 @@ _DESIGN_TYPES = {
     "plackett_burman": "plackett_burman",
     "ccd": "ccd",
     "box_behnken": "box_behnken",
+    "doehlert": "doehlert",
     "dsd": "dsd",
     "omars": "omars",
     "supersaturated": "supersaturated",
@@ -1093,6 +1100,7 @@ def _generated_specs() -> list[dict[str, Any]]:
     specs += [{"design_type": "dsd", "k": k, "options": {"n_center_points": 1}} for k in range(3, 13)]
     specs += [{"design_type": "omars", "k": k, "options": {"n_center_points": 1}} for k in range(3, 9)]
     specs += [{"design_type": "box_behnken", "k": k, "options": {"n_center_points": 3}} for k in range(3, 8)]
+    specs += [{"design_type": "doehlert", "k": k, "options": {"n_center_points": 3}} for k in range(2, 7)]
     specs += [
         {
             "design_type": "ccd",

@@ -35,6 +35,7 @@ class GenerateDesignInput(BaseModel):
             "fractional_factorial",
             "plackett_burman",
             "box_behnken",
+            "doehlert",
             "ccd",
             "dsd",
             "omars",
@@ -78,7 +79,7 @@ class GenerateDesignInput(BaseModel):
         description=(
             "Number of center runs in the whole design; they are not replicated with n_replicates, "
             "but for an ORTH-augment DSD's own, which balance its categorical columns. "
-            "Default: 3 for factorial, Plackett-Burman, CCD and Box-Behnken designs, "
+            "Default: 3 for factorial, Plackett-Burman, CCD, Box-Behnken and Doehlert designs, "
             "and the design's own for the others. For a DSD or OMARS design, the total number of center runs. "
             "Other design types take no center points."
         ),
@@ -290,7 +291,7 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
     name="generate_design",
     description=(
         "Generate an experimental design matrix for a designed experiment. "
-        "Supports full factorial, fractional factorial, Plackett-Burman, Box-Behnken, "
+        "Supports full factorial, fractional factorial, Plackett-Burman, Box-Behnken, Doehlert, "
         "Central Composite (CCD), Definitive Screening (DSD), D/I/A/E/G/K-optimal, mixture, "
         "OMARS, Taguchi, supersaturated (fewer runs than factors) and space-filling designs "
         "(Latin hypercube, maximin, Audze-Eglais, maximum entropy, MaxPro, uniform, Sobol, Halton, "
