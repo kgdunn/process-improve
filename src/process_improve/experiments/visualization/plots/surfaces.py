@@ -767,11 +767,16 @@ class Surface3DPlot(BasePlot):
             extents=(_extent(self, factor_x), _extent(self, factor_y)),
         )
         shaded: dict[str, Any] = {}
+        heights: list[list[float | None]] = [list(row) for row in z_matrix]
         region = self._get_region()
         if region is not None and region.constraints:
             slack = _limit_slack(region, (factor_x, factor_y), (x_grid, y_grid), self.hold_values)
             ruled_out = ~(slack <= 0)
-            z_matrix = np.where(ruled_out, np.nan, np.asarray(z_matrix, dtype=float)).tolist()
+            # None, not NaN: JSON has no NaN, and both Plotly and ECharts leave a null out of a surface (#1749).
+            heights = [
+                [None if out else value for out, value in zip(o, row, strict=True)]
+                for o, row in zip(ruled_out, z_matrix, strict=True)
+            ]
             shaded = {"cannot_run_share": float(np.mean(ruled_out))}
 
         surface_layer = LayerSpec(
@@ -784,7 +789,7 @@ class Surface3DPlot(BasePlot):
             style={
                 "x_grid": x_grid,
                 "y_grid": y_grid,
-                "z_matrix": z_matrix,
+                "z_matrix": heights,
             },
         )
 

@@ -1316,6 +1316,15 @@ class TestRegionShading:
         np.testing.assert_array_equal(limited[allowed], everywhere[allowed])
         assert spec.metadata["cannot_run_share"] == pytest.approx(1 - allowed.mean())
         assert len(spec.panels[0].layers) == 1
+        # JSON has no NaN: the settings left out are null in both figures (#1749).
+        plot = create_plot(
+            "surface_3d",
+            analysis_results={"coefficients": quadratic_coefficients},
+            factors_to_plot=["A", "B"],
+            region=region,
+        )
+        json.dumps(plot.to_plotly(), allow_nan=False)
+        json.dumps(plot.to_echarts(), allow_nan=False)
 
     def test_the_prediction_variance_is_shaded_too(self, design_data_3f: list, region: DesignRegion) -> None:
         plot = create_plot(
