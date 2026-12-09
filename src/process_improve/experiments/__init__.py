@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         NoSteepestDirectionError,
         locate_on_path,
         next_design,
+        steepest_ascent_cone,
         steepest_path,
     )
     from process_improve.experiments.simulate import simulate_design_performance
@@ -202,7 +203,13 @@ _WHERE = {
     "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
-    "sequential": ("locate_on_path", "next_design", "NoSteepestDirectionError", "steepest_path"),
+    "sequential": (
+        "locate_on_path",
+        "next_design",
+        "NoSteepestDirectionError",
+        "steepest_ascent_cone",
+        "steepest_path",
+    ),
     "simulate": ("simulate_design_performance",),
     "simulations": ("grocery", "manufacture", "popcorn"),
     "strategy": ("recommend_strategy",),
@@ -370,6 +377,7 @@ __all__ = [
     "simulate_design_performance",
     "split_split_plot_design",
     "stationary_point_region",
+    "steepest_ascent_cone",
     "steepest_path",
     "strip_plot_design",
     "suggest_next_runs",

@@ -147256,7 +147256,7 @@
       "quote": "Σbi^2 = (-3.35)^2 + (-2.16)^2 + (0.28)^2 = 15.9665"
      },
      "check": {
-      "manual": "the sum of squares of the three coefficients as printed to two decimals, arithmetic on rounded numbers (the unrounded coefficients give 15.9745); the library has no confidence region (cone) for the direction of steepest ascent",
+      "manual": "the sum of squares of the three coefficients as printed to two decimals, arithmetic on rounded numbers (the unrounded coefficients give 15.9745); the cone's checks below work from the unrounded ones",
       "cause": "not_a_result"
      }
     },
@@ -147336,8 +147336,8 @@
       "quote": "(-3.35δ1 - 2.16δ2 + 0.28δ3)^2 ≥ 8.2511. (6.4.7)"
      },
      "check": {
-      "manual": "15.9665 - 2 x 0.97^2 x 4.10, the cone's inequality (6.4.6) rearranged; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "manual": "15.9665 - 2 x 0.97^2 x 4.10, the cone's inequality (6.4.6) rearranged on rounded numbers; steepest_ascent_cone tests a direction against the inequality itself (its directions argument), and sin^2θ = (k - 1) sb^2 F / Σbi^2 is checked below",
+      "cause": "not_a_result"
      }
     },
     {
@@ -147350,8 +147350,34 @@
       "quote": "Figure 6.3 ... Fractional solid angle φ = 0.145"
      },
      "check": {
-      "manual": "the fractional solid angle of the cone drawn in Figure 6.3; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "fraction_of_directions",
+      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409",
+      "cause": "source_error"
      }
     },
     {
@@ -147364,8 +147390,34 @@
       "quote": "Figure 6.3 ... θ = 44.9°"
      },
      "check": {
-      "manual": "the semiplane angle of the cone drawn in Figure 6.3, in degrees; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "angle_degrees",
+      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409",
+      "cause": "source_error"
      }
     },
     {
@@ -147378,8 +147430,34 @@
       "quote": "sin^2θ = {2F0.05(2, 10)}0.97^2/15.9665 = ... = 0.4832, (6.4.10)"
      },
      "check": {
-      "manual": "(k - 1) sb^2 F / Σbi^2 by (6.4.8), arithmetic on the printed numbers; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "sin_squared",
+      "disagreement": "the book works from the slopes rounded to two decimals, sb = 0.97 and F = 4.10: 2 x 4.10 x 0.97^2 / 15.9665 = 0.4832; the unrounded fit gives 0.4841",
+      "cause": "source_rounding"
      }
     },
     {
@@ -147392,8 +147470,34 @@
       "quote": "whence θ = 44.0°"
      },
      "check": {
-      "manual": "the angle whose sine squared is 0.4832, in degrees; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "angle_degrees",
+      "disagreement": "the angle of the rounded sin^2θ = 0.4832; the unrounded fit gives 44.09°",
+      "cause": "source_rounding"
      }
     },
     {
@@ -147406,8 +147510,8 @@
       "quote": "since cot θ = 1.034"
      },
      "check": {
-      "manual": "the cotangent of θ, arithmetic; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "manual": "the cotangent of θ, arithmetic between the angle and t2φ(2) = (k - 1)^(1/2) cot θ, both checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -147420,8 +147524,34 @@
       "quote": "t2φ(2) = 1.462. (6.4.11)"
      },
      "check": {
-      "manual": "(k - 1)^(1/2) cot θ by (6.4.9), arithmetic on the printed numbers; the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "t_value",
+      "disagreement": "(k - 1)^(1/2) cot θ from the rounded θ; the unrounded fit gives 1.4600",
+      "cause": "source_rounding"
      }
     },
     {
@@ -147435,17 +147565,37 @@
      },
      "analysis": "φ is the upper tail of t on k - 1 = 2 df beyond the book's t2φ(2) = 1.462, read as the lower tail at -1.462; the library computes the tail, not the cone",
      "check": {
-      "kind": "library_value",
-      "function": "t_value_cdf",
-      "args": [
-       -1.462,
-       2
-      ]
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "fraction_of_directions"
      }
     },
     {
      "what": "confidence cone",
-     "term": "share of directions excluded, k = 3",
+     "term": "fraction of directions excluded, k = 3",
      "value": "85.9%",
      "where": {
       "page": 197,
@@ -147454,12 +147604,33 @@
      },
      "analysis": "1 - φ, the t distribution on 2 df below the book's t2φ(2) = 1.462, as a fraction",
      "check": {
-      "kind": "library_value",
-      "function": "t_value_cdf",
-      "args": [
-       1.462,
-       2
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
       ],
+      "factors": [
+       "x1",
+       "x2",
+       "x3"
+      ],
+      "key": "fraction_of_directions",
+      "complement": true,
       "printed": "0.859"
      }
     },
@@ -147473,7 +147644,7 @@
       "quote": "t2φ(4) = sqrt(59.8690/(0.97 x 3.48) - 4) = 3.78. (6.4.12)"
      },
      "check": {
-      "manual": "the sum of squares of the five coefficients as printed to two decimals, arithmetic on rounded numbers (the unrounded coefficients give 59.8066); the library has no confidence region (cone) for the direction of steepest ascent",
+      "manual": "the sum of squares of the five coefficients as printed to two decimals, arithmetic on rounded numbers (the unrounded coefficients give 59.8066); the cone's checks below work from the unrounded ones",
       "cause": "not_a_result"
      }
     },
@@ -147506,8 +147677,29 @@
       "quote": "t2φ(4) = sqrt(59.8690/(0.97 x 3.48) - 4) = 3.78. (6.4.12)"
      },
      "check": {
-      "manual": "(Σbi^2/(sb^2 F) - (k - 1))^(1/2) by (6.4.9) for k = 5, arithmetic on the printed numbers (verified while cataloguing: sqrt(59.869/(0.97^2 x 3.48) - 4) = 3.7795); the library has no confidence region (cone) for the direction of steepest ascent",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "key": "t_value",
+      "disagreement": "worked from the slopes rounded to two decimals (Σbi^2 = 59.8690), sb = 0.97 and F = 3.48; the unrounded fit gives 3.774",
+      "cause": "source_rounding"
      }
     },
     {
@@ -147521,17 +147713,32 @@
      },
      "analysis": "φ is the upper tail of t on k - 1 = 4 df beyond the book's t2φ(4) = 3.78, read as the lower tail at -3.78; the library computes the tail, not the cone",
      "check": {
-      "kind": "library_value",
-      "function": "t_value_cdf",
-      "args": [
-       -3.78,
-       4
-      ]
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "key": "fraction_of_directions"
      }
     },
     {
      "what": "confidence cone",
-     "term": "share of directions excluded, k = 5",
+     "term": "fraction of directions excluded, k = 5",
      "value": "99%",
      "where": {
       "page": 197,
@@ -147540,12 +147747,28 @@
      },
      "analysis": "1 - φ, the t distribution on 4 df below the book's t2φ(4) = 3.78, as a fraction",
      "check": {
-      "kind": "library_value",
-      "function": "t_value_cdf",
-      "args": [
-       3.78,
-       4
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + x3 + x4 + x5",
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
       ],
+      "key": "fraction_of_directions",
+      "complement": true,
       "printed": "0.99"
      }
     }
