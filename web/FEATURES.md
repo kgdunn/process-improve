@@ -1338,16 +1338,25 @@ What a careful reader, or an organization, asks before using a tool.
   open one of three stored examples, or run the reviewer on your own computer.
   - *Details:* The page opens on the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
-    it to you; only that text is sent, after a code mailed to your email address confirms the
+    it to you, a report written in Markdown with its headings, lists and tables drawn; only that
+    text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
     starts, keeps the line that says what is happening on the screen as rows are added, and brings
     the review to the screen when it is ready; if you scroll to another part of the page, it leaves
-    you there. An answer of the model that does not reach your browser is asked for again, so a
-    phone that changes network or sleeps does not end the review. The review is drawn when it passes its
+    you there. An answer of the relay that does not reach your browser, or that is cut off on its
+    way, is asked for again, and a request that gets no answer is given up and made again, so a
+    phone that changes network or sleeps does not end the review, and the page keeps the screen on
+    while a review runs, where the browser can. A page that is loaded again, or that a phone put
+    away and brought back, carries on with its review: the tab keeps the report's text and the
+    calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
+    it to the first. If Python stops in the browser, it is started again and asked once more; the
+    review stops when it keeps failing. The review is drawn when it passes its
     check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
-    day. A box, "You may keep my upload to improve this tool", is ticked until you untick
+    day. One that ended with no review is given back, twice a day at most, and always when the
+    language model never answered: the page then says
+    that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer, and the page names what is kept so that you can ask for it to be
     deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
@@ -1366,7 +1375,8 @@ What a careful reader, or an organization, asks before using a tool.
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
     The last part, folded away until you open it or follow the link to it, gives the commands
-    that run the reviewer on your own computer with the assistant you choose. The app does not
+    that run the reviewer on your own computer with the assistant you choose; the instruction
+    names the file you chose in the form, when you chose one. The app does not
     link to the page yet.
 
 ## The fine print

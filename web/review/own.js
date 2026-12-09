@@ -23,15 +23,29 @@ export function sentence(words) {
   return said && `${said[0].toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`;
 }
 
+/** How long the page waits for an answer of the relay's, in ms: a turn waits for the model, which has 300 seconds. */
+export const ANSWER_MS = 60_000;
+export const TURN_MS = 330_000;
+
 /**
- * Ask the relay for one step: "" to hear whether it takes reports, or "code", "start" or "turn" with what the step
- * takes. Resolves to its answer. A refusal is thrown in the relay's own words, with the HTTP status as `status`.
+ * Ask the relay for one step: "" to hear whether it takes reports, or "code", "start", "turn" or "stop" with what
+ * the step takes. Resolves to its answer. A refusal is thrown in the relay's own words, with the HTTP status as
+ * `status`, and `heard` says the words are the relay's: a proxy that answers in its place is not heard, nor is an
+ * answer that was cut off on its way. A request that got no answer has no status: it failed on its way, or it was
+ * given up after `TURN_MS` (a turn) or `ANSWER_MS`, so that a connection that died in silence cannot hold a review.
  */
 export async function ask(step, body, send = fetch) {
   const options = body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const response = await send(step ? `${RELAY}/${step}` : RELAY, options);
+  const signal = AbortSignal.timeout?.(step === "turn" ? TURN_MS : ANSWER_MS); // an old browser has none, and waits
+  let response;
+  try {
+    response = await send(step ? `${RELAY}/${step}` : RELAY, { ...options, signal });
+  } catch (err) {
+    const said = err.name === "TimeoutError" ? "the review service did not answer in time" : "the review service could not be reached";
+    throw new Error(said, { cause: err });
+  }
   const reply = await response.json().catch(() => null);
-  if (!reply?.ok) throw Object.assign(new Error(reply?.error ?? `the review service did not answer (HTTP ${response.status})`), { status: response.status });
+  if (!reply?.ok) throw Object.assign(new Error(reply?.error ?? `the review service did not answer (HTTP ${response.status})`), { status: response.status, heard: Boolean(reply) });
   return reply;
 }
 
@@ -54,43 +68,64 @@ export const STILL = 10000;
 export const STILL_MOST = 120;
 
 /**
- * Whether a turn got no answer of the relay's: the request failed on its way (it has no status), or the answer was
- * HTTP 502 or above. Those are the relay's own words for a model that did not answer and for no room, and what a
- * proxy before the relay says when it stops waiting for the model.
+ * Whether a request got no answer of the relay's at all: it failed on its way, a proxy answered in its place, or
+ * the answer was cut off before its end.
  */
-export const lost = (err) => !err.status || err.status >= 502;
+export const unheard = (err) => !err.heard;
+
+/**
+ * Whether a turn got no answer that the page can go on with: none of the relay's (`unheard`), or HTTP 502 or above,
+ * which are the relay's own words for a model that did not answer and for no room.
+ */
+export const lost = (err) => unheard(err) || err.status >= 502;
+
+/**
+ * Send the relay a request that it answers the same when it is given twice, until an answer comes: resolves to it.
+ *
+ * `send()` makes the request. When `again(err)` says its answer did not come, it is sent again after each of
+ * `waits`: `waiting(ms)` is told, and `pause(ms)` waits. An answer that was lost may still be in the making: the
+ * relay then says so (HTTP 409), and the page asks again each `still` ms, which uses up no wait. Any other
+ * refusal, and the one after the last wait, is thrown.
+ */
+export async function patiently(send, { again = lost, waits = AGAIN, still = STILL, pause = (ms) => new Promise((go) => setTimeout(go, ms)), waiting = () => {} } = {}) {
+  const left = { waits: [...waits], stills: STILL_MOST };
+  for (;;) {
+    try {
+      return await send();
+    } catch (err) {
+      const making = err.status === 409 && left.stills-- > 0;
+      const ms = making ? still : again(err) ? left.waits.shift() : undefined;
+      if (ms === undefined) throw err;
+      if (!making) waiting(ms);
+      await pause(ms);
+    }
+  }
+}
 
 /**
  * Carry one review from the relay's first answer to its end.
  *
- * `first` is what "start" gave: the review's `session`, and the calls the model asks for or how the review ended
- * already. `answer(asked)` resolves to what one call, {id, name, input}, gave here, as the relay takes it: with
- * `record`, the call's line of the trace when the review is kept as a case, and null when it is not.
+ * `first` is what "start" gave: the review's `session` and no call yet, so the first turn holds no result, and the
+ * model is first asked by it. `answer(asked)` resolves to what one call, {id, name, input}, gave here, as the relay
+ * takes it: with `record`, the call's line of the trace when the review is kept as a case, and null when it is not.
  * `turn(body)` gives the relay a turn's results. A turn may be given twice: the relay keeps nothing of one the model
- * did not answer, and answers one it has answered as it did before. So a turn whose answer is `lost` is given again
- * after each of `waits`: `waiting(ms)` is told, and `pause(ms)` waits. An answer that was lost may still be in the
- * making: the relay then says so (HTTP 409), and the page asks again each `still` ms, which uses up no wait.
+ * did not answer, and answers one it has answered as it did before. So each turn is given `patiently`, with what is
+ * left of the options. `saved(body)` is told of each turn before it is first given: a page that is loaded again
+ * passes the last one as `body`, which is given again, and the review goes on from the relay's answer to it.
  * Resolves to {done, said}: how the review ended, in a word and in a sentence.
  */
-export async function converse(first, answer, { turn, waits = AGAIN, still = STILL, pause = (ms) => new Promise((go) => setTimeout(go, ms)), waiting = () => {} }) {
-  let reply = first;
-  while (reply.calls) {
-    const results = {};
-    for (const asked of reply.calls) results[asked.id] = await answer(asked);
-    const body = { session: first.session, results };
-    const left = { waits: [...waits], stills: STILL_MOST };
-    for (;;) {
-      try {
-        reply = await turn(body);
-        break;
-      } catch (err) {
-        const making = err.status === 409 && left.stills-- > 0;
-        const ms = making ? still : lost(err) ? left.waits.shift() : undefined;
-        if (ms === undefined) throw err;
-        if (!making) waiting(ms);
-        await pause(ms);
-      }
+export async function converse(first, answer, { turn, saved = () => {}, body = null, ...patience }) {
+  let [reply, next] = [first, body];
+  while (next || reply.calls) {
+    if (!next) {
+      const results = {};
+      for (const asked of reply.calls) results[asked.id] = await answer(asked);
+      next = { session: first.session, results };
+      saved(next);
     }
+    const given = next;
+    reply = await patiently(() => turn(given), patience);
+    next = null;
   }
   return reply;
 }

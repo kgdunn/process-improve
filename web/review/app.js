@@ -17,8 +17,9 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "./own.js";
+import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -67,15 +68,33 @@ function startWorker() {
     waiting.get(data.id)?.(data.reply);
     waiting.delete(data.id);
   };
+  // worker.js itself did not load or run: nothing will answer, so each call that waits is told
   made.onerror = (event) => {
     event.preventDefault();
-    status(`Could not start Python: ${event.message || "the page's worker did not load"}`, "error");
+    const reason = `Could not start Python: ${event.message || "the page's worker did not load"}`;
+    status(reason, "error");
+    if (made === worker) stopPython(reason);
   };
   return made;
 }
 
-/** Call one of bootstrap.py's entry points; resolves to its answer, and throws the reason when it refuses. */
-async function call(fn, payload = {}) {
+/** End Python, and give each call that waits for it `reason` as its answer: the next call starts Python afresh. */
+function stopPython(reason) {
+  worker?.terminate();
+  worker = null;
+  const answers = [...waiting.values()];
+  waiting.clear();
+  for (const answer of answers) answer(JSON.stringify({ ok: false, error: reason, failed: true }));
+}
+
+/**
+ * Call one of bootstrap.py's entry points; resolves to its answer, and throws the reason when it refuses.
+ *
+ * `failed` says that Python itself did not answer (worker.js): it did not start, or it broke. A worker in that
+ * state answers nothing more, and a call keeps nothing in Python, so Python is started afresh and asked once more.
+ * The second failure is thrown.
+ */
+async function call(fn, payload = {}, afresh = true) {
   const text = window.__reviewNative
     ? await window.__reviewNative(fn, JSON.stringify(payload))
     : await new Promise((resolve) => {
@@ -85,7 +104,11 @@ async function call(fn, payload = {}) {
         worker.postMessage({ id, fn, payload: JSON.stringify(payload) });
       });
   const reply = JSON.parse(text);
-  // `failed` says that Python itself did not answer (worker.js); a refusal of bootstrap.py's says what to change.
+  if (reply.failed) {
+    stopPython(reply.error);
+    if (afresh) return call(fn, payload, false);
+  }
+  // a refusal of bootstrap.py's says what to change
   if (!reply.ok) throw Object.assign(new Error(reply.error), { failed: Boolean(reply.failed) });
   return reply;
 }
@@ -204,13 +227,14 @@ function ready(made, source) {
 }
 
 /**
- * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line. A reader who
- * watched the review being made has the reason on the screen.
+ * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line, and then
+ * `todo`, what the reader can do about it. A reader who watched the review being made has the reason on the screen.
  */
-function showFaults(reason) {
+function showFaults(reason, todo = "") {
   const follows = watched();
-  const lines = reason.split("\n").filter(Boolean);
-  $("faults").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
+  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line }));
+  if (todo) lines.push(Object.assign(document.createElement("li"), { className: "todo", textContent: todo }));
+  $("faults").replaceChildren(...lines);
   $("faults").hidden = false;
   $("review").hidden = true;
   status("No review was drawn: the reason is under the table.", "error");
@@ -239,7 +263,7 @@ function show(example) {
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
-  $("document").textContent = example.document;
+  showReport(example.document, true);
   $("kept").hidden = true;
   $("status").hidden = true;
   $("again").hidden = false;
@@ -301,7 +325,10 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false };
+const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0 };
+
+/** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
+const FAILED_MOST = 3;
 
 /** What a report of each kind is, in the line over its text. */
 const READ_FROM = { docx: "a Word document", pdf: "a PDF", xlsx: "an Excel workbook", text: "a file of plain text" };
@@ -362,16 +389,12 @@ async function openDoor() {
   own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
   drawCounts();
   const how = door(own.info, location.search);
-  if (how === "closed") return;
-  const note = $("own-closed");
-  if (how === "full") {
-    note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
-    return;
-  }
-  note.hidden = true;
-  const fields = $("own").querySelector("fieldset");
-  fields.disabled = false;
-  fields.removeAttribute("aria-describedby");
+  const [note, fields] = [$("own-closed"), $("own").querySelector("fieldset")];
+  if (how === "full") note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
+  note.hidden = how === "open";
+  fields.disabled = how !== "open" || own.running; // a review that this tab carries on with holds the form until it ends
+  if (how === "open") fields.removeAttribute("aria-describedby");
+  else fields.setAttribute("aria-describedby", note.id);
 }
 
 /** A file's bytes as base64, which is how they cross into Python. */
@@ -383,6 +406,31 @@ const base64 = (file) =>
     reader.readAsDataURL(file);
   });
 
+/**
+ * Put a report's text on show. One `written` in Markdown is drawn as its reader would see it: headings, paragraphs,
+ * lists and tables, by the reader of Markdown the user guide is drawn with (features.js), which escapes every
+ * character. A report is a file of anyone's, so what is drawn of it keeps no attribute: no id for this page's code
+ * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. Any
+ * other report is shown as its text was read, which a PDF's columns need.
+ */
+function showReport(text, written) {
+  const [plain, read] = [$("document"), $("document-read")];
+  plain.textContent = text;
+  const drawn = written ? new DOMParser().parseFromString(markdown(text), "text/html").body : null;
+  for (const each of drawn?.querySelectorAll("*") ?? []) {
+    for (const { name } of [...each.attributes]) each.removeAttribute(name);
+    const level = each.tagName.match(/^H([1-6])$/)?.[1];
+    if (level) {
+      const lower = document.createElement(`h${Math.min(Number(level) + 3, 6)}`); // under "The report", an h3
+      lower.append(...each.childNodes);
+      each.replaceWith(lower);
+    } else if (each.tagName === "A") each.replaceWith(...each.childNodes);
+    else if (each.tagName === "IMG") each.remove();
+  }
+  read.replaceChildren(...(drawn?.childNodes ?? []));
+  [plain.hidden, read.hidden] = [Boolean(written), !written];
+}
+
 /** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
 function showOwn() {
   Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null });
@@ -390,7 +438,7 @@ function showOwn() {
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
   $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer reads it, without its layout and its pictures.`;
-  $("document").textContent = own.text;
+  showReport(own.text, /\.md$/i.test(own.name));
   $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
@@ -403,6 +451,7 @@ function showOwn() {
 /** Take the text out of the file the reader chose, here, and show it: it is what is sent. */
 async function chosen() {
   const file = $("file").files[0];
+  $("yourself-file").textContent = file?.name ?? "report.pdf"; // the instruction to run it yourself names this file
   Object.assign(own, { name: "", kind: "", text: "" });
   if (!file) return tell("file-said", "");
   if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
@@ -458,6 +507,12 @@ async function answerHere({ name, input }) {
     if (result.passed) own.review = input.review;
     return { ...result, record: null };
   } catch (err) {
+    // The model is told, and can go on. Not when Python itself keeps failing: this device then cannot make the
+    // review, which stops here, and not after as many turns as the relay allows.
+    own.failed = err.failed ? own.failed + 1 : 0;
+    state.rows = state.rows.map((each) => (each.state === "running" ? { ...each, state: "crashed" } : each)); // its row waits no more
+    draw();
+    if (own.failed >= FAILED_MOST) throw err;
     return unanswered(err.message);
   }
 }
@@ -476,7 +531,122 @@ async function drawOwn() {
   ready(await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said }), opens);
 }
 
-/** Send the report's text to the relay, and carry its review to the end: each call answered here as it is asked. */
+/**
+ * Where this tab keeps what it needs to carry on with the review it is making: the review's name at the relay, the
+ * report's text, the calls made so far, and the turn it last gave. A tab that is loaded again, or that the device
+ * put away and brought back, reads it and goes on. It is this tab's alone, and it is removed when the review ends.
+ */
+const RUNNING = "second-opinion-running";
+
+/** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
+function remember(body) {
+  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, review: own.review, body };
+  try {
+    sessionStorage.setItem(RUNNING, JSON.stringify(held));
+  } catch {
+    forget(); // no room for it, or no storage: a tab loaded again then starts afresh, and the review itself goes on
+  }
+}
+
+function forget() {
+  try {
+    sessionStorage.removeItem(RUNNING);
+  } catch {
+    // no storage: nothing was kept
+  }
+}
+
+/** The review this tab was making, as `remember` kept it, or null. */
+function remembered() {
+  try {
+    const held = JSON.parse(sessionStorage.getItem(RUNNING));
+    const whole = held && typeof held.session === "string" && typeof held.text === "string" && Array.isArray(held.calls) && held.body?.session === held.session;
+    return whole && held.kind in READ_FROM ? held : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keep the screen on while a review runs, where the browser can: a phone that sleeps stops the calculations, and
+ * loses the relay's answer. The browser lets go of the screen when the tab is hidden, so it is asked again when
+ * the tab is back.
+ */
+let screenOn = Promise.resolve(null); // the browser's hold on the screen, or none: it changes one step at a time
+function keepAwake() {
+  screenOn = screenOn
+    .then(async (held) => {
+      const wanted = own.running && document.visibilityState === "visible";
+      if (wanted) return held && !held.released ? held : navigator.wakeLock?.request("screen");
+      await held?.release();
+      return null;
+    })
+    .catch(() => null); // the browser said no (a low battery, or no permission): the review runs all the same
+}
+document.addEventListener("visibilitychange", keepAwake);
+
+/** How long a tab waits for a review's name before it takes the review to be another tab's, in ms. */
+const TAB_MS = 3000;
+
+/**
+ * Make a review in one tab. A tab that is duplicated takes a copy of what `remember` kept, and two tabs that gave
+ * the relay the same review's turns would end it for both when one fell behind. So a tab holds the review's name
+ * while it makes it (Web Locks). A tab that was loaded again is given the name as soon as its old page is gone. A
+ * copy is not, since the tab it was copied from holds it: it keeps nothing, and is a page like any other. A
+ * browser without such locks makes the review all the same.
+ */
+async function alone(session, work) {
+  if (!navigator.locks || !AbortSignal.timeout) return work();
+  try {
+    return await navigator.locks.request(`${RUNNING}:${session}`, { signal: AbortSignal.timeout(TAB_MS) }, work);
+  } catch (err) {
+    if (!["TimeoutError", "AbortError"].includes(err.name)) throw err;
+    return forget();
+  }
+}
+
+/** What the page adds when the relay gave the address its review back. */
+const GIVEN_BACK = "This one does not count as your review of today: ask for a new code, and send the report again.";
+
+/**
+ * Carry a review to its end: each call answered here as it is asked. `first` is what the relay's "start" gave.
+ * `body` is the turn a tab that was loaded again had last given: it is given again, and the review goes on.
+ */
+async function carry(first, body = null) {
+  const fields = $("own").querySelector("fieldset");
+  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0 }); // the relay names the case it will keep
+  fields.disabled = true;
+  keepAwake();
+  tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").hidden = !own.kept;
+  $("shown-title").focus({ preventScroll: true });
+  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
+  thinking();
+  $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
+  try {
+    const turn = (given) => {
+      thinking();
+      return ask("turn", given);
+    };
+    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
+    const end = await converse(first, answerHere, { turn, waiting, saved: remember, body });
+    if (end.done === "passed" && own.review) await drawOwn();
+    else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
+  } catch (err) {
+    // The relay is told, so that it ends the review now and says whether the address has it back. One that has
+    // ended, or a relay that cannot be reached, answers nothing to act on.
+    const told = await ask("stop", { session: first.session, status: err.status ?? 0 }).catch(() => null);
+    showFaults(`The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`, told?.again ? GIVEN_BACK : "");
+  }
+  forget();
+  tell("own-said", "");
+  Object.assign(own, { running: false });
+  keepAwake();
+  await openDoor(); // the relay is asked again: this review held a place, and the day may have no room left
+}
+
+/** Send the report's text to the relay, and carry its review to the end. */
 async function review(event) {
   event.preventDefault();
   if (own.running) return;
@@ -490,38 +660,32 @@ async function review(event) {
   tell("own-said", "Sending your report's text...");
   let first;
   try {
-    first = await ask("start", { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked });
+    // An answer that is lost on its way is asked for again: the relay gives the same review, and starts no second.
+    const sent = { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked };
+    const waiting = (ms) => tell("own-said", `No answer came back. Sending it again in ${ms / 1000} seconds...`);
+    first = await patiently(() => ask("start", sent), { again: unheard, waiting });
   } catch (err) {
     tell("own-said", sentence(err.message), refusal(err));
     Object.assign(own, { running: false });
     fields.disabled = false;
     return;
   }
-  tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
   $("code").value = ""; // a code is good for one review
   showOwn();
-  own.kept = Boolean(first.case); // the relay names the case it will keep: none when the box was not ticked
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
-  $("kept").hidden = !own.kept;
-  $("shown-title").focus({ preventScroll: true });
-  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
-  thinking();
-  $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
-  try {
-    const turn = (body) => {
-      thinking();
-      return ask("turn", body);
-    };
-    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
-    const end = await converse(first, answerHere, { turn, waiting });
-    if (end.done === "passed" && own.review) await drawOwn();
-    else showFaults(`${end.said}\nNo review was made of this report.`);
-  } catch (err) {
-    showFaults(`The review stopped: ${sentence(err.message)}`);
-  }
-  tell("own-said", "");
-  Object.assign(own, { running: false });
-  fields.disabled = false;
+  await alone(first.session, () => carry(first));
+}
+
+/** Carry on with the review this tab was making when it was loaded again. */
+async function resume() {
+  const held = remembered();
+  if (!held || own.running) return;
+  await alone(held.session, async () => {
+    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
+    showOwn();
+    Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
+    draw();
+    await carry({ session: held.session, case: held.case }, held.body);
+  });
 }
 
 /** A stored call as the page asks for it again: its id, its tool and its input, without what it gave before. */
@@ -541,6 +705,7 @@ async function start() {
   } catch (err) {
     $("examples").replaceChildren(Object.assign(document.createElement("li"), { className: "error", textContent: String(err.message || err) }));
   }
+  resume(); // after the examples: a table's row names its tool in the words they hold
 }
 
 $("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
@@ -558,7 +723,7 @@ const unfold = () => {
 };
 document.querySelector('a[href="#yourself"]').addEventListener("click", unfold);
 if (location.hash === "#yourself") unfold();
-// A review that is left is lost, with the address's review of the day: the browser asks before it goes.
+// A tab that is loaded again carries on with its review, and one that is closed loses it: the browser asks first.
 window.addEventListener("beforeunload", (event) => {
   if (own.running) event.preventDefault();
 });
