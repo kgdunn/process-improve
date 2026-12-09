@@ -1743,7 +1743,18 @@ function renderPossible() {
     row.append(el("th", "", name), cell("lowest", "Lowest possible"), cell("highest", "Highest possible"));
     return row;
   });
+  // A redraw while the reader types keeps their box and its caret, counted from the end: a design pick draws the
+  // rows more than once, some of them empty.
+  const held = $("#possible-rows").contains(document.activeElement) ? document.activeElement : null;
   $("#possible-rows").replaceChildren(...lines);
+  const label = held?.getAttribute("aria-label");
+  const boxes = [...$("#possible-rows").querySelectorAll("input")];
+  const again = label && boxes.find((b) => b.getAttribute("aria-label") === label);
+  if (again) {
+    again.focus({ preventScroll: true });
+    const end = Math.max(0, again.value.length - (held.value.length - held.selectionEnd));
+    again.setSelectionRange(end, end);
+  }
   renderPossibleCount();
 }
 
@@ -3065,7 +3076,10 @@ function pickDesign(designType, { byReader = true } = {}) {
   if (byReader) designChosen = true;
   // The comparison's designs are made from the brief alone, without the ticks and possible ranges typed meanwhile:
   // those stay, and the design is kept under the plan it was made for, so making the run sheet makes it again.
-  const [hard, possible] = [hardNames(), possibleRanges()];
+  // The text as typed, not the numbers read from it, so a pick in mid-typing leaves "0." or "-" as it is.
+  const typed = factorRows().filter((tr) => tr.dataset.lowest || tr.dataset.highest);
+  const possible = Object.fromEntries(typed.map((tr) => [box(tr, "name").value.trim(), [tr.dataset.lowest, tr.dataset.highest]]));
+  const hard = hardNames();
   setDesignForm(item.design.spec);
   state.picked = { key: planKey(), design: item.design, warnings: item.warnings ?? [] };
   setHard(hard);
