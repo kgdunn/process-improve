@@ -285,13 +285,16 @@ def test_three_components_are_drawn_on_a_triangle(api, plotly):
     assert "cox" not in charts
 
 
-def test_a_bounded_triangle_is_drawn_only_where_the_bounds_allow(api, plotly):
+def test_a_bounded_triangle_is_drawn_only_where_the_bounds_allow_and_up_to_each_bound(api, plotly):
+    """Each upper bound falls between two steps of the lattice, which starts from the lower bounds (#1531)."""
     design = make(api, "extreme vertices, quadratic", 3)
     y = blended(proportions(design), TRUE_THREE).tolist()
     grid = api.ok("api_plots", {**held_of(design), "responses": y})["ternary"]["grid"]
     for key, (low, high) in zip("abc", [(0.2, 0.7), (0.1, 0.6), (0.0, 0.5)], strict=True):
-        assert min(grid[key]) >= low - 1e-9, key
-        assert max(grid[key]) <= high + 1e-9, key
+        assert min(grid[key]) == pytest.approx(low), key
+        assert max(grid[key]) == pytest.approx(high), key
+    np.testing.assert_allclose(np.add(np.add(grid["a"], grid["b"]), grid["c"]), 1.0, atol=1e-9)
+    assert len(set(zip(grid["a"], grid["b"], grid["c"], strict=True))) == len(grid["a"]), "no blend twice"
 
 
 def test_four_components_are_traced_along_their_cox_directions(api, plotly):

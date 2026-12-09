@@ -7630,12 +7630,24 @@ def _sub_triangle(
 
 
 def _lattice(low: np.ndarray, high: np.ndarray, total: float) -> tuple[np.ndarray, list[tuple[int, int]]]:
-    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places."""
+    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places.
+
+    The lattice starts from the lower bounds, so an upper bound can fall between two of its steps. A blend less
+    than a step past an upper bound is moved onto it, the excess spread evenly over the components with room
+    (the nearest blend on the bound), so the blends reach every upper bound and keep their places.
+    """
     n = TERNARY_STEPS
     places = [(i, j) for i in range(n + 1) for j in range(n + 1 - i)]
     steps = np.array([(i, j, n - i - j) for i, j in places], dtype=float) / n
-    grid = low + (total - low.sum()) * steps
-    kept = np.all(grid <= high + PROPORTION_TOLERANCE, axis=1)
+    span = total - low.sum()
+    grid = low + span * steps
+    near = np.all(grid - high < max(span / n, 2 * PROPORTION_TOLERANCE) - PROPORTION_TOLERANCE, axis=1)
+    for _ in range(len(low)):  # each pass sets at least one more component on its bound, or moves nothing
+        full = grid >= high - PROPORTION_TOLERANCE
+        grid = np.minimum(grid, high)
+        room = ~full
+        grid = grid + room * ((total - grid.sum(axis=1)) / np.maximum(room.sum(axis=1), 1))[:, None]
+    kept = near & np.all(grid <= high + PROPORTION_TOLERANCE, axis=1) & np.isclose(grid.sum(axis=1), total)
     return grid[kept].round(9), [place for place, keep in zip(places, kept, strict=True) if keep]
 
 
