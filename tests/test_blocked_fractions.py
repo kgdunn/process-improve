@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 from process_improve.experiments import Factor, generate_design
-from process_improve.experiments._blocking import _any_clear_words, _tail, block_tails
+from process_improve.experiments._blocking import _any_clear_words, _tail, block_tails, confounding_blocks
 from process_improve.experiments.trade_off import (
     SearchLimitError,
     _candidate_words,
@@ -188,6 +188,89 @@ def test_the_search_refuses_what_it_cannot_do() -> None:
         blocked_minimum_aberration_generators(64, 13, 32)
 
 
+# --------------------------------------------------------------------------- the block words
+def _classes(runs: np.ndarray) -> dict[int, int]:
+    """Return each alias class of a two-level fraction, keyed by its column, with its shortest word's length.
+
+    A word's column is the product of its factors' columns, held as the bit mask of the runs at -1, with
+    the sign of the first run taken away: two words are aliased when their columns are equal or opposite.
+    """
+    minus = [sum(1 << int(i) for i in np.flatnonzero(column < 0)) for column in runs.T]
+    every_run = (1 << len(runs)) - 1
+    shortest: dict[int, int] = {}
+    for word in range(1, 2 ** runs.shape[1]):
+        column = 0
+        for j in range(runs.shape[1]):
+            if word >> j & 1:
+                column ^= minus[j]
+        column = column ^ every_run if column & 1 else column
+        shortest[column] = min(shortest.get(column, word.bit_count()), word.bit_count())
+    return shortest
+
+
+def _key(lengths: list[int]) -> tuple[int, list[int]]:
+    """Return the search's order of sets of blocks: fewest two-factor interactions, then the longest words."""
+    return lengths.count(2), sorted((-length for length in lengths), reverse=True)
+
+
+def _best_by_enumeration(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
+    """Try every set of ``log2(n_blocks)`` alias classes clear of the main effects, and return the best key."""
+    shortest = _classes(runs)
+    clear = [column for column, length in shortest.items() if column and length >= 2]
+    keys = []
+    for combo in itertools.combinations(clear, n_blocks.bit_length() - 1):
+        contrasts = _span(combo) - {0}
+        if len(contrasts) == n_blocks - 1 and all(shortest.get(c, 0) >= 2 for c in contrasts):
+            keys.append(_key([shortest[c] for c in contrasts]))
+    return min(keys)
+
+
+def _chosen(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
+    """Return the key of the blocks the library chooses, its words read back as alias classes."""
+    shortest = _classes(runs)
+    names = [chr(ord("A") + j) for j in range(runs.shape[1])]
+    blocking = confounding_blocks(runs, n_blocks, names)
+    lengths = []
+    for word in blocking.confounded_with:
+        column = np.prod(runs[:, [names.index(letter) for letter in word]], axis=1)
+        mask = sum(1 << int(i) for i in np.flatnonzero(column * column[0] < 0))
+        lengths.append(shortest[mask])
+    return _key(lengths)
+
+
+@pytest.mark.parametrize(
+    ("k", "n_runs", "n_blocks"),
+    [
+        (6, 16, 4),
+        (8, 16, 4),
+        (11, 16, 4),
+        (12, 16, 4),
+        (8, 32, 4),
+        (10, 32, 8),
+        (12, 32, 8),
+        pytest.param(14, 32, 4, marks=pytest.mark.slow),
+    ],
+)
+def test_the_blocks_are_the_best_of_every_set_of_alias_classes(k: int, n_runs: int, n_blocks: int) -> None:
+    """Words of one alias class split a fraction alike, so the search scores one word of each.
+
+    Scored word by word, the sets of words outran the search's limit from about 11 factors in 16 runs: it
+    took seconds, and scored only the longest words. The enumeration here shares no code with it.
+    """
+    runs = _design("ABCDEFGHJKLMNOP"[:k], budget=n_runs).design.iloc[:, 1:].to_numpy(dtype=float)
+    assert runs.shape == (n_runs, k)
+    assert _chosen(runs, n_blocks) == _best_by_enumeration(runs, n_blocks)
+
+
+@pytest.mark.slow
+def test_eleven_factors_in_64_runs_and_16_blocks_lose_two_interactions_fewer() -> None:
+    """Scored word by word, the limit kept the longest words and missed the best set: 14 interactions, not 12."""
+    runs = _design("ABCDEFGHJKL", budget=64).design.iloc[:, 1:].to_numpy(dtype=float)
+    best = _best_by_enumeration(runs, 16)
+    assert best[0] == 12
+    assert _chosen(runs, 16) == best
+
+
 # --------------------------------------------------------------------------- the design
 def test_five_factors_in_16_runs_and_8_blocks() -> None:
     """The case of the issue: the resolution IV fraction, in eight blocks of a run and its mirror image."""
@@ -262,8 +345,8 @@ def test_too_many_fractions_to_score_is_said() -> None:
 def test_a_given_fraction_that_splits_is_no_longer_refused() -> None:
     """Nine factors in 32 runs, every generator a word of three base factors: sixteen blocks of mirror images.
 
-    The block search scores the words it has room for; here those hold no set that splits, and the
-    search for any split finds the one there is.
+    Scored word by word, the sets of words outran the search's limit, and the words it kept held no set
+    that splits; the search for any split found the one there is. Scored by alias class, every set is.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
