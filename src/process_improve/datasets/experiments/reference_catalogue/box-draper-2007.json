@@ -56635,7 +56635,8 @@
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
       "design_from_runs": true,
-      "key": "residual_columns"
+      "key": "residual_columns",
+      "expression": true
      }
     },
     {
@@ -56667,7 +56668,8 @@
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
       "design_from_runs": true,
-      "key": "noncentrality_matrix"
+      "key": "noncentrality_matrix",
+      "expression": true
      }
     },
     {
@@ -56706,6 +56708,20 @@
         }
        },
        "printed": "1 + 4 * 0.5**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "x1:x2": 1.0
+        },
+        "sigma": 2.0
+       },
+       "printed": "2**2 + 4 * 1**2",
        "expression": true
       }
      ]
@@ -56944,7 +56960,8 @@
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
       "design_from_runs": true,
-      "key": "residual_columns"
+      "key": "residual_columns",
+      "expression": true
      }
     },
     {
@@ -56976,7 +56993,8 @@
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
       "design_from_runs": true,
-      "key": "noncentrality_matrix"
+      "key": "noncentrality_matrix",
+      "expression": true
      }
     },
     {
@@ -57015,6 +57033,20 @@
         }
        },
        "printed": "1 + 4 * (3 - 2)**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "I(x1 ** 2)": 1.0
+        },
+        "sigma": 2.0
+       },
+       "printed": "2**2 + 4 * (0 - 1)**2",
        "expression": true
       }
      ]

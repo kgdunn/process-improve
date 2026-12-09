@@ -2465,7 +2465,7 @@ def _library_result(check: dict, experiment: dict | None = None) -> Any:  # noqa
     return result
 
 
-def _library_text(_experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
+def _library_text(experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
     """Compare a label or a line of text a library function gives with the printed text, word for word.
 
     ``check["key"]`` reads a field of the result, such as an OMARS trade-off cell's ``"label"``
@@ -2473,10 +2473,10 @@ def _library_text(_experiment: dict, check: dict, printed: str) -> tuple[str, bo
     function displays, or of the result as text if it displays nothing. Runs of white space count as one space.
     """
     if "line" in check:
-        result, shown = _library_call(check)
+        result, shown = _library_call(check, experiment)
         text = (shown or str(result)).splitlines()[check["line"]]
     else:
-        text = str(_walk(_library_result(check), check.get("key")))
+        text = str(_walk(_library_result(check, experiment), check.get("key")))
     return text, " ".join(text.split()) == " ".join(str(printed).split())
 
 
