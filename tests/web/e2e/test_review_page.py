@@ -54,6 +54,19 @@ LOCKS = """() => { window.__locks = [];
   const request = async (kind) => (window.__locks.push(kind), { release: async () => window.__locks.push("let go") });
   Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true }); }"""
 
+#: Make the page's Python fail to answer the first ``times`` calculations asked of it, as a worker that broke does
+#: (``failed``, in worker.js): ``window.__failed`` counts them.
+BREAKS = """(times) => {
+  const native = window.__reviewNative;
+  window.__failed = 0;
+  window.__reviewNative = async (fn, payload) => {
+    const calculation = fn === "api_answer" && JSON.parse(payload).name === "call";
+    if (!calculation || window.__failed >= times) return native(fn, payload);
+    window.__failed += 1;
+    return JSON.stringify({ ok: false, error: "Python ran out of memory", failed: true });
+  };
+}"""
+
 #: What the tab keeps of the review it is making (``RUNNING`` in the page's app.js), or null.
 HELD = "JSON.parse(sessionStorage.getItem('second-opinion-running'))"
 
@@ -881,6 +894,70 @@ def test_a_start_whose_answer_was_lost_is_sent_again_and_begins_one_review(page,
     assert len(desk.mail.emails) == 1, "with the one code"
     assert len(page.errors) <= 1, page.errors
     page.errors.clear()  # Chromium's console counts the request that failed as an error; WebKit's does not
+
+
+@pytest.mark.slow
+def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(page, desk, example) -> None:
+    cut = []
+
+    def cuts_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if cut:
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        cut.append(route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers))
+        # the relay answered, and half of its answer arrived: HTTP 200, and no JSON to read
+        route.fulfill(status=200, content_type="application/json", body=cut[0].text()[:20])
+
+    page.context.route(re.compile(r"/api/review/turn$"), cuts_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('status').textContent.includes('Asking again in 5 seconds')")
+    finished(page)
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    kept = journal(desk)
+    assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_a_python_that_broke_is_started_afresh_and_the_review_goes_on(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(BREAKS, 1)
+    page.click("#review-it")
+    finished(page)
+    assert page.evaluate("window.__failed") == 1
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    kept = journal(desk)
+    assert {line["outcome"] for line in kept if "step" in line} <= {"ok", "passed"}, "the model was told of no fault"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_a_python_that_keeps_failing_stops_the_review_and_it_is_given_back(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(BREAKS, 99)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    assert page.locator("#faults li").all_inner_texts() == [
+        "The review stopped: Python ran out of memory.",
+        "We are sorry: the review was cut short, and the fault is not in your report.",
+        GIVEN_BACK,
+    ]
+    assert page.evaluate("window.__failed") == 6, "three calculations in a row, each asked of a Python started afresh"
+    assert [row["state"] for row in page.evaluate(ROWS)] == ["crashed"], "no row is left as running"
+    kept = journal(desk)
+    assert [line["outcome"] for line in kept if line.get("name") == "call"] == ["crashed", "crashed"]
+    assert (kept[-1]["ended"], kept[-1]["status"], kept[-1]["given_back"]) == ("broke", 0, True)
+    assert len(desk.model.requests) == 3, "the model is asked no more: the relay's limits are not what ends it"
+    assert not desk.relay.sessions
+    assert page.evaluate(HELD) is None
 
 
 #: Whether an element is on the screen, whole.

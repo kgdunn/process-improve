@@ -67,15 +67,33 @@ function startWorker() {
     waiting.get(data.id)?.(data.reply);
     waiting.delete(data.id);
   };
+  // worker.js itself did not load or run: nothing will answer, so each call that waits is told
   made.onerror = (event) => {
     event.preventDefault();
-    status(`Could not start Python: ${event.message || "the page's worker did not load"}`, "error");
+    const reason = `Could not start Python: ${event.message || "the page's worker did not load"}`;
+    status(reason, "error");
+    if (made === worker) stopPython(reason);
   };
   return made;
 }
 
-/** Call one of bootstrap.py's entry points; resolves to its answer, and throws the reason when it refuses. */
-async function call(fn, payload = {}) {
+/** End Python, and give each call that waits for it `reason` as its answer: the next call starts Python afresh. */
+function stopPython(reason) {
+  worker?.terminate();
+  worker = null;
+  const answers = [...waiting.values()];
+  waiting.clear();
+  for (const answer of answers) answer(JSON.stringify({ ok: false, error: reason, failed: true }));
+}
+
+/**
+ * Call one of bootstrap.py's entry points; resolves to its answer, and throws the reason when it refuses.
+ *
+ * `failed` says that Python itself did not answer (worker.js): it did not start, or it broke. A worker in that
+ * state answers nothing more, and a call keeps nothing in Python, so Python is started afresh and asked once more.
+ * The second failure is thrown.
+ */
+async function call(fn, payload = {}, afresh = true) {
   const text = window.__reviewNative
     ? await window.__reviewNative(fn, JSON.stringify(payload))
     : await new Promise((resolve) => {
@@ -85,7 +103,11 @@ async function call(fn, payload = {}) {
         worker.postMessage({ id, fn, payload: JSON.stringify(payload) });
       });
   const reply = JSON.parse(text);
-  // `failed` says that Python itself did not answer (worker.js); a refusal of bootstrap.py's says what to change.
+  if (reply.failed) {
+    stopPython(reply.error);
+    if (afresh) return call(fn, payload, false);
+  }
+  // a refusal of bootstrap.py's says what to change
   if (!reply.ok) throw Object.assign(new Error(reply.error), { failed: Boolean(reply.failed) });
   return reply;
 }
@@ -302,7 +324,10 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false };
+const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0 };
+
+/** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
+const FAILED_MOST = 3;
 
 /** What a report of each kind is, in the line over its text. */
 const READ_FROM = { docx: "a Word document", pdf: "a PDF", xlsx: "an Excel workbook", text: "a file of plain text" };
@@ -459,6 +484,12 @@ async function answerHere({ name, input }) {
     if (result.passed) own.review = input.review;
     return { ...result, record: null };
   } catch (err) {
+    // The model is told, and can go on. Not when Python itself keeps failing: this device then cannot make the
+    // review, which stops here, and not after as many turns as the relay allows.
+    own.failed = err.failed ? own.failed + 1 : 0;
+    state.rows = state.rows.map((each) => (each.state === "running" ? { ...each, state: "crashed" } : each)); // its row waits no more
+    draw();
+    if (own.failed >= FAILED_MOST) throw err;
     return unanswered(err.message);
   }
 }
@@ -542,7 +573,7 @@ const GIVEN_BACK = "This one does not count as your review of today: ask for a n
  */
 async function carry(first, body = null) {
   const fields = $("own").querySelector("fieldset");
-  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case) }); // the relay names the case it will keep
+  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0 }); // the relay names the case it will keep
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
