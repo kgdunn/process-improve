@@ -64,6 +64,7 @@ from scipy.stats import qmc
 from process_improve.experiments._count_rules import count_rules, is_count_rule, used_sets, without_count_rules
 from process_improve.experiments._polytope_quadrature import box_rule, polytope_rule
 from process_improve.experiments._region_geometry import (
+    MAX_VERTICES,
     box_share,
     box_vertices,
     cells_meeting,
@@ -532,13 +533,15 @@ class DesignRegion:
     def _given_applies(self, applies: np.ndarray, counted: bool = True) -> DesignRegion:
         """Return the region of the numeric factors where the limits ``applies`` marks apply (cached).
 
-        ``counted`` keeps the limits on how many factors are used; without them the region
-        is one convex piece, which has a volume.
+        ``counted`` keeps the limits on how many factors are used and the gaps below each
+        ``min_when_used``; without them the region is one convex piece, which has a volume.
         """
         key = ("given:" if counted else "uncounted:") + "".join("1" if a else "0" for a in applies)
         if key not in self._cache:
             rules = cast("Rules", self.rules)
             numeric = [f for f in self.factors if f.type != FactorType.categorical]
+            if not counted:
+                numeric = [f.model_copy(update={"min_when_used": None}) for f in numeric]
             chosen = [clause.limit or "" for clause, on in zip(rules.limits, applies, strict=True) if on]
             counts = [rule.expression for rule in self.counts] if counted else []
             self._cache[key] = DesignRegion(numeric, [text for _source, text in self._plain] + chosen + counts)
@@ -595,8 +598,9 @@ class DesignRegion:
 
         The volume is :meth:`volume_fraction` of the combination's region (see
         :meth:`given`), found once per group of combinations that share their limits. It
-        is taken without the limits on how many factors are used, whose pieces have no
-        volume of their own.
+        is taken without the limits on how many factors are used, or the gaps below each
+        ``min_when_used``, whose pieces have no volume of their own: a combination whose limits
+        allow a factor only where it is left out is still drawn.
         """
         if "volumes" not in self._cache:
             _table, applies = cast("Rules", self.rules).allowed_table()
@@ -987,11 +991,16 @@ class DesignRegion:
                     f"listed for up to {_MOST_PIECES}."
                 )
                 return None
-            try:
-                listed = [self._piece_vertices(used) for used in itertools.product((False, True), repeat=n_gaps)]
-            except ValueError as err:
-                self._cache["too_many"] = str(err)
-                return None
+            listed: list[np.ndarray] = []
+            for used in itertools.product((False, True), repeat=n_gaps):
+                try:
+                    listed.append(self._piece_vertices(used))
+                except ValueError as err:
+                    self._cache["too_many"] = str(err)
+                    return None
+                if sum(map(len, listed)) > MAX_VERTICES:  # the cap holds over all the pieces, not each
+                    self._cache["too_many"] = f"The region has more than {MAX_VERTICES} vertices; they are not listed."
+                    return None
             self._cache["pieces"] = [vertices for vertices in listed if len(vertices)]
         return self._cache["pieces"]
 
@@ -1141,9 +1150,9 @@ class DesignRegion:
         regions of a few factors that limits describe.
 
         A factor with a ``min_when_used`` is 0 or at least that minimum. A setting that leaves it
-        out lies on a face of the box, which has no volume, so the fraction is that of the
-        settings with every such factor at its minimum or above (#1259): 0.4 for a factor from 0
-        to 10 used at 6 or more, and no constraints.
+        out lies on a face of the box (of the simplex, for a mixture component), which has no
+        volume, so the fraction is that of the settings with every such factor at its minimum or
+        above (#1259): 0.4 for a factor from 0 to 10 used at 6 or more, and no constraints.
 
         For a mixture region the fraction is of the blends the components' ranges allow (the
         whole simplex when every range is 0 to 1), and it is exact: a mixture's constraints
@@ -1179,7 +1188,7 @@ class DesignRegion:
         """
         if n_samples < 1:
             raise ValueError(f"n_samples must be at least 1; got {n_samples}.")
-        if not self.constraints and (not self._gaps or self.kind == "mixture"):
+        if not self.constraints and not self._gaps:
             return 1.0
         if self.rules is not None or self.counts:
             self._require_box("volume_fraction")
@@ -1234,7 +1243,7 @@ class DesignRegion:
         )
 
         return simplex_share(
-            extreme_vertices(self._a, self._b), extreme_vertices(*mixture_inequalities(self.factors, []))
+            extreme_vertices(*self._share_rows()), extreme_vertices(*mixture_inequalities(self.factors, []))
         )
 
     def _exact_share(self) -> float | None:
@@ -1260,17 +1269,18 @@ class DesignRegion:
         return self._cache["straight_share"]
 
     def _share_rows(self) -> tuple[np.ndarray, np.ndarray]:
-        """Return the affine rows whose region has the volume of the box region: every gap's factor in use.
+        """Return the affine rows whose region has the volume of the region: every gap's factor in use.
 
         A piece that leaves a factor out holds it at its zero, so it has no volume: the region's volume is that of
-        the piece in which every factor with a ``min_when_used`` is at that minimum or above.
+        the piece in which every factor with a ``min_when_used`` is at that minimum or above. A mixture's rows are
+        in proportions, a box's in coded units.
         """
-        rows = self._linear()
-        if not self._gaps or self.kind != "box":
-            return rows.a, rows.b
+        a, b = (self._a, self._b) if self.kind == "mixture" else (self._linear().a, self._linear().b)
+        if not self._gaps:
+            return a, b
         used = np.zeros((len(self._gaps), len(self.names)))
         used[np.arange(len(self._gaps)), [j for j, _minimum in self._gaps]] = -1.0
-        return np.vstack([rows.a, used]), np.concatenate([rows.b, [-minimum for _j, minimum in self._gaps]])
+        return np.vstack([a, used]), np.concatenate([b, [-minimum for _j, minimum in self._gaps]])
 
     def _sample_allowed(self) -> np.ndarray:
         """Return whether each point of the default Sobol sample is allowed (cached)."""

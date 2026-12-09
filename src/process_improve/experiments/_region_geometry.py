@@ -446,18 +446,18 @@ def cells_meeting(corners: np.ndarray, n_cells: int) -> np.ndarray:
     if not len(corners):
         return np.zeros((n_cells, n_cells), dtype=bool)
     edges = np.linspace(-1.0, 1.0, n_cells + 1)
-    low, high = edges[:-1], np.append(edges[1:-1], np.inf)  # the last cell is closed above
-    meets_x = (corners[:, 0].max() >= low - TOL) & (corners[:, 0].min() < high - TOL)
-    meets_y = (corners[:, 1].max() >= low - TOL) & (corners[:, 1].min() < high - TOL)
-    meets = meets_y[:, None] & meets_x[None, :]
-    centres, half = (edges[:-1] + edges[1:]) / 2.0, 1.0 / n_cells
+    # Each cell, closed, moved down by TOL: it holds its lower edges and not its upper ones (the last its upper too).
+    low, high = edges[:-1] - TOL, np.append(edges[1:-1] - TOL, 1.0 + TOL)
+    x, y = corners[:, 0], corners[:, 1]
+    meets = ((y.max() >= low) & (y.min() <= high))[:, None] & ((x.max() >= low) & (x.min() <= high))[None, :]
+    centres, halves = (low + high) / 2.0, (high - low) / 2.0
     for start, end in zip(corners, np.roll(corners, -1, axis=0), strict=True):
         normal = np.array([end[1] - start[1], start[0] - end[0]])
         if not normal.any():
             continue
         values = corners @ normal
         at_centre = normal[0] * centres[None, :] + normal[1] * centres[:, None]
-        reach = half * float(np.abs(normal).sum()) + TOL * float(np.abs(normal).sum())
+        reach = abs(normal[0]) * halves[None, :] + abs(normal[1]) * halves[:, None]
         meets &= (at_centre + reach >= values.min()) & (at_centre - reach <= values.max())
     return meets
 

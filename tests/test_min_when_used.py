@@ -372,6 +372,42 @@ class TestRegionPieces:
         assert z[3, 0]  # its lower left corner is the corner (-1, 0.5)
         assert not z[3, 1]  # x from -0.5 to 0, y from 0.5 to 1: every point has x + y >= 0
 
+    def test_a_slanted_edge_through_a_cell_s_upper_corner_misses_it(self) -> None:
+        """A cell does not hold its upper corner, so a polygon that touches it only there does not meet it."""
+        z = cells_meeting(np.array([[-0.5, 1.0], [1.0, -0.5], [1.0, 1.0]]), 4)  # x + y >= 0.5
+        assert not z[2, 1]  # x from -0.5 to 0, y from 0 to 0.5: x + y reaches 0.5 only at the corner (0, 0.5)
+        assert not z[1, 2]
+        assert z[2, 2]
+
+    def test_the_shadow_marks_only_cells_that_hold_an_allowed_setting(self) -> None:
+        z = np.array(DesignRegion(GAPPED, ["A + B >= 12"]).shadow("A", "B")["z"])  # z[cell of B, cell of A]
+        upper = np.linspace(0, 10, 41)[1:]  # a cell holds A + B >= 12 if its upper corner, not held, is past 12
+        expected = (upper[None, :] + upper[:, None] > 12) & (upper[None, :] > 6)  # A = 0 allows no B >= 12
+        np.testing.assert_array_equal(z, expected)
+
+    def test_the_vertices_of_all_the_pieces_are_capped_together(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("process_improve.experiments.region.MAX_VERTICES", 5)
+        with pytest.raises(ValueError, match="more than 5 vertices"):
+            DesignRegion(GAPPED, ["A + B <= 12"]).vertices()  # 2 on the segment A = 0, and 4 beside it
+
+    def test_a_mixture_component_s_gap_is_left_out_too(self) -> None:
+        x = Factor(name="x", type="mixture", min_when_used=0.5)
+        y, z = (Factor(name=name, type="mixture") for name in "yz")
+        assert DesignRegion([x, y, z]).volume_fraction() == pytest.approx(0.25)  # x >= 0.5: a quarter of the simplex
+        assert DesignRegion([x, y, z], ["y <= 0.2"]).volume_fraction() == pytest.approx(0.16)
+        assert DesignRegion([x, y, z], ["x <= 0.4"]).volume_fraction() == 0.0  # only the blends without x
+        process = Factor(name="T", low=0, high=10, min_when_used=6)
+        assert DesignRegion([x, y, z, process]).volume_fraction() == pytest.approx(0.25 * 0.4)
+
+    def test_a_level_whose_limits_allow_a_factor_only_where_it_is_left_out_is_drawn(self) -> None:
+        """Y keeps only the segment A = 0, which has no volume: the levels are weighed by their regions without gaps."""
+        levels = Factor(name="cat", type="categorical", levels=["X", "Y"])
+        region = DesignRegion([*GAPPED, levels], ["not (cat == 'Y' and A > 4)"])
+        frame = region.sample_frame(2000, np.random.default_rng(0))
+        at_y = frame["cat"] == "Y"
+        assert at_y.mean() == pytest.approx(0.4 / 1.4, abs=0.03)  # A up to 4 is 0.4 of the box, beside X's 1
+        assert (frame.loc[at_y, "A"] == -1).all()  # coded: A left out
+
 
 def _shares(points: np.ndarray) -> tuple[float, float, float]:
     """Return the fraction of points that leave A out, that leave B out, and that use both."""
