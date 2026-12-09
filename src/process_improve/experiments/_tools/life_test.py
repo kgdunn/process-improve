@@ -11,8 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
-#: The most stresses a plan takes: the search over the settings of three takes about a minute.
-MAX_TOOL_STRESSES = 2
+#: The most stresses a plan takes, as many as the plan itself does. Of 40 random plans of four stresses made four at
+#: a time on four cores, the slowest took 2.5 s.
+MAX_TOOL_STRESSES = 4
 
 #: The most units the fit takes from a tool call.
 MAX_TOOL_UNITS = 5000
