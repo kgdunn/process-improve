@@ -87,6 +87,9 @@ _N_REGION_SAMPLES = 20_000
 MAX_VERTEX_SUBSETS = 500_000
 _VERTEX_CHUNK = 50_000
 _TOL = 1e-9
+#: The most a proportion given to five decimals is off. A blend the caller gives meets a constraint to this times the
+#: sum of its coefficients' sizes, so a rounded blend on an equality is not read as one outside it (#1742).
+_ROUNDING = 5e-6
 
 
 def scheffe_model(model_type: str) -> str:
@@ -722,10 +725,15 @@ def _user_blends(
         raise ValueError("candidates has missing or non-numeric proportions.")
     if not np.allclose(blends.sum(axis=1), 1.0, atol=1e-6):
         raise ValueError("Every candidate blend must sum to 1 (proportions, not amounts).")
-    keep = np.all(blends @ a_mat.T <= b_vec + 1e-9, axis=1)
+    keep = _meets_constraints(blends, a_mat, b_vec)
     if not keep.any():
         raise ValueError("No candidate blend satisfies the component bounds and constraints.")
     return blends[keep], list(candidates.index[keep])
+
+
+def _meets_constraints(blends: np.ndarray, a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
+    """Return whether each blend the caller gave meets every constraint, to the rounding of five decimals."""
+    return np.all(blends @ a_mat.T <= b_vec + _ROUNDING * np.abs(a_mat).sum(axis=1), axis=1)
 
 
 def _fixed_blends(factors: list[Factor], fixed_runs: pd.DataFrame | None) -> np.ndarray:
@@ -768,7 +776,7 @@ def _fixed_run_metadata(fixed: np.ndarray, factors: list[Factor], limits: tuple,
     if not len(fixed):
         return {}
     a_mat, b_vec = limits
-    inside = np.all(fixed @ a_mat.T <= b_vec + 1e-9, axis=1) & ~_traces(factors, fixed)
+    inside = _meets_constraints(fixed, a_mat, b_vec) & ~_traces(factors, fixed)
     if sets is not None:
         inside &= sets.allows(fixed)
     meta = {"n_fixed_runs": len(fixed)}
@@ -853,7 +861,9 @@ def constrained_mixture_design(
         ``"e_optimal"``. ``fixed_runs``: blends already made, a column per component
         and a row per run, as proportions. They are the first rows of the design, kept
         as given (one outside the region too, with a warning), and the exchange chooses
-        the other ``budget - len(fixed_runs)`` runs beside them.
+        the other ``budget - len(fixed_runs)`` runs beside them. A blend given here or in
+        ``candidates`` meets a limit when it does so to the rounding of five decimals in
+        each proportion, so ``0.13333`` three times meets ``a + b + c >= 0.4``.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange's random starts.
 
@@ -862,7 +872,7 @@ def constrained_mixture_design(
     tuple[np.ndarray, dict]
         Proportions ``(n_runs, q)`` whose rows sum to 1, and metadata.
         ``n_vertices`` counts the region's vertices and ``n_candidates`` the distinct
-        blends the runs were chosen from (the feasible supplied ones, with
+        blends the runs were chosen from (the supplied ones that meet the limits, with
         ``options.candidates``).
 
     Raises

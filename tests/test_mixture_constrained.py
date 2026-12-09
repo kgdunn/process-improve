@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import warnings
 
 import numpy as np
@@ -236,6 +237,32 @@ class TestInputErrors:
             ),
         ):
             constrained_mixture_design(BOUNDED, None, options=options, random_state=0)
+
+
+@pytest.mark.parametrize(("digits", "n_kept"), [(5, 60), (3, 57)])
+def test_candidates_given_to_five_decimals_on_a_limit_are_kept(digits: int, n_kept: int) -> None:
+    """Fat parts of 0.4 / 3, given to five decimals, total 0.39999 and meet ``>= 0.4`` (#1742); to three, they do not.
+
+    Three of the sixty blends have the three fats equal at a total of 0.4.
+    """
+    names = ["butter", "palm", "shea", "flour", "sugar"]
+    blends = pd.DataFrame(
+        [
+            [total * x / 3 for x in fats] + [(1 - total) * x / 2 for x in rest]
+            for total in (0.4, 0.6)
+            for fats in itertools.product(range(4), repeat=3)
+            for rest in itertools.product(range(3), repeat=2)
+            if sum(fats) == 3 and sum(rest) == 2
+        ],
+        columns=names,
+    ).round(digits)
+    blends = blends.div(blends.sum(axis=1), axis=0) if digits == 3 else blends
+    options = ConstrainedOptions(model_type="scheffe_linear", candidates=blends, criterion="i_optimal")
+    factors = [Factor(name=name, type="mixture") for name in names]
+    _, meta = constrained_mixture_design(
+        factors, 8, [Constraint(expression="butter + palm + shea >= 0.4")], options=options, random_state=0
+    )
+    assert (meta["n_candidates_supplied"], meta["n_candidates"]) == (60, n_kept)
 
 
 def test_a_single_inequality_is_never_dropped_as_redundant() -> None:
