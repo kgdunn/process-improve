@@ -353,9 +353,10 @@ opens its form when the answer says so:
 - With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
   and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
 - With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
-  A review that ended with no review that passed is given back to its address: always when the model never
-  answered, and twice a day when it did (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it
-  starts three reviews a day at most.
+  A review that ended with no review that passed is given back to its address: always, and its code with it,
+  when the model never answered or the relay was stopped, and twice a day otherwise
+  (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it starts three reviews a day at most
+  that the model answers.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -401,7 +402,7 @@ before the relay stops waiting for the model. The page then gives the same turn 
 it as it did before: the model is asked once, and each call is counted once. For that the relay holds, for 30
 minutes after a review ends, how it ended, in fixed words. So that only a turn waits for the model, `start`
 asks it nothing: the page's first turn, which holds no result, does. `start` is answered again as it was,
-with the same code, until that first turn. A page that is loaded again gives its last turn again, and so
+with the same code, until that first turn; with another report, the second takes the first's place. A page that is loaded again gives its last turn again, and so
 carries on: its tab keeps that turn, the report's text and the calls so far until the review ends.
 
 A review ends with no review in one of these ways, and the journal's line says which:
@@ -416,6 +417,9 @@ A review ends with no review in one of these ways, and the journal's line says w
   `setup.sh`, ends each running review this way, so restart the relay when no review runs if you can.
 
 Each of them is given back to its address within the limits above, and the line says so (`given_back`).
+A page that comes back to a review the relay has ended is told how it ended, for 30 minutes. After a
+restart the relay knows none of the reviews it ended, so the page of one says that it stopped, and not
+that the address has it back.
 
 **To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each

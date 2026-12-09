@@ -17,6 +17,7 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "./own.js";
 import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
@@ -262,7 +263,7 @@ function show(example) {
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
-  $("document").textContent = example.document;
+  showReport(example.document, true);
   $("kept").hidden = true;
   $("status").hidden = true;
   $("again").hidden = false;
@@ -405,6 +406,31 @@ const base64 = (file) =>
     reader.readAsDataURL(file);
   });
 
+/**
+ * Put a report's text on show. One `written` in Markdown is drawn as its reader would see it: headings, paragraphs,
+ * lists and tables, by the reader of Markdown the user guide is drawn with (features.js), which escapes every
+ * character. A report is a file of anyone's, so what is drawn of it keeps no attribute: no id for this page's code
+ * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. Any
+ * other report is shown as its text was read, which a PDF's columns need.
+ */
+function showReport(text, written) {
+  const [plain, read] = [$("document"), $("document-read")];
+  plain.textContent = text;
+  const drawn = written ? new DOMParser().parseFromString(markdown(text), "text/html").body : null;
+  for (const each of drawn?.querySelectorAll("*") ?? []) {
+    for (const { name } of [...each.attributes]) each.removeAttribute(name);
+    const level = each.tagName.match(/^H([1-6])$/)?.[1];
+    if (level) {
+      const lower = document.createElement(`h${Math.min(Number(level) + 3, 6)}`); // under "The report", an h3
+      lower.append(...each.childNodes);
+      each.replaceWith(lower);
+    } else if (each.tagName === "A") each.replaceWith(...each.childNodes);
+    else if (each.tagName === "IMG") each.remove();
+  }
+  read.replaceChildren(...(drawn?.childNodes ?? []));
+  [plain.hidden, read.hidden] = [Boolean(written), !written];
+}
+
 /** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
 function showOwn() {
   Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null });
@@ -412,7 +438,7 @@ function showOwn() {
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
   $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer reads it, without its layout and its pictures.`;
-  $("document").textContent = own.text;
+  showReport(own.text, /\.md$/i.test(own.name));
   $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;

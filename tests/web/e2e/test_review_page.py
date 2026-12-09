@@ -227,7 +227,14 @@ def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, exam
     assert page.evaluate("document.activeElement.id") == "shown-title"
 
     page.click("details.review__document summary")
-    assert page.inner_text("#document").strip() == example["document"].strip()
+    assert page.text_content("#document").strip() == example["document"].strip()
+    written = example["document"].splitlines()
+    read = page.locator("#document-read")
+    assert read.is_visible(), "a report written in Markdown is drawn as its reader would see it"
+    assert page.is_hidden("#document")
+    assert read.locator("h4").inner_text() == written[0].removeprefix("# "), "its title, under the page's headings"
+    assert read.locator("table").count() == sum(line.startswith("|---") for line in written)
+    assert not any(mark in read.inner_text() for mark in ("|", "## ", "---")), "and none of its marks is shown"
 
     rows = page.evaluate(ROWS)
     assert [(row["id"], row["state"]) for row in rows] == [(call["id"], call["outcome"]) for call in example["calls"]]
@@ -795,6 +802,45 @@ def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, 
     assert page.inner_text("#own-said") == "Type the six digits of the code from the email."
     assert desk.mail.emails == []
     assert desk.model.requests == []
+
+
+def test_a_report_written_in_markdown_is_drawn_and_puts_nothing_of_its_own_on_the_page(page, desk) -> None:
+    written = [
+        "# status",
+        "",
+        "A [link](https://example.com/), <img src=x onerror=alert(1)> and <script>alert(2)</script>,",
+        "on two lines.",
+        "",
+        "| Run | Strength |",
+        "|---|---|",
+        "| 1 | 20.4 |",
+        "",
+        "- one",
+        "- two",
+        "",
+        "## Results",
+        "",
+        "The seal strength was measured on eight pouches, in newtons, and each run was made once. " * 2,
+    ]
+    choose(page, "\n".join(written), "Notes.md")
+    page.click("details.review__document summary")
+    read = page.locator("#document-read")
+    assert read.is_visible()
+    assert page.is_hidden("#document")
+    assert read.locator("h4").inner_text() == "status"
+    assert page.evaluate("document.querySelectorAll('#status').length") == 1, "a heading takes no name of the page's"
+    assert page.evaluate("[...document.querySelectorAll('#document-read *')].every((each) => !each.attributes.length)")
+    assert read.locator("a, img, script").count() == 0, "no address to follow, no picture and no script"
+    said = "A link, <img src=x onerror=alert(1)> and <script>alert(2)</script>, on two lines."
+    assert read.locator("p").first.inner_text() == said, "what is not Markdown is shown as it is typed"
+    assert read.locator("h5").inner_text() == "Results"
+    assert read.locator("th, td").all_inner_texts() == ["Run", "Strength", "1", "20.4"]
+    assert read.locator("li").all_inner_texts() == ["one", "two"]
+
+    choose(page, "\n".join(written), "Notes.txt")
+    assert page.is_hidden("#document-read"), "any other file is shown as its text was read"
+    assert page.inner_html("#document-read") == ""
+    assert page.text_content("#document").split() == " ".join(written).split()
 
 
 #: What the page adds when the relay gave the address its review back.
