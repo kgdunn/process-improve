@@ -483,6 +483,18 @@ def test_the_page_has_every_section_and_both_checks() -> None:
     assert "Do not rely on the conclusions as written" in html
 
 
+def test_a_plan_is_drawn_in_the_words_of_a_plan() -> None:
+    """A plan has no main fit: its link opens the planned runs, and each factor shows its column in the calls."""
+    plan = EXAMPLE.parent / "milk-powder"
+    html = render.page((plan / "review.json").read_text(encoding="utf-8"), plan / "trace.jsonl", ROOT)
+    assert "The runs of the plan, as a study" in html
+    assert "main fit" not in html
+    assert "<th>Model</th>" in html
+    assert "<td>Atomizer speed</td><td><code>C</code></td>" in html
+    finished = render.page((EXAMPLE / "review.json").read_text(encoding="utf-8"), EXAMPLE / "trace.jsonl", ROOT)
+    assert "The runs and results of the main fit" in finished
+
+
 def test_text_from_a_document_is_escaped_in_the_page(review: dict) -> None:
     """Markup in any text of a review is shown as text, never run."""
     review["title"] = HOSTILE
