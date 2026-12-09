@@ -806,7 +806,9 @@ def journal(desk: SimpleNamespace) -> list[dict]:
 
 
 @pytest.mark.slow
-def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example) -> None:
+def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, monkeypatch) -> None:
+    # One review at a time: the page that is loaded again is told there is no room, and its own review holds it.
+    monkeypatch.setattr(pytest.importorskip("tests.deploy._relay").relay, "SESSIONS", 1)
     desk.model.script += asks(desk, example)
     choose(page, example["document"])
     sent = page.text_content("#document")
@@ -837,7 +839,33 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example) -> 
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
     assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
     assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
-    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    page.wait_for_selector("#own fieldset:enabled")  # the relay is asked again: the review's place is free
+    assert page.is_hidden("#own-closed")
+
+
+@pytest.mark.slow
+def test_a_copy_of_the_tab_leaves_the_review_to_the_tab_that_makes_it(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    held = page.evaluate("sessionStorage.getItem('second-opinion-running')")
+
+    copy = page.context.new_page()  # as the browser duplicates a tab: with what the first tab keeps
+    copy.add_init_script(f"sessionStorage.setItem('second-opinion-running', {json.dumps(held)})")
+    copy.goto(page.url)
+    copy.wait_for_selector("#own fieldset:enabled")
+    assert copy.evaluate(HELD) == json.loads(held), "it waits for the review's name, which the first tab holds"
+    copy.wait_for_function(f"{HELD} === null", timeout=10_000)
+    assert copy.is_hidden("#shown"), "it shows no review: it is a page like any other"
+    assert (len(desk.relay.sessions), len(desk.model.requests)) == (1, 2), "and it gave the relay nothing"
+    copy.close()
+
+    page.evaluate("window.__release()")
+    finished(page)
+    assert [line["ended"] for line in journal(desk) if "ended" in line] == ["passed"]
 
 
 @pytest.mark.slow

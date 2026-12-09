@@ -388,16 +388,12 @@ async function openDoor() {
   own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
   drawCounts();
   const how = door(own.info, location.search);
-  if (how === "closed") return;
-  const note = $("own-closed");
-  if (how === "full") {
-    note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
-    return;
-  }
-  note.hidden = true;
-  const fields = $("own").querySelector("fieldset");
-  fields.disabled = own.running; // a review that this tab carries on with holds the form until it ends
-  fields.removeAttribute("aria-describedby");
+  const [note, fields] = [$("own-closed"), $("own").querySelector("fieldset")];
+  if (how === "full") note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
+  note.hidden = how === "open";
+  fields.disabled = how !== "open" || own.running; // a review that this tab carries on with holds the form until it ends
+  if (how === "open") fields.removeAttribute("aria-describedby");
+  else fields.setAttribute("aria-describedby", note.id);
 }
 
 /** A file's bytes as base64, which is how they cross into Python. */
@@ -549,20 +545,38 @@ function remembered() {
  * loses the relay's answer. The browser lets go of the screen when the tab is hidden, so it is asked again when
  * the tab is back.
  */
-let screenOn = null;
-async function keepAwake() {
-  try {
-    if (own.running && document.visibilityState === "visible") screenOn = await navigator.wakeLock?.request("screen");
-    if (!own.running) {
-      // also a review that ended while the browser was still being asked: the screen is let go of all the same
-      await screenOn?.release();
-      screenOn = null;
-    }
-  } catch {
-    screenOn = null; // the browser said no (a low battery, or no permission): the review runs all the same
-  }
+let screenOn = Promise.resolve(null); // the browser's hold on the screen, or none: it changes one step at a time
+function keepAwake() {
+  screenOn = screenOn
+    .then(async (held) => {
+      const wanted = own.running && document.visibilityState === "visible";
+      if (wanted) return held && !held.released ? held : navigator.wakeLock?.request("screen");
+      await held?.release();
+      return null;
+    })
+    .catch(() => null); // the browser said no (a low battery, or no permission): the review runs all the same
 }
 document.addEventListener("visibilitychange", keepAwake);
+
+/** How long a tab waits for a review's name before it takes the review to be another tab's, in ms. */
+const TAB_MS = 3000;
+
+/**
+ * Make a review in one tab. A tab that is duplicated takes a copy of what `remember` kept, and two tabs that gave
+ * the relay the same review's turns would end it for both when one fell behind. So a tab holds the review's name
+ * while it makes it (Web Locks). A tab that was loaded again is given the name as soon as its old page is gone. A
+ * copy is not, since the tab it was copied from holds it: it keeps nothing, and is a page like any other. A
+ * browser without such locks makes the review all the same.
+ */
+async function alone(session, work) {
+  if (!navigator.locks || !AbortSignal.timeout) return work();
+  try {
+    return await navigator.locks.request(`${RUNNING}:${session}`, { signal: AbortSignal.timeout(TAB_MS) }, work);
+  } catch (err) {
+    if (!["TimeoutError", "AbortError"].includes(err.name)) throw err;
+    return forget();
+  }
+}
 
 /** What the page adds when the relay gave the address its review back. */
 const GIVEN_BACK = "This one does not count as your review of today: ask for a new code, and send the report again.";
@@ -602,7 +616,7 @@ async function carry(first, body = null) {
   tell("own-said", "");
   Object.assign(own, { running: false });
   keepAwake();
-  fields.disabled = door(own.info, location.search) !== "open"; // as the form was when the page asked the relay
+  await openDoor(); // the relay is asked again: this review held a place, and the day may have no room left
 }
 
 /** Send the report's text to the relay, and carry its review to the end. */
@@ -631,18 +645,20 @@ async function review(event) {
   }
   $("code").value = ""; // a code is good for one review
   showOwn();
-  await carry(first);
+  await alone(first.session, () => carry(first));
 }
 
 /** Carry on with the review this tab was making when it was loaded again. */
 async function resume() {
   const held = remembered();
   if (!held || own.running) return;
-  Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
-  showOwn();
-  Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
-  draw();
-  await carry({ session: held.session, case: held.case }, held.body);
+  await alone(held.session, async () => {
+    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
+    showOwn();
+    Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
+    draw();
+    await carry({ session: held.session, case: held.case }, held.body);
+  });
 }
 
 /** A stored call as the page asks for it again: its id, its tool and its input, without what it gave before. */
