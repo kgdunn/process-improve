@@ -181,9 +181,7 @@ def _check_hard_to_change(req: _OptimalRequest) -> None:
     if both := sorted(set(hard) & set(very_hard)):
         raise ValueError(f"{both} are in hard_to_change and in very_hard_to_change; a factor is in one of them.")
     asked = {
-        "fixed_runs": req.fixed_runs is not None,
         "candidates": req.candidates is not None,
-        "constraints": bool(req.constraints),
         "n_blocks": bool(req.n_blocks and req.n_blocks > 1),
         "backend='pyoptex'": req.backend == "pyoptex",
     }
@@ -715,6 +713,9 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
     count is more than the model terms in its factors; of the counts that fit, the two nearest to
     each other are taken.
 
+    Either search keeps to ``constraints`` and keeps ``fixed_runs`` as the design's first runs: the
+    first subplots, or the first row from its first column on.
+
     Raises
     ------
     ValueError
@@ -723,12 +724,14 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
     """
     from process_improve.experiments import designs_split_plot as search  # noqa: PLC0415
     from process_improve.experiments.designs_utils import COLUMN_COL, ROW_COL, SUB_PLOT_COL  # noqa: PLC0415
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
 
     hard, very_hard = list(req.hard_to_change or []), list(req.very_hard_to_change or [])
     kind, added = ("strip-plot", (ROW_COL, COLUMN_COL)) if req.crossed else ("split-split-plot", (SUB_PLOT_COL,))
     if clash := [f.name for f in req.factors if f.name in added]:
         raise ValueError(f"A {kind} design adds the column(s) {list(added)}, so rename the factor(s) {clash}.")
     ratio = _WHOLE_PLOT_VARIANCE_RATIO
+    region = DesignRegion(req.factors, req.constraints) if req.constraints else None
     n_terms = {
         key: _n_model_parameters([f for f in req.factors if f.name in names], req.model_type)
         for key, names in (("hard", hard), ("very_hard", very_hard))
@@ -745,7 +748,9 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         nested = search.SplitSplitPlotLayout(
             tuple(very_hard), tuple(hard), tuple(zip(whole_plot.tolist(), subplot.tolist(), strict=True))
         )
-        options = search.SplitSplitPlotOptions(criterion, req.model_type, ratio, ratio)
+        options = search.SplitSplitPlotOptions(
+            criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs
+        )
         design, meta = search.split_split_plot_design(req.factors, nested, options, req.random_state)
     else:
         least = {key: count + 1 for key, count in n_terms.items()}
@@ -764,9 +769,10 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         n_rows, n_columns = min(grids, key=lambda grid: (abs(grid[0] - grid[1]), grid[0]))
         cells = tuple((row, column) for row in range(n_rows) for column in range(n_columns))
         crossed = search.StripPlotLayout(tuple(very_hard), tuple(hard), cells)
-        design, meta = search.strip_plot_design(
-            req.factors, crossed, search.StripPlotOptions(criterion, req.model_type, ratio, ratio), req.random_state
+        grid_options = search.StripPlotOptions(
+            criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs
         )
+        design, meta = search.strip_plot_design(req.factors, crossed, grid_options, req.random_state)
     return design, {**meta, "hard_to_change": hard, "very_hard_to_change": very_hard}
 
 

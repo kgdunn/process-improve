@@ -1446,7 +1446,13 @@ def generate_design(  # noqa: PLR0913
         ``hard_to_change`` factors once for each subplot inside it, and the other factors for
         each run. The design has ``WholePlot`` and ``SubPlot`` columns. Each of the two
         variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
-        and ``constraints``, ``fixed_runs``, ``candidates`` and blocks are refused.
+        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs, so they
+        fill the first subplots (or the first row) in order. A whole plot or subplot that holds
+        one keeps its settings for all its runs; in a strip-plot design, so do its row and its
+        column. The layout is chosen by rule from ``budget``, so fixed runs whose plots do not
+        fall together in it are refused: to add runs to a design with two kinds of plot, call
+        :func:`~process_improve.experiments.designs_split_plot.split_split_plot_design` or
+        :func:`~process_improve.experiments.designs_split_plot.strip_plot_design` with a layout that fits.
     crossed : bool
         ``True``, with ``hard_to_change`` and ``very_hard_to_change``, gives a strip-plot
         (two-way split-plot) design: the ``very_hard_to_change`` factors are set once for each

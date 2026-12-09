@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import zlib
 from pathlib import Path
@@ -492,21 +493,40 @@ def said_kept(page: Any) -> str:  # noqa: ANN401
     return " ".join(page.inner_text("#kept").split())
 
 
-def assert_the_case(folder: Path, example: dict, sent: str, made: list[dict]) -> None:
-    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address.
-
-    ``made`` is the calls as the page holds them. What a call gave is compared with that, and not with the stored
-    example: the last digits of a fit differ from one processor to the next, and the example was stored on one.
-    """
+def assert_the_case(folder: Path, example: dict, sent: str) -> None:
+    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address."""
     case = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
     assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
     assert case["report.txt"].split() == sent.split()
     trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
-    assert trace == made, "each call as it ran here"
-    asked = [(call["id"], call["tool"], call["input"]) for call in example["calls"]]
-    assert [(call["id"], call["tool"], call["input"]) for call in trace] == asked, "and they are the example's calls"
+    ran, stored = (
+        dict(leaves([(c["id"], c["tool"], c["input"], c["output"]) for c in calls]))
+        for calls in (trace, example["calls"])
+    )
+    assert ran.keys() == stored.keys()
+    # The calls ran here, and the example's on another machine: a fit's last digits follow the processor (6 or
+    # 5.9999999999999964), so the numbers agree to 1e-9 and everything else exactly.
+    assert [path for path, value in stored.items() if not agree(ran[path], value)] == []
     assert json.loads(case["review.json"]) == example["review"]
     assert READER not in "".join(case.values())
+
+
+def leaves(value: object, path: tuple = ()) -> Iterator[tuple[tuple, object]]:
+    """Yield each value inside nested lists, tuples and dicts with the path to it; an empty one is a value."""
+    if isinstance(value, dict) and value:
+        for key, inner in value.items():
+            yield from leaves(inner, (*path, key))
+    elif isinstance(value, (list, tuple)) and value:
+        for index, inner in enumerate(value):
+            yield from leaves(inner, (*path, index))
+    else:
+        yield path, value
+
+
+def agree(ran: object, stored: object) -> bool:
+    """Say whether two values agree: numbers to 1e-9 of their size, anything else exactly."""
+    numbers = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in (ran, stored))
+    return math.isclose(ran, stored, rel_tol=1e-9, abs_tol=1e-12) if numbers else ran == stored
 
 
 def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
@@ -580,7 +600,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
 
     assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
-    assert_the_case(desk.relay.cases / name, example, sent, page.evaluate("window.__review.state.calls"))
+    assert_the_case(desk.relay.cases / name, example, sent)
 
 
 #: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
