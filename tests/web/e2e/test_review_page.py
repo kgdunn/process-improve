@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import zlib
 from pathlib import Path
@@ -471,10 +472,34 @@ def assert_the_case(folder: Path, example: dict, sent: str) -> None:
     assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
     assert case["report.txt"].split() == sent.split()
     trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
-    stored = [(call["id"], call["tool"], call["input"], call["output"]) for call in example["calls"]]
-    assert [(call["id"], call["tool"], call["input"], call["output"]) for call in trace] == stored
+    ran, stored = (
+        dict(leaves([(c["id"], c["tool"], c["input"], c["output"]) for c in calls]))
+        for calls in (trace, example["calls"])
+    )
+    assert ran.keys() == stored.keys()
+    # The calls ran here, and the example's on another machine: a fit's last digits follow the processor (6 or
+    # 5.9999999999999964), so the numbers agree to 1e-9 and everything else exactly.
+    assert [path for path, value in stored.items() if not agree(ran[path], value)] == []
     assert json.loads(case["review.json"]) == example["review"]
     assert READER not in "".join(case.values())
+
+
+def leaves(value: object, path: tuple = ()) -> Iterator[tuple[tuple, object]]:
+    """Yield each value inside nested lists, tuples and dicts with the path to it; an empty one is a value."""
+    if isinstance(value, dict) and value:
+        for key, inner in value.items():
+            yield from leaves(inner, (*path, key))
+    elif isinstance(value, (list, tuple)) and value:
+        for index, inner in enumerate(value):
+            yield from leaves(inner, (*path, index))
+    else:
+        yield path, value
+
+
+def agree(ran: object, stored: object) -> bool:
+    """Say whether two values agree: numbers to 1e-9 of their size, anything else exactly."""
+    numbers = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in (ran, stored))
+    return math.isclose(ran, stored, rel_tol=1e-9, abs_tol=1e-12) if numbers else ran == stored
 
 
 def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
