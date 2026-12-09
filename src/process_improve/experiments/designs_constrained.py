@@ -2048,14 +2048,21 @@ def _blocks_in_exchange(opts: ConstrainedOptions, criterion: Criterion) -> bool:
 
 
 def _blocked_search(
-    pool: CandidatePool, f_fixed: np.ndarray, criterion: Criterion, n_blocks: int, budget: int
+    pool: CandidatePool,
+    f_fixed: np.ndarray,
+    prior: np.ndarray,
+    criterion: Criterion,
+    n_blocks: int,
+    budget: int,
 ) -> tuple[CandidatePool, np.ndarray, Criterion, int]:
     """Set the exchange up for a design run in ``n_blocks`` blocks: return its pool, fixed rows, criterion and budget.
 
     The fixed runs, already made, are a block of their own, the first; the free runs
     fill the others in near-equal parts. Each block the free runs fill gets a copy of
     the candidates, with that block's columns (:func:`block_columns`) and its index as
-    one more categorical column, which the polish never moves.
+    one more categorical column, which the polish never moves. The ``prior`` rows, one
+    imagined run per potential term (see :func:`_potential_columns`), join the fixed
+    rows with no block: they are information, not runs, so they fill no block.
 
     Raises
     ------
@@ -2065,14 +2072,19 @@ def _blocked_search(
     """
     n_fixed = len(f_fixed)
     free_blocks = np.arange(1 if n_fixed else 0, n_blocks)
-    f_fixed = np.hstack([f_fixed, block_columns(np.zeros(n_fixed, dtype=int), n_blocks)])
+    f_fixed = np.vstack(
+        [
+            np.hstack([f_fixed, block_columns(np.zeros(n_fixed, dtype=int), n_blocks)]),
+            np.hstack([prior, np.zeros((len(prior), n_blocks - 1))]),
+        ]
+    )
     n_parameters = pool.rows.shape[1] + n_blocks - 1
-    needed = n_fixed + n_parameters - (int(np.linalg.matrix_rank(f_fixed)) if n_fixed else 0)
+    needed = n_fixed + n_parameters - (int(np.linalg.matrix_rank(f_fixed)) if len(f_fixed) else 0)
     if budget < needed:
         raise ValueError(
             f"Running the design in {n_blocks} blocks adds {n_blocks - 1} block effect(s) to the model's "
-            f"{pool.rows.shape[1]} coefficients, so it needs at least {needed} runs, more than budget={budget}. "
-            f"Use budget >= {needed} or fewer blocks."
+            f"{pool.rows.shape[1] - len(prior)} coefficients, so it needs at least {needed} runs, more than "
+            f"budget={budget}. Use budget >= {needed} or fewer blocks."
         )
     if budget - n_fixed < 2 * len(free_blocks):
         raise ValueError(
@@ -2261,14 +2273,13 @@ def _with_potential_terms(opts: ConstrainedOptions) -> ConstrainedOptions:
     ------
     ValueError
         If the potential terms are not beyond the model, ``tau`` is not positive, or the
-        request is not a D-optimal design without blocks.
+        request is not a D-optimal design.
     """
     if opts.potential_terms is None:
         return opts
-    if opts.criterion != "d_optimal" or (opts.n_blocks or 1) > 1:
+    if opts.criterion != "d_optimal":
         raise ValueError(
-            "potential_terms give a Bayesian D-optimal design: use design_type='d_optimal', without blocks "
-            f"(got {opts.criterion!r} and n_blocks={opts.n_blocks!r})."
+            f"potential_terms give a Bayesian D-optimal design: use design_type='d_optimal' (got {opts.criterion!r})."
         )
     if isinstance(opts.tau, bool) or not isinstance(opts.tau, Real) or not 0 < opts.tau < np.inf:
         raise ValueError(f"tau must be a positive number; got {opts.tau!r}.")
@@ -2605,16 +2616,16 @@ def constrained_optimal_design(
     criterion = make_criterion(opts.criterion, p, region_rows, f_cand)
     pool = CandidatePool(coded, cats, f_cand, _polish_lattice(region, opts, counts))
     block_labels = None
+    prior = np.eye(p)[potential] / opts.tau
     if _blocks_in_exchange(opts, criterion):
         n_blocks = int(opts.n_blocks)  # type: ignore[arg-type]
-        search, search_fixed, criterion, budget = _blocked_search(pool, f_fixed, criterion, n_blocks, budget)
+        search, search_fixed, criterion, budget = _blocked_search(pool, f_fixed, prior, criterion, n_blocks, budget)
         rows, chosen, chosen_cats, value = select_runs(search, budget - n_fixed, search_fixed, rng, criterion)
         block_labels = np.concatenate([np.zeros(n_fixed, dtype=int), chosen_cats[:, -1]])
         rows, chosen_cats = (None if rows is None else rows % len(f_cand)), chosen_cats[:, :-1]
         value = _adjusted_for_blocks(criterion, value, block_labels, n_blocks)
     else:
-        known = np.vstack([f_fixed, np.eye(p)[potential] / opts.tau])
-        found = select_runs(pool, budget - n_fixed, known, rng, criterion)
+        found = select_runs(pool, budget - n_fixed, np.vstack([f_fixed, prior]), rng, criterion)
         rows, chosen, chosen_cats, value = _orthogonal_if_better(region, opts, criterion, found)
     design_rows = np.vstack([f_fixed, model_matrix(region, chosen, chosen_cats, model_type)])[:, ~potential]
     if len(chosen) != budget - n_fixed or np.linalg.matrix_rank(design_rows) < design_rows.shape[1]:

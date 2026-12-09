@@ -658,9 +658,10 @@ potential terms are less likely to matter, and near 0 the design is the D-optima
 the primary model. ``metadata["log_det_posterior_precision"]`` is the value reached, and
 ``metadata["potential_terms"]`` lists the terms.
 
-Constraints, a candidate set, categorical factors and ``fixed_runs`` work as for any
-D-optimal design. Blocks, ``hard_to_change`` and mixture components are refused with
-``potential_terms``.
+Constraints, a candidate set, categorical factors, ``fixed_runs`` and ``n_blocks`` work as for
+any D-optimal design. The block effects are primary terms, with a flat prior, and the value
+reached is then for the factor effects adjusted for the blocks. ``hard_to_change`` and mixture
+components are refused with ``potential_terms``.
 
 DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to
 reduce dependence on an assumed model. *Technometrics*, 36(1), 37-47.
