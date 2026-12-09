@@ -970,6 +970,11 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda ex: {**ex["held"], "builds_on": [{"id": "round-1", "sha256": "not a digest"}]},
         "The page sent a study this one builds on that this page did not write.",
     ),
+    "a workbook whose procedure is not text": (  # edited by hand: the procedure is checked as data
+        "api_read_workbook",
+        _workbook(_stored(procedure=7)),
+        "The procedure is not text of at most 2,000 characters.",
+    ),
     "a workbook of a round built on a study with no name": (  # edited by hand: the round before is checked as data
         "api_read_workbook",
         _workbook(_stored(builds_on=[{"id": ""}])),

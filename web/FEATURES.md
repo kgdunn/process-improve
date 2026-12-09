@@ -280,8 +280,8 @@ Also:
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
   - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
-    whoever makes the runs. A locker has the procedure it was shared with, and the workbook
-    does not carry one.
+    whoever makes the runs. The workbook has it on a sheet of its own and reads it back. A
+    locker has the procedure it was shared with.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a
