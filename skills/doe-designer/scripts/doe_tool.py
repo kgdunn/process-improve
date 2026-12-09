@@ -133,9 +133,14 @@ def cmd_call(args: argparse.Namespace) -> int:
     if args.tool not in known:
         sys.exit(f"Unknown tool {args.tool!r}.\nAvailable: {', '.join(sorted(known))}")
 
+    from process_improve.tool_safety import ToolSafetyError  # the registry loaded, so this does too
+
     payload = _read_input(args.input)
     try:
         result = execute_tool_call(args.tool, payload)
+    except ToolSafetyError as exc:  # an input or a result beyond a limit: the error says which, as JSON
+        _emit(exc.to_dict(), args.output)
+        return EXIT_TOOL_ERROR
     except (ValueError, TypeError) as exc:
         # Pydantic validation failures land here. The message names the field,
         # so pass it through verbatim rather than paraphrasing it.

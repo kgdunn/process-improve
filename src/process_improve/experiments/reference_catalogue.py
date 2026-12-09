@@ -91,6 +91,7 @@ from process_improve.experiments.designs_response_surface import (
     ccd_center_points,
     optimum_spread,
 )
+from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
@@ -99,6 +100,7 @@ from process_improve.experiments.marginal_means import marginal_means_prediction
 from process_improve.experiments.multistratum import multistratum_anova
 from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
+from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses
 from process_improve.experiments.projections import evaluate_projections
 from process_improve.experiments.pseudocomponents import u_simplex_check
@@ -107,6 +109,7 @@ from process_improve.experiments.random_effects import fixed_columns as _fixed_c
 from process_improve.experiments.run_order import run_order_trends
 from process_improve.experiments.separating import constraint_through_cuts
 from process_improve.experiments.sequential import steepest_path
+from process_improve.experiments.surface_checks import fit_canonical_form
 from process_improve.experiments.three_level_components import interaction_components
 from process_improve.experiments.trade_off import minimum_aberration_generators
 from process_improve.experiments.variance_dispersion import variance_dispersion
@@ -2208,6 +2211,24 @@ def _design_measure(experiment: dict, check: dict) -> float:
     return float("nan") if found is None else float(found)
 
 
+def _optimal_measure(_experiment: dict, check: dict) -> float:
+    """Return a number of the D-optimal design measure over a grid of candidates (:func:`optimal_measure`).
+
+    ``check["levels"]`` gives each factor's candidate levels in coded units and ``check["model"]`` the model
+    (``"quadratic"`` by default). With ``check["at"]``, a setting, the number is the fraction of the measure there;
+    otherwise ``check["key"]`` reads the result, ``"determinant"`` or ``"max_variance"``. ``"percent": true``
+    returns the number times 100.
+    """
+    result = optimal_measure(check["levels"], check.get("model", "quadratic"))
+    if check.get("at"):
+        points = result["support_points"]
+        at = (points[list(check["at"])] == pd.Series(check["at"])).all(axis=1)
+        found = float(points.loc[at, "fraction"].sum()) if at.any() else float("nan")  # as _design_measure
+    else:
+        found = _read(result, check["key"])
+    return 100 * found if check.get("percent") else found
+
+
 def _design_structure(experiment: dict, check: dict) -> float:
     """Return a count of what a design's runs are made of, as the library's ``design_structure`` gives it.
 
@@ -2633,6 +2654,21 @@ def _tukey(experiment: dict, check: dict) -> float:
             "p": pair["p_value"],
         }[check["key"]]
     )
+
+
+def _canonical_fit(experiment: dict, check: dict) -> float:
+    """Return a number of the canonical form of a ridge fitted to the runs directly, by :func:`fit_canonical_form`.
+
+    ``check["curved_axes"]`` (default 1) and ``check["rising"]`` (default false) say which form, as that function
+    takes them; the factors are the entry's own, and a ``Block`` among them gives each block a level of its own.
+    ``check["key"]`` is a dot-separated path into the result, such as ``"axes.0.constant"`` or ``"anova.remainder.f"``.
+    """
+    settings, responses = _coded_runs(experiment, check.get("runs"))
+    response = check.get("response") or responses.columns[0]
+    table = settings.assign(**{response: responses[response].to_numpy(dtype=float)})
+    factors = [name for name in settings.columns if name != BLOCK_COL]
+    found = fit_canonical_form(table, response, factors, check.get("curved_axes", 1), rising=check.get("rising", False))
+    return _read(found, check["key"])
 
 
 def _nonadditivity(experiment: dict, check: dict) -> float:
@@ -3536,6 +3572,7 @@ def _connecting_letters(experiment: dict, check: dict, printed: str) -> tuple[st
 
 _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "axial_blend": _axial_blend,
+    "canonical_fit": _canonical_fit,
     "blocks_orthogonal": _blocks_orthogonal,
     "capability": _capability,
     "desirability": _desirability,
@@ -3560,6 +3597,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "design_property": lambda _e, c: _design_property(c),
     "design_metric": _design_metric,
     "design_measure": _design_measure,
+    "optimal_measure": _optimal_measure,
     "design_structure": _design_structure,
     "projections": _projections,
     "library_value": lambda _e, c: _library_value(c),

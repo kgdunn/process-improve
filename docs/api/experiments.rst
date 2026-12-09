@@ -20,6 +20,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_response_surface
    :members: dispatch_ccd, orthogonal_alpha, blocking_alpha, ccd_center_points, blocking_center_points, all_bias_distance, all_bias_ccd, optimum_spread, dispatch_box_behnken, dispatch_dsd, dsd_conference_order, dsd_run_count
 
+.. automodule:: process_improve.experiments.designs_doehlert
+   :members: doehlert_shell, dispatch_doehlert, move_doehlert, add_doehlert_factor
+
 .. automodule:: process_improve.experiments.designs_optimal
    :members: dispatch_d_optimal, dispatch_i_optimal, dispatch_a_optimal
 
@@ -39,7 +42,7 @@ Designed Experiments
    :members: msa_design
 
 .. automodule:: process_improve.experiments.designs_nonlinear
-   :members: nonlinear_design
+   :members: fit_nonlinear, nonlinear_design
 
 .. automodule:: process_improve.experiments.designs_life_test
    :members: accelerated_life_test_plan, evaluate_life_test_plan
@@ -61,6 +64,9 @@ Designed Experiments
 
 .. automodule:: process_improve.experiments.designs_alias
    :members: alias_optimal_design, AliasOptions
+
+.. automodule:: process_improve.experiments.optimal_measures
+   :members: optimal_measure
 
 .. automodule:: process_improve.experiments.region
    :members: DesignRegion

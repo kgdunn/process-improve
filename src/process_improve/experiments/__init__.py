@@ -35,9 +35,10 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
     from process_improve.experiments.designs_cost_aware import cost_aware_design
+    from process_improve.experiments.designs_doehlert import add_doehlert_factor, move_doehlert
     from process_improve.experiments.designs_factorial import full_factorial
     from process_improve.experiments.designs_life_test import accelerated_life_test_plan, evaluate_life_test_plan
-    from process_improve.experiments.designs_nonlinear import nonlinear_design
+    from process_improve.experiments.designs_nonlinear import fit_nonlinear, nonlinear_design
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
     from process_improve.experiments.designs_screening import defining_relation
@@ -76,6 +77,7 @@ if TYPE_CHECKING:
         omars_minimum_runs,
         omars_trade_off_table,
     )
+    from process_improve.experiments.optimal_measures import optimal_measure
     from process_improve.experiments.optimization import feasible_region, optimize_responses
     from process_improve.experiments.projections import evaluate_projections
     from process_improve.experiments.pseudocomponents import (
@@ -115,6 +117,7 @@ if TYPE_CHECKING:
         supplement,
     )
     from process_improve.experiments.surface_checks import (
+        fit_canonical_form,
         pooled_pure_error,
         stationary_point_region,
         third_order_contrasts,
@@ -142,7 +145,7 @@ _WHERE = {
     "designs_cost_aware": ("cost_aware_design",),
     "designs_factorial": ("full_factorial",),
     "designs_life_test": ("accelerated_life_test_plan", "evaluate_life_test_plan"),
-    "designs_nonlinear": ("nonlinear_design",),
+    "designs_nonlinear": ("fit_nonlinear", "nonlinear_design"),
     "designs_omars": ("is_omars", "omars_properties"),
     "designs_omars_ilp": ("generate_omars",),
     "designs_screening": ("defining_relation",),
@@ -157,6 +160,7 @@ _WHERE = {
     "effect_estimates": ("aberrant_run", "lenth", "normal_plot_line"),
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
+    "designs_doehlert": ("add_doehlert_factor", "move_doehlert"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
@@ -181,6 +185,7 @@ _WHERE = {
         "omars_trade_off_table",
         "OmarsTradeOffTableEntry",
     ),
+    "optimal_measures": ("optimal_measure",),
     "optimization": ("feasible_region", "optimize_responses"),
     "projections": ("evaluate_projections",),
     "pseudocomponents": ("from_pseudocomponents", "to_pseudocomponents", "u_simplex_check"),
@@ -199,7 +204,7 @@ _WHERE = {
     "simulations": ("grocery", "manufacture", "popcorn"),
     "strategy": ("recommend_strategy",),
     "structures": ("c", "Column", "expand_grid", "Expt", "gather", "supplement"),
-    "surface_checks": ("pooled_pure_error", "stationary_point_region", "third_order_contrasts"),
+    "surface_checks": ("fit_canonical_form", "pooled_pure_error", "stationary_point_region", "third_order_contrasts"),
     "three_level_components": ("interaction_components",),
     "trade_off": ("get_trade_off_table_entry", "trade_off_table", "TradeOffTableEntry"),
     "true_process": ("TrueProcess",),
@@ -278,6 +283,7 @@ __all__ = [
     "TrueProcess",
     "aberrant_run",
     "accelerated_life_test_plan",
+    "add_doehlert_factor",
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
@@ -310,7 +316,9 @@ __all__ = [
     "failing_combinations",
     "feasible_region",
     "fit_across_blocks",
+    "fit_canonical_form",
     "fit_gaussian_process",
+    "fit_nonlinear",
     "from_pseudocomponents",
     "full_factorial",
     "gather",
@@ -330,6 +338,7 @@ __all__ = [
     "manufacture",
     "marginal_means_prediction",
     "moment_aberration",
+    "move_doehlert",
     "msa_design",
     "multistratum_anova",
     "next_design",
@@ -339,6 +348,7 @@ __all__ = [
     "omars_minimum_runs",
     "omars_properties",
     "omars_trade_off_table",
+    "optimal_measure",
     "optimize_responses",
     "pooled_pure_error",
     "popcorn",

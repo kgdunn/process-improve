@@ -47,7 +47,7 @@ from process_improve.experiments._analyses._shared import (
     with_prior_sigma,
 )
 from process_improve.experiments._analyses.aliasing import alias_chains_of, chain_reduced_fit
-from process_improve.experiments._analyses.box_cox import _run_box_cox
+from process_improve.experiments._analyses.box_cox import _run_box_cox, check_alpha
 from process_improve.experiments._analyses.curvature import _run_curvature_test
 from process_improve.experiments._analyses.diagnostics import _run_residual_diagnostics
 from process_improve.experiments._analyses.glm import INFORMATIONS, GlmSpec, check_glm_options, run_glm
@@ -1667,7 +1667,7 @@ def analyze_experiment(  # noqa: PLR0913
         available = sorted(_ANALYSIS_REGISTRY.keys())
         raise ValueError(f"Unknown analysis_type(s): {unknown}. Available: {available}")
     glm = {"family": family, "link": link, "trials": trials, "dispersion": dispersion, "information": information}
-    _check_options(df_method, sigma)
+    _check_options(df_method, sigma, significance_level)
     whole_plot_cols, trials_col = _side_columns(df, whole_plot, types, transform, glm)
 
     _NON_FACTOR_COLS = {response_col, "RunOrder", BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col}
@@ -1810,8 +1810,9 @@ def _with_model_note(summary: dict[str, Any], model_note: str | None) -> dict[st
     return summary | ({"model_note": " ".join(notes)} if notes else {})
 
 
-def _check_options(df_method: str, sigma: float | None) -> None:
-    """Raise ``ValueError`` for a degrees-of-freedom method the split-plot analysis does not offer, or a bad sigma."""
+def _check_options(df_method: str, sigma: float | None, significance_level: float) -> None:
+    """Raise ``ValueError`` for a split-plot df method not offered, a bad sigma, or a level not between 0 and 1."""
+    check_alpha(significance_level)
     if df_method not in DF_METHODS:
         raise ValueError(f"df_method must be one of {', '.join(map(repr, DF_METHODS))}; got {df_method!r}.")
     if sigma is not None and not (

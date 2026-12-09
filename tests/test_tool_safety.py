@@ -33,12 +33,13 @@ import numpy as np
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from process_improve.config import settings
+from process_improve.config import ENV_VAR_NAMES, settings
 from process_improve.tool_safety import (
     _DEFAULT_MP_CONTEXT,
     ToolInputInvalidError,
     ToolInputTooLargeError,
     ToolMemoryExceededError,
+    ToolResultTooLargeError,
     ToolSafetyError,
     ToolTimeoutError,
     _apply_memory_limit,
@@ -53,7 +54,7 @@ from process_improve.tool_safety import (
     shutdown_pool,
     validate_input,
 )
-from process_improve.tool_spec import _TOOL_REGISTRY, tool_spec
+from process_improve.tool_spec import _TOOL_REGISTRY, _check_result_size, execute_tool_call, tool_spec
 
 # Subprocess tests in this file register @tool_spec tools inline; those
 # registrations only survive into the worker when the pool is forked.
@@ -458,6 +459,20 @@ class TestSafeExecuteToolCall:
         # references the extra-forbidden discriminator and the offending key.
         with pytest.raises(ToolInputInvalidError, match="extra_forbidden"):
             safe_execute_tool_call("_safety_test_echo", {"value": 1, "rogue": 2}, timeout=10)
+
+    @_skip_if_not_linux
+    def test_a_result_over_the_limit_is_refused_in_the_worker(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The worker refuses it, and the error comes back whole across the process boundary (#1682)."""
+        monkeypatch.setenv(ENV_VAR_NAMES["max_result_chars"], "5")
+        settings.reload()
+        try:
+            with pytest.raises(ToolResultTooLargeError) as exc_info:
+                safe_execute_tool_call("_safety_test_echo", {"value": 42}, timeout=10)
+        finally:
+            monkeypatch.undo()
+            settings.reload()
+        assert exc_info.value.to_dict()["error"] == "result_too_large"
+        assert exc_info.value.details == {"tool_name": "_safety_test_echo", "size": 14, "max_result_chars": 5}
 
     @_skip_if_not_linux
     def test_timeout_raises_structured_error(self) -> None:
@@ -958,7 +973,7 @@ class TestSafeExecuteWithAnInProcessExecutor:
                 executor=executor,  # type: ignore[arg-type]
             )
         assert exc_info.value.details["tool_name"] == "_safety_test_echo"
-        assert executor.submitted == [(_worker_run, "_safety_test_echo", {"value": 1})]
+        assert executor.submitted == [(_worker_run, "_safety_test_echo", {"value": 1}, settings.max_result_chars)]
         assert executor.shutdowns == []
 
     def test_the_default_path_builds_and_tears_down_a_private_pool(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1024,3 +1039,39 @@ class TestSafeExecuteWithAnInProcessExecutor:
         assert [task[0] for task in pool.submitted] == [ts._worker_ready]
         assert terminated == [pool]
         assert pool.shutdowns == [{"wait": False, "cancel_futures": True}]
+
+
+class TestResultLimit:
+    """``execute_tool_call`` refuses a result longer than ``settings.max_result_chars`` (#1682)."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_settings(self) -> None:
+        settings.reload()
+        yield
+        settings.reload()
+
+    def test_a_result_at_the_limit_is_returned(self) -> None:
+        settings.max_result_chars = len('{"value":42.0}')
+        assert execute_tool_call("_safety_test_echo", {"value": 42}) == {"value": 42}
+
+    def test_a_result_one_character_over_the_limit_is_refused(self) -> None:
+        settings.max_result_chars = len('{"value":42.0}') - 1
+        with pytest.raises(ToolResultTooLargeError, match=r"max_result_chars=13\. Ask for less") as exc_info:
+            execute_tool_call("_safety_test_echo", {"value": 42})
+        assert exc_info.value.details == {"tool_name": "_safety_test_echo", "size": 14, "max_result_chars": 13}
+
+    def test_the_worker_takes_the_caller_s_limit(self) -> None:
+        """A spawned worker reads only the environment, so the parent passes its limit (#1713)."""
+        with pytest.raises(ToolResultTooLargeError):
+            _worker_run("_safety_test_echo", {"value": 42}, 5)
+        assert settings.max_result_chars == 5
+
+    def test_a_result_that_is_not_json_is_left_to_the_caller(self) -> None:
+        settings.max_result_chars = 1
+        _check_result_size("any", {(1, 2): 3})  # a key that is not a string: not measured, not refused
+
+    @pytest.mark.slow
+    def test_the_default_holds_the_largest_full_factorial(self) -> None:
+        factors = [{"name": f"factor_number_{i:02d}_abcd", "low": 100.5, "high": 205.25} for i in range(15)]
+        result = execute_tool_call("generate_design", {"factors": factors, "design_type": "full_factorial"})
+        assert result["n_runs"] == 2**15 + 3

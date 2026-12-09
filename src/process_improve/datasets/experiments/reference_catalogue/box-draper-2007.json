@@ -59296,7 +59296,7 @@
    "responses": [],
    "design": {
     "type": "D/G-optimal measure design",
-    "details": "second-order model on the square region RO with vertices (±1, ±1); the share of the runs at the vertices, the midpoints of the edges and the centre",
+    "details": "second-order model on the square region RO with vertices (±1, ±1); the fraction of the runs at the vertices, the midpoints of the edges and the centre",
     "treatment_factors": 2
    },
    "runs": {
@@ -59353,7 +59353,7 @@
      ]
     ],
     "coded": false,
-    "notes": "the book gives the measure in words (p. 475) and marks it at the support points of Figure 14.8b; the rows list the support points, vertices, edge midpoints and centre, with the share of the runs at each"
+    "notes": "the book gives the measure in words (p. 475) and marks it at the support points of Figure 14.8b; the rows list the support points, vertices, edge midpoints and centre, with the fraction of the runs at each"
    },
    "expected": [
     {
@@ -59366,8 +59366,25 @@
       "quote": "The design places 14.6% of the measure at each of the four vertices"
      },
      "check": {
-      "manual": "the share of a D/G-optimal measure design at a vertex; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": -1,
+       "time": -1
+      },
+      "percent": true,
+      "printed": "14.6"
      }
     },
     {
@@ -59380,8 +59397,25 @@
       "quote": "8.0% at each of the midpoints of the edges"
      },
      "check": {
-      "manual": "the share at an edge midpoint; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": 0,
+       "time": -1
+      },
+      "percent": true,
+      "printed": "8.0"
      }
     },
     {
@@ -59394,8 +59428,25 @@
       "quote": "and 9.6% at the origin"
      },
      "check": {
-      "manual": "the share at the centre; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "at": {
+       "temperature": 0,
+       "time": 0
+      },
+      "percent": true,
+      "printed": "9.6"
      }
     },
     {
@@ -59408,9 +59459,59 @@
       "quote": "the maximum value of nV(y-hat_x)/σ^2 was p, and this value was actually attained"
      },
      "check": {
-      "manual": "the Kiefer-Wolfowitz equivalence, max nV/σ^2 = p = 6 at every support point of the measure; the library has no continuous (approximate) design measures, only exact designs of N runs, so no variance function of a measure",
-      "cause": "library_gap"
-     }
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1.0,
+        -0.9,
+        -0.8,
+        -0.7,
+        -0.6,
+        -0.5,
+        -0.4,
+        -0.3,
+        -0.2,
+        -0.1,
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
+       ],
+       "time": [
+        -1.0,
+        -0.9,
+        -0.8,
+        -0.7,
+        -0.6,
+        -0.5,
+        -0.4,
+        -0.3,
+        -0.2,
+        -0.1,
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
+       ]
+      },
+      "key": "max_variance",
+      "printed": "6"
+     },
+     "analysis": "the Kiefer-Wolfowitz equivalence: over a grid of 21 levels a factor, the largest standardized prediction variance is p = 6, the number of terms of the second-order model, at the nine points of the measure; the measure is optimal over the whole square exactly when it is"
     },
     {
      "what": "information minima",
@@ -59422,8 +59523,8 @@
       "quote": "minima for I_x, each equal to 1/p, where p is the number of parameters"
      },
      "check": {
-      "manual": "the same equivalence read as I_x = 1/p at every support point, the centre among them; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "manual": "the same equivalence read as I_x = 1/p at every support point, the centre among them: the reciprocal of the largest prediction variance, p = 6, that is checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -59436,8 +59537,21 @@
       "quote": "as compared with a D value of 1.14 x 10^-2 for the D optimal design"
      },
      "check": {
-      "manual": "|M(ξ)|, the determinant of the measure's moment matrix for the second-order model; the library has no continuous (approximate) design measures, only exact designs of N runs",
-      "cause": "library_gap"
+      "kind": "optimal_measure",
+      "levels": {
+       "temperature": [
+        -1,
+        0,
+        1
+       ],
+       "time": [
+        -1,
+        0,
+        1
+       ]
+      },
+      "key": "determinant",
+      "printed": "1.14e-2"
      }
     },
     {
@@ -59681,8 +59795,8 @@
       "quote": "roughly approximating Fedorov's D/G optimal design"
      },
      "check": {
-      "manual": "how near the 13 runs come to the measure design; the library has no continuous (approximate) design measures, only exact designs of N runs, so there is no measure to compare them with",
-      "cause": "library_gap"
+      "manual": "a statement in words with no number: optimal_measure gives the 13 runs a D-efficiency of 0.998 against the measure",
+      "cause": "not_a_result"
      }
     }
    ]
@@ -201423,58 +201537,56 @@
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y0",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y0",
-       "printed": "> 0.000",
-       "disagreement": "convention: for y0 alone the library's 95% interval for λ is (-0.64, -0.19) (numpy's profile likelihood agrees), which excludes λ = 0; the book's 'reasonable for all four' is a judgment across the responses",
-       "cause": "method"
+       "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y3",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y3",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y6",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y6",
        "printed": "> 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.0",
+       "key": "intervals.chi2_residual.lambda_ci.0",
        "response": "y9",
        "printed": "< 0.000"
       },
       {
        "kind": "box_cox",
        "model": "x1 + x2 + x3 + x4 + x5 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2) + I(x5 ** 2) + x1:x2 + x1:x3 + x1:x4 + x1:x5 + x2:x3 + x2:x4 + x2:x5 + x3:x4 + x3:x5 + x4:x5",
-       "key": "lambda_ci.1",
+       "key": "intervals.chi2_residual.lambda_ci.1",
        "response": "y9",
        "printed": "> 0.000"
       }
@@ -206478,12 +206590,12 @@
       "quote": "χ²0.05(1)/νr = 3.84/23 = 0.167"
      },
      "check": {
-      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; the library's likelihood interval divides by the 27 runs instead, and its t interval uses (1 + t^2/23)",
+      "manual": "3.84/23, the chi-squared point over the 23 residual degrees of freedom: arithmetic; it is the library's chi2_residual interval, whose critical sum of squares is S_min exp(3.84/23), and whose limits are checked",
       "cause": "not_a_result"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_low",
      "term": "Box-Cox lower limit",
      "value": "-0.20",
      "where": {
@@ -206494,13 +206606,13 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "Read off Figure 8.9 to about 0.01: the book's rule (8.4.5), S_min exp(chi2(1)/nu_r) on the nu_r = 23 residual df, gives -0.194 and 0.076.",
+      "cause": "source_rounding"
      }
     },
     {
-     "what": "lambda",
+     "what": "lambda_ci_high",
      "term": "Box-Cox upper limit",
      "value": "0.08",
      "where": {
@@ -206511,9 +206623,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.183 and 0.065; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 23 residual df, gives -0.194 and 0.076, read off Figure 8.9 as about -0.20 and 0.08",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208216,9 +208326,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0"
      }
     },
     {
@@ -208234,9 +208342,7 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 12 runs, -2.05 and 0.38; the book's rule (8.4.5), ln S(lambda) - ln S(lambda_hat) = chi2(1)/nu_r on the nu_r = 8 residual df, gives -2.38 and 0.70, as printed",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1"
      }
     },
     {
@@ -208903,9 +209009,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.0",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.0",
+      "disagreement": "The book reads about -0.4 off its plot of seven values of S(lambda), but S(-0.4) = 7853 = 1.50 S_min, past its own critical value S_min exp(chi2(1)/17) = 1.25 S_min (rule 8.4.5); the rule gives -0.25 and 0.76.",
+      "cause": "source_error"
      }
     },
     {
@@ -208921,9 +209027,9 @@
      "check": {
       "kind": "box_cox",
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + x1:x2 + x1:x3 + x2:x3",
-      "key": "lambda_ci.1",
-      "disagreement": "convention: the library's 95% limits are S_min exp(chi2(1)/n) on the n = 27 runs, -0.16 and 0.62; the book's rule (8.4.5), chi2(1)/nu_r on nu_r = 17, gives -0.25 and 0.76, and the book reads about -0.4 and 0.75 off its plot of seven values (S(-0.4) = 7853 = 1.50 S_min, past both critical values)",
-      "cause": "method"
+      "key": "intervals.chi2_residual.lambda_ci.1",
+      "disagreement": "Read off a plot of seven values of S(lambda): the book's rule (8.4.5), on the nu_r = 17 residual df, gives 0.762.",
+      "cause": "source_rounding"
      }
     },
     {
@@ -221131,8 +221237,10 @@
       "quote": "ŷ = 59.93 - 3.76X², where X = 0.780x1 + 0.426x2 + 0.458x3 - 0.320. (11.3.13)"
      },
      "check": {
-      "manual": "a parameter of the canonical model (11.3.12b) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "stationary_response",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221145,8 +221253,8 @@
       "quote": "ŷ = 59.93 - 3.76X², where X = 0.780x1 + 0.426x2 + 0.458x3 - 0.320. (11.3.13)"
      },
      "check": {
-      "manual": "a parameter of the canonical model (11.3.12b) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "eigenvalues.0"
      }
     },
     {
@@ -221158,10 +221266,29 @@
       "source_kind": "math",
       "quote": "ŷ = 59.93 - 3.76X², where X = 0.780x1 + 0.426x2 + 0.458x3 - 0.320. (11.3.13)"
      },
-     "check": {
-      "manual": "a parameter of the canonical model (11.3.12b) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "canonical_fit",
+       "key": "axes.0.coefficients.x1",
+       "printed": "0.780",
+       "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+       "cause": "unexplained"
+      },
+      {
+       "kind": "canonical_fit",
+       "key": "axes.0.coefficients.x2",
+       "printed": "0.426",
+       "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+       "cause": "unexplained"
+      },
+      {
+       "kind": "canonical_fit",
+       "key": "axes.0.coefficients.x3",
+       "printed": "0.458",
+       "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+       "cause": "unexplained"
+      }
+     ]
     },
     {
      "what": "canonical fit",
@@ -221173,8 +221300,10 @@
       "quote": "ŷ = 59.93 - 3.76X², where X = 0.780x1 + 0.426x2 + 0.458x3 - 0.320. (11.3.13)"
      },
      "check": {
-      "manual": "a parameter of the canonical model (11.3.12b) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "axes.0.constant",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221187,8 +221316,10 @@
       "quote": "The residual sum of squares after fitting the canonical form (11.3.13) is 45.2."
      },
      "check": {
-      "manual": "the residual of the fit (11.3.13); the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.residual.sum_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221201,8 +221332,10 @@
       "quote": "Table 11.3 Canonical form after eliminating mean 355.7 4 88.92 27.53"
      },
      "check": {
-      "manual": "400.9 - 45.2; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.canonical_form.sum_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2. The total, 400.9, agrees.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221215,8 +221348,8 @@
       "quote": "Table 11.3 Canonical form ... 355.7 4 88.92 27.53"
      },
      "check": {
-      "manual": "the four parameters of (11.3.12b) besides the mean; a count",
-      "cause": "not_a_result"
+      "kind": "canonical_fit",
+      "key": "anova.canonical_form.df"
      }
     },
     {
@@ -221229,8 +221362,10 @@
       "quote": "Table 11.3 Canonical form ... 355.7 4 88.92 27.53"
      },
      "check": {
-      "manual": "355.7/4; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.canonical_form.mean_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221243,8 +221378,10 @@
       "quote": "Table 11.3 Canonical form ... 355.7 4 88.92 27.53"
      },
      "check": {
-      "manual": "88.92/3.23; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.canonical_form.f",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221306,8 +221443,10 @@
       "quote": "Table 11.3 Remainder 24.5 5 4.90"
      },
      "check": {
-      "manual": "380.2 - 355.7; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.remainder.sum_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2. The second-degree fit's 380.2 has its own entry, where least squares gives 380.285.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221320,8 +221459,10 @@
       "quote": "Table 11.3 Remainder 24.5 5 4.90"
      },
      "check": {
-      "manual": "24.5/5; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.remainder.mean_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221334,8 +221475,10 @@
       "quote": "Residual from nonlinear model ... 45.2 14 3.23"
      },
      "check": {
-      "manual": "the residual of the fit (11.3.13); the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.residual.sum_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -221348,8 +221491,10 @@
       "quote": "Residual from nonlinear model ... 45.2 14 3.23"
      },
      "check": {
-      "manual": "45.2/14; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "key": "anova.residual.mean_sq",
+      "disagreement": "Unexplained: least squares on the 19 runs as printed gives ŷS = 59.916, λ1 = -3.7593, direction cosines (0.7785, 0.4300, 0.4572) and constant -0.3220, with a residual sum of squares of 44.82; the book's own parameters (11.3.13) give 44.86 on these runs, and 44.71 on the exact second coding of (11.3.3), so no fit reproduces its 45.2.",
+      "cause": "unexplained"
      }
     },
     {
@@ -224264,8 +224409,11 @@
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
      "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "stationary_response",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+      "cause": "method"
      }
     },
     {
@@ -224278,8 +224426,9 @@
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
      "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "eigenvalues.0"
      }
     },
     {
@@ -224291,10 +224440,26 @@
       "source_kind": "math",
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
-     "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "axes.0.coefficients.x1",
+       "printed": "-0.612"
+      },
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "axes.0.coefficients.x2",
+       "printed": "0.104"
+      },
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "axes.0.coefficients.x3",
+       "printed": "0.784"
+      }
+     ]
     },
     {
      "what": "canonical fit",
@@ -224306,8 +224471,11 @@
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
      "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "axes.0.constant",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+      "cause": "method"
      }
     },
     {
@@ -224320,8 +224488,11 @@
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
      "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "slope",
+      "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+      "cause": "method"
      }
     },
     {
@@ -224333,10 +224504,32 @@
       "source_kind": "math",
       "quote": "ŷ = 54.07 - 10.812{-0.612x1 + 0.104x2 + 0.784x3 - 0.301}² + 6.923(0.683x1 + 0.597x2 + 0.420x3). (11.4.15)"
      },
-     "check": {
-      "manual": "a parameter of the seven-parameter canonical model (11.4.14) fitted by maximum likelihood; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "slope_direction.x1",
+       "printed": "0.683",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+       "cause": "method"
+      },
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "slope_direction.x2",
+       "printed": "0.597",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+       "cause": "method"
+      },
+      {
+       "kind": "canonical_fit",
+       "rising": true,
+       "key": "slope_direction.x3",
+       "printed": "0.420",
+       "disagreement": "Method: the book's form (11.4.14) has one parameter more than the runs determine, as moving α10 moves ŷS' and the slope's direction with no change in the fit. Holding α10 at -0.301, near the -0.3015 of (11.4.7), least squares gives 54.067, 6.9236 and (0.683, 0.597, 0.420), the book's 54.07, 6.923 and direction; the library takes the slope perpendicular to the curved axis, which gives α10 = -0.2925, ŷS' = 54.013, slope 6.921 and direction (0.667, 0.600, 0.441). Either way the residual sum of squares is 77.62 with the blocks fitted, and 106.45 without them.",
+       "cause": "method"
+      }
+     ]
     },
     {
      "what": "ss",
@@ -224348,8 +224541,11 @@
       "quote": "Table 11.6 Canonical form, after allowance for mean 2965.4 6 494.23"
      },
      "check": {
-      "manual": "the regression sum of squares of the fitted canonical form (11.4.15); the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.canonical_form.sum_sq",
+      "disagreement": "Rounding: the fit gives 2965.47, which the book cuts to one decimal; its parameters (11.4.15) give the same residual sum of squares, 77.62 with the blocks fitted.",
+      "cause": "source_rounding"
      }
     },
     {
@@ -224362,8 +224558,9 @@
       "quote": "Table 11.6 Canonical form ... 2965.4 6 494.23"
      },
      "check": {
-      "manual": "the six parameters of (11.4.14) besides the mean; a count",
-      "cause": "not_a_result"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.canonical_form.df"
      }
     },
     {
@@ -224376,8 +224573,11 @@
       "quote": "Table 11.6 Canonical form ... 2965.4 6 494.23"
      },
      "check": {
-      "manual": "2965.4/6; arithmetic on a number of the canonical fit; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.canonical_form.mean_sq",
+      "disagreement": "Rounding: 2965.4/6 from the sum of squares cut to one decimal; the fit gives 2965.47/6 = 494.245.",
+      "cause": "source_rounding"
      }
     },
     {
@@ -224390,8 +224590,11 @@
       "quote": "Table 11.6 Remainder 38.8 3 12.93 3.64"
      },
      "check": {
-      "manual": "3004.2 - 2965.4, the second-degree fit less the canonical one; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.remainder.sum_sq",
+      "disagreement": "Rounding: 3004.2 - 2965.4 from the two rounded sums of squares; the fits give 3004.12 - 2965.47 = 38.64.",
+      "cause": "source_rounding"
      }
     },
     {
@@ -224404,8 +224607,11 @@
       "quote": "Table 11.6 Remainder 38.8 3 12.93 3.64"
      },
      "check": {
-      "manual": "38.8/3; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.remainder.mean_sq",
+      "disagreement": "Rounding: 38.8/3 from the rounded remainder; the fits give 38.64/3 = 12.881.",
+      "cause": "source_rounding"
      }
     },
     {
@@ -224418,8 +224624,9 @@
       "quote": "Table 11.6 Remainder 38.8 3 12.93 3.64"
      },
      "check": {
-      "manual": "12.93/3.55; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "kind": "canonical_fit",
+      "rising": true,
+      "key": "anova.remainder.f"
      }
     },
     {
@@ -224543,7 +224750,7 @@
     },
     {
      "what": "ratio",
-     "term": "share explained by the canonical form",
+     "term": "fraction explained by the canonical form",
      "value": "0.9653",
      "where": {
       "page": 359,
@@ -224551,13 +224758,13 @@
       "quote": "a proportion 2965.4/3072 = 0.9653 of the variation"
      },
      "check": {
-      "manual": "arithmetic on 2965.4, a number of the canonical fit; the library has no direct (nonlinear least squares) fit of a canonical form",
-      "cause": "library_gap"
+      "manual": "2965.4/3072, arithmetic on two checked sums of squares; the fit gives 2965.47/3071.92 = 0.9653",
+      "cause": "not_a_result"
      }
     },
     {
      "what": "ratio",
-     "term": "share explained by the second-degree equation",
+     "term": "fraction explained by the second-degree equation",
      "value": "0.9779",
      "where": {
       "page": 359,

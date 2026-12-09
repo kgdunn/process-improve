@@ -73,7 +73,8 @@ In summary:
 - Tool inputs are validated against per-tool pydantic models
   (`extra="forbid"`), and the safe-execution path
   (`PROCESS_IMPROVE_MCP_SAFE_MODE=1`, and always on over the HTTP transport) adds input-size caps, a wall-clock
-  timeout with worker termination, and a per-subprocess memory cap.
+  timeout with worker termination, and a per-subprocess memory cap. Every path
+  caps the length of a tool's result (`PROCESS_IMPROVE_MAX_RESULT_CHARS`).
 - Model formulas are validated against a strict Wilkinson-subset allowlist
   before they reach `patsy`/`statsmodels`, which would otherwise evaluate them
   as arbitrary Python.

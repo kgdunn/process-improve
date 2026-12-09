@@ -6,6 +6,8 @@ from process_improve.univariate.classical import (
     chi2_value,
     dunnett_value,
     f_value,
+    fmax_cdf,
+    fmax_value,
     kruskal_wallis_test,
     least_favorable_means,
     least_favourable_means,
@@ -20,6 +22,7 @@ from process_improve.univariate.classical import (
     ttest_one_sample,
     variance_interval,
     z_value,
+    z_value_cdf,
     ztest,
 )
 from process_improve.univariate.error_transmission import error_transmission
@@ -92,6 +95,8 @@ __all__ = [
     "error_transmission",
     "f_value",
     "fit_ma1",
+    "fmax_cdf",
+    "fmax_value",
     "get_univariate_tool_specs",
     "grand_mean_test",
     "holm_bonferroni",
@@ -140,5 +145,6 @@ __all__ = [
     "variance_test_power",
     "within_between_variance",
     "z_value",
+    "z_value_cdf",
     "ztest",
 ]

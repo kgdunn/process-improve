@@ -9,7 +9,8 @@ statement of what is known about the parameters before the first run.
 :func:`nonlinear_design` takes that statement as a prior for each parameter and chooses the runs
 that maximise the *expected log-determinant* of the information matrix, the Bayesian D-criterion
 of Chaloner and Verdinelli (1995). A prior that is one number per parameter gives the locally
-D-optimal design for those values.
+D-optimal design for those values. Once runs are made, :func:`fit_nonlinear` fits the model to
+them, and its estimates with their uncertainty are the prior for the runs that are added.
 
 **The information of one run.** With mean :math:`\mu(x, \theta)` and variance function
 :math:`v(\mu)`, a run at :math:`x` adds
@@ -38,6 +39,7 @@ References
 ----------
 Atkinson, A. C., Donev, A. N. and Tobias, R. D. (2007), *Optimum Experimental Designs, with SAS*,
 Oxford University Press.
+Bates, D. M. and Watts, D. G. (1988), *Nonlinear Regression Analysis and Its Applications*, Wiley.
 Chaloner, K. and Verdinelli, I. (1995), "Bayesian experimental design: a review", *Statistical
 Science* 10(3), 273-304.
 """
@@ -55,7 +57,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from scipy.special import ndtri
+from scipy.special import ndtri, xlogy
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
@@ -106,6 +108,18 @@ _TINY = 1e-20
 _PROBE_POWER = 4
 #: The largest condition number of a scaled information matrix whose parameters all count as estimable.
 _MAX_CONDITION = 1e12
+#: The fit stops when the relative offset of Bates and Watts (1988), the step's predicted fall in the deviance over
+#: the parameters and the deviance per degree of freedom, square rooted, is below this.
+_OFFSET = 1e-6
+_MAX_ITERATIONS = 1000
+#: Marquardt's damping of a step: where it starts, and where no step lowers the deviance by more than rounding.
+_DAMPING = 1e-3
+_MOST_DAMPING = 1e16
+#: Once the fit has stopped, this many more steps show whether a mean is still heading for the edge of what the
+#: response allows, and so whether the estimates run off to infinity.
+_PROBE_STEPS = 10
+#: A fitted probability or count mean this near its limit is at it, to rounding (10 times the machine precision).
+_EDGE = 10 * float(np.finfo(float).eps)
 
 _Mean = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
@@ -122,6 +136,7 @@ class _Problem:
     mean: _Mean
     response: str
     complex_step: bool = False
+    scale: np.ndarray | None = None  # the size of each parameter for its derivative's step; else its largest value
 
     def gradients(self, coded: np.ndarray) -> np.ndarray:
         """Return, per setting and parameter value, the mean's derivatives over the square root of the variance.
@@ -144,7 +159,7 @@ class _Problem:
         amount, has no subtraction and so no rounding error. Central differences serve a model that does not
         take complex numbers.
         """
-        size = np.abs(self.values).max(axis=0)
+        size = np.abs(self.values).max(axis=0) if self.scale is None else self.scale.copy()
         size[size == 0.0] = 1.0
         slopes = np.empty((len(settings), len(self.values), len(self.parameters)))
         for j in range(len(self.parameters)):
@@ -160,14 +175,7 @@ class _Problem:
         return slopes
 
     def _check_means(self, settings: np.ndarray, mean: np.ndarray) -> None:
-        bad = ~np.isfinite(mean)
-        needs = ""
-        if self.response == "binomial":
-            bad |= (mean <= 0.0) | (mean >= 1.0)
-            needs = " A binomial response needs a probability between 0 and 1."
-        elif self.response == "poisson":
-            bad |= mean <= 0.0
-            needs = " A Poisson response needs a mean above 0."
+        bad, needs = _invalid_means(self.response, mean)
         if bad.any():
             row, column = np.argwhere(bad)[0]
             raise ValueError(self._at(settings, bad, f"gives a mean of {mean[row, column]:g}", needs))
@@ -182,6 +190,19 @@ class _Problem:
             f"The model {problem} at {where} with the parameters {values}.{needs} Change the factors' ranges, the "
             "priors or the model so that it is defined over the whole region and prior."
         )
+
+
+def _invalid_means(response: str, mean: np.ndarray) -> tuple[np.ndarray, str]:
+    """Mark the means that the response cannot have, and say what it needs."""
+    bad = ~np.isfinite(mean)
+    needs = ""
+    if response == "binomial":
+        bad |= (mean <= 0.0) | (mean >= 1.0)
+        needs = " A binomial response needs a probability between 0 and 1."
+    elif response == "poisson":
+        bad |= mean <= 0.0
+        needs = " A Poisson response needs a mean above 0."
+    return bad, needs
 
 
 def nonlinear_design(
@@ -232,8 +253,8 @@ def nonlinear_design(
     fixed_runs : pandas.DataFrame, optional
         Runs that are made already, with one column per factor; other columns are not read. The
         design adds ``n_runs`` to them, and the criterion is that of all the runs together. To
-        augment a design, fit the model to its runs, give the estimates and their uncertainty as
-        ``parameter_priors``, and the runs as ``fixed_runs``.
+        augment a design, fit the model to its runs with :func:`fit_nonlinear`, and pass its
+        ``parameter_values`` as ``parameter_priors`` and the runs as ``fixed_runs``.
     random_state : int, numpy.random.Generator or None
         Seeds the designs the search starts from, and the run order.
 
@@ -294,16 +315,9 @@ def nonlinear_design(
     >>> round(result["d_efficiency_lower_bound"], 3)
     1.0
     """
-    if response not in RESPONSES:
-        raise ValueError(f"response must be one of {', '.join(map(repr, RESPONSES))}; got {response!r}.")
-    names, low, high = _region(factors)
     parameters, values = _parameter_values(parameter_priors)
-    clash = sorted(set(names) & set(parameters))
-    if clash:
-        raise ValueError(f"{', '.join(map(_shown, clash))} names both a factor and a parameter. Rename one of them.")
-    problem = _with_exact_slopes(
-        _Problem(names, low, high, parameters, values, _mean(model, names, parameters), response)
-    )
+    problem = _problem(model, factors, parameters, values, response)
+    names, low, high = problem.factors, problem.low, problem.high
     fixed = _fixed_settings(fixed_runs, names)
     n_runs = _check_n_runs(n_runs, len(fixed), len(parameters))
     rng = check_random_state(random_state)
@@ -330,9 +344,158 @@ def nonlinear_design(
     }
 
 
+def fit_nonlinear(
+    model: str | Callable[..., Any],
+    factors: Sequence[Factor],
+    runs: pd.DataFrame,
+    response_column: str,
+    start: Mapping[str, float],
+    response: str = "normal",
+) -> dict[str, Any]:
+    r"""Fit a nonlinear model to the runs by maximum likelihood, ready to add runs with :func:`nonlinear_design`.
+
+    The fit is Fisher scoring with Marquardt's damping: Gauss-Newton for a normal response, and
+    iteratively reweighted least squares for a binomial or Poisson one, with the model's mean in place
+    of a link. It stops when the step left is 1e-6 of the estimates' standard errors (the relative
+    offset of Bates and Watts).
+
+    Parameters
+    ----------
+    model : str or callable
+        The mean of the response, written as for :func:`nonlinear_design`.
+    factors : sequence of Factor
+        The continuous factors, as for :func:`nonlinear_design`.
+    runs : pandas.DataFrame
+        The runs that are made: one column per factor and the response in ``response_column``.
+    response_column : str
+        The column of ``runs`` that holds the response: a measurement for a normal response, the
+        fraction of successes (0 or 1 for one trial) for a binomial response, and a count for a
+        Poisson response. Each run is one trial, as in :func:`nonlinear_design`.
+    start : mapping of str to float
+        The value of each parameter that the fit starts from, by name: the best guess before the
+        runs, such as the prior that chose them.
+    response : {"normal", "binomial", "poisson"}
+        The distribution of the response.
+
+    Returns
+    -------
+    dict
+        ``estimates``
+            The maximum likelihood estimates, a ``Series`` by parameter.
+        ``standard_errors``
+            Their standard errors, from the inverse of the information matrix at the estimates,
+            times the residual variance for a normal response.
+        ``covariance``
+            The approximate covariance matrix of the estimates, a ``DataFrame``.
+        ``fitted``
+            The model's mean at each run, a ``Series`` on the index of ``runs``.
+        ``deviance``
+            The residual sum of squares for a normal response; for a binomial or Poisson response,
+            twice the log-likelihood of a perfect fit less that of the model.
+        ``residual_sd``
+            The residual standard deviation, the deviance over the runs less the parameters, square
+            rooted; ``None`` for a binomial or Poisson response, whose variance follows the mean.
+        ``parameter_values``
+            256 sets of parameter values, one row each, spread evenly over the approximate normal
+            distribution of the estimates: pass it to :func:`nonlinear_design` as
+            ``parameter_priors``, with ``runs`` as ``fixed_runs``, to add runs.
+
+    Raises
+    ------
+    ValueError
+        For an input that :func:`nonlinear_design` refuses, a response that is missing, not
+        finite or outside what the response allows, too few runs (a normal response needs one more
+        run than parameters, to estimate its variance), a start that gives a mean the response
+        cannot have, runs that cannot tell the parameters apart, a fit that does not converge, or
+        estimates that run off to infinity, where the fitted mean keeps moving towards the edge of
+        what the response can have (a probability of 0 or 1, or a count mean of 0).
+    TypeError
+        If ``runs`` is not a ``DataFrame``.
+
+    References
+    ----------
+    Bates, D. M. and Watts, D. G. (1988), *Nonlinear Regression Analysis and Its Applications*,
+    Wiley.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from process_improve.experiments import Factor, fit_nonlinear
+    >>> runs = pd.DataFrame({"substrate": [1.0, 1.0, 10.0, 10.0, 2.5], "rate": [0.65, 0.62, 1.78, 1.82, 1.11]})
+    >>> fit = fit_nonlinear(
+    ...     "v_max * substrate / (k_m + substrate)",
+    ...     [Factor(name="substrate", low=0, high=10)],
+    ...     runs,
+    ...     "rate",
+    ...     start={"v_max": 2.0, "k_m": 1.5},
+    ... )
+    >>> fit["estimates"].round(3)
+    v_max    2.263
+    k_m      2.577
+    dtype: float64
+    """
+    if not isinstance(start, Mapping) or not start or not all(map(_is_number, start.values())):
+        raise ValueError(
+            "start is a mapping from each parameter's name to a finite number: the value the fit starts from."
+        )
+    if not isinstance(runs, pd.DataFrame):
+        raise TypeError("runs is a DataFrame of the runs that are made, with a column per factor and the response.")
+    parameters = [str(name) for name in start]
+    problem = _problem(model, factors, parameters, np.array([[float(v) for v in start.values()]]), response)
+    settings = _fixed_settings(runs, problem.factors, "runs")
+    observed = _observed(runs, response_column, response, len(parameters))
+    estimates, deviance = _scored(problem, settings, observed)
+    fitted = problem.mean(settings, estimates[None, :])[:, 0]
+    if response != "normal" and _runs_off(problem, settings, observed, estimates, deviance):
+        edge = int(_margin(response, fitted).argmin())
+        raise ValueError(
+            f"The fit takes the mean at run {runs.index[edge]!r} to {fitted[edge]:g}, towards the edge of what a "
+            f"{response} response can have, and does not settle: the estimates run off to infinity, or to where "
+            "the model gives a mean the response cannot have. The factors may separate the successes from the "
+            "failures, or the counts may be 0 where the model can make the mean 0. Add runs where the response "
+            "changes, or fit a model with fewer parameters."
+        )
+    information = _scoring(problem, settings, observed, estimates)[0]
+    _check_estimable(information[None], parameters)
+
+    normal = response == "normal"
+    variance = deviance / (len(observed) - len(parameters)) if normal else 1.0
+    inverse = np.linalg.inv(information)
+    covariance = variance * inverse
+    # The Sobol points through the normal quantile function, then the Cholesky factor of the covariance: the
+    # values keep the correlation between the estimates. The factor of the inverse stays defined for an exact fit.
+    spread = math.sqrt(variance) * ndtri(_midpoints(len(parameters))) @ np.linalg.cholesky(inverse).T
+    return {
+        "estimates": pd.Series(estimates, index=parameters),
+        "standard_errors": pd.Series(np.sqrt(np.diag(covariance)), index=parameters),
+        "covariance": pd.DataFrame(covariance, index=parameters, columns=parameters),
+        "fitted": pd.Series(fitted, index=runs.index, name=response_column),
+        "deviance": deviance,
+        "residual_sd": math.sqrt(variance) if normal else None,
+        "parameter_values": pd.DataFrame(estimates + spread, columns=parameters),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 1. The inputs
 # ---------------------------------------------------------------------------
+
+
+def _problem(
+    model: str | Callable[..., Any],
+    factors: Sequence[Factor],
+    parameters: list[str],
+    values: np.ndarray,
+    response: str,
+) -> _Problem:
+    """Check the inputs that a design and a fit have in common, and return the problem they make."""
+    if response not in RESPONSES:
+        raise ValueError(f"response must be one of {', '.join(map(repr, RESPONSES))}; got {response!r}.")
+    names, low, high = _region(factors)
+    clash = sorted(set(names) & set(parameters))
+    if clash:
+        raise ValueError(f"{', '.join(map(_shown, clash))} names both a factor and a parameter. Rename one of them.")
+    return _with_exact_slopes(_Problem(names, low, high, parameters, values, _mean(model, names, parameters), response))
 
 
 def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarray]:
@@ -366,11 +529,7 @@ def _parameter_values(priors: Mapping[str, float | Mapping[str, Any]] | pd.DataF
         raise ValueError("parameter_priors is a mapping from each parameter's name to its prior, or a DataFrame.")
     spread = [name for name, prior in priors.items() if not _is_number(prior)]
     n_values = 2**_QUADRATURE_POWER if spread else 1
-    # The Sobol points, moved to the middle of their cells: no probability is 0 or 1, and one prior alone
-    # is integrated by the midpoint rule.
-    probabilities = (
-        qmc.Sobol(len(spread), scramble=False).random_base2(_QUADRATURE_POWER) + 0.5 / n_values if spread else None
-    )
+    probabilities = _midpoints(len(spread)) if spread else None
     columns = []
     for name, prior in priors.items():
         if _is_number(prior):
@@ -378,6 +537,14 @@ def _parameter_values(priors: Mapping[str, float | Mapping[str, Any]] | pd.DataF
         else:
             columns.append(_quantiles(str(name), prior, probabilities[:, spread.index(name)]))  # type: ignore[index]
     return [str(name) for name in priors], np.column_stack(columns)
+
+
+def _midpoints(dimension: int) -> np.ndarray:
+    """Return ``2 ** _QUADRATURE_POWER`` Sobol points in ``dimension`` dimensions, moved to the middle of their cells.
+
+    No probability is 0 or 1, and each dimension alone is integrated by the midpoint rule.
+    """
+    return qmc.Sobol(dimension, scramble=False).random_base2(_QUADRATURE_POWER) + 0.5 / 2**_QUADRATURE_POWER
 
 
 def _is_number(value: object) -> bool:
@@ -466,7 +633,7 @@ def _parsed(model: str, factors: list[str], parameters: list[str]) -> Callable[[
     if unknown:
         raise ValueError(
             f"The model uses {', '.join(map(_shown, unknown))}, which is not a factor ({', '.join(factors)}), a "
-            f"parameter with a prior ({', '.join(parameters)}) or one of the functions {', '.join(_FUNCTIONS)}."
+            f"parameter ({', '.join(parameters)}) or one of the functions {', '.join(_FUNCTIONS)}."
         )
     unused = sorted(name for parsed, name in lookup.items() if parsed not in used)
     if unused:
@@ -477,17 +644,154 @@ def _parsed(model: str, factors: list[str], parameters: list[str]) -> Callable[[
     return _compile(tree, lookup, "the model")
 
 
-def _fixed_settings(fixed_runs: pd.DataFrame | None, factors: list[str]) -> np.ndarray:
+def _fixed_settings(fixed_runs: pd.DataFrame | None, factors: list[str], label: str = "fixed_runs") -> np.ndarray:
     """Return the settings of the runs that are made already, one row each."""
     if fixed_runs is None:
         return np.zeros((0, len(factors)))
     missing = [name for name in factors if name not in fixed_runs.columns]
     if missing:
-        raise ValueError(f"fixed_runs has no column for {', '.join(map(repr, missing))}.")
+        raise ValueError(f"{label} has no column for {', '.join(map(repr, missing))}.")
     settings = fixed_runs[factors].to_numpy(dtype=float)
     if not np.isfinite(settings).all():
-        raise ValueError("fixed_runs holds a setting that is missing or not finite.")
+        raise ValueError(f"{label} holds a setting that is missing or not finite.")
     return settings
+
+
+def _observed(runs: pd.DataFrame, column: str, response: str, n_parameters: int) -> np.ndarray:
+    """Return the response at each run, checked against what the response allows."""
+    if column not in runs.columns:
+        raise ValueError(f"runs has no column {column!r} for the response.")
+    try:
+        observed = runs[column].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError(f"The response {column!r} holds values that are not numbers.") from None
+    valid = np.isfinite(observed)
+    needs = "finite numbers"
+    if response == "binomial":
+        valid &= (observed >= 0.0) & (observed <= 1.0)
+        needs = "fractions of successes, from 0 to 1"
+    elif response == "poisson":
+        valid &= observed >= 0.0
+        needs = "counts of 0 or more"
+    if not valid.all():
+        raise ValueError(f"The response {column!r} holds {observed[~valid][0]:g}; a {response} response needs {needs}.")
+    least = n_parameters + (response == "normal")
+    if len(observed) < least:
+        raise ValueError(
+            f"{len(observed)} runs cannot fit {n_parameters} parameters to a {response} response; give at least "
+            f"{least}."
+        )
+    return observed
+
+
+def _deviance(problem: _Problem, settings: np.ndarray, observed: np.ndarray, values: np.ndarray) -> float:
+    """Return the deviance of the model at one set of parameter values; infinity where a mean is not valid."""
+    mean = problem.mean(settings, values[None, :])[:, 0]
+    if _invalid_means(problem.response, mean)[0].any():
+        return math.inf
+    if problem.response == "normal":
+        return float(((observed - mean) ** 2).sum())
+    if problem.response == "binomial":
+        failures = 1.0 - observed
+        terms = xlogy(observed, observed / mean) + xlogy(failures, failures / (1.0 - mean))
+    else:
+        terms = xlogy(observed, observed / mean) - (observed - mean)
+    return float(2.0 * terms.sum())
+
+
+def _scored(problem: _Problem, settings: np.ndarray, observed: np.ndarray) -> tuple[np.ndarray, float]:
+    """Return the estimates and the deviance, by Fisher scoring with Marquardt's damping.
+
+    It stops when the relative offset of Bates and Watts (1988) is below ``_OFFSET``, or when no step lowers the
+    deviance by more than rounding. The undamped step solves the information matrix against the score, and its
+    predicted fall in the deviance, over the parameters and the deviance per degree of freedom, is the offset
+    squared.
+    """
+    values = problem.values[0]
+    deviance = _deviance(problem, settings, observed, values)
+    if not math.isfinite(deviance):
+        raise ValueError(
+            "The model gives a mean that is not finite, or not one the response can have, at a run with the start "
+            "values. Change start."
+        )
+    per_dof = len(values) / max(len(observed) - len(values), 1)
+    damping = _DAMPING
+    for _ in range(_MAX_ITERATIONS):
+        information, score = scoring = _scoring(problem, settings, observed, values)
+        if score @ np.linalg.lstsq(information, score, rcond=None)[0] <= _OFFSET**2 * per_dof * deviance:
+            return values, deviance
+        taken = _step(problem, settings, observed, values, deviance, damping, scoring)
+        if taken is None:
+            return values, deviance
+        values, deviance, damping = taken
+    raise ValueError(f"The fit did not converge in {_MAX_ITERATIONS} steps. Start nearer the estimates.")
+
+
+def _scoring(
+    problem: _Problem, settings: np.ndarray, observed: np.ndarray, values: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the information matrix and the score at one set of parameter values.
+
+    A central difference steps each parameter by a fraction of the larger of its value and its start, so that an
+    estimate near 0 is not differenced over a step too small to survive rounding.
+    """
+    at = replace(problem, values=values[None, :], scale=np.maximum(np.abs(values), np.abs(problem.values[0])))
+    mean = at.mean(settings, at.values)[:, 0]
+    slopes = at.slopes(settings)[:, 0, :]
+    variance = RESPONSES[problem.response](mean)
+    return slopes.T @ (slopes / variance[:, None]), slopes.T @ ((observed - mean) / variance)
+
+
+def _step(
+    problem: _Problem,
+    settings: np.ndarray,
+    observed: np.ndarray,
+    values: np.ndarray,
+    deviance: float,
+    damping: float,
+    scoring: tuple[np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, float, float] | None:
+    """Take one step that lowers the deviance: the new values, deviance and damping, or ``None`` if none does.
+
+    ``scoring`` is the information matrix and the score at ``values``. The information matrix's diagonal is
+    raised by ``damping`` times itself, ten times more until the step lowers the deviance; after a step that does,
+    the damping falls tenfold. Far from the estimates the steps are short and follow the score; near them they are
+    Fisher scoring's own.
+    """
+    information, score = scoring
+    while damping <= _MOST_DAMPING:
+        step = np.linalg.lstsq(information + damping * np.diag(np.diag(information)), score, rcond=None)[0]
+        moved = _deviance(problem, settings, observed, values + step)
+        if moved < deviance:
+            return values + step, moved, damping / 10.0
+        damping = 10.0 * max(damping, _DAMPING)
+    return None
+
+
+def _margin(response: str, mean: np.ndarray) -> np.ndarray:
+    """Return how far each mean is from the edge of what the response can have."""
+    return np.minimum(mean, 1.0 - mean) if response == "binomial" else mean
+
+
+def _runs_off(
+    problem: _Problem, settings: np.ndarray, observed: np.ndarray, values: np.ndarray, deviance: float
+) -> bool:
+    """Say whether the estimates run off to infinity: a mean at the edge, or one that more steps take closer to it.
+
+    At a finite estimate the steps after the fit stops change nothing; when the estimates have no finite value they
+    move the nearest mean on towards its limit, by a constant factor a step.
+    """
+    nearest = _margin(problem.response, problem.mean(settings, values[None, :])[:, 0]).min()
+    damping = 0.0  # undamped first: along the direction that runs off, the information is all but singular
+    for _ in range(_PROBE_STEPS):
+        taken = _step(
+            problem, settings, observed, values, deviance, damping, _scoring(problem, settings, observed, values)
+        )
+        if taken is None:
+            break
+        values, deviance, damping = taken
+    after = _margin(problem.response, problem.mean(settings, values[None, :])[:, 0]).min()
+    return bool(nearest < _EDGE or after < nearest / 10.0)
 
 
 def _check_n_runs(n_runs: int, n_fixed: int, n_parameters: int) -> int:

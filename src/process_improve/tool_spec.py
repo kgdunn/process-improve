@@ -30,6 +30,7 @@ Import the decorated tools and pass the specs to the Anthropic client::
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import sys
 import threading
@@ -40,6 +41,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from process_improve._tool_registry import _TOOL_REGISTRY, clean, tool_spec
+from process_improve.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +225,8 @@ def execute_tool_call(tool_name: str, tool_input: dict[str, Any]) -> Any:  # noq
         If *tool_name* is not in the registry.
     ToolInputInvalidError
         If the input fails pydantic validation.
+    ToolResultTooLargeError
+        If the result, written as compact JSON, is longer than ``settings.max_result_chars``.
     """
     discover_tools()
     if tool_name not in _TOOL_REGISTRY:
@@ -247,10 +251,32 @@ def execute_tool_call(tool_name: str, tool_input: dict[str, Any]) -> Any:  # noq
             sys.stdout.flush()
     if raised and isinstance(result, dict):
         records = [{"category": w.category.__name__, "message": str(w.message)} for w in raised]
-        return {**result, "library_warnings": records}
-    for w in raised:
-        warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+        result = {**result, "library_warnings": records}
+    else:
+        for w in raised:
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    _check_result_size(tool_name, result)
     return result
+
+
+def _check_result_size(tool_name: str, result: Any) -> None:  # noqa: ANN401
+    """Refuse a result longer than ``settings.max_result_chars`` as compact JSON (#1682).
+
+    Checked here, not in the safe wrapper, so it holds on every path: in process, in the safe
+    mode's worker, and so in the MCP server either way. The limits on the input do not bound
+    the output: 20 factors in 25 runs once asked for a result of about a megabyte.
+    """
+    try:
+        size = len(json.dumps(result, default=str, separators=(",", ":")))
+    except (TypeError, ValueError):  # a key that is not a string, or a cycle: not JSON, so not sent as JSON either
+        return
+    if size > settings.max_result_chars:
+        raise ToolResultTooLargeError(
+            f"The result of tool {tool_name!r} is {size} characters as JSON, more than "
+            f"settings.max_result_chars={settings.max_result_chars}. Ask for less in one call: "
+            "fewer rows, columns, runs, factors, terms or metrics.",
+            details={"tool_name": tool_name, "size": size, "max_result_chars": settings.max_result_chars},
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +291,7 @@ from process_improve.tool_safety import (  # noqa: E402
     ToolInputInvalidError,
     ToolInputTooLargeError,
     ToolMemoryExceededError,
+    ToolResultTooLargeError,
     ToolSafetyError,
     ToolTimeoutError,
     safe_execute_tool_call,
@@ -274,6 +301,7 @@ __all__ = [
     "ToolInputInvalidError",
     "ToolInputTooLargeError",
     "ToolMemoryExceededError",
+    "ToolResultTooLargeError",
     "ToolSafetyError",
     "ToolTimeoutError",
     "clean",

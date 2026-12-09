@@ -1,4 +1,4 @@
-"""The Box-Cox interval for lambda: the likelihood ratio's, and the t-based allowance the books draw (#801 F1).
+"""The Box-Cox interval for lambda: the likelihood ratio's, and the allowances the books draw (#801 F1, F8).
 
 Box, Hunter and Hunter (1978, sections 7.8 and 10.10) and Montgomery (2013, Equation 15.2) bound
 the interval by the critical sum of squares S_min (1 + t^2 / nu), and read its limits off a plot
@@ -86,7 +86,34 @@ def test_the_critical_sums_of_squares_the_books_print():
     assert peak["intervals"]["t"]["critical_sse"] == pytest.approx(35.27 * (1 + 2.086**2 / 20), abs=0.01)
 
 
-@pytest.mark.parametrize("interval", ["likelihood", "t"])
+#: Box and Draper (2007): each case's runs, factors and model, and the 95% limits its rule (8.4.5) gives.
+BOX_DRAPER = [
+    pytest.param("box-draper-8-textile-transformation", "Y", "x1 + x2 + x3", (-0.194, 0.076), id="textile-8.4"),
+    pytest.param(
+        "box-draper-8-exercise-8-5-mooney-viscosity-silica-carbon-black",
+        "y",
+        "x1 + x2 + x3",
+        (-2.38, 0.71),
+        id="ex-8.5",
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "response", "model", "solved"), BOX_DRAPER)
+def test_the_chi2_residual_interval_is_box_and_drapers_rule(name, response, model, solved):
+    """Eq. (8.4.5): ln S(lambda) - ln S(lambda_hat) <= chi2(1) / nu, on the nu residual degrees of freedom."""
+    runs = _runs("box-draper-2007", name).rename(columns={response: "y"})
+    found = _box_cox(runs, ["x1", "x2", "x3"], model)
+    rule = found["intervals"]["chi2_residual"]
+    nu = found["residual_df"]
+    assert np.log(rule["critical_sse"] / found["sse"]) == pytest.approx(stats.chi2.ppf(0.95, 1) / nu)
+    assert rule["lambda_ci"] == pytest.approx(solved, abs=5e-3)
+    # on nu < n degrees of freedom it is wider than the likelihood ratio's interval, on the n runs
+    assert rule["lambda_ci"][0] < found["intervals"]["likelihood"]["lambda_ci"][0]
+    assert rule["lambda_ci"][1] > found["intervals"]["likelihood"]["lambda_ci"][1]
+
+
+@pytest.mark.parametrize("interval", ["likelihood", "t", "chi2_residual"])
 def test_each_end_is_where_s_lambda_meets_the_critical_value(interval):
     """The ends are solved for, not taken at a point of the 0.001 grid."""
     peak = _runs("montgomery-2013", "montgomery-peak-discharge-box-cox")
@@ -103,14 +130,16 @@ def test_each_end_is_where_s_lambda_meets_the_critical_value(interval):
         assert len(y) * np.log(profile.sse(low) / profile.s_min) == pytest.approx(stats.chi2.ppf(0.95, 1))
 
 
-def test_a_model_that_leaves_no_residual_df_has_no_t_interval():
+@pytest.mark.parametrize("interval", ["t", "chi2_residual"])
+def test_a_model_that_leaves_no_residual_df_has_no_interval_on_them(interval):
     runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "B": [-1.0, -1.0, 1.0, 1.0], "y": [3.0, 5.0, 4.0, 9.0]})
     found = _box_cox(runs, ["A", "B"], "A + B + A:B")
     assert found["residual_df"] == 0
-    assert found["intervals"]["t"] is None
+    assert found["intervals"][interval] is None
+    assert found["intervals"]["likelihood"] is not None
     exog = np.asarray(dmatrix("A + B + A:B", runs), dtype=float)
-    with pytest.raises(ValueError, match="needs residual degrees of freedom"):
-        box_cox_profile(runs["y"].to_numpy(dtype=float), exog, interval="t")
+    with pytest.raises(ValueError, match=f"The '{interval}' interval needs residual degrees of freedom"):
+        box_cox_profile(runs["y"].to_numpy(dtype=float), exog, interval=interval)
 
 
 def test_an_unknown_convention_is_refused():
@@ -118,3 +147,19 @@ def test_an_unknown_convention_is_refused():
     exog = np.asarray(dmatrix("C(method)", runs), dtype=float)
     with pytest.raises(ValueError, match="interval must be one of"):
         box_cox_profile(runs["y"].to_numpy(dtype=float), exog, interval="symmetric")
+
+
+@pytest.mark.parametrize("alpha", [0.0, 1.0, -0.1, float("nan"), True])
+def test_an_alpha_outside_zero_to_one_is_refused(alpha):
+    y = np.array([1.0, 2.0, 4.0, 3.0, 6.0, 5.0])
+    exog = np.column_stack([np.ones(6), np.arange(6.0)])
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        box_cox_profile(y, exog, alpha=alpha)
+
+
+def test_analyze_experiment_refuses_a_significance_level_outside_zero_to_one():
+    runs = pd.DataFrame({"A": [-1, 1, -1, 1, 0], "B": [-1, -1, 1, 1, 0], "y": [3.0, 5.0, 4.0, 7.0, 4.5]})
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        analyze_experiment(
+            runs, response_column="y", model="main_effects", analysis_type="box_cox", significance_level=0
+        )
