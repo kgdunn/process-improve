@@ -414,18 +414,56 @@ class TestRefusals:
         with pytest.raises(ValueError, match="Every candidate blend has a component between 0 and its min_when_used"):
             generate_design(tight, constraints=[FAT_TOTAL, "0.05 <= butter <= 0.1"], model_type=MODEL)
 
-    @pytest.mark.parametrize("argument", ["fixed_runs", "candidates"])
-    def test_runs_already_made_and_candidates_are_not_taken_yet(self, argument: str) -> None:
-        given = pd.DataFrame(_lattice_product([3, 2], [1, 1], [0.4, 0.6]), columns=NAMES)
-        with pytest.raises(ValueError, match=f"Mixture-of-mixtures designs do not take {argument} yet"):
-            generate_design(
-                _components(), design_type="d_optimal", constraints=[FAT_TOTAL], model_type=MODEL, **{argument: given}
-            )
-
     def test_an_ungrouped_component_is_refused_by_generate_design(self) -> None:
         plain = [Factor(name=name, type="mixture") for name in NAMES]
         with pytest.raises(ValueError, match="needs two groups or more and every component in one"):
             generate_design(plain, constraints=[FAT_TOTAL], model_type=MODEL)
+
+
+class TestRunsAlreadyMadeAndCandidates:
+    def _design(self, **given: object) -> object:
+        return generate_design(
+            _components(), design_type="d_optimal", constraints=[FAT_TOTAL], model_type=MODEL, random_state=1, **given
+        )
+
+    def test_runs_already_made_are_kept_and_counted_in_the_budget(self) -> None:
+        made = _lattice_product([3, 2], [1, 1], [0.4, 0.6])[:4]
+        result = self._design(fixed_runs=pd.DataFrame(made, columns=NAMES), budget=15)
+        blends = _blends(result)
+        assert result.n_runs == 15
+        assert all(np.isclose(blends, row).all(axis=1).any() for row in made)
+        assert result.metadata["n_fixed_runs"] == 4
+        assert "n_fixed_runs_outside_region" not in result.metadata
+
+    def test_a_run_made_outside_the_region_is_kept_with_a_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        outside = pd.DataFrame([[0.2, 0.2, 0.2, 0.2, 0.2]], columns=NAMES)
+        with caplog.at_level(logging.WARNING):
+            result = self._design(fixed_runs=outside)
+        assert result.metadata["n_fixed_runs_outside_region"] == 1
+        assert np.isclose(_blends(result), 0.2).all(axis=1).any()
+        assert "1 fixed run(s) lie outside the constrained region" in caplog.text
+
+    def test_a_budget_with_no_run_left_beside_the_runs_already_made_is_refused(self) -> None:
+        made = pd.DataFrame(_lattice_product([3, 2], [2, 1], [0.4, 0.6]), columns=NAMES)
+        with pytest.raises(ValueError, match="fixed"):
+            self._design(fixed_runs=made, budget=len(made))
+
+    def test_the_runs_are_chosen_from_the_candidates_given(self) -> None:
+        lattice = _lattice_product([3, 2], [2, 2], [0.4, 0.6])
+        outside = [[0.1, 0.1, 0.1, 0.35, 0.35]]
+        candidates = pd.DataFrame(np.vstack([lattice, outside]), columns=NAMES)
+        result = self._design(candidates=candidates, budget=14)
+        blends = _blends(result)
+        assert all(np.isclose(lattice, row).all(axis=1).any() for row in blends)
+        assert result.metadata["candidate_source"] == "user"
+        assert result.metadata["n_candidates_supplied"] == len(candidates)
+        assert sum(result.metadata["selected_candidates"].values()) == 14
+        assert str(len(lattice)) not in result.metadata["selected_candidates"]
+
+    def test_candidates_too_few_for_the_model_are_refused(self) -> None:
+        corners = pd.DataFrame(_lattice_product([3, 2], [1, 1], [0.4, 0.6]), columns=NAMES)
+        with pytest.raises(ValueError, match="cannot support"):
+            self._design(candidates=corners)
 
 
 class TestRegionSample:

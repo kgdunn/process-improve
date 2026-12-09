@@ -627,10 +627,9 @@ def _dispatch_mixture_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.
             mixture_of_mixtures_design,
         )
 
-        given = [name for name in ("fixed_runs", "candidates") if getattr(req, name) is not None]
-        if given:
-            raise ValueError(f"Mixture-of-mixtures designs do not take {', '.join(given)} yet.")
-        options = ConstrainedOptions(model_type=req.model_type, criterion=criterion)
+        options = ConstrainedOptions(
+            model_type=req.model_type, criterion=criterion, candidates=req.candidates, fixed_runs=req.fixed_runs
+        )
         return mixture_of_mixtures_design(req.factors, req.budget, req.constraints, options, req.random_state)
     n_terms = scheffe_matrix(np.ones((1, len(req.factors))), req.model_type).shape[1]
     options = ConstrainedOptions(
