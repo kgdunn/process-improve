@@ -942,8 +942,9 @@ blend of ``r`` components in equal proportions: ``2^q - 1`` blends, which estima
 term up to the product of all ``q`` components. Under lower bounds it is built in
 L-pseudocomponents. The extreme-vertices design of McLean and Anderson (1966,
 ``design_type="extreme_vertices"``) is for a region that bounds or constraints cut: its
-vertices, the centroid of each facet (the face on which one bound or constraint holds
-with equality), taken as the average of the vertices on it, and the overall centroid.
+vertices, the centroid of each facet (a face of dimension ``q - 2``, on which one bound or
+constraint holds with equality), taken as the average of the vertices on it, and the
+overall centroid.
 For the flare of Box and Draper (2007, Section 17.4) that is eight vertices, six facet
 centroids and the centroid:
 

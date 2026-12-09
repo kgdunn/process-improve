@@ -72,8 +72,12 @@ def test_lower_bounds_give_the_design_in_pseudocomponents():
         (blend("ABC"), {"constraints": [Constraint(expression="A + B <= 0.7")]}, "constraints make another region"),
         (blend("ABC", A={"min_when_used": 0.1}), {}, "min_when_used make another region"),
         (blend("ABC", {"A": 0.5, "B": 0.5}), {}, "lower bounds of the components sum to 1"),
-        (blend("ABC"), {"model_type": "scheffe_cubic"}, "7 blends cannot estimate the 10 terms of the scheffe_cubic"),
-        (blend("ABCDEFGHIJKLMNOP"), {}, "k=16 exceeds the SEC-19 cap of 15"),
+        (
+            blend("ABC"),
+            {"model_type": "scheffe_cubic"},
+            "7 blends has rank 7, fewer than the 10 terms of the scheffe_cubic",
+        ),
+        (blend("ABCDEFGHIJKLMNOP"), {}, "16 components has 2.16 - 1 = 65,535 blends; it takes at most 15 components"),
     ],
 )
 def test_a_simplex_centroid_design_refuses_what_it_cannot_make(factors, kwargs, message):
@@ -137,12 +141,12 @@ def test_the_runs_come_in_order_vertices_facets_centroid():
 def test_on_the_whole_simplex_the_facets_leave_one_component_out():
     """Four components: the pure blends, the four blends of three in thirds, and the centroid.
 
-    Those nine blends are one fewer than the ten terms of the quadratic Scheffé model, which is refused.
+    Their quadratic Scheffé model matrix has rank 8, below its ten terms, so that model is refused.
     """
     found = generate_design(blend("ABCD"), design_type="extreme_vertices", model_type="scheffe_linear")
     eye = np.eye(4)
     assert same_rows(runs(found, "ABCD"), np.vstack([eye, (1 - eye) / 3, np.full((1, 4), 0.25)]))
-    with pytest.raises(ValueError, match="9 blends cannot estimate the 10 terms of the scheffe_quadratic model"):
+    with pytest.raises(ValueError, match="9 blends has rank 8, fewer than the 10 terms of the scheffe_quadratic model"):
         generate_design(blend("ABCD"), design_type="extreme_vertices")
 
 
@@ -183,12 +187,30 @@ def test_a_bound_that_touches_the_region_on_an_edge_is_no_facet():
         (blend("ABC"), {"constraints": [Constraint(expression="count_nonzero(A, B, C) <= 2")]}, "a region in pieces"),
         (blend("ABC", {"A": 0.6, "B": 0.6}), {}, "lower bounds sum to 1.2"),
         (blend("A"), {}, "at least 2 components"),
-        (flare_components(), {"model_type": "scheffe_cubic"}, "15 blends cannot estimate the 20 terms"),
+        (blend("ABC", {"A": 0.5, "B": 0.3, "C": 0.2}), {}, r"leave one blend only, \[0.5, 0.3, 0.2\]"),
+        (blend("ABC", high={"A": 0.5, "B": 0.3, "C": 0.2}), {}, r"leave one blend only, \[0.5, 0.3, 0.2\]"),
+        (flare_components(), {"model_type": "scheffe_cubic"}, "15 blends has rank 15, fewer than the 20 terms"),
     ],
 )
 def test_an_extreme_vertices_design_refuses_what_it_cannot_make(factors, kwargs, message):
     with pytest.raises(ValueError, match=message):
         generate_design(factors, design_type="extreme_vertices", **kwargs)
+
+
+def test_a_count_rule_that_never_binds_is_no_constraint():
+    """Every component has a lower bound above 0, so all three are always used and the rule leaves the region whole."""
+    factors = blend("ABC", {"A": 0.1, "B": 0.1, "C": 0.1})
+    found = generate_design(
+        factors, design_type="extreme_vertices", constraints=[Constraint(expression="count_nonzero(A, B, C) <= 3")]
+    )
+    assert same_rows(runs(found, "ABC"), runs(generate_design(factors, design_type="extreme_vertices"), "ABC"))
+
+
+def test_two_components_have_vertices_for_facets():
+    """A facet of a line segment is one of its ends: no facet centroid is a new blend, nor is counted."""
+    found = generate_design(blend("AB", {"A": 0.2}, {"A": 0.8}), design_type="extreme_vertices")
+    assert same_rows(runs(found, "AB"), [[0.8, 0.2], [0.2, 0.8], [0.5, 0.5]])
+    assert (found.metadata["n_vertices"], found.metadata["n_facets"]) == (2, 0)
 
 
 def test_a_region_with_too_many_vertices_to_list_is_refused(monkeypatch):

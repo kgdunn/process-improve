@@ -271,13 +271,14 @@ def refuse_model_the_blends_cannot_fit(blends: np.ndarray, model_type: str, desi
     Raises
     ------
     ValueError
-        If the model has more terms than the blends' model matrix has rank.
+        If the blends' model matrix has a rank below the model's number of terms.
     """
     model = scheffe_model(model_type)
     columns = scheffe_matrix(blends, model)
-    if np.linalg.matrix_rank(columns) < columns.shape[1]:
+    if (rank := np.linalg.matrix_rank(columns)) < columns.shape[1]:
         raise ValueError(
-            f"{design} of {len(blends)} blends cannot estimate the {columns.shape[1]} terms of the {model} model. "
+            f"The model matrix of the {len(blends)} blends has rank {rank}, fewer than the {columns.shape[1]} terms "
+            f"of the {model} model, so {design[0].lower()}{design[1:]} cannot estimate them all. "
             "Use a smaller model, or design_type='mixture', which sizes the design to the model."
         )
     return model
@@ -319,8 +320,16 @@ def simplex_centroid_design(
     Scheffé, H. (1963), "The simplex-centroid design for experiments with mixtures", Journal of the
     Royal Statistical Society B 25(2), 235-263.
     """
+    from process_improve.config import settings  # noqa: PLC0415
+
     if len(factors) < 2:
         raise ValueError("A simplex-centroid design needs at least 2 components.")
+    if len(factors) > settings.max_factors_combinatorial:
+        raise ValueError(
+            f"A simplex-centroid design of {len(factors)} components has 2^{len(factors)} - 1 = "
+            f"{2 ** len(factors) - 1:,} blends; it takes at most {settings.max_factors_combinatorial} components "
+            "(settings.max_factors_combinatorial). Use design_type='mixture', which sizes the design to the model."
+        )
     low, span = _simplex_of_lower_bounds(factors, constraints, "A simplex-centroid design")
     blends = low + span * _simplex_centroid(len(factors))
     model = refuse_model_the_blends_cannot_fit(blends, model_type, "A simplex-centroid design")
@@ -359,7 +368,7 @@ def extreme_vertices_design(
     Raises
     ------
     ValueError
-        If the region is empty, has too many vertices to list, is in pieces, or its blends cannot
+        If the region is empty or one blend, has too many vertices to list, is in pieces, or its blends cannot
         estimate the model.
 
     References
@@ -367,7 +376,7 @@ def extreme_vertices_design(
     McLean, R. A. and Anderson, V. L. (1966), "Extreme vertices design of mixture experiments",
     Technometrics 8(3), 447-454.
     """
-    from process_improve.experiments._count_rules import count_rules  # noqa: PLC0415
+    from process_improve.experiments._count_rules import count_rules, without_count_rules  # noqa: PLC0415
     from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
         TooManyVertices,
         _face_rank,
@@ -386,7 +395,7 @@ def extreme_vertices_design(
             "an extreme-vertices design is for one polytope. Use design_type='mixture', which builds a design "
             "over the pieces."
         )
-    a_mat, b_vec = mixture_inequalities(factors, constraints)
+    a_mat, b_vec = mixture_inequalities(factors, without_count_rules(constraints))
     try:
         vertices = extreme_vertices(a_mat, b_vec)
     except TooManyVertices as error:
@@ -395,11 +404,18 @@ def extreme_vertices_design(
         ) from error
     if len(vertices) == 0:
         raise ValueError("No mixture satisfies all the constraints; check them for conflicts.")
+    if len(vertices) == 1:
+        raise ValueError(
+            f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
+            "to vary it: an extreme-vertices design needs a region of more than one blend."
+        )
     q = len(factors)
     active = np.abs(vertices @ a_mat.T - b_vec) <= 1e-9
     # A facet's vertices share one bound beside sum(x) = 1, rank 2: a face of dimension q - 2.
     on_a_facet = [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == 2]
     facets = _unique_rows(np.array([vertices[on].mean(axis=0) for on in on_a_facet]).reshape(-1, q))
+    # With two components a facet is a single vertex: only the centroids that are not vertices are new blends.
+    facets = facets[~(np.abs(facets[:, None] - vertices[None]).max(axis=2) <= 1e-9).any(axis=1)]
     blends = _unique_rows(np.vstack([vertices, facets, vertices.mean(axis=0, keepdims=True)]))
     model = refuse_model_the_blends_cannot_fit(blends, model_type, "An extreme-vertices design")
     return blends, {
