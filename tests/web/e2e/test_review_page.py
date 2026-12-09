@@ -485,11 +485,11 @@ def assert_the_case(folder: Path, example: dict, sent: str) -> None:
 
 
 def leaves(value: object, path: tuple = ()) -> Iterator[tuple[tuple, object]]:
-    """Yield each value inside nested lists, tuples and dicts with the path to it."""
-    if isinstance(value, dict):
+    """Yield each value inside nested lists, tuples and dicts with the path to it; an empty one is a value."""
+    if isinstance(value, dict) and value:
         for key, inner in value.items():
             yield from leaves(inner, (*path, key))
-    elif isinstance(value, (list, tuple)):
+    elif isinstance(value, (list, tuple)) and value:
         for index, inner in enumerate(value):
             yield from leaves(inner, (*path, index))
     else:
