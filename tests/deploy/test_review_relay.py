@@ -770,7 +770,12 @@ def test_a_request_that_did_not_come_from_the_page_is_refused(server, outbox, he
 
 
 @pytest.mark.parametrize(
-    "body", [b"not json", b"[" * 100_000, b'{"email": "\xff"}', b"[]", b'{"email": "a@b.c", "more": 1}']
+    "body",
+    [b"not json", b"[" * 100_000, b'{"email": "\xff"}', b"[]", b'{"email": "a@b.c", "more": 1}'],
+    # Each case is named here. Unnamed, a body is its own name, and pytest puts the name of the test it runs in an
+    # environment variable: Windows takes none longer than 32767 characters, so on Python 3.11 there the 100000
+    # brackets failed the test before it began.
+    ids=["not JSON", "nested too deep", "not UTF-8", "a list", "a key too many"],
 )
 def test_a_body_that_is_not_the_request_is_refused(server, outbox, body):
     status, reply = ask(server, "/code", body)
