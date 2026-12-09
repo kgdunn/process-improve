@@ -404,8 +404,9 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
   boundary points, by a farthest-point build followed by exchanges. A continuous search
   within the region then moves them off the sample's points. In a constrained or mixture
-  region the search is made for up to 400 coordinates (runs times factors) only; a larger
-  design keeps the sample's points. ``"audze_eglais"``, ``"maximum_entropy"`` and
+  region the search is made once, on the best runs the exchanges found, and for up to 200
+  coordinates (runs times factors) only; a larger design, and one in a region with a count
+  rule, keeps the sample's points. ``"audze_eglais"``, ``"maximum_entropy"`` and
   ``"maxpro"`` follow their exchanges with the same search.
 * ``"audze_eglais"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
@@ -505,5 +506,4 @@ choice of the new runs changes them.
 Pass ``region=`` to keep the new runs to its limits, as for ``"add_runs_optimal"``. A
 mixture design is filled in the simplex its blends span, and its distances are in
 proportions. The new runs are chosen from a uniform sample of the region, which
-``random_state`` seeds; ``"maxpro"`` then moves them by a continuous search within the
-region.
+``random_state`` seeds, and then moved by a continuous search within the region.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy.spatial.distance import pdist
@@ -138,6 +140,25 @@ class TestConstrainedAndMixtureRegions:
         left_out = points[:, 0] == -1
         assert left_out.any()
         assert (points[~left_out, 0] >= -0.2 - 1e-9).all()
+
+    def test_a_count_rule_leaves_no_trace_of_a_factor(self) -> None:
+        """Each run uses exactly two factors: none is a trace that a search could leave and the rule still counts."""
+        factors = [Factor(name=n, low=0, high=10) for n in "ABC"]
+        rule = [Constraint(expression="count_nonzero(A, B, C) == 2")]
+        points, _ = space_filling_design(factors, 10, "maximin", rule, random_state=0)
+        amounts = (points + 1) * 5  # coded -1 is an amount of 0
+        assert ((amounts == 0) | (amounts > 1e-3)).all()
+        assert ((amounts > 0).sum(axis=1) == 2).all()
+
+    def test_search_within_a_square_root_limit_stays_finite_and_inside(self) -> None:
+        """Past its domain the limit's square root is NaN: the search must neither stop on it nor warn."""
+        factors = [Factor(name="T", low=100, high=150), Factor(name="D", low=20, high=60)]
+        limits = [Constraint(expression="sqrt(150 - T) + D >= 30")]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            points, _ = space_filling_design(factors, 8, "maximin", limits, random_state=0)
+        assert np.isfinite(points).all()
+        assert DesignRegion(factors, limits).feasible(points).all()
 
     def test_reproducible(self) -> None:
         first, _ = space_filling_design(MIX, 10, "maximin", CAP, random_state=7)

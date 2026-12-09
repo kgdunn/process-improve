@@ -55,7 +55,8 @@ Eleven methods, in two groups:
     runs apart in every projection onto a subset of the factors, not only in the full
     space. On the box: the best of several Latin hypercubes, improved by swapping
     values within a column and then by a bounded continuous search. In a constrained
-    or mixture region: runs chosen from a uniform sample of the region by exchange.
+    or mixture region: runs chosen from a uniform sample of the region by exchange; a
+    continuous search within the region follows.
   - ``"clustered_maxpro"``: a uniform sample of the region is cut into ``n``
     clusters by Ward's method, and one sample point is taken from each cluster, the
     set that does best on the maximum projection criterion (Lekivetz and Jones 2015).
@@ -83,6 +84,7 @@ from scipy.special import erf, logsumexp
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
+from process_improve.experiments._count_rules import is_count_rule
 from process_improve.experiments.designs_utils import categorical_codes
 from process_improve.experiments.factor import FactorType
 from process_improve.experiments.region import DesignRegion
@@ -264,9 +266,11 @@ def smallest_distance(new: np.ndarray, fixed: np.ndarray) -> float:
 #: Most coordinates (runs times factors) a search moves in a region with limits or a mixture. shortcut: SLSQP solves a
 #: dense problem in all of them at each step, whose time grows with their cube, so a larger design keeps the sample's
 #: points there; a solver that uses the limits' sparsity (each limit holds one run) would raise it.
-_MOST_SEARCHED = 400
+_MOST_SEARCHED = 200
 #: Step, in design units, of the finite differences that give a limit's gradient on each run.
 _LIMIT_STEP = 1e-7
+#: The value given to a limit that is infinite at a run: far inside, or far outside.
+_FAR = 1e6
 #: How near its zero a factor with a ``min_when_used`` is taken as left out.
 _LEFT_OUT = 1e-9
 #: Halvings of a run's step that find where it crosses the region's edge: to a billionth of the step.
@@ -278,10 +282,13 @@ def _search_keywords(region: DesignRegion, runs: np.ndarray) -> dict[str, Any] |
 
     On a box without limits it is L-BFGS-B within each run's bounds. Otherwise it is SLSQP, with every limit of the
     region on every run and, in a mixture, each run's proportions adding to 1. A factor with a ``min_when_used`` keeps
-    each run on its side of the gap, held at its zero or at its minimum or above, so a count of the factors a run
-    uses does not change. None in a region with limits or a mixture when the runs have more than
-    :data:`_MOST_SEARCHED` coordinates.
+    each run on its side of the gap, held at its zero or at its minimum or above. None in a region with a count rule,
+    and in a region with limits or a mixture when the runs have more than :data:`_MOST_SEARCHED` coordinates.
     """
+    # shortcut: a count rule is discrete, and the search could bring a factor a run uses down to a trace (5e-9) that
+    # still counts as used; the runs keep the sample's points until a floor on a used amount is chosen.
+    if any(is_count_rule(constraint.expression) for constraint in region.constraints):
+        return None
     n, k = runs.shape
     low, high = (np.tile(side, (n, 1)) for side in np.array(region.bounds, dtype=float).T)
     for column, minimum in region.gaps:
@@ -294,7 +301,7 @@ def _search_keywords(region: DesignRegion, runs: np.ndarray) -> dict[str, Any] |
         return {**keywords, "method": "L-BFGS-B"}
     if runs.size > _MOST_SEARCHED:
         return None
-    constraints = [{"type": "ineq", "fun": fun, "jac": jac} for fun, jac in [_limits_on_runs(region, n, k)] if fun]
+    constraints = [{"type": "ineq", "fun": fun, "jac": jac} for fun, jac in [_limits_on_runs(region, high)] if fun]
     if mixture:
         adds = np.zeros((n, n * k))
         for i in range(n):
@@ -303,28 +310,34 @@ def _search_keywords(region: DesignRegion, runs: np.ndarray) -> dict[str, Any] |
     return {**keywords, "method": "SLSQP", "constraints": constraints}
 
 
-def _limits_on_runs(region: DesignRegion, n: int, k: int) -> tuple[Callable | None, Callable | None]:
-    """Return the region's limits on ``n`` runs as SLSQP takes them, at least zero inside, and their gradient.
+def _limits_on_runs(region: DesignRegion, high: np.ndarray) -> tuple[Callable | None, Callable | None]:
+    """Return the region's limits on runs as SLSQP takes them, at least zero inside, and their gradient.
 
     A limit's value on a run depends on that run alone, so moving one factor of every run at once gives that
-    factor's column of the gradient for all of them: ``k`` evaluations, not one per coordinate.
+    factor's column of the gradient for all of them: ``k`` evaluations, not one per coordinate. The step is back
+    from a run's upper bound (``high``, one row per run), past which a limit may be undefined (a root of a
+    negative). A limit that is undefined counts as broken, and one that is infinite (a log of zero) as far from 0.
     """
     limits = region.inequalities
     if not limits:
         return None, None
+    n, k = high.shape
 
     def values(flat: np.ndarray) -> np.ndarray:
         x = flat.reshape(n, k)
-        return -np.concatenate([np.asarray(g(x), dtype=float) for g in limits])
+        with np.errstate(all="ignore"):
+            found = -np.concatenate([np.asarray(g(x), dtype=float) for g in limits])
+        return np.nan_to_num(found, nan=-1.0, posinf=_FAR, neginf=-_FAR)
 
     def gradient(flat: np.ndarray) -> np.ndarray:
         x, at = flat.reshape(n, k), values(flat)
         rows, columns = np.arange(at.size), np.tile(np.arange(n) * k, len(limits))
         jacobian = np.zeros((at.size, n * k))
         for j in range(k):
+            step = np.where(x[:, j] + _LIMIT_STEP <= high[:, j], _LIMIT_STEP, -_LIMIT_STEP)
             moved = x.copy()
-            moved[:, j] += _LIMIT_STEP
-            jacobian[rows, columns + j] = (values(moved.ravel()) - at) / _LIMIT_STEP
+            moved[:, j] += step
+            jacobian[rows, columns + j] = (values(moved.ravel()) - at) / np.tile(step, len(limits))
         return jacobian
 
     return values, gradient
@@ -358,9 +371,19 @@ def _minimize_within(
     from threadpoolctl import threadpool_limits  # noqa: PLC0415
 
     # One BLAS thread: SLSQP's small dense steps were 25 times slower with the pool's threads contending.
-    with threadpool_limits(limits=1, user_api="blas"):
+    # A limit undefined or infinite at a bound warns at each step; it is treated in _limits_on_runs.
+    with threadpool_limits(limits=1, user_api="blas"), np.errstate(all="ignore"):
         result = minimize(scaled, start.ravel(), jac=True, options=options, **keywords)
-    return _kept_inside(region, keywords, result.x, start)
+        return _kept_inside(region, keywords, result.x, start)
+
+
+def _searched_once(region: DesignRegion) -> bool:
+    """Return True where the search is SLSQP's (limits or a mixture): made once, on the best runs, not from each start.
+
+    Each SLSQP step is dense in every coordinate, so a search from each start and pass took minutes (410 s against
+    0.5 s for 50 blends of 8 components); L-BFGS-B's steps are cheap enough to search from each.
+    """
+    return bool(region.inequalities or region.mixture_names)
 
 
 def _kept_inside(region: DesignRegion, keywords: dict[str, Any], moved: np.ndarray, start: np.ndarray) -> np.ndarray:
@@ -372,6 +395,9 @@ def _kept_inside(region: DesignRegion, keywords: dict[str, Any], moved: np.ndarr
     """
     low, high = np.array(keywords["bounds"], dtype=float).T.reshape(2, *start.shape)
     moved = np.clip(moved.reshape(start.shape), low, high)
+    mixture = [region.names.index(name) for name in region.mixture_names]
+    if mixture:  # SLSQP holds each sum to 1 to its tolerance only: off by 5e-7 in a thin mixture
+        moved[:, mixture] /= moved[:, mixture].sum(axis=1, keepdims=True)
     near = region.feasible(moved).astype(float)  # the fraction of each run's step known to stay inside
     if near.all():
         return moved
@@ -479,6 +505,7 @@ def _maximin_search(
     best, best_distance = new, smallest_distance(new, fixed)  # finite: two runs or more, fixed runs counted
     work = new.size * (len(new) + len(fixed))
     jitters = min(_MAXIMIN_MOST_JITTERS, max(_MAXIMIN_SEARCH_WORK // work - 1, 0))
+    jitters = 0 if _searched_once(region) else jitters
     low, high = np.array(keywords["bounds"], dtype=float).T.reshape(2, *new.shape)
     moved = [np.clip(new + rng.normal(0.0, 0.1 * best_distance, new.shape), low, high) for _ in range(jitters)]
     moved = [np.where(region.feasible(runs)[:, None], runs, new) for runs in moved]  # a run moved outside stays
@@ -530,8 +557,9 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
     least energy against the runs so far; the others are random sample points. From each
     start, a run is replaced by the sample point that lowers the energy most, every sample
     point being scored, until no replacement lowers it. A continuous search within the
-    region (:func:`_search_keywords`) then moves the runs off the sample's points. The best of
-    the starts is returned.
+    region (:func:`_search_keywords`) then moves the runs off the sample's points: from each
+    start on a box, from the best start alone in a region with limits or a mixture
+    (:func:`_searched_once`). The best of the starts is returned.
     """
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
@@ -554,7 +582,9 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
                     energy = without + repulsion([candidate]).ravel()
             if not improved:
                 break
-        new = pool[rows]
+        return pool[rows]
+
+    def searched(new: np.ndarray) -> np.ndarray:
         refined = _minimize_within(region, _potential_and_gradient, new, new.shape)
         return refined if potential_energy(refined) < potential_energy(new) else new
 
@@ -564,7 +594,9 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
         greedy.append(int(np.argmin(energy)))
         energy = energy + repulsion([greedy[-1]]).ravel()
     starts = [np.array(greedy), *rng.integers(len(pool), size=(_POTENTIAL_RANDOM_STARTS, n))]
-    return min((exchanged(rows) for rows in starts), key=potential_energy)
+    if _searched_once(region):
+        return searched(min((exchanged(rows) for rows in starts), key=potential_energy))
+    return min((searched(exchanged(rows)) for rows in starts), key=potential_energy)
 
 
 # ---------------------------------------------------------------------------
@@ -749,7 +781,7 @@ def _entropy_exchanges(runs: np.ndarray, pool: np.ndarray, theta: np.ndarray, re
                 state.take_out(slot)
                 state.put_in(slot, pool[candidate])
                 replaced = True
-        runs = _entropy_search(state.runs, theta, region)
+        runs = state.runs if _searched_once(region) else _entropy_search(state.runs, theta, region)
         if not replaced:
             break
     return runs
@@ -796,7 +828,8 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     boundary points. The first start is a greedy build, each run the sample point of
     largest variance given the runs so far; the others are sets of random sample points,
     fewer for a large design. Each start is improved by :func:`_entropy_exchanges`, and
-    the best is returned.
+    the best is returned; in a region with limits or a mixture the continuous search is
+    made once, on the best start (:func:`_searched_once`).
 
     Raises
     ------
@@ -823,6 +856,7 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
             (_entropy_exchanges(runs, pool, theta, region) for runs in starts),
             key=lambda runs: _entropy_log_det(runs, theta),
         )
+        best = _entropy_search(best, theta, region) if _searched_once(region) else best
     _refuse_unrankable(best, theta)
     return best
 
