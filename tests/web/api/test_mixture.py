@@ -295,6 +295,10 @@ def test_a_bounded_triangle_is_drawn_only_where_the_bounds_allow_and_up_to_each_
         assert max(grid[key]) == pytest.approx(high), key
     np.testing.assert_allclose(np.add(np.add(grid["a"], grid["b"]), grid["c"]), 1.0, atol=1e-9)
     assert len(set(zip(grid["a"], grid["b"], grid["c"], strict=True))) == len(grid["a"]), "no blend twice"
+    drawn = np.column_stack([grid["a"], grid["b"], grid["c"]])
+    corners = [(0.2, 0.6, 0.2), (0.7, 0.1, 0.2), (0.2, 0.3, 0.5), (0.7, 0.3, 0.0), (0.4, 0.1, 0.5), (0.4, 0.6, 0.0)]
+    for corner in corners:  # a linear model's best blend is at a corner, which the star then sits on
+        assert np.abs(drawn - corner).max(axis=1).min() < 1e-9, corner
 
 
 def test_four_components_are_traced_along_their_cox_directions(api, plotly):
