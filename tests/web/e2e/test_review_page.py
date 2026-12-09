@@ -589,12 +589,10 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     signed_in(page, desk)
     assert desk.mail.sent_to == [[READER]]
     page.evaluate(GATE, "T2")
-    page.evaluate(LOCKS)
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
 
     # While it runs: a row is added as each call starts, the form is off, and an example does not take the table.
-    assert page.evaluate("window.__locks") == ["screen"], "a phone that sleeps would stop the review"
     rows = page.evaluate(ROWS)
     assert [(row["id"], row["state"]) for row in rows] == [("T1", "ok"), ("T2", "running")], "no row waits"
     assert rows[0]["cells"][1] == example["calls"][0]["tool"]
@@ -623,8 +621,6 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.asked == ["api_read", *["api_answer"] * 6, "api_study", "api_report"]
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
     assert page.inner_text("#own-said") == ""
-    assert page.evaluate("window.__locks") == ["screen", "let go"]
-    assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
 
     # What the model was given: the text on the page, then what each call printed here; and what the relay kept.
     first, *_, last = desk.model.requests
@@ -803,8 +799,10 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example) -> 
     sent = page.text_content("#document")
     signed_in(page, desk)
     page.evaluate(GATE, "T2")
+    page.evaluate(LOCKS)
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    assert page.evaluate("window.__locks") == ["screen"], "a phone that sleeps would stop the review"
     told = said_kept(page)
     held = page.evaluate(HELD)
     assert (held["calls"], len(held["body"]["results"])) == ([], 1), "the turn it last gave: what the spec printed"
@@ -825,7 +823,7 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example) -> 
     assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
     assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
-    assert page.evaluate(HELD) is None
+    assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
 
 
@@ -835,8 +833,10 @@ def test_a_review_that_is_cut_short_is_ended_at_the_relay_and_given_back(page, d
     page.context.route(re.compile(r"/api/review/turn$"), lambda route: route.fulfill(status=400, json=refusal))
     choose(page, example["document"])
     signed_in(page, desk)
+    page.evaluate(LOCKS)
     page.click("#review-it")
     page.wait_for_selector("#status[data-state=error]")
+    assert page.evaluate("window.__locks") == ["screen", "let go"], "the screen is held only while a review runs"
     lines = page.locator("#faults li")
     assert lines.all_inner_texts() == [
         "The review stopped: The results must be those of the calls the model asked for, each once.",
