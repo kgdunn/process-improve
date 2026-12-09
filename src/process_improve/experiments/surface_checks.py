@@ -180,9 +180,12 @@ def curvature_contrast(
     Raises
     ------
     ValueError
-        If there are fewer than two factors; no ``block_col``; the cube runs or the axial runs are
-        not each in one block of their own; a block has no center run; the axial runs are not all at
-        one distance; or there are no replicated runs and no ``sigma``.
+        If there are fewer than two factors; no ``block_col``; a missing response; a run that is not
+        a cube, axial or center run in coded units; the cube runs or the axial runs not each in one
+        block of their own, or a third block; a block with no center run; a cube that is not
+        balanced and orthogonal; axial runs at more than one distance, or not as many at ``-alpha``
+        as at ``+alpha`` for every factor alike; or no replicated runs and no ``sigma``. Each of
+        these would leave a linear or interaction term in a block's mean, or no block to compare.
 
     Examples
     --------
@@ -208,31 +211,13 @@ def curvature_contrast(
         raise ValueError(f"A composite design has two factors or more; got {names}.")
     if block_col not in design.columns:
         raise ValueError(f"The design has no {block_col!r} column to tell its cube block from its star block.")
-    x = design[names].to_numpy(dtype=float)
     y = design[response_col].to_numpy(dtype=float)
-    blocks = design[block_col].to_numpy()
-    zero = np.isclose(x, 0.0)
-    kinds = {
-        "cube": np.all(np.isclose(np.abs(x), 1.0), axis=1),
-        "axial": (~zero).sum(axis=1) == 1,
-        "center": zero.all(axis=1),
-    }
-    homes = {kind: set(blocks[runs]) for kind, runs in kinds.items() if kind != "center"}
-    if not all(len(home) == 1 for home in homes.values()) or homes["cube"] == homes["axial"]:
-        raise ValueError(
-            f"The cube runs and the axial runs each need one block of their own in {block_col!r}; the cube runs are "
-            f"in {sorted(homes['cube'], key=str)} and the axial runs in {sorted(homes['axial'], key=str)}."
-        )
-    cube_block, star_block = (blocks == next(iter(homes[kind])) for kind in ("cube", "axial"))
-    cube, axial = kinds["cube"] & cube_block, kinds["axial"] & star_block
-    cube_center, star_center = kinds["center"] & cube_block, kinds["center"] & star_block
-    if not (cube_center.any() and star_center.any()):
-        raise ValueError("Each block needs a center run, which its curvature is measured against.")
-    distances = np.abs(x[axial]).max(axis=1)
-    if not np.allclose(distances, distances[0]):
-        raise ValueError(f"The axial runs need one distance from the center; they are at {sorted(set(distances))}.")
-    alpha, k = float(distances[0]), len(names)
-    scale, scale_df = _run_sigma(design, response_col, [*names, block_col], sigma)  # replicates within a block
+    if np.isnan(y).any():
+        raise ValueError(f"The response is missing in rows {design.index[np.isnan(y)].tolist()}: give every run's.")
+    x = design[names].to_numpy(dtype=float)
+    cube, axial, cube_center, star_center = _two_block_composite(x, np.array(design[block_col].tolist()), block_col)
+    alpha, k = float(np.abs(x[axial]).max()), len(names)
+    scale, scale_df = _run_sigma(design, response_col, names, sigma, block_col)
     cube_curvature = float(y[cube].mean() - y[cube_center].mean())
     star_curvature = float(k / alpha**2 * (y[axial].mean() - y[star_center].mean()))
     weight = 1 / cube.sum() + 1 / cube_center.sum() + (k / alpha**2) ** 2 * (1 / axial.sum() + 1 / star_center.sum())
@@ -245,6 +230,60 @@ def curvature_contrast(
         "sigma": scale,
         "sigma_df": scale_df,
     }
+
+
+def _two_block_composite(
+    x: np.ndarray, blocks: np.ndarray, block_col: str
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the cube runs, the axial runs, and the center runs of each block, or say why there are none.
+
+    Each block's mean must cancel every linear and interaction term, so that it measures the quadratic terms
+    alone: the cube is balanced and orthogonal, and every factor has as many axial runs at ``-alpha`` as at
+    ``+alpha``, as many as every other factor has.
+    """
+    zero = np.isclose(x, 0.0)
+    kinds = {
+        "cube": np.all(np.isclose(np.abs(x), 1.0), axis=1),
+        "axial": (~zero).sum(axis=1) == 1,
+        "center": zero.all(axis=1),
+    }
+    stray = ~(kinds["cube"] | kinds["axial"] | kinds["center"])
+    if stray.any():
+        raise ValueError(
+            f"Runs {np.flatnonzero(stray).tolist()} (by position) are not cube, axial or center runs. Give the "
+            "factors in coded units, -1 and +1 at the cube's levels."
+        )
+    homes = {kind: set(blocks[kinds[kind]].tolist()) for kind in ("cube", "axial")}
+    if not all(len(home) == 1 for home in homes.values()) or homes["cube"] == homes["axial"]:
+        raise ValueError(
+            f"The cube runs and the axial runs each need one block of their own in {block_col!r}; the cube runs are "
+            f"in {sorted(homes['cube'], key=str)} and the axial runs in {sorted(homes['axial'], key=str)}."
+        )
+    cube_block, star_block = (blocks == next(iter(homes[kind])) for kind in ("cube", "axial"))
+    if not (cube_block | star_block).all():
+        others = sorted(set(blocks[~(cube_block | star_block)].tolist()), key=str)
+        raise ValueError(f"Blocks {others} hold no cube run and no axial run; the design has two blocks.")
+    if not (kinds["center"] & cube_block).any() or not (kinds["center"] & star_block).any():
+        raise ValueError("Each block needs a center run, which its curvature is measured against.")
+    cube = x[kinds["cube"]]
+    if not np.allclose(cube.T @ cube, len(cube) * np.eye(x.shape[1])) or not np.allclose(cube.sum(axis=0), 0.0):
+        raise ValueError(
+            "The cube runs need each factor at -1 and at +1 equally often, and every two factors orthogonal, so that "
+            "their mean holds no linear or interaction term."
+        )
+    axial = x[kinds["axial"]]
+    distances = np.abs(axial).max(axis=1)
+    if not np.allclose(distances, distances[0]):
+        raise ValueError(
+            f"The axial runs need one distance from the center; they are at {sorted(set(distances.tolist()))}."
+        )
+    sides = np.vstack([(axial < 0).sum(axis=0), (axial > 0).sum(axis=0)])
+    if not (sides == sides[0, 0]).all():
+        raise ValueError(
+            "The axial runs need every factor at -alpha and at +alpha, the same number of times for each factor; "
+            f"by factor, they have {sides[0].tolist()} at -alpha and {sides[1].tolist()} at +alpha."
+        )
+    return kinds["cube"], kinds["axial"], kinds["center"] & cube_block, kinds["center"] & star_block
 
 
 def pooled_pure_error(designs: Sequence[pd.DataFrame], response_col: str, factor_cols: Sequence[str]) -> dict[str, Any]:
@@ -850,12 +889,12 @@ def _positive(sigma: float) -> float:
 
 
 def _run_sigma(
-    design: pd.DataFrame, response_col: str, names: list[str], sigma: float | None
+    design: pd.DataFrame, response_col: str, names: list[str], sigma: float | None, block_col: str = BLOCK_COL
 ) -> tuple[float, int | None]:
-    """Return the standard deviation of one run, given or from the replicated runs, and its degrees of freedom."""
+    """Return the standard deviation of one run, given or from the replicated runs within each block."""
     if sigma is not None:
         return _positive(sigma), None
-    groups = [*names, BLOCK_COL] if BLOCK_COL in design.columns and BLOCK_COL not in names else names
+    groups = [*names, block_col] if block_col in design.columns and block_col not in names else names
     ss, df = pure_error(design, response_col, groups)
     if df == 0:
         raise ValueError("The design has no replicated runs to estimate the noise from: give sigma.")

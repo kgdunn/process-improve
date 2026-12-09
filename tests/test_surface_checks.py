@@ -196,6 +196,25 @@ class TestCurvatureContrast:
         runs = _TWO_BLOCKS.assign(y=0.5 * _TWO_BLOCKS["x1"] ** 4)
         assert curvature_contrast(runs, "y", ["x1", "x2"], sigma=1.0)["contrast"] == pytest.approx(0.5 * (1 - 2.0**2))
 
+    def test_four_factors_on_a_half_fraction_measure_the_sum_of_the_quadratic_coefficients_twice(self) -> None:
+        """A 2^(4-1) cube with D = ABC, axial runs at alpha = 2: each block gives b11 + b22 + b33 + b44 = -2.2."""
+        cube = [(a, b, c, a * b * c) for a, b, c in itertools.product((-1, 1), repeat=3)]
+        axial = [tuple(sign * 2 * (i == j) for j in range(4)) for i in range(4) for sign in (-1, 1)]
+        x = pd.DataFrame(cube + [(0,) * 4] * 2 + axial + [(0,) * 4] * 3, columns=["a", "b", "c", "d"])
+        x["Block"] = [1] * 10 + [2] * 11
+        quadratic = [-0.4, -0.9, 0.3, -1.2]
+        y = 50 + x[["a", "b", "c", "d"]] @ [1.5, -2.0, 0.7, 0.2] + (x[["a", "b", "c", "d"]] ** 2) @ quadratic
+        y += 0.8 * x["a"] * x["b"] - 0.6 * x["c"] * x["d"] + 3.0 * (x["Block"] == 2)
+        out = curvature_contrast(x.assign(y=y), "y", ["a", "b", "c", "d"], sigma=1.0)
+        assert out["cube_curvature"] == pytest.approx(sum(quadratic))
+        assert out["star_curvature"] == pytest.approx(sum(quadratic))
+        assert out["std_error"] == pytest.approx(math.sqrt(1 / 8 + 1 / 2 + (4 / 4) ** 2 * (1 / 8 + 1 / 3)))
+
+    def test_the_pure_error_is_within_the_block_column_named(self) -> None:
+        """An unrelated column called Block does not split the replicates of the block column given."""
+        runs = _TWO_BLOCKS.rename(columns={"Block": "Blocks"}).assign(Block=range(18))
+        assert curvature_contrast(runs, "y", ["x1", "x2"], block_col="Blocks")["sigma_df"] == 8
+
     @pytest.mark.parametrize(
         ("runs", "options", "message"),
         [
@@ -206,6 +225,13 @@ class TestCurvatureContrast:
             (_TWO_BLOCKS.drop(index=8), {}, "Each block needs a center run"),
             (_TWO_BLOCKS.assign(x1=_TWO_BLOCKS["x1"].replace(-2, -1.5)), {}, "one distance from the center"),
             (_TWO_BLOCKS.drop_duplicates(subset=["Block", "x1", "x2"]), {}, "no replicated runs"),
+            (_TWO_BLOCKS.assign(y=_TWO_BLOCKS["y"].mask(_TWO_BLOCKS.index == 3)), {}, r"missing in rows \[3\]"),
+            (pd.concat([_TWO_BLOCKS, pd.DataFrame({"Block": [1], "x1": [0.5], "x2": [0.5], "y": [30.0]})]), {}, "18"),
+            (_TWO_BLOCKS.assign(x1=_TWO_BLOCKS["x1"] * 10 + 50), {}, "coded units"),
+            (pd.concat([_TWO_BLOCKS, pd.DataFrame({"Block": [3], "x1": [0], "x2": [0], "y": [30.0]})]), {}, r"\[3\]"),
+            (_TWO_BLOCKS.drop(index=0), {}, "balanced|equally often"),
+            (_TWO_BLOCKS.drop(index=9), {}, r"\[0, 1\] at -alpha and \[1, 1\] at \+alpha"),
+            (_TWO_BLOCKS.assign(x1=_TWO_BLOCKS["x1"].replace(-2, 2)), {}, r"\[0, 1\] at -alpha and \[2, 1\]"),
         ],
     )
     def test_what_is_not_a_two_block_composite_design_is_refused(
