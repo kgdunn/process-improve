@@ -285,3 +285,102 @@ def test_the_tool_fits_predicts_and_ranks_the_inputs_as_the_function_does():
 def test_the_tool_answers_what_it_cannot_do_in_a_sentence(change, refusal):
     asked = {"data": [{"x": 0.0, "y": 0.0}], "response_column": "y", **change}
     assert refusal in execute_tool_call("fit_gaussian_process", asked)["error"]
+
+
+# ---------------------------------------------------------------------------
+# Categorical inputs (#1374 N5)
+# ---------------------------------------------------------------------------
+
+_X = np.random.default_rng(0).uniform(0, 1, 10)
+_LEVELS = np.array(["a", "b", "c", "a", "b", "c", "a", "b", "c", "a"])
+_OFFSET = {"a": 0.0, "b": 1.0, "c": 1.1}
+
+
+def _by_level() -> pd.DataFrame:
+    return pd.DataFrame({"x": _X, "c": _LEVELS, "y": np.sin(4 * _X) + [_OFFSET[v] for v in _LEVELS]})
+
+
+def test_two_levels_as_text_fit_as_the_numbers_0_and_1():
+    """Two runs at different levels are 1 apart in either form, so the fits are the same."""
+    text = _by_level().assign(c=np.array(["a", "b"] * 5))
+    numbers = text.assign(c=(text["c"] == "b").astype(float))
+    as_text, as_numbers = fit_gaussian_process(text, "y"), fit_gaussian_process(numbers, "y")
+    assert as_text.levels == {"c": ("a", "b")}
+    assert as_text.theta == pytest.approx(as_numbers.theta, rel=1e-4)
+    assert as_text.minus_two_log_likelihood == pytest.approx(as_numbers.minus_two_log_likelihood, abs=1e-6)
+
+
+def test_runs_that_differ_in_a_level_only_are_correlated_by_exp_of_minus_theta():
+    """The kriging prediction rebuilt from the exchangeable correlation, at a level of the runs and at a new one."""
+    fit = fit_gaussian_process(_by_level(), "y")
+    points = pd.DataFrame({"x": [0.5, 0.5], "c": ["b", "new"]})
+    codes = np.array([fit.levels["c"].index(v) for v in _LEVELS])
+    for (_, point), found in zip(points.iterrows(), fit.predict(points)["predicted"], strict=True):
+        differ = codes != (fit.levels["c"].index(point["c"]) if point["c"] in fit.levels["c"] else -1)
+        r = np.exp(-fit.theta[0] * (point["x"] - _X) ** 2 - fit.theta[1] * differ)
+        assert found == pytest.approx(fit.mu + r @ fit.weights, abs=1e-12)
+    predicted = fit.predict(pd.DataFrame({"x": [0.5] * 3, "c": ["a", "b", "c"]}))["predicted"]
+    assert predicted.to_numpy() == pytest.approx(np.sin(2.0) + np.array([0.0, 1.0, 1.1]), abs=0.03)
+
+
+def test_a_category_column_of_numbers_is_categorical():
+    numbered = _by_level().assign(c=pd.Categorical(_LEVELS).rename_categories([1, 2, 3]))
+    as_numbers, as_text = fit_gaussian_process(numbered, "y"), fit_gaussian_process(_by_level(), "y")
+    assert as_numbers.levels == {"c": (1, 2, 3)}
+    assert as_numbers.theta == pytest.approx(as_text.theta, rel=1e-12)
+
+
+def test_a_categorical_input_s_sensitivity_averages_its_levels():
+    """Against the variance of the prediction on a fine grid of x, each level weighted the same."""
+    fit = fit_gaussian_process(_by_level(), "y")
+    grid = pd.DataFrame([(x, level) for level in "abc" for x in np.linspace(_X.min(), _X.max(), 4001)])
+    surface = fit.predict(grid.set_axis(["x", "c"], axis=1))["predicted"].to_numpy().reshape(3, -1)
+    total = surface.var()
+    expected = {
+        "x": (surface.mean(axis=0).var() / total, surface.var(axis=1).mean() / total),
+        "c": (surface.mean(axis=1).var() / total, surface.var(axis=0).mean() / total),
+    }
+    found = fit.sensitivity()
+    for name, (main, whole) in expected.items():
+        assert found.loc[name, "main_effect"] == pytest.approx(main, abs=1e-3)
+        assert found.loc[name, "total_effect"] == pytest.approx(whole, abs=1e-3)
+    with pytest.raises(ValueError, match="'c'\\] are categorical"):
+        fit.sensitivity({"c": (0, 1)})
+
+
+def test_a_run_at_a_new_level_joins_the_levels():
+    fit = fit_gaussian_process(_by_level(), "y")
+    grown = fit.with_runs(pd.DataFrame({"x": [0.2], "c": ["d"]}), np.array([5.0]))
+    assert grown.levels == {"c": ("a", "b", "c", "d")}
+    assert grown.predict(pd.DataFrame({"x": [0.2], "c": ["d"]}))["predicted"].iloc[0] == pytest.approx(5.0)
+
+
+def test_a_missing_level_is_refused():
+    with pytest.raises(ValueError, match="a categorical input's level"):
+        fit_gaussian_process(_by_level().assign(c=lambda d: d["c"].where(d.index != 3)), "y")
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_point_with_a_level_missing_is_refused(missing):
+    """A missing level matches no run's level, so it is refused, as a missing number is (#1728)."""
+    fit = fit_gaussian_process(_by_level(), "y")
+    point = pd.DataFrame({"x": [0.5], "c": [missing]}, dtype=object).astype({"x": float})
+    with pytest.raises(ValueError, match="Every point needs every input"):
+        fit.predict(point)
+    with pytest.raises(ValueError, match="Every point needs every input"):
+        fit.with_runs(point, np.array([1.0]))
+
+
+def test_numbers_written_as_text_are_numbers():
+    """Numbers that JSON carries as text fit as they did before categorical inputs: as numbers (#1728)."""
+    runs = _by_level().drop(columns="c")
+    as_text = fit_gaussian_process(runs.assign(x=runs["x"].astype(str)), "y")
+    assert as_text.levels == {}
+    np.testing.assert_array_equal(as_text.theta, fit_gaussian_process(runs, "y").theta)
+
+
+def test_the_tool_takes_an_input_given_as_text():
+    data = _by_level().round(4).to_dict("records")
+    found = execute_tool_call("fit_gaussian_process", {"data": data, "response_column": "y"})
+    assert set(found["theta"]) == {"x", "c"}
+    assert {row["input"] for row in found["sensitivity"]} == {"x", "c"}

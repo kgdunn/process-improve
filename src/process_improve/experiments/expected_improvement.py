@@ -20,7 +20,9 @@ to :math:`t + d`. With a noise term, the best so far is the best predicted
 mean at the runs made, not the best single result, which may be a lucky one.
 
 The settings come from the region, :class:`~process_improve.experiments.region.DesignRegion`, so a
-proposed run keeps every limit on the settings with no code of its own for them. A batch of runs
+proposed run keeps every limit on the settings with no code of its own for them. A categorical factor
+enters the model with one parameter, the correlation of two runs that differ in its level only, and a
+blend's components as numbers; the region draws the levels and keeps a blend's proportions summing to 1. A batch of runs
 to make before any result is read follows the "kriging believer" rule (Ginsbourger, Le Riche and
 Carraro, 2010): each run chosen is taken to give its prediction, and the next is chosen with it
 among the runs; the model's parameters are not estimated again inside the batch.
@@ -121,7 +123,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     Parameters
     ----------
     factors : list[Factor]
-        The study's numeric factors, with their ranges.
+        The study's factors: numeric ones with their ranges, categorical ones with their levels, and
+        mixture components (a blend's proportions, which sum to 1), as for ``generate_design``.
     runs : pandas.DataFrame
         Every run so far: a column per factor, in its own units, and the ``response``.
     response : str
@@ -153,13 +156,14 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     Raises
     ------
     ValueError
-        If a factor is not numeric, the goal is not one of :data:`GOALS` or a target goal has no
+        If no factor is given, the goal is not one of :data:`GOALS` or a target goal has no
         finite ``target`` (or another goal has one), a factor or the
         response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
         a mapping, names the response, a factor, an output column or no column of ``runs``, names a
         column with a missing value or one value throughout, or gives a limit that is not a pair of
         numbers with the low below the high, or a model cannot be fitted (see
-        :func:`fit_gaussian_process`).
+        :func:`fit_gaussian_process`), or the region cannot be sampled (a blend whose components can be left
+        out).
 
     Examples
     --------
@@ -177,6 +181,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     rng = check_random_state(random_state)
     seed = int(rng.integers(2**31))
     region = region or DesignRegion(factors)
+    runs = runs.assign(**{f.name: _labelled(runs[f.name], f) for f in factors if f.type == FactorType.categorical})
     fit = fit_gaussian_process(runs[[*names, response]], response, names, noise=noise, random_state=seed)
     limits = _Limits(
         {
@@ -221,6 +226,20 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     return SuggestedRuns(proposed, best, ratio, fit)
 
 
+def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
+    """Return a categorical factor's column as its own levels, each run's matched as text: 1 is the level "1".
+
+    The category type tells the model that levels written as numbers have no order, and the region draws the levels
+    as the factor holds them, so a run's level must be the same object for the model to know it.
+    """
+    by_text = {str(level): level for level in factor.levels or ()}
+    unknown = sorted({str(value) for value in column.dropna() if str(value) not in by_text})
+    if unknown:
+        msg = f"The runs hold {unknown} for {factor.name!r}, which are not among its levels {list(by_text)}."
+        raise ValueError(msg)
+    return pd.Categorical([by_text.get(str(value)) if pd.notna(value) else None for value in column])
+
+
 def _check(
     factors: list[Factor],
     runs: pd.DataFrame,
@@ -234,8 +253,8 @@ def _check(
 
     A missing side of a limit is returned as an infinite one.
     """
-    if any(f.type != FactorType.continuous for f in factors) or not factors:
-        msg = "suggest_next_runs takes one or more numeric factors; a categorical factor or a blend is not taken yet."
+    if not factors:
+        msg = "suggest_next_runs takes one or more factors."
         raise ValueError(msg)
     if goal not in GOALS:
         msg = f"goal={goal!r} is not one of {list(GOALS)}."
@@ -412,10 +431,17 @@ class _Aim:
         return np.where(spread > 0, np.clip(np.nan_to_num(gain), 0.0, None), 0.0)
 
 
-def _actual(coded: np.ndarray, factors: list[Factor]) -> pd.DataFrame:
-    """Return coded settings in the factors' own units."""
+def _actual(points: pd.DataFrame, factors: list[Factor]) -> pd.DataFrame:
+    """Return settings in design units in the factors' own: a numeric factor from coded units; a blend's proportions
+    and a categorical factor's levels as they are.
+    """
     return pd.DataFrame(
-        {f.name: f.low + (coded[:, j] + 1.0) / 2.0 * (f.high - f.low) for j, f in enumerate(factors)}  # type: ignore[operator]
+        {
+            f.name: f.low + (points[f.name] + 1.0) / 2.0 * (f.high - f.low)  # type: ignore[operator]
+            if f.type == FactorType.continuous
+            else points[f.name]
+            for f in factors
+        }
     )
 
 
@@ -425,18 +451,32 @@ def _best_setting(
     """Return the setting of largest score, as one row in the factors' units, and that score.
 
     Settings are drawn from the region, and the best is then searched around: each round draws settings in a
-    box about it, half as wide as the round before, and keeps those the region allows.
+    box about it, half as wide as the round before, and keeps those the region allows. The categorical levels
+    stay as drawn, and a step along a blend's components sums to 0, so the blend still sums to 1.
     """
-    coded = region.sample(N_CANDIDATES, rng)
-    gains = score(_actual(coded, factors))
-    at, gain = coded[int(np.argmax(gains))], float(np.max(gains))
+    drawn = region.sample_frame(N_CANDIDATES, rng)
+    gains = score(_actual(drawn, factors))
+    best = int(np.argmax(gains))
+    at, gain = drawn[region.names].to_numpy(dtype=float)[best], float(gains[best])
+    levels = drawn.drop(columns=region.names).iloc[[best]].reset_index(drop=True)
+    held = region if region.rules is None else region.given(**{n: levels.loc[0, n] for n in region.rules.factors})
+    low, high = np.array(region.bounds, dtype=float).reshape(-1, 2).T
+    blend = np.isin(region.names, region.mixture_names)
+
+    def frame(settings: np.ndarray) -> pd.DataFrame:
+        """Return numeric settings in design units, with the levels drawn, in the factors' own units."""
+        return _actual(pd.DataFrame(settings, columns=region.names).join(levels, how="cross"), factors)
+
     width = _POLISH_WIDTH
     for _ in range(_POLISH_ROUNDS):
-        near = np.clip(at + rng.uniform(-width, width, (_POLISH_DRAWS, len(at))), -1.0, 1.0)
-        near = near[region.feasible(near)]
+        step = rng.uniform(-width, width, (_POLISH_DRAWS, len(at))) * (high - low) / 2.0
+        if blend.any():
+            step[:, blend] -= step[:, blend].mean(axis=1, keepdims=True)
+        near = np.where(blend, at + step, np.clip(at + step, low, high))
+        near = near[held.feasible(near)]
         if len(near):
-            gains = score(_actual(near, factors))
+            gains = score(frame(near))
             if gains.max() > gain:
                 at, gain = near[int(np.argmax(gains))], float(gains.max())
         width /= 2.0
-    return _actual(at[None, :], factors), gain
+    return frame(at[None, :]), gain

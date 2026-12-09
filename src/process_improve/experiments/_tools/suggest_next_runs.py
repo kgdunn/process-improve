@@ -33,8 +33,9 @@ class SuggestNextRunsInput(BaseModel):
         ...,
         min_length=1,
         description=(
-            "The study's numeric factors, as for generate_design: {'name', 'low', 'high', 'units'}. low and high "
-            "bound where a run may be made."
+            "The study's factors, as for generate_design: numeric {'name', 'low', 'high', 'units'}, whose low and "
+            "high bound where a run may be made; categorical {'name', 'type': 'categorical', 'levels'}; or the "
+            "components of a blend {'name', 'type': 'mixture', 'low', 'high'}, proportions that sum to 1."
         ),
     )
     runs: list[dict[str, Any]] = Field(

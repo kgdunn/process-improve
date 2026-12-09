@@ -11,6 +11,12 @@ distance in each input:
 
     R_{ij} = \exp\Big(-\sum_k \theta_k (x_{ik} - x_{jk})^2\Big).
 
+A categorical input (a column of text that is not all numbers, or of pandas' ``category`` type) takes,
+in place of the squared difference, 0 for two runs at the same level and 1 for two at different
+levels: two runs that differ in its level only are correlated by :math:`\exp(-\theta_k)`, whichever
+the two levels are (the exchangeable correlation of Qian, Wu and Wu, 2008). Mixture components (a
+blend's proportions) are numeric inputs like any other.
+
 This is the model and the parameterization of Montgomery's Example 11.4, whose numbers
 commercial software printed: the inputs in their own units, :math:`\mu` and :math:`\sigma^2` by maximum
 likelihood at each :math:`\theta`, and :math:`\theta` maximizing the likelihood,
@@ -33,7 +39,8 @@ passing through them, and a new run's variance is the prediction's plus :math:`\
 The sensitivity indices split the variance of the prediction over the box of the inputs into the
 fraction each input explains alone (the main effect) and the fraction it is part of with the others
 (the total effect), as Sobol's indices do. For this correlation the integrals over the box
-separate into one integral per input, worked by Gauss-Legendre quadrature to machine precision.
+separate into one integral per input, worked by Gauss-Legendre quadrature to machine precision; a
+categorical input's is the average over its levels, each with the same weight.
 They are arranged so that no two large terms cancel: a smooth output is fitted with a small
 :math:`\theta`, and then the weights are large and of both signs, where the usual
 :math:`E[f^2] - E[f]^2` loses its digits.
@@ -93,6 +100,9 @@ class GaussianProcessFit:
     noise_ratio : float
         :math:`g`, the noise variance over the process variance: 0 for the interpolating model,
         estimated with ``noise=True``. The noise variance is ``sigma2 * noise_ratio``.
+    levels : dict
+        The levels of each categorical input, in the order of the codes ``runs`` holds for them;
+        empty when every input is numeric.
     """
 
     inputs: tuple[str, ...]
@@ -104,6 +114,12 @@ class GaussianProcessFit:
     runs: np.ndarray = field(repr=False)
     _factor: np.ndarray = field(repr=False)  # the Cholesky factor of R + g I
     noise_ratio: float = 0.0
+    levels: dict[str, tuple] = field(default_factory=dict, repr=False)
+
+    @property
+    def _unordered(self) -> np.ndarray:
+        """Which inputs are categorical."""
+        return np.array([name in self.levels for name in self.inputs])
 
     def predict(self, points: pd.DataFrame) -> pd.DataFrame:
         """Predict at new points, with the standard error of each prediction.
@@ -111,7 +127,8 @@ class GaussianProcessFit:
         Parameters
         ----------
         points : pandas.DataFrame
-            A column per input, in its own units.
+            A column per input, in its own units; a categorical input's level, which may be one no
+            run has: such a point differs in that input from every run.
 
         Returns
         -------
@@ -121,7 +138,8 @@ class GaussianProcessFit:
             its standard error is 0. A model with a noise term adds ``std_error_new_run``, the
             standard error of one new run there, which takes the noise in too.
         """
-        r = _correlation(_matrix(points, self.inputs), self.runs, self.theta)  # (m, n)
+        x = self._points(points)[0]
+        r = np.exp(-_squared_differences(x, self.runs, self._unordered) @ self.theta)  # (m, n)
         ones = np.ones(len(self.runs))
         r_inv_r = linalg.cho_solve((self._factor, True), r.T)  # (n, m)
         r_inv_1 = linalg.cho_solve((self._factor, True), ones)
@@ -151,11 +169,23 @@ class GaussianProcessFit:
         GaussianProcessFit
             The model of every run, the new ones among them.
         """
-        x = np.vstack([self.runs, _matrix(points, self.inputs)])
+        added, levels = self._points(points)
+        x = np.vstack([self.runs, added])
         y = np.concatenate([self._outputs, np.asarray(outputs, dtype=float)])
-        factor, mu, sigma2, criterion = _profile(self.theta, _squared_differences(x, x), y, self.noise_ratio)
+        squared = _squared_differences(x, x, self._unordered)
+        factor, mu, sigma2, criterion = _profile(self.theta, squared, y, self.noise_ratio)
         weights = linalg.cho_solve((factor, True), y - mu)
-        return GaussianProcessFit(self.inputs, self.theta, mu, sigma2, criterion, weights, x, factor, self.noise_ratio)
+        return GaussianProcessFit(
+            self.inputs, self.theta, mu, sigma2, criterion, weights, x, factor, self.noise_ratio, levels
+        )
+
+    def _points(self, points: pd.DataFrame) -> tuple[np.ndarray, dict[str, tuple]]:
+        """Return :func:`_matrix` of new points, refusing a point with an input missing."""
+        x, levels = _matrix(points, self.inputs, self.levels)
+        if not np.isfinite(x).all():
+            msg = "Every point needs every input: a finite number, or a categorical input's level."
+            raise ValueError(msg)
+        return x, levels
 
     @property
     def _outputs(self) -> np.ndarray:
@@ -168,7 +198,8 @@ class GaussianProcessFit:
         Parameters
         ----------
         ranges : dict or None
-            Each input's range, ``{"x": (low, high)}``; by default the range of the runs.
+            Each numeric input's range, ``{"x": (low, high)}``; by default the range of the runs. A
+            categorical input takes no range: its levels are averaged, each with the same weight.
 
         Returns
         -------
@@ -181,7 +212,7 @@ class GaussianProcessFit:
         Raises
         ------
         ValueError
-            If a range names no input, or does not go from a low end to a higher one.
+            If a range names no input or a categorical one, or does not go from a low end to a higher one.
 
         Notes
         -----
@@ -204,8 +235,13 @@ class GaussianProcessFit:
             V = \sum_m (w \circ b_m)^T \Big(D_m \circ \prod_{k < m} P_k\Big) (w \circ b_m),
             \quad b_m = \prod_{k > m} s_k.
         """
-        lows, highs = _box(self.runs, self.inputs, ranges)
-        moments = [_moments(self.runs[:, k], self.theta[k], lows[k], highs[k]) for k in range(len(self.inputs))]
+        lows, highs = _box(self.runs, self.inputs, ranges, self.levels)
+        moments = [
+            _level_moments(self.runs[:, k], self.theta[k], len(self.levels[name]))
+            if name in self.levels
+            else _moments(self.runs[:, k], self.theta[k], lows[k], highs[k])
+            for k, name in enumerate(self.inputs)
+        ]
         means = np.array([mean for mean, _ in moments])  # (k, n)
         covariances = np.array([covariance for _, covariance in moments])  # (k, n, n)
         products = covariances + means[:, :, None] * means[:, None, :]
@@ -241,7 +277,9 @@ def fit_gaussian_process(
     Parameters
     ----------
     data : pandas.DataFrame
-        The runs: the inputs, in their own units, and the output.
+        The runs: the inputs, in their own units, and the output. An input of pandas' ``category``
+        type, or of text that is not all numbers, is categorical: give a categorical factor with
+        numeric levels the ``category`` type. Numbers written as text are numbers.
     response : str
         The output's column.
     inputs : sequence of str or None
@@ -278,9 +316,10 @@ def fit_gaussian_process(
     0.932 against sin(1.2) = 0.932
     """
     names = tuple(inputs) if inputs is not None else tuple(c for c in data.columns if c != response)
-    x, y = _checked(data, response, names, repeats=noise)
-    squared = _squared_differences(x, x)
-    spans = np.ptp(x, axis=0)
+    x, y, levels = _checked(data, response, names, repeats=noise)
+    unordered = np.array([name in levels for name in names])
+    squared = _squared_differences(x, x, unordered)
+    spans = np.where(unordered, 1.0, np.ptp(x, axis=0))  # a categorical input's "squared difference" is 0 or 1
     lows, highs = np.log(_THETA_BOUNDS[0] / spans**2), np.log(_THETA_BOUNDS[1] / spans**2)
     if noise:  # the noise ratio's logarithm is searched with theta's, as its last parameter
         lows, highs = np.append(lows, np.log(_NOISE_BOUNDS[0])), np.append(highs, np.log(_NOISE_BOUNDS[1]))
@@ -297,18 +336,23 @@ def fit_gaussian_process(
     theta, ratio = (found[:-1], float(found[-1])) if noise else (found, 0.0)
     factor, mu, sigma2, criterion = _profile(theta, squared, y, ratio)
     weights = linalg.cho_solve((factor, True), y - mu)
-    return GaussianProcessFit(names, theta, mu, sigma2, criterion, weights, x, factor, ratio)
+    return GaussianProcessFit(names, theta, mu, sigma2, criterion, weights, x, factor, ratio, levels)
 
 
 def _checked(
     data: pd.DataFrame, response: str, names: tuple[str, ...], *, repeats: bool = False
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the inputs and the output as arrays, refusing data the model cannot fit; ``repeats`` allows runs at one
-    setting, as a model with a noise term takes them.
+) -> tuple[np.ndarray, np.ndarray, dict[str, tuple]]:
+    """Return the inputs and the output as arrays, and the categorical inputs' levels, refusing data the model cannot
+    fit; ``repeats`` allows runs at one setting, as a model with a noise term takes them.
     """
-    x, y = _matrix(data, names), data[response].to_numpy(dtype=float)
+    unordered = {name: () for name in names if name in data.columns and _categorical(data[name])}
+    x, levels = _matrix(data, names, unordered)
+    y = data[response].to_numpy(dtype=float)
     if len(y) < 3 or not names or not (np.isfinite(x).all() and np.isfinite(y).all()):
-        msg = "A Gaussian process needs at least three runs and an input, with every value a finite number."
+        msg = (
+            "A Gaussian process needs at least three runs and an input, with every value given: a finite number, "
+            "or a categorical input's level."
+        )
         raise ValueError(msg)
     fixed = [n for n, span in zip(names, np.ptp(x, axis=0), strict=True) if span == 0]
     if fixed:
@@ -320,25 +364,57 @@ def _checked(
     if not repeats and len(np.unique(x, axis=0)) < len(x):
         msg = "Two runs share their inputs; a model that passes through every run cannot take two outputs there."
         raise ValueError(msg)
-    return x, y
+    return x, y, levels
 
 
-def _matrix(frame: pd.DataFrame, names: tuple[str, ...]) -> np.ndarray:
+def _categorical(column: pd.Series) -> bool:
+    """Return whether an input is categorical: of pandas' ``category`` type, or text that is not all numbers.
+
+    Numbers written as text, as JSON can carry them, stay numbers.
+    """
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return True
+    return not pd.api.types.is_numeric_dtype(column) and bool(
+        pd.to_numeric(column.dropna(), errors="coerce").isna().any()
+    )
+
+
+def _matrix(
+    frame: pd.DataFrame, names: tuple[str, ...], levels: dict[str, tuple]
+) -> tuple[np.ndarray, dict[str, tuple]]:
+    """Return the inputs as floats, a categorical input as the code of its level, and the levels with any new ones.
+
+    A level not in ``levels`` takes the next code, so it differs from every level before it. A missing level is NaN.
+    """
     missing = [n for n in names if n not in frame.columns]
     if missing:
         msg = f"The inputs {missing} are not columns of the data."
         raise ValueError(msg)
-    return frame[list(names)].to_numpy(dtype=float)
+    if not levels:
+        return frame[list(names)].to_numpy(dtype=float), {}
+    grown, columns = dict(levels), []
+    for name in names:
+        if name not in levels:
+            columns.append(frame[name].to_numpy(dtype=float))
+            continue
+        codes = {level: code for code, level in enumerate(levels[name])}
+        for value in frame[name]:
+            if not pd.isna(value):
+                codes.setdefault(value, len(codes))
+        grown[name] = tuple(codes)
+        columns.append(np.array([np.nan if pd.isna(value) else codes[value] for value in frame[name]], dtype=float))
+    return np.column_stack(columns), grown
 
 
-def _squared_differences(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Return (a_ik - b_jk)^2 for every pair of rows and every input, shaped (len(a), len(b), k)."""
-    return (a[:, None, :] - b[None, :, :]) ** 2
+def _squared_differences(a: np.ndarray, b: np.ndarray, unordered: np.ndarray | None = None) -> np.ndarray:
+    """Return (a_ik - b_jk)^2 for every pair of rows and every input, shaped (len(a), len(b), k).
 
-
-def _correlation(a: np.ndarray, b: np.ndarray, theta: np.ndarray) -> np.ndarray:
-    """Return exp(-sum_k theta_k (a_ik - b_jk)^2) for every pair of rows."""
-    return np.exp(-_squared_differences(a, b) @ theta)
+    For a categorical input (``unordered``) it is 1 where the two levels differ, and 0 where they are the same.
+    """
+    found = (a[:, None, :] - b[None, :, :]) ** 2
+    if unordered is not None:
+        found[..., unordered] = np.sign(found[..., unordered])  # a missing level stays NaN
+    return found
 
 
 def _profile(
@@ -372,13 +448,20 @@ def _criterion(logs: np.ndarray, squared: np.ndarray, y: np.ndarray, noise: bool
 
 
 def _box(
-    runs: np.ndarray, inputs: tuple[str, ...], ranges: dict[str, tuple[float, float]] | None
+    runs: np.ndarray,
+    inputs: tuple[str, ...],
+    ranges: dict[str, tuple[float, float]] | None,
+    levels: dict[str, tuple],
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the low and high end of each input's range: as given, or the range of the runs."""
     ranges = ranges or {}
     unknown = sorted(set(ranges) - set(inputs))
     if unknown:
         msg = f"The ranges {unknown} are not inputs of the model; its inputs are {list(inputs)}."
+        raise ValueError(msg)
+    unordered = sorted(set(ranges) & set(levels))
+    if unordered:
+        msg = f"The inputs {unordered} are categorical: their levels are averaged, each with the same weight."
         raise ValueError(msg)
     lows, highs = runs.min(axis=0).copy(), runs.max(axis=0).copy()
     for j, name in enumerate(inputs):
@@ -402,8 +485,18 @@ def _moments(runs: np.ndarray, theta: float, low: float, high: float) -> tuple[n
     edges = np.linspace(low, high, panels + 1)
     half = np.diff(edges)[:, None] / 2.0
     t = (edges[:-1, None] + half * (nodes + 1.0)).ravel()
-    share = (half * weights).ravel() / (high - low)  # sums to 1: the quadrature of an average
-    shifted = np.expm1(-theta * (t[None, :] - runs[:, None]) ** 2)  # c_i(t) - 1
-    offset = shifted @ share
+    fraction = (half * weights).ravel() / (high - low)  # sums to 1: the quadrature of an average
+    return _averages(np.expm1(-theta * (t[None, :] - runs[:, None]) ** 2), fraction)  # c_i(t) - 1
+
+
+def _level_moments(runs: np.ndarray, theta: float, n_levels: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return :func:`_moments` of a categorical input: c_i(t) = exp(-theta [t != x_i]), averaged over its levels."""
+    codes = np.arange(n_levels)
+    return _averages(np.expm1(-theta * (codes[None, :] != runs[:, None])), np.full(n_levels, 1.0 / n_levels))
+
+
+def _averages(shifted: np.ndarray, fraction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the averages of c_i = 1 + ``shifted``, with the points' weights ``fraction``, and their covariances."""
+    offset = shifted @ fraction
     centred = shifted - offset[:, None]
-    return 1.0 + offset, (centred * share) @ centred.T
+    return 1.0 + offset, (centred * fraction) @ centred.T

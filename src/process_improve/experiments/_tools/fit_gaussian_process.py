@@ -25,7 +25,8 @@ class FitGaussianProcessInput(BaseModel):
         min_length=3,
         description=(
             f"The runs, at most {MAX_TOOL_RUNS}, one dict per run: each input in its own units and the response. "
-            "Example: [{'x1': 0.1, 'x2': 3.0, 'y': 4.2}, ...]"
+            "An input given as text, not all of it numbers, is categorical: two runs at different levels of it are "
+            "correlated by exp(-theta). Example: [{'x1': 0.1, 'x2': 3.0, 'catalyst': 'A', 'y': 4.2}, ...]"
         ),
     )
     response_column: str = Field(..., description="Name of the response in data.")
