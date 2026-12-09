@@ -1343,11 +1343,15 @@ What a careful reader, or an organization, asks before using a tool.
     a row of a table added when the calculation starts. The page goes to that table when the review
     starts, keeps the line that says what is happening on the screen as rows are added, and brings
     the review to the screen when it is ready; if you scroll to another part of the page, it leaves
-    you there. An answer of the model that does not reach your browser is asked for again, so a
-    phone that changes network or sleeps does not end the review. The review is drawn when it passes its
+    you there. An answer of the relay that does not reach your browser is asked for again, so a
+    phone that changes network or sleeps does not end the review, and the page keeps the screen on
+    while a review runs, where the browser can. A page that is loaded again, or that a phone put
+    away and brought back, carries on with its review: the tab keeps the report's text and the
+    calculations so far until the review ends. The review is drawn when it passes its
     check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
-    day. A box, "You may keep my upload to improve this tool", is ticked until you untick
+    day. One that ended with no review is given back, twice a day at most: the page then says
+    that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer, and the page names what is kept so that you can ask for it to be
     deleted. Under the form, "What the reviewer has done so far" gives four numbers: the

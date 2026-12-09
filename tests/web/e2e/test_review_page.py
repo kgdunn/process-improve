@@ -879,8 +879,8 @@ def test_a_start_whose_answer_was_lost_is_sent_again_and_begins_one_review(page,
     assert page.locator("#faults li").first.inner_text() == "The reviewer stopped before its review passed the checker."
     assert [line["ended"] for line in journal(desk)] == ["stopped"], "one review, and no second"
     assert len(desk.mail.emails) == 1, "with the one code"
-    assert len(page.errors) == 1, page.errors
-    page.errors.clear()  # the browser's console counts the request that failed as an error
+    assert len(page.errors) <= 1, page.errors
+    page.errors.clear()  # Chromium's console counts the request that failed as an error; WebKit's does not
 
 
 #: Whether an element is on the screen, whole.

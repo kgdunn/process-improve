@@ -353,6 +353,9 @@ opens its form when the answer says so:
 - With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
   and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
 - With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
+  A review that ended with no review that passed is given back to its address: always when the model never
+  answered, and twice a day when it did (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it
+  starts three reviews a day at most.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -396,15 +399,31 @@ receives both.
 An answer of the relay can be lost on its way to the browser: a phone changes network or sleeps, or a proxy
 before the relay stops waiting for the model. The page then gives the same turn again, and the relay answers
 it as it did before: the model is asked once, and each call is counted once. For that the relay holds, for 30
-minutes after a review ends, how it ended, in fixed words. A review whose browser never comes back is ended
-as `abandoned`, the next time the page asks whether reports are taken.
+minutes after a review ends, how it ended, in fixed words. So that only a turn waits for the model, `start`
+asks it nothing: the page's first turn, which holds no result, does. `start` is answered again as it was,
+with the same code, until that first turn. A page that is loaded again gives its last turn again, and so
+carries on: its tab keeps that turn, the report's text and the calls so far until the review ends.
+
+A review ends with no review in one of these ways, and the journal's line says which:
+
+- `stopped`, `cut`, `refused`: the model stopped, its answer was cut off, or it declined the document.
+- `turns`, `calls`, `dollars`: the review reached a limit.
+- `broke`: the page got no answer that it could go on with, and said so. The line holds `status`, the HTTP
+  status the page was last given (0 for none).
+- `abandoned`: the browser never came back. The review is ended the next time the page asks whether reports
+  are taken, 30 minutes after its last word.
+- `restarted`: the relay was stopped while the review ran. `systemctl restart factorial-review`, and so
+  `setup.sh`, ends each running review this way, so restart the relay when no review runs if you can.
+
+Each of them is given back to its address within the limits above, and the line says so (`given_back`).
 
 **To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
-review that did not pass its checker: the review's name, how it ended (`stopped`, `cut`, `refused`, `turns`,
-`calls`, `dollars` or `abandoned`), its turns, its calls, its cost, and whether its case is kept. The email
+review that did not pass its checker: the review's name, how it ended, its turns, its calls, its cost,
+whether its case is kept, and whether its address has the review back. The email
 holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
-to a reader whose review failed. The alerts count in the relay's emails of the day.
+to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
+alerts count in the relay's emails of the day.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.

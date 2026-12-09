@@ -204,9 +204,11 @@ jobs:
   # The same browser tests in WebKit, Safari's engine, for the faults only Safari shows: a press it
   # sends nowhere when the page changes under it took the Numeric/Categorical switch two presses on
   # an iPad, and no Chromium test could see it. These are the files of the forms, the run sheet and
-  # the layout, each of which passes whole in WebKit. A test that opens a tab, writes to the
+  # the layout, each of which passes whole in WebKit, and the review page, which a reader sends a
+  # report from on a phone. A test that opens a tab, writes to the
   # clipboard or draws a finger's gesture is left to Chromium: Playwright's WebKit refuses the
   # first two and emulates the third differently, so its failure there says nothing of Safari.
+  # The review page has one such test, which copies the Python code: it is left out by name.
   web-app-webkit:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -235,7 +237,7 @@ jobs:
     - name: Install WebKit for Playwright
       # The image holds the browsers and their packages; this finds them there and downloads nothing.
       run: uv run --with playwright==1.64.1 playwright install webkit
-    - name: The forms, the run sheet and the layout in WebKit
+    - name: The forms, the run sheet, the layout and the review page in WebKit
       env:
         PI_BROWSER: webkit
       run: >-
@@ -246,9 +248,10 @@ jobs:
         tests/web/e2e/test_look.py
         tests/web/e2e/test_mixture.py tests/web/e2e/test_off_plan.py tests/web/e2e/test_one_factor.py
         tests/web/e2e/test_paste.py tests/web/e2e/test_path.py tests/web/e2e/test_practice_round.py
-        tests/web/e2e/test_results.py tests/web/e2e/test_run_sheet.py tests/web/e2e/test_site_pages.py
-        tests/web/e2e/test_terms.py
+        tests/web/e2e/test_results.py tests/web/e2e/test_review_page.py tests/web/e2e/test_run_sheet.py
+        tests/web/e2e/test_site_pages.py tests/web/e2e/test_terms.py
         tests/web/e2e/test_ways.py tests/web/e2e/test_what_if.py tests/web/e2e/test_workflows.py
+        --deselect tests/web/e2e/test_review_page.py::test_the_review_is_on_the_page_when_the_last_call_ends
         --e2e --e2e-artifacts=e2e-artifacts --no-cov
     - name: Keep a trace and screenshots of each failing browser test
       if: failure()
