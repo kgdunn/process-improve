@@ -252,10 +252,9 @@ def _chosen(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
     ],
 )
 def test_the_blocks_are_the_best_of_every_set_of_alias_classes(k: int, n_runs: int, n_blocks: int) -> None:
-    """Words of one alias class split a fraction alike, so the search scores one word of each.
+    """Words of one alias class split a fraction alike, so the search scores one word of each and still finds the best.
 
-    Scored word by word, the sets of words outran the search's limit from about 11 factors in 16 runs: it
-    took seconds, and scored only the longest words. The enumeration here shares no code with it.
+    The enumeration here shares no code with the search.
     """
     runs = _design("ABCDEFGHJKLMNOP"[:k], budget=n_runs).design.iloc[:, 1:].to_numpy(dtype=float)
     assert runs.shape == (n_runs, k)
@@ -263,8 +262,11 @@ def test_the_blocks_are_the_best_of_every_set_of_alias_classes(k: int, n_runs: i
 
 
 @pytest.mark.slow
-def test_eleven_factors_in_64_runs_and_16_blocks_lose_two_interactions_fewer() -> None:
-    """Scored word by word, the limit kept the longest words and missed the best set: 14 interactions, not 12."""
+def test_eleven_factors_in_64_runs_and_16_blocks_confound_fewer_interactions() -> None:
+    """Scored word by word, the limit kept the longest words and missed the best set.
+
+    That set had 14 block contrasts holding a two-factor interaction (19 interactions in all); the best has 12 (15).
+    """
     runs = _design("ABCDEFGHJKL", budget=64).design.iloc[:, 1:].to_numpy(dtype=float)
     best = _best_by_enumeration(runs, 16)
     assert best[0] == 12
@@ -341,7 +343,6 @@ def test_too_many_fractions_to_score_is_said() -> None:
         _design("ABCDEFGHJKLMN", budget=64, n_blocks=32)
 
 
-@pytest.mark.slow
 def test_a_given_fraction_that_splits_is_no_longer_refused() -> None:
     """Nine factors in 32 runs, every generator a word of three base factors: sixteen blocks of mirror images.
 
@@ -355,6 +356,22 @@ def test_a_given_fraction_that_splits_is_no_longer_refused() -> None:
     assert runs.groupby("Block").size().tolist() == [2] * 16
     assert (runs.groupby("Block")[list("ABCDEFGHJ")].sum() == 0).all().all()
     assert len(design.metadata["blocking"]["confounded_with"]) == 15
+
+
+@pytest.mark.slow
+def test_a_fraction_whose_pool_holds_no_split_is_split_by_the_search_for_any() -> None:
+    """Twelve factors in 64 runs and 32 blocks: the search's pool of alias classes holds no set that splits them.
+
+    The search for any split finds one: 32 blocks of a run and its mirror image.
+    """
+    generators = ["G=ABC", "H=ABD", "J=ABE", "K=ABF", "L=ACD", "M=ACE"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        design = _design("ABCDEFGHJKLM", generators=generators, n_blocks=32)
+    runs = design.design
+    assert runs.groupby("Block").size().tolist() == [2] * 32
+    assert (runs.groupby("Block")[list("ABCDEFGHJKLM")].sum() == 0).all().all()
+    assert len(design.metadata["blocking"]["confounded_with"]) == 31
 
 
 def test_the_tool_makes_the_design() -> None:
