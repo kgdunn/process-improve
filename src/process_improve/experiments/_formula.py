@@ -700,11 +700,9 @@ def check_term_count(formula: str) -> None:
     cap = settings.max_formula_terms
     if max(itertools.accumulate((char == "(") - (char == ")") for char in formula), default=0) > _MOST_PARENTHESES_OPEN:
         raise UnsafeFormulaError(FORMULA_TOO_DEEP)
-    try:  # patsy's parser recurses once a term: that is no answer to send a caller
-        tree = parse_formula(formula)
-        bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
-    except RecursionError as error:
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
+    # Past the parentheses, patsy's parser and the walk of its tree do not recurse: only the listing below does.
+    tree = parse_formula(formula)
+    bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
     if bound <= cap:
         return
     if bound > _MOST_TERMS_LISTED:
