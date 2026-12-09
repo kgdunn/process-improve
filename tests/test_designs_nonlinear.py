@@ -202,6 +202,54 @@ def test_a_curved_constraint_is_kept_and_fixed_runs_need_not_keep_it() -> None:
     assert result["d_efficiency_lower_bound"] > 0.99
 
 
+def test_a_constraint_in_other_units_gives_the_same_design() -> None:
+    """The same region written in pascals or in bar is one region: the rounding allowed scales with the constraint.
+
+    With the allowance in the constraint's own units, the polished runs of the larger form were refused for
+    breaking it by 7e-7, rounding, and the design was left unpolished.
+    """
+    factors = [Factor(name="T", low=300, high=500), Factor(name="D", low=1, high=100)]
+    designs = [
+        nonlinear_design(
+            "k * exp(-E / T) * D",
+            factors,
+            {"k": 50.0, "E": 1000.0},
+            n_runs=4,
+            random_state=seed,
+            constraints=[f"{3 * size}*T + {5 * size}*D <= {1600 * size}"],
+        )
+        for size in (1, 1000, 100000)
+        for seed in (0, 1)
+    ]
+    first = designs[0]["expected_log_determinant"]
+    assert [d["expected_log_determinant"] for d in designs] == pytest.approx([first] * len(designs), abs=1e-6)
+
+
+def test_a_small_region_and_small_units_are_kept() -> None:
+    """A region of 4.5% of the box takes three runs; a limit of 5e-9 is kept to within 1e-9 of its own size."""
+    factors = [Factor(name="speed", low=0, high=5), Factor(name="feed", low=0, high=5)]
+    small = nonlinear_design("a * speed + b * feed", factors, {"a": 1.0, "b": 2.0}, n_runs=3, random_state=0,
+                             constraints=["speed + feed <= 1.5"])  # fmt: skip
+    assert (small["design"].sum(axis=1) <= 1.5 + 1e-8).all()
+
+    tiny = nonlinear_design("a * exp(b * conc * 1e8)", [Factor(name="conc", low=0, high=1e-8)], {"a": 1.0, "b": 1.0},
+                            n_runs=4, random_state=0, constraints=["conc <= 5e-9"])  # fmt: skip
+    assert (tiny["design"]["conc"] <= 5e-9 * (1 + 1e-6)).all()
+
+
+def test_a_constraint_not_defined_over_the_whole_box() -> None:
+    """Below T = 350 the square root is not defined: those settings count as outside, and the runs are polished."""
+    factors = [Factor(name="T", low=300, high=500), Factor(name="D", low=1, high=100)]
+    result = nonlinear_design("k * exp(-E / T) * D", factors, {"k": 50.0, "E": 1000.0}, n_runs=4, random_state=0,
+                              constraints=["sqrt(T - 350) + sqrt(D - 20) <= 14"])  # fmt: skip
+
+    runs = result["design"]
+    assert (runs["T"] >= 350).all()
+    assert (runs["D"] >= 20).all()
+    assert (np.sqrt(runs["T"] - 350) + np.sqrt(runs["D"] - 20) <= 14 + 1e-6).all()
+    assert 0 < result["d_efficiency_lower_bound"] <= 1
+
+
 @pytest.mark.parametrize(
     ("constraints", "message"),
     [

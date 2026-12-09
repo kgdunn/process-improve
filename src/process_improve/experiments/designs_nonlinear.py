@@ -126,13 +126,18 @@ _MOST_DAMPING = 1e16
 _PROBE_STEPS = 10
 #: A fitted probability or count mean this near its limit is at it, to rounding (10 times the machine precision).
 _EDGE = 10 * float(np.finfo(float).eps)
-#: A setting keeps to a constraint where it is over the limit by no more than this, in the constraint's units: the
-#: rounding of a polished setting that sits on the limit.
+#: A setting keeps to a constraint where it is over the limit by no more than this, in units of the largest size the
+#: constraint takes over the factors' ranges: the rounding of a polished setting that sits on the limit. In the
+#: constraint's own units, the same region in pascals or in bar gave different designs.
 _ON_LIMIT = 1e-9
 #: Random settings inside the constraints are drawn from this many settings over the ranges at a time, at most
-#: ``_DRAW_ROUNDS`` times: a region that keeps fewer than about 1 in 40,000 of them is refused as too small.
+#: ``_DRAW_ROUNDS`` times: a region that keeps too few of them for the search's starts is refused as too small.
 _DRAWS = 4096
 _DRAW_ROUNDS = 10
+#: The settings over the ranges at which each constraint's largest size is read, besides the corners of up to
+#: ``_MOST_CORNERS`` factors.
+_SIZE_POINTS = 1024
+_MOST_CORNERS = 10
 
 _Mean = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
@@ -151,6 +156,17 @@ class _Problem:
     complex_step: bool = False
     scale: np.ndarray | None = None  # the size of each parameter for its derivative's step; else its largest value
     limits: tuple[Callable[[Mapping[str, np.ndarray]], Any], ...] = ()  # each kept where it is at most 0
+    sizes: np.ndarray | None = None  # each limit's largest size over the ranges, the unit its slack is read in
+
+    def limited(self, limits: Sequence[Callable[[Mapping[str, np.ndarray]], Any]]) -> _Problem:
+        """Return the problem with ``limits``, each read in units of the largest size it takes over the ranges."""
+        k = len(self.factors)
+        points = qmc.Sobol(k, scramble=False).random(_SIZE_POINTS)  # its first point is the low corner
+        if k <= _MOST_CORNERS:
+            points = np.vstack([points, list(itertools.product((0.0, 1.0), repeat=k))])
+        raw = replace(self, limits=tuple(limits), sizes=None).slack(points)
+        largest = np.max(np.where(np.isfinite(raw), np.abs(raw), 0.0), axis=0, initial=0.0)
+        return replace(self, limits=tuple(limits), sizes=np.where(largest > 0, largest, 1.0))
 
     def slack(self, coded: np.ndarray) -> np.ndarray:
         """Return how far inside each constraint each setting is, one column per constraint; below 0 is outside.
@@ -162,7 +178,8 @@ class _Problem:
         env = {name: settings[:, j] for j, name in enumerate(self.factors)}
         with np.errstate(all="ignore"):
             columns = [np.broadcast_to(-np.asarray(limit(env), dtype=float), len(settings)) for limit in self.limits]
-        return np.column_stack(columns) if columns else np.zeros((len(settings), 0))
+        slack = np.column_stack(columns) if columns else np.zeros((len(settings), 0))
+        return slack if self.sizes is None else slack / self.sizes
 
     def inside(self, coded: np.ndarray) -> np.ndarray:
         """Say which settings, coded, keep to every constraint."""
@@ -293,7 +310,9 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
         Inequalities between the factors, in their own units, as for
         :func:`~process_improve.experiments.generate_design`: ``"temperature + 20 * time <= 400"``,
         or a chained ``"300 <= temperature + 20 * time <= 400"``. They take the same names, numbers
-        and functions as ``model``. The chosen runs keep to every one; ``fixed_runs`` need not. The
+        and functions as ``model``. The chosen runs keep to every one, to within ``1e-9`` of the
+        largest size the constraint takes over the factors' ranges; ``fixed_runs`` need not. Where a
+        constraint is not defined (a square root of a negative number), it counts as broken. The
         model must still be defined over the whole of the factors' ranges.
 
     Returns
@@ -318,6 +337,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
 
     Raises
     ------
+    TypeError
+        If ``constraints`` is a single string rather than a sequence of them.
     ValueError
         For a model or a constraint that cannot be read, a name used twice, a factor that is not
         continuous, a prior that is not one of the forms above, a mean that is not finite (or not
@@ -358,7 +379,7 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     problem = _problem(model, factors, parameters, values, response)
     names, low, high = problem.factors, problem.low, problem.high
     limits = [g for c in as_constraints(constraints) or [] for g in parse_constraint(c.expression, set(names))]
-    problem = replace(problem, limits=tuple(limits))
+    problem = problem.limited(limits) if limits else problem
     fixed = _fixed_settings(fixed_runs, names)
     n_runs = _check_n_runs(n_runs, len(fixed), len(parameters))
     rng = check_random_state(random_state)
@@ -900,20 +921,28 @@ def _exchange(problem: _Problem, coded: np.ndarray, fixed_information: np.ndarra
             return coded
 
 
-def _climbed(function: Callable[[np.ndarray], float], start: np.ndarray, problem: _Problem) -> tuple[float, np.ndarray]:
+def _climbed(
+    function: Callable[[np.ndarray], float], start: np.ndarray, problem: _Problem | None = None
+) -> tuple[float, np.ndarray]:
     """Raise ``function`` from ``start`` inside the unit cube, all coordinates together; return the value and place.
 
-    The settings, one row each in ``start`` (or one setting), keep to ``problem``'s constraints; a start outside
-    them scores minus infinity, as does a singular one.
+    With ``problem``, the settings, one row each in ``start`` (or one setting), keep to its constraints; a start
+    outside them scores minus infinity, as does a singular one.
     """
-    if not math.isfinite(function(start)) or not problem.inside(start).all():
+    if not math.isfinite(function(start)) or (problem is not None and not problem.inside(start).all()):
         return -math.inf, start
     kept = {}
-    if problem.limits:
-        # A setting the climb tries can be outside the constraints; the model is defined over the whole cube.
+    if problem is not None and problem.limits:
+        # A setting the climb tries can be outside the constraints; the model is defined over the whole cube. Where
+        # a constraint is not defined, it counts as broken by its whole size, as a NaN would stop SLSQP at once.
         kept = {
             "method": "SLSQP",
-            "constraints": [{"type": "ineq", "fun": lambda flat: problem.slack(flat.reshape(start.shape)).ravel()}],
+            "constraints": [
+                {
+                    "type": "ineq",
+                    "fun": lambda flat: np.nan_to_num(problem.slack(flat.reshape(start.shape)).ravel(), nan=-1.0),
+                }
+            ],
             "options": {"ftol": 1e-15, "maxiter": 500},
         }
     result = minimize(
@@ -926,13 +955,17 @@ def _climbed(function: Callable[[np.ndarray], float], start: np.ndarray, problem
     )
     place = np.clip(result.x, 0.0, 1.0).reshape(start.shape)
     value = function(place)
-    if not problem.inside(place).all() or not value >= function(start):
+    if (problem is not None and not problem.inside(place).all()) or not value >= function(start):
         return function(start), start  # the climb left the constraints, or found nothing better
     return value, place
 
 
-def _random_inside(problem: _Problem, n: int, rng: np.random.Generator) -> np.ndarray:
-    """Return ``n`` settings, coded, drawn at random over the part of the factors' ranges the constraints keep."""
+def _random_inside(problem: _Problem, n: int, rng: np.random.Generator, least: int | None = None) -> np.ndarray:
+    """Return ``n`` settings, coded, drawn at random over the part of the factors' ranges the constraints keep.
+
+    Where the constraints keep so little that ``n`` are not found, those found are returned, if they are at least
+    ``least`` (``n`` by default).
+    """
     if not problem.limits:
         return rng.random((n, len(problem.factors)))
     found = np.empty((0, len(problem.factors)))
@@ -941,6 +974,8 @@ def _random_inside(problem: _Problem, n: int, rng: np.random.Generator) -> np.nd
         found = np.vstack([found, draws[problem.inside(draws)]])
         if len(found) >= n:
             return found[:n]
+    if len(found) >= (n if least is None else least):
+        return found
     raise ValueError(
         f"The constraints keep {len(found)} of {_DRAWS * _DRAW_ROUNDS:,} random settings over the factors' ranges, "
         f"too few to place runs in: widen the constraints, or narrow the ranges to the region they leave."
@@ -1005,7 +1040,7 @@ def _efficiency_bound(
     """
     support, counts = np.unique(coded, axis=0, return_counts=True)
     rows = problem.gradients(support)
-    sample = _random_inside(problem, _BOUND_SAMPLE, rng)
+    sample = _random_inside(problem, _BOUND_SAMPLE, rng, least=_N_PEAKS)
     sample_rows = problem.gradients(sample)
     n_runs, n_values = len(coded), len(problem.values)
 
