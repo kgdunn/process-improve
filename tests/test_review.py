@@ -380,8 +380,9 @@ def test_the_stored_examples_name_their_refused_parts() -> None:
 def test_the_script_reproduces_every_number(review: dict, calls: list, tmp_path: Path) -> None:
     """The script makes each call again and finds every computed number in what the call returns."""
     script = tmp_path / "reproduce_review.py"
-    script.write_text(reproduce.script(review, calls), encoding="utf-8")
-    assert "check('claim C1: Effect of temperature', T2['effects']['Temperature'], 6.0," in script.read_text()
+    written = reproduce.script(review, calls)
+    script.write_text(written, encoding="utf-8")
+    assert "check('claim C1: Effect of temperature', T2['effects']['Temperature'], 6.0," in written
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-X", "utf8", str(script)], capture_output=True, encoding="utf-8", check=True, timeout=300
     )
