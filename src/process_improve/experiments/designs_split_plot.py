@@ -590,6 +590,16 @@ class StripPlotOptions:
         variance.
     n_starts : int
         Random starts; the best design of them is kept.
+    region : DesignRegion or None
+        The limits on the settings every run keeps to; None for the whole box. As in
+        :class:`SplitPlotOptions`, the search starts from runs inside them and takes no exchange
+        that leaves them.
+    fixed_runs : pandas.DataFrame or None
+        Runs kept as given, one column per factor (continuous factors coded, categorical factors
+        as their labels), validated as ``generate_design`` validates them. They are the design's
+        first runs, in the order of the layout. A group of runs that holds one keeps its settings
+        for all its runs, and fixed runs that share a group must share its settings. A fixed run
+        may lie off the grid of levels, or outside the limits (with a warning).
     """
 
     criterion: str = "d_optimal"
@@ -597,14 +607,25 @@ class StripPlotOptions:
     row_variance_ratio: float = 1.0
     column_variance_ratio: float = 1.0
     n_starts: int = 10
+    region: DesignRegion | None = None
+    fixed_runs: pd.DataFrame | None = None
 
 
 @dataclass(frozen=True)
 class _Grid:
-    """For each factor, the groups of runs that share its setting; and the inverse of the runs' covariance."""
+    """For each factor, the groups of runs that share its setting; the inverse of the runs' covariance; the fixed
+    runs' levels, which are the design's first runs; and the test of runs against the limits, None without any.
+    """
 
     groups: tuple[tuple[np.ndarray, ...], ...]
     weight: np.ndarray
+    fixed: np.ndarray
+    feasible: Callable[[np.ndarray], np.ndarray] | None
+
+    @property
+    def free(self) -> list[tuple[int, np.ndarray]]:
+        """Return the settings the search may change: each factor's groups that hold no fixed run."""
+        return [(j, runs) for j, groups in enumerate(self.groups) for runs in groups if runs[0] >= len(self.fixed)]
 
 
 def strip_plot_design(
@@ -649,8 +670,9 @@ def strip_plot_design(
     ValueError
         If the criterion is not one of :data:`CRITERIA`, a variance ratio is not a finite number of
         at least 0, a row or column factor is not a factor or is both, a cell is not a pair of
-        whole numbers from 0, there are fewer runs than model terms, or no design on this grid can
-        estimate the model.
+        whole numbers from 0, there are fewer runs than model terms, the fixed runs are not as
+        ``generate_design`` takes them or set a group's setting to different levels, no start inside
+        the limits is found, or no design on this grid can estimate the model.
 
     Examples
     --------
@@ -671,7 +693,7 @@ def strip_plot_design(
     cells = _check_groupings(factors, options, ratios, staged, (layout.cells, "two-way split-plot", "cells"))
     model = _build_model(factors, options.model_type)
     grid = _grid(factors, dict(zip(staged.values(), cells.T, strict=True)), list(zip(cells.T, ratios, strict=True)))
-    best_levels, information = _best_on_grid(model, grid, options, check_random_state(random_state))
+    model, best_levels, information, searched = _best_on_grid(factors, model, grid, options, random_state)
     if np.linalg.matrix_rank(information) < len(model.parts):
         msg = f"No design on this grid of {len(cells)} runs estimates the {options.model_type} model."
         raise ValueError(msg)
@@ -686,6 +708,7 @@ def strip_plot_design(
         "row_variance_ratio": options.row_variance_ratio,
         "column_variance_ratio": options.column_variance_ratio,
         "n_starts": options.n_starts,
+        **searched,
         **_criterion_value(information, model.moments, options.criterion),
     }
     return _settings(model, best_levels, factors), meta
@@ -726,6 +749,16 @@ class SplitSplitPlotOptions:
         run-to-run variance.
     n_starts : int
         Random starts; the best design of them is kept.
+    region : DesignRegion or None
+        The limits on the settings every run keeps to; None for the whole box. As in
+        :class:`SplitPlotOptions`, the search starts from runs inside them and takes no exchange
+        that leaves them.
+    fixed_runs : pandas.DataFrame or None
+        Runs kept as given, one column per factor (continuous factors coded, categorical factors
+        as their labels), validated as ``generate_design`` validates them. They are the design's
+        first runs, in the order of the layout. A group of runs that holds one keeps its settings
+        for all its runs, and fixed runs that share a group must share its settings. A fixed run
+        may lie off the grid of levels, or outside the limits (with a warning).
     """
 
     criterion: str = "d_optimal"
@@ -733,6 +766,8 @@ class SplitSplitPlotOptions:
     whole_plot_variance_ratio: float = 1.0
     subplot_variance_ratio: float = 1.0
     n_starts: int = 10
+    region: DesignRegion | None = None
+    fixed_runs: pd.DataFrame | None = None
 
 
 def split_split_plot_design(
@@ -776,8 +811,9 @@ def split_split_plot_design(
     ValueError
         If the criterion is not one of :data:`CRITERIA`, a variance ratio is not a finite number of
         at least 0, a whole-plot or subplot factor is not a factor or is both, a plot is not a
-        pair of whole numbers from 0, there are fewer runs than model terms, or no design of this
-        structure can estimate the model.
+        pair of whole numbers from 0, there are fewer runs than model terms, the fixed runs are not
+        as ``generate_design`` takes them or set a group's setting to different levels, no start
+        inside the limits is found, or no design of this structure can estimate the model.
 
     Examples
     --------
@@ -801,7 +837,7 @@ def split_split_plot_design(
     model = _build_model(factors, options.model_type)
     shared = dict(zip(staged.values(), (whole_plot, subplot), strict=True))
     grid = _grid(factors, shared, list(zip((whole_plot, subplot), ratios, strict=True)))
-    best_levels, information = _best_on_grid(model, grid, options, check_random_state(random_state))
+    model, best_levels, information, searched = _best_on_grid(factors, model, grid, options, random_state)
     if np.linalg.matrix_rank(information) < len(model.parts):
         msg = (
             f"No split-split-plot design of {len(plots)} runs (whole plots: {len(np.unique(whole_plot))}; subplots: "
@@ -819,6 +855,7 @@ def split_split_plot_design(
         "whole_plot_variance_ratio": options.whole_plot_variance_ratio,
         "subplot_variance_ratio": options.subplot_variance_ratio,
         "n_starts": options.n_starts,
+        **searched,
         **_criterion_value(information, model.moments, options.criterion),
     }
     return _settings(model, best_levels, factors), meta
@@ -878,35 +915,104 @@ def _grid(
     covariance = np.eye(n_runs)
     for labels, ratio in effects:
         covariance = covariance + ratio * (labels[:, None] == labels[None, :]).astype(float)
-    return _Grid(groups, np.linalg.inv(covariance))
+    return _Grid(groups, np.linalg.inv(covariance), np.zeros((0, len(factors)), dtype=int), None)
 
 
 def _best_on_grid(
-    model: _Model, grid: _Grid, options: StripPlotOptions | SplitSplitPlotOptions, rng: np.random.Generator
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the best levels of several starts of the exchange on the grid, and their information matrix."""
+    factors: list[Factor],
+    model: _Model,
+    grid: _Grid,
+    options: StripPlotOptions | SplitSplitPlotOptions,
+    random_state: int | np.random.Generator | None,
+) -> tuple[_Model, np.ndarray, np.ndarray, dict]:
+    """Return the best of several starts of the exchange on the grid: its model, levels, information and metadata.
+
+    The model gains a level for each fixed setting off the grid; the metadata say whether the limits were kept
+    to and how many runs were fixed.
+    """
     n_runs = len(grid.weight)
     if n_runs < len(model.parts):
         msg = f"{n_runs} runs cannot estimate the {len(model.parts)} terms of the {options.model_type} model."
         raise ValueError(msg)
+    model, fixed = _with_fixed_runs(model, factors, options.fixed_runs, n_runs)
+    grid = replace(grid, fixed=fixed, feasible=_feasibility(model, factors, options.region))
+    _check_fixed_groups(grid, factors)
+    rng = check_random_state(random_state)
     best_levels, best_score = None, np.inf
     for _ in range(options.n_starts):
-        start = _estimable_start(model, lambda: _grid_start(model, grid, n_runs, rng))
+        start = _estimable_start(model, lambda: _grid_start(model, grid, rng))
         levels, score = _climb_grid(model, start, grid, options.criterion, rng)
         if score < best_score:
             best_levels, best_score = levels, score
     assert best_levels is not None  # n_starts >= 1, checked before
     rows = model.rows(best_levels)
-    return best_levels, rows.T @ grid.weight @ rows
+    meta = {
+        **({"constraints_enforced": True} if grid.feasible is not None else {}),
+        **_fixed_run_metadata(fixed, grid.feasible),
+    }
+    return model, best_levels, rows.T @ grid.weight @ rows, meta
 
 
-def _grid_start(model: _Model, grid: _Grid, n_runs: int, rng: np.random.Generator) -> np.ndarray:
-    """Return random levels, one for each group of runs that shares a factor's setting."""
-    levels = np.zeros((n_runs, len(grid.groups)), dtype=int)
+def _check_fixed_groups(grid: _Grid, factors: list[Factor]) -> None:
+    """Refuse fixed runs that share a group of runs but not the setting the group shares."""
     for j, groups in enumerate(grid.groups):
         for runs in groups:
-            levels[runs, j] = rng.integers(len(model.tables[j]))
-    return levels
+            held = runs[runs < len(grid.fixed)]
+            if len(set(grid.fixed[held, j])) > 1:
+                msg = (
+                    f"The fixed runs {(held + 1).tolist()} are in one group of runs, which shares one setting of "
+                    f"{factors[j].name!r}, but they set it to different levels. The fixed runs are the design's first "
+                    "runs, in the order of the layout: order them so that those in a group share its settings."
+                )
+                raise ValueError(msg)
+
+
+def _trials(model: _Model, levels: np.ndarray, runs: np.ndarray, j: int) -> np.ndarray:
+    """Return the runs' levels once for each level the search may give factor ``j``, which they then share."""
+    trial = np.repeat(levels[runs][None], model.choices[j], axis=0)
+    trial[:, :, j] = np.arange(model.choices[j])[:, None]
+    return trial
+
+
+def _grid_start(model: _Model, grid: _Grid, rng: np.random.Generator) -> np.ndarray:
+    """Return random levels, one for each group of runs that shares a factor's setting, the fixed runs as given.
+
+    A group that holds a fixed run takes the fixed run's setting. With limits, the start is then moved inside
+    them (:func:`_moved_inside`); a start that cannot be is drawn again.
+    """
+    for _ in range(_START_DRAWS):
+        levels = np.zeros((len(grid.weight), len(grid.groups)), dtype=int)
+        for j, groups in enumerate(grid.groups):
+            for runs in groups:
+                held = runs[0] < len(grid.fixed)
+                levels[runs, j] = grid.fixed[runs[0], j] if held else rng.integers(model.choices[j])
+        if _moved_inside(model, grid, levels, rng):
+            return levels
+    msg = "No design with every run inside the limits on the settings was found; check that the limits leave room."
+    raise ValueError(msg)
+
+
+def _moved_inside(model: _Model, grid: _Grid, levels: np.ndarray, rng: np.random.Generator) -> bool:
+    """Move the levels inside the limits, in place; return whether every run that is not fixed is inside.
+
+    Each free setting in turn is given the level that leaves the fewest of its runs outside. A setting reaches
+    only its own runs, so each change lowers the number outside, and the loop ends; it can end with runs still
+    outside, where no one setting brings any of them in.
+    """
+    if grid.feasible is None:
+        return True
+    free, n_fixed = grid.free, len(grid.fixed)
+    moved = True
+    while moved and not grid.feasible(levels[n_fixed:]).all():
+        moved = False
+        for i in rng.permutation(len(free)):
+            j, runs = free[i]
+            trial = _trials(model, levels, runs, j)
+            outside = (~grid.feasible(trial)).sum(axis=1)
+            best = int(np.argmin(outside))
+            if outside[best] < outside[levels[runs[0], j]]:
+                levels[runs], moved = trial[best], True
+    return bool(grid.feasible(levels[n_fixed:]).all())
 
 
 def _climb_grid(
@@ -916,10 +1022,11 @@ def _climb_grid(
 
     A change to the runs S changes the model rows by D there, and :math:`M = X^T W X` by
     :math:`D^T (WX)_S + (WX)_S^T D + D^T W_{SS} D`, so a trial costs little more than the runs it
-    changes. M and WX are worked afresh at the start of each pass.
+    changes. M and WX are worked afresh at the start of each pass. A setting shared with a fixed run
+    is not changed, and with limits no change that puts a run outside them is taken.
     """
     ridge = _RIDGE * len(levels)
-    coordinates = [(j, runs) for j, groups in enumerate(grid.groups) for runs in groups]
+    coordinates = grid.free
     rows = model.rows(levels)
     score = float(_scores(rows.T @ grid.weight @ rows, criterion, model.moments, ridge))
     for _ in range(_MAX_PASSES):
@@ -928,13 +1035,14 @@ def _climb_grid(
         improved = False
         for i in rng.permutation(len(coordinates)):
             j, runs = coordinates[i]
-            trial = np.repeat(levels[runs][None], len(model.tables[j]), axis=0)
-            trial[:, :, j] = np.arange(len(model.tables[j]))[:, None]
+            trial = _trials(model, levels, runs, j)
             change = model.rows(trial) - rows[runs]
             cross = np.einsum("lri,rj->lij", change, weighted[runs])
             own = np.einsum("lri,rs,lsj->lij", change, grid.weight[np.ix_(runs, runs)], change)
             candidates = information + cross + cross.transpose(0, 2, 1) + own
             found = _scores(candidates, criterion, model.moments, ridge)
+            if grid.feasible is not None:
+                found = np.where(grid.feasible(trial).all(axis=1), found, np.inf)
             best = int(np.argmin(found))
             if found[best] < score - _IMPROVEMENT * max(1.0, abs(score)):
                 levels[runs] = trial[best]

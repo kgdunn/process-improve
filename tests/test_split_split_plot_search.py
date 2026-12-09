@@ -404,14 +404,10 @@ def test_requests_that_two_kinds_of_plot_cannot_meet_are_refused(arguments, mess
         nested(**arguments)
 
 
-def test_fixed_runs_candidates_and_constraints_are_refused():
+def test_candidates_are_refused():
     runs = pd.DataFrame({"oven": [1.0], "mix": [1.0], "time": [1.0], "speed": [1.0]})
-    with pytest.raises(ValueError, match="A split-split-plot design does not take fixed_runs yet"):
-        nested(fixed_runs=runs)
     with pytest.raises(ValueError, match="A strip-plot design does not take candidates yet"):
         nested(candidates=pd.concat([runs, -runs]), crossed=True)
-    with pytest.raises(ValueError, match="A split-split-plot design does not take constraints yet"):
-        nested(constraints=["oven + mix <= 1"])
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
