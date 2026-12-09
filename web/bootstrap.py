@@ -12479,7 +12479,7 @@ def _failed_limit(request: dict, spec: dict) -> dict[str, Any] | None:
                 "failed lies between runs that did not, or at their settings. Type a limit in [Plan]."
             ),
         }
-    except ValueError:  # a factor's name cannot be written in a limit, say
+    except ValueError:  # a run that failed with a setting left blank, say
         return {"runs": order, "problem": "No limit can be written for these runs here. Type a limit in [Plan]."}
     named = f"Run {order[0]}" if len(order) == 1 else f"Runs {', '.join(map(str, order))}" if order else "Runs"
     note = f"{named} failed"[:NOTE_LENGTH]

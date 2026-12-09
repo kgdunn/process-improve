@@ -415,6 +415,38 @@ def test_a_run_set_aside_was_made_and_the_limit_keeps_it(api):
     assert not eval(proposed["expression"], {}, {"A": 1, "B": 1, "C": 1})  # noqa: S307
 
 
+def test_a_study_that_holds_all_the_limits_it_can_is_proposed_none(api, bootstrap):
+    sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    orders = [row[1] for row in sheet["rows"] if row[-1] == "failed"]
+    wide = [{"expression": f"A <= {1 + k}", "type": "linear"} for k in range(bootstrap.MAX_CONSTRAINTS)]
+    proposed = api.ok("api_next_runs", {**sheet, "spec": {**sheet["spec"], "constraints": wide}})["failed_limit"]
+    assert proposed == {
+        "runs": orders,
+        "problem": f"A study can have at most {bootstrap.MAX_CONSTRAINTS} limits on its settings.",
+    }
+
+
+def test_a_run_that_failed_with_a_setting_left_blank_has_no_limit_written(api):
+    sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    orders = [row[1] for row in sheet["rows"] if row[-1] == "failed"]
+    at = sheet["columns"].index("C")
+    rows = [[*row[:at], None, *row[at + 1 :]] if row[-1] == "failed" else row for row in sheet["rows"]]
+    proposed = api.ok("api_next_runs", {**sheet, "rows": rows})["failed_limit"]
+    problem = "No limit can be written for these runs here. Type a limit in [Plan]."
+    assert proposed == {"runs": orders, "problem": problem}
+
+
+def test_runs_without_a_run_order_name_none_still_to_run_or_failed(bootstrap):
+    runs = pd.DataFrame({"A": [-1.0, 1.0]})
+    assert bootstrap._without_result(runs, pd.Series([True, False]), {2}) == ([], [])
+
+
+def test_runs_for_the_model_in_a_study_without_limits_say_why_they_cannot_be_chosen(bootstrap):
+    """Only limits that leave too little room give no runs: any other refusal is the reader's to see."""
+    with pytest.raises(ValueError, match="positive whole number"):
+        bootstrap._optimal_runs(pd.DataFrame({"A": [-1.0, 1.0]}), "A", 0, None)
+
+
 def test_limits_that_leave_too_little_room_offer_no_runs_for_the_model(api):
     """The runs for the model cannot fit inside the limits: the next step offers none, and adding them is refused."""
     half = make(api, design_type="fractional_factorial", factors=factors_named(*"ABC"), n_center_points=0,
