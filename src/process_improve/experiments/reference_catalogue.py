@@ -2430,7 +2430,7 @@ def _library_value(check: dict, experiment: dict | None = None) -> float:
 
     For a number the library computes directly, such as the run count of the OMARS estimability
     frontier, without building a design to read it from, or the canonical analysis of a fitted
-    equation a source prints without its data. ``"design": "runs"`` passes the entry's runs, coded
+    equation a source prints without its data. ``"design_from_runs": true`` passes the entry's runs, coded
     (those ``check["runs"]`` names), as the first argument of a function of a design.
     ``"squared": true`` returns the square of the number read, and ``"root": true`` its square root,
     a standard deviation from a variance. An eigenvector's sign is arbitrary: ``"abs": true`` reads
@@ -2449,7 +2449,7 @@ def _library_value(check: dict, experiment: dict | None = None) -> float:
 def _library_call(check: dict, experiment: dict | None = None) -> tuple[Any, str]:
     """Call the library function ``check["function"]`` on its arguments; return its result and what it printed."""
     args = check.get("args", [])
-    if check.get("design") == "runs":  # a function of a design, given the entry's runs
+    if check.get("design_from_runs"):  # a function of a design, given the entry's runs
         args = [_coded_runs(experiment or {}, check.get("runs"))[0], *args]
     shown = io.StringIO()
     with contextlib.redirect_stdout(shown):  # a function that displays its result as well as returning it

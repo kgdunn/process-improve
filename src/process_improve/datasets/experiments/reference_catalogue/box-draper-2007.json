@@ -56634,7 +56634,7 @@
      "check": {
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
-      "design": "runs",
+      "design_from_runs": true,
       "key": "residual_columns"
      }
     },
@@ -56666,7 +56666,7 @@
      "check": {
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
-      "design": "runs",
+      "design_from_runs": true,
       "key": "noncentrality_matrix"
      }
     },
@@ -56683,7 +56683,7 @@
       {
        "kind": "library_value",
        "function": "lack_of_fit_detectability",
-       "design": "runs",
+       "design_from_runs": true,
        "key": "expected_lack_of_fit_mean_square",
        "kwargs": {
         "coefficients": {
@@ -56696,7 +56696,7 @@
       {
        "kind": "library_value",
        "function": "lack_of_fit_detectability",
-       "design": "runs",
+       "design_from_runs": true,
        "key": "expected_lack_of_fit_mean_square",
        "kwargs": {
         "coefficients": {
@@ -56943,7 +56943,7 @@
      "check": {
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
-      "design": "runs",
+      "design_from_runs": true,
       "key": "residual_columns"
      }
     },
@@ -56975,7 +56975,7 @@
      "check": {
       "kind": "library_value",
       "function": "lack_of_fit_detectability",
-      "design": "runs",
+      "design_from_runs": true,
       "key": "noncentrality_matrix"
      }
     },
@@ -56992,7 +56992,7 @@
       {
        "kind": "library_value",
        "function": "lack_of_fit_detectability",
-       "design": "runs",
+       "design_from_runs": true,
        "key": "expected_lack_of_fit_mean_square",
        "kwargs": {
         "coefficients": {
@@ -57005,7 +57005,7 @@
       {
        "kind": "library_value",
        "function": "lack_of_fit_detectability",
-       "design": "runs",
+       "design_from_runs": true,
        "key": "expected_lack_of_fit_mean_square",
        "kwargs": {
         "coefficients": {
