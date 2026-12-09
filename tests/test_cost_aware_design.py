@@ -149,6 +149,14 @@ def test_a_search_that_finds_no_estimable_design_says_so(monkeypatch):
         cost_aware_design(FACTORS, {"T": 4.0}, budget=30.0, model="interactions", random_state=0)
 
 
+def test_a_design_that_cannot_estimate_the_model_is_refused_whatever_its_rounded_determinant(monkeypatch):
+    """Identical runs are refused by their rank: macOS's BLAS left their singular information a finite log det."""
+    monkeypatch.setattr(dca, "_climb", lambda _terms, levels, *_: np.zeros_like(levels))
+    monkeypatch.setattr(dca, "_log_information", lambda *_args: np.float64(0.0))
+    with pytest.raises(ValueError, match="No design the search found within a budget of 30 estimates"):
+        cost_aware_design(FACTORS, {"T": 4.0}, budget=30.0, model="interactions", random_state=0)
+
+
 @pytest.mark.parametrize(
     ("change", "refusal"),
     [

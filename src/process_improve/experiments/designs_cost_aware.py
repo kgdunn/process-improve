@@ -194,7 +194,9 @@ def cost_aware_design(  # noqa: PLR0913
     best = max(found.values(), key=score)
     if len(counts) > 1:
         best = max(best, search(len(best), _STARTS - _FIRST_STARTS), key=score)
-    if not np.isfinite(score(best)):
+    model_columns = terms.rows(best)
+    # By the rank: the log det of a singular information matrix is minus infinity or a finite number, as the BLAS rounds
+    if np.linalg.matrix_rank(model_columns) < model_columns.shape[1]:
         raise ValueError(f"No design the search found within a budget of {budget:.12g} estimates the {model!r} model.")
     runs = pd.DataFrame(_settings(terms, best, factors), columns=names)
     stretches = _stretches(best[:, columns]) + 1
