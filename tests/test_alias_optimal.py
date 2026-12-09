@@ -186,6 +186,75 @@ def test_a_budget_the_fixed_runs_fill_is_refused_when_called_directly():
         designs_alias.alias_optimal_design(factors_named("ABC"), 4, None, options)
 
 
+def every_blocked_design(
+    candidates: np.ndarray, sizes: list[int], larger: str, n_blocks: int, held: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """``log det`` and ``tr(A'A)`` of the main effects adjusted for the blocks, for every design dealt into blocks.
+
+    The ``held`` runs are block 1 and the new runs fill the others in ``sizes``. The blocks are
+    sum-to-zero columns after the model's, and only the model's rows of ``A`` count.
+    """
+    coding = np.vstack([np.eye(n_blocks - 1), -np.ones(n_blocks - 1)])
+    labels = np.r_[np.zeros(len(held), dtype=int), np.repeat(np.arange(n_blocks - len(sizes), n_blocks), sizes)]
+    parts = [list(itertools.combinations_with_replacement(range(len(candidates)), size)) for size in sizes]
+    rows = np.array([[i for part in combo for i in part] for combo in itertools.product(*parts)])
+    settings_ = np.concatenate([np.broadcast_to(held, (len(rows), *held.shape)), candidates[rows]], axis=1)
+    whole = np.stack([columns(x, larger) for x in settings_])
+    n_coefficients = len(candidates[0]) + 1
+    x1 = np.concatenate(
+        [whole[:, :, :n_coefficients], np.broadcast_to(coding[labels], (len(rows), len(labels), n_blocks - 1))], axis=2
+    )
+    information = np.einsum("dnp,dnq->dpq", x1, x1)
+    cross = np.einsum("dnp,dnq->dpq", x1, whole[:, :, n_coefficients:])
+    estimable = np.linalg.matrix_rank(information, tol=1e-8) == x1.shape[2]
+    log_det, total = np.full(len(rows), -np.inf), np.full(len(rows), np.inf)
+    block_part = np.linalg.slogdet(coding[labels].T @ coding[labels])[1]
+    log_det[estimable] = np.linalg.slogdet(information[estimable])[1] - block_part
+    aliases = np.linalg.solve(information[estimable], cross[estimable])[:, :n_coefficients]
+    total[estimable] = (aliases**2).sum(axis=(1, 2))
+    return log_det, total
+
+
+@pytest.mark.parametrize(
+    ("names", "budget", "levels", "larger", "n_blocks", "fixed"),
+    [
+        ("ABC", 6, (-1.0, 1.0), "interactions", 2, []),
+        ("AB", 6, (-1.0, 0.0, 1.0), "quadratic", 2, []),
+        ("AB", 6, (-1.0, 0.0, 1.0), "quadratic", 3, []),
+        ("AB", 7, (-1.0, 0.0, 1.0), "quadratic", 3, [(0.0, 0.0)]),
+    ],
+)
+def test_no_split_into_blocks_is_less_aliased_at_the_floor(names, budget, levels, larger, n_blocks, fixed):
+    """The block effects join the model, and the aliasing counted is that of the main effects adjusted for them."""
+    candidates, held = grid(names, levels), np.array(fixed).reshape(-1, len(names))
+    free_blocks, n_free = n_blocks - (len(held) > 0), budget - len(held)
+    sizes = [n_free // free_blocks + (i < n_free % free_blocks) for i in range(free_blocks)]
+    log_det, total = every_blocked_design(candidates.to_numpy(), sizes, larger, n_blocks, held)
+    n_coefficients = len(names) + 1
+    for floor in (0.9, 0.8):
+        least = total[log_det >= log_det.max() + n_coefficients * np.log(floor) - 1e-9].min()
+        kwargs = {"alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates, "n_blocks": n_blocks}
+        if len(held):
+            kwargs["fixed_runs"] = pd.DataFrame(held, columns=list(names))
+        found = build(names, budget, **kwargs)
+        assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+        efficiency = np.exp((found.metadata["log_det_information"] - log_det.max()) / n_coefficients)
+        assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(efficiency), floor
+        counts = found.design["Block"].value_counts().sort_index().tolist()
+        assert counts == [len(held)] * (len(held) > 0) + sizes
+
+
+def test_eight_runs_in_two_blocks_keep_the_main_effects_clear_of_the_blocks():
+    """The full factorial, each block a half that confounds an interaction, which biases no main effect."""
+    found = build("ABC", 8, n_blocks=2)
+    x, blocks = settings(found, "ABC"), found.design["Block"].to_numpy()
+    assert sorted(map(tuple, x)) == sorted(map(tuple, grid("ABC").to_numpy()))
+    np.testing.assert_array_equal(x[blocks == 1].sum(axis=0), 0)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1)
+    assert found.metadata["blocking"]["method"] == "optimal_exchange"
+
+
 def test_a_center_run_kept_first_and_the_resolution_four_half_fraction_after_it():
     found = build("ABCD", 9, fixed_runs=pd.DataFrame({name: [0.0] for name in "ABCD"}))
     x = settings(found, "ABCD")
@@ -364,7 +433,7 @@ def test_the_same_seed_gives_the_same_design():
         ({"alias_terms": ["A:Z"]}, r"alias_terms \['A:Z'\] are not terms beyond the 'main_effects' model"),
         ({"alias_terms": []}, "alias_terms must name one term or more"),
         ({"budget": 4}, "budget=4"),
-        ({"n_blocks": 2}, "does not build blocks yet"),
+        ({"n_blocks": 5}, "adds 4 block effect.s. to the model's 5 coefficients, so it needs at least 9 runs"),
         ({"n_center_points": 2}, "does not add center points"),
         ({"hard_to_change": ["A"]}, "asks for a split-plot design"),
         ({"fixed_runs": pd.DataFrame({name: [0.0] * 8 for name in "ABCD"})}, "budget must exceed"),
@@ -426,9 +495,9 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
     pools: list = []
     original = designs_alias._least_aliased
 
-    def recorded(rows, candidates, floor, neighbours=None, fixed=None):
+    def recorded(rows, candidates, floor, neighbours=None, fixed=None, blocks=None):
         pools.append(neighbours)
-        return original(rows, candidates, floor, neighbours, fixed)
+        return original(rows, candidates, floor, neighbours, fixed, blocks)
 
     monkeypatch.setattr(designs_alias, "_least_aliased", recorded)
     found = build("ABCDEF", 12)

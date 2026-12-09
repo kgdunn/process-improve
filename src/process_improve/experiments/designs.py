@@ -309,12 +309,12 @@ def _dispatch_alias_optimal(
         _settled_budget,
     )
 
-    if (kwargs.get("n_blocks") or 1) > 1:
-        raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
-    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
-        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+    budget, fixed_runs, n_blocks = kwargs.get("budget"), kwargs.get("fixed_runs"), kwargs.get("n_blocks")
+    if budget is None:  # the default leaves room past the fixed runs and for the blocks, as for 'd_optimal'
+        request = _OptimalRequest(
+            factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None, n_blocks=n_blocks
+        )
         budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
@@ -322,6 +322,7 @@ def _dispatch_alias_optimal(
         min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
         candidates=kwargs.get("candidates"),
         fixed_runs=None if fixed_runs is None else _prepare_prior_runs(fixed_runs, factors, budget),
+        n_blocks=n_blocks,
     )
     return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
 
@@ -1286,7 +1287,8 @@ def generate_design(  # noqa: PLR0913
         factor effects are estimated as precisely as they can be once block-to-block
         differences are removed (``metadata["blocking"]["method"]`` is
         ``"optimal_exchange"``); with *fixed_runs*, those runs are the first block, and
-        the new runs fill the others. A definitive screening design built from a
+        the new runs fill the others. An alias-optimal design is chosen the same way, its
+        aliasing measured for the model's terms adjusted for the blocks. A definitive screening design built from a
         conference matrix is blocked by its fold-over pairs: each run and its mirror
         image share a block, so the blocks are orthogonal to every main effect and to
         every fake factor (Jones and Nachtsheim 2016; ``metadata["blocking"]["method"]``

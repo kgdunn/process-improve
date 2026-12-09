@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from numbers import Real
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -25,9 +25,12 @@ from process_improve._random import check_random_state
 from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments.designs_constrained import (
     _MOST_ORTHOGONAL_RUNS,
+    CandidatePool,
     ConstrainedOptions,
     Criterion,
+    _adjusted_for_blocks,
     _assemble_design,
+    _blocked_search,
     _candidate_pool,
     _candidate_rows,
     _check_candidates_support_model,
@@ -35,6 +38,7 @@ from process_improve.experiments.designs_constrained import (
     _climbed_starts,
     _fixed_rows,
     _fixed_run_metadata,
+    _spread_over_blocks,
     extra_term_names,
     grown_model_type,
     refuse_budget_short_of_fixed_runs,
@@ -78,6 +82,11 @@ class AliasOptions:
         Runs already made, in the coding of the returned design, kept as the design's first
         rows. They count towards the budget, the search never exchanges them, and the D-optimal
         design the floor is set from holds them too.
+    n_blocks : int or None
+        Blocks the design is run in. The block effects join the model, a run is exchanged only
+        for a candidate of its own block, and both measures are for the model's terms adjusted
+        for the blocks: their aliasing with the blocks does not bias the factor effects. The
+        fixed runs, already made, are a block of their own.
     """
 
     model_type: str = "main_effects"
@@ -85,26 +94,41 @@ class AliasOptions:
     min_d_efficiency: float = 0.9
     candidates: pd.DataFrame | None = None
     fixed_runs: pd.DataFrame | None = None
+    n_blocks: int | None = None
 
 
-def alias_measures(primary: np.ndarray, alias: np.ndarray) -> tuple[float, float]:
+class _Blocks(NamedTuple):
+    """A design run in blocks: the block of each candidate row, and the primary columns before the block columns."""
+
+    segment: np.ndarray
+    n_counted: int
+
+
+def alias_measures(primary: np.ndarray, alias: np.ndarray, n_counted: int | None = None) -> tuple[float, float]:
     """Return ``log det(X1'X1)`` and ``tr(A'A)`` for a design's primary rows ``X1`` and alias rows ``X2``.
 
+    Only the first ``n_counted`` rows of ``A`` count towards ``tr(A'A)`` (all, if None): the
+    block effects' columns come after the model's, and their aliasing biases no factor effect.
     A design that cannot estimate the primary model has the measures ``(-inf, inf)``.
     """
     info = primary.T @ primary
     sign, log_det = np.linalg.slogdet(info)
     if sign <= 0 or not np.isfinite(log_det) or np.linalg.matrix_rank(primary) < primary.shape[1]:
         return -np.inf, np.inf
-    return float(log_det), float((np.linalg.solve(info, primary.T @ alias) ** 2).sum())
+    return float(log_det), float((np.linalg.solve(info, primary.T @ alias)[:n_counted] ** 2).sum())
 
 
 def _swap_measures(
-    design: tuple[np.ndarray, np.ndarray], run: int, candidates: tuple[np.ndarray, np.ndarray], floor: float
+    design: tuple[np.ndarray, np.ndarray],
+    run: int,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    n_counted: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the measures of the design with ``run`` replaced by each candidate in turn.
 
-    A replacement that leaves ``log det(X1'X1)`` under ``floor`` has ``tr(A'A)`` infinite.
+    A replacement that leaves ``log det(X1'X1)`` under ``floor`` has ``tr(A'A)`` infinite, and
+    ``tr(A'A)`` sums the first ``n_counted`` rows of ``A`` (see :func:`alias_measures`).
 
     With the run taken out, the other runs have the information ``M``, its inverse ``N`` and
     the alias matrix ``A``. Adding a candidate with primary row ``f`` and alias row ``g``
@@ -116,13 +140,14 @@ def _swap_measures(
     rest1, rest2 = (np.delete(rows, run, axis=0) for rows in design)
     c1, c2 = candidates
     if np.linalg.matrix_rank(rest1) < c1.shape[1]:
-        return _refactored_swap_measures((rest1, rest2), candidates, floor)
+        return _refactored_swap_measures((rest1, rest2), candidates, floor, n_counted)
     info = rest1.T @ rest1
     inverse = np.linalg.inv(info)
     aliases = inverse @ rest1.T @ rest2
     moved = c1 @ inverse
     gain = 1 + np.einsum("cp,cp->c", moved, c1)
     unexplained = c2 - c1 @ aliases
+    aliases, moved = aliases[:n_counted], moved[:, :n_counted]  # the counted rows of A, and of N f
     cross = np.einsum("cq,cq->c", moved @ aliases, unexplained)
     sums = (aliases**2).sum() + 2 * cross / gain + (moved**2).sum(axis=1) * (unexplained**2).sum(axis=1) / gain**2
     log_det = np.linalg.slogdet(info)[1] + np.log(gain)
@@ -130,7 +155,10 @@ def _swap_measures(
 
 
 def _refactored_swap_measures(
-    rest: tuple[np.ndarray, np.ndarray], candidates: tuple[np.ndarray, np.ndarray], floor: float
+    rest: tuple[np.ndarray, np.ndarray],
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    n_counted: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the measures of the runs ``rest`` with each candidate added in turn, each from its own factorization."""
     (x1, x2), (c1, c2) = rest, candidates
@@ -140,7 +168,7 @@ def _refactored_swap_measures(
     log_det = np.where(estimable, np.linalg.slogdet(info)[1], -np.inf)
     allowed = estimable & (log_det >= floor)
     sums = np.full(len(c1), np.inf)
-    sums[allowed] = (np.linalg.solve(info[allowed], cross[allowed]) ** 2).sum(axis=(1, 2))
+    sums[allowed] = (np.linalg.solve(info[allowed], cross[allowed])[:, :n_counted] ** 2).sum(axis=(1, 2))
     return log_det, sums
 
 
@@ -176,12 +204,14 @@ def _least_aliased(
     floor: float,
     neighbours: list[np.ndarray] | None = None,
     fixed: tuple[np.ndarray, np.ndarray] | None = None,
+    blocks: _Blocks | None = None,
 ) -> tuple[np.ndarray, float, float]:
     """Exchange runs for candidates while ``tr(A'A)`` falls, never taking ``log det(X1'X1)`` under ``floor``.
 
     A run is exchanged for any candidate, or with ``neighbours`` only for those that differ
     from it in one factor's setting: a coordinate exchange, which scores a few candidates per
-    run where the row exchange scores all of them.
+    run where the row exchange scores all of them. With ``blocks`` a run is exchanged only for
+    a candidate of its own block, so the block sizes stay as they started.
 
     Between replacements with the same ``tr(A'A)`` the one with the larger determinant is
     taken, so the design returned is the most efficient of the least aliased ones it reaches.
@@ -194,15 +224,19 @@ def _least_aliased(
     """
     c1, c2 = candidates
     fixed = fixed if fixed is not None else (c1[:0], c2[:0])
+    counted = None if blocks is None else blocks.n_counted
+    # a blocked pool holds one copy of the candidates per block, end to end
+    n_points = len(c1) if blocks is None else len(c1) // len(np.unique(blocks.segment))
     rows = rows.copy()
-    log_det, total = alias_measures(*_with_fixed(fixed, candidates, rows))
+    log_det, total = alias_measures(*_with_fixed(fixed, candidates, rows), counted)
     improved = True
     while improved:
         improved = False
         for run in range(len(rows)):
-            pool = np.arange(len(c1)) if neighbours is None else np.r_[rows[run], neighbours[rows[run]]]
+            first = rows[run] // n_points * n_points
+            pool = np.arange(first, first + n_points) if neighbours is None else np.r_[rows[run], neighbours[rows[run]]]
             design = _with_fixed(fixed, candidates, rows)
-            log_dets, sums = _swap_measures(design, len(fixed[0]) + run, (c1[pool], c2[pool]), floor)
+            log_dets, sums = _swap_measures(design, len(fixed[0]) + run, (c1[pool], c2[pool]), floor, counted)
             least = sums.min()
             best = int(np.argmax(np.where(sums <= least + _TOL, log_dets, -np.inf)))
             if least < total - _TOL or (least <= total + _TOL and log_dets[best] > log_det + _TOL):
@@ -248,6 +282,7 @@ def _search(
     rng: np.random.Generator,
     grid: np.ndarray | None = None,
     fixed: tuple[np.ndarray, np.ndarray] | None = None,
+    blocks: _Blocks | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
     """Return the least aliased ``budget`` runs found, and their measures beside the D-optimal design's.
 
@@ -267,16 +302,21 @@ def _search(
     coordinate exchange saves no time and reaches more aliased designs.
 
     The ``fixed`` runs (primary and alias rows) are in every design, the D-optimal one included,
-    beside the ``budget`` runs chosen.
+    beside the ``budget`` runs chosen. With ``blocks`` every start deals its runs out to the
+    blocks in near-equal parts, so all designs compared have the same block sizes, and the
+    D-efficiency is that of the model's terms adjusted for the blocks.
     """
     primary, alias = candidates
     fixed = fixed if fixed is not None else (primary[:0], alias[:0])
-    n_coefficients = primary.shape[1]
+    n_coefficients = primary.shape[1] if blocks is None else blocks.n_counted
+    criterion = Criterion.d()
+    if blocks is not None:
+        criterion = criterion.blocked(primary.shape[1] - n_coefficients, blocks.segment)
 
     def measured_with_fixed(rows: np.ndarray) -> tuple[float, float]:
-        return alias_measures(*_with_fixed(fixed, candidates, rows))
+        return alias_measures(*_with_fixed(fixed, candidates, rows), None if blocks is None else n_coefficients)
 
-    climbed = list(_climbed_starts(primary, budget, fixed[0], rng, Criterion.d()))
+    climbed = list(_climbed_starts(primary, budget, fixed[0], rng, criterion))
     climbed += _orthogonal_start(primary, budget)  # beside fixed runs too, it can be the most efficient start
     climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
     work = budget * primary.size * alias.shape[1]
@@ -284,7 +324,10 @@ def _search(
     if neighbours is not None:
         work = work * (1 + np.mean([len(near) for near in neighbours])) // len(primary)
     n_starts = int(np.clip(_START_WORK // work, _MIN_STARTS, _MAX_STARTS))
-    starts = climbed[:n_starts] + list(rng.integers(len(primary), size=(n_starts, budget)))
+    random_starts = list(rng.integers(len(primary), size=(n_starts, budget)))
+    if blocks is not None:
+        random_starts = [_spread_over_blocks(rows, blocks.segment) for rows in random_starts]
+    starts = climbed[:n_starts] + random_starts
     measured = [measured_with_fixed(rows) for rows in starts]
     d_optimal = measured[0]
     while True:
@@ -293,7 +336,7 @@ def _search(
         for looser in _LOOSER_FLOORS:
             lowered = floor + n_coefficients * np.log(looser)
             found += [
-                _least_aliased(rows, candidates, lowered, neighbours, fixed)
+                _least_aliased(rows, candidates, lowered, neighbours, fixed, blocks)
                 for rows, (log_det, _) in zip(starts, measured, strict=True)
                 if log_det >= lowered
             ]
@@ -310,6 +353,22 @@ def _search(
         "log_det_information": log_det,
         "alias_sum_of_squares_of_d_optimal": d_optimal[1],
     }
+
+
+def _in_blocks(
+    pool: CandidatePool, alias: np.ndarray, fixed: tuple[np.ndarray, np.ndarray], n_blocks: int, budget: int
+) -> tuple[CandidatePool, np.ndarray, tuple[np.ndarray, np.ndarray], _Blocks]:
+    """Return the pool, alias rows, fixed rows and blocks of a search for ``n_blocks`` blocks.
+
+    The pool holds a copy of the candidates for each block the new runs fill, with the
+    block effects' columns after the model's (:func:`_blocked_search`, which refuses a
+    budget too small for them); the fixed runs are the first block.
+    """
+    no_prior = np.empty((0, pool.rows.shape[1]))
+    blocked, fixed_primary, criterion, _ = _blocked_search(pool, fixed[0], no_prior, Criterion.d(), n_blocks, budget)
+    copies = len(blocked.rows) // len(pool.rows)
+    blocks = _Blocks(np.asarray(criterion.segment), pool.rows.shape[1])
+    return blocked, np.tile(alias, (copies, 1)), (fixed_primary, fixed[1]), blocks
 
 
 def alias_optimal_design(
@@ -392,10 +451,16 @@ def alias_optimal_design(
     refuse_budget_short_of_fixed_runs(fixed[0], primary.shape[1], budget)
 
     # a constraint removes points of the grid, which can leave a run no neighbour to move to
-    on_grid = labels is None and not constraints
+    on_grid = labels is None and not constraints and not (opts.n_blocks or 1) > 1
     on_grid = on_grid and not (counts["grid_sampled"] or counts["n_boundary_points"] or counts["n_vertex_points"])
     grid = np.c_[coded, cats] if on_grid else None
-    rows, measures = _search((primary, alias), budget - len(f_fixed), float(floor), rng, grid, fixed)
+    n_points, blocks = len(primary), None
+    if (n_blocks := opts.n_blocks or 1) > 1:
+        pool, alias, fixed, blocks = _in_blocks(
+            CandidatePool(coded, cats, primary, None), alias, fixed, n_blocks, budget
+        )
+        coded, cats, primary = pool.coded, pool.cats, pool.rows
+    rows, measures = _search((primary, alias), budget - len(f_fixed), float(floor), rng, grid, fixed, blocks)
     meta = {
         "backend": "candidate_exchange",
         "optimality_criterion": "alias_optimal",
@@ -412,7 +477,14 @@ def alias_optimal_design(
         meta["inestimable_columns"] = inestimable
     if opts.fixed_runs is not None:
         meta.update(_fixed_run_metadata(region, opts.fixed_runs))
+    if blocks is not None:
+        block_labels = np.concatenate([np.zeros(len(f_fixed), dtype=int), cats[rows, -1]])
+        meta["log_det_information"] = _adjusted_for_blocks(
+            Criterion.d(), meta["log_det_information"], block_labels, n_blocks
+        )
+        meta["block_labels"] = (block_labels + 1).tolist()
+        cats = cats[:, :-1]
     if labels is not None:
         meta["candidate_source"] = "user"
-        meta["selected_candidates"] = selection_counts(labels, rows)
+        meta["selected_candidates"] = selection_counts(labels, rows % n_points)
     return _assemble_design(region, factors, coded[rows], cats[rows], opts.fixed_runs), meta

@@ -720,8 +720,13 @@ region only. Candidates with a middle setting let a run use it: four factors in 
 chosen from three levels have no aliasing of the interactions at 94.9% of the D-optimal
 design's efficiency. Constraints, a candidate set, categorical factors and ``fixed_runs``
 work as for a D-optimal design: the fixed runs come first, and the floor is set from the
-D-optimal design that holds them too. Blocks, ``hard_to_change`` and mixture components
-are refused.
+D-optimal design that holds them too. With ``n_blocks`` the block effects join the model,
+a run is exchanged only for a candidate of its own block, and both measures are for the
+model's terms adjusted for the blocks: a left-out term aliased with the blocks biases no
+factor effect. Three factors in eight runs in two blocks give the full factorial, each
+block a half of it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A
+replicated design is split into blocks after it is chosen. ``hard_to_change`` and mixture
+components are refused.
 
 The search exchanges one run at a time from many starts. It is checked against every
 possible design on small cases, and it is a heuristic on large ones: for ten factors or
