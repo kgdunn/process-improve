@@ -1688,7 +1688,7 @@ function renderHard() {
     label.append(tick, ` ${name}`);
     return label;
   });
-  $("#hard-factors").replaceChildren(...ticks);
+  redrawKeepingFocus($("#hard-factors"), ticks);
 }
 
 /** The numeric factor rows: those a possible range is typed for. */
@@ -1743,19 +1743,26 @@ function renderPossible() {
     row.append(el("th", "", name), cell("lowest", "Lowest possible"), cell("highest", "Highest possible"));
     return row;
   });
-  // A redraw while the reader types keeps their box and its caret, counted from the end: a design pick draws the
-  // rows more than once, some of them empty.
-  const held = $("#possible-rows").contains(document.activeElement) ? document.activeElement : null;
-  $("#possible-rows").replaceChildren(...lines);
+  redrawKeepingFocus($("#possible-rows"), lines);
+  renderPossibleCount();
+}
+
+/**
+ * Draw a container's boxes again and keep the reader's place: a design search that comes back redraws them while the
+ * reader may be in one. The box that had the focus, found by its label, has it again, and a text box keeps its caret,
+ * counted from the end (a design pick draws the rows more than once, some of them empty).
+ */
+function redrawKeepingFocus(container, children) {
+  const held = container.contains(document.activeElement) ? document.activeElement : null;
+  container.replaceChildren(...children);
   const label = held?.getAttribute("aria-label");
-  const boxes = [...$("#possible-rows").querySelectorAll("input")];
-  const again = label && boxes.find((b) => b.getAttribute("aria-label") === label);
-  if (again) {
-    again.focus({ preventScroll: true });
+  const again = label && [...container.querySelectorAll("input")].find((b) => b.getAttribute("aria-label") === label);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (again.type === "text") {
     const end = Math.max(0, again.value.length - (held.value.length - held.selectionEnd));
     again.setSelectionRange(end, end);
   }
-  renderPossibleCount();
 }
 
 /** The badge on the possible ranges: how many factors have one. */

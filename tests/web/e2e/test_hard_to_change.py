@@ -106,3 +106,13 @@ def test_a_study_opened_again_keeps_its_ticks_and_a_renamed_factor_keeps_its_own
     assert page.locator("#hard-factors label").all_text_contents() == [" Temp", " P", " S"]
     assert tick(page, "Temp").is_checked()
     assert "Temp is hard to change" in page.locator("#design-summary").text_content()
+
+
+def test_a_tick_keeps_the_focus_when_the_design_settings_are_drawn_again(blank_page):
+    # Any refresh of the design draws the ticks again, as a design search that comes back does.
+    page = blank_page
+    planned(page)
+    reveal(page, "#hard-to-change")
+    tick(page, "P").focus()
+    page.evaluate("document.querySelector('#alpha').dispatchEvent(new Event('change'))")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "P is hard to change"
