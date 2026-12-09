@@ -12,6 +12,8 @@ import itertools
 import math
 from typing import Any
 
+import numpy as np
+
 from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
@@ -139,11 +141,8 @@ class EChartsAdapter(AbstractAdapter):
 
             option["grid"] = {"containLabel": True}
             # A contour is drawn as a heatmap: ECharts has no contour series.
-            grid = next((i for i, layer in enumerate(panel.layers) if _grid_of_values(layer)), None)
-            if grid is not None:
-                self._heatmap_axes(
-                    option, panel.layers[grid], grid, panel.backend_hints.get("label_every_category", "")
-                )
+            if any(layer.mark in (MarkType.heatmap, MarkType.contour) for layer in panel.layers):
+                self._heatmap_axes(option, panel.layers, panel.backend_hints.get("label_every_category", ""))
             if panel.backend_hints.get("own_frame"):
                 self._own_frame(option, panel)
             _titles_beside(option, panel)
@@ -204,18 +203,18 @@ class EChartsAdapter(AbstractAdapter):
         option["grid"] = {"left": (panel.width - width) / 2, "top": top, "width": width, "height": height}
         option["tooltip"] = {"trigger": "item"}
 
-    def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec, index: int, every: str) -> None:
-        """Give a heatmap's panel category axes from its grid, and the color scale ECharts needs to draw it.
+    def _heatmap_axes(self, option: dict[str, Any], layers: list[LayerSpec], every: str) -> None:
+        """Give a panel of grids category axes from its first grid, and the color scale ECharts needs to draw one.
 
-        ``zmin`` and ``zmax`` in the layer's style fix the scale; otherwise it spans the values. ``colorscale``
-        gives its colors, as it does in Plotly. The scale colors the series at ``index`` only, so that a shaded
-        constraint keeps its own color. ``every`` names the axes that label each category.
+        The scale is that of the first grid drawn in colors (:func:`_in_colors`), and colors its series only, so
+        that a shaded constraint and a contour's lines keep their own color. ``zmin`` and ``zmax`` in its style fix
+        the scale; otherwise it spans the values. ``colorscale`` gives its colors, as it does in Plotly. ``every``
+        names the axes that label each category.
 
         A grid of numbers (a contour's) is labelled to the places its step needs, and every series of the panel is
         moved onto the grid's categories: ECharts reads a number on a category axis as the category's index.
         """
-        style = layer.style
-        values = [v for row in style.get("z_matrix", []) for v in row if v is not None and math.isfinite(v)]
+        style = next(layer for layer in layers if layer.mark in (MarkType.heatmap, MarkType.contour)).style
         grids = [list(style.get("x_grid", [])), list(style.get("y_grid", []))]
         numeric = all(len(_numbers(grid)) == len(grid) for grid in grids)
         for key, grid in zip(("xAxis", "yAxis"), grids, strict=True):
@@ -225,17 +224,23 @@ class EChartsAdapter(AbstractAdapter):
                 option[key]["axisLabel"] = _every_category(len(option[key]["data"]), slant=key == "xAxis")
         option["xAxis"]["nameGap"] = _title_gap_below(option["xAxis"])
         option["tooltip"] = {"trigger": "item"}
-        option["visualMap"] = {
-            "min": style.get("zmin", min(values, default=0.0)),
-            "max": style.get("zmax", max(values, default=1.0)),
-            "calculable": True,
-            "orient": "horizontal",
-            "left": "center",
-            "bottom": 0,
-            "seriesIndex": index,
-            # The layer's colors, or the library's surface scale, as in Plotly. Its stops are at even steps.
-            "inRange": {"color": [colour for _, colour in style.get("colorscale", [])] or ECHARTS_VISUAL_MAP_COLORS},
-        }
+        colored = next((index for index, layer in enumerate(layers) if _in_colors(layer)), None)
+        if colored is not None:
+            scale = layers[colored].style
+            values = _numbers(v for row in scale.get("z_matrix", []) for v in row)
+            option["visualMap"] = {
+                "min": scale.get("zmin", min(values, default=0.0)),
+                "max": scale.get("zmax", max(values, default=1.0)),
+                "calculable": True,
+                "orient": "horizontal",
+                "left": "center",
+                "bottom": 0,
+                "seriesIndex": colored,
+                # The layer's colors, or the library's surface scale, as in Plotly. Its stops are at even steps.
+                "inRange": {
+                    "color": [colour for _, colour in scale.get("colorscale", [])] or ECHARTS_VISUAL_MAP_COLORS
+                },
+            }
         if numeric:
             # shortcut: ECharts rounds a place on a category axis to a whole category, so a run or a line is drawn
             # at the grid's nearest point, at most half a step away; draw on value axes if a grid is ever coarse.
@@ -539,10 +544,58 @@ class EChartsAdapter(AbstractAdapter):
         }
 
     def _grid_series(self, layer: LayerSpec) -> dict[str, Any]:
-        """Build the series of a grid layer: a masked heatmap for a constraint contour, else a heatmap."""
+        """Build the series of a grid layer: a masked heatmap for a constraint contour, its lines' cells for a
+        contour of lines, else a heatmap.
+        """
         if layer.style.get("contours", {}).get("type") == "constraint":
             return self._constraint_series(layer)
+        if _as_lines(layer):
+            return self._contour_line_series(layer)
         return self._heatmap_series(layer)
+
+    def _contour_line_series(self, layer: LayerSpec) -> dict[str, Any]:
+        """Build the cells a contour's lines pass through, in the layer's color: ECharts draws no contour line.
+
+        The levels are ``contours``' ``start`` to ``end`` by ``size``, else ``ncontours`` (8) even steps within the
+        values. Of two neighbouring cells on either side of a level, the one nearer to it is drawn, so that each
+        line is one cell wide. The series is silent, as its lines are in Plotly's hover.
+
+        Raises
+        ------
+        ValueError
+            If ``style['z_matrix']`` does not match ``x_grid`` and ``y_grid``, as for :meth:`_heatmap_series`.
+        """
+        cells = self._heatmap_series(layer)["data"]
+        style = layer.style
+        heights = np.array(style["z_matrix"], dtype=float)  # None is NaN
+        finite = np.isfinite(heights)
+        contours = style.get("contours", {})
+        if "start" in contours and "end" in contours:
+            step = contours.get("size") or 1.0
+            levels = np.arange(contours["start"], contours["end"] + step / 2, step)
+        else:
+            values = heights[finite]
+            low, high = (values.min(), values.max()) if values.size else (0.0, 1.0)
+            levels = np.linspace(low, high, style.get("ncontours", 8) + 2)[1:-1]
+        drawn = np.zeros(heights.shape, dtype=bool)
+        for level in levels:
+            above = heights >= level
+            for first, second in (
+                ((slice(None), slice(None, -1)), (slice(None), slice(1, None))),
+                ((slice(None, -1), slice(None)), (slice(1, None), slice(None))),
+            ):
+                crosses = (above[first] != above[second]) & finite[first] & finite[second]
+                nearer_first = np.abs(heights[first] - level) <= np.abs(heights[second] - level)
+                drawn[first] |= crosses & nearer_first
+                drawn[second] |= crosses & ~nearer_first
+        return {
+            "type": "heatmap",
+            "name": layer.name,
+            "data": [[x, y, 1] for (x, y, _), on in zip(cells, drawn.ravel(), strict=True) if on],
+            "itemStyle": {"color": layer.color or DOE_PALETTE["primary"]},
+            "silent": True,
+            "tooltip": {"show": False},
+        }
 
     def _constraint_series(self, layer: LayerSpec) -> dict[str, Any]:
         """Build a masked heatmap: the cells a constraint contour excludes, in its fill color.
@@ -913,13 +966,16 @@ _GRID_MARKS = (MarkType.contour, MarkType.heatmap, MarkType.surface)
 def _legend(layers: list[LayerSpec]) -> dict[str, Any] | None:
     """Return a legend of the layers' names, below the title, when there are two or more, as Plotly shows one.
 
-    A layer without a name, a grid of values, and a layer whose style sets ``show_legend`` false are not in it; the
-    layers of one name, in several panels, are one entry.
+    A layer without a name, a grid of colors (a contour's lines and a shaded constraint are in it, as in Plotly),
+    and a layer whose style sets ``show_legend`` false are not in it; the layers of one name, in several panels,
+    are one entry.
     """
     names = [
         layer.name
         for layer in layers
-        if layer.name and layer.mark not in _GRID_MARKS and layer.style.get("show_legend") is not False
+        if layer.name
+        and (layer.mark not in _GRID_MARKS or (layer.mark == MarkType.contour and not _in_colors(layer)))
+        and layer.style.get("show_legend") is not False
     ]
     names = list(dict.fromkeys(names))
     return {"data": names, "type": "scroll", "top": 36} if len(names) > 1 else None
@@ -942,11 +998,21 @@ def _split_at_gaps(series: dict[str, Any]) -> list[dict[str, Any]]:
     return [{**series, "data": part} for part in parts if part]
 
 
-def _grid_of_values(layer: LayerSpec) -> bool:
-    """Report whether a layer is a grid drawn in colors: a heatmap, or a contour of a response (not a constraint)."""
+def _as_lines(layer: LayerSpec) -> bool:
+    """Report whether Plotly draws a contour layer as its lines alone: its coloring is ``lines`` or ``none``."""
+    coloring = layer.style.get("contours_coloring") or layer.style.get("contours", {}).get("coloring")
+    return layer.mark == MarkType.contour and coloring in ("lines", "none")
+
+
+def _in_colors(layer: LayerSpec) -> bool:
+    """Report whether a layer is a grid drawn in colors: a heatmap, or a filled contour that is no constraint."""
     if layer.mark == MarkType.heatmap:
         return True
-    return layer.mark == MarkType.contour and layer.style.get("contours", {}).get("type") != "constraint"
+    return (
+        layer.mark == MarkType.contour
+        and layer.style.get("contours", {}).get("type") != "constraint"
+        and not _as_lines(layer)
+    )
 
 
 def _grid_labels(grid: list[float]) -> list[str]:
@@ -958,8 +1024,10 @@ def _grid_labels(grid: list[float]) -> list[str]:
 
 def _grid_place(value: Any, grid: list[float]) -> Any:  # noqa: ANN401
     """Return a number's place on an even grid, counted in steps from its first point; leave anything else as is."""
-    if not _numbers([value]) or len(grid) < 2 or grid[-1] == grid[0]:
+    if not _numbers([value]):
         return value
+    if len(grid) < 2 or grid[-1] == grid[0]:  # a grid of one point: its one category
+        return 0.0
     return round((value - grid[0]) / (grid[-1] - grid[0]) * (len(grid) - 1), 3)
 
 

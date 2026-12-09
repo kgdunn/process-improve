@@ -7,9 +7,10 @@
     at zero.
   - The axis titles are centered beside their axes, where a long one is no longer cut off.
   - A figure of two or more named layers has a legend.
-  - A contour (the `contour`, `desirability_contour`, `prediction_variance` and `overlay` plots) is a
-    heat map with a color scale, in the library's surface colors; it was one solid color. The runs and
-    lines on it are placed on the grid, to the nearest grid point.
+  - A contour (the `contour`, `desirability_contour` and `prediction_variance` plots) is a heat map with
+    a color scale, in the library's surface colors; it was one solid color. The `overlay` plot draws each
+    response's limits as the cells they pass through, in the response's color, over its sweet spot. The
+    runs and lines on such a plot are placed on its grid, at the nearest grid point.
   - The 3D surface is drawn over its factors' grid, colored by its height, and the cube plot draws its
     twelve edges and writes the value at each corner.
 - `Encoding.domain` fixes the range of an axis in both the Plotly and the ECharts figure; it was
