@@ -135,13 +135,17 @@ The rules, in order
    The lack of fit counts when the model the terms were judged in shows it, even when the final
    model's own test does not: the final model holds only some of those terms, so it misses the
    repeats too, and its own test has less power.
-7. A **lack of fit that remains** once the runs fit the full quadratic model in every factor
-   with some evidence of an effect: no polynomial describes the response over the ranges. Three
-   runs go where a Gaussian process of every run expects the most improvement on the best so far
-   (:func:`~process_improve.experiments.suggest_next_runs`),
-   each round, until it expects less than 1% more; the optimum is then confirmed.
-8. The best settings sit at an **edge**, and the goal improves past it by more than twice the
+7. The best settings sit at an **edge**, and the goal improves past it by more than twice the
    noise per coded unit: when the ranges may move, four runs along the path of steepest ascent.
+8. A **lack of fit that remains** in the full quadratic model in every factor with some evidence
+   of an effect, though the runs fit that model: no polynomial describes the response over the
+   ranges. Three runs go where a Gaussian process of every run expects the most improvement on
+   the best so far, inside the ranges
+   (:func:`~process_improve.experiments.suggest_next_runs`); the results of earlier blocks are
+   first shifted to the latest. Once it expects less than 1% of the range of the results more,
+   the study stops at the run it rates best: confirmation runs are judged against the
+   polynomial, which does not fit. The edge rule comes first, as the Gaussian process cannot
+   look past the ranges.
 9. Otherwise, **confirm** at the predicted optimum.
 
 How the terms are judged
