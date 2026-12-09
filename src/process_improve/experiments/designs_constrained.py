@@ -1131,8 +1131,9 @@ class Criterion:
         """Return this criterion for a design run in blocks: the factor effects, adjusted for the blocks.
 
         The model rows gain ``n_block_columns`` block columns, and ``segment`` gives the
-        block of each candidate row; a run is only ever swapped for a candidate of its
-        own block, so the block sizes stay as they started. With them fixed,
+        block of each candidate row; a run is swapped only for a candidate of its own
+        block, or trades blocks with another run (:func:`_interchange_blocks`), so the
+        block sizes stay as they started. With them fixed,
         ``det(M) = det(Z'Z) det(S)``, where ``S`` is the factor information adjusted for
         the blocks (the Schur complement of the block part ``Z'Z`` of ``M``), so D
         maximizes ``det(S)``. The trace criteria give the block columns no weight, and
@@ -1779,7 +1780,13 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
     their phases.
     """
     if criterion.name in _CLOSED_FORM_CRITERIA:
-        return _row_exchange(f_cand, f_fixed, rows, criterion)
+        rows = _row_exchange(f_cand, f_fixed, rows, criterion)
+        for _ in range(_MAX_PASSES if criterion.segment is not None else 0):
+            traded = _interchange_blocks(f_cand, f_fixed, rows, criterion)
+            if traded is None:
+                break
+            rows = _row_exchange(f_cand, f_fixed, traded, criterion)
+        return rows
     rows = rows.copy()
     for phase in range(criterion.n_phases):
         for _ in range(_MAX_EXCHANGES):
@@ -1789,6 +1796,31 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
                 break
             rows[i] = j
     return rows
+
+
+def _interchange_blocks(
+    f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion
+) -> np.ndarray | None:
+    """Return ``rows`` after the best trade of two runs' blocks, or None if no trade improves the criterion.
+
+    The exchange swaps a run only for a candidate of its own block, so it can stop where
+    two runs, each moved to the other's block, would still gain: the interchange step of
+    Cook and Nachtsheim (1989). A trade keeps the block sizes, so ``Z'Z`` is unchanged.
+    """
+    segment = np.asarray(criterion.segment)
+    n_points = len(segment) // len(np.unique(segment))
+    copy, point = np.divmod(rows, n_points)
+    x = np.vstack([f_fixed, f_cand[rows]])
+    info = x.T @ x
+    best, best_value = None, criterion.value(info) + 1e-9
+    for i, k in zip(*np.nonzero(copy[:, None] < copy[None, :]), strict=True):
+        trial = rows.copy()
+        trial[[i, k]] = point[[i, k]] + n_points * copy[[k, i]]
+        old, new = f_cand[rows[[i, k]]], f_cand[trial[[i, k]]]
+        value = criterion.value(info - old.T @ old + new.T @ new)
+        if value > best_value:
+            best, best_value = trial, value
+    return best
 
 
 @dataclass
@@ -2016,7 +2048,7 @@ class ConstrainedOptions:
         Terms beyond ``model_type`` that may be active, for a Bayesian D-optimal design
         (DuMouchel and Jones 1994): a larger model type,
         for all of its terms that ``model_type`` lacks, or the terms by name, an interaction
-        as ``"A:B"`` and a square as ``"A^2"``. D-optimality only, and not with blocks.
+        as ``"A:B"`` and a square as ``"A^2"``. D-optimality only.
     tau : float
         The prior standard deviation of a potential term's coefficient, in units of the
         error standard deviation, the term scaled to a range of 1.
@@ -2072,18 +2104,15 @@ def _blocked_search(
     """
     n_fixed = len(f_fixed)
     free_blocks = np.arange(1 if n_fixed else 0, n_blocks)
-    f_fixed = np.vstack(
-        [
-            np.hstack([f_fixed, block_columns(np.zeros(n_fixed, dtype=int), n_blocks)]),
-            np.hstack([prior, np.zeros((len(prior), n_blocks - 1))]),
-        ]
-    )
-    n_parameters = pool.rows.shape[1] + n_blocks - 1
-    needed = n_fixed + n_parameters - (int(np.linalg.matrix_rank(f_fixed)) if len(f_fixed) else 0)
+    fixed_blocks = block_columns(np.zeros(n_fixed, dtype=int), n_blocks)
+    primary = ~prior.any(axis=0)  # the prior rows alone make the potential terms estimable
+    known = np.hstack([f_fixed[:, primary], fixed_blocks])
+    needed = n_fixed + int(primary.sum()) + n_blocks - 1 - (int(np.linalg.matrix_rank(known)) if n_fixed else 0)
+    f_fixed = np.vstack([np.hstack([f_fixed, fixed_blocks]), np.hstack([prior, np.zeros((len(prior), n_blocks - 1))])])
     if budget < needed:
         raise ValueError(
             f"Running the design in {n_blocks} blocks adds {n_blocks - 1} block effect(s) to the model's "
-            f"{pool.rows.shape[1] - len(prior)} coefficients, so it needs at least {needed} runs, more than "
+            f"{int(primary.sum())} coefficients, so it needs at least {needed} runs, more than "
             f"budget={budget}. Use budget >= {needed} or fewer blocks."
         )
     if budget - n_fixed < 2 * len(free_blocks):

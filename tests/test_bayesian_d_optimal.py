@@ -213,6 +213,30 @@ def test_blocks_enter_the_model_with_a_flat_prior(tau):
     assert value == pytest.approx(best, abs=1e-9)
 
 
+@pytest.mark.parametrize("seed", [6, 11])
+def test_two_runs_trade_blocks_where_no_single_swap_gains(seed):
+    """The 2^3 factorial with ABC confounded with two blocks; these seeds stopped short of it without the trade."""
+    cube = grid("ABC", (-1.0, 1.0)).to_numpy()
+    blocks = np.where(cube.prod(axis=1) > 0, 1, 2)
+    names = potential_names("ABC", "interactions")
+    found = build("ABC", 8, potential_terms="interactions", n_blocks=2, random_state=seed, candidates=grid("ABC"))
+    expected = log_det_posterior(cube, grid("ABC").to_numpy(), names, 1.0, blocks)
+    assert found.metadata["log_det_posterior_precision"] == pytest.approx(expected, abs=1e-9)
+
+
+def test_the_default_budget_leaves_two_new_runs_in_each_block():
+    found = generate_design(
+        factors_named("AB"), "d_optimal", model_type="main_effects", n_blocks=3, potential_terms="quadratic"
+    )
+    assert found.design["Block"].value_counts().min() >= 2
+
+
+def test_a_large_tau_does_not_hide_the_rank_of_the_fixed_runs():
+    fixed = pd.DataFrame({"A": [-1.0, 1.0], "B": [-1.0, 1.0]})
+    found = build("AB", 6, potential_terms="quadratic", tau=1e16, n_blocks=2, fixed_runs=fixed)
+    assert found.n_runs == 6
+
+
 def test_the_runs_need_only_cover_the_primary_model():
     found = build("ABC", 4, potential_terms="interactions")
     assert found.n_runs == 4
