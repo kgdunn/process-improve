@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments.visualization.plots.registry import create_plot
-from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
+from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter, _grid_labels, _round_out
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
 from process_improve.visualization.colors import CANNOT_RUN_FILL, ECHARTS_VISUAL_MAP_COLORS
 from process_improve.visualization.spec import (
@@ -54,8 +55,18 @@ def _echarts(*layers: LayerSpec, annotations: list[Annotation] | None = None, **
 class TestValueAxis:
     def test_a_threshold_beyond_the_bars_widens_the_axis_to_round_numbers(self) -> None:
         option = _echarts(_layer(MarkType.bar, [0.39, 0.2, 0.1]), annotations=[significance_threshold(1.272)])
-        assert (option["yAxis"]["min"], option["yAxis"]["max"]) == (0.0, 1.5)
+        assert (option["yAxis"]["min"], option["yAxis"]["max"]) == (0.0, 1.4)
         assert "scale" not in option["yAxis"]  # bars start at zero
+
+    def test_an_axis_is_rounded_out_by_less_than_a_tenth_of_its_span(self) -> None:
+        """A tenth of the span's power of ten: half of it doubled 0 to 10.71 into 0 to 15."""
+        assert _round_out(-0.05, 1.05) == (-0.1, 1.1)
+        assert _round_out(0.0, 10.71) == (0.0, 11.0)
+        assert _round_out(14.3, 24.4) == (14.0, 25.0)
+        for low, high in [(0.0012, 0.0099), (-3.7, 95.2), (12345.0, 12999.0)]:
+            new_low, new_high = _round_out(low, high)
+            assert 0 <= low - new_low < (high - low) / 10
+            assert 0 <= new_high - high < (high - low) / 10
 
     def test_a_line_below_the_points_widens_the_axis_down(self) -> None:
         line = Annotation(annotation_type=AnnotationType.reference_line, axis="y", value=10.0)
@@ -114,7 +125,19 @@ class TestValueAxis:
             return PanelSpec(layers=[_layer(MarkType.line, values)], backend_hints={"share_y": "response"})
 
         option = EChartsAdapter().render(ChartSpec(panels=[panel([37.9, 44.0]), panel([48.0, 54.1])], columns=2))
-        assert [(axis["min"], axis["max"]) for axis in option["yAxis"]] == [(35.0, 55.0)] * 2
+        assert [(axis["min"], axis["max"]) for axis in option["yAxis"]] == [(37.0, 55.0)] * 2
+
+    def test_a_shared_axis_takes_in_the_lines_and_leaves_a_domain(self) -> None:
+        line = Annotation(annotation_type=AnnotationType.reference_line, axis="y", value=70.0)
+        fixed = _layer(MarkType.line, [48.0, 54.1])
+        fixed.y = Encoding(field="y", domain=(0.0, 100.0))
+        panels = [
+            PanelSpec(layers=[_layer(MarkType.line, [37.9, 44.0])], annotations=[line], backend_hints={"share_y": 1}),
+            PanelSpec(layers=[_layer(MarkType.line, [48.0, 54.1])], backend_hints={"share_y": 1}),
+            PanelSpec(layers=[fixed], backend_hints={"share_y": 1}),
+        ]
+        option = EChartsAdapter().render(ChartSpec(panels=panels, columns=3))
+        assert [(axis["min"], axis["max"]) for axis in option["yAxis"]] == [(36.0, 72.0)] * 2 + [(0.0, 100.0)]
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +200,13 @@ class TestTitlesAndLegend:
         assert option["xAxis"]["nameLocation"] == option["yAxis"]["nameLocation"] == "middle"
         assert option["yAxis"]["nameGap"] >= 7 * len("2e+03")
 
+    def test_the_title_clears_ticks_written_to_more_places_than_the_ends(self) -> None:
+        """An axis from 0 to 1 is labelled 0.2, 0.4, ...: three characters, where its ends are one."""
+        layer = _layer(MarkType.scatter, [0.3, 0.7])
+        layer.y = Encoding(field="y", domain=(0.0, 1.0))
+        assert _echarts(layer)["yAxis"]["nameGap"] >= 7 * len("0.2") + 14
+        assert _echarts(_layer(MarkType.scatter, [12000.0, 25000.0]))["yAxis"]["nameGap"] >= 7 * len("25,000") + 14
+
     def test_a_slanted_category_label_moves_the_title_down(self) -> None:
         terms = [f"A·B·{i}" for i in range(12)]
         layer = _layer(MarkType.bar, [1.0] * 12, xs=terms)
@@ -188,6 +218,21 @@ class TestTitlesAndLegend:
     def test_two_named_layers_are_named_in_a_legend(self) -> None:
         option = _echarts(_layer(MarkType.bar, [1.0], name="Positive"), _layer(MarkType.line, [2.0], name="Total"))
         assert option["legend"]["data"] == ["Positive", "Total"]
+
+    def test_a_legend_shows_each_layer_in_its_own_color_and_the_plot_starts_below_it(self) -> None:
+        """A series' color at its own level is its legend's: each point's, or the line's, was not."""
+        blue = "#2563EB"
+        option = _echarts(
+            _layer(MarkType.scatter, [1.0, 2.0], name="Residuals", colors=[blue, blue]),
+            _layer(MarkType.bar, [1.0, 2.0], name="Effects", colors=["#111111", "#222222"]),
+            _layer(MarkType.line, [1.0, 2.0], name="Limit"),
+        )
+        points, bars, line = option["series"]
+        assert points["itemStyle"]["color"] == blue
+        assert bars["itemStyle"]["color"] == "#111111"
+        assert line["itemStyle"]["color"] == line["lineStyle"]["color"]
+        assert option["grid"]["top"] == 84  # below the legend, with room for a vertical line's label
+        assert "top" not in _echarts(_layer(MarkType.line, [1.0, 2.0]))["grid"]
 
     def test_one_name_needs_no_legend(self) -> None:
         hidden = _layer(MarkType.scatter, [1.0], name="labels", show_legend=False)
@@ -204,6 +249,15 @@ class TestTitlesAndLegend:
         option = EChartsAdapter().render(ChartSpec(panels=[panel(), panel()], columns=2))
         assert option["legend"]["data"] == ["Runs", "Fit"]
         assert option["grid"][0]["top"] == "12.0%"  # room for the legend below the title
+
+    def test_the_legend_s_room_is_taken_once_not_from_every_row(self) -> None:
+        """Five rows of panels: each was 12% of the height down and 20% short, which left none of them any."""
+        panels = [
+            PanelSpec(layers=[_layer(MarkType.scatter, [1.0], name="Runs"), _layer(MarkType.line, [1.0], name="Fit")])
+        ]
+        option = EChartsAdapter().render(ChartSpec(panels=panels * 5, columns=1))
+        assert [float(grid["height"][:-1]) for grid in option["grid"]] == pytest.approx([3.2] * 5)
+        assert [float(grid["top"][:-1]) for grid in option["grid"]] == pytest.approx([12.0, 31.2, 50.4, 69.6, 88.8])
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +308,22 @@ class TestContour:
         assert [item["value"] for item in option["series"][1]["data"]] == [[2.5, 2.0], [4.0, None]]
         assert option["series"][0]["markLine"]["data"][0]["xAxis"] == 2.0
         assert [end["yAxis"] for end in option["series"][0]["markArea"]["data"][0]] == [0.0, 3.0]
+
+    def test_runs_beyond_the_grid_are_kept_by_the_zoom(self) -> None:
+        """The toolbox's zoom left out each run jittered past the grid's first or last point."""
+        runs = _layer(MarkType.scatter, [-1.1, 0.0], xs=[1.05, 0.0], name="Runs")
+        option = self._option(runs)
+        assert option["toolbox"]["feature"]["dataZoom"] == {"filterMode": "none"}
+        assert option["series"][1]["data"] == [[4.1, -0.2], [2.0, 2.0]]
+
+    def test_a_bar_on_a_grid_keeps_its_values(self) -> None:
+        assert self._option(_layer(MarkType.bar, [1.0, 2.0], name="Bars"))["series"][1]["data"] == [1.0, 2.0]
+
+    def test_grid_labels_are_within_a_quarter_step_and_differ(self) -> None:
+        assert _grid_labels([0.5, 1.5, 2.5, 3.5]) == ["0.5", "1.5", "2.5", "3.5"]  # not 0, 2, 2, 4
+        assert _grid_labels([-0.45, -0.35, -0.25, -0.15]) == ["-0.45", "-0.35", "-0.25", "-0.15"]
+        assert _grid_labels(np.linspace(-1.0, 1.0, 50).tolist())[:3] == ["-1.00", "-0.96", "-0.92"]
+        assert _grid_labels([0.37]) == ["0.37"]
 
     def test_a_contour_of_lines_without_limits_draws_eight_levels(self) -> None:
         """Levels at 1/9 to 8/9 of the way along a grid of tenths: each is drawn at the grid point nearest to it."""
@@ -349,3 +419,15 @@ class TestThreeD:
         )
         series = _echarts(layer)["series"]
         assert [(item["type"], len(item["data"])) for item in series] == [("scatter3D", 2)]
+
+    def test_a_row_of_nan_breaks_a_line_as_a_row_of_none_does(self) -> None:
+        rows = [{"x": 0, "y": 0, "z": 0}, {"x": 1, "y": 1, "z": 1}, {"x": np.nan, "y": np.nan, "z": np.nan}]
+        layer = LayerSpec(
+            mark=MarkType.wireframe,
+            data=[*rows, {"x": 2, "y": 2, "z": 2}, {"x": 3, "y": 3, "z": 3}],
+            x=Encoding(field="x"),
+            y=Encoding(field="y"),
+            z=Encoding(field="z"),
+            style={"width": 2, "size": 0},
+        )
+        assert [len(item["data"]) for item in _echarts(layer)["series"]] == [2, 2]

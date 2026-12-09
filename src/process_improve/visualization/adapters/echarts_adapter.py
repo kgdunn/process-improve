@@ -139,7 +139,8 @@ class EChartsAdapter(AbstractAdapter):
                 y_axes.append({**_value_axis(panel, "y", panel.secondary_y_title, second=True), "position": "right"})
             option["yAxis"] = y_axes if panel.secondary_y else y_axes[0]
 
-            option["grid"] = {"containLabel": True}
+            # A legend sits where a vertical line writes its label, above the plot: the plot starts below both.
+            option["grid"] = {"containLabel": True, **({"top": 84} if legend else {})}
             # A contour is drawn as a heatmap: ECharts has no contour series.
             if any(layer.mark in (MarkType.heatmap, MarkType.contour) for layer in panel.layers):
                 self._heatmap_axes(option, panel.layers, panel.backend_hints.get("label_every_category", ""))
@@ -224,6 +225,9 @@ class EChartsAdapter(AbstractAdapter):
                 option[key]["axisLabel"] = _every_category(len(option[key]["data"]), slant=key == "xAxis")
         option["xAxis"]["nameGap"] = _title_gap_below(option["xAxis"])
         option["tooltip"] = {"trigger": "item"}
+        # The toolbox's zoom leaves out each point beyond its axes' ends, which on categories are the grid's first and
+        # last points: a run jittered past the edge of the grid was dropped.
+        option["toolbox"]["feature"]["dataZoom"] = {"filterMode": "none"}
         colored = next((index for index, layer in enumerate(layers) if _in_colors(layer)), None)
         if colored is not None:
             scale = layers[colored].style
@@ -269,10 +273,10 @@ class EChartsAdapter(AbstractAdapter):
         y_axes: list[dict] = []
         all_series: list[dict] = []
 
-        panel_width = 100.0 / cols
-        panel_height = 100.0 / rows
         legend = _legend([layer for panel in spec.panels for layer in panel.layers])
-        above = 12 if legend else 8  # percent of the height above each panel: the title, and a legend below it
+        head = 4 if legend else 0  # percent of the height for the legend, below the title and above the first row
+        panel_width = 100.0 / cols
+        panel_height = (100.0 - head) / rows
 
         for idx, panel in enumerate(spec.panels):
             row = idx // cols
@@ -280,9 +284,9 @@ class EChartsAdapter(AbstractAdapter):
 
             grid = {
                 "left": f"{col * panel_width + 5}%",
-                "top": f"{row * panel_height + above}%",
+                "top": f"{head + row * panel_height + 8}%",
                 "width": f"{panel_width - 10}%",
-                "height": f"{panel_height - above - 8}%",
+                "height": f"{panel_height - 16}%",
             }
             grids.append(grid)
 
@@ -306,25 +310,7 @@ class EChartsAdapter(AbstractAdapter):
                 s["yAxisIndex"] = idx
             all_series.extend(panel_series)
 
-        groups: dict[Any, list[int]] = {}  # the panels that share a response axis, by the hint's value
-        for idx, panel in enumerate(spec.panels):
-            if group := panel.backend_hints.get("share_y"):
-                groups.setdefault(group, []).append(idx)
-        for shared in groups.values():  # one response axis: the panels' slopes compare
-            values = [
-                row[layer.y.field]
-                for idx in shared
-                for layer in spec.panels[idx].layers
-                if layer.y
-                for row in layer.data
-                if isinstance(row.get(layer.y.field), (int, float)) and math.isfinite(row[layer.y.field])
-            ]
-            if values:
-                low, high = min(values), max(values)
-                pad = 0.05 * (high - low) or 1.0
-                low, high = _round_out(low - pad, high + pad)
-                for idx in shared:
-                    y_axes[idx].update(min=low, max=high)
+        _share_y_axes(spec.panels, y_axes)
 
         option = {
             "title": {"text": spec.title, "left": "center"},
@@ -400,7 +386,7 @@ class EChartsAdapter(AbstractAdapter):
         colors = layer.style.get("colors")
         if colors:
             _check_per_point_style(layer, "colors", colors, len(data))
-            series["itemStyle"] = {"color": None}
+            series["itemStyle"] = {"color": layer.color or colors[0]}  # the legend's icon: each bar has its own
             series["data"] = [{"value": v, "itemStyle": {"color": c}} for v, c in zip(data, colors, strict=True)]
         elif layer.color:
             series["itemStyle"] = {"color": layer.color}
@@ -435,13 +421,15 @@ class EChartsAdapter(AbstractAdapter):
 
     def _line_series(self, layer: LayerSpec) -> dict[str, Any]:
         data = self._paired_data(layer)
+        color = layer.color or DOE_PALETTE["primary"]
         return {
             "type": "line",
             "name": layer.name,
             "data": data,
             "smooth": layer.style.get("smooth", False),
+            "itemStyle": {"color": color},  # the points' and the legend's color: ECharts' palette otherwise
             "lineStyle": {
-                "color": layer.color or DOE_PALETTE["primary"],
+                "color": color,
                 "type": _echarts_dash(layer.style.get("dash", "solid")),
                 "width": layer.style.get("width", 2),
             },
@@ -465,6 +453,7 @@ class EChartsAdapter(AbstractAdapter):
         if colors:
             _check_per_point_style(layer, "colors", colors, len(data))
             series["data"] = [{"value": d, "itemStyle": {"color": c}} for d, c in zip(data, colors, strict=True)]
+            series["itemStyle"] = {"color": layer.color or colors[0]}  # the legend's icon: each point has its own
         elif layer.color:
             series["itemStyle"] = {"color": layer.color}
         edge_color = layer.style.get("edge_color")
@@ -981,17 +970,42 @@ def _legend(layers: list[LayerSpec]) -> dict[str, Any] | None:
     return {"data": names, "type": "scroll", "top": 36} if len(names) > 1 else None
 
 
+def _share_y_axes(panels: list[PanelSpec], y_axes: list[dict[str, Any]]) -> None:
+    """Give the panels of one ``share_y`` hint one response axis, so that their slopes compare.
+
+    It holds their data and the lines drawn on them, and ends at round numbers; a panel whose ``domain`` fixes its
+    axis keeps it.
+    """
+    groups: dict[Any, list[int]] = {}  # the panels that share a response axis, by the hint's value
+    for idx, panel in enumerate(panels):
+        if group := panel.backend_hints.get("share_y"):
+            groups.setdefault(group, []).append(idx)
+    for shared in groups.values():
+        values = [
+            value
+            for idx in shared
+            for value in _axis_data(_on_axis(panels[idx], "y"), "y") + _marks_on(panels[idx].annotations, "y")
+        ]
+        if values:
+            low, high = min(values), max(values)
+            pad = 0.05 * (high - low) or 1.0
+            low, high = _round_out(low - pad, high + pad)
+            for idx in shared:
+                if axis_domain(panels[idx], "y") is None:
+                    y_axes[idx].update(min=low, max=high)
+
+
 def _split_at_gaps(series: dict[str, Any]) -> list[dict[str, Any]]:
     """Return a 3D line as one series for each run of its points between gaps: ``line3D`` draws one unbroken line.
 
-    A point with a None in it is a gap, as in Plotly. The parts keep the layer's name, so the legend shows and hides
-    them together. Any other series is returned as it is.
+    A point with a None or NaN in it is a gap, as in Plotly. The parts keep the layer's name, so the legend shows and
+    hides them together. Any other series is returned as it is.
     """
     if series["type"] != "line3D":
         return [series]
     parts: list[list[Any]] = [[]]
     for point in series["data"]:
-        if None in point:
+        if len(_numbers(point)) < len(point):
             parts.append([])
         else:
             parts[-1].append(point)
@@ -1016,9 +1030,17 @@ def _in_colors(layer: LayerSpec) -> bool:
 
 
 def _grid_labels(grid: list[float]) -> list[str]:
-    """Write a grid's numbers to the decimal places its smallest step needs, so that no two read the same."""
+    """Write a grid's numbers to the fewest decimal places that put each within a quarter of its smallest step.
+
+    No two then read the same: 0.5 and 1.5 are not both written 2. A grid of one point is written as it is.
+    """
     steps = [abs(b - a) for a, b in itertools.pairwise(grid) if b != a]
-    places = max(0, -math.floor(math.log10(min(steps)))) if steps else 0
+    if not steps:
+        return [f"{value:g}" for value in grid]
+    step = min(steps)
+    places = max(0, -math.floor(math.log10(step)))
+    while places < 17 and any(abs(round(value, places) - value) > step / 4 for value in grid):
+        places += 1
     return [f"{round(value, places) + 0.0:.{places}f}" for value in grid]  # + 0.0: no "-0.00"
 
 
@@ -1034,7 +1056,9 @@ def _grid_place(value: Any, grid: list[float]) -> Any:  # noqa: ANN401
 def _onto_grid(series: dict[str, Any], x_grid: list[float], y_grid: list[float]) -> None:
     """Move a series' points, and its lines and areas, from the grid's numbers to their places on its categories."""
 
-    def place(point: list[Any]) -> list[Any]:
+    def place(point: Any) -> Any:  # noqa: ANN401
+        if not isinstance(point, list):  # a bar's value: it is placed by its category, which the grid does not move
+            return point
         return [_grid_place(point[0], x_grid), _grid_place(point[1], y_grid), *point[2:]]
 
     series["data"] = [
@@ -1088,10 +1112,13 @@ def _marks_on(annotations: list[Annotation], axis: str) -> list[float]:
 
 
 def _round_out(low: float, high: float) -> tuple[float, float]:
-    """Widen ``low`` to ``high`` to round numbers, so that the ends of an axis are labelled as its ticks are."""
-    step = 10.0 ** math.floor(math.log10(high - low)) / 2
-    digits = max(0, 1 - math.floor(math.log10(step)))  # one more than the step needs: 0.05 is written 0.05
-    return round(math.floor(low / step) * step, digits), round(math.ceil(high / step) * step, digits)
+    """Widen ``low`` to ``high`` to round numbers: multiples of a tenth of the span's power of ten.
+
+    Each end moves by less than that step, so by less than a tenth of the span: 0.03 to 0.97 is 0 to 1.
+    """
+    power = math.floor(math.log10(high - low))
+    step = 10.0 ** (power - 1)
+    return round(math.floor(low / step) * step, 1 - power), round(math.ceil(high / step) * step, 1 - power)
 
 
 def _value_axis(panel: PanelSpec, axis: str, title: str, *, second: bool = False) -> dict[str, Any]:
@@ -1130,7 +1157,11 @@ def _label_width(axis: dict[str, Any], data: list[float]) -> int:
         texts = [str(category) for category in axis.get("data", [])]
     else:
         ends = [axis[key] for key in ("min", "max") if key in axis] or ([min(data), max(data)] if data else [0.0])
-        texts = [f"{value:.3g}" for value in ends]
+        span = max(ends) - min(ends)
+        # ECharts writes some five ticks to the span, to the places their step needs, with commas in thousands:
+        # 0 to 1 is labelled 0.2, 0.4, ..., wider than its ends.
+        places = max(0, -math.floor(math.log10(span / 5))) if span > 0 else 0
+        texts = [f"{value:,.{places}f}" for value in ends]
     return 7 * max((len(text) for text in texts), default=1)
 
 
