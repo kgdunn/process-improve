@@ -391,14 +391,16 @@ def test_what_a_review_asks_and_how_stand_side_by_side_and_stack_on_a_narrow_scr
         "You can watch each one run.",
     ]
     left, right = asks.bounding_box(), how.bounding_box()
-    assert left["y"] == right["y"] and left["x"] + left["width"] <= right["x"], "side by side on a wide screen"
+    assert left["y"] == right["y"], "the two lists start on one line"
+    assert left["x"] + left["width"] <= right["x"], "side by side on a wide screen"
     line = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.review__points')).lineHeight)")
     heights = page.locator(".review__points li").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
     assert max(heights) < 2 * line, "side by side only where each line has the room it takes"
     for width in (700, 360, 300):
         page.set_viewport_size({"width": width, "height": 780})
         left, right = asks.bounding_box(), how.bounding_box()
-        assert left["x"] == right["x"] and left["y"] + left["height"] <= right["y"], f"one column at {width}px"
+        assert left["x"] == right["x"], f"one column at {width}px"
+        assert left["y"] + left["height"] <= right["y"], f"the second list under the first at {width}px"
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
 
 
