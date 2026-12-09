@@ -61,6 +61,12 @@ main.review { max-width: 1040px; }
 .review__again .hint { flex: 1 1 24rem; }
 .review__yourself h3 { display: block; }
 .review__yourself { scroll-margin-top: 12px; }
+/* The way to run it yourself is folded away under its heading, which is what opens it. */
+.review__yourself details { margin: 0; }
+.review__yourself summary h2 { display: inline; margin: 0; color: var(--fg); }
+.review__yourself details[open] > summary { margin-bottom: 12px; }
+/* Where the page goes by itself while a review is made: a heading it brings to the top keeps some room over it. */
+#steps-title, #report-title { scroll-margin-top: 12px; }
 .review__steps { padding-left: 1.4em; }
 .review__steps li { margin: 0 0 12px; }
 /* Without JavaScript no example can be opened (index.html <noscript>): the notice shows, with what needs no script,

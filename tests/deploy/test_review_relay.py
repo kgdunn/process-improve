@@ -16,6 +16,7 @@ import json
 import re
 import socket
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 READER = "reader@example.com"
+MAINTAINER = "maintainer@example.org"
 ORIGIN = "https://factori.al"
 HEADERS = {"Origin": ORIGIN, "Content-Type": "application/json", "X-Real-IP": "203.0.113.7"}
 #: A word of the report, which no journal and no log may hold.
@@ -102,9 +104,11 @@ def brief(tmp_path) -> Path:
     return path
 
 
-def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = ()) -> Any:  # noqa: ANN401
+def serving(
+    model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = (), alert: str = ""
+) -> Any:  # noqa: ANN401
     """Start the relay on a free local port, keeping its counts in ``folder``."""
-    given = {"brief": brief, "clock": clock, "only": only}
+    given = {"brief": brief, "clock": clock, "only": only, "alert": alert}
     running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, **given)
     threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return running
@@ -158,6 +162,14 @@ def turn(server, session: str, calls: list[dict], **changes: object) -> Any:  # 
 
 def journal(server) -> list[dict]:
     return [json.loads(line) for line in server.journal.read_text(encoding="utf-8").splitlines()]
+
+
+def until(done, seconds: float = 5.0) -> bool:
+    """Wait for what another thread does, and say whether it was done in time."""
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        time.sleep(0.01)
+    return bool(done())
 
 
 # --------------------------------------------------------------------------- is it open
@@ -741,6 +753,76 @@ def test_a_turn_waits_its_turn(server, outbox, model):
     assert (status, reply["error"]) == (409, "the model is still answering this review's last turn")
 
 
+def test_a_turn_whose_answer_was_lost_is_answered_again_as_it_was(server, outbox, model, clock):
+    first, second = use("call", tool="evaluate_design", input={}), use("call", tool="analyze_experiment", input={})
+    model.script += [says(first), says(second), says(stop="end_turn")]
+    session = start(server, outbox)[1]["session"]
+    told = turn(server, session, [first])
+    assert told[1]["calls"][0]["id"] == second["id"]
+    assert turn(server, session, [first]) == told, "the answer did not reach the browser: it is told the same again"
+    assert len(model.requests) == 2, "and the model is asked once"
+    ended = turn(server, session, [second])
+    assert ended[1]["done"] == "stopped"
+    assert turn(server, session, [second]) == ended, "how the review ended is told again too"
+    assert len(model.requests) == 3
+    assert [line["step"] for line in journal(server) if "step" in line] == [1, 2], "each call is counted once"
+    assert turn(server, session, [first])[0] == 404, "a turn before the last is not answered again"
+    assert server.told[session][:2] == (frozenset({second["id"]}), {"done": "stopped", "said": relay.ENDS["stopped"]})
+    clock.now += relay.SESSION_SECONDS + 1
+    assert ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[0] == 200
+    assert turn(server, session, [second])[0] == 404, "how it ended is forgotten in its turn"
+
+
+def test_a_silent_review_is_dropped_when_the_page_asks_whether_reviews_are_taken(server, outbox, model, clock):
+    first, second = use("call", tool="evaluate_design", input={}), use("call", tool="analyze_experiment", input={})
+    model.script += [says(first), says(second)]
+    session = start(server, outbox)[1]["session"]
+    assert turn(server, session, [first])[0] == 200
+    assert server.told[session][1]["calls"][0]["id"] == second["id"]
+    clock.now += relay.SESSION_SECONDS + 1
+    status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
+    assert (status, reply["open"]) == (200, True), "a review nobody answers holds no place"
+    assert journal(server)[-1]["ended"] == "abandoned"
+    assert session not in server.told, "the calls the model asked for go with its conversation"
+
+
+def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review(
+    outbox, model, clock, brief, tmp_path, capsys
+):
+    call, check = use("call", tool="evaluate_design", input={"runs": 8}), use("check", review=REVIEW)
+    model.script += [says(call), says(stop="end_turn"), says(check)]
+    with serving(model, clock, tmp_path, brief, alert=MAINTAINER) as server:
+        reply = start(server, outbox, keep=True)[1]
+        assert turn(server, reply["session"], [call])[1]["done"] == "stopped"
+        assert until(lambda: len(outbox.emails) == 2), "the code, and then the alert"
+        alert, line = outbox.emails[1], journal(server)[-1]
+        assert outbox.sent_to[1] == [MAINTAINER]
+        assert alert["Subject"] == f"Second opinion: review {reply['case']} ended as stopped"
+        words = alert.get_content()
+        assert "stopped: The reviewer stopped before its review passed the checker." in words
+        assert f"Report    pdf, {len(REPORT)} characters" in words
+        assert f"Dollars   {line['dollars']}" in words
+        assert "Kept      yes, as the case of that name" in words
+        assert TELLTALE not in words, "it holds the journal's line, and nothing of the report"
+        assert READER not in words
+
+        passed = start(server, outbox, "second@example.com")[1]["session"]
+        assert turn(server, passed, [check], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
+        assert not until(lambda: len(outbox.emails) > 3, seconds=0.2), "a review that passed mails nobody"
+
+        server.tell(line | {"kept": False})
+        assert "Kept      no" in outbox.emails[3].get_content()
+        server.ledger.emails = relay.EMAILS_PER_DAY
+        server.tell(line)
+        assert "the maintainer was not told of a review (the day's emails are all sent)" in capsys.readouterr().err
+        server.ledger.emails = 0
+        outbox.fail = OSError("no route")
+        server.tell(line)
+        assert "the maintainer was not told of a review (OSError)" in capsys.readouterr().err
+        assert len(outbox.emails) == 4, "the two codes, and the two alerts that went"
+        server.shutdown()
+
+
 def test_a_review_whose_browser_went_silent_is_dropped(server, outbox, model, clock):
     model.script += [says(use("spec", tool="evaluate_design")), says(stop="end_turn")]
     session = start(server, outbox)[1]["session"]
@@ -770,7 +852,12 @@ def test_a_request_that_did_not_come_from_the_page_is_refused(server, outbox, he
 
 
 @pytest.mark.parametrize(
-    "body", [b"not json", b"[" * 100_000, b'{"email": "\xff"}', b"[]", b'{"email": "a@b.c", "more": 1}']
+    "body",
+    [b"not json", b"[" * 100_000, b'{"email": "\xff"}', b"[]", b'{"email": "a@b.c", "more": 1}'],
+    # Each case is named here. Unnamed, a body is its own name, and pytest puts the name of the test it runs in an
+    # environment variable: Windows takes none longer than 32767 characters, so on Python 3.11 there the 100000
+    # brackets failed the test before it began.
+    ids=["not JSON", "nested too deep", "not UTF-8", "a list", "a key too many"],
 )
 def test_a_body_that_is_not_the_request_is_refused(server, outbox, body):
     status, reply = ask(server, "/code", body)
@@ -907,6 +994,8 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
     assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
+    assert given["alert"] == "", "nobody is mailed a review that ended with no review, until an address is given"
+    assert relay.settings(environ | {"REVIEW_ALERT_EMAIL": MAINTAINER})["alert"] == MAINTAINER
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
     other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
     assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
@@ -922,6 +1011,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
         ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
         ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
         ({"REVIEW_ONLY": "maker@example.org; nobody"}, "REVIEW_ONLY is not a list of email addresses"),
+        ({"REVIEW_ALERT_EMAIL": "maker@example.org, nobody"}, "REVIEW_ALERT_EMAIL is not one email address"),
         ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
         ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
     ],
@@ -1061,6 +1151,7 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
     assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
+    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended with no review"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
     filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}

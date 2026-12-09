@@ -34,10 +34,29 @@ let worker = null;
 let next = 0;
 const waiting = new Map();
 
+/** Whether the line that says what is happening is on the screen: the reader is watching a review being made. */
+function watched() {
+  const { top, bottom } = $("status").getBoundingClientRect();
+  return bottom > 0 && top < window.innerHeight;
+}
+
+/**
+ * Change what is on show, and keep the line that says what is happening on the screen through it. The table over
+ * that line grows as calls are added, so the line would leave the screen with the reader still waiting for it. A
+ * reader who has scrolled to another part of the page is left there.
+ */
+function following(change) {
+  const follows = watched();
+  change();
+  if (follows) $("status").scrollIntoView({ block: "nearest" });
+}
+
 function status(text, kind = "busy") {
-  $("status").hidden = false;
-  $("status").dataset.state = kind;
-  $("status").querySelector(".status__text").textContent = text;
+  following(() => {
+    $("status").hidden = false;
+    $("status").dataset.state = kind;
+    $("status").querySelector(".status__text").textContent = text;
+  });
 }
 
 function startWorker() {
@@ -101,9 +120,11 @@ function drawRow(row) {
 }
 
 function draw() {
-  $("steps").querySelector("tbody").replaceChildren(...state.rows.map(drawRow));
-  $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-  $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
+  following(() => {
+    $("steps").querySelector("tbody").replaceChildren(...state.rows.map(drawRow));
+    $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
+    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -172,13 +193,28 @@ function showReview(made, source) {
   $("review").hidden = false;
 }
 
-/** Say why no review is drawn: each fault the checker found, or how the review ended, on its own line. */
+/** Show the review that was made, and take a reader who watched it being made to it. */
+function ready(made, source) {
+  const follows = watched();
+  showReview(made, source);
+  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+  status(`The review is ready: ${made.rating}.`, "ok");
+  // once its frame is as tall as the review: the page is then long enough to bring the heading to the top
+  if (follows) $("report").addEventListener("load", () => $("report-title").scrollIntoView(), { once: true });
+}
+
+/**
+ * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line. A reader who
+ * watched the review being made has the reason on the screen.
+ */
 function showFaults(reason) {
+  const follows = watched();
   const lines = reason.split("\n").filter(Boolean);
   $("faults").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
   $("faults").hidden = false;
   $("review").hidden = true;
   status("No review was drawn: the reason is under the table.", "error");
+  if (follows) $("faults").scrollIntoView({ block: "nearest" });
 }
 
 // ---------------------------------------------------------------------------
@@ -252,10 +288,7 @@ async function run(source) {
       draw();
     }
     status("Checking the review against these results...");
-    const made = await call("api_report", { review: source.review, calls: state.calls, document: source.document, link: source.link, said: source.said });
-    showReview(made, source);
-    $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
-    status(`The review is ready: ${made.rating}.`, "ok");
+    ready(await call("api_report", { review: source.review, calls: state.calls, document: source.document, link: source.link, said: source.said }), source);
   } catch (err) {
     showFaults(String(err.message || err));
   }
@@ -440,10 +473,7 @@ async function drawOwn() {
   } catch (err) {
     opens.why = err.message;
   }
-  const made = await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said });
-  showReview(made, opens);
-  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
-  status(`The review is ready: ${made.rating}.`, "ok");
+  ready(await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said }), opens);
 }
 
 /** Send the report's text to the relay, and carry its review to the end: each call answered here as it is asked. */
@@ -473,15 +503,16 @@ async function review(event) {
   own.kept = Boolean(first.case); // the relay names the case it will keep: none when the box was not ticked
   $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
   $("kept").hidden = !own.kept;
-  $("shown-title").focus();
+  $("shown-title").focus({ preventScroll: true });
   const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
   thinking();
+  $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
   try {
     const turn = (body) => {
       thinking();
       return ask("turn", body);
     };
-    const waiting = (ms) => status(`The language model did not answer. Asking again in ${ms / 1000} seconds...`);
+    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
     const end = await converse(first, answerHere, { turn, waiting });
     if (end.done === "passed" && own.review) await drawOwn();
     else showFaults(`${end.said}\nNo review was made of this report.`);
@@ -521,6 +552,12 @@ $("own").addEventListener("submit", review);
 $("file").addEventListener("change", chosen);
 $("send-code").addEventListener("click", sendCode);
 window.addEventListener("hashchange", route);
+// The way to run it on a computer of your own is folded away: the link to it opens it, and so does its address.
+const unfold = () => {
+  $("yourself-more").open = true;
+};
+document.querySelector('a[href="#yourself"]').addEventListener("click", unfold);
+if (location.hash === "#yourself") unfold();
 // A review that is left is lost, with the address's review of the day: the browser asks before it goes.
 window.addEventListener("beforeunload", (event) => {
   if (own.running) event.preventDefault();

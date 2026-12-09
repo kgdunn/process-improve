@@ -176,9 +176,20 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.asked == []
 
 
-def test_the_way_to_run_it_yourself_is_one_link_away(page) -> None:
+def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site) -> None:
+    assert page.is_visible("#yourself-title"), "its heading is on the page, and opens it"
+    assert page.is_hidden("#yourself pre"), "the rest is folded away: most readers send a report in"
     page.click(".review__side a[href='#yourself']")
     assert page.locator("#yourself").is_visible()
+    assert page.is_visible("#yourself pre")
+    page.click("#yourself summary")
+    assert page.is_hidden("#yourself pre"), "the heading folds it away again"
+    page.click(".review__side a[href='#yourself']")
+    assert page.is_visible("#yourself pre"), "and the link opens it again, at the address it already has"
+    page.goto(f"{site}review/index.html")
+    page.goto(f"{site}review/index.html#yourself")
+    page.reload()
+    assert page.is_visible("#yourself pre"), "its address opens it too"
     commands = page.locator("#yourself pre").all_inner_texts()
     assert commands[0] == "pip install process-improve"
     assert "python -m process_improve.review instructions" in commands[1]
@@ -763,6 +774,37 @@ def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, 
     assert page.inner_text("#own-said") == "Type the six digits of the code from the email."
     assert desk.mail.emails == []
     assert desk.model.requests == []
+
+
+#: Whether an element is on the screen, whole.
+ON_SCREEN = """(id) => { const { top, bottom } = document.getElementById(id).getBoundingClientRect();
+  return top >= 0 && bottom <= window.innerHeight; }"""
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("watches", [True, False], ids=["watching", "scrolled away"])
+def test_the_page_follows_a_review_as_it_is_made_and_leaves_a_reader_who_scrolled_away(
+    page, desk, example, watches
+) -> None:
+    page.set_viewport_size({"width": 400, "height": 640})  # a phone: the form alone is taller than the screen
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    assert page.evaluate(ON_SCREEN, "status"), "the page went from the form to where the review is made"
+    assert page.evaluate("document.querySelector('#steps tr[data-id=T2]').getBoundingClientRect().bottom") <= 640
+    assert page.evaluate("document.activeElement.id") == "shown-title"
+    if not watches:
+        page.evaluate("window.scrollTo(0, 0)")
+    page.evaluate("window.__release()")
+    finished(page)
+    top = page.evaluate("document.getElementById('report-title').getBoundingClientRect().top")
+    if watches:
+        assert 0 <= top < 40, "the review is brought to the top of the screen"
+    else:
+        assert page.evaluate("window.scrollY") == 0, "a reader who went to another part of the page is left there"
 
 
 @pytest.mark.slow

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, MAX_FILE, RECORD_MOST, RELAY, SITE, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
+import { AGAIN, MAX_FILE, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, ask, converse, door, kept, linkTo, sentence, studyOf, unanswered } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -82,10 +82,12 @@ describe("a review, from the relay's first answer to its end", () => {
     assert.equal(await converse(first, assert.fail, { turn: assert.fail }), first);
   });
 
-  for (const status of [502, 503]) {
-    test(`a turn that got HTTP ${status} is given again as it was, after a wait`, async () => {
+  // 502 and 503 are the relay's; 524 is a proxy that stopped waiting; no status is a request that failed on its way
+  for (const status of [502, 503, 524, undefined]) {
+    test(`a turn that got ${status ? `HTTP ${status}` : "no answer at all"} is given again as it was, after a wait`, async () => {
       const [turns, waited, told] = [[], [], []];
-      const replies = [refused(status), refused(status), END];
+      const lost = () => (status ? refused(status) : new TypeError("Failed to fetch"));
+      const replies = [lost(), lost(), END];
       const turn = async (body) => {
         turns.push(body);
         const reply = replies.shift();
@@ -112,6 +114,30 @@ describe("a review, from the relay's first answer to its end", () => {
     await assert.rejects(converse({ session: "s1", ...calls("a") }, async () => "x", { turn, pause: async (ms) => waited.push(ms) }), /did not answer/);
     assert.deepEqual(waited, AGAIN);
     assert.equal(turns, AGAIN.length + 1);
+  });
+
+  test("while the model still answers a turn, the page asks again and uses up no wait", async () => {
+    const [waited, told] = [[], []];
+    const replies = [refused(524), refused(409), refused(409), refused(502), refused(409), END];
+    const turn = async () => {
+      const reply = replies.shift();
+      if (reply instanceof Error) throw reply;
+      return reply;
+    };
+    const end = await converse({ session: "s1", ...calls("a") }, async () => "x", { turn, pause: async (ms) => waited.push(ms), waiting: (ms) => told.push(ms) });
+    assert.equal(end, END);
+    assert.deepEqual(waited, [AGAIN[0], STILL, STILL, AGAIN[1], STILL]);
+    assert.deepEqual(told, AGAIN.slice(0, 2), "the reader is told of an answer that was lost, not of one in the making");
+  });
+
+  test("a model that never ends its answer ends the review", async () => {
+    let turns = 0;
+    const turn = async () => {
+      turns += 1;
+      throw refused(409, "the model is still answering");
+    };
+    await assert.rejects(converse({ session: "s1", ...calls("a") }, async () => "x", { turn, pause: async () => {} }), /still answering/);
+    assert.equal(turns, STILL_MOST + 1);
   });
 
   test("any other refusal ends it at once", async () => {
