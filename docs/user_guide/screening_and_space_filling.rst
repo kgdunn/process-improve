@@ -171,7 +171,8 @@ freedom to spare.
 
 A component's effect is read along its Cox direction, the line through the centroid on
 which the other components keep equal proportions. It is the change in the fitted
-response from the blend that leaves the component out to the pure component, and
+response from the blend that leaves the component out to the pure component (under lower
+bounds, over the part of that line inside the region, which ``effect_range`` gives), and
 ``analysis_type="effects"`` gives it with its standard error:
 
 .. code-block:: python

@@ -615,7 +615,7 @@
     - scheffe_linear
   can_augment_to: []
   advantages:
-    - "Four blends on each component's Cox axis, from leaving it out to the pure component"
+    - "Four blends on each component's Cox axis, from leaving it out to the pure component (in pseudocomponents under lower bounds)"
     - "Degrees of freedom to spare, which show curvature along the axes"
   disadvantages:
     - "Covers only the simplex, or the smaller simplex that lower bounds leave"

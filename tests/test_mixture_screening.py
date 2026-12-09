@@ -72,7 +72,9 @@ def test_lower_bounds_give_the_design_in_l_pseudocomponents():
         (components(3, x1={"low": 0.2}, x2={"high": 0.7}), {}, r"upper bounds of \['x2'\]"),
         (components(3, x1={"min_when_used": 0.1}), {}, "min_when_used"),
         (components(3), {"constraints": ["x1 + x2 <= 0.8"]}, "constraints"),
-        ([*components(3), Factor(name="T", low=20, high=40)], {}, "mixture"),
+        ([*components(3), Factor(name="T", low=20, high=40)], {}, r"process factors \['T'\] need an optimal design"),
+        (components(3, x1={"low": 0.5}, x2={"low": 0.5}), {}, "lower bounds of the components sum to 1"),
+        (components(3), {"model_type": "scheffe_quadratic"}, "for the Scheffé linear model"),
     ],
 )
 def test_a_region_other_than_a_simplex_is_refused(factors, options, match):
@@ -122,7 +124,55 @@ def test_under_lower_bounds_each_effect_is_taken_inside_the_region():
     # x2 = 0.5 (1 - x1) / 0.7 >= 0.3 holds up to x1 = 0.58; the others' ratio 5:2 gives 10 - (5 * 6 + 2 * 4) / 7.
     assert found["effect_range"]["x1"] == pytest.approx([0.1, 0.58])
     assert found["effects"]["x1"] == pytest.approx(0.48 * (10 - 38 / 7))
-    assert found["effect_std_errors"]["x1"] == pytest.approx(0.0, abs=1e-9)
+    # With noise, the standard error is that of the contrast between the span's two blends.
+    blends, y, noisy = _fit(3, [10.0, 6.0, 4.0], noise=0.5, seed=4, bounds=bounds)
+    contrast = 0.48 * np.array([1.0, -5 / 7, -2 / 7])
+    direct = sm.OLS(y, blends).fit()
+    assert noisy["effect_std_errors"]["x1"] == pytest.approx(np.sqrt(contrast @ direct.cov_params() @ contrast))
+
+
+def test_a_prior_sigma_gives_the_standard_errors_even_of_a_saturated_fit():
+    """With sigma, an effect's variance is sigma squared times c' (X'X)^-1 c, as for the coefficients."""
+    blends, y, _ = _fit(4, [10.0, 6.0, 4.0, 4.0], noise=0.5, seed=5)
+    runs = pd.DataFrame(blends, columns=["x1", "x2", "x3", "x4"])
+    found = analyze_experiment(runs, pd.Series(y, name="y"), model="scheffe_linear", analysis_type="effects", sigma=0.5)
+    contrast = np.array([1.0, -1 / 3, -1 / 3, -1 / 3])
+    expected = 0.5 * np.sqrt(contrast @ np.linalg.inv(blends.T @ blends) @ contrast)
+    assert found["effect_std_errors"]["x1"] == pytest.approx(expected)
+    saturated = analyze_experiment(
+        pd.DataFrame(np.eye(3), columns=["x1", "x2", "x3"]),
+        pd.Series([3.0, 2.0, 1.0], name="y"),
+        model="scheffe_linear",
+        analysis_type="effects",
+        sigma=1.0,
+    )
+    assert saturated["effect_std_errors"]["x1"] == pytest.approx(np.sqrt(1.5))
+
+
+def test_an_effect_the_model_cannot_evaluate_at_its_span_has_no_standard_error():
+    """A term that is 0/0 at a span's end gives NaN there, and the other effects are still reported."""
+    blends, _ = mixture_screening_design(components(3))
+    runs = pd.DataFrame(blends, columns=["x1", "x2", "x3"])
+    runs["y"] = blends @ [10.0, 6.0, 4.0] + np.random.default_rng(1).normal(0, 0.3, len(blends))
+    found = analyze_experiment(
+        runs, response_column="y", model="x1 + x2 + x3 + I(x1*x2/(x1 + x2)) - 1", analysis_type="effects"
+    )
+    assert np.isnan(found["effects"]["x3"])
+    assert found["effect_std_errors"]["x3"] is None
+    assert np.isfinite(found["effects"]["x1"])
+    assert found["effect_std_errors"]["x1"] > 0
+
+
+@pytest.mark.filterwarnings("ignore:The design matrix is rank-deficient")
+def test_an_effect_the_design_cannot_estimate_has_no_standard_error():
+    """Four components under unequal lower bounds and a quadratic model of rank 8 out of 10."""
+    bounds = {"x1": {"low": 0.1}, "x2": {"low": 0.2}}
+    blends, _ = mixture_screening_design(components(4, **bounds))
+    runs = pd.DataFrame(blends, columns=["x1", "x2", "x3", "x4"])
+    y = pd.Series(blends @ [10.0, 6.0, 4.0, 4.0] + np.random.default_rng(2).normal(0, 0.3, len(blends)), name="y")
+    with pytest.warns(RuntimeWarning, match="rank 8"):
+        found = analyze_experiment(runs, y, model="scheffe_quadratic", analysis_type="effects")
+    assert None in found["effect_std_errors"].values()
 
 
 def test_no_standard_error_without_degrees_of_freedom():

@@ -30,8 +30,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from patsy import DesignInfo, build_design_matrices
+from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
+
+from process_improve.experiments._analyses._shared import has_error_variance
 
 #: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
 #: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001.
@@ -226,8 +228,8 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
     data = ols_result.model.data
     # The formula's patsy DesignInfo: statsmodels 0.15 holds it as model_spec, 0.14 (Pyodide's) as design_info.
     info = getattr(data, "model_spec", None) or data.design_info
-    # No residual degrees of freedom, no variance: statsmodels would divide by zero, with a warning.
-    covariance = np.asarray(ols_result.cov_params(), dtype=float) if ols_result.df_resid > 0 else None
+    # No prior sigma and no residual degrees of freedom, no variance: statsmodels would divide by zero.
+    covariance = np.asarray(ols_result.cov_params(), dtype=float) if has_error_variance(ols_result) else None
 
     effects: dict[str, float] = {}
     std_errors: dict[str, float | None] = {}
@@ -249,7 +251,8 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             "its Cox direction (the other components keeping their relative proportions) through the "
             "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
-            "effect_std_errors gives each effect's standard error, None when no degrees of freedom are left."
+            "effect_std_errors gives each effect's standard error (from sigma when one is given), None when "
+            "there is no error variance or the design cannot estimate the effect."
         ),
     }
 
@@ -263,11 +266,20 @@ def _contrast_std_error(
     """Return the standard error of the fitted response at the second blend of *ends* minus that at the first.
 
     The difference is a contrast of the coefficients: the model's row at one blend minus its row at the other.
+    It has a standard error only when the design estimates it: the contrast lies in the span of the model
+    matrix's rows. A row that cannot be evaluated (NaN) is kept, not dropped, and gives None.
     """
-    rows = pd.DataFrame(np.asarray(build_design_matrices([info], ends)[0]), columns=info.column_names)
+    matrix = build_design_matrices([info], ends, NA_action=NAAction(NA_types=[]))[0]
+    rows = pd.DataFrame(np.asarray(matrix), columns=info.column_names)
     start, stop = rows[ols_result.model.exog_names].to_numpy(dtype=float)
-    variance = float((stop - start) @ covariance @ (stop - start))
-    return math.sqrt(variance) if np.isfinite(variance) and variance >= 0 else None
+    contrast = stop - start
+    exog = np.asarray(ols_result.model.exog, dtype=float)
+    if not np.all(np.isfinite(contrast)) or not np.allclose(
+        contrast @ np.linalg.pinv(exog) @ exog, contrast, atol=1e-8 * max(1.0, float(np.abs(contrast).max()))
+    ):
+        return None
+    variance = float(contrast @ covariance @ contrast)
+    return math.sqrt(variance) if variance >= 0 else None
 
 
 def run_mixture_lenth() -> dict[str, Any]:

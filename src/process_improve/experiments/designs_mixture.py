@@ -285,6 +285,11 @@ def mixture_screening_design(
         )
     low = np.array([f.low or 0.0 for f in factors])
     span = 1.0 - low.sum()
+    if span <= 1e-9:  # lower bounds that use up the whole blend leave one blend only
+        raise ValueError(
+            f"The lower bounds of the components sum to {low.sum():g}, which leaves no room to vary the blend: "
+            "a mixture screening design needs them to sum to less than 1."
+        )
     cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
     if constraints or cut or any(f.min_when_used is not None for f in factors):
         reason = "constraints" if constraints else f"the upper bounds of {cut}" if cut else "min_when_used"

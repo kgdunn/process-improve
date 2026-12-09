@@ -373,6 +373,12 @@ def _dispatch_mixture_screening(
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_mixture import mixture_screening_design  # noqa: PLC0415
 
+    model_type = kwargs.get("model_type", "interactions")
+    if model_type.startswith("scheffe_") and model_type != "scheffe_linear":
+        raise ValueError(
+            f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
+            "blends than it has. Use design_type='mixture' for that model."
+        )
     return mixture_screening_design(factors, kwargs.get("constraints"))
 
 
