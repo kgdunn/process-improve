@@ -163,12 +163,18 @@ stand in for the results of the plan chosen above.
    results = units.assign(time=np.minimum(life, 5000), failed=(life < 5000).astype(int))
 
    fit = analyze_life_test(results, {"temperature": {"relationship": "arrhenius", "use": 50}})
-   print(fit["coefficients"].round(3))
+   print(fit["coefficients"][["estimate", "std_error", "ci_low", "ci_high"]].round(3))
    #                estimate   std_error     ci_low     ci_high
    # coefficient
    # life_at_use  241663.424  143431.759  75510.423  773419.199
    # temperature       0.725       0.103      0.524       0.927
    # sigma             0.566       0.070      0.444       0.721
+   print(fit["coefficients"][["likelihood_ci_low", "likelihood_ci_high"]].round(3))
+   #              likelihood_ci_low  likelihood_ci_high
+   # coefficient
+   # life_at_use          87025.464          945041.200
+   # temperature              0.545               0.958
+   # sigma                    0.449               0.731
    print(round(fit["quantile_at_use"]["estimate"]), round(fit["quantile_at_use"]["precision_factor"], 2))
    # 67639 2.77
 
@@ -183,6 +189,15 @@ for the plan of a further test.
 The standard errors are from the observed information. The intervals of ``life_at_use``,
 ``sigma`` and the quantile are taken on the logarithm, so they stay positive and are not symmetric.
 
+These ``ci_low`` and ``ci_high`` are large-sample (Wald) intervals: the estimate plus or minus a
+multiple of its standard error. ``likelihood_ci_low`` and ``likelihood_ci_high``, and the same keys
+of ``quantile_at_use``, are the likelihood-ratio intervals: every value of the quantity at which the
+log-likelihood, maximised over the other coefficients, is within half the chi-square quantile of
+its maximum. The more failures, the closer the two. With few failures the likelihood-ratio
+interval follows the shape of the likelihood and is the more accurate of the two (Meeker and
+Escobar, 1998, section 8.3). Here, with 48 failures, the life at use is extrapolated far from the
+stresses tested, and its likelihood-ratio interval sits higher than the Wald interval.
+
 Limits
 ------
 
@@ -192,5 +207,5 @@ Limits
 - The figures are for a large sample. With few expected failures at a level the interval will be
   wider than the precision factor says, and a level can end with no failure at all: look at
   ``expected_failures``.
-- The fit gives large-sample (Wald) intervals. With few failures, the intervals from the
-  likelihood ratio, which the package does not compute, are more accurate.
+- The precision factor of the plan is for a large sample; after the test, compare the Wald and the
+  likelihood-ratio intervals of the quantile to see how far the sample is from large.

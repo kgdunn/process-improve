@@ -301,3 +301,160 @@ def test_units_that_all_failed_at_one_time_at_each_setting_have_no_fit():
     data = pd.DataFrame({"temperature": [100] * 3 + [130] * 3, "time": [10.0] * 3 + [5.0] * 3, "failed": 1})
     with pytest.raises(ValueError, match="The fit did not converge"):
         analyze_life_test(data, TEMPERATURE)
+
+
+CHI2 = stats.chi2.ppf(0.95, 1)
+
+
+def _profile_gap(data, stresses, distribution, contrast, value):
+    """Return twice the fall of the log-likelihood, maximised by scipy with ``contrast @ theta`` held at ``value``.
+
+    The coordinate ``contrast`` picks is solved for from the others, ``sigma`` taken on its logarithm.
+    """
+    held = int(np.flatnonzero(contrast)[0])
+
+    def negative(free):
+        theta = np.insert(free, held, 0.0)
+        theta[-1] = math.exp(theta[-1])
+        theta[held] = (value - np.delete(contrast, held) @ np.delete(theta, held)) / contrast[held]
+        return _independent_negative_log_likelihood(theta, data, stresses, distribution)
+
+    fit = analyze_life_test(data, stresses, distribution=distribution)
+    estimate = np.r_[math.log(fit["coefficients"]["estimate"].iloc[0]), fit["coefficients"]["estimate"].iloc[1:]]
+    peak = -_independent_negative_log_likelihood(estimate, data, stresses, distribution)
+    start = np.r_[estimate[:-1], math.log(estimate[-1])]
+    best = min(
+        (
+            optimize.minimize(negative, np.delete(start, held), method=method, tol=1e-12)
+            for method in ("Nelder-Mead", "BFGS")
+        ),
+        key=lambda found: found.fun,
+    )
+    return 2.0 * (peak + best.fun)
+
+
+def test_likelihood_intervals_of_an_uncensored_lognormal_life_have_their_closed_form():
+    """With every unit failed the fit is least squares: b +- (c_jj RSS (e^(chi2/n) - 1))^(1/2) is the ratio interval."""
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame({"temperature": np.repeat([80.0, 100.0, 120.0], 8)})
+    x = _stress_rows(data, TEMPERATURE)
+    log_time = x @ [math.log(1e5), 0.7] + 0.4 * rng.standard_normal(len(data))
+    fit = analyze_life_test(data.assign(time=np.exp(log_time), failed=1), TEMPERATURE, distribution="lognormal")
+    beta, rss, *_ = np.linalg.lstsq(x, log_time, rcond=None)
+    n, rss = len(data), rss[0]
+    half = np.sqrt(np.diag(np.linalg.inv(x.T @ x)) * rss * math.expm1(CHI2 / n))
+    table = fit["coefficients"]
+    assert table.loc["temperature", ["likelihood_ci_low", "likelihood_ci_high"]].tolist() == pytest.approx(
+        [beta[1] - half[1], beta[1] + half[1]], rel=1e-6
+    )
+    assert table.loc["life_at_use", ["likelihood_ci_low", "likelihood_ci_high"]].tolist() == pytest.approx(
+        [math.exp(beta[0] - half[0]), math.exp(beta[0] + half[0])], rel=1e-6
+    )
+    # sigma: n (u - 1 - ln u) = chi2 at u = sigma_hat^2 / sigma^2, on either side of 1.
+    ends = [optimize.brentq(lambda u: n * (u - 1 - math.log(u)) - CHI2, *bracket) for bracket in ((1, 10), (1e-6, 1))]
+    sigma = math.sqrt(rss / n)
+    assert table.loc["sigma", ["likelihood_ci_low", "likelihood_ci_high"]].tolist() == pytest.approx(
+        [sigma / math.sqrt(u) for u in ends], rel=1e-6
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("distribution", ["weibull", "lognormal"])
+def test_the_likelihood_falls_by_half_the_chi_square_quantile_at_each_end(distribution):
+    """Maximising scipy's likelihood with an end held: the quantile's and a coefficient's ends (#1554)."""
+    data = _simulated(
+        TEMPERATURE,
+        {"life_at_use": 5e4, "temperature": 0.6, "sigma": 0.5},
+        pd.DataFrame({"temperature": [90, 110, 130], "n_units": [8, 6, 6]}),
+        3000.0,
+        seed=3,
+        distribution=distribution,
+    )
+    fit = analyze_life_test(data, TEMPERATURE, distribution=distribution, quantile=0.1)
+    z_p = math.log(-math.log(0.9)) if distribution == "weibull" else stats.norm.ppf(0.1)
+    at_use = fit["quantile_at_use"]
+    for end in ("likelihood_ci_low", "likelihood_ci_high"):
+        assert _profile_gap(data, TEMPERATURE, distribution, np.array([1.0, 0.0, z_p]), math.log(at_use[end])) == (
+            pytest.approx(CHI2, abs=1e-4)
+        )
+        slope = fit["coefficients"].loc["temperature", end]
+        assert _profile_gap(data, TEMPERATURE, distribution, np.array([0.0, 1.0, 0.0]), slope) == pytest.approx(
+            CHI2, abs=1e-4
+        )
+    # Few failures: the ratio interval of the quantile is not the large-sample one.
+    assert at_use["likelihood_ci_low"] < at_use["estimate"] < at_use["likelihood_ci_high"]
+    assert at_use["likelihood_ci_low"] != pytest.approx(at_use["ci_low"], rel=0.01)
+
+
+def test_a_large_test_has_likelihood_intervals_near_the_large_sample_ones():
+    truth = {"life_at_use": 200_000, "sigma": 0.5, "temperature": 0.7}
+    plan = pd.DataFrame({"temperature": [95.0, 120.0], "n_units": [1400, 600]})
+    fit = analyze_life_test(
+        _simulated(TEMPERATURE, truth, plan, censoring=5000, seed=11, distribution="weibull"), TEMPERATURE
+    )
+    table = fit["coefficients"]
+    assert table["likelihood_ci_low"].to_numpy() == pytest.approx(table["ci_low"].to_numpy(), rel=0.02)
+    assert table["likelihood_ci_high"].to_numpy() == pytest.approx(table["ci_high"].to_numpy(), rel=0.02)
+    at_use = fit["quantile_at_use"]
+    assert [at_use["likelihood_ci_low"], at_use["likelihood_ci_high"]] == pytest.approx(
+        [at_use["ci_low"], at_use["ci_high"]], rel=0.03
+    )
+
+
+def test_an_end_the_likelihood_never_falls_below_is_open(monkeypatch):
+    """With no step allowed the search cannot cross, as when the profile flattens: the end is open."""
+    from process_improve.experiments import life_test_analysis
+
+    monkeypatch.setattr(life_test_analysis, "_DOUBLINGS", 0)
+    data = _simulated(
+        TEMPERATURE,
+        {"life_at_use": 5e4, "temperature": 0.6, "sigma": 0.5},
+        pd.DataFrame({"temperature": [90, 130], "n_units": [6, 6]}),
+        3000.0,
+        seed=3,
+        distribution="weibull",
+    )
+    fit = analyze_life_test(data, TEMPERATURE)
+    ends = fit["coefficients"][["likelihood_ci_low", "likelihood_ci_high"]]
+    assert ends.loc["temperature"].tolist() == [-math.inf, math.inf]
+    assert ends.loc["life_at_use"].tolist() == [0.0, math.inf]
+    assert [fit["quantile_at_use"]["likelihood_ci_low"], fit["quantile_at_use"]["likelihood_ci_high"]] == [
+        0.0,
+        math.inf,
+    ]
+
+
+DOCSTRING_UNITS = pd.DataFrame(
+    {
+        "temperature": [100] * 6 + [130] * 6,
+        "time": [310, 520, 690, 800, 1000, 1000, 95, 150, 210, 260, 330, 450],
+        "failed": [1, 1, 1, 1, 0, 0] + [1] * 6,
+    }
+)
+
+
+@pytest.mark.parametrize("units", [1e-6, 1e6])
+def test_the_likelihood_intervals_do_not_depend_on_the_units_of_a_stress(units):
+    """A pressure in Pa, not MPa: the slope's ends scale with it, and the search does not run away (#1554)."""
+    ends = ["likelihood_ci_low", "likelihood_ci_high"]
+    plain = analyze_life_test(DOCSTRING_UNITS, {"temperature": {"relationship": "linear", "use": 50}})
+    scaled = analyze_life_test(
+        DOCSTRING_UNITS.assign(temperature=DOCSTRING_UNITS["temperature"] * units),
+        {"temperature": {"relationship": "linear", "use": 50 * units}},
+    )
+    assert (scaled["coefficients"].loc["temperature", ends] * units).tolist() == pytest.approx(
+        plain["coefficients"].loc["temperature", ends].tolist(), rel=1e-6
+    )
+    assert scaled["quantile_at_use"]["likelihood_ci_high"] == pytest.approx(
+        plain["quantile_at_use"]["likelihood_ci_high"], rel=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    "stress", [{"relationship": "linear", "use": -300}, {"relationship": "arrhenius", "use": -100}]
+)
+def test_a_use_far_from_the_stresses_tested_still_has_likelihood_intervals(stress):
+    """Far out, a fit of the profile can step to a sigma that overflows; it is refused as a step, not raised."""
+    fit = analyze_life_test(DOCSTRING_UNITS, {"temperature": stress})
+    at_use = fit["quantile_at_use"]
+    assert 0 < at_use["likelihood_ci_low"] < at_use["estimate"] < at_use["likelihood_ci_high"]
