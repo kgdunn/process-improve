@@ -8563,11 +8563,31 @@ def test_target_projection_counts_an_r2y_of_epsqrt_or_cancelled_scores_as_0() ->
             target_projection(_two_feature_tp_model(weights, r2y), _TP_X)
     assert target_projection(_two_feature_tp_model([2.0**-26, 0.0], 2.0**-25), _TP_X).weights.tolist() == [1.0, 0.0]
 
+    # The floor follows X's units: the same data in units 2**20 times larger or smaller is refused, or not, alike.
     message = "The target-projected scores have ~0 variance; cannot form the TP loading."
-    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        target_projection(_two_feature_tp_model([1.0, 1.0]), pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]))
-    spread = pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]])
-    assert target_projection(_two_feature_tp_model([1.0, 1.0]), spread).scores.iloc[1] > 0.0
+    for units in (2.0**-20, 1.0, 2.0**20):
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            target_projection(_two_feature_tp_model([1.0, 1.0]), pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]) * units)
+        spread = pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]]) * units
+        assert target_projection(_two_feature_tp_model([1.0, 1.0]), spread).scores.iloc[1] > 0.0
+
+
+def test_target_projection_counts_scaled_scores_of_at_most_the_root_of_epsqrt_as_0() -> None:
+    """After a scaler the floor is fixed, sqrt(epsqrt) = 2**-13, and scores of exactly that size are refused."""
+    model = _two_feature_tp_model([1.0, 0.0])
+    model._x_scaler = SimpleNamespace(transform=lambda frame: frame)
+    with pytest.raises(ValueError, match="have ~0 variance"):
+        target_projection(model, pd.DataFrame([[2.0**-13, 5.0]]))
+    assert target_projection(model, pd.DataFrame([[2.0**-12, 5.0]])).scores.tolist() == [2.0**-12]
+
+
+def test_target_projection_refuses_an_infinite_cell_as_predict_does() -> None:
+    """Without a scaler to refuse it (scale=False), an infinite cell came back as infinite scores."""
+    X = _TP_X.copy()
+    X.iloc[0, 1] = np.inf
+    for function in (target_projection, selectivity_ratio):
+        with pytest.raises(ValueError, match=r"^Input X contains infinity"):
+            function(_two_feature_tp_model([3.0, 4.0]), X)
 
 
 def test_target_projection_refuses_what_rounding_leaves_of_nothing() -> None:

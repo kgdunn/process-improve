@@ -114,6 +114,31 @@ def test_what_it_says_of_the_server_is_what_the_server_does():
     assert "SHA-384" in answer("Is the code the browser downloads")
 
 
+def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
+    """The one place a document goes to a language model is said at the top, and in each answer it changes."""
+    said = " ".join(PAGE.split())
+    assert "**One page sends a document to a language model, when its user asks.**" in said
+    assert "Nothing else on the site calls an AI service." in said
+    form = " ".join(source("web/review/index.html").split())
+    assert 'id="review-it">Review my report</button>' in form
+    assert 'on "Review my report" the text goes through the site\'s server to Anthropic' in said
+    assert "We keep a copy only if the box below is ticked." in form
+    assert '<input type="checkbox" id="keep" name="keep" checked' in form, "ticked until the user unticks it"
+    box = re.search(r'name="keep" checked[^>]*> (.+?)</label>', form)[1]
+    assert box == "You may keep my upload to improve this tool"
+    assert f'box "{box}" is ticked, as it is until the user unticks it' in said
+    assert f'""{box}"" is ticked' in source("docs/_static/security-questionnaire.csv")
+    relay = source("deploy/factorial/review_relay.py")
+    assert "import anthropic" in relay, "the provider the page names"
+    assert re.search(r"^PER_MAILBOX = 1$", relay, re.MULTILINE)
+    assert "to count one review a day" in answer("Which personal data")
+    assert "blake2b(mailbox(to).encode(), key=self.key" in relay, "a keyed hash of the address"
+    for question in ("Where is our data processed", "Does any of our data leave", "How long is anything kept"):
+        assert "Second opinion" in answer(question), question
+    assert "goes to Anthropic" in answer("Which third parties")
+    assert answer("Is our data sent to an AI model").startswith("Only the text of a report")
+
+
 def test_what_it_says_of_a_release_is_what_the_workflow_does():
     publish = source(".github/workflows/publish.yml")
     triggers = publish[publish.index("\non:\n") : publish.index("\npermissions:")]

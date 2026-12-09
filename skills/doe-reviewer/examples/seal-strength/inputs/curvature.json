@@ -1,0 +1,81 @@
+{
+ "design_matrix": [
+  {
+   "Temperature": -1,
+   "Pressure": -1,
+   "Dwell": -1,
+   "Strength": 16.3
+  },
+  {
+   "Temperature": 1,
+   "Pressure": -1,
+   "Dwell": -1,
+   "Strength": 19.6
+  },
+  {
+   "Temperature": -1,
+   "Pressure": 1,
+   "Dwell": -1,
+   "Strength": 16.5
+  },
+  {
+   "Temperature": 1,
+   "Pressure": 1,
+   "Dwell": -1,
+   "Strength": 19.4
+  },
+  {
+   "Temperature": -1,
+   "Pressure": -1,
+   "Dwell": 1,
+   "Strength": 17.3
+  },
+  {
+   "Temperature": 1,
+   "Pressure": -1,
+   "Dwell": 1,
+   "Strength": 25.9
+  },
+  {
+   "Temperature": -1,
+   "Pressure": 1,
+   "Dwell": 1,
+   "Strength": 17.8
+  },
+  {
+   "Temperature": 1,
+   "Pressure": 1,
+   "Dwell": 1,
+   "Strength": 27.0
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0,
+   "Strength": 21.4
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0,
+   "Strength": 21.4
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0,
+   "Strength": 21.8
+  },
+  {
+   "Temperature": 0,
+   "Pressure": 0,
+   "Dwell": 0,
+   "Strength": 21.7
+  }
+ ],
+ "response_column": "Strength",
+ "model": "interactions",
+ "analysis_type": [
+  "curvature_test"
+ ]
+}

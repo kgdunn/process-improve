@@ -170,6 +170,40 @@ def test_what_it_says_of_feedback_is_what_the_dialog_and_the_relay_do():
     )
 
 
+def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
+    """Sent only on the button, as text; what the relay takes, counts and writes down; and its code a link away."""
+    text = about()
+    bullet = re.search(
+        r'<li><strong>A report reaches Second opinion only when you press "(.+?)"\.</strong>(.+?)</li>', text
+    )
+    button, said = bullet[1], bullet[2]
+    form = " ".join(source("review/index.html").split())
+    assert f'<button type="submit" class="primary" id="review-it">{button}</button>' in form
+    assert "the file itself goes nowhere" in form
+    assert "We keep a copy only if the box below is ticked." in form
+    assert '<input type="checkbox" id="keep" name="keep" checked aria-describedby="keep-hint">' in form
+    relay = source_of("deploy/factorial/review_relay.py")
+    most = int(re.search(r"^CHARACTERS = ([0-9_]+)$", relay, re.MULTILINE)[1])
+    assert f"at most {most:,} characters" in said
+    assert re.search(r"^PER_MAILBOX = 1$", relay, re.MULTILINE)
+    assert "one review a day for an address" in said
+    assert "hashlib.blake2b(mailbox(to).encode(), key=self.key" in relay
+    assert "a keyed hash of the address in that day's count" in said
+    assert "def log_message(self, *_: object) -> None:" in relay, "no request line in the relay's own log"
+    counted_from = int(re.search(r"^COUNTED_FROM = ([0-9]+)$", relay, re.MULTILINE)[1])
+    assert f"from {counted_from} reviews on and a day late" in said, "when the page shows the log's counts"
+    assert 'if each["day"] < before' in relay, "a review is counted from the day after it ended"
+    assert '<section class="review__part" id="counts" aria-labelledby="counts-title" hidden>' in form
+    box = re.search(r'<label for="keep"><input type="checkbox" id="keep" name="keep" checked[^>]*> (.+?)</label>', form)
+    assert f'The form\'s box, "{box[1]}", is ticked until you untick it.' in said
+    assert f'keeps a copy only if "{box[1]}" is ticked' in text
+    kept = re.search(r'holds = \{"report.txt": session.document, "case.json": .+\n +holds\["trace.jsonl"\]', relay)
+    assert kept, "what a case holds: the text, the calls, and the review's line of the log"
+    assert "the report's text, each calculation with its result, and the review, with no address" in said
+    assert f'<a href="{REPOSITORY}blob/main/deploy/factorial/review_relay.py"' in said
+    assert "Read the code" in said
+
+
 def test_what_it_says_of_lockers_is_what_the_locker_and_the_page_do():
     """The sizes, the days, the counts and the code it names are those of web/locker.js and the locker."""
     text = about()

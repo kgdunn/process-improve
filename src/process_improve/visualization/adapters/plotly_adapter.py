@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - exercised via env-without-plotly
     go = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
     make_subplots = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
 
-from process_improve.visualization.adapters.base import AbstractAdapter, category_order
+from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order
 from process_improve.visualization.colors import (
     DOE_PALETTE,
     SURFACE_COLORSCALE,
@@ -53,6 +53,21 @@ def _category_axis(panel: PanelSpec) -> dict[str, Any]:
     if not any(layer.x is not None and layer.x.scale == ScaleType.category for layer in panel.layers):
         return {}
     return {"type": "category", "categoryorder": "array", "categoryarray": category_order(panel)}
+
+
+def _apply_domains(fig: go.Figure, panel: PanelSpec, **cell: Any) -> None:  # noqa: ANN401
+    """Fix the range of a panel's x and first y axis where its layers give an ``Encoding.domain``.
+
+    ``cell`` is the panel's ``row`` and ``col`` in a figure of several. Without a domain, Plotly fits the axis to
+    the data and to the panel's lines and bands, which are shapes on its axes.
+    """
+    if (domain := axis_domain(panel, "x")) is not None:
+        fig.update_xaxes(range=list(domain), **cell)
+    if (domain := axis_domain(panel, "y")) is not None:
+        where: dict[str, Any] = dict(cell)
+        if panel.secondary_y and not cell:  # the first of a single panel's two y axes; a panel of several has one
+            where["secondary_y"] = False
+        fig.update_yaxes(range=list(domain), **where)
 
 
 class PlotlyAdapter(AbstractAdapter):
@@ -140,6 +155,7 @@ class PlotlyAdapter(AbstractAdapter):
         self._apply_hints(fig, panel.backend_hints)
         if axis := _category_axis(panel):
             fig.update_xaxes(**axis)
+        _apply_domains(fig, panel)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -199,6 +215,7 @@ class PlotlyAdapter(AbstractAdapter):
             fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
             if axis := _category_axis(panel):
                 fig.update_xaxes(**axis, row=row, col=col)
+            _apply_domains(fig, panel, row=row, col=col)
             if group := panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
                 if group not in shared_with:
                     shared_with[group] = "y" if idx == 0 else f"y{idx + 1}"

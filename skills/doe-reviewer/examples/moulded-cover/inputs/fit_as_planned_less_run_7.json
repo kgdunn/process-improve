@@ -1,0 +1,118 @@
+{
+ "design_matrix": [
+  {
+   "RunOrder": 1,
+   "MouldTemp": 40,
+   "Pressure": 500,
+   "CoolTime": 10,
+   "Shrinkage": 1.65
+  },
+  {
+   "RunOrder": 2,
+   "MouldTemp": 60,
+   "Pressure": 500,
+   "CoolTime": 10,
+   "Shrinkage": 1.79
+  },
+  {
+   "RunOrder": 3,
+   "MouldTemp": 40,
+   "Pressure": 700,
+   "CoolTime": 10,
+   "Shrinkage": 1.19
+  },
+  {
+   "RunOrder": 4,
+   "MouldTemp": 60,
+   "Pressure": 700,
+   "CoolTime": 10,
+   "Shrinkage": 1.52
+  },
+  {
+   "RunOrder": 5,
+   "MouldTemp": 40,
+   "Pressure": 500,
+   "CoolTime": 20,
+   "Shrinkage": 1.55
+  },
+  {
+   "RunOrder": 6,
+   "MouldTemp": 60,
+   "Pressure": 500,
+   "CoolTime": 20,
+   "Shrinkage": 1.71
+  },
+  {
+   "RunOrder": 8,
+   "MouldTemp": 60,
+   "Pressure": 700,
+   "CoolTime": 20,
+   "Shrinkage": 1.45
+  },
+  {
+   "RunOrder": 9,
+   "MouldTemp": 40,
+   "Pressure": 500,
+   "CoolTime": 10,
+   "Shrinkage": 1.78
+  },
+  {
+   "RunOrder": 10,
+   "MouldTemp": 60,
+   "Pressure": 500,
+   "CoolTime": 10,
+   "Shrinkage": 1.88
+  },
+  {
+   "RunOrder": 11,
+   "MouldTemp": 40,
+   "Pressure": 700,
+   "CoolTime": 10,
+   "Shrinkage": 1.32
+  },
+  {
+   "RunOrder": 12,
+   "MouldTemp": 60,
+   "Pressure": 700,
+   "CoolTime": 10,
+   "Shrinkage": 1.62
+  },
+  {
+   "RunOrder": 13,
+   "MouldTemp": 40,
+   "Pressure": 500,
+   "CoolTime": 20,
+   "Shrinkage": 1.65
+  },
+  {
+   "RunOrder": 14,
+   "MouldTemp": 60,
+   "Pressure": 700,
+   "CoolTime": 20,
+   "Shrinkage": 1.55
+  },
+  {
+   "RunOrder": 15,
+   "MouldTemp": 40,
+   "Pressure": 700,
+   "CoolTime": 20,
+   "Shrinkage": 1.21
+  },
+  {
+   "RunOrder": 16,
+   "MouldTemp": 60,
+   "Pressure": 700,
+   "CoolTime": 20,
+   "Shrinkage": 1.51
+  }
+ ],
+ "response_column": "Shrinkage",
+ "model": "interactions",
+ "analysis_type": [
+  "anova",
+  "effects",
+  "coefficients",
+  "lack_of_fit",
+  "residual_diagnostics"
+ ]
+}

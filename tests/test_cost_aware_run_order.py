@@ -154,8 +154,8 @@ def test_a_stretch_column_is_the_grouping_a_split_plot_fit_takes():
         ({"budget": float("nan")}, "budget must be a finite number of 0 or more"),
         ({"budget": float("inf")}, "budget must be a finite number of 0 or more"),
         ({"design": pd.concat([CUBE, CUBE[["T"]]], axis=1)}, "Every column of design needs a name of its own"),
-        ({"design": CUBE.assign(T_stretch=CUBE["P"])}, "design has a column 'T_stretch'"),
-        ({"variance_ratio": 0.0}, "variance_ratio must be a positive number"),
+        ({"design": CUBE.assign(T_stretch=CUBE["P"])}, "'T_stretch' is the name of a stretch column"),
+        ({"variance_ratio": 0.0}, "variance_ratio must be a number above 0 and at most 1e"),
         ({"model": "cubic"}, "model must be one of"),
         ({"design": CUBE.iloc[:3], "model": "interactions"}, "cannot estimate the 'interactions' model"),
         (

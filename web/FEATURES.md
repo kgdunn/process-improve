@@ -1333,6 +1333,36 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
+- **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
+  design, its power, every number it prints and each conclusion. Send in a report of your own,
+  open one of three stored examples, or run the reviewer on your own computer.
+  - *Details:* The page opens on the form that sends in a report of your own: a Word document,
+    a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
+    it to you; only that text is sent, after a code mailed to your email address confirms the
+    address. A language model reads it, and each calculation it asks for runs in your browser, as
+    a row of a table added when the calculation starts. The review is drawn when it passes its
+    check, with its verdict, a button that opens the runs in Factorial, the Python code that
+    reproduces every number, and the record of the calls to keep. An address has one review a
+    day. A box, "You may keep my upload to improve this tool", is ticked until you untick
+    it: we then keep the report's text, its calculations and its review, without your address,
+    to test the reviewer, and the page names what is kept so that you can ask for it to be
+    deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
+    reports reviewed, the total cost in dollars, the median time per tool call in
+    milliseconds, and how many of the reports' numbers the tools recomputed. Three charts of the calculations follow, each
+    with its running total: a Pareto chart of the tools that were called, a Pareto chart of
+    how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
+    tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
+    statistics start from, and says that they are recorded only on our server, with no report. The form is off,
+    under "Not open yet", until the site's server takes reports. At its
+    side are three made-up reports with faults put there on purpose: a plan, a set of results,
+    and a finished analysis. Each opens as it was stored, at once: the report, the record of the
+    review's calculations, and the review. One button runs the calculations again in your own
+    browser. A table then shows each one as it happens: its step, the tool, what the tool does,
+    the time it started, how long it took in milliseconds, and how it ended. Rows known from the
+    start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
+    whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    The last part gives the commands that run the reviewer on your own computer with the
+    assistant you choose. The app does not link to the page yet.
 
 ## The fine print
 
@@ -1450,7 +1480,7 @@ The app does not have these, so do not describe it as having them.
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
 - A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
-  the app, the design catalog, the concept map and the multivariate workbench each say so and
-  how to turn it on, rather than wait for ever.
+  the app, the design catalog, the concept map, the multivariate workbench and Second opinion
+  each say so and how to turn it on, rather than wait for ever.
 - A language other than English.
 - Browsers other than Chromium in its automated tests.

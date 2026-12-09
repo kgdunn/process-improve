@@ -1,0 +1,657 @@
+{
+ "schema_version": "0.2",
+ "title": "Plan for a screening experiment: moisture of spray-dried milk powder",
+ "summary": "The eight runs are the fraction the document names, and the five factors are balanced. But two statements the plan rests on do not hold. The design is of resolution III, not IV, so every main effect is mixed with at least one two-factor interaction. The power to detect a change of 0.30 % in moisture is 0.17, not more than 90 %. Also, atomizer speed changes only between the two days, so its effect cannot be told from a difference between the days. The run order is not random, and no run is repeated.",
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "changes_conclusion",
+   "title": "The design is of resolution III, not IV",
+   "detail": "The document says the design is of resolution IV, so the main effects are free of the two-factor interactions. The tool reads resolution III from the runs of Table 1. Every main effect is aliased with at least one two-factor interaction: A with BD and CE, B with AD, C with AE, D with AB, and E with AC. The generators the document gives, D = AB and E = AC, say the same: each sets a main effect equal to a two-factor interaction.",
+   "evidence": [
+    "C4",
+    "aliasing",
+    "T1",
+    "T2",
+    "T3"
+   ],
+   "consequence": "What looks like the effect of feed solids (D) may be the interaction of inlet air temperature and feed rate (AB), and so on for each factor. The experiment can name the settings that move the moisture only if the two-factor interactions are small. The document gives no reason to expect that.",
+   "action": "Correct the statement. If interactions cannot be ruled out, use more runs: the trade-off table gives resolution III for five factors in eight runs, and resolution V in sixteen. Or keep the eight runs as a first stage, and plan a foldover (the same runs with every level reversed) for when the results leave doubt."
+  },
+  {
+   "id": "F2",
+   "severity": "changes_conclusion",
+   "title": "The power to detect a change of 0.30 % is far below 90 %",
+   "detail": "The document says the eight runs give a power of more than 90 % to detect an effect of 0.30 %, with a standard deviation of 0.25 %. With those two figures the tool gives a power of 0.17 for each main effect. That is for a model with the five main effects, which leaves 2 degrees of freedom to estimate the noise. For one effect tested alone, four runs against four, the tool gives 0.30. Both are at the 5 % level, the tool's default. The document names no level, and does not say how it got its figure.",
+   "evidence": [
+    "C5",
+    "power",
+    "T1",
+    "T4"
+   ],
+   "consequence": "A setting that moves the moisture by 0.30 % would be missed more often than found. A factor that shows no effect in these eight runs cannot be dropped from the second experiment on that evidence.",
+   "action": "Say in the plan how the noise will be estimated, which test will be used, and at what level. Then ask for the power again. Expect to need more runs or repeated runs. This review did not compute how many."
+  },
+  {
+   "id": "F3",
+   "severity": "limits_conclusion",
+   "title": "The effect of atomizer speed cannot be told apart from the day",
+   "detail": "Runs 1 to 4 are planned for Tuesday at 15000 rpm, and runs 5 to 8 for Wednesday at 22000 rpm. With the day added as a column, its correlation with atomizer speed is 1: the two are the same column. Its correlation with each of the other four factors is 0.",
+   "evidence": [
+    "blocking",
+    "T5"
+   ],
+   "consequence": "Anything that differs between the two days adds to the effect of atomizer speed, and no analysis can separate them. The main effects of the other four factors are balanced over the days, so a difference between days does not reach them.",
+   "action": "Change atomizer speed more than once, so that each speed is run in at least two separate periods. If the dryer cannot be stopped that often, say in the plan that the effect of atomizer speed and the difference between days cannot be separated."
+  },
+  {
+   "id": "F4",
+   "severity": "limits_conclusion",
+   "title": "The runs are made in a fixed order",
+   "detail": "The document says the runs will be made in the order of Table 1. In that order feed rate is low in the first two runs of each day and high in the last two, and inlet air temperature alternates from run to run.",
+   "evidence": [
+    "randomization"
+   ],
+   "consequence": "A drift through the day, such as a dryer that is still warming up, would look like an effect of feed rate. The data could not show the difference.",
+   "action": "Make the four runs of each day in a random order. Atomizer speed stays fixed within a day, so this needs no extra stop of the dryer."
+  },
+  {
+   "id": "F5",
+   "severity": "limits_conclusion",
+   "title": "No run is repeated, and no run is at the middle of the ranges",
+   "detail": "No centre runs or repeats are planned. The tool finds no degrees of freedom of pure error. A model with the five main effects leaves 2 degrees of freedom, and the alias list shows what they hold: the interactions BC with DE, and BE with CD. They estimate the noise only if those interactions are nil. Every factor has two levels, so the design cannot see curvature. The standard deviation of 0.25 % comes from production records that the document does not show.",
+   "evidence": [
+    "error_estimate",
+    "curvature",
+    "C6",
+    "T1"
+   ],
+   "consequence": "The experiment cannot check the noise figure it relies on, and its tests rest on that figure or on 2 degrees of freedom. If the moisture curves between the two levels of a factor, the plan will not show it.",
+   "action": "Add repeated runs on each day. Runs at the middle of the four factors that can be changed within a day, made twice on each day, would estimate the noise and give a first look at curvature. The document says each run lasts one hour and plans four runs a day, so check whether the days have room."
+  }
+ ],
+ "reading": {
+  "objective": "Find which of five settings of dryer 2 move the moisture of the powder, so that a second experiment can find the settings that hold it at 3.5 %.",
+  "state": "plan_only",
+  "factors": [
+   {
+    "name": "Inlet air temperature",
+    "kind": "numeric",
+    "low": "170",
+    "high": "200",
+    "units": "\u00b0C",
+    "column": "A"
+   },
+   {
+    "name": "Feed rate",
+    "kind": "numeric",
+    "low": "30",
+    "high": "45",
+    "units": "kg/h",
+    "column": "B"
+   },
+   {
+    "name": "Atomizer speed",
+    "kind": "numeric",
+    "low": "15000",
+    "high": "22000",
+    "units": "rpm",
+    "column": "C"
+   },
+   {
+    "name": "Feed solids",
+    "kind": "numeric",
+    "low": "42",
+    "high": "48",
+    "units": "%",
+    "column": "D"
+   },
+   {
+    "name": "Air flow",
+    "kind": "numeric",
+    "low": "600",
+    "high": "750",
+    "units": "kg/h",
+    "column": "E"
+   }
+  ],
+  "responses": [
+   {
+    "name": "Moisture",
+    "units": "% by mass",
+    "goal": "target"
+   }
+  ],
+  "design_stated": {
+   "text": "Eight runs are planned: a 2^(5-2) fractional factorial, with D = AB and E = AC. The design is of resolution IV, so the five main effects are free of the two-factor interactions.",
+   "page": 1
+  },
+  "design_found": "A two-level fractional factorial in five factors, 8 runs, with D = AB and E = AC as stated. It is of resolution III, not IV. No centre runs and no repeats. The runs are to be made in the listed order, four on each of two days, with atomizer speed changed only between the days.",
+  "datasets": [
+   {
+    "id": "D1",
+    "origin": "printed",
+    "where": {
+     "text": "Table 1. The planned runs",
+     "page": 1
+    },
+    "columns": [
+     "Run",
+     "Inlet air temperature",
+     "Feed rate",
+     "Atomizer speed",
+     "Feed solids",
+     "Air flow"
+    ],
+    "rows": [
+     [
+      1,
+      170,
+      30,
+      15000,
+      48,
+      750
+     ],
+     [
+      2,
+      200,
+      30,
+      15000,
+      42,
+      600
+     ],
+     [
+      3,
+      170,
+      45,
+      15000,
+      42,
+      750
+     ],
+     [
+      4,
+      200,
+      45,
+      15000,
+      48,
+      600
+     ],
+     [
+      5,
+      170,
+      30,
+      22000,
+      48,
+      600
+     ],
+     [
+      6,
+      200,
+      30,
+      22000,
+      42,
+      750
+     ],
+     [
+      7,
+      170,
+      45,
+      22000,
+      42,
+      600
+     ],
+     [
+      8,
+      200,
+      45,
+      22000,
+      48,
+      750
+     ]
+    ],
+    "anchors": [
+     {
+      "column": "Feed rate",
+      "statistic": "sum",
+      "value": 300,
+      "stated": {
+       "text": "Each run lasts one hour, so the eight runs take 300 kg of concentrate",
+       "page": 1
+      }
+     },
+     {
+      "column": "Run",
+      "statistic": "count",
+      "value": 8,
+      "stated": {
+       "text": "Eight runs are planned",
+       "page": 1
+      }
+     }
+    ],
+    "note": "The planned runs, in the factors' own units; there are no results yet. Feed rate is in kg/h and each run lasts one hour, so its total is the concentrate the runs take. Runs 1 to 4 are planned for Tuesday and runs 5 to 8 for Wednesday. The tool calls use coded units: -1 at a factor's low level and +1 at its high level, in columns named A to E."
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "design_as_stated",
+   "status": "concern",
+   "reason": "The eight runs are the fraction the document names: in the table the tool finds D aliased with AB and E with AC. But the document also calls the design resolution IV, and the tool reads resolution III from the same runs. The tool calls use coded units: -1 at a factor's low level and +1 at its high level, with the columns named A to E as the document letters the factors.",
+   "evidence": [
+    {
+     "value": "D = AB + BCE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "E = AC + BCD",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": 3.0,
+     "call": "T3",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "runs_complete",
+   "status": "ok",
+   "reason": "The table holds 8 runs, as the document says. No run is there twice: the tool finds 0 degrees of freedom of pure error.",
+   "evidence": [
+    {
+     "value": 8.0,
+     "call": "T3",
+     "data": "D1"
+    },
+    {
+     "value": 0.0,
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "balance",
+   "status": "ok",
+   "reason": "Each factor is at each of its two levels in four runs. The variance inflation of every main effect is 1, and the largest correlation between two main effects is 0.",
+   "evidence": [
+    {
+     "value": 1.0,
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": 0.0,
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "aliasing",
+   "status": "problem",
+   "reason": "Every main effect is aliased with at least one two-factor interaction, and the tool lists no main effect as clear. The alias list is beside this answer, with interactions of up to three factors. A is inlet air temperature, B feed rate, C atomizer speed, D feed solids and E air flow. The runs are of resolution III. The trade-off table gives the same for five factors in eight runs, and resolution V in sixteen runs.",
+   "evidence": [
+    {
+     "value": "A = BD + CE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "B = AD + CDE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "C = AE + BDE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "D = AB + BCE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "E = AC + BCD",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "BC = DE + ABE + ACD",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "BE = CD + ABC + ADE",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": 3.0,
+     "call": "T3",
+     "data": "D1"
+    },
+    {
+     "value": "2^(5-2) III",
+     "call": "T2",
+     "data": null
+    },
+    {
+     "value": "2^(5-1) V",
+     "call": "T2",
+     "data": null
+    }
+   ]
+  },
+  {
+   "id": "blocking",
+   "status": "problem",
+   "reason": "The document names no blocks. But it plans runs 1 to 4 for Tuesday and runs 5 to 8 for Wednesday, and changes atomizer speed only between the days. With the day added as a column (Tuesday -1, Wednesday +1), its correlation with atomizer speed is 1, and with each of the other four factors 0. So the day is not a block that the analysis can take out: it is the same column as atomizer speed.",
+   "evidence": [
+    {
+     "value": 1.0,
+     "call": "T5",
+     "data": "D1"
+    },
+    {
+     "value": 0.0,
+     "call": "T5",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "randomization",
+   "status": "problem",
+   "reason": "No. The document says the runs will be made in the order of Table 1. In that order feed rate is low in the first two runs of each day and high in the last two.",
+   "evidence": []
+  },
+  {
+   "id": "error_estimate",
+   "status": "concern",
+   "reason": "Not from the experiment itself. No run is repeated, so there are 0 degrees of freedom of pure error. A model with the five main effects leaves 2 degrees of freedom, and they hold two-factor interactions. The document's figure for the noise comes from production records.",
+   "evidence": [
+    {
+     "value": 0.0,
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": 2.0,
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "BC = DE + ABE + ACD",
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": "BE = CD + ABC + ADE",
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "curvature",
+   "status": "concern",
+   "reason": "No. Every factor has two levels and no centre runs are planned. The tool reports the test of each quadratic effect as not estimable. That is usual in a first screening, but it is a limit.",
+   "evidence": [
+    {
+     "value": "not estimable",
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "power",
+   "status": "problem",
+   "reason": "No. The document gives a standard deviation of 0.25 % and says a change of 0.30 % matters. The tool takes the coefficient, which is half the change from low to high. With the five main effects in the model, the power is 0.17 for each of them. For one effect tested alone, four runs against four, it is 0.30. Both are at the 5 % level. The document says more than 90 %. The tool adds that its figures assume no two-factor interaction is active: an active one can make the real power lower still.",
+   "evidence": [
+    {
+     "value": 0.17,
+     "call": "T1",
+     "data": "D1"
+    },
+    {
+     "value": 0.3,
+     "call": "T4",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "data_as_analyzed",
+   "status": "not_applicable",
+   "reason": "A plan: there are no results and no analysis yet.",
+   "evidence": []
+  },
+  {
+   "id": "model",
+   "status": "not_applicable",
+   "reason": "No model is fitted yet. The document does not say which model it will fit. The power above is for a model with the five main effects.",
+   "evidence": []
+  },
+  {
+   "id": "residuals",
+   "status": "not_applicable",
+   "reason": "There are no results yet.",
+   "evidence": []
+  },
+  {
+   "id": "outliers",
+   "status": "not_applicable",
+   "reason": "There are no results yet.",
+   "evidence": []
+  }
+ ],
+ "claims": [
+  {
+   "id": "C1",
+   "quantity": "Number of runs",
+   "kind": "design_property",
+   "stated": {
+    "text": "Eight runs are planned",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 8.0,
+    "call": "T3",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C2",
+   "quantity": "Generator of feed solids (D)",
+   "kind": "design_property",
+   "stated": {
+    "text": "D = AB",
+    "page": 1
+   },
+   "recomputed": {
+    "value": "D = AB + BCE",
+    "call": "T1",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": "In the runs of Table 1 the tool finds D aliased with AB, and with the three-factor interaction BCE."
+  },
+  {
+   "id": "C3",
+   "quantity": "Generator of air flow (E)",
+   "kind": "design_property",
+   "stated": {
+    "text": "E = AC",
+    "page": 1
+   },
+   "recomputed": {
+    "value": "E = AC + BCD",
+    "call": "T1",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": "In the runs of Table 1 the tool finds E aliased with AC, and with the three-factor interaction BCD."
+  },
+  {
+   "id": "C4",
+   "quantity": "Resolution of the design",
+   "kind": "design_property",
+   "stated": {
+    "text": "The design is of resolution IV",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 3.0,
+    "call": "T3",
+    "data": "D1"
+   },
+   "status": "differs",
+   "cause": "source_error",
+   "note": "The tool reads resolution III from the runs of Table 1 (T3). The trade-off table gives resolution III for the fraction with D = AB and E = AC (T2). A design with D = AB cannot be of resolution IV: D is then aliased with a two-factor interaction."
+  },
+  {
+   "id": "C5",
+   "quantity": "Power to detect a change of 0.30 % in moisture",
+   "kind": "power",
+   "stated": {
+    "text": "a power of more than 90 % to detect an effect of 0.30 %",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 0.17,
+    "call": "T1",
+    "data": "D1"
+   },
+   "status": "differs",
+   "cause": "source_error",
+   "note": "A power of 0.17 is 17 %. It is for a model with the five main effects, with the noise estimated from the 2 degrees of freedom left, at the 5 % level. For one effect tested alone the tool gives 0.30 (T4). Neither is near 90 %. The document does not say how it got its figure."
+  },
+  {
+   "id": "C6",
+   "quantity": "Standard deviation of the moisture at fixed settings",
+   "kind": "standard_deviation",
+   "stated": {
+    "text": "Production records for the last year give a standard deviation of 0.25 %",
+    "page": 1
+   },
+   "recomputed": null,
+   "status": "not_checked",
+   "cause": "data_not_printed",
+   "note": "The production records are not in the document. The review used the figure as given."
+  },
+  {
+   "id": "C7",
+   "quantity": "Change in moisture that matters",
+   "kind": "other",
+   "stated": {
+    "text": "A change of 0.30 % matters to the customer.",
+    "page": 1
+   },
+   "recomputed": null,
+   "status": "not_checked",
+   "cause": "not_a_result",
+   "note": "A requirement. The review used it as the size of effect to detect."
+  }
+ ],
+ "conclusions": [
+  {
+   "stated": {
+    "text": "The design is of resolution IV, so the five main effects are free of the two-factor interactions.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "The tool reads resolution III from the planned runs. Every main effect is aliased with at least one two-factor interaction, and none is clear.",
+   "evidence": [
+    "F1",
+    "C4",
+    "aliasing"
+   ]
+  },
+  {
+   "stated": {
+    "text": "Each main effect compares four runs with four, and with eight runs the experiment has a power of more than 90 % to detect an effect of 0.30 %.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "The first half holds: each factor is at each level in four runs. The power does not follow. The tool gives 0.17 with the five main effects in the model, and 0.30 for one effect tested alone.",
+   "evidence": [
+    "F2",
+    "C5",
+    "power",
+    "balance"
+   ]
+  },
+  {
+   "stated": {
+    "text": "Changing the atomizer speed means stopping the dryer, so it is changed once, overnight.",
+    "page": 1
+   },
+   "verdict": "supported_with_caveat",
+   "reason": "It is a sound reason to change the speed rarely. But one change, made between the two days, leaves the effect of atomizer speed and the difference between the days as one number.",
+   "evidence": [
+    "F3",
+    "blocking"
+   ]
+  },
+  {
+   "stated": {
+    "text": "No centre runs or repeats are planned, as the eight runs fill the two days.",
+    "page": 1
+   },
+   "verdict": "cannot_tell",
+   "reason": "The document says each run lasts one hour and plans four runs a day. It does not say what else fills the days, so the review cannot tell whether a repeat would fit.",
+   "evidence": [
+    "F5",
+    "error_estimate"
+   ]
+  }
+ ],
+ "next_steps": [
+  {
+   "action": "Correct the plan: the design is of resolution III, and the power for a change of 0.30 % is not above 90 %.",
+   "reason": "The choice of eight runs rests on those two statements.",
+   "call": null
+  },
+  {
+   "action": "Decide whether eight runs are enough, before the first run is made.",
+   "reason": "Sixteen runs give resolution V for five factors. Ask for the power of any larger design before choosing it: this review computed the power of the planned eight runs only.",
+   "call": "T2"
+  },
+  {
+   "action": "Make the four runs of each day in a random order.",
+   "reason": "It needs no extra stop of the dryer, and it keeps a drift through the day out of the effects.",
+   "call": null
+  },
+  {
+   "action": "Change atomizer speed more than once, or state that its effect and the difference between days are one number.",
+   "reason": "With one change, made between the two days, the two cannot be separated.",
+   "call": null
+  },
+  {
+   "action": "Add repeated runs, and write down the model, the test and its level.",
+   "reason": "The noise can then be estimated from the experiment itself, and the power can be worked out for the test that will be used.",
+   "call": null
+  }
+ ],
+ "not_checked": [
+  "The standard deviation of 0.25 %. The production records are not in the document. Whether a figure from a year of production batches fits single samples from runs made over two days was not checked.",
+  "The size of a difference between days. The document gives no figure for it.",
+  "The power of a larger design, and the number of runs that would give a power of 90 %.",
+  "The power if the noise is taken as known, 0.25 %, and not estimated from the runs. No tool gives it: the tools test with the noise estimated from the runs.",
+  "The defining relation of the design. The first tool call (T1) returned none for this table of runs, and no resolution, with the note that the runs are not a fractional factorial design. The alias list of that call stands in for the defining relation, and the resolution comes from two other calls (T2, T3).",
+  "The significance level. The document names none. The review used the tool's default, 5 %.",
+  "Whether 20 minutes after a change of settings is long enough for the dryer to settle, and how repeatable the moisture measurement is. The document does not say.",
+  "Whether the eight runs fill the two days. The document gives one hour for each run and no other times."
+ ]
+}

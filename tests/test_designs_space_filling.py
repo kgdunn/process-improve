@@ -12,6 +12,7 @@ from process_improve.experiments.designs_space_filling import (
     ANY_REGION,
     BOX_ONLY,
     LATIN_HYPERCUBES,
+    _log_phi_and_gradient,
     _to_simplex,
     space_filling_design,
 )
@@ -62,6 +63,39 @@ class TestBoxMethods:
     def test_maximin_has_the_largest_smallest_distance(self) -> None:
         spread = {m: space_filling_design(BOX, 20, m, random_state=0)[1]["min_distance"] for m in ANY_REGION}
         assert max(spread, key=spread.get) == "maximin"
+
+
+class TestMaximinSearch:
+    """After the exchanges over a sample, a search on the plain box moves the runs off the sample's points."""
+
+    def test_six_runs_in_a_square_reach_the_best_spacing_known(self) -> None:
+        """The largest smallest distance six points in the unit square can have is sqrt(13) / 6; coded, twice that.
+
+        About one seed in ten ends at 1.17, the next best arrangement: the best of four seeds reaches it.
+        """
+        distances = []
+        for seed in range(4):
+            runs, meta = space_filling_design(BOX[:2], 6, "maximin", random_state=seed)
+            assert meta["min_distance"] == pytest.approx(pdist(runs).min())
+            assert np.abs(runs).max() <= 1.0
+            distances.append(meta["min_distance"])
+        assert max(distances) == pytest.approx(np.sqrt(13) / 3, abs=2e-4)
+        assert min(distances) > 1.17
+
+    def test_the_same_seed_gives_the_same_runs(self) -> None:
+        first = space_filling_design(BOX, 8, "maximin", random_state=3)[0]
+        np.testing.assert_array_equal(first, space_filling_design(BOX, 8, "maximin", random_state=3)[0])
+
+    def test_the_gradient_of_the_search_is_that_of_its_function(self) -> None:
+        """Against central differences, with runs already made beside the new ones and without."""
+        n, k = 4, 3
+        x = np.random.default_rng(0).uniform(-0.9, 0.9, n * k)
+        for fixed in (np.array([[1.0, 1.0, 1.0], [-1.0, 0.5, 0.0]]), np.empty((0, k))):
+            gradient = _log_phi_and_gradient(x, n, k, 20.0, fixed)[1]
+            value = [_log_phi_and_gradient(x + h, n, k, 20.0, fixed)[0] for h in 1e-6 * np.eye(n * k)]
+            value_below = [_log_phi_and_gradient(x - h, n, k, 20.0, fixed)[0] for h in 1e-6 * np.eye(n * k)]
+            central = (np.array(value) - np.array(value_below)) / 2e-6
+            assert gradient == pytest.approx(central, rel=1e-5, abs=1e-6)
 
 
 class TestConstrainedAndMixtureRegions:

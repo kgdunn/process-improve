@@ -48,6 +48,7 @@ import numpy as np
 import pandas as pd
 from patsy import DesignInfo, build_design_matrices
 from scipy import optimize
+from scipy.special import gammaln
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
@@ -226,13 +227,14 @@ def _monomial_form(
 def _sphere_moments(exponents: np.ndarray) -> np.ndarray:
     """Return the average of each monomial (a row of exponents) over the unit sphere in as many dimensions."""
     k = exponents.shape[1]
-    double_factorial = np.ones(int(exponents.max()) + 1)  # (n - 1)!! at each even n
-    for n in range(2, len(double_factorial)):
-        double_factorial[n] = double_factorial[n - 2] * (n - 1)
-    half = exponents.sum(axis=1) // 2
-    denominators = np.cumprod([1.0] + [k + 2.0 * j for j in range(int(half.max()))])
-    moments = np.prod(double_factorial[exponents], axis=1) / denominators[half]
-    return np.where(np.any(exponents % 2, axis=1), 0.0, moments)
+    # Gamma(k/2) prod Gamma((e_i + 1)/2) / (Gamma(1/2)^k Gamma((k + |e|)/2)), in logs: a factorial overflows
+    logs = (
+        gammaln((exponents + 1) / 2).sum(axis=1)
+        - k * gammaln(0.5)
+        + gammaln(k / 2)
+        - gammaln((k + exponents.sum(axis=1)) / 2)
+    )
+    return np.where(np.any(exponents % 2, axis=1), 0.0, np.exp(logs))
 
 
 def _sphere_mean(exponents: np.ndarray, quadratic: np.ndarray) -> Callable[[float], float]:
