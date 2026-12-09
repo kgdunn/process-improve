@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import warnings
 
 import numpy as np
@@ -22,6 +23,8 @@ from process_improve.experiments.analysis import build_formula
 from process_improve.experiments.designs_constrained import ConstrainedOptions
 from process_improve.experiments.designs_mixture_constrained import (
     _drop_redundant_rows,
+    _fixed_blends,
+    _user_blends,
     constrained_mixture_design,
     extreme_vertices,
     mixture_candidates,
@@ -236,6 +239,122 @@ class TestInputErrors:
             ),
         ):
             constrained_mixture_design(BOUNDED, None, options=options, random_state=0)
+
+
+@pytest.mark.parametrize(("digits", "n_kept"), [(5, 60), (3, 57)])
+def test_candidates_given_to_five_decimals_on_a_limit_are_kept(digits: int, n_kept: int) -> None:
+    """Fat parts of 0.4 / 3, given to five decimals, total 0.39999 and meet ``>= 0.4`` (#1742); to three, they do not.
+
+    Three of the sixty blends have the three fats equal at a total of 0.4.
+    """
+    names = ["butter", "palm", "shea", "flour", "sugar"]
+    blends = pd.DataFrame(
+        [
+            [total * x / 3 for x in fats] + [(1 - total) * x / 2 for x in rest]
+            for total in (0.4, 0.6)
+            for fats in itertools.product(range(4), repeat=3)
+            for rest in itertools.product(range(3), repeat=2)
+            if sum(fats) == 3 and sum(rest) == 2
+        ],
+        columns=names,
+    ).round(digits)
+    blends = blends.div(blends.sum(axis=1), axis=0) if digits == 3 else blends
+    options = ConstrainedOptions(model_type="scheffe_linear", candidates=blends, criterion="i_optimal")
+    factors = [Factor(name=name, type="mixture") for name in names]
+    _, meta = constrained_mixture_design(
+        factors, 8, [Constraint(expression="butter + palm + shea >= 0.4")], options=options, random_state=0
+    )
+    assert (meta["n_candidates_supplied"], meta["n_candidates"]) == (60, n_kept)
+
+
+FATS = [Factor(name=name, type="mixture") for name in ["butter", "palm", "shea", "flour", "sugar"]]
+
+
+def _given(rows: list, factors: list[Factor] = FATS, rule: str = "butter + palm + shea >= 0.4") -> tuple:
+    """Return the candidates kept, as the design uses them, and their labels; none when every one is dropped."""
+    candidates = pd.DataFrame(rows, columns=[f.name for f in factors])
+    try:
+        return _user_blends(factors, candidates, *_limits(factors, rule))
+    except ValueError as err:
+        if "No candidate blend satisfies" not in str(err):
+            raise
+        return np.empty((0, len(factors))), []
+
+
+class TestBlendsGivenRounded:
+    """A blend of five decimals or fewer meets a limit, and sums to 1, to its rounding (#1742)."""
+
+    @pytest.mark.parametrize(
+        ("fats", "kept"),
+        [
+            ((0.13333, 0.13333, 0.13333), True),  # 0.39999: each fat within 5e-6 of 0.4 / 3
+            ((0.13333, 0.13333, 0.13332), False),  # 0.39998: past what rounding moves three fats
+            ((0.1333299, 0.1333299, 0.1333302), False),  # 0.39999 in seven decimals: not rounded, so exact
+        ],
+    )
+    def test_a_blend_within_its_rounding_of_a_limit_is_kept(self, fats: tuple, kept: bool) -> None:
+        _, labels = _given([[*fats, 0.3, 0.7 - sum(fats)], [0.2] * 5])
+        assert labels == ([0, 1] if kept else [1])
+
+    def test_a_kept_blend_is_moved_onto_the_limit_by_the_least(self) -> None:
+        given = np.array([0.13333, 0.13333, 0.13333, 0.3, 0.30001])
+        blends, _ = _given([given, [0.2, 0.2, 0.2, 0.4, 0.0]])
+        moved = blends[0]
+        assert moved[:3].sum() == pytest.approx(0.4, abs=1e-12)
+        assert moved.sum() == pytest.approx(1.0, abs=1e-12)
+        assert np.abs(moved - given).max() < 1e-5
+        np.testing.assert_array_equal(blends[1], [0.2, 0.2, 0.2, 0.4, 0.0])  # inside: as given, its zero too
+        assert DesignRegion(FATS, [Constraint(expression="butter + palm + shea >= 0.4")]).feasible(blends).all()
+
+    def test_a_proportion_at_its_min_when_used_is_not_moved_below_it(self) -> None:
+        factors = [*FATS[:3], Factor(name="flour", type="mixture", min_when_used=0.3), FATS[4]]
+        blends, labels = _given([[0.13333, 0.13333, 0.13333, 0.3, 0.30001]], factors)
+        assert labels == [0]
+        assert blends[0, 3] == 0.3
+        assert blends[0, :3].sum() == pytest.approx(0.4, abs=1e-12)
+
+    def test_a_blend_that_only_a_trace_could_move_onto_the_limit_is_dropped(self) -> None:
+        """Flour sits at its min_when_used and sugar reaches its own: no proportion is left to make up the sum."""
+        factors = [
+            *FATS[:3],
+            Factor(name="flour", type="mixture", min_when_used=0.59999),
+            Factor(name="sugar", type="mixture", min_when_used=0.000022),
+        ]
+        _, labels = _given([[0.13333, 0.13333, 0.13333, 0.59999, 0.00003], [0.2, 0.2, 0.2, 0.4, 0.0]], factors)
+        assert labels == [1]
+
+    def test_a_tiny_limit_is_not_widened_for_a_blend_that_is_not_rounded(self) -> None:
+        """A catalyst capped at 10 ppm: 14 ppm in a blend of six decimals is past the cap; 10 ppm in five is not."""
+        factors = [Factor(name="a", type="mixture"), Factor(name="b", type="mixture"), Factor(name="c", type="mixture")]
+        _, labels = _given([[0.5, 0.499986, 0.000014], [0.5, 0.49999, 0.00001]], factors, "c <= 0.00001")
+        assert labels == [1]
+
+    def test_six_proportions_of_five_decimals_may_sum_to_their_rounding(self) -> None:
+        """Six sixths written as 0.16667 sum to 1.00002, which their rounding allows; in seven decimals it does not."""
+        factors = [Factor(name=name, type="mixture") for name in "abcdef"]
+        frame = pd.DataFrame([[0.16667] * 6], columns=list("abcdef"))
+        assert len(_given(frame.to_numpy(), factors, "a <= 0.5")[0]) == 1
+        assert _fixed_blends(factors, frame).shape == (1, 6)
+        with pytest.raises(ValueError, match="Every fixed run must sum to 1"):
+            _fixed_blends(factors, frame + 0.0000003)
+
+    def test_an_equality_is_not_given_a_spread_by_the_rounding(self) -> None:
+        """On an equality the linear model cannot be fitted; rounded candidates no longer make it seem to be."""
+        rows = [
+            [0.4 * x / 3 for x in fats] + [0.6 * x / 2 for x in rest]
+            for fats in itertools.product(range(4), repeat=3)
+            for rest in itertools.product(range(3), repeat=2)
+            if sum(fats) == 3 and sum(rest) == 2
+        ]
+        options = ConstrainedOptions(
+            "scheffe_linear",
+            candidates=pd.DataFrame(rows, columns=[f.name for f in FATS]).round(5),
+            criterion="a_optimal",
+        )
+        with pytest.raises(ValueError, match="cannot support a scheffe_linear model"):
+            constrained_mixture_design(
+                FATS, 10, [Constraint(expression="0.4 <= butter + palm + shea <= 0.4")], options, 0
+            )
 
 
 def test_a_single_inequality_is_never_dropped_as_redundant() -> None:

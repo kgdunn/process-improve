@@ -89,6 +89,12 @@ with one ``generate_design`` call.
      - Simplex-centroid size :math:`2^q - 1`; every blend sums to 1 and respects
        its bounds
      - ``TestMixture``
+   * - Mixture screening (Snee and Marquardt)
+     - ``"mixture_screening"``
+     - ``3q + 1`` blends: pure, axial check, centroid and end effect; in
+       L-pseudocomponents under lower bounds; each Cox effect and its standard error
+       against a direct contrast of the linear fit
+     - ``tests/test_mixture_screening.py``
    * - D-, I-, A- and E-optimal
      - ``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``
      - Runs satisfy the constraints; each criterion is best on its own measure

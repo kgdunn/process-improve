@@ -95,6 +95,8 @@ RUN_SHEET = "Runs"
 SPEC_VERSION = 1
 #: The sheet that holds each run's curve, when the study reads one: a row per run and a column per point.
 CURVE_SHEET = "Curves"
+#: The sheet that says how each run is made, for whoever reads the workbook at the bench; it is read back.
+PROCEDURE_SHEET = "Procedure"
 #: The run sheet's order columns; the Curves sheet repeats them, so the reader sees which run each row is.
 RUN_ORDER = "Run order"
 ORDERS = ("Std order", RUN_ORDER)
@@ -3370,12 +3372,33 @@ def _to_workbook(runs: pd.DataFrame, spec: dict, curves: np.ndarray | None = Non
         pd.DataFrame({"spec": [json.dumps(spec)]}).to_excel(xl, sheet_name=SPEC_SHEET, index=False)
         xl.book[SPEC_SHEET].sheet_state = "hidden"
         xl.book[RUN_SHEET].freeze_panes = "A2"
+        if (spec.get("procedure") or "").strip():  # only spaces is no procedure, as in the page's box
+            _procedure_sheet(xl.book, spec["procedure"])
         if curves is not None:
             orders = runs[[c for c in ORDERS if c in runs.columns]].reset_index(drop=True)
             points = pd.DataFrame(curves, columns=spec["curve"]["argument"]["values"])
             pd.concat([orders, points], axis=1).to_excel(xl, sheet_name=CURVE_SHEET, index=False)
             xl.book[CURVE_SHEET].freeze_panes = "A2"
     return base64.b64encode(_without_the_clock(buf.getvalue())).decode("ascii")
+
+
+def _procedure_sheet(book: Any, procedure: str) -> None:  # noqa: ANN401 - openpyxl's Workbook, imported lazily
+    """Write the procedure on a sheet of its own, beside the run sheet, as text whatever it starts with.
+
+    A sheet cannot hold a control character, which text pasted from a slide can carry (a soft line break is
+    U+000B), so the sheet's copy has each as a space, the soft line break as a line break. The page reads back the
+    copy it stores, exactly as typed, so an edit on this sheet is not read: its heading says so.
+    """
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # noqa: PLC0415
+    from openpyxl.styles import Alignment  # noqa: PLC0415
+
+    sheet = book.create_sheet(PROCEDURE_SHEET, 1)
+    sheet["A1"] = "How each run is made. The page keeps its own copy, so an edit here is not read back."
+    cell = sheet["A2"]
+    cell.value = ILLEGAL_CHARACTERS_RE.sub(" ", procedure.replace("\v", "\n"))
+    cell.data_type = "s"  # the reader's words: never a formula, even one that starts with "="
+    cell.alignment = Alignment(wrap_text=True, vertical="top")
+    sheet.column_dimensions["A"].width = 100
 
 
 def _read_workbook(data: bytes) -> tuple[pd.DataFrame, dict, pd.DataFrame | None]:
@@ -5300,6 +5323,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
         "targets",
         "windows",
         "builds_on",
+        "procedure",
         "curve",
         "possible",
     )
@@ -6308,7 +6332,8 @@ def read_workbook(request: dict) -> dict:
     The first response's results and their sources are ``responses`` and ``sources``, as for a study of
     one response; with several, ``more_responses`` and ``more_sources`` hold each later one's, by its column.
     A run the workbook marks as simulated has every result it holds marked so. ``what_if`` holds the settings
-    the reader kept from the what-if panel, when the workbook keeps any (see :func:`_kept_settings`). A study
+    the reader kept from the what-if panel, when the workbook keeps any (see :func:`_kept_settings`), and
+    ``procedure`` how each run is made, from the stored specification, not from the Procedure sheet. A study
     that reads a curve has each run's in ``curves``, from the Curves sheet (see :func:`_curves_read`).
     """
     runs, stored, curve_sheet = _read_workbook(base64.b64decode(request["xlsx_base64"]))
@@ -6353,13 +6378,33 @@ SCENARIOS_HELD = {"count": 20, "name": 80}
 
 
 def _kept_beside(held: dict) -> dict[str, Any]:
-    """Return what a study keeps beside its runs, each checked: what-if settings, the round before, its settings.
+    """Return what a study keeps beside its runs, each checked: what-if settings, the round before, settings, procedure.
 
     ``held`` is the page's request when a workbook is written and the workbook's stored specification when one is
     read, so both ways keep the same things under the same names.
     """
-    checks = {"what_if": _kept_settings, "builds_on": _built_on, "settings": _study_settings}
+    checks = {
+        "what_if": _kept_settings,
+        "builds_on": _built_on,
+        "settings": _study_settings,
+        "procedure": _procedure,
+    }
     return {name: check(held[name]) for name, check in checks.items() if held.get(name)}
+
+
+#: The most characters of a study's procedure, as ``PROCEDURE_HELD`` in web/campaign.js holds it.
+PROCEDURE_HELD = 2000
+
+
+def _procedure(value: object) -> str:
+    """Check how each run is made, in the reader's words: text of at most :data:`PROCEDURE_HELD` characters.
+
+    The characters are counted as the page counts them, in UTF-16 units: a character beyond the first 65,536 (an
+    emoji, a mathematical letter) is two, so that a procedure this check keeps, the page keeps too.
+    """
+    if not isinstance(value, str) or len(value.encode("utf-16-le")) // 2 > PROCEDURE_HELD:
+        raise ValueError(f"The procedure is not text of at most {PROCEDURE_HELD:,} characters.")
+    return value
 
 
 #: The most settings a study holds, as ``SETTINGS_HELD`` in web/campaign.js, and what a setting is named.
@@ -6477,8 +6522,9 @@ def workbook(request: dict) -> dict:
 
     A run is marked simulated when every result it holds is: ``sources`` holds the first
     response's sources, and ``more_sources`` each later response's, by its column. The settings the
-    reader kept from the what-if panel, ``what_if``, are kept in the stored specification too. A
-    study that reads a curve has each run's ``curves`` on a sheet of their own.
+    reader kept from the what-if panel, ``what_if``, are kept in the stored specification too, and so
+    is how each run is made, ``procedure``, which the Procedure sheet also shows. A study that reads a
+    curve has each run's ``curves`` on a sheet of their own.
     """
     spec = _checked_spec(request.get("spec") or {})
     if request.get("model"):

@@ -1,0 +1,45 @@
+name: Read whether a change can reach the library
+description: >
+  Says whether a job that tests the library has anything to test. A pull request that changes only
+  the browser app (web/), its tests (tests/web/), the docs (docs/) or the changelog (changelog.d/)
+  cannot change what the library does on another Python or operating system, so a job that tests
+  that skips its steps and takes a runner for seconds, not minutes. A pull request that changes any
+  other file, a push to main, the nightly run and a manual run all run them. Needs a checkout with
+  `fetch-depth: 0`, for the base branch.
+
+inputs:
+  always:
+    description: >
+      'true' in the job that runs whatever the change: the tests such a pull request can reach, once.
+    default: "false"
+
+outputs:
+  run:
+    description: "'true' when the job's steps are to run, 'false' when they are skipped."
+    value: ${{ steps.read.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read whether this change can reach the library
+      id: read
+      shell: bash
+      env:
+        BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        ALWAYS: ${{ inputs.always }}
+        # A file under one of these folders is outside the library (tests/test_tooling_versions.py
+        # holds the rule to its examples).
+        OUTSIDE: '^(web|tests/web|docs|changelog\.d)/'
+      run: |
+        run=true
+        if [ -n "$BASE" ] && [ "$ALWAYS" != true ]; then
+          base=$(git merge-base "$BASE" HEAD)
+          # --no-renames: a file moved out of the library is also listed under the name it had there.
+          changed=$(git diff --name-only --no-renames "$base")
+          # grep ends with 0 when a changed file is not under those folders, with 1 when every one
+          # is, and with 2 when it could not tell: only a 1 skips the tests.
+          if grep -qvE "$OUTSIDE" <<<"$changed"; then run=true; else [ $? -eq 1 ]; run=false; fi
+          echo "$changed"
+        fi
+        echo "The steps that test the library run: $run"
+        echo "run=$run" >> "$GITHUB_OUTPUT"

@@ -287,6 +287,82 @@ def test_no_runs_made_gives_the_array_without_them() -> None:
     pd.testing.assert_frame_equal(seeded["design"], covering_array(BROWSERS, random_state=3)["design"])
 
 
+# --------------------------------------------------------------------------- each combination in `times` runs
+
+
+def fewest_runs_holding(design: pd.DataFrame, levels: dict, strength: int, disallowed: list[dict] | None) -> int:
+    """Return the fewest runs of the design that hold any combination an allowed run can hold."""
+    wanted = combinations_of(allowed_runs(levels, disallowed), strength)
+    return min(
+        int((design[list(columns)] == pd.Series(held, index=list(columns))).all(axis=1).sum())
+        for columns, held in wanted
+    )
+
+
+@pytest.mark.parametrize(
+    ("levels", "strength", "times", "disallowed"),
+    [
+        (numbered(5, 2), 2, 2, None),
+        (numbered(4, 3), 2, 3, None),
+        (numbered(5, 2), 3, 2, None),
+        ({"a": [0, 1, 2], "b": [0, 1], "c": [0, 1, 2, 3], "d": [0, 1]}, 2, 2, None),
+        (BROWSERS, 2, 2, NOT_TOGETHER),
+        (BROWSERS, 2, 3, None),
+    ],
+)
+def test_each_combination_is_in_times_runs(levels: dict, strength: int, times: int, disallowed: list | None) -> None:
+    """Every combination an allowed run can hold is in at least ``times`` runs, by a count over the full factorial."""
+    result = covering_array(levels, strength, disallowed=disallowed, times=times, random_state=3)
+    design = result["design"]
+    assert_covers(design, levels, strength, disallowed)
+    assert fewest_runs_holding(design, levels, strength, disallowed) >= times
+    assert result["lower_bound"] <= len(design)
+    assert combination_coverage(design, strength, levels, disallowed=disallowed, times=times) == 1.0
+
+
+def test_the_lower_bound_is_each_combination_times_over() -> None:
+    """Four two-level factors take Katona's 5 runs once; twice, the bound is 2 x 4 combinations, not 2 x 5 runs."""
+    result = covering_array(numbered(4, 2), 2, times=2, random_state=0)
+    assert result["lower_bound"] == 8
+    assert len(result["design"]) >= 8
+    assert fewest_runs_holding(result["design"], numbered(4, 2), 2, None) >= 2
+
+
+def test_bushs_array_repeated_is_the_smallest_array_of_index_two() -> None:
+    """Three three-level factors take Bush's nine runs twice: 18, which is the bound."""
+    result = covering_array(numbered(3, 3), 2, times=2, random_state=0)
+    assert len(result["design"]) == result["lower_bound"] == 18
+
+
+@pytest.mark.parametrize(("times", "n_added"), [(2, 0), (3, 4)])
+def test_runs_made_count_toward_times(times: int, n_added: int) -> None:
+    """The full factorial of three two-level factors holds each pair twice, so only a third time needs runs."""
+    made = allowed_runs(numbered(3, 2))
+    result = covering_array(numbered(3, 2), times=times, existing_runs=made, random_state=0)
+    design = result["design"]
+    pd.testing.assert_frame_equal(design.iloc[:8], made.reset_index(drop=True))
+    assert result["lower_bound"] == 8 + n_added
+    assert fewest_runs_holding(design, numbered(3, 2), 2, None) >= times
+
+
+def test_runs_made_once_need_one_run_more_each() -> None:
+    """Four runs that hold each pair once need four runs more for each pair to be held twice."""
+    made = pd.DataFrame({"x0": [0, 0, 1, 1], "x1": [0, 1, 0, 1], "x2": [0, 1, 1, 0]})
+    result = covering_array(numbered(3, 2), times=2, existing_runs=made, random_state=0)
+    assert result["lower_bound"] == len(result["design"]) == 8
+    assert fewest_runs_holding(result["design"], numbered(3, 2), 2, None) == 2
+
+
+def test_coverage_counts_a_combination_held_times_over() -> None:
+    """A combination counts only when at least ``times`` runs hold it."""
+    full = allowed_runs(numbered(3, 2))
+    half = pd.DataFrame({"x0": [0, 0, 1, 1], "x1": [0, 1, 0, 1], "x2": [0, 1, 1, 0]})
+    assert combination_coverage(full, times=2) == 1.0
+    assert combination_coverage(full, times=3) == 0.0
+    assert combination_coverage(half, times=1) == 1.0
+    assert combination_coverage(pd.concat([half, half.iloc[:2]]), times=2) == 0.5
+
+
 def most_factors(n_runs: int) -> int:
     """Return the most two-level factors that an array of ``n_runs`` runs holds every pair of levels of.
 
@@ -623,6 +699,10 @@ def test_the_names_are_exported() -> None:
         ),
         ({"levels": numbered(3, 2), "strength": 2.0}, "strength must be a whole number"),
         ({"levels": numbered(3, 2), "strength": True}, "strength must be a whole number"),
+        ({"levels": numbered(3, 2), "times": 0}, "times must be a whole number from 1 to 10. Got 0"),
+        ({"levels": numbered(3, 2), "times": 11}, "times must be a whole number from 1 to 10. Got 11"),
+        ({"levels": numbered(3, 2), "times": 2.0}, "times must be a whole number from 1 to 10"),
+        ({"levels": numbered(3, 2), "times": True}, "times must be a whole number from 1 to 10"),
         ({"levels": numbered(3, 2), "disallowed": [["x0", 0]]}, "Each disallowed combination is a mapping"),
         ({"levels": numbered(3, 2), "disallowed": [{}]}, "Each disallowed combination is a mapping"),
         ({"levels": numbered(3, 2), "disallowed": [{"x9": 0}]}, "holds 'x9': 0, which is not a level in levels"),
@@ -672,6 +752,8 @@ def test_disallowed_that_is_not_a_list(disallowed: object) -> None:
         ({"design": pd.DataFrame({"a": []})}, "design must be a DataFrame with at least one run"),
         ({"design": pd.DataFrame(numbered(3, 2)), "strength": 4}, "strength must be a whole number from 1 to"),
         ({"design": pd.DataFrame(numbered(3, 2)), "strength": False}, "strength must be a whole number"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "times": 0}, "times must be a whole number of at least 1. Got 0"),
+        ({"design": pd.DataFrame(numbered(3, 2)), "times": True}, "times must be a whole number of at least 1"),
         (
             {"design": pd.DataFrame(numbered(3, 2)), "levels": numbered(2, 2)},
             "levels must name the columns of design: x0, x1, x2. Got x0, x1",
@@ -802,6 +884,9 @@ def test_the_tools_pass_on_what_the_functions_refuse() -> None:
         ("covering_array", {"levels": BROWSERS, "seed": 1}),
         ("combination_coverage", {"runs": BROWSER_RUNS, "passed": [1] * 12}),
         ("combination_coverage", {"runs": []}),
+        ("covering_array", {"levels": BROWSERS, "times": 4}),
+        ("covering_array", {"levels": BROWSERS, "times": 0}),
+        ("combination_coverage", {"runs": BROWSER_RUNS, "times": 0}),
     ],
 )
 def test_the_schemas_refuse_what_the_tools_do_not_take(tool: str, tool_input: dict) -> None:
@@ -831,3 +916,18 @@ def test_the_coverage_tool_wants_the_same_factors_in_every_run() -> None:
     runs = [*BROWSER_RUNS[:3], {"browser": "chrome"}]
     result = execute_tool_call("combination_coverage", {"runs": runs})
     assert result["error"] == "Run 3 does not name the same factors as run 0. Every run names every factor."
+
+
+def test_the_tools_take_times() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    built = execute_tool_call("covering_array", {"levels": BROWSERS, "disallowed": NOT_TOGETHER, "times": 2})
+    design = pd.DataFrame(built["design"])
+    assert fewest_runs_holding(design, BROWSERS, 2, NOT_TOGETHER) >= 2
+    checked = execute_tool_call(
+        "combination_coverage",
+        {"runs": built["design"], "levels": BROWSERS, "disallowed": NOT_TOGETHER, "times": 2},
+    )
+    assert checked["coverage"] == 1.0
+    once = execute_tool_call("combination_coverage", {"runs": BROWSER_RUNS, "levels": BROWSERS, "times": 2})
+    assert once["coverage"] == combination_coverage(pd.DataFrame(BROWSER_RUNS), levels=BROWSERS, times=2) < 1.0

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -37,12 +38,13 @@ def _every_category(n_categories: int, *, slant: bool) -> dict[str, Any]:
     return {"interval": 0, "rotate": 45 if slant and n_categories > 8 else 0}
 
 
-def _on_a_category(item: object) -> bool:
-    """Report whether a mark line's item is placed on a whole category, where ECharts draws it."""
+def _on_a_category(item: object, named: frozenset[str] | set[str] = frozenset({"xAxis", "yAxis"})) -> bool:
+    """Report whether a mark line's item is drawn: on an axis of numbers, or on a whole category of one in *named*."""
     if not isinstance(item, dict):
         return True
-    place = item.get("xAxis", item.get("yAxis"))
-    return not isinstance(place, float) or place.is_integer()
+    axis = "xAxis" if "xAxis" in item else "yAxis"
+    place = item.get(axis)
+    return axis not in named or not isinstance(place, float) or place.is_integer()
 
 
 class EChartsAdapter(AbstractAdapter):
@@ -217,8 +219,9 @@ class EChartsAdapter(AbstractAdapter):
         """
         style = next(layer for layer in layers if layer.mark in (MarkType.heatmap, MarkType.contour)).style
         grids = [list(style.get("x_grid", [])), list(style.get("y_grid", []))]
-        numeric = all(len(_numbers(grid)) == len(grid) for grid in grids)
-        for key, grid in zip(("xAxis", "yAxis"), grids, strict=True):
+        # Each axis by itself: a grid of names beside a grid of numbers leaves the numbers as numbers (#1749).
+        numbers = [grid if len(_numbers(grid)) == len(grid) else None for grid in grids]
+        for key, grid, numeric in zip(("xAxis", "yAxis"), grids, numbers, strict=True):
             title = {name: value for name, value in option[key].items() if name.startswith("name")}
             option[key] = {"type": "category", "data": _grid_labels(grid) if numeric else grid, **title}
             if key[0] in every:
@@ -245,18 +248,23 @@ class EChartsAdapter(AbstractAdapter):
                     "color": [colour for _, colour in scale.get("colorscale", [])] or ECHARTS_VISUAL_MAP_COLORS
                 },
             }
-        if numeric:
-            # shortcut: ECharts rounds a place on a category axis to a whole category, so a run or a line is drawn
-            # at the grid's nearest point, at most half a step away; draw on value axes if a grid is ever coarse.
-            for series in option["series"]:
-                _onto_grid(series, *grids)
+        # shortcut: ECharts rounds a place on a category axis to a whole category, so a run or a line is drawn
+        # at the grid's nearest point, at most half a step away; draw on value axes if a grid is ever coarse.
+        # Each grid layer, and no other, is drawn as one heatmap series, in the layers' order.
+        grids_drawn = [series for series in option["series"] if series["type"] == "heatmap"]
+        grid_layers = [layer for layer in layers if layer.mark in (MarkType.heatmap, MarkType.contour)]
+        for layer, series in zip(grid_layers, grids_drawn, strict=True):
+            _onto_first_grid(series, layer.style, numbers)
+        for series in option["series"]:
+            _onto_grid(series, *numbers)
+        if all(numbers):
             return
-        # ECharts rounds a place on a category axis to a whole category, so a line between two categories would be
-        # drawn through the middle of one. shortcut: such a line is left out; draw it as a graphic element, placed
-        # in pixels, when a chart needs it in ECharts.
+        # On an axis of names a line between two categories would be drawn through the middle of one.
+        # shortcut: such a line is left out; draw it as a graphic element, placed in pixels, when a chart needs it.
+        named = {key for key, grid in zip(("xAxis", "yAxis"), numbers, strict=True) if grid is None}
         for series in option["series"]:
             if "markLine" in series:
-                kept = [item for item in series["markLine"]["data"] if _on_a_category(item)]
+                kept = [item for item in series["markLine"]["data"] if _on_a_category(item, named)]
                 series["markLine"]["data"] = kept
 
     # ------------------------------------------------------------------
@@ -497,8 +505,10 @@ class EChartsAdapter(AbstractAdapter):
             ],
         }
 
-    def _heatmap_series(self, layer: LayerSpec) -> dict[str, Any]:
-        """Build an ECharts heatmap series from grid-style layer data.
+    def _heatmap_series(self, layer: LayerSpec, *, at_values: bool = False) -> dict[str, Any]:
+        """Build an ECharts heatmap series from grid-style layer data: a cell at its indices on a grid of numbers.
+
+        With ``at_values`` (a 3D surface's points), each cell is at its x and y.
 
         Raises
         ------
@@ -519,11 +529,15 @@ class EChartsAdapter(AbstractAdapter):
             )
             raise ValueError(msg)
 
-        # ECharts heatmap needs [x_idx, y_idx, value] triples
-        data = []
-        for i, y_val in enumerate(y_grid):
-            for j, x_val in enumerate(x_grid):
-                data.append([x_val, y_val, z_matrix[i][j]])
+        # [x, y, value] for each cell, row by row. On the category axes a heat map is drawn on, a number would be read
+        # as a category's index, so a grid of numbers places each cell by its index: that holds on an uneven grid and
+        # on one with a value twice (#1749). A grid of names keeps them, which ECharts matches to its categories.
+        x_at, y_at = ((at_values or len(_numbers(grid)) < len(grid)) for grid in (x_grid, y_grid))
+        data = [
+            [x_val if x_at else j, y_val if y_at else i, z_matrix[i][j]]
+            for i, y_val in enumerate(y_grid)
+            for j, x_val in enumerate(x_grid)
+        ]
 
         return {
             "type": "heatmap",
@@ -559,13 +573,15 @@ class EChartsAdapter(AbstractAdapter):
         heights = np.array(style["z_matrix"], dtype=float)  # None is NaN
         finite = np.isfinite(heights)
         contours = style.get("contours", {})
+        # At most _MOST_LEVELS levels, counted before any is made: a size far below the range asks for billions.
         if "start" in contours and "end" in contours:
             step = contours.get("size") or 1.0
-            levels = np.arange(contours["start"], contours["end"] + step / 2, step)
+            count = math.ceil((contours["end"] - contours["start"]) / step + 0.5)  # start to end, by step
+            levels = contours["start"] + step * np.arange(min(max(count, 0), _MOST_LEVELS))
         else:
             values = heights[finite]
             low, high = (values.min(), values.max()) if values.size else (0.0, 1.0)
-            levels = np.linspace(low, high, style.get("ncontours", 8) + 2)[1:-1]
+            levels = np.linspace(low, high, min(style.get("ncontours", 8), _MOST_LEVELS) + 2)[1:-1]
         drawn = np.zeros(heights.shape, dtype=bool)
         for level in levels:
             above = heights >= level
@@ -639,7 +655,7 @@ class EChartsAdapter(AbstractAdapter):
         return {
             "type": "surface",
             "name": layer.name,
-            "data": self._heatmap_series(layer)["data"],
+            "data": self._heatmap_series(layer, at_values=True)["data"],
             "shading": "color",
         }
 
@@ -951,6 +967,9 @@ _LABEL_POSITIONS = {
 #: The marks Plotly leaves out of its legend unless told: a grid of values is told by its color scale.
 _GRID_MARKS = (MarkType.contour, MarkType.heatmap, MarkType.surface)
 
+#: The most levels a contour of lines draws: Plotly stops adding levels once it has more than 1000.
+_MOST_LEVELS = 1001
+
 
 def _legend(layers: list[LayerSpec]) -> dict[str, Any] | None:
     """Return a legend of the layers' names, below the title, when there are two or more, as Plotly shows one.
@@ -1044,26 +1063,59 @@ def _grid_labels(grid: list[float]) -> list[str]:
     return [f"{round(value, places) + 0.0:.{places}f}" for value in grid]  # + 0.0: no "-0.00"
 
 
-def _grid_place(value: Any, grid: list[float]) -> Any:  # noqa: ANN401
-    """Return a number's place on an even grid, counted in steps from its first point; leave anything else as is."""
-    if not _numbers([value]):
+def _grid_place(value: Any, grid: list[float] | None) -> Any:  # noqa: ANN401
+    """Return a number's place on a grid's categories, between the two grid points it lies between.
+
+    The grid may be uneven, rising or falling. Beyond its ends the first or last step carries on, so a run just past
+    the edge is drawn at the edge. Anything but a number, or any value on an axis of names (``grid`` None), is left.
+    """
+    if grid is None or not _numbers([value]):
         return value
     if len(grid) < 2 or grid[-1] == grid[0]:  # a grid of one point: its one category
         return 0.0
-    return round((value - grid[0]) / (grid[-1] - grid[0]) * (len(grid) - 1), 3)
+    points, places = np.asarray(grid, dtype=float), np.arange(len(grid), dtype=float)
+    if points[0] > points[-1]:
+        points, places = points[::-1], places[::-1]
+    inner = int(np.clip(np.searchsorted(points, value) - 1, 0, len(points) - 2))
+    step = points[inner + 1] - points[inner]
+    if step == 0:  # a grid point given twice at an end: the edge, on the side the value is
+        return float(places[inner + 1] if value > points[inner] else places[inner])
+    return round(float(places[inner] + (value - points[inner]) / step * (places[inner + 1] - places[inner])), 3)
 
 
-def _onto_grid(series: dict[str, Any], x_grid: list[float], y_grid: list[float]) -> None:
-    """Move a series' points, and its lines and areas, from the grid's numbers to their places on its categories."""
+def _onto_first_grid(series: dict[str, Any], style: dict[str, Any], numbers: list[list[float] | None]) -> None:
+    """Move a grid's cells from the indices of its own grid of numbers to their places on the panel's first grid.
+
+    A second grid on other points (a contour's lines over part of a shaded grid) would otherwise be drawn at the
+    first grid's points with its indices.
+    """
+    own = [list(style.get("x_grid", [])), list(style.get("y_grid", []))]
+    moved = [
+        grid if first is not None and grid != first and len(_numbers(grid)) == len(grid) else None
+        for grid, first in zip(own, numbers, strict=True)
+    ]
+    for cell in series["data"] if any(moved) else []:
+        for axis, (grid, first) in enumerate(zip(moved, numbers, strict=True)):
+            if grid is not None:
+                cell[axis] = _grid_place(grid[cell[axis]], first)
+
+
+def _onto_grid(series: dict[str, Any], x_grid: list[float] | None, y_grid: list[float] | None) -> None:
+    """Move a series' points, and its lines and areas, from the grid's numbers to their places on its categories.
+
+    An axis whose grid is None is of names, and left as it is. A heat map's cells are already at their places.
+    """
 
     def place(point: Any) -> Any:  # noqa: ANN401
         if not isinstance(point, list):  # a bar's value: it is placed by its category, which the grid does not move
             return point
         return [_grid_place(point[0], x_grid), _grid_place(point[1], y_grid), *point[2:]]
 
-    series["data"] = [
-        {**item, "value": place(item["value"])} if isinstance(item, dict) else place(item) for item in series["data"]
-    ]
+    if series["type"] != "heatmap":
+        series["data"] = [
+            {**item, "value": place(item["value"])} if isinstance(item, dict) else place(item)
+            for item in series["data"]
+        ]
     for key in ("markLine", "markArea"):
         for item in series.get(key, {}).get("data", []):
             for end in item if isinstance(item, list) else [item]:
@@ -1074,7 +1126,7 @@ def _onto_grid(series: dict[str, Any], x_grid: list[float], y_grid: list[float])
 
 def _numbers(values: Any) -> list[float]:  # noqa: ANN401
     """Return the finite numbers among ``values``, leaving out None, text and NaN."""
-    return [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    return [float(v) for v in values if isinstance(v, Real) and not isinstance(v, bool) and math.isfinite(v)]
 
 
 def _on_axis(panel: PanelSpec, axis: str, *, second: bool = False) -> list[LayerSpec]:

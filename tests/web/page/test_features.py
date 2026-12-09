@@ -238,7 +238,7 @@ def test_what_the_library_alone_does_is_the_library_s_and_is_not_in_the_app(boot
 
 def _made_by_the_library(design: str, k: int) -> object:
     """Make a design of ``k`` factors with the library, with the runs or the model its kind of design needs."""
-    kind = {"type": "mixture"} if design == "mixture" else {"low": -1, "high": 1}
+    kind = {"type": "mixture"} if design.startswith("mixture") else {"low": -1, "high": 1}
     factors = [experiments.Factor(name=f"x{i}", **kind) for i in range(k)]
     needs: dict[str, object] = {}
     if design.endswith("_optimal"):

@@ -1083,7 +1083,7 @@ def _mixture_handlers(fit: _Fit) -> dict[str, Callable[[], dict[str, Any]]]:
     return {
         "anova": lambda: _noted(run_mixture_anova(fit.ols, fit.factor_cols), _no_intercept_note(fit.ols)),
         "significance": lambda: run_mixture_significance(fit.ols, fit.factor_cols, fit.alpha),
-        "effects": lambda: run_mixture_effects(fit.ols, fit.factor_cols),
+        "effects": lambda: run_mixture_effects(with_prior_sigma(fit.ols, fit.sigma), fit.factor_cols),
         "lenth_method": run_mixture_lenth,
     }
 

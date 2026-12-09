@@ -280,8 +280,8 @@ Also:
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
   - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
-    whoever makes the runs. A locker has the procedure it was shared with, and the workbook
-    does not carry one.
+    whoever makes the runs. The workbook has it on a sheet of its own and reads it back. A
+    locker has the procedure it was shared with.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a
@@ -1425,6 +1425,7 @@ takes for it and what the app takes:
 | `k_optimal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=k_optimal). |
 | `alias_optimal` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=alias_optimal). |
 | `mixture` | 2 components or more | 3 to 6 components |
+| `mixture_screening` | 3 components or more | Not in the app yet. [Request it](https://factori.al/?request=mixture_screening). |
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `main_effects_plan` | 1 to 231 factors | Not in the app yet. [Request it](https://factori.al/?request=main_effects_plan). |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |
