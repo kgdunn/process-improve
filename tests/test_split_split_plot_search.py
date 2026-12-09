@@ -30,6 +30,7 @@ from process_improve.experiments import Factor, compare_designs, evaluate_design
 from process_improve.experiments.designs_split_plot import (
     SplitSplitPlotLayout,
     SplitSplitPlotOptions,
+    fixed_runs_first,
     split_split_plot_design,
 )
 
@@ -419,6 +420,48 @@ def test_without_a_budget_a_strip_plot_design_after_fixed_runs_rounds_up_to_a_gr
     result = nested(None, crossed=True, factors=FOUR[:3], fixed_runs=first)
     assert len(result.design) == 9
     assert result.design[names].iloc[0].tolist() == first.iloc[0].tolist()
+
+
+@pytest.mark.parametrize(("crossed", "groups"), [(True, ("Row", "Column")), (False, ("WholePlot", "SubPlot"))])
+def test_a_design_with_two_kinds_of_plot_grows_from_its_own_runs(crossed, groups):
+    """The 16 runs of a design are fixed runs of a larger one: each goes where its groups keep one setting (#1571)."""
+    names = [f.name for f in FOUR]
+    first = nested(16, crossed=crossed).design[names]
+    grown = nested(20 if crossed else 24, crossed=crossed, fixed_runs=first).design
+    assert grown[names].iloc[:16].to_numpy().tolist() == first.to_numpy().tolist()
+    assert grown.groupby(groups[0])["oven"].nunique().max() == 1
+    assert grown.groupby(groups[1])["mix"].nunique().max() == 1
+
+
+def test_fixed_runs_that_no_layout_holds_are_still_refused():
+    """Four settings of the very-hard-to-change factor cannot share the three rows of a 3 by 3 grid."""
+    runs = pd.DataFrame({"oven": [-1, 0, 0.5, 1], "mix": [1, 1, -1, -1], "time": [1, -1, -1, 1], "speed": [1] * 4})
+    with pytest.raises(ValueError, match=r"are in one group of runs, which shares one setting of 'oven'"):
+        nested(9, crossed=True, fixed_runs=runs.astype(float))
+
+
+GRID = ((0, 0), (0, 1), (1, 0), (1, 1))
+STAGED = (["oven"], ["mix"])
+
+
+def test_fixed_runs_first_takes_a_free_cell_whose_row_or_column_already_has_the_setting():
+    runs = pd.DataFrame({"oven": [1.0, -1.0], "mix": [1.0, 1.0]})
+    assert fixed_runs_first(GRID, runs, STAGED) == ((0, 0), (1, 0), (0, 1), (1, 1))
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        None,
+        pd.DataFrame({"oven": [1.0], "time": [1.0]}),
+        pd.DataFrame({"oven": [1.0] * 5, "mix": [1.0] * 5}),
+        pd.DataFrame({"oven": [1.0, -1.0, 1.0], "mix": [1.0, 1.0, -1.0]}),
+    ],
+    ids=["no fixed runs", "a factor missing", "more fixed runs than cells", "no cell fits the third run"],
+)
+def test_fixed_runs_first_leaves_the_cells_for_the_search_to_refuse(runs):
+    cells = ((0, 0), (0, 0), (1, 1), (1, 1))
+    assert fixed_runs_first(cells, runs, STAGED) == cells
 
 
 # --------------------------------------------------------------------------- what generate_design refuses

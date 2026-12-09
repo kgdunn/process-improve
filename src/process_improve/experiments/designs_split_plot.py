@@ -51,7 +51,7 @@ from process_improve.experiments.designs_utils import categorical_design_columns
 from process_improve.experiments.factor import FactorType
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import pandas as pd
 
@@ -975,6 +975,43 @@ def _check_fixed_groups(grid: _Grid, factors: list[Factor]) -> None:
                     "fixed runs, or choose a layout, so that those in a group share its settings."
                 )
                 raise ValueError(msg)
+
+
+def fixed_runs_first(
+    cells: Sequence[tuple[int, int]], fixed_runs: pd.DataFrame | None, staged: tuple[Sequence[str], Sequence[str]]
+) -> tuple[tuple[int, int], ...]:
+    """Return ``cells`` with the fixed runs' first, chosen so that every group of runs keeps one setting.
+
+    ``cells`` holds each run's two groups, (whole plot, subplot) or (row, column), and ``staged`` names the
+    factors set once for a group of each kind. The fixed runs are the design's first runs, so the first cells
+    are theirs. Each fixed run in turn takes the first free cell whose two groups hold no fixed run with other
+    settings of their factors; a group that holds its settings already comes before one that holds no fixed
+    run, so the fixed runs fill few groups. The other cells follow in their order. If a fixed run finds no
+    such cell, ``cells`` are returned as given, and the search refuses the fixed runs that share a group.
+
+    shortcut: the first fit is taken, with no going back, so a placement that needs one may be missed; a
+    search over the placements would find it, if a design that is refused shows the need.
+    """
+    cells = tuple(cells)
+    names = {name for group in staged for name in group}
+    if fixed_runs is None or not 0 < len(fixed_runs) <= len(cells) or not names <= set(fixed_runs.columns):
+        return cells  # the search checks the fixed runs, and refuses them with the reason
+    settings = [
+        [tuple(round(v, 9) if isinstance(v, float) else v for v in run) for run in fixed_runs[list(group)].to_numpy()]
+        for group in staged
+    ]
+    held: tuple[dict[int, tuple], dict[int, tuple]] = ({}, {})
+    free, chosen = list(range(len(cells))), []
+    for wanted in zip(*settings, strict=True):
+        fits = [i for i in free if all(held[s].get(cells[i][s], wanted[s]) == wanted[s] for s in (0, 1))]
+        if not fits:
+            return cells
+        best = min(fits, key=lambda i: (cells[i][0] not in held[0], cells[i][1] not in held[1], i))
+        for s in (0, 1):
+            held[s][cells[best][s]] = wanted[s]
+        free.remove(best)
+        chosen.append(best)
+    return tuple(cells[i] for i in [*chosen, *free])
 
 
 def _trials(model: _Model, levels: np.ndarray, runs: np.ndarray, j: int) -> np.ndarray:
