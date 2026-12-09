@@ -8618,6 +8618,26 @@ def test_target_projection_of_scores_past_1e154_is_not_called_0() -> None:
     np.testing.assert_array_equal(scores.to_numpy(), [1e200, 0.0, -1.0])
 
 
+def test_target_projection_floor_without_a_scaler_moves_with_the_units_of_x() -> None:
+    """Rows scaled by a power of 2 are refused, or kept, exactly as the rows they came from.
+
+    Without a scaler the floor is epsqrt times the size of the scores, so it scales with X. X of
+    zeros sets that floor to 0, and scores of 0 are still refused. Scores past the float range
+    are refused as infinite, not as ~0.
+    """
+    model = _two_feature_tp_model([1.0, 1.0])
+    message = "The target-projected scores have ~0 variance; cannot form the TP loading."
+    cancelled, spread = pd.DataFrame([[1.0, -1.0], [2.0**-27, 0.0]]), pd.DataFrame([[1.0, -1.0], [2.0**-24, 0.0]])
+    for unit in (2.0**-60, 1.0, 2.0**60):
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            target_projection(model, cancelled * unit)
+        assert target_projection(model, spread * unit).scores.iloc[1] > 0.0
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        target_projection(model, pd.DataFrame(np.zeros((3, 2))))
+    with pytest.raises(ValueError, match="infs or NaNs"):
+        target_projection(model, pd.DataFrame([[1.5e308, 1.5e308], [1.0, 0.0]]))
+
+
 def test_target_projection_and_selectivity_ratio_do_not_depend_on_the_units() -> None:
     """Without scaling, X in units of 1e-5 and Y in units of 1e-9 give the same TP weights and ratios.
 
