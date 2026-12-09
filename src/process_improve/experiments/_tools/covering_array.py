@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Hashable
 from typing import Annotated, Any
 
 import pandas as pd
@@ -15,9 +16,14 @@ from process_improve.tool_spec import clean, tool_spec
 
 #: The most combinations the tool covers: the search takes up to about 15 s at this many.
 MAX_TOOL_COMBINATIONS = 5000
+#: The most disallowed combinations the tool takes, once each rule is written out as its combinations: the search
+#: slows with each one, and 100 of them keep it near the time above.
+MAX_TOOL_DISALLOWED = 100
 
 #: A factor's level, as JSON gives it.
 Level = StrictBool | StrictInt | FiniteFloat | str
+#: A disallowed combination: a mapping from factor to level, or a rule that holds for the runs that cannot be made.
+Disallowed = dict[str, Level] | Annotated[str, Field(max_length=500)]
 
 
 def combination_count(sizes: list[int], strength: int) -> int:
@@ -42,11 +48,14 @@ class CoveringArrayInput(BaseModel):
     strength: int = Field(
         2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least one run."
     )
-    disallowed: list[dict[str, Level]] | None = Field(
+    disallowed: list[Disallowed] | None = Field(
         None,
         max_length=100,
-        description="Combinations that cannot be run, each a mapping from factor to level: "
-        "[{'browser': 'safari', 'system': 'linux'}]. No run holds one.",
+        description="Combinations that cannot be run, each a mapping from factor to level, "
+        "[{'browser': 'safari', 'system': 'linux'}], or a rule that holds for the runs that cannot be made, "
+        "\"browser == 'safari' and system != 'mac'\" (comparisons ==, !=, <, <=, >, >= of factors with levels, "
+        "joined by and, or, not; a factor name that is not a plain word goes in back-ticks). No run holds one. "
+        f"At most {MAX_TOOL_DISALLOWED} combinations in all, a rule counting as the combinations it holds for.",
     )
     existing_runs: list[dict[str, Level]] | None = Field(
         None,
@@ -76,8 +85,7 @@ class CoveringArrayInput(BaseModel):
                 "system": ["linux", "mac", "windows"], "locale": ["en", "de", "ja"]})``
 
     # "Safari only runs on the mac"
-        -> ``covering_array(..., disallowed=[{"browser": "safari", "system": "linux"},
-                {"browser": "safari", "system": "windows"}])``
+        -> ``covering_array(..., disallowed=["browser == 'safari' and system != 'mac'"])``
 
     # "We already ran these six configurations: what more is needed?"
         -> ``covering_array(..., existing_runs=[{"browser": "chrome", "system": "linux", "locale": "en"}, ...])``
@@ -87,13 +95,20 @@ class CoveringArrayInput(BaseModel):
 def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
     """Build a covering array of the given strength."""
     try:
-        from process_improve.experiments.covering_arrays import covering_array  # noqa: PLC0415
+        from process_improve.experiments.covering_arrays import _coded, covering_array  # noqa: PLC0415
 
         n_combinations = combination_count([len(column) for column in spec.levels.values()], spec.strength)
         if n_combinations > MAX_TOOL_COMBINATIONS:
             return {
                 "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to cover; the tool "
                 f"covers at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
+            }
+        values: list[list[Hashable]] = [list(column) for column in spec.levels.values()]
+        n_disallowed = len(_coded(spec.disallowed, list(spec.levels), values))
+        if n_disallowed > MAX_TOOL_DISALLOWED:
+            return {
+                "error": f"The disallowed entries hold {n_disallowed:,} combinations of levels; the tool takes at most "
+                f"{MAX_TOOL_DISALLOWED}. Write rules that hold for fewer combinations."
             }
         found = covering_array(
             spec.levels,

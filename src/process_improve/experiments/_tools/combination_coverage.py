@@ -9,7 +9,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
-from process_improve.experiments._tools.covering_array import Level, combination_count
+from process_improve.experiments._tools.covering_array import Disallowed, Level, combination_count
 from process_improve.tool_spec import clean, tool_spec
 
 #: The most combinations the tool checks: about 10 s at this many with a disallowed combination, far less without.
@@ -35,11 +35,12 @@ class CombinationCoverageInput(BaseModel):
         description="The levels of each factor, by its name. The default is the levels found in runs, so a level "
         "that no run holds is not missed unless it is given here.",
     )
-    disallowed: list[dict[str, Level]] | None = Field(
+    disallowed: list[Disallowed] | None = Field(
         None,
         max_length=100,
-        description="Combinations that cannot be run, each a mapping from factor to level. A combination that no "
-        "allowed run can hold is not counted.",
+        description="Combinations that cannot be run, each a mapping from factor to level or a rule that holds for "
+        "the runs that cannot be made, as in covering_array. A combination that no allowed run can hold is not "
+        "counted.",
     )
     passed: list[StrictBool] | None = Field(
         None,
