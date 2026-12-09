@@ -301,7 +301,8 @@ def _search_keywords(region: DesignRegion, runs: np.ndarray) -> dict[str, Any] |
         return {**keywords, "method": "L-BFGS-B"}
     if runs.size > _MOST_SEARCHED:
         return None
-    constraints = [{"type": "ineq", "fun": fun, "jac": jac} for fun, jac in [_limits_on_runs(region, high)] if fun]
+    fun, jac = _limits_on_runs(region, high)  # a mixture's region holds its bounds as limits, so it has some
+    constraints = [{"type": "ineq", "fun": fun, "jac": jac}]
     if mixture:
         adds = np.zeros((n, n * k))
         for i in range(n):
@@ -310,7 +311,7 @@ def _search_keywords(region: DesignRegion, runs: np.ndarray) -> dict[str, Any] |
     return {**keywords, "method": "SLSQP", "constraints": constraints}
 
 
-def _limits_on_runs(region: DesignRegion, high: np.ndarray) -> tuple[Callable | None, Callable | None]:
+def _limits_on_runs(region: DesignRegion, high: np.ndarray) -> tuple[Callable, Callable]:
     """Return the region's limits on runs as SLSQP takes them, at least zero inside, and their gradient.
 
     A limit's value on a run depends on that run alone, so moving one factor of every run at once gives that
@@ -319,8 +320,6 @@ def _limits_on_runs(region: DesignRegion, high: np.ndarray) -> tuple[Callable | 
     negative). A limit that is undefined counts as broken, and one that is infinite (a log of zero) as far from 0.
     """
     limits = region.inequalities
-    if not limits:
-        return None, None
     n, k = high.shape
 
     def values(flat: np.ndarray) -> np.ndarray:
