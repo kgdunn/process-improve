@@ -29,6 +29,19 @@ def category_order(panel: PanelSpec) -> list[Any]:
         return seen
 
 
+def axis_domain(panel: PanelSpec, axis: str) -> tuple[float, float] | None:
+    """Return the range a panel's layers fix for its ``"x"`` or (first) ``"y"`` axis: the first ``Encoding.domain``.
+
+    A layer drawn on a panel's second y axis does not fix the first. None leaves the range to the backend.
+    """
+    for layer in panel.layers:
+        encoding = getattr(layer, axis)
+        on_second = axis == "y" and panel.secondary_y and layer.style.get("secondary_y")
+        if encoding is not None and encoding.domain is not None and not on_second:
+            return encoding.domain
+    return None
+
+
 class AbstractAdapter(ABC):
     """Convert a :class:`ChartSpec` to a backend-native representation.
 

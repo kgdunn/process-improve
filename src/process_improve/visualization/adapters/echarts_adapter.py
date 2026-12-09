@@ -8,13 +8,15 @@ Produces raw Python dicts that match the `ECharts option specification
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any
 
-from process_improve.visualization.adapters.base import AbstractAdapter, category_order
+from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
     DOE_PALETTE,
+    ECHARTS_VISUAL_MAP_COLORS,
 )
 from process_improve.visualization.spec import (
     Annotation,
@@ -105,7 +107,7 @@ class EChartsAdapter(AbstractAdapter):
                 s["yAxisIndex"] = 1  # the second of the two y-axes built below
             if s["type"] == "bar" and panel.backend_hints.get("bar_mode") == "overlay":
                 s["barGap"] = "-100%"  # bar layers that share a category are drawn in the same place
-            series.append(s)
+            series += _split_at_gaps(s)
 
         # Collect annotations as markLines / markAreas on the first series
         self._attach_annotations(series, panel.annotations)
@@ -123,32 +125,55 @@ class EChartsAdapter(AbstractAdapter):
             },
         }
 
-        if has_3d:
-            # 3D plots use a different axis system
-            option["xAxis3D"] = {"name": panel.x_title}
-            option["yAxis3D"] = {"name": panel.y_title}
-            option["zAxis3D"] = {"name": panel.z_title}
-            option["grid3D"] = {}
-        else:
-            x_axis = self._build_x_axis(panel)
-            option["xAxis"] = x_axis
+        if legend := _legend(panel.layers):
+            option["legend"] = legend
 
+        if has_3d:
+            self._axes_3d(option, panel)
+        else:
+            option["xAxis"] = self._build_x_axis(panel)
+            y_axes = [_value_axis(panel, "y", panel.y_title)]
             if panel.secondary_y:
-                option["yAxis"] = [
-                    {"type": "value", "name": panel.y_title},
-                    {"type": "value", "name": panel.secondary_y_title, "position": "right"},
-                ]
-            else:
-                option["yAxis"] = {"type": "value", "name": panel.y_title}
+                y_axes.append({**_value_axis(panel, "y", panel.secondary_y_title, second=True), "position": "right"})
+            option["yAxis"] = y_axes if panel.secondary_y else y_axes[0]
 
             option["grid"] = {"containLabel": True}
-            heatmap = next((layer for layer in panel.layers if layer.mark == MarkType.heatmap), None)
-            if heatmap is not None:
-                self._heatmap_axes(option, heatmap, panel.backend_hints.get("label_every_category", ""))
+            # A contour is drawn as a heatmap: ECharts has no contour series.
+            grid = next((i for i, layer in enumerate(panel.layers) if _grid_of_values(layer)), None)
+            if grid is not None:
+                self._heatmap_axes(
+                    option, panel.layers[grid], grid, panel.backend_hints.get("label_every_category", "")
+                )
             if panel.backend_hints.get("own_frame"):
                 self._own_frame(option, panel)
+            _titles_beside(option, panel)
 
         return option
+
+    def _axes_3d(self, option: dict[str, Any], panel: PanelSpec) -> None:
+        """Give a 3D panel its axes, fitted to the data as Plotly's are, and a surface its color scale.
+
+        From zero, a response far from it would be a flat sheet at the top of the box. A surface is colored by its
+        height, in the library's scale, as in Plotly.
+        """
+        option["xAxis3D"] = {"name": panel.x_title, "scale": True}
+        option["yAxis3D"] = {"name": panel.y_title, "scale": True}
+        option["zAxis3D"] = {"name": panel.z_title, "scale": True}
+        option["grid3D"] = {}
+        surface = next((s for s in option["series"] if s["type"] == "surface"), None)
+        if surface is None:
+            return
+        heights = _numbers(point[2] for point in surface["data"])
+        option["visualMap"] = {
+            "min": min(heights, default=0.0),
+            "max": max(heights, default=1.0),
+            "dimension": 2,
+            "seriesIndex": option["series"].index(surface),
+            "calculable": True,
+            "right": 0,
+            "top": "middle",
+            "inRange": {"color": ECHARTS_VISUAL_MAP_COLORS},
+        }
 
     def _own_frame(self, option: dict[str, Any], panel: PanelSpec) -> None:
         """Hide the axes of a panel that draws its own frame, and give its x and y one scale.
@@ -179,18 +204,26 @@ class EChartsAdapter(AbstractAdapter):
         option["grid"] = {"left": (panel.width - width) / 2, "top": top, "width": width, "height": height}
         option["tooltip"] = {"trigger": "item"}
 
-    def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec, every: str) -> None:
+    def _heatmap_axes(self, option: dict[str, Any], layer: LayerSpec, index: int, every: str) -> None:
         """Give a heatmap's panel category axes from its grid, and the color scale ECharts needs to draw it.
 
         ``zmin`` and ``zmax`` in the layer's style fix the scale; otherwise it spans the values. ``colorscale``
-        gives its colors, as it does in Plotly. ``every`` names the axes that label each category.
+        gives its colors, as it does in Plotly. The scale colors the series at ``index`` only, so that a shaded
+        constraint keeps its own color. ``every`` names the axes that label each category.
+
+        A grid of numbers (a contour's) is labelled to the places its step needs, and every series of the panel is
+        moved onto the grid's categories: ECharts reads a number on a category axis as the category's index.
         """
         style = layer.style
         values = [v for row in style.get("z_matrix", []) for v in row if v is not None and math.isfinite(v)]
-        for key, grid in (("xAxis", "x_grid"), ("yAxis", "y_grid")):
-            option[key] = {"type": "category", "data": list(style.get(grid, [])), "name": option[key]["name"]}
+        grids = [list(style.get("x_grid", [])), list(style.get("y_grid", []))]
+        numeric = all(len(_numbers(grid)) == len(grid) for grid in grids)
+        for key, grid in zip(("xAxis", "yAxis"), grids, strict=True):
+            title = {name: value for name, value in option[key].items() if name.startswith("name")}
+            option[key] = {"type": "category", "data": _grid_labels(grid) if numeric else grid, **title}
             if key[0] in every:
                 option[key]["axisLabel"] = _every_category(len(option[key]["data"]), slant=key == "xAxis")
+        option["xAxis"]["nameGap"] = _title_gap_below(option["xAxis"])
         option["tooltip"] = {"trigger": "item"}
         option["visualMap"] = {
             "min": style.get("zmin", min(values, default=0.0)),
@@ -199,9 +232,16 @@ class EChartsAdapter(AbstractAdapter):
             "orient": "horizontal",
             "left": "center",
             "bottom": 0,
+            "seriesIndex": index,
+            # The layer's colors, or the library's surface scale, as in Plotly. Its stops are at even steps.
+            "inRange": {"color": [colour for _, colour in style.get("colorscale", [])] or ECHARTS_VISUAL_MAP_COLORS},
         }
-        if "colorscale" in style:  # stops at even steps, as the library's scales are
-            option["visualMap"]["inRange"] = {"color": [colour for _, colour in style["colorscale"]]}
+        if numeric:
+            # shortcut: ECharts rounds a place on a category axis to a whole category, so a run or a line is drawn
+            # at the grid's nearest point, at most half a step away; draw on value axes if a grid is ever coarse.
+            for series in option["series"]:
+                _onto_grid(series, *grids)
+            return
         # ECharts rounds a place on a category axis to a whole category, so a line between two categories would be
         # drawn through the middle of one. shortcut: such a line is left out; draw it as a graphic element, placed
         # in pixels, when a chart needs it in ECharts.
@@ -226,6 +266,8 @@ class EChartsAdapter(AbstractAdapter):
 
         panel_width = 100.0 / cols
         panel_height = 100.0 / rows
+        legend = _legend([layer for panel in spec.panels for layer in panel.layers])
+        above = 12 if legend else 8  # percent of the height above each panel: the title, and a legend below it
 
         for idx, panel in enumerate(spec.panels):
             row = idx // cols
@@ -233,9 +275,9 @@ class EChartsAdapter(AbstractAdapter):
 
             grid = {
                 "left": f"{col * panel_width + 5}%",
-                "top": f"{row * panel_height + 8}%",
+                "top": f"{row * panel_height + above}%",
                 "width": f"{panel_width - 10}%",
-                "height": f"{panel_height - 16}%",
+                "height": f"{panel_height - above - 8}%",
             }
             grids.append(grid)
 
@@ -243,13 +285,7 @@ class EChartsAdapter(AbstractAdapter):
             x_axis["gridIndex"] = idx
             x_axes.append(x_axis)
 
-            y_axes.append(
-                {
-                    "type": "value",
-                    "name": panel.y_title,
-                    "gridIndex": idx,
-                }
-            )
+            y_axes.append({**_value_axis(panel, "y", panel.y_title), "gridIndex": idx})
 
             # Build this panel's own series first, then attach this panel's
             # annotations to them (never to a previous panel's series).
@@ -281,10 +317,11 @@ class EChartsAdapter(AbstractAdapter):
             if values:
                 low, high = min(values), max(values)
                 pad = 0.05 * (high - low) or 1.0
+                low, high = _round_out(low - pad, high + pad)
                 for idx in shared:
-                    y_axes[idx].update(min=low - pad, max=high + pad)
+                    y_axes[idx].update(min=low, max=high)
 
-        return {
+        option = {
             "title": {"text": spec.title, "left": "center"},
             "tooltip": {"trigger": "axis"},
             "grid": grids,
@@ -293,6 +330,9 @@ class EChartsAdapter(AbstractAdapter):
             "series": all_series,
             "toolbox": {"feature": {"saveAsImage": {}, "restore": {}}},
         }
+        if legend:
+            option["legend"] = legend
+        return option
 
     # ------------------------------------------------------------------
     # Layer → ECharts series
@@ -545,11 +585,19 @@ class EChartsAdapter(AbstractAdapter):
         }
 
     def _surface_series(self, layer: LayerSpec) -> dict[str, Any]:
-        z_matrix = layer.style.get("z_matrix", [])
+        """Build a 3D surface: an ``[x, y, z]`` point for each value, row by row of the grid, x rising in each row.
+
+        ECharts reads the grid's shape from where x falls back, so the points are in the heatmap's order.
+
+        Raises
+        ------
+        ValueError
+            If ``style['z_matrix']`` does not match ``x_grid`` and ``y_grid``, as for :meth:`_heatmap_series`.
+        """
         return {
             "type": "surface",
             "name": layer.name,
-            "data": z_matrix,
+            "data": self._heatmap_series(layer)["data"],
             "shading": "color",
         }
 
@@ -572,7 +620,11 @@ class EChartsAdapter(AbstractAdapter):
         return series
 
     def _wireframe_series(self, layer: LayerSpec) -> dict[str, Any]:
-        """Build a 3D scatter series from a wireframe layer.
+        """Build a 3D series from a wireframe layer: lines (``line3D``) or points (``scatter3D``), as its style says.
+
+        A layer whose style gives lines of a ``width`` and points of no ``size`` is drawn as lines, a row of None
+        ending one; any other is drawn as points, of its ``size``. Each point's ``text``, where any has some, is
+        written beside it, and a ``hover_field`` names its tooltip, as in the Plotly adapter.
 
         Raises
         ------
@@ -591,13 +643,37 @@ class EChartsAdapter(AbstractAdapter):
                 point.append(row[layer.z.field])
             data.append(point)
 
-        return {
+        color = layer.color or DOE_PALETTE["primary"]
+        style = layer.style
+        if style.get("width", 0) > 0 and style.get("size", 0) == 0:
+            return {
+                "type": "line3D",
+                "name": layer.name,
+                "data": data,
+                "lineStyle": {"color": color, "width": style["width"]},
+            }
+
+        series: dict[str, Any] = {
             "type": "scatter3D",
             "name": layer.name,
             "data": data,
-            "symbolSize": 8,
-            "lineStyle": {"width": 2},
+            "symbolSize": style.get("size") or 8,
+            "itemStyle": {"color": color},
         }
+        if style.get("edge_color") is not None:
+            series["itemStyle"] |= {"borderColor": style["edge_color"], "borderWidth": style.get("edge_width", 1)}
+        texts = [str(row.get("text", "")) for row in layer.data]
+        hover_field = style.get("hover_field")
+        if any(texts):  # the text is the point's name, which the label writes
+            series["data"] = [{"value": point, "name": text} for point, text in zip(data, texts, strict=True)]
+            series["label"] = {"show": True, "formatter": "{b}", "position": "top", "textStyle": {"color": "#333"}}
+        elif hover_field:  # the tooltip's text is the point's name, which ``{b}`` shows
+            series["data"] = [
+                {"value": point, "name": str(row.get(hover_field, ""))}
+                for point, row in zip(data, layer.data, strict=True)
+            ]
+            series["tooltip"] = {"formatter": "{b}"}
+        return series
 
     # ------------------------------------------------------------------
     # Annotations → markLine / markArea
@@ -724,23 +800,19 @@ class EChartsAdapter(AbstractAdapter):
     # ------------------------------------------------------------------
 
     def _build_x_axis(self, panel: PanelSpec) -> dict[str, Any]:
-        """Infer x-axis type from the first layer's data."""
-        axis: dict[str, Any] = {"name": panel.x_title}
+        """Build the x axis: of categories when the first layer's x holds them, else of values.
 
-        # Check if the first layer uses category data
-        if panel.layers:
-            first = panel.layers[0]
-            if first.x and first.x.scale.value == "category":
-                axis["type"] = "category"
-                axis["data"] = category_order(panel)  # each once: a layer of runs repeats them
-                if "x" in panel.backend_hints.get("label_every_category", ""):
-                    axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
-            else:
-                axis["type"] = "value"
+        Its title is centered below it, as Plotly writes it: at the end of the axis, a long title is cut off.
+        """
+        first = panel.layers[0] if panel.layers else None
+        if first is not None and first.x and first.x.scale.value == "category":
+            axis: dict[str, Any] = {"name": panel.x_title, "type": "category"}
+            axis["data"] = category_order(panel)  # each once: a layer of runs repeats them
+            if "x" in panel.backend_hints.get("label_every_category", ""):
+                axis["axisLabel"] = _every_category(len(axis["data"]), slant=True)
         else:
-            axis["type"] = "value"
-
-        return axis
+            axis = _value_axis(panel, "x", panel.x_title)
+        return axis | {"nameLocation": "middle", "nameGap": _title_gap_below(axis)}
 
     # ------------------------------------------------------------------
     # Helpers
@@ -832,6 +904,187 @@ _LABEL_POSITIONS = {
     "bottom left": "insideTopRight",
     "bottom right": "insideTopLeft",
 }
+
+
+#: The marks Plotly leaves out of its legend unless told: a grid of values is told by its color scale.
+_GRID_MARKS = (MarkType.contour, MarkType.heatmap, MarkType.surface)
+
+
+def _legend(layers: list[LayerSpec]) -> dict[str, Any] | None:
+    """Return a legend of the layers' names, below the title, when there are two or more, as Plotly shows one.
+
+    A layer without a name, a grid of values, and a layer whose style sets ``show_legend`` false are not in it; the
+    layers of one name, in several panels, are one entry.
+    """
+    names = [
+        layer.name
+        for layer in layers
+        if layer.name and layer.mark not in _GRID_MARKS and layer.style.get("show_legend") is not False
+    ]
+    names = list(dict.fromkeys(names))
+    return {"data": names, "type": "scroll", "top": 36} if len(names) > 1 else None
+
+
+def _split_at_gaps(series: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a 3D line as one series for each run of its points between gaps: ``line3D`` draws one unbroken line.
+
+    A point with a None in it is a gap, as in Plotly. The parts keep the layer's name, so the legend shows and hides
+    them together. Any other series is returned as it is.
+    """
+    if series["type"] != "line3D":
+        return [series]
+    parts: list[list[Any]] = [[]]
+    for point in series["data"]:
+        if None in point:
+            parts.append([])
+        else:
+            parts[-1].append(point)
+    return [{**series, "data": part} for part in parts if part]
+
+
+def _grid_of_values(layer: LayerSpec) -> bool:
+    """Report whether a layer is a grid drawn in colors: a heatmap, or a contour of a response (not a constraint)."""
+    if layer.mark == MarkType.heatmap:
+        return True
+    return layer.mark == MarkType.contour and layer.style.get("contours", {}).get("type") != "constraint"
+
+
+def _grid_labels(grid: list[float]) -> list[str]:
+    """Write a grid's numbers to the decimal places its smallest step needs, so that no two read the same."""
+    steps = [abs(b - a) for a, b in itertools.pairwise(grid) if b != a]
+    places = max(0, -math.floor(math.log10(min(steps)))) if steps else 0
+    return [f"{round(value, places) + 0.0:.{places}f}" for value in grid]  # + 0.0: no "-0.00"
+
+
+def _grid_place(value: Any, grid: list[float]) -> Any:  # noqa: ANN401
+    """Return a number's place on an even grid, counted in steps from its first point; leave anything else as is."""
+    if not _numbers([value]) or len(grid) < 2 or grid[-1] == grid[0]:
+        return value
+    return round((value - grid[0]) / (grid[-1] - grid[0]) * (len(grid) - 1), 3)
+
+
+def _onto_grid(series: dict[str, Any], x_grid: list[float], y_grid: list[float]) -> None:
+    """Move a series' points, and its lines and areas, from the grid's numbers to their places on its categories."""
+
+    def place(point: list[Any]) -> list[Any]:
+        return [_grid_place(point[0], x_grid), _grid_place(point[1], y_grid), *point[2:]]
+
+    series["data"] = [
+        {**item, "value": place(item["value"])} if isinstance(item, dict) else place(item) for item in series["data"]
+    ]
+    for key in ("markLine", "markArea"):
+        for item in series.get(key, {}).get("data", []):
+            for end in item if isinstance(item, list) else [item]:
+                for axis, grid in (("xAxis", x_grid), ("yAxis", y_grid)):
+                    if axis in end:
+                        end[axis] = _grid_place(end[axis], grid)
+
+
+def _numbers(values: Any) -> list[float]:  # noqa: ANN401
+    """Return the finite numbers among ``values``, leaving out None, text and NaN."""
+    return [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+
+
+def _on_axis(panel: PanelSpec, axis: str, *, second: bool = False) -> list[LayerSpec]:
+    """Return the layers of a panel drawn on its ``"x"`` or ``"y"`` axis; with ``second``, on its second y axis."""
+    if axis == "x":
+        return list(panel.layers)
+    return [layer for layer in panel.layers if bool(panel.secondary_y and layer.style.get("secondary_y")) == second]
+
+
+def _axis_data(layers: list[LayerSpec], axis: str) -> list[float]:
+    """Return the numbers the layers place on an axis: their values, a box's five numbers and a bar's error bars."""
+    values: list[float] = []
+    for layer in layers:
+        encoding = getattr(layer, axis)
+        column = [row.get(encoding.field) for row in layer.data] if encoding is not None else []
+        values += _numbers(column)
+        if axis == "y" and layer.mark == MarkType.boxplot:
+            values += _numbers(v for row in layer.data for v in row.get("q_stats", []))
+        if axis == "y" and layer.mark == MarkType.bar:
+            for value, error in zip(column, layer.style.get("error_y") or [], strict=False):
+                if _numbers([value]) and _numbers([error]):  # from zero up at most, as the bar's series draws it
+                    values += [max(0.0, value - abs(error)), value + abs(error)]
+    return values
+
+
+def _marks_on(annotations: list[Annotation], axis: str) -> list[float]:
+    """Return the places on an axis of the lines, bands and regions drawn on it."""
+    values: list[Any] = []
+    for ann in annotations:
+        if AnnotationType(ann.annotation_type) == AnnotationType.constraint_region:
+            values += [ann.style.get(f"{axis}_min"), ann.style.get(f"{axis}_max")]
+        elif ann.axis == axis:
+            values += [ann.value, ann.value_end]
+    return _numbers(values)
+
+
+def _round_out(low: float, high: float) -> tuple[float, float]:
+    """Widen ``low`` to ``high`` to round numbers, so that the ends of an axis are labelled as its ticks are."""
+    step = 10.0 ** math.floor(math.log10(high - low)) / 2
+    digits = max(0, 1 - math.floor(math.log10(step)))  # one more than the step needs: 0.05 is written 0.05
+    return round(math.floor(low / step) * step, digits), round(math.ceil(high / step) * step, digits)
+
+
+def _value_axis(panel: PanelSpec, axis: str, title: str, *, second: bool = False) -> dict[str, Any]:
+    """Build an axis of values that holds the panel's data and the lines drawn on it.
+
+    A ``domain`` in a layer's encoding fixes its range. Otherwise ECharts fits it to the data (``scale``), but for
+    an axis of bars, which start at zero; and a line or band beyond the data, which ECharts leaves out of the range,
+    widens it, as Plotly does. The second y axis has no lines of its own.
+    """
+    layers = _on_axis(panel, axis, second=second)
+    result: dict[str, Any] = {"type": "value", "name": title}
+    if not any(layer.mark == MarkType.bar for layer in layers):
+        result["scale"] = True
+    domain = None if second else axis_domain(panel, axis)
+    if domain is not None:
+        return result | {"min": domain[0], "max": domain[1]}
+    data = _axis_data(layers, axis)
+    marks = [] if second else _marks_on(panel.annotations, axis)
+    if data and marks:
+        low, high = min(data), max(data)
+        if "scale" not in result:
+            low, high = min(low, 0.0), max(high, 0.0)
+        pad = 0.05 * (max(high, *marks) - min(low, *marks))  # room for a line's label at the edge
+        if min(marks) < low or max(marks) > high:
+            low, high = _round_out(min(low, min(marks) - pad), max(high, max(marks) + pad))
+            result |= {"min": low, "max": high}
+    return result
+
+
+def _label_width(axis: dict[str, Any], data: list[float]) -> int:
+    """Return about how wide, in pixels, an axis's widest label is: of its categories, else of the numbers at its ends.
+
+    ``data`` are the numbers on the axis, whose ends ECharts labels when the axis does not fix them.
+    """
+    if axis.get("type") == "category":
+        texts = [str(category) for category in axis.get("data", [])]
+    else:
+        ends = [axis[key] for key in ("min", "max") if key in axis] or ([min(data), max(data)] if data else [0.0])
+        texts = [f"{value:.3g}" for value in ends]
+    return 7 * max((len(text) for text in texts), default=1)
+
+
+def _titles_beside(option: dict[str, Any], panel: PanelSpec) -> None:
+    """Write each y axis's title beside it, centered and past its labels, as Plotly does.
+
+    At the end of the axis, where ECharts writes it, a long title is cut off.
+    """
+    axes = option["yAxis"] if isinstance(option["yAxis"], list) else [option["yAxis"]]
+    for index, axis in enumerate(axes):
+        if axis.get("show", True):
+            data = _axis_data(_on_axis(panel, "y", second=index == 1), "y")
+            axis |= {"nameLocation": "middle", "nameGap": _label_width(axis, data) + 14}
+
+
+def _title_gap_below(axis: dict[str, Any]) -> int:
+    """Return how far below an x axis its title sits, in pixels: below its labels, which a slant makes taller."""
+    rotate = axis.get("axisLabel", {}).get("rotate", 0)
+    if not rotate:
+        return 30
+    longest = max((len(str(category)) for category in axis.get("data", [])), default=0)
+    return 22 + round(6 * longest * math.sin(math.radians(rotate)))
 
 
 def _check_per_point_style(layer: LayerSpec, key: str, values: Any, n_points: int) -> None:  # noqa: ANN401
