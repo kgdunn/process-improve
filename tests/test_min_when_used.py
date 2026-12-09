@@ -175,6 +175,18 @@ class TestDesigns:
         assert used.max() == 1
         assert used.min() == 0
 
+    @pytest.mark.parametrize("design_type", ["maximin", "audze_eglais", "maxpro", "maximum_entropy"])
+    def test_a_space_filling_design_with_a_continuous_search_leaves_no_trace(self, design_type: str) -> None:
+        """A search that treated the box as plain would move runs into the gaps along A and B."""
+        result = generate_design(FACTORS, design_type=design_type, budget=12, random_state=1)
+        assert _traces(result, FACTORS) == 0
+        assert (result.design_actual[["A", "B"]] == 0).any().all()  # each factor is left out in some run
+
+    @pytest.mark.parametrize("design_type", ["latin_hypercube", "maximin_lhs", "uniform", "imse"])
+    def test_a_box_only_design_is_refused_before_it_is_built(self, design_type: str) -> None:
+        with pytest.raises(ValueError, match="or a factor with a min_when_used, use one of 'sobol'"):
+            generate_design(FACTORS, design_type=design_type, budget=12, random_state=1)
+
     @pytest.mark.parametrize("design_type", ["sobol", "halton"])
     def test_a_sequence_repeats_no_run_where_every_factor_is_left_out(self, design_type: str) -> None:
         """A quarter of the sequence maps to (0, 0) when both factors can be left out; that run is kept once."""
