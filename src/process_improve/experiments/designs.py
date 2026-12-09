@@ -304,16 +304,18 @@ def _dispatch_alias_optimal(
     from process_improve.experiments.designs_alias import AliasOptions, alias_optimal_design  # noqa: PLC0415
     from process_improve.experiments.designs_optimal import (  # noqa: PLC0415
         _floor_budget_at_model_size,
+        _OptimalRequest,
         _prepare_prior_runs,
+        _settled_budget,
     )
 
     if (kwargs.get("n_blocks") or 1) > 1:
         raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget = kwargs.get("budget")
-    if budget is None:
-        budget = _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
-    fixed_runs = kwargs.get("fixed_runs")
+    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
+    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
+        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+        budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
         alias_terms=kwargs.get("alias_terms"),
@@ -1713,7 +1715,7 @@ def _refuse_optimal_only_arguments(
 
     ``candidates``, ``fixed_runs`` and the arguments in ``plots`` (``hard_to_change``,
     ``very_hard_to_change`` and ``crossed``) are those arguments; an
-    alias-optimal design takes ``candidates`` too. ``one_types_arguments`` are the
+    alias-optimal design takes ``candidates`` and ``fixed_runs`` too. ``one_types_arguments`` are the
     potential terms, for the D-optimal design alone, the alias terms, for the
     alias-optimal one, and ``theta``, for the maximum entropy one. Only the optimal
     families build split-plot structure; any other design type would drop

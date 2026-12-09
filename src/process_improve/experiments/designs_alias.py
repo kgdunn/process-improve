@@ -277,7 +277,7 @@ def _search(
         return alias_measures(*_with_fixed(fixed, candidates, rows))
 
     climbed = list(_climbed_starts(primary, budget, fixed[0], rng, Criterion.d()))
-    climbed += [] if len(fixed[0]) else _orthogonal_start(primary, budget)
+    climbed += _orthogonal_start(primary, budget)  # beside fixed runs too, it can be the most efficient start
     climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
     work = budget * primary.size * alias.shape[1]
     neighbours = _neighbours(grid) if grid is not None and work * _MIN_STARTS > _START_WORK else None
@@ -384,6 +384,11 @@ def alias_optimal_design(
     fixed = (f_fixed[:, ~extra], f_fixed[:, extra])
     _check_candidates_support_model(counts, fixed[0], primary, opts.model_type)
     refuse_budget_below_model(budget, primary.shape[1], opts.model_type)
+    if len(f_fixed) >= budget:
+        raise ValueError(
+            f"fixed_runs has {len(f_fixed)} runs but budget is {budget}; budget must exceed the number of fixed "
+            "runs so at least one run is chosen."
+        )
     refuse_budget_short_of_fixed_runs(fixed[0], primary.shape[1], budget)
 
     # a constraint removes points of the grid, which can leave a run no neighbour to move to
