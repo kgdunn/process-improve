@@ -147376,7 +147376,7 @@
        "x3"
       ],
       "key": "fraction_of_directions",
-      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409",
+      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409. The figure's numbers follow from sb = 0.97 where sb^2 belongs: 2 x 4.10 x 0.97 / 15.9665 = 0.4982 gives 44.90° and 0.1458, which the figure cuts to 0.145",
       "cause": "source_error"
      }
     },
@@ -147416,7 +147416,7 @@
        "x3"
       ],
       "key": "angle_degrees",
-      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409",
+      "disagreement": "Figure 6.3 prints θ = 44.9° and φ = 0.145; the text's own (6.4.10) and (6.4.11) give 44.0° and 0.141, and the unrounded fit 44.09° and 0.1409. The figure's numbers follow from sb = 0.97 where sb^2 belongs: 2 x 4.10 x 0.97 / 15.9665 = 0.4982 gives 44.90° and 0.1458, which the figure cuts to 0.145",
       "cause": "source_error"
      }
     },

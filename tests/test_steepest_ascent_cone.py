@@ -204,6 +204,8 @@ def test_slopes_lost_in_the_noise_leave_every_direction_possible() -> None:
         ({}, {"factors": ["x1", "x1"]}, ValueError, "two factors or more"),
         ({"unscaled_covariance": None}, {}, ValueError, "no unscaled_covariance"),
         ({"model_summary": {"mse_residual": 1.0, "df_residual": 0}}, {}, ValueError, "no estimate of the error"),
+        ({"model_summary": {"mse_residual": np.nan, "df_residual": 5}}, {}, ValueError, "error variance is nan"),
+        ({"model_summary": {"prior_sigma": 0.0}}, {}, ValueError, "error variance is 0.0"),
         ({}, {"goal": "best"}, ValueError, "goal must be"),
         ({}, {"significance_level": 1.5}, ValueError, "significance_level must be"),
         ({}, {"directions": [{"x1": 1.0}]}, ValueError, r"directions has no column for \['x2'\]"),
@@ -230,5 +232,54 @@ def test_a_factor_without_a_first_order_term_is_refused() -> None:
 
 
 def test_a_flat_model_has_no_direction() -> None:
-    with pytest.raises(NoSteepestDirectionError, match="Every slope of the model is zero"):
+    with pytest.raises(NoSteepestDirectionError, match=r"Every slope of \['x1', 'x2'\] is zero"):
         steepest_ascent_cone(_model([0.0, 0.0], np.eye(2) * 0.4))
+
+
+def test_a_slope_that_is_not_a_number_is_refused() -> None:
+    """A NaN slope made the gradient's length NaN, and the cone held every direction."""
+    with pytest.raises(ValueError, match=r"slopes of \['x1', 'x2'\] are \[nan, 1.0\]"):
+        steepest_ascent_cone(_model([np.nan, 1.0], np.eye(2) * 0.4))
+
+
+def test_slopes_the_design_cannot_tell_apart_are_refused() -> None:
+    """With B the same as A, the slopes' covariance is singular: the cone was drawn from rounding noise."""
+    rows = [(a, a, c) for a in (-1.0, 1.0) for c in (-1.0, 1.0)] * 2
+    runs = pd.DataFrame(rows, columns=["A", "B", "C"])
+    y = pd.Series([10.0, 12.0, 15.0, 18.0, 11.0, 12.5, 15.5, 17.0], name="y")
+    with pytest.warns(RuntimeWarning, match="not estimable"):
+        model = analyze_experiment(runs, y, model="A + B + C", analysis_type=["coefficients"])
+    with pytest.raises(ValueError, match=r"cannot estimate the slopes of \['A', 'B', 'C'\] apart"):
+        steepest_ascent_cone(model)
+
+
+def test_slopes_in_units_far_apart_are_not_called_singular() -> None:
+    """The covariance is judged as correlations: variances 1e-10 and 1e10 are no singular matrix."""
+    cone = steepest_ascent_cone(_model([3e-5, 1e5], np.diag([1e-10, 1e10]) * 0.1))
+    assert cone["angle_degrees"] == pytest.approx(
+        steepest_ascent_cone(_model([3.0, 1.0], np.eye(2) * 0.1))["angle_degrees"]
+    )
+
+
+def test_actual_units_give_the_slopes_at_the_center_only_for_a_first_order_model() -> None:
+    """In actual units a first-order coefficient is the slope at T = 0 and P = 0 once T:P is in the model."""
+    runs = pd.DataFrame([(t, p) for t in (100.0, 200.0) for p in (10.0, 20.0)] * 2, columns=["T", "P"])
+    y = pd.Series([50.0, 58.0, 59.0, 70.0, 51.0, 57.0, 60.5, 71.0], name="y")
+    coded = steepest_ascent_cone(analyze_experiment(runs, y, model="T + P", analysis_type=["coefficients"]))
+    actual = analyze_experiment(runs, y, model="T + P", analysis_type=["coefficients"], coding="actual")
+    assert steepest_ascent_cone(actual)["fraction_of_directions"] == pytest.approx(coded["fraction_of_directions"])
+    bent = analyze_experiment(runs, y, model="T + P + T:P", analysis_type=["coefficients"], coding="actual")
+    with pytest.raises(ValueError, match=r"\['P', 'T'\] are not 0 at the center of the design, and \['T:P'\] hold"):
+        steepest_ascent_cone(bent)
+    # Runs coded already: 0 is the center, and the slopes at the center are the first-order coefficients.
+    centred = runs.assign(T=(runs["T"] - 150) / 50, P=(runs["P"] - 15) / 5)
+    already = analyze_experiment(centred, y, model="T + P + T:P", analysis_type=["coefficients"], coding="actual")
+    coded_bent = analyze_experiment(runs, y, model="T + P + T:P", analysis_type=["coefficients"])
+    assert steepest_ascent_cone(already)["angle_degrees"] == pytest.approx(
+        steepest_ascent_cone(coded_bent)["angle_degrees"]
+    )
+
+
+def test_one_direction_can_be_a_dict() -> None:
+    cone = steepest_ascent_cone(_model([3.0, 1.0], np.eye(2) * 0.4), directions={"x1": 3.0, "x2": 1.0})
+    assert cone["directions"]["in_cone"].tolist() == [True]

@@ -65,10 +65,6 @@ Designed Experiments
 .. automodule:: process_improve.experiments.region
    :members: DesignRegion
 
-.. automodule:: process_improve.experiments.sequential
-   :members: steepest_path, steepest_ascent_cone, next_design, locate_on_path, NoSteepestDirectionError
-   :show-inheritance:
-
 .. automodule:: process_improve.experiments.separating
    :members: separating_constraint, constraint_through_cuts, NotSeparableError
    :show-inheritance:
