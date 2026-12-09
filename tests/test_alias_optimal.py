@@ -45,13 +45,20 @@ def measures(x: np.ndarray, model: str, larger: str) -> tuple[float, float]:
     return float(np.linalg.slogdet(information)[1]), float((np.linalg.solve(information, primary.T @ alias) ** 2).sum())
 
 
-def every_design(candidates: np.ndarray, n_runs: int, model: str, larger: str) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``log det(X1'X1)`` and ``tr(A'A)`` of every design of ``n_runs`` candidates, repeats allowed."""
+def every_design(
+    candidates: np.ndarray, n_runs: int, model: str, larger: str, fixed: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``log det(X1'X1)`` and ``tr(A'A)`` of every design of ``n_runs`` candidates, repeats allowed.
+
+    The ``fixed`` settings, when given, are in every design beside the ``n_runs`` candidates.
+    """
     primary, whole = columns(candidates, model), columns(candidates, larger)
     alias = whole[:, primary.shape[1] :]
+    held = columns(candidates[:0] if fixed is None else fixed, larger)
+    held_primary, held_alias = held[:, : primary.shape[1]], held[:, primary.shape[1] :]
     rows = np.array(list(itertools.combinations_with_replacement(range(len(candidates)), n_runs)))
-    information = np.einsum("dnp,dnq->dpq", primary[rows], primary[rows])
-    cross = np.einsum("dnp,dnq->dpq", primary[rows], alias[rows])
+    information = np.einsum("dnp,dnq->dpq", primary[rows], primary[rows]) + held_primary.T @ held_primary
+    cross = np.einsum("dnp,dnq->dpq", primary[rows], alias[rows]) + held_primary.T @ held_alias
     estimable = np.linalg.matrix_rank(information, tol=1e-8) == primary.shape[1]
     log_det, total = np.full(len(rows), -np.inf), np.full(len(rows), np.inf)
     log_det[estimable] = np.linalg.slogdet(information[estimable])[1]
@@ -128,6 +135,63 @@ def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget,
         kwargs = {"model_type": model, "alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates}
         found = build(names, budget, **kwargs)
         assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+
+
+@pytest.mark.parametrize(
+    ("names", "budget", "levels", "model", "larger", "fixed"),
+    [
+        ("ABC", 7, (-1.0, 1.0), "main_effects", "interactions", [(1.0, 1.0, 1.0), (1.0, 1.0, -1.0)]),
+        ("AB", 6, (-1.0, 0.0, 1.0), "main_effects", "quadratic", [(0.0, 0.0), (0.0, 0.0)]),
+        ("AB", 6, (-1.0, 0.0, 1.0), "interactions", "quadratic", [(1.0, 1.0), (-1.0, 0.0)]),
+    ],
+)
+def test_fixed_runs_are_kept_and_no_design_that_keeps_them_is_less_aliased(names, budget, levels, model, larger, fixed):
+    """The floor is set from the D-optimal design that holds the fixed runs, and each exchange scores them (#1653)."""
+    candidates, held = grid(names, levels), np.array(fixed)
+    log_det, total = every_design(candidates.to_numpy(), budget - len(held), model, larger, held)
+    n_coefficients = columns(held[:1], model).shape[1]
+    for floor in (1.0, 0.9, 0.85, 0.8):
+        least = total[log_det >= log_det.max() + n_coefficients * np.log(floor) - 1e-9].min()
+        kwargs = {"model_type": model, "alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates}
+        found = build(names, budget, fixed_runs=pd.DataFrame(held, columns=list(names)), **kwargs)
+        assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+        found_log_det, _ = measures(settings(found, names), model, larger)
+        efficiency = np.exp((found_log_det - log_det.max()) / n_coefficients)
+        assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(efficiency), floor
+        assert found.metadata["n_fixed_runs"] == len(held)
+        np.testing.assert_array_equal(settings(found, names)[: len(held)], held)
+        assert len(found.design) == budget
+
+
+@pytest.mark.parametrize(
+    "fixed",
+    [
+        pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=4))[:9], columns=list("ABCD")),
+        pd.DataFrame(0.0, index=range(6), columns=list("ABCD")),
+    ],
+    ids=["nine corners", "six center runs"],
+)
+def test_the_default_budget_leaves_room_past_the_fixed_runs(fixed):
+    """Nine runs is the default for four factors; the fixed runs take nine, or leave four coefficients to estimate."""
+    asked = {"design_type": "alias_optimal", "model_type": "main_effects", "random_state": 0}
+    found = generate_design(factors_named("ABCD"), fixed_runs=fixed, **asked)
+    assert len(found.design) == 10
+    assert found.metadata["n_fixed_runs"] == len(fixed)
+
+
+def test_a_budget_the_fixed_runs_fill_is_refused_when_called_directly():
+    fixed = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3))[:4], columns=list("ABC"))
+    options = designs_alias.AliasOptions(fixed_runs=fixed)
+    with pytest.raises(ValueError, match="fixed_runs has 4 runs but budget is 4; budget must exceed"):
+        designs_alias.alias_optimal_design(factors_named("ABC"), 4, None, options)
+
+
+def test_a_center_run_kept_first_and_the_resolution_four_half_fraction_after_it():
+    found = build("ABCD", 9, fixed_runs=pd.DataFrame({name: [0.0] for name in "ABCD"}))
+    x = settings(found, "ABCD")
+    np.testing.assert_array_equal(x[0], 0.0)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
+    assert len(set(x[1:].prod(axis=1))) == 1  # one defining relation, I = ABCD or I = -ABCD
 
 
 @pytest.mark.parametrize("n_runs", [4, 5, 9])
@@ -303,7 +367,8 @@ def test_the_same_seed_gives_the_same_design():
         ({"n_blocks": 2}, "does not build blocks yet"),
         ({"n_center_points": 2}, "does not add center points"),
         ({"hard_to_change": ["A"]}, "asks for a split-plot design"),
-        ({"fixed_runs": pd.DataFrame({name: [0.0] for name in "ABCD"})}, "fixed_runs"),
+        ({"fixed_runs": pd.DataFrame({name: [0.0] * 8 for name in "ABCD"})}, "budget must exceed"),
+        ({"fixed_runs": pd.DataFrame({name: [2.0] for name in "ABCD"})}, r"coded \[-1, 1\]"),
         ({"potential_terms": "interactions"}, "need design_type='d_optimal'"),
         ({"design_type": "d_optimal", "alias_terms": "interactions"}, "alias_terms need design_type='alias_optimal'"),
     ],
@@ -327,12 +392,18 @@ def test_candidates_that_cannot_estimate_the_model_are_refused():
 
 
 @pytest.mark.slow
-def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it() -> None:
-    """12 factors in 16 runs: the D-optimal starts reached 97.8% of the orthogonal design, reported as 100% (#1652)."""
+@pytest.mark.parametrize("center_runs", [0, 1])
+def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it(center_runs) -> None:
+    """12 factors in 16 runs: the D-optimal starts reached 97.8% of the orthogonal design, reported as 100% (#1652).
+
+    A center run kept beside them, as a fixed run, adds 1 to the intercept's information.
+    """
     factors = [Factor(name=f"x{i}", low=-1, high=1) for i in range(12)]
-    options = designs_alias.AliasOptions(min_d_efficiency=1.0)
-    _, metadata = designs_alias.alias_optimal_design(factors, 16, None, options, random_state=0)
-    assert metadata["log_det_information"] == pytest.approx(13 * np.log(16))
+    fixed = pd.DataFrame(0.0, index=range(center_runs), columns=[f.name for f in factors]) if center_runs else None
+    options = designs_alias.AliasOptions(min_d_efficiency=1.0, fixed_runs=fixed)
+    _, metadata = designs_alias.alias_optimal_design(factors, 16 + center_runs, None, options, random_state=0)
+    assert metadata["log_det_information"] == pytest.approx(np.log(16 + center_runs) + 12 * np.log(16))
+    assert metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -355,9 +426,9 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
     pools: list = []
     original = designs_alias._least_aliased
 
-    def recorded(rows, candidates, floor, neighbours=None):
+    def recorded(rows, candidates, floor, neighbours=None, fixed=None):
         pools.append(neighbours)
-        return original(rows, candidates, floor, neighbours)
+        return original(rows, candidates, floor, neighbours, fixed)
 
     monkeypatch.setattr(designs_alias, "_least_aliased", recorded)
     found = build("ABCDEF", 12)
