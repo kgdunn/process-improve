@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import statsmodels.formula.api as smf
 from sklearn.utils import Bunch
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from ._shared import has_error_variance
+from ._shared import fit_weights, has_error_variance, least_squares
 
 #: Two model columns whose cosine is within this of plus or minus one are aliased.
 _ALIASED = 1e-9
@@ -104,7 +103,7 @@ def chain_reduced_fit(ols_result: RegressionResultsWrapper) -> tuple[RegressionR
         return ols_result, {}
     labels = {chain[0][0]: _chain_label(chain) for chain in chains if len(chain) > 1 and chain[0][0] != "Intercept"}
     model = ols_result.model
-    reduced = smf.ols(model.formula, data=model.data.frame, drop_cols=drop).fit()
+    reduced = least_squares(model.formula, model.data.frame, fit_weights(ols_result), drop_cols=drop)
     return reduced, labels
 
 

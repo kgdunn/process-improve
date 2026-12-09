@@ -35,13 +35,15 @@ def _run_prediction(
     new_points: pd.DataFrame,
     alpha: float = 0.05,
     transform_info: dict[str, Any] | None = None,
+    weights: pd.Series | None = None,
 ) -> dict[str, Any]:
     """Predictions with confidence and prediction intervals, on the scale the model was fitted on.
 
     With a transformed response each record also holds ``response_units``: the prediction put back in
-    the response's own units (its ``median``) and the intervals' ends put back, low before high.
+    the response's own units (its ``median``) and the intervals' ends put back, low before high. In a
+    weighted fit a new point's prediction interval is for a run of its ``weights``, 1 without them.
     """
-    summary = ols_result.get_prediction(new_points).summary_frame(alpha=alpha)
+    summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
 
     records: list[dict[str, Any]] = [
         {
@@ -86,26 +88,30 @@ def _mean_tests(
     summary: pd.DataFrame,
     observed: tuple[np.ndarray, np.ndarray],
     alpha: float,
+    weights: pd.Series | None = None,
 ) -> list[dict[str, Any]]:
     """Test the mean of the runs at each distinct setting against the prediction interval for such a mean.
 
     The interval for the mean of ``m`` new runs at a point is
     ``predicted +/- t(df) sqrt(se_fit**2 + s**2 / m)``, with ``se_fit`` the standard
     error of the fitted mean there and ``s**2`` the residual mean square. ``observed``
-    holds the runs on the response's own scale and on the model's.
+    holds the runs on the response's own scale and on the model's. With ``weights`` the
+    runs' mean is weighted and ``m`` is the sum of their weights.
     """
     raw, on_scale = observed
+    counts = np.ones(len(new_points)) if weights is None else np.asarray(weights, dtype=float)
+    settings = new_points if weights is None else new_points.drop(columns=weights.name)
     t_crit = float(stats.t.ppf(1.0 - alpha / 2.0, ols_result.df_resid)) if ols_result.df_resid > 0 else np.nan
     tests = []
-    for members in _groups_of_settings(new_points):
+    for members in _groups_of_settings(settings):
         first = summary.iloc[members[0]]
         predicted = float(first["mean"])
-        half = t_crit * float(np.sqrt(first["mean_se"] ** 2 + ols_result.scale / len(members)))
-        observed_mean = float(on_scale[members].mean())
+        half = t_crit * float(np.sqrt(first["mean_se"] ** 2 + ols_result.scale / counts[members].sum()))
+        observed_mean = float(np.average(on_scale[members], weights=counts[members]))
         record: dict[str, Any] = {
-            "settings": new_points.iloc[members[0]].to_dict(),
+            "settings": settings.iloc[members[0]].to_dict(),
             "n_runs": len(members),
-            "observed_mean": float(raw[members].mean()),
+            "observed_mean": float(np.average(raw[members], weights=counts[members])),
             "predicted": predicted,
             "pi_low": predicted - half,
             "pi_high": predicted + half,
@@ -123,6 +129,7 @@ def _run_confirmation_test(
     observed: list[float],
     alpha: float = 0.05,
     transform_info: dict[str, Any] | None = None,
+    weights: pd.Series | None = None,
 ) -> dict[str, Any]:
     """Compare observed confirmation runs with the model's prediction intervals.
 
@@ -136,7 +143,8 @@ def _run_confirmation_test(
     correct model about one time in seven with three runs (``1 - 0.95**3``, a little
     less as the runs share the fitted mean), and more often with more runs; the test of
     the mean keeps the stated 5% false alarm per setting. ``confirmed`` is None when the
-    model has no residual degrees of freedom, so no interval exists.
+    model has no residual degrees of freedom, so no interval exists. In a weighted fit each
+    run's interval is for a run of its ``weights``, 1 without them.
     """
     observed_raw = np.asarray(observed, dtype=float).reshape(-1)
     if len(observed_raw) != len(new_points):
@@ -145,7 +153,7 @@ def _run_confirmation_test(
             "give one observation per new point."
         )
     observed_model = to_model_scale(observed_raw, transform_info or {}, what="observed_at_new")
-    summary = ols_result.get_prediction(new_points).summary_frame(alpha=alpha)
+    summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
     transformed = (transform_info or {}).get("transform") is not None
 
     results = []
@@ -166,7 +174,7 @@ def _run_confirmation_test(
         results.append(record)
 
     mean_tests = _mean_tests(
-        ols_result, new_points, summary, (observed_raw, observed_model if transformed else observed_raw), alpha
+        ols_result, new_points, summary, (observed_raw, observed_model if transformed else observed_raw), alpha, weights
     )
     verdicts = [test["within_PI"] for test in mean_tests]
     return {
