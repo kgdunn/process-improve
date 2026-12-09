@@ -84,15 +84,17 @@ def test_the_tables_agree_with_each_other(study) -> None:
 def test_the_bayesian_criterion_chooses_the_number_of_segments(study) -> None:
     """Pooled, two classes and three: the BIC is smallest at two, the number of segments the data have.
 
-    Three classes put a few respondents in a class of their own, so the likelihood is flat there: its standard
-    errors are NaN, with a warning, and its criteria are still given to compare.
+    Three classes put a few respondents in a class of their own, so the likelihood is flat there, with a warning,
+    and its criteria are still given to compare. Whether its information can be inverted at all depends on rounding:
+    the standard errors are NaN, or those of class 3 are vast.
     """
     data, two = study
     pooled = choice_analysis(data, PRODUCT)
     pooled_bic = -2 * pooled["log_likelihood"] + 4 * np.log(sum(SIZES))
     with pytest.warns(RuntimeWarning, match="do not pin down the part-worths of class 3"):
         three = choice_latent_class(data, PRODUCT, 3, random_state=0)
-    assert three["coefficients"]["std_error"].isna().all()
+    errors = three["coefficients"]["std_error"]
+    assert errors.isna().all() or errors.loc[3].max() > 1000 * errors.loc[1].max()
     assert three["classes"]["fraction"].sum() == pytest.approx(1.0)
     assert two["bic"] < pooled_bic
     assert two["bic"] < three["bic"]
