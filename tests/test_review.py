@@ -104,6 +104,23 @@ def test_a_number_at_several_places_needs_its_key(review: dict, calls: list) -> 
         assert problems(review, calls) == [f"claim C1: nothing is at {json.dumps(nowhere)} in the output of T2"]
 
 
+@pytest.mark.parametrize("part", [4.0, True])
+def test_a_list_position_is_a_whole_number(review: dict, part: object) -> None:
+    """A position written 4.0 or true would index the list in the checker and stop the script."""
+    next(c for c in review["claims"] if c["recomputed"])["recomputed"]["key"] = ["anova_table", part, "p_value"]
+    with pytest.raises(schema.ValidationError):
+        schema.Review.model_validate(review)
+
+
+@pytest.mark.parametrize("held", [True, False, float("inf")])
+def test_a_key_at_a_flag_or_an_infinity_holds_no_number(held: object) -> None:
+    """With a key or without, a number never matches a true, a false or an infinity in the output."""
+    value = float("inf") if held == float("inf") else float(held)
+    item = schema.Computed(value=value, call="T1", key=["x"])
+    assert schema._value_problem(item, {"x": held}) is not None
+    assert schema._value_problem(item.model_copy(update={"key": None}), {"x": held}) is not None
+
+
 def test_a_call_that_was_never_made_is_refused(review: dict, calls: list) -> None:
     """A computed value cannot name a call the trace does not hold."""
     next(c for c in review["claims"] if c["recomputed"])["recomputed"]["call"] = "T99"

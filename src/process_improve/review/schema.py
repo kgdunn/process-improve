@@ -35,7 +35,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 #: The questions every review answers, in this order. One Check per id, always.
 CHECKS = {
@@ -125,7 +125,7 @@ class Computed(Part):
 
     value: float | Name
     call: Id
-    key: list[Name | int] | None = Field(default=None, min_length=1, max_length=12)
+    key: list[Name | StrictInt] | None = Field(default=None, min_length=1, max_length=12)
     data: Id | None = None  # id of the Dataset it was computed from
 
 
@@ -337,10 +337,12 @@ def _key_problem(item: Computed, output: object) -> str | None:
         if inner is None:
             return f"nothing is at {json.dumps(item.key)} in the output of {item.call}"
         found = inner
-    if found == item.value or (not isinstance(item.value, str) and places(item.value, found) == [[]]):
+    # A number goes through `places`, as without a key, so a true, false or infinity never matches it.
+    if found == item.value if isinstance(item.value, str) else places(item.value, found) == [[]]:
         return None
     shown = f"{found:.6g}" if isinstance(found, float) else json.dumps(found)[:60]
-    return f"{item.value} is not in the output of {item.call} at {json.dumps(item.key)}, which holds {shown}"
+    value = json.dumps(item.value) if isinstance(item.value, str) else item.value
+    return f"{value} is not in the output of {item.call} at {json.dumps(item.key)}, which holds {shown}"
 
 
 def _value_problem(item: Computed, output: object) -> str | None:
