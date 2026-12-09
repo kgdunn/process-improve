@@ -5,7 +5,8 @@ Two families sit at opposite ends of the run budget. A supersaturated design scr
 more factors than it has runs; a space-filling design spends its runs on covering the
 region evenly, with no model in mind. Between them, a main-effects plan
 gives each main effect of factors with different numbers of levels its own estimate,
-in as few runs as that takes.
+in as few runs as that takes, and a mixture screening design finds the few components
+of a blend that matter.
 
 Supersaturated designs: more factors than runs
 ----------------------------------------------
@@ -156,6 +157,51 @@ columns of any design, and the bound for any set of level counts.
   array may have more than 100: 127 two-level factors in 128 runs, or seventeen 16-level
   factors in 256. Two-level factors in one run fewer than a multiple of 4 take a Hadamard
   design less one run, which reaches the bound.
+
+Screening the components of a mixture
+-------------------------------------
+
+The components of a blend cannot be screened with a two-level design, as their
+proportions sum to 1. ``design_type="mixture_screening"`` gives the simplex screening
+design of Snee and Marquardt (1976): for ``q`` components, the ``q`` pure blends, the
+``q`` axial check blends midway between the centroid and each pure blend, the overall
+centroid, and the ``q`` end-effect blends, each leaving one component out. That is
+``3q + 1`` runs, enough to fit the linear Scheffé model with ``2q + 1`` degrees of
+freedom to spare.
+
+A component's effect is read along its Cox direction, the line through the centroid on
+which the other components keep equal proportions. It is the change in the fitted
+response from the blend that leaves the component out to the pure component (under lower
+bounds, over the part of that line inside the region, which ``effect_range`` gives), and
+``analysis_type="effects"`` gives it with its standard error:
+
+.. code-block:: python
+
+   import numpy as np
+   import pandas as pd
+
+   from process_improve.experiments import analyze_experiment
+
+   names = ["resin", "filler", "pigment", "solvent", "binder", "additive"]
+   blend = [Factor(name=name, type="mixture") for name in names]
+   screen = generate_design(blend, design_type="mixture_screening", random_state=1)
+   print(screen.n_runs)  # 19
+
+   runs = screen.design_actual[names]
+   hardness = runs.to_numpy() @ [12, 8, 8, 8, 4, 8] + np.random.default_rng(2).normal(0, 0.5, len(runs))
+   found = analyze_experiment(
+       runs, pd.Series(hardness, name="hardness"), model="scheffe_linear", analysis_type="effects"
+   )
+   print({name: round(effect, 1) for name, effect in found["effects"].items()})
+   # {'resin': 5.0, 'filler': 0.3, 'pigment': -0.6, 'solvent': 0.5, 'binder': -5.3, 'additive': 0.0}
+   print(round(found["effect_std_errors"]["resin"], 2))  # 0.45
+
+The resin and the binder stand out; their true effects are 4.8 and -4.8. With lower
+bounds on the components the region is a smaller simplex, and the design is built in
+L-pseudocomponents. An upper bound that cuts that simplex, a ``min_when_used`` or
+constraints are refused, with the reason: ``design_type="mixture"`` builds a design
+inside such a region. From four components on, the screening design cannot estimate
+every blending term of a pair.
 
 Space-filling designs: no model assumed
 ---------------------------------------
