@@ -254,7 +254,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     commands = page.locator("#yourself pre").all_inner_texts()
     assert commands[0] == "pip install process-improve"
     assert commands[1].startswith('Run "python -m process_improve.review instructions"')
-    assert commands[1].endswith("to review report.pdf"), "no file is chosen yet"
+    assert commands[1].endswith("to review <name of your file>"), "no file is chosen yet: the place of its name"
     assert "/plugin install doe-reviewer@process-improve" in commands[2]
     assert "Only Claude Code has been tested." in page.inner_text("#yourself")
 
@@ -327,7 +327,9 @@ def test_every_row_waits_in_grey_and_turns_to_ink_as_its_tool_runs(page, scheme)
     assert [row["state"] for row in rows] == ["ok", "running", "waiting", "waiting"], "all four rows from the start"
     assert [row["cells"][0] for row in rows] == ["1", "2", "3", "4"]
     assert [row["cells"][1] for row in rows] == ["evaluate_design", *["analyze_experiment"] * 3]
-    assert all(7 <= len(row["cells"][2].split()) <= 10 for row in rows), "what a tool does, in seven to ten words"
+    about = [row["cells"][2] for row in rows]
+    assert all(7 <= len(line.split()) <= 10 for line in about[:2]), "what a tool does, in seven to ten words"
+    assert [line.split(",")[0] for line in about[2:]] == ["As step 2", "As step 3"], "a tool called again says how"
     grey, fg = ink(page, "--muted"), ink(page, "--fg")
     assert grey != fg
     assert [row["color"] for row in rows] == [fg, fg, grey, grey], "a row that waits is grey; one that ran is in ink"
@@ -468,7 +470,7 @@ def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a
         "Do the conclusions follow?",
     ]
     assert happens.locator("li").all_inner_texts() == [
-        "A reviewer reads the report.",
+        "The reviewer skill of process-improve, run by a language model, reads the report.",
         "Open-source tools do every calculation.",
         "You can watch each one run.",
         "The tools and the check run in your web browser.",
@@ -1036,6 +1038,39 @@ def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(p
     kept = journal(desk)
     assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_the_wait_for_an_answer_is_counted_beside_the_status_and_a_tool_called_again_says_how(
+    page, desk, example
+) -> None:
+    held = []
+
+    def holds_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if held:
+            desk.forward(route)
+        else:
+            held.append(route)  # not answered yet: the page waits, as it does while the model writes
+
+    page.context.route(re.compile(r"/api/review/turn$"), holds_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("/^0:0[1-9]$/.test(document.querySelector('.status__clock').textContent)")
+    assert page.is_visible(".status__clock"), "the reader sees that the page still waits, and for how long"
+    assert "The reviewer skill is reading your report" in page.inner_text("#status .status__text")
+    # A screen reader reads the words out once. The count is a timer beside them, which it does not read each second.
+    roles = [page.get_attribute(part, "role") for part in ("#status", "#status .status__text", ".status__clock")]
+    assert roles == [None, "status", "timer"]
+    desk.forward(held[0])
+    finished(page)
+    assert page.is_hidden(".status__clock"), "the count ends with the wait"
+    about = page.locator("#steps tbody .steps__about").all_inner_texts()
+    tools = [call["tool"] for call in example["calls"]]
+    assert tools[1] == tools[2], "the example calls one tool twice in a row"
+    assert about[2].startswith("As step 2, with other settings"), "and its second row does not read as its first"
+    assert len(set(about)) == len(about), "no two rows read the same"
 
 
 @pytest.mark.slow

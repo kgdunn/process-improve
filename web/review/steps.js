@@ -1,7 +1,8 @@
 // The review page's table of tool calls, apart from the document: which rows it holds, what state each is in, and
 // the words and numbers a row shows. A row waits (grey), runs, and ends one of four ways. When the calls are known
 // before the first one runs, every row is there from the start; when they are not, a row is added as its call
-// starts. A stored review's calls were made before: their rows show what the record of each holds. This module
+// starts. A stored review's calls were made before: their rows show what the record of each holds. A tool that is
+// called again says how its call differs from the one before, so that no two rows read the same. This module
 // touches no document, so it is tested under Node.js.
 
 /** What a row's last column says for each state: the four endings are the trace's own outcomes. */
@@ -24,42 +25,65 @@ export const ENDINGS = {
 /** The longest line of a call's settings that a row shows. */
 export const SETTINGS_MOST = 140;
 
-/**
- * A call's settings in a line, apart from its data: each short value, or short list of words, of its input. Two
- * calls of one tool then read apart ("analysis_type: anova, residual_diagnostics"), and a table of runs is left out.
- */
-export function settings(input = {}) {
-  const short = (value) => ["string", "number", "boolean"].includes(typeof value) && String(value).length <= 40;
-  const parts = [];
-  for (const [key, value] of Object.entries(input)) {
-    if (short(value)) parts.push(`${key}: ${value}`);
-    else if (Array.isArray(value) && value.length && value.length <= 6 && value.every(short)) parts.push(`${key}: ${value.join(", ")}`);
-  }
+/** Whether a value of a call's input is a setting, which a row shows, and not data: a short value, or a short list. */
+const brief = (value) => ["string", "number", "boolean"].includes(typeof value) && String(value).length <= 40;
+const setting = (value) => brief(value) || (Array.isArray(value) && value.length > 0 && value.length <= 6 && value.every(brief));
+
+/** Whether a value of a call's input is data: a table of runs, or anything else that holds more than a short list. */
+const data = (value) => typeof value === "object" && value !== null && !setting(value);
+
+/** A setting as a row can show it: a long text, such as a model's formula, by its start. */
+const clipped = (value) => (typeof value === "string" && value.length > 40 ? `${value.slice(0, 39)}…` : value);
+
+/** The parts of a row's second line, as one line that is no longer than a row shows. */
+function inLine(parts) {
   const line = parts.join(" · ");
   return line.length > SETTINGS_MOST ? `${line.slice(0, SETTINGS_MOST - 1)}…` : line;
 }
 
-/** A row for a call that has not started: its step, its tool, what the tool does, and its settings. */
-function row(call, step, about) {
+/**
+ * A call's settings in a line, apart from its data: each short value, or short list of words, of its input
+ * ("analysis_type: anova, residual_diagnostics"). A table of runs is left out.
+ */
+export function settings(input = {}) {
+  const named = Object.entries(input).filter(([, value]) => setting(value));
+  return inLine(named.map(([key, value]) => `${key}: ${[value].flat().join(", ")}`));
+}
+
+/**
+ * What a row says when its tool was called before, in the row `before`: how this call differs from that one, in
+ * place of the tool's line a second time. Its settings are the ones it changed, and the ones it left out.
+ */
+function again(input = {}, before) {
+  const was = before.input ?? {};
+  const other = Object.keys(input).filter((key) => JSON.stringify(input[key]) !== JSON.stringify(was[key]));
+  const set = other.filter((key) => !data(input[key]));
+  const left = Object.keys(was).filter((key) => !(key in input));
+  const how = [other.length > set.length && "on other data", (set.length || left.length) && "with other settings"].filter(Boolean);
+  const changed = settings(Object.fromEntries(set.map((key) => [key, clipped(input[key])])));
   return {
-    step,
-    id: call.id,
-    tool: call.tool,
-    about: about[call.tool] ?? "",
-    settings: settings(call.input),
-    state: "waiting",
-    started: null,
-    ms: null,
+    about: how.length ? `As step ${before.step}, ${how.join(" and ")}` : `The same call as step ${before.step}`,
+    settings: inLine([changed, left.length ? `without ${left.join(", ")}` : ""].filter(Boolean)),
   };
 }
 
+/**
+ * A row for a call that has not started: its step, its tool, what the tool does, and its settings. `rows` are the
+ * rows before it: the last of them for the same tool is the call this one is told apart from.
+ */
+function row(call, step, about, rows) {
+  const before = [...rows].reverse().find((each) => each.tool === call.tool);
+  const said = before ? again(call.input, before) : { about: about[call.tool] ?? "", settings: settings(call.input) };
+  return { step, id: call.id, tool: call.tool, input: call.input, ...said, state: "waiting", started: null, ms: null };
+}
+
 /** The rows of calls known before the first runs: all of them, waiting. */
-export const planned = (calls, about) => calls.map((call, at) => row(call, at + 1, about));
+export const planned = (calls, about) => calls.reduce((rows, call) => [...rows, row(call, rows.length + 1, about, rows)], []);
 
 /** The rows once a call has started at the time `at`: its own row runs, or, were it not planned, a new one does. */
 export function started(rows, call, about, at) {
   const known = rows.some((each) => each.id === call.id);
-  const all = known ? rows : [...rows, row(call, rows.length + 1, about)];
+  const all = known ? rows : [...rows, row(call, rows.length + 1, about, rows)];
   return all.map((each) => (each.id === call.id ? { ...each, state: "running", started: at } : each));
 }
 
@@ -87,6 +111,9 @@ export function clock(date) {
   const two = (n) => String(n).padStart(2, "0");
   return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
 }
+
+/** How long a wait has lasted, as a stopwatch shows it: 0:07, 2:05. */
+export const elapsed = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 

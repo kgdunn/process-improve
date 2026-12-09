@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, ended, planned, progress, recorded, settings, started } from "../../../web/review/steps.js";
+import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, elapsed, ended, planned, progress, recorded, settings, started } from "../../../web/review/steps.js";
 
 const ABOUT = { evaluate_design: "Scores a design", analyze_experiment: "Fits a model" };
 const CALLS = [
@@ -69,6 +69,43 @@ describe("the rows of the table", () => {
   });
 });
 
+describe("a tool that is called again", () => {
+  const RUNS = [{ A: -1, y: 3 }, { A: 1, y: 5 }];
+  const first = { id: "T1", tool: "analyze_experiment", input: { data: RUNS, response_column: "y", model: "y ~ A", analysis_type: ["effects"] } };
+  const said = (input) => planned([first, { id: "T2", tool: "analyze_experiment", input }], ABOUT)[1];
+
+  test("says how its call differs from the one before, and not the tool's line a second time", () => {
+    const row = said({ data: RUNS, response_column: "y", analysis_type: ["anova", "residual_diagnostics"] });
+    assert.equal(row.about, "As step 1, with other settings");
+    assert.equal(row.settings, "analysis_type: anova, residual_diagnostics · without model", "what it changed, and what it left out");
+  });
+
+  test("says so when only its data changed, or its data and its settings", () => {
+    const fewer = said({ ...first.input, data: RUNS.slice(1) });
+    assert.deepEqual([fewer.about, fewer.settings], ["As step 1, on other data", ""]);
+    assert.equal(said({ ...first.input, data: [], model: "y ~ 1" }).about, "As step 1, on other data and with other settings");
+  });
+
+  test("a model's long formula is a setting, shown by its start", () => {
+    const row = said({ ...first.input, model: `y ~ ${Array.from({ length: 12 }, (_, i) => `factor_${i}`).join(" + ")}` });
+    assert.equal(row.about, "As step 1, with other settings");
+    assert.equal(row.settings, "model: y ~ factor_0 + factor_1 + factor_2 + fa…");
+  });
+
+  test("a call that changed nothing says it is the same call", () => {
+    assert.deepEqual([said(first.input).about, said(first.input).settings], ["The same call as step 1", ""]);
+  });
+
+  test("is told apart from the tool's last call, as its row is added, and another tool's row is not in the way", () => {
+    let rows = started([], first, ABOUT, AT);
+    rows = started(rows, { ...CALLS[0], id: "T2" }, ABOUT, AT);
+    rows = started(rows, { id: "T3", tool: "analyze_experiment", input: { ...first.input, model: "y ~ 1" } }, ABOUT, AT);
+    rows = started(rows, { id: "T4", tool: "analyze_experiment", input: { ...first.input, model: "y ~ 1" } }, ABOUT, AT);
+    assert.deepEqual(rows.map((row) => row.about), ["Fits a model", "Scores a design", "As step 1, with other settings", "The same call as step 3"]);
+    assert.equal(rows[2].settings, "model: y ~ 1");
+  });
+});
+
 describe("a call's settings", () => {
   test("short values and short lists of words are shown; a table of runs is not", () => {
     assert.equal(settings(CALLS[0].input), "model: interactions · metric: vif, power");
@@ -91,6 +128,10 @@ describe("a call's settings", () => {
 });
 
 describe("the clock", () => {
+  test("how long a wait has lasted, as a stopwatch shows it", () => {
+    assert.deepEqual([0, 7_400, 59_999, 60_000, 125_000, 3_600_000].map(elapsed), ["0:00", "0:07", "0:59", "1:00", "2:05", "60:00"]);
+  });
+
   test("the time a call started, to the second, with each part in two digits", () => {
     assert.equal(clock(AT), "09:05:07");
     assert.equal(clock(new Date(2026, 0, 1, 23, 59, 0)), "23:59:00");

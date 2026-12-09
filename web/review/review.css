@@ -160,6 +160,9 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
 }
 .review__progress { min-height: 1.5em; margin: 10px 0 0; }
 
+/* The time a wait has lasted, at the end of the status line: each digit as wide as the next, so it does not shift. */
+.status__clock { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
 /* On a narrow screen a row is a card: its step, tool and status on one line, what the tool does under it, then
    when it started and how long it took, each with its name before it. */
 @media (max-width: 640px) {

@@ -20,7 +20,7 @@
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "./own.js";
-import { KINDS, STATES, clock, ended, planned, progress, recorded, started } from "./steps.js";
+import { KINDS, STATES, clock, elapsed, ended, planned, progress, recorded, started } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -52,12 +52,25 @@ function following(change) {
   if (follows) $("status").scrollIntoView({ block: "nearest" });
 }
 
-function status(text, kind = "busy") {
+let ticking = null; // the timer of the status line's clock, while a wait is counted
+
+/**
+ * Say what the page is doing. `since` is when a wait began, in ms: its time is then counted beside the words, each
+ * second, until the status says something else. A reader sees that the page still waits, and for how long.
+ */
+function status(text, kind = "busy", since = null) {
   following(() => {
     $("status").hidden = false;
     $("status").dataset.state = kind;
     $("status").querySelector(".status__text").textContent = text;
   });
+  const waited = $("status").querySelector(".status__clock");
+  clearInterval(ticking);
+  waited.hidden = since === null;
+  if (since === null) return;
+  const tick = () => (waited.textContent = elapsed(Date.now() - since));
+  tick();
+  ticking = setInterval(tick, 1000);
 }
 
 function startWorker() {
@@ -439,7 +452,7 @@ function showOwn() {
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
-  $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer reads it, without its layout and its pictures.`;
+  $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
   showReport(own.text, /\.md$/i.test(own.name));
   $("kept").hidden = true;
   $("again").hidden = true;
@@ -453,7 +466,7 @@ function showOwn() {
 /** Take the text out of the file the reader chose, here, and show it: it is what is sent. */
 async function chosen() {
   const file = $("file").files[0];
-  $("yourself-file").textContent = file?.name ?? "report.pdf"; // the instruction to run it yourself names this file
+  $("yourself-file").textContent = file?.name ?? "<name of your file>"; // the instruction to run it yourself names this file
   Object.assign(own, { name: "", kind: "", text: "" });
   if (!file) return tell("file-said", "");
   if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
@@ -497,14 +510,14 @@ async function answerHere({ name, input }) {
       const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input };
       state.rows = started(state.rows, each, state.about, new Date());
       draw();
-      status("Running the calculation the reviewer asked for, on this device...");
+      status("Running the calculation the reviewer skill asked for, on this device...");
       const { call: record, result } = await call("api_answer", { name, input, id: each.id });
       state.calls.push(record);
       state.rows = ended(state.rows, record);
       draw();
       return { ...result, record: own.kept ? kept(record) : null };
     }
-    status(name === "check" ? "Checking the review against these results..." : `The reviewer is reading how ${input.tool} is called...`);
+    status(name === "check" ? "Checking the review against these results..." : `The reviewer skill is reading how ${input.tool} is called...`);
     const { result } = await call("api_answer", name === "check" ? { name, input, calls: state.calls, document: own.text } : { name, input });
     if (result.passed) own.review = input.review;
     return { ...result, record: null };
@@ -623,12 +636,19 @@ async function carry(first, body = null) {
   $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
-  const thinking = () => status("The reviewer is reading, and deciding what to compute next. An answer can take a minute or two...");
-  thinking();
+  // What the wait for the model's answer says. The answer that takes the longest is the review itself.
+  const thinking = (since) => {
+    const first = "The reviewer skill is reading your report, and deciding what to compute first. This can take a minute or two...";
+    const next = "The reviewer skill is reading these results. It then asks for another calculation, or writes the review, which can take a minute or two...";
+    status(state.calls.length ? next : first, "busy", since);
+  };
+  let asked = { given: null, at: Date.now() }; // the turn the page waits on: one that is given again keeps its time
+  thinking(asked.at);
   $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
   try {
     const turn = (given) => {
-      thinking();
+      if (asked.given !== given) asked = { given, at: Date.now() };
+      thinking(asked.at);
       return ask("turn", given);
     };
     const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);

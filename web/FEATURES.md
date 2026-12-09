@@ -1335,7 +1335,8 @@ What a careful reader, or an organization, asks before using a tool.
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your own,
-  open one of three stored examples, or run the reviewer on your own computer.
+  open one of three stored examples, or run the reviewer skill on your own computer. The
+  reviewer is a skill of process-improve that a language model runs, and the page says so.
   - *Details:* The page opens on the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
     it to you, a report written in Markdown with its headings, lists and tables drawn; only that
@@ -1358,8 +1359,8 @@ What a careful reader, or an organization, asks before using a tool.
     language model never answered: the page then says
     that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
-    to test the reviewer, and the page names what is kept so that you can ask for it to be
-    deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
+    to test the reviewer skill, and the page names what is kept so that you can ask for it to be
+    deleted. Under the form, "What the reviewer skill has done so far" gives four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
     milliseconds, and how many of the reports' numbers the tools recomputed. Three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
@@ -1375,11 +1376,16 @@ What a careful reader, or an organization, asks before using a tool.
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
-    when it failed. The review reads as blocks one under the other, each as wide as the page: only
+    when it failed. A tool that is called again does not repeat its line: its row says which step
+    it is like and what it changed ("As step 2, with other settings"), so no two rows read the
+    same. While the page waits for the language model, the status line counts the time waited,
+    each second, and says what the wait is for: the report being read, or the results being
+    read and the review written. The review reads as blocks one under the other, each as wide as the page: only
     a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
     The last part, folded away until you open it or follow the link to it, gives the commands
-    that run the reviewer on your own computer with the assistant you choose; the instruction
-    names the file you chose in the form, when you chose one. The app does not
+    that run the reviewer skill on your own computer with the assistant you choose; the
+    instruction ends with the name of the file you chose in the form, and with
+    "<name of your file>" until you choose one. The app does not
     link to the page yet.
 
 ## The fine print
