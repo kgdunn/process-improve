@@ -33,7 +33,7 @@ Designed Experiments
    :members: covariate_design, CovariateOptions
 
 .. automodule:: process_improve.experiments.msa
-   :members: msa_design
+   :members: gauge_rr_intervals, msa_design
 
 .. automodule:: process_improve.experiments.designs_nonlinear
    :members: fit_nonlinear, nonlinear_design

@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.marginal_means import marginal_means_prediction
     from process_improve.experiments.model_comparison import compare_models, compare_to_values, group_test
     from process_improve.experiments.models import Model, lm, predict, summary
-    from process_improve.experiments.msa import msa_design
+    from process_improve.experiments.msa import gauge_rr_intervals, msa_design
     from process_improve.experiments.multistratum import multistratum_anova
     from process_improve.experiments.next_step import recommend_next_step
     from process_improve.experiments.omars import OmarsResult, analyze_omars
@@ -170,7 +170,7 @@ _WHERE = {
     "marginal_means": ("marginal_means_prediction",),
     "model_comparison": ("compare_models", "compare_to_values", "group_test"),
     "models": ("lm", "Model", "predict", "summary"),
-    "msa": ("msa_design",),
+    "msa": ("gauge_rr_intervals", "msa_design"),
     "multistratum": ("multistratum_anova",),
     "next_step": ("recommend_next_step",),
     "omars": ("analyze_omars", "OmarsResult"),
@@ -319,6 +319,7 @@ __all__ = [
     "from_pseudocomponents",
     "full_factorial",
     "gather",
+    "gauge_rr_intervals",
     "generate_design",
     "generate_omars",
     "get_omars_trade_off_table_entry",
