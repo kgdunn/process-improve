@@ -521,11 +521,11 @@ function remembered() {
 let screenOn = null;
 async function keepAwake() {
   try {
+    if (own.running && document.visibilityState === "visible") screenOn = await navigator.wakeLock?.request("screen");
     if (!own.running) {
+      // also a review that ended while the browser was still being asked: the screen is let go of all the same
       await screenOn?.release();
       screenOn = null;
-    } else if (document.visibilityState === "visible") {
-      screenOn = await navigator.wakeLock?.request("screen");
     }
   } catch {
     screenOn = null; // the browser said no (a low battery, or no permission): the review runs all the same
