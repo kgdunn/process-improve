@@ -814,6 +814,12 @@ class TestRedundantConstraints:
     def test_a_limit_outside_the_box_is_redundant(self):
         assert DesignRegion(HEAT_FACTORS, ["T <= 160", HEAT]).redundant_constraints() == [0]
 
+    def test_two_nearly_parallel_limits_are_both_needed(self):
+        """#973: they cross at B = 0.25, and each holds the region on one side of it."""
+        factors = [Factor(name=name, low=0, high=1) for name in "AB"]
+        cuts = ["A + B <= 0.5", "A + 1.0000001*B <= 0.500000025"]
+        assert DesignRegion(factors, cuts).redundant_constraints() == []
+
     def test_no_limits_and_needed_limits(self):
         assert DesignRegion(HEAT_FACTORS).redundant_constraints() == []
         assert DesignRegion(HEAT_FACTORS, [HEAT, "T >= 110"]).redundant_constraints() == []
