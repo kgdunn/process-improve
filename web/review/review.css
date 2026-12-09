@@ -3,10 +3,11 @@
    example on show: its report, a table of tool calls that fills in as they run, and the review in a frame of its own. */
 main.review { max-width: 1040px; }
 .review__lede { max-width: 62ch; font-size: 1.05rem; }
-/* The two lists stand side by side while each has 21rem, the room its longest line takes, and one under the other
-   on a narrower screen: the grid fits as many columns of that width as there is room for, so no screen width is
-   named. `min(100%, ...)` keeps a column inside a screen narrower than 21rem. */
-.review__points { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 0 32px; max-width: 46rem; font-size: 1.05rem; }
+/* The two lists stand side by side where both fit with no line wrapped, and one under the other on a narrower
+   screen. Each takes the room its longest line needs, and the second goes under the first when the two do not fit
+   on one line: so no screen width is named, and a longer line moves that point by itself. */
+.review__points { display: flex; flex-wrap: wrap; gap: 12px 48px; font-size: 1.05rem; }
+.review__points p { margin: 0 0 2px; font-weight: 600; }
 .review__points ul { margin: 0; padding-left: 1.2em; }
 .review__points li { margin: 4px 0; }
 .review__ways { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 24px; }

@@ -378,28 +378,43 @@ def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
     assert page.get_attribute("#steps", "role") == "table", "drawn as cards, and still read out as a table"
 
 
-def test_what_a_review_asks_and_how_stand_side_by_side_and_stack_on_a_narrow_screen(page) -> None:
-    asks, how = (page.locator(".review__points ul").nth(which) for which in range(2))
-    assert asks.locator("li").all_inner_texts() == [
+def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a_narrow_screen(page) -> None:
+    # Each list is found by its title, so the title is the list's name to a screen reader too.
+    checks, happens = (page.get_by_role("list", name=title) for title in ("What it checks", "What happens"))
+    assert checks.locator("li").all_inner_texts() == [
         "Is the design sound?",
         "Could it detect what matters?",
         "Does every number reproduce?",
         "Do the conclusions follow?",
     ]
-    assert how.locator("li").all_inner_texts() == [
+    assert happens.locator("li").all_inner_texts() == [
         "A reviewer reads the report.",
         "Open-source tools do every calculation.",
         "You can watch each one run.",
+        "The tools and the check run in your web browser.",
     ]
-    left, right = asks.bounding_box(), how.bounding_box()
-    assert left["y"] == right["y"], "the two lists start on one line"
-    assert left["x"] + left["width"] <= right["x"], "side by side on a wide screen"
+
+    def side_by_side(width: int) -> bool:
+        page.set_viewport_size({"width": width, "height": 780})
+        return checks.bounding_box()["y"] == happens.bounding_box()["y"]
+
+    narrow, wide = 300, 1280
+    assert side_by_side(wide), "side by side on a wide screen"
+    assert not side_by_side(narrow), "one under the other on a narrow one"
+    while wide - narrow > 1:  # close in on the narrowest screen that has them side by side
+        middle = (narrow + wide) // 2
+        narrow, wide = (narrow, middle) if side_by_side(middle) else (middle, wide)
+
+    assert side_by_side(wide)
+    left, right = checks.bounding_box(), happens.bounding_box()
+    assert left["x"] + left["width"] <= right["x"]
     line = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.review__points')).lineHeight)")
     heights = page.locator(".review__points li").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
-    assert max(heights) < 2 * line, "side by side only where each line has the room it takes"
-    for width in (700, 360, 300):
-        page.set_viewport_size({"width": width, "height": 780})
-        left, right = asks.bounding_box(), how.bounding_box()
+    assert max(heights) < 1.5 * line, f"no line is wrapped at {wide}px, the narrowest screen with two columns"
+
+    for width in (narrow, 360, 300):
+        assert not side_by_side(width)
+        left, right = checks.bounding_box(), happens.bounding_box()
         assert left["x"] == right["x"], f"one column at {width}px"
         assert left["y"] + left["height"] <= right["y"], f"the second list under the first at {width}px"
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
