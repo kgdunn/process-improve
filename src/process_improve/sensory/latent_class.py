@@ -55,7 +55,7 @@ from scipy.special import logsumexp
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.sensory.choice import _contrasts
-from process_improve.sensory.mixed_logit import _answers, _inverse_information
+from process_improve.sensory.mixed_logit import _answers, _check_task, _inverse_information, _on_one_scale, _pooled
 from process_improve.univariate.metrics import _check_probability
 
 if TYPE_CHECKING:
@@ -69,7 +69,7 @@ _STARTS = 10
 _START_SPREAD = 1.0
 #: A fit whose largest gradient, per respondent, is above this is reported as not converged.
 _GRADIENT_TOLERANCE = 1e-4
-#: A part-worth beyond this, in scaled units, is a likelihood still rising, not a maximum.
+#: A part-worth, or a standard error, beyond this times its column's typical size is one the answers do not pin down.
 _LARGEST_ESTIMATE = 50.0
 #: Two starts reach the same maximum when their log-likelihoods differ by less than this.
 _SAME_MAXIMUM = 1e-4
@@ -152,12 +152,12 @@ def choice_latent_class(
     Warns
     -----
     RuntimeWarning
-        When the fit stops before the gradient is near zero; when every start runs to part-worths
-        so large that the answers do not pin them down (a class whose respondents always pick one
-        level does this); or when the likelihood is not curved like a maximum at the fit, as when
-        a class holds too few respondents or two classes are alike. The standard errors are then
-        NaN, and the log-likelihood and the information criteria are still given. Each says that
-        fewer classes help.
+        When the best start stops before the gradient is near zero, so its estimates may not be the
+        maximum. When the answers do not pin down a class's part-worths: a part-worth or its
+        standard error is very large, or the likelihood is not curved like a maximum at the fit and
+        the standard errors are NaN. A class whose respondents always pick one level, a class of
+        very few respondents, or two classes alike do this; the warning names the classes and says
+        that fewer classes help. The log-likelihood and the information criteria are still given.
 
     Notes
     -----
@@ -200,6 +200,7 @@ def choice_latent_class(
         raise TypeError(f"n_classes must be a whole number, not {n_classes!r}.")
     if n_classes < _FEWEST_CLASSES:
         raise ValueError(f"n_classes must be 2 or more (one class is choice_analysis's fit); got {n_classes}.")
+    _check_task(task)
     answers = _answers(data, attributes, choice, task, (), opt_out=False, reserved=("class",))
     n_estimates = n_classes * len(answers.model.parameters) + n_classes - 1
     if len(answers.labels) <= n_estimates:
@@ -207,12 +208,13 @@ def choice_latent_class(
             f"The model has {n_estimates} part-worths and fractions, and needs more respondents than that; "
             f"the data have {len(answers.labels)}."
         )
+    pooled = _pooled(answers)
     fit = _Fit(answers.x, answers.starts, answers.picked, answers.owners, int(n_classes))
-    theta, at_best = fit.maximize(np.asarray(answers.pooled["coefficients"]), check_random_state(random_state))
+    theta, at_best = fit.maximize(np.asarray(pooled["coefficients"]), check_random_state(random_state))
     log_likelihood = fit.evaluate(theta)[0]
     return _results(fit, theta, answers.model, answers.labels, conflevel) | {
         "log_likelihood": log_likelihood,
-        "log_likelihood_pooled": float(answers.pooled["log_likelihood"]),
+        "log_likelihood_pooled": float(pooled["log_likelihood"]),
         "aic": -2 * log_likelihood + 2 * n_estimates,
         "bic": -2 * log_likelihood + n_estimates * float(np.log(len(answers.labels))),
         "starts_at_best": at_best,
@@ -225,17 +227,15 @@ def choice_latent_class(
 class _Fit:
     r"""The log-likelihood of the latent class model, its gradient, and its maximum.
 
-    The columns are taken as differences from each task's first row and put on one scale, as the
-    conditional logit fit does. ``theta`` holds each class's part-worths on that scale, class by
-    class, then the :math:`\alpha` of every class but the last, whose :math:`\alpha` is 0.
+    The columns are taken as differences from each task's first row and put on one scale by
+    :func:`~process_improve.sensory.mixed_logit._on_one_scale`. ``theta`` holds each class's
+    part-worths on that scale, class by class, then the :math:`\alpha` of every class but the last,
+    whose :math:`\alpha` is 0.
     """
 
     def __init__(self, x: np.ndarray, starts: np.ndarray, picked: np.ndarray, owners: np.ndarray, n_classes: int):
-        sizes = np.diff(np.append(starts, len(x)))
-        x = x - np.repeat(x[starts], sizes, axis=0)
-        self.scale = np.abs(x).max(axis=0)
-        self.scale[self.scale == 0] = 1.0
-        self.x, self.starts, self.sizes = x / self.scale, starts, sizes
+        self.x, self.scale, self.sizes, self.typical = _on_one_scale(x, starts)
+        self.starts = starts
         self.chosen = self.x[picked]  # one row per task
         self.task_starts = np.r_[0, np.flatnonzero(np.diff(owners)) + 1]  # where each respondent's tasks start
         self.n_classes = n_classes
@@ -288,12 +288,7 @@ class _Fit:
             found.append(
                 optimize.minimize(objective, theta0, jac=True, method="BFGS", options={"gtol": 1e-7, "maxiter": 2000})
             )
-        # A class whose few respondents always pick one level raises the likelihood without end. Such a start is
-        # not a maximum, so the best of the others is taken, if any start stayed finite.
-        bounded = [
-            result for result in found if np.abs(result.x[: self.n_classes * n_parameters]).max() <= _LARGEST_ESTIMATE
-        ]
-        best = min(bounded or found, key=lambda result: result.fun)
+        best = min(found, key=lambda result: result.fun)
         at_best = sum(abs(result.fun - best.fun) < _SAME_MAXIMUM / n_respondents for result in found)
         if np.abs(best.jac).max() > _GRADIENT_TOLERANCE:
             warnings.warn(
@@ -303,15 +298,33 @@ class _Fit:
                 stacklevel=user_stacklevel(),
             )
         betas, log_fractions = self.unpack(best.x)
-        if np.abs(betas).max() > _LARGEST_ESTIMATE:
-            warnings.warn(
-                f"The latent class fit ran to a part-worth of {np.abs(betas / self.scale).max():.3g}: the likelihood "
-                "still rises there, and the answers do not pin down that class's part-worths. Fewer classes help.",
-                category=RuntimeWarning,
-                stacklevel=user_stacklevel(),
-            )
         order = np.argsort(-log_fractions, kind="stable")  # the largest class first, whichever start found it
         return self.pack(betas[order], log_fractions[order]), at_best
+
+
+def _warn_undetermined(betas: np.ndarray, errors: np.ndarray) -> None:
+    """Warn of the classes whose part-worths the answers do not pin down, from their typical sizes and errors.
+
+    A class whose respondents always pick one level has a likelihood that rises without end as its
+    part-worths grow, so the fit stops at large part-worths with larger standard errors; a class of
+    very few respondents, or two classes alike, leave the likelihood flat in some direction. Each
+    shows as a part-worth, or a standard error, beyond ``_LARGEST_ESTIMATE``, or as an information
+    that cannot be inverted (NaN errors).
+    """
+    loose = np.flatnonzero(((np.abs(betas) > _LARGEST_ESTIMATE) | (errors > _LARGEST_ESTIMATE)).any(axis=1))
+    singular = np.isnan(errors).all()
+    if not (loose.size or singular):
+        return
+    # a singular information does not say which class it comes from, unless a class's part-worths ran off
+    which = "class " + ", ".join(str(c + 1) for c in loose) if loose.size else "the classes"
+    errors_are = " The standard errors are NaN." if singular else ""
+    warnings.warn(
+        f"The answers do not pin down the part-worths of {which}: a class whose respondents always pick one "
+        "level, a class of very few respondents, or two classes alike do this. Fewer classes help; the "
+        f"log-likelihood and the information criteria still compare numbers of classes.{errors_are}",
+        category=RuntimeWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conflevel: float) -> dict[str, Any]:
@@ -319,17 +332,13 @@ def _results(fit: _Fit, theta: np.ndarray, model: _Model, labels: pd.Index, conf
     n_classes, n_parameters = fit.n_classes, len(model.parameters)
     unscale = np.concatenate([np.tile(1.0 / fit.scale, n_classes), np.ones(n_classes - 1)])
     try:
-        covariance = _inverse_information(
-            lambda at: fit.evaluate(at)[1].sum(axis=0),
-            theta,
-            "a class holds too few respondents, or two classes are alike, so the answers do not determine every "
-            "class's part-worths. Fewer classes help; the standard errors are NaN.",
-        )
-    except np.linalg.LinAlgError as error:  # the fit is still worth its log-likelihood, to compare numbers of classes
-        warnings.warn(str(error), category=RuntimeWarning, stacklevel=user_stacklevel())
+        covariance = _inverse_information(lambda at: fit.evaluate(at)[1].sum(axis=0), theta, "")
+    except np.linalg.LinAlgError:  # the fit is still worth its log-likelihood, to compare numbers of classes
         covariance = np.full((len(theta), len(theta)), np.nan)
-    covariance *= np.outer(unscale, unscale)
     betas, log_fractions = fit.unpack(theta)
+    scaled_errors = np.sqrt(np.diag(covariance))[: n_classes * n_parameters].reshape(betas.shape)
+    _warn_undetermined(betas * fit.typical, scaled_errors * fit.typical)
+    covariance *= np.outer(unscale, unscale)
     betas = betas / fit.scale
     fractions = np.exp(log_fractions)
     # the delta method: fraction c moves by fraction_c (1[c = d] - fraction_d) with alpha_d, for d before the last

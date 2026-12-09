@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import doctest
 import functools
+import warnings
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import optimize
 
 from process_improve.sensory import choice_analysis, choice_design, choice_latent_class
 from process_improve.sensory import latent_class as module
@@ -87,7 +90,7 @@ def test_the_bayesian_criterion_chooses_the_number_of_segments(study) -> None:
     data, two = study
     pooled = choice_analysis(data, PRODUCT)
     pooled_bic = -2 * pooled["log_likelihood"] + 4 * np.log(sum(SIZES))
-    with pytest.warns(RuntimeWarning, match="Fewer classes help; the standard errors are NaN"):
+    with pytest.warns(RuntimeWarning, match="do not pin down the part-worths of class 3"):
         three = choice_latent_class(data, PRODUCT, 3, random_state=0)
     assert three["coefficients"]["std_error"].isna().all()
     assert three["classes"]["fraction"].sum() == pytest.approx(1.0)
@@ -130,6 +133,42 @@ def test_the_classes_are_numbered_by_size_whatever_the_start() -> None:
     found = choice_latent_class(segmented((30, 60)), PRODUCT, 2, random_state=2)
     assert found["classes"]["fraction"].is_monotonic_decreasing
     assert found["classes"]["fraction"].iloc[0] == pytest.approx(2 / 3, abs=0.05)
+
+
+@pytest.mark.slow
+def test_the_start_with_the_largest_likelihood_is_kept() -> None:
+    """Six respondents who always pick brand a: their class's part-worths run off, and that fit is still the best.
+
+    Its likelihood is the largest the starts reach, so it is kept, with a warning; a start that left the six
+    in another class, with a smaller likelihood, is not.
+    """
+    always, _ = simulate(_sets(), 6, np.random.default_rng(102), spread=np.zeros(4), mean=np.array([40.0, -20, 0, 0]))
+    data = pd.concat([segmented((60, 40), seed=2), always.assign(respondent=always["respondent"] + 1000)])
+    found = []
+    minimize = optimize.minimize
+    with (
+        mock.patch.object(
+            module.optimize, "minimize", side_effect=lambda *a, **k: found.append(minimize(*a, **k)) or found[-1]
+        ),
+        pytest.warns(RuntimeWarning, match="do not pin down the part-worths of"),
+    ):
+        fit = choice_latent_class(data, PRODUCT, 3, random_state=2)
+    largest = max(-result.fun * fit["n_respondents"] for result in found)
+    assert fit["log_likelihood"] == pytest.approx(largest, abs=1e-6)
+    assert fit["starts_at_best"] >= 1
+    assert (fit["membership"][3].iloc[-6:] > 0.9).all()
+
+
+@pytest.mark.slow
+def test_a_far_off_value_is_not_taken_for_a_run_off() -> None:
+    """A price entered as 100 in one profile not picked sets the price's largest difference, not its typical one."""
+    data = segmented((60, 40))
+    unpicked = data.index[(data["respondent"] == 0) & (data["set"] == 1) & (data["choice"] == 0)][0]
+    data.loc[unpicked, "price"] = 100.0
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*pin down", category=RuntimeWarning)
+        found = choice_latent_class(data, PRODUCT, 2, random_state=0)
+    assert found["coefficients"]["std_error"].notna().all()
 
 
 @pytest.mark.parametrize(

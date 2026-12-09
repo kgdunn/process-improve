@@ -310,7 +310,12 @@ def _latent_class_fit(**patched: object) -> object:
 
 
 def _singular(*_: object) -> np.ndarray:
-    raise np.linalg.LinAlgError("The likelihood is not curved like a maximum at the fit. Fewer classes help.")
+    raise np.linalg.LinAlgError("The likelihood is not curved like a maximum at the fit.")
+
+
+def _loose_second_class(_: object, theta: np.ndarray, __: str) -> np.ndarray:
+    """Return a covariance whose second class's part-worth has a standard error of 1000, in scaled units."""
+    return np.diag(np.where(np.arange(len(theta)) == 1, 1e6, 1e-2))
 
 
 #: Each warning, by estimator family: the call that raises it, and a pattern its message matches.
@@ -741,13 +746,17 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: _latent_class_fit(_GRADIENT_TOLERANCE=-1.0),
         r"may not be the maximum",
     ),
-    "Latent class: every start runs off": (
+    "Latent class: a class's part-worths that the answers do not pin down": (
         lambda: _latent_class_fit(_LARGEST_ESTIMATE=0.1),
-        r"do not pin down that class's part-worths",
+        r"do not pin down the part-worths of class 1, 2",
+    ),
+    "Latent class: a standard error too large to pin a class down": (
+        lambda: _latent_class_fit(_inverse_information=_loose_second_class),
+        r"do not pin down the part-worths of class 2:",
     ),
     "Latent class: a likelihood flat at the fit": (
         lambda: _latent_class_fit(_inverse_information=_singular),
-        r"Fewer classes help",
+        r"of the classes: .* The standard errors are NaN",
     ),
     # The other modules
     "Interactions: parents that are not centered and scaled": (

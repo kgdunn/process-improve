@@ -69,7 +69,7 @@ _START_SPREAD = 0.5
 _GRADIENT_TOLERANCE = 1e-4
 #: The step of the forward differences of the gradient that give the information, in scaled units.
 _STEP = 1e-4
-#: A mean or spread beyond this, in scaled units, is a likelihood still rising, not a maximum.
+#: A mean or spread beyond this, times its column's typical size, is a likelihood still rising, not a maximum.
 _LARGEST_ESTIMATE = 50.0
 #: When the median respondent's weighted draws are worth fewer than this many equal draws, it is reported.
 _FEW_EFFECTIVE_DRAWS = 20
@@ -221,6 +221,7 @@ def choice_mixed_logit(  # noqa: PLR0913
         raise TypeError(f"n_draws must be a whole number, not {n_draws!r}.")
     if n_draws < _MIN_DRAWS:
         raise ValueError(f"n_draws must be at least {_MIN_DRAWS}; got {n_draws}.")
+    _check_task(task)
     if not isinstance(correlated, (bool, np.bool_)):
         raise TypeError(f"correlated must be True or False, not {correlated!r}.")
     answers = _answers(data, attributes, choice, task, interactions, opt_out)
@@ -232,17 +233,18 @@ def choice_mixed_logit(  # noqa: PLR0913
             f"The model has {n_parameters + n_spreads} {kind}, and needs more respondents than that; "
             f"the data have {len(answers.labels)}."
         )
+    pooled = _pooled(answers)
     rng = check_random_state(random_state)
     fit = _Fit(answers.x, answers.starts, answers.picked, answers.owners, n_draws, rng, correlated=correlated)
-    theta = fit.maximize(np.asarray(answers.pooled["coefficients"]))
+    theta = fit.maximize(np.asarray(pooled["coefficients"]))
     return _results(fit, theta, answers.model, answers.labels, conflevel) | {
-        "log_likelihood_pooled": float(answers.pooled["log_likelihood"]),
+        "log_likelihood_pooled": float(pooled["log_likelihood"]),
         "n_tasks": answers.n_tasks,
     }
 
 
 class _Answers(NamedTuple):
-    """A choice experiment's answers, laid out by respondent, with the pooled fit that starts a model of them."""
+    """A choice experiment's answers, laid out by respondent."""
 
     model: _Model
     labels: pd.Index  # the respondents
@@ -250,8 +252,15 @@ class _Answers(NamedTuple):
     starts: np.ndarray  # where each task's rows start
     picked: np.ndarray  # True on the row picked in each task
     owners: np.ndarray  # each task's respondent, as a number, rising
-    pooled: dict[str, Any]  # the conditional logit fit to every task
     n_tasks: int
+
+
+def _check_task(task: Sequence[str]) -> None:
+    """Refuse a ``task`` that does not name a respondent's column and a set's."""
+    if isinstance(task, str) or not isinstance(task, Sequence):
+        raise TypeError(f"task must be a sequence of column names, the respondent's first; got {task!r}.")
+    if len(task) < 2:
+        raise ValueError(f"task must name the respondent's column, then the set's; got {task!r}.")
 
 
 def _answers(
@@ -265,13 +274,9 @@ def _answers(
 ) -> _Answers:
     """Check and lay out the answers of a model whose part-worths differ between respondents.
 
-    ``reserved`` names the results' index levels besides the attribute and level, which the
-    respondents' column may not take.
+    ``task`` has passed :func:`_check_task`. ``reserved`` names the results' index levels besides
+    the attribute and level, which the respondents' column may not take.
     """
-    if isinstance(task, str) or not isinstance(task, Sequence):
-        raise TypeError(f"task must be a sequence of column names, the respondent's first; got {task!r}.")
-    if len(task) < 2:
-        raise ValueError(f"task must name the respondent's column, then the set's; got {task!r}.")
     model = _model(attributes, interactions, opt_out)
     if task[0] in [*_contrasts(model)[1].names, *reserved]:
         raise ValueError(f"The respondents' column may not be named {task[0]!r}, a name the results' index uses.")
@@ -281,31 +286,51 @@ def _answers(
     owners = np.array([codes[rows[0]] for rows in groups])
     if np.bincount(owners).max() < 2:
         raise ValueError(
-            "Every respondent answers one task, so the answers cannot tell how the respondents' part-worths "
+            "Every respondent answers one task, so the answers cannot tell how far the respondents' part-worths "
             "differ: the model needs two or more tasks from a respondent."
         )
     order = np.argsort(owners, kind="stable")  # each respondent's tasks together
     alternatives, chosen = _alternatives(x, [groups[t] for t in order], picked, model)
     x_shown, picked_shown = np.vstack(alternatives), np.concatenate(chosen)
     starts = np.r_[0, np.cumsum([len(rows) for rows in alternatives])[:-1]]
+    return _Answers(model, pd.Index(labels, name=task[0]), x_shown, starts, picked_shown, owners[order], len(groups))
+
+
+def _pooled(answers: _Answers) -> dict[str, Any]:
+    """Return the conditional logit fit to every task, from which the model of the respondents starts."""
     try:
-        pooled = fit_conditional_logit(x_shown, starts, picked_shown)
+        return fit_conditional_logit(answers.x, answers.starts, answers.picked)
     except NoFiniteEstimateError as error:
         raise NoFiniteEstimateError(
             "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
             'first in every task (a level picked every time it was shown does this, as does "none of these" '
             "picked in every task or in none)."
         ) from error
-    return _Answers(
-        model, pd.Index(labels, name=task[0]), x_shown, starts, picked_shown, owners[order], pooled, len(groups)
-    )
 
 
-def _inverse_information(scores: Callable[[np.ndarray], np.ndarray], theta: np.ndarray, advice: str) -> np.ndarray:
+def _on_one_scale(x: np.ndarray, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the rows less each task's first row, divided by each column's largest difference.
+
+    Also return those largest differences, the tasks' sizes, and the typical size of each scaled
+    column, the root mean square of its differences. An estimate times its column's typical size
+    is the utility of a typical difference, which judges whether the estimate has run off: one
+    far-off value, such as a price entered in cents, sets the largest difference but moves the
+    typical one much less.
+    """
+    sizes = np.diff(np.append(starts, len(x)))
+    x = x - np.repeat(x[starts], sizes, axis=0)
+    scale = np.abs(x).max(axis=0)
+    scale[scale == 0] = 1.0
+    x = x / scale
+    typical = np.sqrt(np.mean(x**2, axis=0))
+    return x, scale, sizes, np.where(typical > 0, typical, 1.0)
+
+
+def _inverse_information(scores: Callable[[np.ndarray], np.ndarray], theta: np.ndarray, message: str) -> np.ndarray:
     """Return the covariance of ``theta``: the inverse of the information, by forward differences of the scores.
 
-    ``scores`` gives the gradient of the log-likelihood at ``theta``; ``advice`` ends the message when
-    the likelihood is not curved like a maximum there.
+    ``scores`` gives the gradient of the log-likelihood at ``theta``; ``message`` is the
+    ``LinAlgError``'s when the likelihood is not curved like a maximum there.
     """
     at = scores(theta)
     forward = [scores(theta + step) for step in _STEP * np.eye(len(theta))]
@@ -313,18 +338,15 @@ def _inverse_information(scores: Callable[[np.ndarray], np.ndarray], theta: np.n
     try:  # Cholesky refuses an information that is not positive definite, which inv would turn into NaN errors
         factor = linalg.cho_factor(-(hessian + hessian.T) / 2)
     except linalg.LinAlgError as error:
-        raise np.linalg.LinAlgError(
-            f"The likelihood is not curved like a maximum at the fit, so the estimates have no "
-            f"standard errors: {advice}"
-        ) from error
+        raise np.linalg.LinAlgError(message) from error
     return linalg.cho_solve(factor, np.eye(len(theta)))
 
 
 class _Fit:
     """The simulated log-likelihood of the mixed logit model, its gradient, and its maximum.
 
-    The columns are taken as differences from each task's first row and put on one scale, as the
-    conditional logit fit does; ``theta`` holds the means, then the spreads, on that scale. The
+    The columns are taken as differences from each task's first row and put on one scale by
+    :func:`_on_one_scale`; ``theta`` holds the means, then the spreads, on that scale. The
     spreads are the entries of a lower-triangular factor ``L`` of the part-worths' covariance, row by
     row: its diagonal alone without ``correlated``, the whole triangle with it.
     """
@@ -340,18 +362,16 @@ class _Fit:
         *,
         correlated: bool = False,
     ) -> None:
-        sizes = np.diff(np.append(starts, len(x)))
-        x = x - np.repeat(x[starts], sizes, axis=0)
-        self.scale = np.abs(x).max(axis=0)
-        self.scale[self.scale == 0] = 1.0
-        self.x, self.starts, self.sizes = x / self.scale, starts, sizes
+        self.x, self.scale, self.sizes, typical = _on_one_scale(x, starts)
+        self.starts = starts
         self.chosen = self.x[picked]  # one row per task
-        self.owner_of_row = np.repeat(owners, sizes)
+        self.owner_of_row = np.repeat(owners, self.sizes)
         self.task_starts = np.r_[0, np.flatnonzero(np.diff(owners)) + 1]  # where each respondent's tasks start
         n_respondents, n_parameters = len(self.task_starts), x.shape[1]
         self.lower = np.tril_indices(n_parameters) if correlated else np.diag_indices(n_parameters)
         #: turns theta into the attributes' units: a mean by its column's scale, an entry of L by its row's
         self.unscale = 1.0 / np.concatenate([self.scale, self.scale[self.lower[0]]])
+        self.typical = np.concatenate([typical, typical[self.lower[0]]])  # of each entry of theta
         halton = stats.qmc.Halton(d=n_parameters, scramble=True, rng=rng)
         uniform = halton.random(n_respondents * n_draws).clip(1e-12, 1 - 1e-12)
         self.draws = stats.norm.ppf(uniform).reshape(n_respondents, n_draws, n_parameters)
@@ -422,8 +442,9 @@ class _Fit:
                 category=RuntimeWarning,
                 stacklevel=user_stacklevel(),
             )
-        if np.abs(found.x).max() > _LARGEST_ESTIMATE:
-            largest = np.abs(found.x * self.unscale).max()  # in the attributes' units
+        size = np.abs(found.x) * self.typical
+        if size.max() > _LARGEST_ESTIMATE:
+            largest = abs(found.x * self.unscale)[np.argmax(size)]  # that estimate, in the attributes' units
             warnings.warn(
                 f"The mixed logit fit ran to a mean or spread of {largest:.3g}: the simulated likelihood still "
                 "rises there, and the answers do not pin down the part-worths. More tasks per respondent help.",
@@ -437,7 +458,8 @@ class _Fit:
         return _inverse_information(
             lambda at: self.evaluate(at)[1].sum(axis=0),
             theta,
-            "the answers do not determine every mean and spread. More tasks per respondent help.",
+            "The simulated likelihood is not curved like a maximum at the fit, so the estimates have no "
+            "standard errors: the answers do not determine every mean and spread. More tasks per respondent help.",
         )
 
 
