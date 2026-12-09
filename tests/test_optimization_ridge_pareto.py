@@ -12,6 +12,7 @@ import warnings
 
 import numpy as np
 import pytest
+import scipy.linalg
 
 from process_improve.experiments.optimization import (
     _extract_b_and_B,
@@ -563,11 +564,19 @@ def test_the_basis_for_the_mixture_restriction_is_appendix_19a(rows: list, expec
 
 @pytest.mark.parametrize(
     "rows",
-    [[[1, 1, 1, 1], [0, 0, 1, 0]], [[1, 1, 1, 1], [0, 0, 1, 0], [0, 0, 0, 1]], [[2, -1, 0.5, 3]], [[1, 1, 0, 0]] * 2],
+    [
+        [[1, 1, 1, 1], [0, 0, 1, 0]],
+        [[1, 1, 1, 1], [0, 0, 1, 0], [0, 0, 0, 1]],
+        [[2, -1, 0.5, 3]],
+        [[1, 1, 0, 0]] * 2,
+        [[1, 1.000000266, 1.000000532, 1.000000798]],  # all but in the span of the first polynomial
+        [[1, 0, 0, 0], [0, 1e-20, 0, 0]],  # a row's size says nothing about its direction
+    ],
 )
 def test_the_basis_keeps_the_restrictions_and_is_orthonormal(rows: list) -> None:
     """T A' = 0 and T T' = I, with one row for each direction the independent restrictions leave free."""
     restrictions = np.array(rows, dtype=float)
+    restrictions /= np.linalg.norm(restrictions, axis=1, keepdims=True)
     basis = restriction_basis(rows)
     assert basis.shape == (4 - np.linalg.matrix_rank(restrictions), 4)
     np.testing.assert_allclose(basis @ restrictions.T, 0.0, atol=1e-12)
@@ -619,20 +628,65 @@ def test_three_restrictions_leave_one_direction_and_give_table_19_4() -> None:
         assert [entry["coded"]["x3"], entry["coded"]["x4"]] == pytest.approx([0.08, 0.30])
 
 
-def test_the_restricted_ridge_is_the_best_point_on_each_circle_in_the_restricted_plane() -> None:
-    """At each radius from the focus, no point that keeps the restrictions predicts more."""
+@pytest.mark.parametrize("direction", ["maximize", "minimize"])
+def test_the_restricted_ridge_is_the_best_point_on_each_circle_in_the_restricted_plane(direction: str) -> None:
+    """At each radius from the focus, no point that keeps the restrictions predicts more (or less)."""
     focus = np.array([0.203, 0.203, 0.08, 0.414])
-    restrictions = ["x1 + x2 + x3 + x4 == 0.9", "x3 == 0.08"]
-    ridge = solubility_ridge(restrictions, dict(zip(COMPONENTS, focus, strict=True)), [200, 65.95])
-    b0, b, big_b = _extract_b_and_B(
-        [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()], COMPONENTS
-    )
-    basis = np.array([list(row.values()) for row in ridge["basis"]])
+    rows = np.array([[1.0, 1, 1, 1], [0, 0, 1, 0]])
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    ridge = optimize_responses(
+        [fit],
+        method="ridge_analysis",
+        restrictions=["x1 + x2 + x3 + x4 == 0.9", "x3 == 0.08"],
+        focus=dict(zip(COMPONENTS, focus, strict=True)),
+        radii=[0.05, 0.2],
+        ridge_direction=direction,
+    )["ridge_analysis"]
+    b0, b, big_b = _extract_b_and_B(fit["coefficients"], COMPONENTS)
+    plane = scipy.linalg.null_space(rows).T  # built here, not from the result's basis
     angles = np.linspace(0.0, 2 * np.pi, 20_001)
     for entry in ridge["path"]:
-        circle = focus + entry["radius"] * np.column_stack([np.cos(angles), np.sin(angles)]) @ basis
-        best = np.max(b0 + circle @ b + np.einsum("ij,jk,ik->i", circle, big_b, circle))
+        point = np.array(list(entry["coded"].values()))
+        assert rows @ point == pytest.approx([0.9, 0.08])
+        assert np.linalg.norm(point - focus) == pytest.approx(entry["radius"])
+        circle = focus + entry["radius"] * np.column_stack([np.cos(angles), np.sin(angles)]) @ plane
+        values = b0 + circle @ b + np.einsum("ij,jk,ik->i", circle, big_b, circle)
+        best = values.max() if direction == "maximize" else values.min()
         assert entry["predicted_response"] == pytest.approx(best, abs=1e-6)
+
+
+def test_the_default_path_goes_to_the_farthest_blend_that_keeps_the_restrictions() -> None:
+    """A Scheffe model's components are held to 0 or more: the path runs out to the farthest vertex of the simplex."""
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ridge = optimize_responses([fit], method="ridge_analysis", restrictions=["x1 + x2 + x3 + x4 == 0.9"])[
+            "ridge_analysis"
+        ]
+    # From the centroid 0.225 to a vertex such as (0.9, 0, 0, 0).
+    assert ridge["max_radius"] == pytest.approx(np.sqrt(0.675**2 + 3 * 0.225**2))
+    for entry in ridge["path"]:
+        settings = np.array(list(entry["coded"].values()))
+        assert settings.sum() == pytest.approx(0.9)
+        assert entry["inside_search_bounds"] == bool(np.all(settings >= -1e-9))
+    assert not ridge["path"][-1]["inside_search_bounds"] or ridge["path"][-1]["radius"] == ridge["max_radius"]
+
+
+def test_the_default_path_of_a_process_model_stays_in_the_box_that_keeps_the_restrictions() -> None:
+    """A + B = 1.8 in the cube from -1 to 1 is the segment from (0.8, 1) to (1, 0.8): 0.141 each side of its middle."""
+    ridge = optimize_responses([model("y", HOERL)], method="ridge_analysis", restrictions=["A + B == 1.8"])
+    path = ridge["ridge_analysis"]
+    assert path["focus"] == pytest.approx({"A": 0.9, "B": 0.9})
+    assert path["max_radius"] == pytest.approx(0.1 * np.sqrt(2))
+    assert all(entry["inside_search_bounds"] for entry in path["path"])
 
 
 def test_a_focus_off_the_restrictions_is_moved_onto_them_with_a_warning() -> None:
@@ -666,7 +720,12 @@ def test_without_a_focus_the_ridge_starts_at_the_restrictions_point_nearest_the_
         (["x1 + x2 == x3 == 0.5"], "must be one equality"),
         (["x1 + x5 == 0.9"], "x5"),
         (["x1 * x2 == 0.1"], "must be linear"),
-        (["x1 - x1 == 0.1"], "must be linear"),
+        (["x1 == 1e308 * 10"], "must be linear"),
+        (["x1 == 1" + "0" * 400], "must be linear"),
+        (["x1 - x1 == 0.1"], "no factor left"),
+        (["0 == 1"], "no factor left"),
+        (["x1 == 0.2", "x2 == 0.3", "x3 == 0.1", "x4 == 0.3"], "fix every factor"),
+        (["1e-12 * (x1 + x2 + x3 + x4) == 0", "x1 + x2 + x3 + x4 == 1"], "cannot all hold at once"),
         (["x1 + == 0.9"], "not a valid expression"),
         (["x1 + x2 + x3 + x4 == 0.9", "x1 + x2 + x3 + x4 == 1"], "cannot all hold at once"),
     ],

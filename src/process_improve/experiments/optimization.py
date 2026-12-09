@@ -435,6 +435,21 @@ def _blend_for_method(
     return True if region is None else region
 
 
+def _blend_bounds(
+    coefficients: list[dict[str, Any]], factor_names: list[str], restrictions: tuple[np.ndarray, np.ndarray] | None
+) -> tuple[float, float] | None:
+    """Return the bounds (0, total) each component of a blend keeps, when the restrictions hold the total; else None.
+
+    Without them a ridge of a Scheffe model would be checked against the cube from -1 to 1, which holds
+    negative proportions.
+    """
+    if restrictions is None or not _is_blend_model(coefficients, factor_names, None, "ridge_analysis"):
+        return None
+    rows, values = restrictions
+    total = float(np.linalg.lstsq(rows.T, np.ones(rows.shape[1]), rcond=None)[0] @ values)
+    return (0.0, total) if total > 0 else None
+
+
 def _keeps_the_total(rows: np.ndarray) -> bool:
     """Return whether restrictions with these rows hold the sum of the settings, which a row of ones would."""
     ones = np.ones(rows.shape[1])
@@ -2224,14 +2239,19 @@ def restriction_basis(rows: Sequence[Sequence[float]] | np.ndarray) -> np.ndarra
         msg = f"rows must be a finite two-dimensional array, one row per restriction; got {rows!r}."
         raise ValueError(msg)
     k = restrictions.shape[1]
+    sizes = np.linalg.norm(restrictions, axis=1, keepdims=True)
+    restrictions = restrictions / np.where(sizes > 0, sizes, 1.0)  # a row's scale says nothing about its direction
     polynomials, upper = np.linalg.qr(np.vander(np.arange(k) - (k - 1) / 2, k, increasing=True))
     polynomials = polynomials * np.where(np.diag(upper) < 0, -1.0, 1.0)  # each with a positive leading term
     singular = np.linalg.svd(restrictions, full_matrices=False)
     spanned = singular.Vh[singular.S.max(initial=0.0) * k * np.finfo(float).eps < singular.S]
     basis: list[np.ndarray] = []
-    for candidate in (polynomials - spanned.T @ (spanned @ polynomials)).T:
-        for row in basis:
-            candidate = candidate - (row @ candidate) * row  # noqa: PLW2901 - Gram-Schmidt, one row at a time
+    for candidate in polynomials.T:
+        # Twice: once, a direction nearly in the span keeps a remainder of rounding that points anywhere.
+        for _ in range(2):
+            candidate = candidate - spanned.T @ (spanned @ candidate)  # noqa: PLW2901 - Gram-Schmidt in place
+            for row in basis:
+                candidate = candidate - (row @ candidate) * row  # noqa: PLW2901
         size = np.linalg.norm(candidate)
         # Each candidate starts at unit length, so what is left below this is rounding, not a direction.
         if size > _SAME_DIRECTION and len(basis) < k - len(spanned):
@@ -2241,10 +2261,8 @@ def restriction_basis(rows: Sequence[Sequence[float]] | np.ndarray) -> np.ndarra
 
 def _restriction_rows(restrictions: Sequence[str], factor_names: list[str]) -> tuple[np.ndarray, np.ndarray]:
     """Return each restriction ``"x1 + x2 + x3 == 0.9"`` as a row of coefficients and its right-hand side."""
-    # Lazy: region and designs_constrained import the design engines, which import this module.
-    from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH  # noqa: PLC0415
-    from process_improve.experiments.designs_constrained import _compile, factor_lookup  # noqa: PLC0415
-    from process_improve.experiments.region import _exact_difference  # noqa: PLC0415
+    # Lazy: designs_constrained imports the design engines, which import this module.
+    from process_improve.experiments.designs_constrained import factor_lookup  # noqa: PLC0415
 
     if isinstance(restrictions, str) or not restrictions:
         msg = f"restrictions is a list of equalities such as ['x1 + x2 + x3 == 0.9']; got {restrictions!r}."
@@ -2252,26 +2270,46 @@ def _restriction_rows(restrictions: Sequence[str], factor_names: list[str]) -> t
     lookup = factor_lookup(factor_names)
     rows, values = [], []
     for text in restrictions:
-        if not isinstance(text, str) or len(text) > MAX_EXPRESSION_LENGTH:
-            msg = f"A restriction is an equality of at most {MAX_EXPRESSION_LENGTH} characters; got {text!r}."
-            raise ValueError(msg)
-        try:
-            tree = ast.parse(re.sub(r"(?<![<>=!])=(?!=)", "==", text), mode="eval").body
-        except SyntaxError as err:
-            msg = f"Restriction {text!r} is not a valid expression: {err.msg}."
-            raise ValueError(msg) from err
-        if not (isinstance(tree, ast.Compare) and len(tree.ops) == 1 and isinstance(tree.ops[0], ast.Eq)):
-            msg = f"Restriction {text!r} must be one equality, such as 'x1 + x2 + x3 == 0.9'."
-            raise ValueError(msg)
+        row, value = _restriction_row(text, lookup, factor_names)
+        rows.append(row)
+        values.append(value)
+    if np.linalg.matrix_rank(np.array(rows)) == len(factor_names):
+        msg = f"The restrictions {list(restrictions)} fix every factor, so no direction is left for a ridge."
+        raise ValueError(msg)
+    return np.array(rows), np.array(values)
+
+
+def _restriction_row(text: object, lookup: dict[str, str], factor_names: list[str]) -> tuple[np.ndarray, float]:
+    """Return one restriction as a unit row of coefficients and its right-hand side, so tolerances are on x's scale."""
+    from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH  # noqa: PLC0415
+    from process_improve.experiments.designs_constrained import _compile  # noqa: PLC0415
+    from process_improve.experiments.region import _exact_difference  # noqa: PLC0415
+
+    if not isinstance(text, str) or len(text) > MAX_EXPRESSION_LENGTH:
+        msg = f"A restriction is an equality of at most {MAX_EXPRESSION_LENGTH} characters; got {text!r}."
+        raise ValueError(msg)
+    try:
+        tree = ast.parse(re.sub(r"(?<![<>=!])=(?!=)", "==", text), mode="eval").body
+    except SyntaxError as err:
+        msg = f"Restriction {text!r} is not a valid expression: {err.msg}."
+        raise ValueError(msg) from err
+    if not (isinstance(tree, ast.Compare) and len(tree.ops) == 1 and isinstance(tree.ops[0], ast.Eq)):
+        msg = f"Restriction {text!r} must be one equality, such as 'x1 + x2 + x3 == 0.9'."
+        raise ValueError(msg)
+    try:
         for side in (tree.left, tree.comparators[0]):
             _compile(side, lookup, "restriction")  # refuses a name that is not a factor, and other syntax
         form = _exact_difference(tree.left, tree.comparators[0], factor_names)
-        if form is None or not np.any(form[0]):
-            msg = f"Restriction {text!r} must be linear in the factors, such as 'x1 + x2 + x3 == 0.9'."
-            raise ValueError(msg)
-        rows.append(form[0])
-        values.append(form[1])
-    return np.array(rows), np.array(values)
+    except OverflowError:  # a number too large for a float
+        form = None
+    if form is None or not np.isfinite(form[1]) or not np.isfinite(form[0]).all():
+        msg = f"Restriction {text!r} must be linear in the factors, with finite numbers, such as 'x1 + x2 == 0.9'."
+        raise ValueError(msg)
+    size = float(np.linalg.norm(form[0]))
+    if size == 0:
+        msg = f"Restriction {text!r} has no factor left once its two sides are collected, so it restricts nothing."
+        raise ValueError(msg)
+    return form[0] / size, form[1] / size
 
 
 def _restricted_focus(rows: np.ndarray, values: np.ndarray, focus: np.ndarray | None) -> np.ndarray:
@@ -2292,6 +2330,40 @@ def _restricted_focus(rows: np.ndarray, values: np.ndarray, focus: np.ndarray | 
     return moved
 
 
+def _farthest_on_restrictions(rows: np.ndarray, focus: np.ndarray, box: list[tuple[float, float]]) -> float | None:
+    """Return how far the farthest point of the box that keeps the restrictions lies from *focus*, or None.
+
+    The farthest point is a vertex of that polytope, where all but ``m`` settings sit at a bound and the ``m``
+    independent restrictions give the rest, so the vertices are enumerated. None when no point of the box keeps
+    the restrictions, or when the vertices are too many to enumerate.
+    """
+    singular = np.linalg.svd(rows, full_matrices=False)
+    spanned = singular.Vh[singular.S.max() * rows.shape[1] * np.finfo(float).eps < singular.S]
+    k, m = rows.shape[1], len(spanned)
+    low, high = np.array(box, dtype=float).T
+    # shortcut: 2**16 bound settings of the fixed factors at most; past it the largest |bound| is used instead.
+    if math.comb(k, m) << (k - m) > 2**16:
+        return None
+    signs = np.array(list(itertools.product((0, 1), repeat=k - m)), dtype=bool).reshape(-1, k - m)
+    best = None
+    for free in itertools.combinations(range(k), m):
+        fixed = [j for j in range(k) if j not in free]
+        square = spanned[:, list(free)]
+        if np.linalg.cond(square) > 1e12:
+            continue  # these settings do not decide the free ones
+        settings = np.empty((len(signs), k))
+        settings[:, fixed] = np.where(signs, high[fixed], low[fixed])
+        settings[:, list(free)] = np.linalg.solve(
+            square, (spanned @ focus)[:, None] - spanned[:, fixed] @ settings[:, fixed].T
+        ).T
+        slack = _ON_RESTRICTION * max(1.0, float(np.abs(box).max()))
+        inside = np.all((settings >= low - slack) & (settings <= high + slack), axis=1)
+        if inside.any():
+            reach = float(np.linalg.norm(settings[inside] - focus, axis=1).max())
+            best = reach if best is None else max(best, reach)
+    return best or None
+
+
 def _ridge_points(
     b: np.ndarray,
     B: np.ndarray,
@@ -2308,7 +2380,10 @@ def _ridge_points(
         points = []
         for mu in map(float, multipliers):
             if np.isnan(mu) or np.any(np.isclose(eigen[0], mu, rtol=1e-12, atol=1e-14)):
-                msg = f"A ridge multiplier must be a number, not an eigenvalue of B {eigen[0].tolist()}; got {mu}."
+                msg = (
+                    "A ridge multiplier must be a number, not an eigenvalue of the second-order part (T B T' under "
+                    f"restrictions) {eigen[0].tolist()}; got {mu}."
+                )
                 raise ValueError(msg)
             x = np.zeros_like(b) if np.isinf(mu) else np.linalg.solve(B - mu * np.eye(len(b)), -0.5 * b)
             points.append((float(np.linalg.norm(x)), x, mu))
@@ -2336,14 +2411,21 @@ def _ridge_within_bounds(
 
     *at* holds the radii or the multipliers at which to report the ridge instead, and its focus.
 
-    The ridge lives on spheres around the design center, so it can follow a box
+    The ridge lives on spheres around the focus, the design center by default, so it can follow a box
     only as far as its largest ``|bound|``. Bounds that differ between factors, or
     that are not symmetric about 0, are therefore not followed: each path entry
-    carries ``inside_search_bounds`` instead, and a warning says so.
+    carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
+    go out to the farthest point of the box that keeps them, so no warning is needed.
     """
     box = _resolve_search_bounds(search_bounds, factor_names)
     max_radius = max(max(abs(low), abs(high)) for low, high in box)
     at = at or _RidgeAt()
+    farthest = None
+    if at.restrictions is not None:
+        focus = _restricted_focus(*at.restrictions, at.focus)
+        farthest = _farthest_on_restrictions(at.restrictions[0], focus, box)
+        at = at._replace(focus=focus)
+        max_radius = farthest or max_radius
     ridge = _ridge_analysis(
         coefficients, factor_names, direction=direction, n_radii=n_radii, max_radius=max_radius, at=at
     )
@@ -2352,11 +2434,12 @@ def _ridge_within_bounds(
             low - 1e-9 <= entry["coded"][name] <= high + 1e-9
             for name, (low, high) in zip(factor_names, box, strict=True)
         )
-    if at.radii is None and at.multipliers is None and (len(set(box)) > 1 or box[0][0] != -box[0][1]):
+    unfollowed = farthest is None and (len(set(box)) > 1 or box[0][0] != -box[0][1])
+    if at.radii is None and at.multipliers is None and unfollowed:
         warnings.warn(
-            f"ridge_analysis traces spheres around the design center out to radius {max_radius}, the "
-            "largest |bound|; it cannot follow search_bounds that differ between factors or are not symmetric "
-            "about 0. Path points outside the bounds have inside_search_bounds=False.",
+            f"ridge_analysis traces spheres around the focus (the design center by default) out to radius "
+            f"{max_radius}, the largest |bound|; it cannot follow search_bounds that differ between factors or are "
+            "not symmetric about 0. Path points outside the bounds have inside_search_bounds=False.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
@@ -3233,7 +3316,9 @@ def optimize_responses(  # noqa: PLR0913
         *fitted_models* is empty or a model lacks ``"coefficients"`` or
         ``"factor_names"``, if ``"steepest_ascent"``, ``"steepest_descent"`` or
         ``"ridge_analysis"`` gets a Scheffé model of a blend (they would leave the
-        simplex), if a model of that form cannot be read as a blend of all its
+        simplex; a ridge whose *restrictions* hold the components' total does not), if
+        *restrictions* are not equalities linear in the factors, cannot all hold at once,
+        fix every factor, or go with another method, if a model of that form cannot be read as a blend of all its
         factors, if ``"stationary_point"`` or ``"canonical_analysis"``
         gets a factor name that no model term uses, if a single-response method
         (``"stationary_point"``, ``"canonical_analysis"``, ``"steepest_ascent"``,
@@ -3337,7 +3422,7 @@ def optimize_responses(  # noqa: PLR0913
             _ridge_within_bounds(
                 coefficients,
                 factor_names,
-                search_bounds,
+                _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
                 ridge_direction,
                 n_steps,
                 _RidgeAt(
