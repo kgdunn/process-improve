@@ -16,6 +16,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from process_improve.experiments._formula import check_term_count, validate_formula_is_safe
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.evaluate import evaluate_design
@@ -113,6 +114,28 @@ class TestEvaluateDesignGuard:
 # ---------------------------------------------------------------------------
 
 
+class TestFormulasTooDeepToRead:
+    """A parser that recursed or asserted gave a RecursionError or an AssertionError in place of a refusal."""
+
+    def test_the_walk_of_a_long_sum_is_refused(self) -> None:
+        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+            validate_formula_is_safe("A + " * 1000 + "B", ["A", "B"], allow_transforms=True)
+
+    def test_the_terms_of_a_long_sum_are_not_counted(self) -> None:
+        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+            check_term_count(" + ".join(f"x{j}" for j in range(700)))
+
+    def test_a_long_sum_with_the_blocks_is_refused(self) -> None:
+        """Its terms repeat, so it passes the count, and patsy recursed reading whether it keeps the intercept."""
+        runs = pd.DataFrame([{"A": a, "B": b, "Block": 1 if a * b > 0 else 2} for a in (-1, 1) for b in (-1, 1)])
+        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+            evaluate_design(runs, model="A + " * 600 + "Block", metric="degrees_of_freedom")
+
+    def test_an_operator_outside_the_formula_s_is_refused(self) -> None:
+        with pytest.raises(UnsafeFormulaError, match="FloorDiv is not allowed"):
+            validate_formula_is_safe("A + I(A // 2)", ["A"], allow_transforms=True)
+
+
 class TestAugmentDesignGuard:
     _DM = pd.DataFrame({"A": [-1, 1, -1, 1], "B": [-1, -1, 1, 1]})
 
@@ -156,30 +179,28 @@ class TestToolBoundaryNoSideEffect:
         assert not sentinel.exists(), "formula was evaluated - RCE guard failed"
 
     def test_evaluate_design_tool_blocks_rce(self, tmp_path) -> None:
-        """ENG-04 pydantic Literal blocks the attack before patsy ever sees it.
-
-        Either path (ToolInputInvalidError or an in-band error dict) satisfies
-        the security invariant: the malicious string must never execute.
-        """
-        from process_improve.tool_safety import ToolInputInvalidError
-
+        """The model may be a formula, so the attack reaches ``validate_formula_is_safe``, which refuses it."""
         sentinel = tmp_path / "pwned_evaluate"
         malicious = f"~ A + I(__import__('os').system('touch {sentinel}'))"
-        try:
-            result = execute_tool_call(
-                "evaluate_design",
-                {
-                    "design_matrix": [{"A": -1, "B": -1}, {"A": 1, "B": 1}],
-                    "model": malicious,
-                    "metric": "d_efficiency",
-                },
-            )
-            assert "error" in result
-        except ToolInputInvalidError:
-            # Pydantic Literal rejected the malicious string at the boundary;
-            # the sentinel assertion below is the only invariant that matters.
-            pass
+        result = execute_tool_call(
+            "evaluate_design",
+            {"design_matrix": [{"A": -1, "B": -1}, {"A": 1, "B": 1}], "model": malicious, "metric": "d_efficiency"},
+        )
+        assert "error" in result
         assert not sentinel.exists(), "formula was evaluated - RCE guard failed"
+
+    @pytest.mark.parametrize(
+        ("model", "refusal"),
+        [
+            ("A + I(eval(B))", "only I()/Q()"),  # no dunder: the walk of the parse tree refuses the call
+            ("A + I(A + 9 ** 9 ** 9)", "must raise a column"),  # never ended: Python's integers have no bound
+            ("A + I(A * 10 ** 10 ** 7)", "must raise a column"),
+        ],
+    )
+    def test_evaluate_design_tool_refuses_a_call_and_a_power_of_numbers(self, model: str, refusal: str) -> None:
+        rows = [{"A": a, "B": b} for a in (-1, 1) for b in (-1, 1)]
+        result = execute_tool_call("evaluate_design", {"design_matrix": rows, "model": model})
+        assert refusal in result["error"]
 
     def test_augment_design_tool_blocks_rce(self, tmp_path) -> None:
         """See ``test_evaluate_design_tool_blocks_rce``."""

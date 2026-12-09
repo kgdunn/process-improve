@@ -53,6 +53,7 @@ from process_improve.experiments._tools.query_concept_graph import query_concept
 from process_improve.experiments._tools.covering_array import covering_array_tool
 from process_improve.experiments._tools.combination_coverage import combination_coverage_tool
 from process_improve.experiments._tools.life_test import accelerated_life_test_plan_tool, analyze_life_test_tool
+from process_improve.experiments._tools.nonlinear_design import fit_nonlinear_tool, nonlinear_design_tool
 
 __all__ = [
     "accelerated_life_test_plan_tool",
@@ -68,10 +69,12 @@ __all__ = [
     "evaluate_design_tool",
     "fit_gaussian_process_tool",
     "fit_linear_model",
+    "fit_nonlinear_tool",
     "generate_design_tool",
     "get_experiments_tool_specs",
     "interaction_components_tool",
     "multistratum_anova_tool",
+    "nonlinear_design_tool",
     "optimize_responses_tool",
     "query_concept_graph_tool",
     "read_run_sheet_tool",

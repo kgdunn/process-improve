@@ -224,7 +224,8 @@ def _target_projection_arrays(
     # units; it also refuses rows at the training mean, which centering leaves at rounding residue.
     # Without one, X is in the caller's units, where a fixed floor refused X in units of 1e-5 as ~0
     # (#1149): the floor is then set by the size the same sums take with every term positive. The
-    # norms scale as they go (BLAS nrm2), so scores past 1e154 do not overflow into a false "~0".
+    # norms scale as they go (BLAS nrm2), so scores past 1e154 do not overflow into a false "~0", and
+    # scores past the float range are refused as infinite, not as ~0.
     size = quick_regress(np.abs(X_values), np.abs(w_tp)[:, np.newaxis], per="row").ravel()
     floor = np.sqrt(epsqrt) if x_scaler is not None else epsqrt * linalg.norm(size)
     if linalg.norm(t_tp) <= floor:

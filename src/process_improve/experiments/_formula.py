@@ -33,6 +33,10 @@ class UnsafeFormulaError(ValueError):
     """
 
 
+#: Why a formula too long or too deeply nested for the parsers is refused.
+FORMULA_TOO_DEEP = "formula has too many terms or parentheses in a row to be read; write it with fewer."
+
+
 # Characters permitted in a safe Wilkinson formula: column-name characters,
 # whitespace, and the structural operators (~ + - * : ^) plus grouping parens.
 # Notably excluded: quotes, '.', ',', '[', ']', '=', '!', '@', '%', backslash -
@@ -291,9 +295,11 @@ def _validate_formula_ast(formula: str, allowed: set[str], *, allow_numpy: bool)
             continue
         try:
             tree = ast.parse(expr, mode="eval")
+            _check_formula_node(tree.body, allowed, allow_numpy=allow_numpy)
         except SyntaxError as exc:
             raise UnsafeFormulaError(f"formula side {side.strip()!r} is not a valid expression.") from exc
-        _check_formula_node(tree.body, allowed, allow_numpy=allow_numpy)
+        except RecursionError as exc:
+            raise UnsafeFormulaError(FORMULA_TOO_DEEP) from exc
         _check_no_column_hides_a_call(tree, allowed)
 
 
@@ -446,8 +452,7 @@ def real_names(value: _Value, stand_ins: Mapping[str, str]) -> _Value:
 def _check_formula_node(node: ast.AST, allowed: set[str], *, allow_numpy: bool) -> None:
     """Recursively validate a single AST node from a formula expression."""
     if isinstance(node, ast.BinOp):
-        if not isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.BitXor)):
-            raise UnsafeFormulaError(f"operator {type(node.op).__name__} is not allowed in a formula.")
+        _check_binary_operator(node)
         _check_formula_node(node.left, allowed, allow_numpy=allow_numpy)
         _check_formula_node(node.right, allowed, allow_numpy=allow_numpy)
         return
@@ -475,6 +480,15 @@ def _check_formula_node(node: ast.AST, allowed: set[str], *, allow_numpy: bool) 
         return
 
     raise UnsafeFormulaError(f"construct {type(node).__name__} is not allowed in a formula.")
+
+
+def _check_binary_operator(node: ast.BinOp) -> None:
+    """Refuse an operator outside ``+ - * / ** ^``, and a power whose base is a number."""
+    if not isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.BitXor)):
+        raise UnsafeFormulaError(f"operator {type(node.op).__name__} is not allowed in a formula.")
+    # A power of numbers is worked out in Python's integers, without bound: I(A + 9 ** 9 ** 9) never ends.
+    if isinstance(node.op, ast.Pow) and not any(isinstance(name, ast.Name) for name in ast.walk(node.left)):
+        raise UnsafeFormulaError("a power in a formula must raise a column, not a number.")
 
 
 def _check_formula_call(node: ast.Call, allowed: set[str], *, allow_numpy: bool) -> None:
@@ -669,6 +683,10 @@ def forg(x: float, prec: int = 3) -> str:
 #: terms took it 0.15 s, and 2**20 (twenty crossed factors) 13 s (#1682).
 _MOST_TERMS_LISTED = 2**14
 
+#: Python's tokenizer, which patsy reads a formula with, stops at 201 parentheses open at once. patsy then
+#: fails an ``assert``, and under ``python -O`` it reads on into a parse error that names no cause.
+_MOST_PARENTHESES_OPEN = 200
+
 
 def check_term_count(formula: str) -> None:
     """Raise ``ValueError`` if the right side of ``formula`` expands to more than ``settings.max_formula_terms`` terms.
@@ -680,6 +698,9 @@ def check_term_count(formula: str) -> None:
     from process_improve.config import settings  # noqa: PLC0415
 
     cap = settings.max_formula_terms
+    if max(itertools.accumulate((char == "(") - (char == ")") for char in formula), default=0) > _MOST_PARENTHESES_OPEN:
+        raise UnsafeFormulaError(FORMULA_TOO_DEEP)
+    # Past the parentheses, patsy's parser and the walk of its tree do not recurse: only the listing below does.
     tree = parse_formula(formula)
     bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
     if bound <= cap:
@@ -689,7 +710,10 @@ def check_term_count(formula: str) -> None:
             f"formula {formula!r} expands to more than {_MOST_TERMS_LISTED} terms; the SEC-19 cap is "
             f"settings.max_formula_terms={cap}."
         )
-    n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
+    try:
+        n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
+    except RecursionError as error:
+        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     if n_terms > cap:
         raise ValueError(
             f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is settings.max_formula_terms={cap}."

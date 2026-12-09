@@ -521,6 +521,11 @@ _GOOD = {"v_max": 2.0, "k_m": 1.5}
         ({"factors": [Factor(name="substrate", type="categorical", levels=["a", "b"])]}, "not a continuous factor"),
         ({"factors": [Factor(name="substrate", low=0, high=10, levels=[0, 5, 10])]}, "not a continuous factor"),
         ({"factors": [*SUBSTRATE, *SUBSTRATE]}, "the same name"),
+        ({"factors": [Factor(name="substrate", low=0, high=10, min_when_used=5)]}, "has a min_when_used, which"),
+        (
+            {"factors": [Factor(name="n_runs", low=0, high=10)], "model": "v_max * n_runs / (k_m + n_runs)"},
+            "No factor may be named 'n_runs'",
+        ),
         ({"factors": [Factor(name="v_max", low=0, high=1)]}, "'v_max' names both a factor and a parameter"),
         ({"parameter_priors": {}}, "a mapping from each parameter's name"),
         ({"parameter_priors": [2.0, 1.5]}, "a mapping from each parameter's name"),

@@ -362,12 +362,26 @@ class TestTheOverlayInEachBackend:
 
     def test_echarts_shades_the_grid_points_in_the_sweet_spot(self) -> None:
         """ECharts has no constraint contour: the cells the operation does not keep are drawn."""
-        shaded = self._chart("echarts")["echarts"]["series"][0]
+        option = self._chart("echarts")["echarts"]
+        shaded = option["series"][0]
         assert shaded["name"] == "Sweet spot"
         assert shaded["itemStyle"]["color"] == SWEET_SPOT_FILL
-        cells = {(x, y) for x, y, _ in shaded["data"]}
+        # Placed by index on the grid's categories, which are the grid's values written out.
+        x_values, y_values = (np.array(option[axis]["data"], dtype=float) for axis in ("xAxis", "yAxis"))
+        cells = {(x_values[round(x)], y_values[round(y)]) for x, y, _ in shaded["data"]}
         assert len(cells) == 25 * 24, "A at least 0: 25 grid values; B within 0.5 of 0: 24"
         assert all(x >= 0 and abs(y) <= 0.5 for x, y in cells)
+
+    def test_echarts_draws_each_response_s_limits_as_the_cells_they_pass_through(self) -> None:
+        """ECharts has no contour line: the cells nearest to each limit are drawn in the response's color."""
+        option = self._chart("echarts")["echarts"]
+        _, first, second = option["series"]
+        x_values, y_values = (np.array(option[axis]["data"], dtype=float) for axis in ("xAxis", "yAxis"))
+        assert [first["itemStyle"]["color"], second["itemStyle"]["color"]] == FACTOR_COLORS[:2]
+        assert {round(x_values[round(x)], 1) for x, _, _ in first["data"]} == {0.0}  # y1 = A, its limit at 0
+        assert {round(abs(y_values[round(y)]), 1) for _, y, _ in second["data"]} == {0.5}  # y2 = B, limits at -0.5, 0.5
+        assert option["legend"]["data"] == ["Sweet spot", "y1", "y2"]  # as in Plotly
+        assert "visualMap" not in option  # no grid is filled with colors
 
 
 # --------------------------------------------------------------------------- the runs on the 3D surface

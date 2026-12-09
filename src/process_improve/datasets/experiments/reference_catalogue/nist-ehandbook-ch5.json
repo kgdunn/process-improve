@@ -24671,8 +24671,8 @@
       "quote": "\\theta_{0.05} ... = 1 - 0.29 = 0.71"
      },
      "check": {
-      "manual": "Box and Draper's fraction of directions excluded by the confidence cone; no check computes it (0.71 verified while cataloguing: 1 - T_1(0.7753) = 0.7099)",
-      "cause": "library_gap"
+      "manual": "the next number, 0.71, written as 1 - 0.29; it is checked there",
+      "cause": "not_a_result"
      }
     },
     {
@@ -24686,8 +24686,12 @@
       "quote": "\\theta_{0.05} ... = 1 - 0.29 = 0.71"
      },
      "check": {
-      "manual": "Box and Draper's fraction of directions excluded by the confidence cone; no check computes it",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + I(x1**2)",
+      "key": "fraction_of_directions",
+      "complement": true,
+      "disagreement": "the page takes the coefficients' variance, 13.1145, from the fit with the curvature term (5 degrees of freedom) but F from 6 (F0.05,1,6 = 5.99); the library takes both from that fit, F(0.05; 1, 5) = 6.61, and excludes 0.688 of all directions (0.738 on the first-order fit, x1 + x2)",
+      "cause": "method"
      }
     },
     {
@@ -24716,8 +24720,8 @@
       "quote": "For k=2, 29% of 360o = 104.4o"
      },
      "check": {
-      "manual": "the cone's angle, 0.29 x 360 degrees; no check computes it",
-      "cause": "library_gap"
+      "manual": "twice the half-width, 2 x 52.2 degrees, which is checked next",
+      "cause": "not_a_result"
      }
     },
     {
@@ -24731,8 +24735,12 @@
       "quote": "within plus or minus 52.2o of the true steepest path"
      },
      "check": {
-      "manual": "half the cone's angle; no check computes it",
-      "cause": "library_gap"
+      "kind": "steepest_ascent_cone",
+      "model": "x1 + x2 + I(x1**2)",
+      "key": "angle_degrees",
+      "printed": "52.2",
+      "disagreement": "the page takes the coefficients' variance, 13.1145, from the fit with the curvature term (5 degrees of freedom) but F from 6 (F0.05,1,6 = 5.99); the library takes both from that fit, F(0.05; 1, 5) = 6.61, and gives 56.1 degrees (47.1 on the first-order fit, x1 + x2)",
+      "cause": "method"
      }
     },
     {

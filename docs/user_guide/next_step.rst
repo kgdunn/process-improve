@@ -40,6 +40,9 @@ study.
 
 With ``ranges_can_move=True`` the same runs give ``move_region`` instead: the slope at the
 edges is many times the noise, so four runs along the path of steepest ascent come first.
+How surely the runs fix that path's direction is the half-angle of its confidence cone:
+:func:`~process_improve.experiments.steepest_ascent_cone` gives it, with the fraction of all
+directions that the runs cannot rule out.
 
 The loop
 --------

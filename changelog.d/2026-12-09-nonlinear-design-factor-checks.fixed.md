@@ -1,0 +1,1 @@
+- `nonlinear_design` refuses a factor with `min_when_used`, which it ignored, and a factor named `n_runs`, whose settings the support points' column of runs overwrote.

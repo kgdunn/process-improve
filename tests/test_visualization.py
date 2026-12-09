@@ -1370,19 +1370,26 @@ class TestRegionShading:
         assert mask["itemStyle"] == {"color": CANNOT_RUN_FILL}
         x, y = _coded_grid(style["x_grid"], style["y_grid"])
         ruled_out = np.asarray(style["z_matrix"]).ravel() > 0
-        assert mask["data"] == [[a, b, 1] for a, b in zip(x[ruled_out], y[ruled_out], strict=True)]
+        # ECharts reads a number on a category axis as the category's index: the cells are placed by index.
+        index_of = (
+            {value: index for index, value in enumerate(style["x_grid"])},
+            {value: index for index, value in enumerate(style["y_grid"])},
+        )
+        expected = [[index_of[0][a], index_of[1][b], 1] for a, b in zip(x[ruled_out], y[ruled_out], strict=True)]
+        assert mask["data"] == expected
         assert len(response["data"]) == len(x)
 
     @pytest.mark.parametrize(
         ("operation", "excluded"),
         [
-            ("<=", [[1.0, 0.0, 1]]),
-            ("<", [[0.0, 0.0, 1], [1.0, 0.0, 1]]),
-            (">=", [[-1.0, 0.0, 1]]),
-            (">", [[-1.0, 0.0, 1], [0.0, 0.0, 1]]),
+            ("<=", [[2.0, 0.0, 1]]),
+            ("<", [[1.0, 0.0, 1], [2.0, 0.0, 1]]),
+            (">=", [[0.0, 0.0, 1]]),
+            (">", [[0.0, 0.0, 1], [1.0, 0.0, 1]]),
         ],
     )
     def test_echarts_masks_the_side_a_constraint_contour_excludes(self, operation: str, excluded: list) -> None:
+        """The cells are placed by their index on the grid (-1, 0, 1), as ECharts reads a category axis."""
         layer = LayerSpec(
             mark=MarkType.contour,
             data=[],

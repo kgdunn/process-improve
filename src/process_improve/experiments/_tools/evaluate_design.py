@@ -63,24 +63,17 @@ class EvaluateDesignInput(BaseModel):
             "factor name to coded value. Example: [{'A': -1, 'B': -1}, ...]"
         ),
     )
-    model: (
-        Literal[
-            "main_effects",
-            "interactions",
-            "quadratic",
-            "scheffe_linear",
-            "scheffe_quadratic",
-            "scheffe_special_cubic",
-            "scheffe_cubic",
-        ]
-        | None
-    ) = Field(
+    model: str | None = Field(
         None,
+        min_length=1,
         description=(
-            "Model type to evaluate against. 'main_effects' = main effects only, "
-            "'interactions' = main effects + 2-factor interactions (default), "
-            "'quadratic' = interactions + squared terms; the 'scheffe_*' models are for "
-            "mixture proportions (the default when a mixture region is given)."
+            "The model the design is judged for: 'main_effects', 'interactions' (main effects and two-factor "
+            "interactions; the default), 'quadratic' (interactions and squares), a Scheffe mixture model "
+            "('scheffe_linear', 'scheffe_quadratic', 'scheffe_special_cubic', 'scheffe_cubic'; the default when a "
+            "mixture region is given), or a formula over the design's columns, such as 'A + B + C + Block'. A "
+            "column named Block enters the model only when a formula names it, as a categorical factor; one named "
+            "RunOrder, only when a formula names it, as a linear trend. Otherwise both are left out, and for more "
+            "than one block a note says so and gives the formula that includes them."
         ),
     )
     metric: str | list[str] = Field(
@@ -115,7 +108,10 @@ class EvaluateDesignInput(BaseModel):
     )
     sigma: float | None = Field(
         None,
-        description="Estimated noise standard deviation.",
+        description=(
+            "Estimated noise standard deviation. Null: power and screening_power read effect_size in units of "
+            "sigma (sigma = 1), and estimation_efficiency gives the standard errors per unit sigma only."
+        ),
     )
     region: dict[str, Any] | Literal["cuboidal", "spherical"] | None = Field(
         None,
@@ -205,6 +201,10 @@ class EvaluateDesignInput(BaseModel):
         -> ``evaluate_design(design_matrix=[...],
                 metric="column_correlation", model="main_effects")``
 
+    # "My 2^3 was run in two blocks: what are the residual degrees of freedom with the blocks in the model?"
+        -> ``evaluate_design(design_matrix=[{"A":-1,"B":-1,"C":-1,"Block":2}, ...],
+                metric="degrees_of_freedom", model="A + B + C + Block")``
+
     # "What is the power to detect an effect of size 2 with noise SD of 1?"
         -> ``evaluate_design(design_matrix=[...],
                 metric="power", effect_size=2.0, sigma=1.0)``
@@ -214,9 +214,18 @@ class EvaluateDesignInput(BaseModel):
 def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
     """Evaluate design quality."""
     try:
+        from process_improve.experiments._formula import check_term_count  # noqa: PLC0415
+        from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
         from process_improve.experiments.evaluate import evaluate_design  # noqa: PLC0415
         from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
 
+        if spec.model is not None and spec.model not in {"main_effects", "interactions", "quadratic", *SCHEFFE_MODELS}:
+            if len(spec.model) > settings.max_formula_chars:
+                return {
+                    "error": f"model is a formula of {len(spec.model)} characters; the cap is "
+                    f"settings.max_formula_chars={settings.max_formula_chars}."
+                }
+            check_term_count(spec.model)  # evaluate_design checks that the formula is safe to build
         df = pd.DataFrame(spec.design_matrix)
         region = DesignRegion.from_dict(spec.region) if isinstance(spec.region, dict) else spec.region
         result = evaluate_design(

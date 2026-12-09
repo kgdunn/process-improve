@@ -302,19 +302,26 @@ def _dispatch_alias_optimal(
     **kwargs: Any,  # noqa: ANN401
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_alias import AliasOptions, alias_optimal_design  # noqa: PLC0415
-    from process_improve.experiments.designs_optimal import _floor_budget_at_model_size  # noqa: PLC0415
+    from process_improve.experiments.designs_optimal import (  # noqa: PLC0415
+        _floor_budget_at_model_size,
+        _OptimalRequest,
+        _prepare_prior_runs,
+        _settled_budget,
+    )
 
     if (kwargs.get("n_blocks") or 1) > 1:
         raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget = kwargs.get("budget")
-    if budget is None:
-        budget = _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
+    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
+    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
+        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+        budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
         alias_terms=kwargs.get("alias_terms"),
         min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
         candidates=kwargs.get("candidates"),
+        fixed_runs=None if fixed_runs is None else _prepare_prior_runs(fixed_runs, factors, budget),
     )
     return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
 
@@ -826,7 +833,11 @@ def _refuse_unused_arguments(
     """Raise when an argument is given to a design type that would silently ignore it."""
     takes_centers = _ADDS_CENTER_POINTS | _BUILDS_CENTER_POINTS | _OWN_CENTER_RUNS
     if n_center_points and design_type not in takes_centers:
-        hint = " Seed a center run with fixed_runs instead." if design_type in _OPTIMAL_FAMILIES else ""
+        hint = (
+            " Seed a center run with fixed_runs instead."
+            if design_type in {*_OPTIMAL_FAMILIES, "alias_optimal"}
+            else ""
+        )
         raise ValueError(
             f"design_type={design_type!r} does not add center points, so n_center_points={n_center_points} "
             f"cannot be honored; leave it unset or 0.{hint}"
@@ -1334,7 +1345,7 @@ def generate_design(  # noqa: PLR0913
     fixed_runs : pandas.DataFrame or None
         Runs to hold fixed while the optimizer fills the rest (design augmentation), for the
         optimal families only (``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``,
-        ``"g_optimal"``, ``"k_optimal"``). One row per
+        ``"g_optimal"``, ``"k_optimal"``) and ``"alias_optimal"``. One row per
         fixed run, one column per factor, in the same coding as the returned design: continuous
         factors in coded ``[-1, 1]`` units, categorical factors as level labels, and mixture
         components as proportions that sum to 1 (blends already made, to which an optimal
@@ -1409,12 +1420,12 @@ def generate_design(  # noqa: PLR0913
         larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
         ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
         for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
-        ``candidates`` and ``constraints`` are honored; blocks, ``fixed_runs`` and
+        ``candidates``, ``constraints`` and ``fixed_runs`` are honored; blocks and
         ``hard_to_change`` are refused.
     min_d_efficiency : float
         For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
-        a fraction of the D-optimal design's for the same model, runs and candidates
-        (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
+        a fraction of the D-optimal design's for the same model, runs, candidates and
+        ``fixed_runs`` (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
         fraction reached.
     theta : mapping of str to float, or None
         For ``design_type="maximum_entropy"`` and ``"imse"``, the correlation parameter of each
@@ -1704,7 +1715,7 @@ def _refuse_optimal_only_arguments(
 
     ``candidates``, ``fixed_runs`` and the arguments in ``plots`` (``hard_to_change``,
     ``very_hard_to_change`` and ``crossed``) are those arguments; an
-    alias-optimal design takes ``candidates`` too. ``one_types_arguments`` are the
+    alias-optimal design takes ``candidates`` and ``fixed_runs`` too. ``one_types_arguments`` are the
     potential terms, for the D-optimal design alone, the alias terms, for the
     alias-optimal one, and ``theta``, for the maximum entropy one. Only the optimal
     families build split-plot structure; any other design type would drop
@@ -1728,10 +1739,10 @@ def _refuse_optimal_only_arguments(
             f"candidates is only supported for the optimal design families ({families}); "
             f"got design_type={design_type!r}."
         )
-    if fixed_runs is not None and design_type not in _OPTIMAL_FAMILIES:
+    if fixed_runs is not None and design_type not in {*_OPTIMAL_FAMILIES, "alias_optimal"}:
         raise ValueError(
-            f"fixed_runs (design augmentation) is only supported for the optimal design families ({families}); "
-            f"got design_type={design_type!r}."
+            f"fixed_runs (design augmentation) is only supported for the optimal design families ({families}) "
+            f"and 'alias_optimal'; got design_type={design_type!r}."
         )
 
 

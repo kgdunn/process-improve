@@ -108,7 +108,7 @@ from process_improve.experiments.random_effects import expected_mean_squares
 from process_improve.experiments.random_effects import fixed_columns as _fixed_columns
 from process_improve.experiments.run_order import run_order_trends
 from process_improve.experiments.separating import constraint_through_cuts
-from process_improve.experiments.sequential import steepest_path
+from process_improve.experiments.sequential import steepest_ascent_cone, steepest_path
 from process_improve.experiments.surface_checks import fit_canonical_form
 from process_improve.experiments.three_level_components import interaction_components
 from process_improve.experiments.trade_off import minimum_aberration_generators
@@ -1006,6 +1006,15 @@ def _steepest_path(out: dict, check: dict, experiment: dict) -> float:
     return setting - steps[0][units][check["key"]] if check.get("from_centre") else setting
 
 
+def _steepest_ascent_cone(out: dict, check: dict, experiment: dict) -> float:
+    """Return ``check["key"]`` of the library's confidence cone for the direction of steepest ascent.
+
+    The cone is over ``check["factors"]``, by default every factor of the model, as Box and Draper first
+    draw it over three of five.
+    """
+    return steepest_ascent_cone({**out, **_response_model(out, experiment)}, check.get("factors"))[check["key"]]
+
+
 def _mean_squares(out: dict, check: dict, _experiment: dict) -> float:
     """Return a linear combination of the library's mean squares, or Satterthwaite's ratio of two of them.
 
@@ -1409,6 +1418,7 @@ _FIT_KINDS: dict[str, Callable[[dict, dict, dict], float]] = {
     "optimum": _optimum,
     "box_cox": _box_cox,
     "steepest_path": _steepest_path,
+    "steepest_ascent_cone": _steepest_ascent_cone,
     "transmitted_variance": _transmitted_variance,
     "mean_squares": _mean_squares,
     "split_plot": _split_plot,
