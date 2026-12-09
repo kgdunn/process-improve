@@ -48,6 +48,7 @@ and fast enough to recompute on each edit of 8 limits on 8 factors.
 from __future__ import annotations
 
 import ast
+import itertools
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -65,6 +66,7 @@ from process_improve.experiments._polytope_quadrature import box_rule, polytope_
 from process_improve.experiments._region_geometry import (
     box_share,
     box_vertices,
+    cells_meeting,
     clip_square,
     convex_polygon,
     points_inside,
@@ -111,6 +113,10 @@ _COUNTED_STEP = 1e-4
 #: cannot settle in that time (many factors held near their minimums, under a limit no set of them meets) is
 #: judged as before: from a sample of its pieces, or as if it had no gaps; a faster exact search would remove it.
 _PIECES_SECONDS = 5.0
+#: Most pieces of a box with gaps (one per set of its factors with a ``min_when_used`` left out) whose vertices
+#: are listed: 8 such factors. shortcut: with more, vertices() refuses and the shadow is sampled without the pieces;
+#: listing only the pieces that hold a setting would raise it.
+_MOST_PIECES = 2**8
 #: ``scipy.optimize.linprog`` status of a problem with no feasible point.
 _INFEASIBLE = 2
 #: Most rows :meth:`DesignRegion.support_frame` lists.
@@ -392,6 +398,11 @@ class DesignRegion:
         for fails, clause in self._conditional_failures(x, tol):
             ok &= ~(fails & self.rules.applies(levels)[:, clause])
         return ok
+
+    def _in_gap(self, x: np.ndarray) -> np.ndarray:
+        """Return, per point, whether it sets some factor between 0 and its ``min_when_used``."""
+        traces = [trace for _name, trace in self._traces(x, _TOL)]
+        return np.any(traces, axis=0) if traces else np.zeros(len(x), dtype=bool)
 
     def _traces(self, x: np.ndarray, tol: float) -> list[tuple[str, np.ndarray]]:
         """Return, per factor with a ``min_when_used``, its name and where ``x`` sets it between 0 and that minimum."""
@@ -961,6 +972,56 @@ class DesignRegion:
                 self._cache["vertices"], self._cache["too_many"] = None, str(err)
         return self._cache["vertices"]
 
+    def _pieces_coded(self) -> list[np.ndarray] | None:
+        """Return the vertices of each piece of a box with gaps that holds a setting, in coded units (cached).
+
+        In each piece every factor with a ``min_when_used`` is either left out (held at its zero, coded -1) or at
+        that minimum or above, so each piece is a polytope. None when the pieces or their vertices are too many.
+        """
+        if "pieces" not in self._cache:
+            n_gaps = len(self._gaps)
+            self._cache["pieces"] = None
+            if 2**n_gaps > _MOST_PIECES:
+                self._cache["too_many"] = (
+                    f"The region has {n_gaps} factors that can be left out, so {2**n_gaps} pieces; vertices are "
+                    f"listed for up to {_MOST_PIECES}."
+                )
+                return None
+            try:
+                listed = [self._piece_vertices(used) for used in itertools.product((False, True), repeat=n_gaps)]
+            except ValueError as err:
+                self._cache["too_many"] = str(err)
+                return None
+            self._cache["pieces"] = [vertices for vertices in listed if len(vertices)]
+        return self._cache["pieces"]
+
+    def _piece_vertices(self, used: tuple[bool, ...]) -> np.ndarray:
+        """Return the vertices of the piece that uses the gaps' factors ``used`` marks, in coded units.
+
+        A factor left out is fixed, so the piece is cut from a box of fewer factors: the work is that of its own
+        dimension, not of all the factors.
+        """
+        rows, k = self._linear(), len(self.names)
+        low, high = np.full(k, -1.0), np.ones(k)
+        for (j, minimum), in_use in zip(self._gaps, used, strict=True):
+            low[j], high[j] = (minimum, 1.0) if in_use else (-1.0, -1.0)
+        free = np.flatnonzero(high > low)
+        centre, half = (low + high) / 2.0, (high - low) / 2.0
+        a = rows.a[:, free] * half[free]  # x = centre + half * u, with u from -1 to 1 on each free factor
+        b = rows.b - rows.a @ np.where(high > low, centre, low)
+        size = np.linalg.norm(a, axis=1)
+        flat = size <= _SNAP  # a row on the fixed factors alone: met by every point, or by none
+        keep = ~flat | (b < -_TOL)  # one met by none stays as a zero row that no point meets
+        scale = np.where(flat, 1.0, size)
+        unit = box_vertices(
+            np.where(flat[:, None], 0.0, a / scale[:, None])[keep], np.where(flat, -1.0, b / scale)[keep]
+        )
+        vertices = np.tile(low, (len(unit), 1))
+        vertices[:, free] = np.where(
+            unit == -1.0, low[free], np.where(unit == 1.0, high[free], centre[free] + half[free] * unit)
+        )
+        return vertices
+
     def _unit_sample(self, n_samples: int) -> np.ndarray:
         """Return ``n_samples`` unscrambled Sobol points, moved to their cells' midpoints, in coded units."""
         k = len(self.names)
@@ -981,9 +1042,12 @@ class DesignRegion:
         """
         if "cloud" not in self._cache:
             parts = [self._unit_sample(_N_SAMPLES)]
-            vertices = self._vertices_coded()
-            if vertices is not None and len(vertices):
-                parts += [vertices, points_inside(vertices, _N_INSIDE)]
+            pieces = self._pieces_coded() if self._gaps and self.kind == "box" and self._sets is None else None
+            # A piece that leaves a factor out is flat, so no point of the box's sample lies in it.
+            listed = pieces if pieces is not None else [self._vertices_coded()]
+            for vertices in listed:
+                if vertices is not None and len(vertices):
+                    parts += [vertices, points_inside(vertices, max(_N_INSIDE // len(listed), 2**6))]
             self._cache["cloud"] = np.vstack(parts)
         return self._cache["cloud"]
 
@@ -1043,7 +1107,7 @@ class DesignRegion:
         return point
 
     def volume_fraction(self, n_samples: int = 2**14) -> float:
-        """Return the fraction of the factor box that the constraints leave: 1 without constraints, 0 when empty.
+        """Return the fraction of the factor box the constraints and gaps leave: 1 without either, 0 when empty.
 
         With straight constraints only, the fraction is exact, to rounding. The factors are
         split into the groups the constraints tie together (a factor no constraint names
@@ -1075,6 +1139,11 @@ class DesignRegion:
         points are fixed, so the result is the same on every run and on every platform; with
         the default ``2**14`` points it is within about 0.005 of the exact fraction for the
         regions of a few factors that limits describe.
+
+        A factor with a ``min_when_used`` is 0 or at least that minimum. A setting that leaves it
+        out lies on a face of the box, which has no volume, so the fraction is that of the
+        settings with every such factor at its minimum or above (#1259): 0.4 for a factor from 0
+        to 10 used at 6 or more, and no constraints.
 
         For a mixture region the fraction is of the blends the components' ranges allow (the
         whole simplex when every range is 0 to 1), and it is exact: a mixture's constraints
@@ -1110,7 +1179,7 @@ class DesignRegion:
         """
         if n_samples < 1:
             raise ValueError(f"n_samples must be at least 1; got {n_samples}.")
-        if not self.constraints:
+        if not self.constraints and (not self._gaps or self.kind == "mixture"):
             return 1.0
         if self.rules is not None or self.counts:
             self._require_box("volume_fraction")
@@ -1123,9 +1192,9 @@ class DesignRegion:
             return share
         sample = self._unit_sample(n_samples)
         allowed = self._sample_allowed() if n_samples == _N_SAMPLES else self.feasible(sample)
-        rows = self._linear()
+        a, b = self._share_rows()
         straight = self._straight_share()
-        inside = np.all(sample @ rows.a.T <= rows.b + _TOL, axis=1)
+        inside = np.all(sample @ a.T <= b + _TOL, axis=1)
         if straight is None:
             return float(np.mean(allowed))
         if inside.any():
@@ -1143,7 +1212,11 @@ class DesignRegion:
         vertices are too many to list, it has no volume, or the region has more than five
         factors.
         """
-        vertices = self._vertices_coded()
+        a, b = self._share_rows()
+        try:
+            vertices = box_vertices(a, b) if self._gaps else self._vertices_coded()
+        except ValueError:  # too many to list
+            vertices = None
         points = None if vertices is None else uniform_points_inside(vertices, n_samples)
         return None if points is None else float(np.mean(self.feasible(points)))
 
@@ -1177,15 +1250,27 @@ class DesignRegion:
         if "integrated_share" not in self._cache:
             rows, probe = self._linear(), self._unit_sample(_PROBE_POINTS)
             curved = [(g, columns_named(g, probe)) for g in rows.nonlinear]
-            self._cache["integrated_share"] = curved_share(rows.a, rows.b, curved)
+            self._cache["integrated_share"] = curved_share(*self._share_rows(), curved)
         return self._cache["integrated_share"]
 
     def _straight_share(self) -> float | None:
         """Return the exact fraction of the box its straight constraints leave, or None when not had fast (cached)."""
         if "straight_share" not in self._cache:
-            rows = self._linear()
-            self._cache["straight_share"] = box_share(rows.a, rows.b)
+            self._cache["straight_share"] = box_share(*self._share_rows())
         return self._cache["straight_share"]
+
+    def _share_rows(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return the affine rows whose region has the volume of the box region: every gap's factor in use.
+
+        A piece that leaves a factor out holds it at its zero, so it has no volume: the region's volume is that of
+        the piece in which every factor with a ``min_when_used`` is at that minimum or above.
+        """
+        rows = self._linear()
+        if not self._gaps or self.kind != "box":
+            return rows.a, rows.b
+        used = np.zeros((len(self._gaps), len(self.names)))
+        used[np.arange(len(self._gaps)), [j for j, _minimum in self._gaps]] = -1.0
+        return np.vstack([rows.a, used]), np.concatenate([rows.b, [-minimum for _j, minimum in self._gaps]])
 
     def _sample_allowed(self) -> np.ndarray:
         """Return whether each point of the default Sobol sample is allowed (cached)."""
@@ -1225,6 +1310,7 @@ class DesignRegion:
         allowed = self._unit_sample(_N_SAMPLES)[self._sample_allowed()]
         if not len(allowed):
             allowed = self._cloud_allowed()
+            allowed = allowed[~self._in_gap(allowed)]
         if not len(allowed):
             return None
         middle = allowed.mean(axis=0)
@@ -1594,6 +1680,10 @@ class DesignRegion:
         grows with the number of vertices rather than with the ways of choosing ``k``
         boundaries.
 
+        A factor with a ``min_when_used`` is 0 or at least that minimum, so the region is in
+        pieces: in each, every such factor is either left out or at its minimum or above. The
+        vertices are those of every piece (#1259), and none lies in a gap.
+
         Returns
         -------
         np.ndarray
@@ -1610,14 +1700,20 @@ class DesignRegion:
         ------
         ValueError
             For a mixture region, a region with a curved constraint, or a region with
-            too many vertices to list (more than 65536).
+            too many vertices to list (more than 65536), or too many pieces (more than
+            8 factors with a ``min_when_used``).
         """
         self._require_box("vertices")
         rows = self._linear()
         if rows.nonlinear:
             curved = sorted({self.constraints[i].expression for i in rows.nonlinear_limit})
             raise ValueError(f"The region has curved constraints {curved}, so it has no vertices to list.")
-        vertices = self._vertices_coded()
+        if self._gaps:
+            pieces = self._pieces_coded()
+            listed = None if pieces is None else [np.empty((0, len(self.names))), *pieces]
+            vertices = None if listed is None else np.unique(np.vstack(listed), axis=0)
+        else:
+            vertices = self._vertices_coded()
         if vertices is None:
             raise ValueError(self._cache["too_many"])
         return self._actual(vertices)
@@ -1628,8 +1724,11 @@ class DesignRegion:
         A pair ``(x, y)`` is in the shadow when at least one setting of the other factors
         makes it allowed: the region seen from above, along the other factors' axes. For
         a region whose constraints are all linear the shadow is exact: the convex hull of
-        the vertices' projections. Otherwise it is a mask of 40 by 40 cells, each marked
-        where an allowed point falls, among those :meth:`is_empty` searches with.
+        the vertices' projections. With a factor that has a ``min_when_used`` the region is
+        in pieces (see :meth:`vertices`), whose shadows together need not be convex: the
+        shadow is then a mask of 40 by 40 cells, each marked where the shadow of a piece
+        meets it. With a curved constraint, it is a mask of cells each marked where an
+        allowed point falls, among those :meth:`is_empty` searches with.
 
         Parameters
         ----------
@@ -1654,18 +1753,28 @@ class DesignRegion:
         """
         self._require_box("shadow")
         ix, iy = self._columns(x, y)
-        vertices = None if self._linear().nonlinear else self._vertices_coded()
+        # The pieces of a region with gaps cast shadows whose union need not be convex.
+        vertices = None if self._linear().nonlinear or self._gaps else self._vertices_coded()
         if vertices is None:
             return self._shadow_mask(ix, iy)
         corners = convex_polygon(vertices[:, [ix, iy]])
         return {"kind": "polygon", "points": self._actual(corners, [ix, iy]).tolist()}
 
     def _shadow_mask(self, ix: int, iy: int) -> dict[str, Any]:
-        """Return the shadow on columns ``ix``, ``iy`` as a mask of cells holding an allowed point of the cloud."""
-        allowed = self._cloud_allowed()
-        cells = np.clip(np.floor((allowed[:, [ix, iy]] + 1.0) / 2.0 * _SHADOW_CELLS), 0, _SHADOW_CELLS - 1).astype(int)
+        """Return the shadow on columns ``ix``, ``iy`` as a mask of cells.
+
+        With straight limits and gaps, a cell is marked when the shadow of a piece meets it; otherwise when it holds
+        an allowed point of the cloud.
+        """
+        pieces = None if self._linear().nonlinear else self._pieces_coded()
         z = np.zeros((_SHADOW_CELLS, _SHADOW_CELLS), dtype=int)
-        z[cells[:, 1], cells[:, 0]] = 1
+        for vertices in pieces or []:
+            z |= cells_meeting(convex_polygon(vertices[:, [ix, iy]]), _SHADOW_CELLS)
+        if pieces is None:
+            allowed = self._cloud_allowed()
+            allowed = allowed[~self._in_gap(allowed)]
+            cells = np.clip(np.floor((allowed[:, [ix, iy]] + 1.0) / 2.0 * _SHADOW_CELLS), 0, _SHADOW_CELLS - 1)
+            z[cells[:, 1].astype(int), cells[:, 0].astype(int)] = 1
         centres = -1.0 + (2.0 * np.arange(_SHADOW_CELLS) + 1.0) / _SHADOW_CELLS
         return {
             "kind": "mask",
@@ -1679,7 +1788,9 @@ class DesignRegion:
 
         For linear constraints this is exact: the ``x``-``y`` rectangle of the two
         factors' ranges, clipped by each constraint's half-plane at the held values
-        (Sutherland-Hodgman). With a curved constraint it is a mask on a 61 by 61 grid
+        (Sutherland-Hodgman); nothing when a held factor is between 0 and its
+        ``min_when_used``. With a curved constraint, or when ``x`` or ``y`` has a
+        ``min_when_used`` (the slice is then in two parts), it is a mask on a 61 by 61 grid
         over the rectangle.
 
         Parameters
@@ -1711,13 +1822,17 @@ class DesignRegion:
         ix, iy = self._columns(x, y)
         point = self._coded_point(at, (ix, iy))
         rows = self._linear()
-        if rows.nonlinear:
+        # Across a factor's gap the slice is in two parts; with the gaps' factors held, it is one polygon.
+        if rows.nonlinear or any(j in (ix, iy) for j, _minimum in self._gaps):
             grid = np.linspace(-1.0, 1.0, _SLICE_POINTS)
             xs, ys = self._actual(grid, [ix] * _SLICE_POINTS), self._actual(grid, [iy] * _SLICE_POINTS)
             allowed = self.slice_slack(x, y, xs[None, :], ys[:, None], self._at_actual(point)) <= 0
+            coded = np.tile(point, (_SLICE_POINTS**2, 1))
+            coded[:, ix], coded[:, iy] = np.tile(grid, _SLICE_POINTS), np.repeat(grid, _SLICE_POINTS)
+            allowed &= ~self._in_gap(coded).reshape(allowed.shape)
             return {"kind": "mask", "x": xs.tolist(), "y": ys.tolist(), "z": allowed.astype(int).tolist()}
         others = [j for j in range(len(self.names)) if j not in (ix, iy)]
-        if np.any(np.abs(point[others]) > 1.0 + _TOL):
+        if np.any(np.abs(point[others]) > 1.0 + _TOL) or self._in_gap(point[None, :])[0]:
             return {"kind": "polygon", "points": []}
         half_planes = []
         for a_row, b_val in zip(rows.a, rows.b, strict=True):
