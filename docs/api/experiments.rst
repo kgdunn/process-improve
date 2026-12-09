@@ -29,6 +29,12 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_split_plot
    :members: split_plot_design, SplitPlotOptions, strip_plot_design, StripPlotLayout, StripPlotOptions, split_split_plot_design, SplitSplitPlotLayout, SplitSplitPlotOptions, CRITERIA
 
+.. automodule:: process_improve.experiments.run_order
+   :members: trend_robust_run_order, run_order_trends, time_trends, cost_aware_run_order, MAX_COSTED_RUNS
+
+.. automodule:: process_improve.experiments.designs_cost_aware
+   :members: cost_aware_design
+
 .. automodule:: process_improve.experiments.designs_covariates
    :members: covariate_design, CovariateOptions
 
@@ -157,6 +163,9 @@ Designed Experiments
 
 .. automodule:: process_improve.experiments.variance_dispersion
    :members: variance_dispersion
+
+.. automodule:: process_improve.experiments.design_bias
+   :members: region_moments, design_moments, integrated_bias, lack_of_fit_detectability
 
 .. automodule:: process_improve.experiments.true_process
    :members:

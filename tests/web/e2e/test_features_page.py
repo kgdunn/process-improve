@@ -246,6 +246,7 @@ def test_the_page_s_links_go_to_the_app_and_its_other_pages(context, site):
         "catalog/reproduced/",
         "map/",
         "mva/",
+        "review/",
     ]
     assert len(inside) - len(pages) >= 5, "and a request for each design the app does not make yet"
     outside = page.locator("#features a[href^='http']")

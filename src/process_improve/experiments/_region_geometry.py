@@ -422,6 +422,46 @@ def convex_polygon(points: np.ndarray) -> np.ndarray:
     return np.roll(ring, -first, axis=0)
 
 
+def cells_meeting(corners: np.ndarray, n_cells: int) -> np.ndarray:
+    """Return which cells of an ``n_cells`` by ``n_cells`` grid on ``[-1, 1]^2`` a convex polygon meets.
+
+    A cell holds its lower edges and not its upper ones (the last cell holds its upper edge too), as
+    a point falls in one cell only; the polygon holds its edges, and may be a segment or a point. By the
+    separating axis theorem the two meet unless they lie apart along an axis or along the normal of
+    one of the polygon's edges.
+
+    Parameters
+    ----------
+    corners : np.ndarray
+        The polygon ``(m, 2)``, as :func:`convex_polygon` returns it.
+    n_cells : int
+        Cells along each axis.
+
+    Returns
+    -------
+    np.ndarray
+        Booleans ``(n_cells, n_cells)``, ``[i, j]`` for the ``i``-th cell along the second axis and the
+        ``j``-th along the first; all False for no corners.
+    """
+    if not len(corners):
+        return np.zeros((n_cells, n_cells), dtype=bool)
+    edges = np.linspace(-1.0, 1.0, n_cells + 1)
+    # Each cell, closed, moved down by TOL: it holds its lower edges and not its upper ones (the last its upper too).
+    low, high = edges[:-1] - TOL, np.append(edges[1:-1] - TOL, 1.0 + TOL)
+    x, y = corners[:, 0], corners[:, 1]
+    meets = ((y.max() >= low) & (y.min() <= high))[:, None] & ((x.max() >= low) & (x.min() <= high))[None, :]
+    centres, halves = (low + high) / 2.0, (high - low) / 2.0
+    for start, end in zip(corners, np.roll(corners, -1, axis=0), strict=True):
+        normal = np.array([end[1] - start[1], start[0] - end[0]])
+        if not normal.any():
+            continue
+        values = corners @ normal
+        at_centre = normal[0] * centres[None, :] + normal[1] * centres[:, None]
+        reach = abs(normal[0]) * halves[None, :] + abs(normal[1]) * halves[:, None]
+        meets &= (at_centre + reach >= values.min()) & (at_centre - reach <= values.max())
+    return meets
+
+
 def _without_straight_corners(ring: np.ndarray) -> np.ndarray:
     """Return a hull's corners without those where it turns by less than ``1e-9`` (a point on an edge).
 

@@ -36,6 +36,7 @@ import hashlib
 import html
 import http.server
 import importlib.util
+import inspect
 import itertools
 import json
 import math
@@ -50,7 +51,7 @@ import zipfile
 from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -179,6 +180,16 @@ APP_FILES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
+    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its examples and the
+    # reviewer's instructions beside it (write_review).
+    "review/index.html",
+    "review/review.css",
+    "review/app.js",
+    "review/counts.js",
+    "review/own.js",
+    "review/steps.js",
+    "review/worker.js",
+    "review/bootstrap.py",
 )
 
 
@@ -396,11 +407,11 @@ def committed_at(sha: str | None) -> str | None:
 
 
 @functools.cache
-def load_bootstrap() -> ModuleType:
-    """Load ``web/bootstrap.py`` from its file, as ``web/worker.js`` loads it into Pyodide."""
-    spec = importlib.util.spec_from_file_location("web_bootstrap", WEB_SRC / "bootstrap.py")
+def load_bootstrap(file: str = "bootstrap.py") -> ModuleType:
+    """Load a page's Python from its file under ``web/``, as the page's worker loads it into Pyodide."""
+    spec = importlib.util.spec_from_file_location(f"web_{Path(file).parent.name}_bootstrap", WEB_SRC / file)
     if spec is None or spec.loader is None:
-        raise SystemExit("web/bootstrap.py could not be loaded")
+        raise SystemExit(f"web/{file} could not be loaded")
     bootstrap = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bootstrap)
     return bootstrap
@@ -465,6 +476,81 @@ def worked_example() -> dict[str, Any]:
 
 
 #: The book's examples that the page opens by name: ``?book=<name>`` opens ``book/<name>.json``, built from each.
+#: The reviewer's worked examples, which the review page shows: each folder holds a made-up report, the review of it
+#: and the record of the review's tool calls.
+REVIEW_EXAMPLES = ROOT / "skills" / "doe-reviewer" / "examples"
+
+
+def review_examples() -> dict[str, Any]:
+    """Return what the review page shows: each tool's short line, and each worked example as it was stored.
+
+    An example is a made-up report, the review of it, the record of the review's calls, the link that opens its
+    runs in Factorial, and the review drawn as a page with the Python code that reproduces it. The page is drawn
+    here by ``web/review/bootstrap.py``, which also draws a review made in the browser: so a stored review opens at
+    once, no language model reads its report again, and Python does not start. The examples come in the order of
+    what they review: a plan, a set of results, a finished analysis.
+    """
+    from process_improve.review import link as review_link  # noqa: PLC0415 - the docs environment has it
+    from process_improve.review.schema import State  # noqa: PLC0415
+
+    glue = load_bootstrap("review/bootstrap.py")
+
+    def ask(fn: str, request: dict[str, Any]) -> dict[str, Any]:
+        reply = json.loads(getattr(glue, fn)(json.dumps(request)))
+        if not reply.pop("ok"):
+            raise SystemExit(f"{fn} failed on the review page's examples: {reply['error']}")
+        return reply
+
+    examples = []
+    for folder in sorted(path.parent for path in REVIEW_EXAMPLES.glob("*/review.json")):
+        review = json.loads((folder / "review.json").read_text(encoding="utf-8"))
+        lines = (folder / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        calls = glue._clean([json.loads(line) for line in lines if line.strip()])  # as the page holds a call it made
+        link, said = review_link.link(review, calls, ROOT)
+        if link is None:
+            raise SystemExit(f"The review page's example {folder.name} has no link: {said}")
+        document = (folder / "report.md").read_text(encoding="utf-8")
+        asked = {"review": review, "calls": calls, "document": document, "link": link, "said": said}
+        examples.append({"name": folder.name, **asked, "stored": ask("api_report", asked)})
+    order = get_args(State)
+    examples.sort(key=lambda example: order.index(example["review"]["reading"]["state"]))
+    return {"tools": ask("api_tools", {})["tools"], "code": tool_code(), "examples": examples}
+
+
+def tool_code() -> dict[str, Any]:
+    """Say where each tool's code is: the commit this build is of, and each tool's file and first line.
+
+    The review page links a tool's name to it, so a reader opens the code that ran, and not what the branch holds
+    later. A tool whose code is outside this checkout (the package installed from a wheel) gets no link.
+    """
+    from process_improve import tool_spec  # noqa: PLC0415 - the docs environment has it
+
+    tool_spec.get_tool_specs()  # the tools register themselves when they are first asked for
+    found = {}
+    for name, tool in sorted(tool_spec._TOOL_REGISTRY.items()):  # the registry holds the functions themselves
+        function = inspect.unwrap(tool)
+        path = Path(inspect.getsourcefile(function) or "").resolve()
+        if path.is_relative_to(ROOT):
+            found[name] = f"{path.relative_to(ROOT).as_posix()}#L{inspect.getsourcelines(function)[1]}"
+    return {"commit": commit(), "tools": found}
+
+
+def write_review(out_dir: Path) -> None:
+    """Write ``review/examples.json``, which the review page opens, and ``review/reviewer.json``.
+
+    The second is what the server gives the language model that reviews a reader's own report
+    (``deploy/factorial/review_relay.py``): the instructions, each tool's line and a review's fixed words. It is
+    written at the build, from the package the page runs, so the model is told of the tools the browser has.
+    """
+    from process_improve.review import brief  # noqa: PLC0415 - the docs environment has it
+
+    folder = out_dir / "review"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, holds in {"examples.json": review_examples(), "reviewer.json": brief()}.items():
+        stored = json.dumps(holds, separators=(",", ":"), allow_nan=False)
+        (folder / name).write_text(stored + "\n", encoding="utf-8")
+
+
 BOOK_EXAMPLES = WEB_SRC / "book-examples.json"
 #: Examples from published sources other than the book, each with its citation: ``?example=<name>``
 #: opens one from the same ``book/`` folder and index as the book's.
@@ -2268,6 +2354,7 @@ def assemble(out_dir: Path, dist: Path = ROOT / "dist" / "web", *, service_worke
     write_book(out_dir)
     write_catalog(out_dir)
     write_reproduction(out_dir)
+    write_review(out_dir)
     (out_dir / "demo.json").write_text(json.dumps(worked_example(), separators=(",", ":")) + "\n", encoding="utf-8")
     return wheel.name
 

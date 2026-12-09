@@ -86,6 +86,11 @@ BUDGET: dict[str, int] = {
     # `resolve_loop_settings`, taking `fit` under PLR0912.
     # 15: #1574, with C901 above.
     "PLR0912": 15,
+    # 55: #1372 adds `cost_aware_design`, the public entry point that chooses a design and its run order
+    # within a budget. Its eight arguments are the factors, the costs of changes, the budget and five
+    # keyword-only settings, each a separate input, as `cost_aware_run_order`'s are: the cost of a run, a
+    # fixed number of runs, the model, the variance ratio and the seed. Its private helpers stay under
+    # every threshold.
     # 54: #1649 gives `choice_design`, `choice_d_error` and `choice_analysis` the same two
     # settings of the model, `interactions` and `opt_out`: each changes the part-worths
     # estimated, so the design, its D-error and the fit must agree on them. Their private
@@ -142,10 +147,10 @@ BUDGET: dict[str, int] = {
     # (segments, scope), the same kind of first-class option as
     # `select_n_components`' own. The width stops there: the function forms forward
     # `**kwargs`, and the implementation takes a settings dataclass, so the
-    # signature is written once. 55: `choice_mixed_logit` takes the model arguments of
+    # signature is written once. 56: `choice_mixed_logit` takes the model arguments of
     # `choice_analysis` (`interactions`, `opt_out`) and its own `correlated`, so its width is
     # inherited rather than invented.
-    "PLR0913": 55,
+    "PLR0913": 56,
     # 25: #1105 moved batch_dtw's resampling onto the common time axis into a helper
     # DTWAligner shares, taking batch_dtw under PLR0915.
     # 26: TPLS.diagnose went under PLR0915, in #1028 (scores and deflation written over

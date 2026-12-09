@@ -1,0 +1,551 @@
+{
+ "schema_version": "0.2",
+ "title": "Seal strength of a heat-sealed pouch",
+ "summary": "The design is sound and most numbers reproduce. Two conclusions do not follow from the data: the effects of temperature and dwell time do not simply add, and the centre runs do not agree with the factorial runs. Because the centre runs were all made last, the data cannot say whether that is curvature or drift.",
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "changes_conclusion",
+   "title": "Temperature and dwell time do not act independently",
+   "detail": "The interaction of temperature and dwell is 2.90 N, nearly half the temperature effect, and it is significant in the model the document fitted. Raising dwell time adds about 1 N at 140 °C and about 7 N at 160 °C.",
+   "evidence": [
+    "C4",
+    "model",
+    "T2"
+   ],
+   "consequence": "Conclusion 1 is wrong as written. The best settings are right, but a prediction from main effects alone is too low at the best corner and too high at the others.",
+   "action": "Keep the interaction in the model, and state the effect of dwell time at each temperature."
+  },
+  {
+   "id": "F2",
+   "severity": "changes_conclusion",
+   "title": "The centre runs do not agree with the factorial runs",
+   "detail": "The centre runs average 21.6 N and the factorial runs 20.0 N. The document calls these close. Against the spread of the four centre runs, a difference of 1.6 N is far from chance.",
+   "evidence": [
+    "curvature",
+    "C6",
+    "C7",
+    "T4"
+   ],
+   "consequence": "The response is not linear over this region, or something changed before the centre runs. Conclusion 3, that no further runs are needed, does not hold.",
+   "action": "Do not predict inside the region from the linear model. Make the runs of finding F3 first."
+  },
+  {
+   "id": "F3",
+   "severity": "limits_conclusion",
+   "title": "The run order was not randomized, so curvature and drift cannot be told apart",
+   "detail": "The runs were made in the listed order, and the four centre runs came last. A machine that warmed up over the afternoon would raise the centre runs in the same way as curvature does.",
+   "evidence": [
+    "randomization",
+    "residuals",
+    "T3"
+   ],
+   "consequence": "The size of the curvature in finding F2 is not known, and the factorial effects may hold some drift as well.",
+   "action": "Repeat two centre runs and four of the corners in a random order, and compare them with the first results."
+  },
+  {
+   "id": "F4",
+   "severity": "presentation",
+   "title": "The temperature effect is misprinted",
+   "detail": "The results table gives 6.60 N for temperature. The printed runs give 6.00 N. The other three effects are right.",
+   "evidence": [
+    "C1"
+   ],
+   "consequence": "No conclusion changes: temperature is the largest effect either way.",
+   "action": "Correct the table to 6.00 N."
+  }
+ ],
+ "reading": {
+  "objective": "Find the sealing conditions that give the strongest seal, and decide whether pressure can stay at its low setting.",
+  "state": "analysis_done",
+  "factors": [
+   {
+    "name": "Temperature",
+    "kind": "numeric",
+    "low": "140",
+    "high": "160",
+    "units": "°C"
+   },
+   {
+    "name": "Pressure",
+    "kind": "numeric",
+    "low": "2",
+    "high": "4",
+    "units": "bar"
+   },
+   {
+    "name": "Dwell",
+    "kind": "numeric",
+    "low": "0.5",
+    "high": "1.5",
+    "units": "s"
+   }
+  ],
+  "responses": [
+   {
+    "name": "Strength",
+    "units": "N per 15 mm",
+    "goal": "maximize"
+   }
+  ],
+  "design_stated": {
+   "text": "The design is a 2^3 factorial with four centre runs, 12 runs in all.",
+   "page": 1
+  },
+  "design_found": "A two-level full factorial in three factors, 8 runs, with 4 centre runs; not blocked; made in standard order with the centre runs last.",
+  "datasets": [
+   {
+    "id": "D1",
+    "origin": "printed",
+    "where": {
+     "text": "Table 2. Runs and results",
+     "page": 1
+    },
+    "columns": [
+     "Run",
+     "Temperature",
+     "Pressure",
+     "Dwell",
+     "Strength"
+    ],
+    "rows": [
+     [
+      1,
+      140,
+      2,
+      0.5,
+      16.3
+     ],
+     [
+      2,
+      160,
+      2,
+      0.5,
+      19.6
+     ],
+     [
+      3,
+      140,
+      4,
+      0.5,
+      16.5
+     ],
+     [
+      4,
+      160,
+      4,
+      0.5,
+      19.4
+     ],
+     [
+      5,
+      140,
+      2,
+      1.5,
+      17.3
+     ],
+     [
+      6,
+      160,
+      2,
+      1.5,
+      25.9
+     ],
+     [
+      7,
+      140,
+      4,
+      1.5,
+      17.8
+     ],
+     [
+      8,
+      160,
+      4,
+      1.5,
+      27.0
+     ],
+     [
+      9,
+      150,
+      3,
+      1.0,
+      21.4
+     ],
+     [
+      10,
+      150,
+      3,
+      1.0,
+      21.4
+     ],
+     [
+      11,
+      150,
+      3,
+      1.0,
+      21.8
+     ],
+     [
+      12,
+      150,
+      3,
+      1.0,
+      21.7
+     ]
+    ],
+    "anchors": [
+     {
+      "column": "Strength",
+      "statistic": "mean",
+      "value": 20.51,
+      "stated": {
+       "text": "The mean of the 12 runs is 20.51 N.",
+       "page": 1
+      }
+     },
+     {
+      "column": "Strength",
+      "statistic": "max",
+      "value": 27.0,
+      "stated": {
+       "text": "The strongest seal, 27.0 N, was made at the high level of all three factors.",
+       "page": 1
+      }
+     }
+    ],
+    "note": "Runs 9 to 12 are the centre runs."
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "design_as_stated",
+   "status": "ok",
+   "reason": "The 12 runs are the 8 corners of a two-level factorial in three factors, and 4 runs at the centre.",
+   "evidence": []
+  },
+  {
+   "id": "runs_complete",
+   "status": "ok",
+   "reason": "Each corner is there once, and the centre four times, as the document says.",
+   "evidence": []
+  },
+  {
+   "id": "balance",
+   "status": "ok",
+   "reason": "Every term's variance inflation is 1: the factors are balanced and not correlated.",
+   "evidence": [
+    {
+     "value": 1.0,
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "aliasing",
+   "status": "ok",
+   "reason": "A full factorial: no main effect or two-factor interaction is aliased with another.",
+   "evidence": []
+  },
+  {
+   "id": "blocking",
+   "status": "not_applicable",
+   "reason": "The document names no blocks.",
+   "evidence": []
+  },
+  {
+   "id": "randomization",
+   "status": "problem",
+   "reason": "The document says the runs were made in the order listed, with the centre runs last. The residuals follow one another in that order (a Durbin-Watson statistic far below 2).",
+   "evidence": [
+    {
+     "value": 0.24,
+     "call": "T3",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "error_estimate",
+   "status": "ok",
+   "reason": "The four centre runs give 3 degrees of freedom of pure error.",
+   "evidence": [
+    {
+     "value": 3.0,
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "curvature",
+   "status": "problem",
+   "reason": "The factorial runs average 1.6 N less than the centre runs. Against the spread of the centre runs that is far from chance.",
+   "evidence": [
+    {
+     "value": -1.6,
+     "call": "T4",
+     "data": "D1"
+    },
+    {
+     "value": 0.0011,
+     "call": "T4",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "power",
+   "status": "ok",
+   "reason": "With a run-to-run standard deviation of 0.4 N, the design would almost surely detect an effect of 2 N from low to high.",
+   "evidence": [
+    {
+     "value": 0.9998,
+     "call": "T1",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "data_as_analyzed",
+   "status": "ok",
+   "reason": "Three of the four printed effects and the R-squared follow from the printed table.",
+   "evidence": []
+  },
+  {
+   "id": "model",
+   "status": "concern",
+   "reason": "The conclusions use main effects only, but the interaction of temperature and dwell is clear in the data.",
+   "evidence": [
+    {
+     "value": 0.018,
+     "call": "T2",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "residuals",
+   "status": "concern",
+   "reason": "The residuals of the model with the interaction are close to normal, but they are not independent in run order.",
+   "evidence": [
+    {
+     "value": 0.081,
+     "call": "T3",
+     "data": "D1"
+    },
+    {
+     "value": 0.24,
+     "call": "T3",
+     "data": "D1"
+    }
+   ]
+  },
+  {
+   "id": "outliers",
+   "status": "ok",
+   "reason": "No run is out of line: the largest studentized residual is 1.5 in size.",
+   "evidence": [
+    {
+     "value": -1.5,
+     "call": "T3",
+     "data": "D1"
+    }
+   ]
+  }
+ ],
+ "claims": [
+  {
+   "id": "C1",
+   "quantity": "Effect of temperature",
+   "kind": "effect",
+   "stated": {
+    "text": "Temperature | 6.60",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 6.0,
+    "call": "T2",
+    "data": "D1"
+   },
+   "status": "differs",
+   "cause": "source_error",
+   "note": "The printed runs give 6.00: the mean at 160 °C less the mean at 140 °C."
+  },
+  {
+   "id": "C2",
+   "quantity": "Effect of pressure",
+   "kind": "effect",
+   "stated": {
+    "text": "Pressure | 0.40",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 0.4,
+    "call": "T2",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C3",
+   "quantity": "Effect of dwell time",
+   "kind": "effect",
+   "stated": {
+    "text": "Dwell | 4.05",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 4.05,
+    "call": "T2",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C4",
+   "quantity": "Interaction of temperature and dwell time",
+   "kind": "effect",
+   "stated": {
+    "text": "Temperature x Dwell | 2.90",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 2.9,
+    "call": "T2",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C5",
+   "quantity": "R-squared of the model with interactions",
+   "kind": "r_squared",
+   "stated": {
+    "text": "The model explains 94.5% of the variation (R-squared 0.945).",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 0.945,
+    "call": "T2",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C6",
+   "quantity": "Mean of the centre runs",
+   "kind": "mean",
+   "stated": {
+    "text": "The four centre runs average 21.6 N",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 21.6,
+    "call": "T4",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C7",
+   "quantity": "Mean of the factorial runs",
+   "kind": "mean",
+   "stated": {
+    "text": "The eight factorial runs average 20.0 N.",
+    "page": 1
+   },
+   "recomputed": {
+    "value": 20.0,
+    "call": "T4",
+    "data": "D1"
+   },
+   "status": "reproduced",
+   "cause": null,
+   "note": null
+  },
+  {
+   "id": "C8",
+   "quantity": "Standard deviation of the centre runs",
+   "kind": "standard_deviation",
+   "stated": {
+    "text": "with a standard deviation of 0.21 N",
+    "page": 1
+   },
+   "recomputed": null,
+   "status": "not_checked",
+   "cause": "library_gap",
+   "note": "The tool gives the pure-error mean square of the centre runs, not its square root."
+  }
+ ],
+ "conclusions": [
+  {
+   "stated": {
+    "text": "Temperature and dwell time each raise the seal strength, and their effects add.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "Both raise the strength, but their effects do not add: the interaction is large and clear.",
+   "evidence": [
+    "F1",
+    "C4"
+   ]
+  },
+  {
+   "stated": {
+    "text": "Pressure has no effect between 2 and 4 bar, so it can stay at 2 bar.",
+    "page": 1
+   },
+   "verdict": "supported",
+   "reason": "The effect of pressure is 0.40 N and not significant, in a design that would detect an effect of 2 N.",
+   "evidence": [
+    "C2",
+    "power",
+    "T2"
+   ]
+  },
+  {
+   "stated": {
+    "text": "The response is linear over this region, so no further runs are needed.",
+    "page": 1
+   },
+   "verdict": "not_supported",
+   "reason": "The centre runs are 1.6 N above the factorial runs, and the run order cannot rule out drift.",
+   "evidence": [
+    "F2",
+    "F3"
+   ]
+  }
+ ],
+ "next_steps": [
+  {
+   "action": "Repeat two centre runs and four corners in a random order.",
+   "reason": "It separates drift from curvature, which these runs cannot do."
+  },
+  {
+   "action": "If the centre runs stay high, add axial runs and fit a quadratic model.",
+   "reason": "The strongest seal may then lie inside the region, not at its corner."
+  },
+  {
+   "action": "Report the model with the interaction of temperature and dwell time.",
+   "reason": "It is what the data support.",
+   "call": "T3"
+  }
+ ],
+ "not_checked": [
+  "The peel test and its repeatability: the document does not describe them.",
+  "Whether 27 N meets the requirement for the seal: the document states none."
+ ]
+}

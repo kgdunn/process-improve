@@ -47,6 +47,7 @@ src/process_improve/
     simulation/      # Fake-data / process-simulator subpackage
     visualization/   # Plotting utilities (raincloud plots, chart spec/IR, adapters)
     chemistry/       # Product-by-compound block preprocessing (sensory-to-chemistry analysis)
+    review/          # Second opinion: reviews a document about a designed experiment (checker, recorder, command)
     datasets/        # Sample datasets for examples and tests
     interactions.py  # Two-factor interaction terms, and whether the data can support them
     recipes.py       # Reusable analysis-recipe framework
@@ -160,6 +161,9 @@ below are the ones most often got wrong in an agent session.
 - **Never use "share" or "shares" to mean a fraction**, in code, docs, the app or
   messages: say "fraction" (a recipe's parts are fractions that add up to 1.0).
   "Share" as a verb is fine.
+- **Say "Python code", never "the Python"**, in the app and the docs.
+- **Dates are written day first**: 25 November 2026, never November 25, 2026, in
+  the app, the docs and messages.
 - **Red text in `web/` says something failed.** A line that says what the reader
   should change takes the class `todo` (ochre): see
   [`CONTRIBUTING.md`](CONTRIBUTING.md#writing-for-the-browser-app).
@@ -285,7 +289,8 @@ Publishing is **manually gated** (ENG-21 / #303): `publish.yml` runs only on a `
 
 ## CI/CD
 
-Workflows in `.github/workflows/`:
+Workflows in `.github/workflows/`. A workflow that runs on a pull request runs
+no job while the PR is a draft; marking the PR ready for review runs them.
 
 - **run-tests.yml**: `lint` (`ruff check .` and `ruff format --check .`, two
   independent gates), `typecheck` (blocking `mypy src/process_improve`), `web-app`
@@ -340,17 +345,18 @@ Docs are Sphinx with the PyData theme, NumPy docstrings via `sphinx.ext.napoleon
 
 **Default workflow for any non-trivial task:**
 
-1. **Open a blank PR up front**, before doing the work. Push an empty commit
+1. **Open a draft PR up front**, before doing the work. Push an empty commit
    (or the first micro-commit) to the session's working branch (for example
-   `claude/<task-slug>`) and open the PR as
-   ready-for-review with a description of what's about to be done. Do not
-   open it as a draft.
+   `claude/<task-slug>`) and open the PR as a draft with a description of
+   what's about to be done. A draft runs no CI job.
 2. **Micro-commit as you go.** Each commit should be a small, self-contained
    step (one module's tests, one config tweak, one bug fix) - not a single
    end-of-session megacommit.
 3. **Push regularly.** After every micro-commit (or at worst every 2-3),
    `git push` to the same branch so the PR reflects current progress and the
    user can watch it land.
+4. **Mark it ready for review** once the adversarial review's fixes are
+   pushed. That runs CI once, on the finished branch.
 
 This is the default - don't ask the user whether to do it, just do it.
 

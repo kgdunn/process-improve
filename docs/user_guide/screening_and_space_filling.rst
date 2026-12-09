@@ -196,8 +196,8 @@ sets the number of runs; the default is ``10 * k``.
      - 0.40
      - 0.0039
    * - ``maximin``
-     - 1.00
-     - 0.1025
+     - 1.07
+     - 0.0790
    * - ``audze_eglais``
      - 1.00
      - 0.1636
@@ -210,7 +210,7 @@ sets the number of runs; the default is ``10 * k``.
 
 The two columns measure different things. A maximin design keeps runs as far apart as
 possible, which pushes them to the faces and corners of the region; in 8 or more factors
-every run of a ``"maximin"`` design sits on the levels -1, 0 and +1, so runs coincide
+most runs of a ``"maximin"`` design sit on the levels -1, 0 and +1, so runs coincide
 when projected onto a few factors. A uniform design matches the fraction of runs in
 every sub-box to that sub-box's volume. The discrepancy column is Hickernell's squared
 centered L2 discrepancy, ``CD^2``, the value ``scipy.stats.qmc.discrepancy`` returns and
@@ -224,7 +224,7 @@ design of least potential energy: the sum over the pairs of runs of
 1977). ``"maximin"`` looks only at the closest pair, so many arrangements tie and the runs
 away from that pair are placed loosely. The energy counts every pair, so each run is
 placed against all the others: nine runs in two factors are the 3 by 3 grid, and the
-twenty runs in the table have an energy of 60.9 against 69.4 for the maximin design. Like
+twenty runs in the table have an energy of 60.9 against 71.1 for the maximin design. Like
 ``"maximin"`` it puts runs on the faces and corners. ``metadata["potential_energy"]``
 reports the energy.
 
@@ -342,7 +342,7 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
    * - ``latin_hypercube``
      - 0.131
    * - ``maximin``
-     - 0.198
+     - 0.186
    * - ``maximum_entropy``
      - 0.269
    * - ``audze_eglais``
@@ -374,8 +374,9 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
   their correlation matrix is under ``1e-5``), and the message says to give a larger
   ``theta``. Ten runs in one factor at the default are refused for the same reason. A
   ``theta`` at which no two runs are correlated is refused too.
-* **The plain box only.** A constrained region and mixture components are refused: the
-  average over the box has a closed form, which the search relies on.
+* **The plain box only.** A constrained region, mixture components and a factor with a
+  ``min_when_used`` are refused: the average over the box has a closed form, which the
+  search relies on.
 
 The search moves the runs by a bounded continuous method, with the exact criterion and its
 gradient, from up to 8 Latin hypercubes, fewer for a large design. In the tests every seed
@@ -401,15 +402,16 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
   a mixture, through a map that keeps uniform points uniform) and skip its infeasible
   points.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
-  boundary points, by a farthest-point build followed by exchanges.
+  boundary points, by a farthest-point build followed by exchanges. On the plain box a
+  bounded continuous search then moves them off the sample's points.
 * ``"audze_eglais"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
 * ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
   determinant. For a mixture, ``theta`` is per proportion squared.
 
-The Latin hypercube types refuse a constrained or mixture region: their guarantee is
-about each factor's range, which a constraint cuts into pieces of unequal length.
-``"imse"`` refuses one too.
+The Latin hypercube types refuse a constrained or mixture region, and a factor with a
+``min_when_used``: their guarantee is about each factor's range, which a constraint or a
+gap cuts into pieces of unequal length. ``"imse"`` refuses them too.
 
 Categorical factors, or many runs: clustered MaxPro
 ---------------------------------------------------

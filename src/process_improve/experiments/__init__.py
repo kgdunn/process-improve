@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
+    from process_improve.experiments.designs_cost_aware import cost_aware_design
     from process_improve.experiments.designs_doehlert import add_doehlert_factor, move_doehlert
     from process_improve.experiments.designs_factorial import full_factorial
     from process_improve.experiments.designs_life_test import accelerated_life_test_plan, evaluate_life_test_plan
@@ -151,6 +152,7 @@ _WHERE = {
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
+    "designs_cost_aware": ("cost_aware_design",),
     "designs_factorial": ("full_factorial",),
     "designs_life_test": ("accelerated_life_test_plan", "evaluate_life_test_plan"),
     "designs_nonlinear": ("fit_nonlinear", "nonlinear_design"),
@@ -308,6 +310,7 @@ __all__ = [
     "compare_models",
     "compare_to_values",
     "constraint_through_cuts",
+    "cost_aware_design",
     "cost_aware_run_order",
     "covering_array",
     "cross_arrays",

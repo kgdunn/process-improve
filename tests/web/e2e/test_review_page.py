@@ -1,0 +1,722 @@
+"""The review page in Chromium, its Python answered natively by ``web/review/bootstrap.py``.
+
+The page opens on the way to send in a report of your own, which is off until the review relay says it takes
+reports. At its side, small, are three stored examples and the way to run the reviewer on a computer of your own.
+An example opens as it was stored: its report, the record of its tool calls and its review, with no Python started.
+A reader can then run the calculations again. The table shows each tool call while it happens: every row waits in
+grey when the calls are known from the start, turns to the page's own ink as its tool runs, and ends with the time
+it took and how it ended. The review is on the page the moment the last call ends.
+
+A report of the reader's own goes through the relay itself (``deploy/factorial/review_relay.py``), run here behind
+the page as the site's web server runs it, with stand-ins for the language model and the mail server
+(``tests/deploy/_relay.py``): so no test here costs anything, and none reads what a real model would say.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import zlib
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from tests.web._support import WEB, load_module
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from types import ModuleType, SimpleNamespace
+
+HEADS = ["Step", "Tool", "What it does", "Started", "Took, ms", "Status"]
+EXAMPLE = "seal-strength"
+READER = "reader@example.com"
+
+#: The relay's address on the site, and what it says of itself when it has no budget: the form stays off.
+RELAY = re.compile(r"/api/review(/[a-z]+)?$")
+NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
+OPEN = NOT_SET_UP | {"open": True, "set_up": True}
+
+#: Let a test hold one call back: the page's Python is asked only once ``window.__release()`` is called.
+GATE = """(held) => {
+  const native = window.__reviewNative;
+  const wait = new Promise((release) => { window.__release = release; });
+  window.__reviewNative = async (fn, payload) => {
+    if (["api_call", "api_answer"].includes(fn) && JSON.parse(payload).id === held) await wait;
+    return native(fn, payload);
+  };
+}"""
+
+ROWS = """Array.from(document.querySelectorAll('#steps tbody tr'), (row) => ({
+  id: row.dataset.id, state: row.dataset.state, color: getComputedStyle(row).color,
+  cells: Array.from(row.cells, (cell) => cell.firstChild?.textContent ?? ''),
+}))"""
+
+#: The example on show, as the page would ask for it again: each call without what it gave before.
+ASKED = """(() => { const example = structuredClone(window.__review.state.example);
+  example.calls = example.calls.map(({ id, tool, input }) => ({ id, tool, input }));
+  return example; })()"""
+
+
+@pytest.fixture(scope="module")
+def glue() -> ModuleType:
+    """Load the page's Python from its file, as the worker does."""
+    return load_module("review_bootstrap_e2e", WEB / "review" / "bootstrap.py")
+
+
+@pytest.fixture(scope="module")
+def stored(build_script: ModuleType) -> dict[str, Any]:
+    """Return ``review/examples.json`` as the build writes it."""
+    return build_script.review_examples()
+
+
+@pytest.fixture(scope="module")
+def example(stored: dict[str, Any]) -> dict[str, Any]:
+    """Return the stored example the tests open: the finished analysis."""
+    return next(each for each in stored["examples"] if each["name"] == EXAMPLE)
+
+
+@pytest.fixture
+def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[Any]:  # noqa: ANN401 - a Playwright Page
+    """Open the page with its Python answered here, the build's examples served, and nothing else reachable.
+
+    ``asked`` on the page given holds every question the page put to its Python, in order, and ``errors`` what the
+    browser's console called an error: a test that expects one takes it out. The review relay answers that it is
+    not set up, so the form is off: a test that opens it puts its own answer in the relay's place, and opens the
+    page again.
+    """
+    context = chromium.new_context(accept_downloads=True)
+    context.route(
+        re.compile(r".*"), lambda route: route.continue_() if route.request.url.startswith(site) else route.abort()
+    )
+    context.route(RELAY, lambda route: route.fulfill(json=NOT_SET_UP))
+    context.route(
+        re.compile(r"/review/examples\.json$"),
+        lambda route: route.fulfill(body=json.dumps(stored), content_type="application/json"),
+    )
+    opened = context.new_page()
+    errors: list[str] = []
+    opened.on("pageerror", lambda error: errors.append(str(error)))
+    opened.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    opened.asked = []
+    opened.errors = errors
+
+    def answer(fn: str, payload: str) -> str:
+        opened.asked.append(fn)
+        entry = getattr(glue, fn, None) if re.fullmatch(r"api_[a-z_]+", fn) else None
+        if not callable(entry):
+            return json.dumps({"ok": False, "error": f"{fn} is not an entry point"})
+        return entry(payload)
+
+    opened.expose_function("__reviewNative", answer)
+    opened.goto(f"{site}review/index.html")
+    opened.wait_for_selector("#examples li")
+    yield opened
+    context.close()
+    assert errors == [], errors
+
+
+def shown(page: Any) -> None:  # noqa: ANN401
+    """Open the stored example, and wait until its review is drawn in its frame, at its own height."""
+    page.click(f"#examples a[href='#{EXAMPLE}']")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
+
+
+def finished(page: Any) -> None:  # noqa: ANN401
+    """Wait until the last call has ended and the review is drawn again in its frame, at its own height."""
+    page.wait_for_function("document.getElementById('status').textContent.includes('The review is ready')")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
+
+
+def ink(page: Any, token: str) -> str:  # noqa: ANN401
+    """Return one of the page's colors as the browser computes it."""
+    return page.evaluate(
+        """(token) => { const probe = document.createElement('span'); probe.style.color = `var(${token})`;
+                        document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove();
+                        return color; }""",
+        token,
+    )
+
+
+def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(page, stored) -> None:
+    assert page.evaluate("Array.from(document.querySelectorAll('h2'), (h) => h.textContent)")[0] == "Your report"
+    own, side = page.locator(".review__own").bounding_box(), page.locator(".review__side").bounding_box()
+    assert own["x"] + own["width"] <= side["x"], "the examples are at the side"
+    assert own["width"] > 1.5 * side["width"], "a report of your own takes the room"
+    assert all(kind in page.inner_text(".review__own") for kind in ("Word document", "PDF", "Excel workbook"))
+    assert page.get_attribute("#file", "accept") == ".docx,.pdf,.xlsx,.txt,.md,.csv"
+    assert page.get_attribute("#email", "type") == "email"
+    assert page.get_attribute("#code", "autocomplete") == "one-time-code"
+    fields = page.evaluate("Array.from(document.querySelectorAll('#own input, #own button'), (each) => each.id)")
+    assert fields == ["file", "email", "send-code", "code", "keep", "review-it"], "the report first, then whose it is"
+    said = page.inner_text("#file-hint")
+    assert "the file itself goes nowhere" in said, "what leaves the device is said where the file is chosen"
+    assert "The text goes to our server and to Anthropic" in said
+    assert "We keep a copy only if the box below is ticked." in said
+    assert page.is_checked("#keep"), "a review is kept as a test case unless its reader unticks the box"
+    assert page.inner_text("label[for=keep]").strip() == "You may keep my upload to improve this tool"
+    meant = page.inner_text(f"#{page.get_attribute('#keep', 'aria-describedby')}")
+    assert "Your email address is not kept with them. Untick the box and we keep no copy." in meant
+
+    # Not open: every control is off, the reason is the controls' description, and nothing is sent.
+    assert page.evaluate("document.querySelector('#own fieldset').disabled")
+    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#code", "#keep", "#send-code"))
+    assert page.is_disabled("#review-it")
+    described = page.get_attribute("#own fieldset", "aria-describedby")
+    assert page.inner_text(f"#{described}").startswith("Not open yet.")
+
+    listed = page.evaluate("Array.from(document.querySelectorAll('#examples li'), (li) => li.innerText.split('\\n'))")
+    assert [title for title, _ in listed] == [each["review"]["title"] for each in stored["examples"]]
+    assert all(kind for _, kind in listed), "each says what kind of report it is"
+    assert page.is_hidden("#shown"), "no example is opened for the reader"
+    assert page.is_hidden("#status"), "Python is not started for a reader who has not asked"
+    assert page.is_hidden("#counts"), "no review service answers: there is nothing counted to show"
+    assert page.asked == []
+
+
+def test_the_way_to_run_it_yourself_is_one_link_away(page) -> None:
+    page.click(".review__side a[href='#yourself']")
+    assert page.locator("#yourself").is_visible()
+    commands = page.locator("#yourself pre").all_inner_texts()
+    assert commands[0] == "pip install process-improve"
+    assert "python -m process_improve.review instructions" in commands[1]
+    assert "/plugin install doe-reviewer@process-improve" in commands[2]
+    assert "Only Claude Code has been tested." in page.inner_text("#yourself")
+
+
+def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, example) -> None:
+    shown(page)
+    assert page.url == f"{site}review/index.html#{EXAMPLE}", "an example has an address"
+    assert page.inner_text("#shown-title") == example["review"]["title"]
+    assert page.inner_text("#shown-kind").startswith("A finished analysis. It is made up")
+    assert page.get_attribute(f"#examples a[href='#{EXAMPLE}']", "aria-current") == "true"
+    assert page.evaluate("document.activeElement.id") == "shown-title"
+
+    page.click("details.review__document summary")
+    assert page.inner_text("#document").strip() == example["document"].strip()
+
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [(call["id"], call["outcome"]) for call in example["calls"]]
+    assert all(re.fullmatch(r"\d\d:\d\d:\d\d", row["cells"][3]) for row in rows), "when each call was made"
+    assert [row["cells"][4] for row in rows] == [str(round(call["seconds"] * 1000)) for call in example["calls"]]
+    assert re.fullmatch(
+        r"4 steps ran on \d+ [A-Z][a-z]+ \d{4}, when the review was made, in \d+ ms\.", page.text_content("#progress")
+    )
+    assert page.text_content("#tools-count") == str(len(page.evaluate("Object.keys(window.__review.state.about)")))
+
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+    assert page.get_attribute("#open-study", "href") == example["link"]
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert page.is_hidden("#status")
+    assert page.asked == [], "a stored review is shown, not made again"
+
+
+def test_an_example_opens_from_its_address(page, site, stored) -> None:
+    plan = stored["examples"][0]
+    page.goto(f"{site}review/index.html#{plan['name']}")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 500")
+    assert page.inner_text("#shown-title") == plan["review"]["title"]
+    assert page.text_content("#verdict") == plan["stored"]["rating"]
+    assert page.text_content("#open-study") == f"Open the {plan['said']} in Factorial"
+
+
+def test_examples_that_cannot_be_read_say_so_where_they_would_be(chromium, site) -> None:
+    context = chromium.new_context()
+    context.route(re.compile(r"/review/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
+    opened = context.new_page()
+    opened.goto(f"{site}review/index.html")
+    opened.wait_for_selector("#examples li")
+    assert opened.inner_text("#examples") == "The examples could not be read (HTTP 503)."
+    assert opened.locator("#own-title").is_visible(), "the rest of the page is there"
+    context.close()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_every_row_waits_in_grey_and_turns_to_ink_as_its_tool_runs(page, scheme) -> None:
+    page.emulate_media(color_scheme=scheme)
+    shown(page)
+    page.evaluate(GATE, "T2")
+    page.click("#run")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+
+    assert page.evaluate("Array.from(document.querySelectorAll('#steps th'), (th) => th.textContent)") == HEADS
+    rows = page.evaluate(ROWS)
+    assert [row["state"] for row in rows] == ["ok", "running", "waiting", "waiting"], "all four rows from the start"
+    assert [row["cells"][0] for row in rows] == ["1", "2", "3", "4"]
+    assert [row["cells"][1] for row in rows] == ["evaluate_design", *["analyze_experiment"] * 3]
+    assert all(7 <= len(row["cells"][2].split()) <= 10 for row in rows), "what a tool does, in seven to ten words"
+    grey, fg = ink(page, "--muted"), ink(page, "--fg")
+    assert grey != fg
+    assert [row["color"] for row in rows] == [fg, fg, grey, grey], "a row that waits is grey; one that ran is in ink"
+
+    done, running, waits = rows[0], rows[1], rows[2]
+    assert re.fullmatch(r"\d\d:\d\d:\d\d", done["cells"][3]), "the time it started, to the second"
+    assert re.fullmatch(r"\d+", done["cells"][4]), "how long it took, in milliseconds"
+    assert done["cells"][5] == "Done"
+    assert re.fullmatch(r"\d\d:\d\d:\d\d", running["cells"][3])
+    assert (running["cells"][4], running["cells"][5]) == ("", "Running")
+    assert (waits["cells"][3], waits["cells"][4], waits["cells"][5]) == ("", "", "Waiting")
+    assert page.text_content("#progress") == "Step 2 of 4: analyze_experiment is running."
+    assert page.get_attribute("#steps", "aria-busy") == "true"
+    assert page.is_hidden("#review"), "the stored review is put away while its numbers are made again"
+    assert page.is_disabled("#run")
+
+    page.evaluate("window.__release()")
+    finished(page)
+    rows = page.evaluate(ROWS)
+    assert [row["state"] for row in rows] == ["ok"] * 4
+    assert [row["color"] for row in rows] == [fg] * 4
+    assert re.match(r"4 steps ran on this device in \d+ ms\. Read the review\.", page.text_content("#progress"))
+    assert page.get_attribute("#steps", "aria-busy") == "false"
+    assert page.asked == ["api_call"] * 4 + ["api_report"]
+
+
+@pytest.mark.slow
+def test_the_review_is_on_the_page_when_the_last_call_ends(page, example) -> None:
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    shown(page)
+    page.click("#run")
+    finished(page)  # nothing more is pressed: the last call's end draws the review
+    assert page.text_content("#verdict") == "Do not rely on the conclusions as written"
+    assert page.text_content("#open-study") == "Open the 12 runs in Factorial"
+    assert page.get_attribute("#open-study", "href") == example["link"]
+
+    frame = page.frame_locator("#report")
+    assert frame.locator("h1").inner_text() == example["review"]["title"]
+    assert frame.locator("section h2").count() == 8, "the review's eight sections"
+    assert "allow-scripts" not in page.get_attribute("#report", "sandbox"), "text from a document runs nothing"
+    assert frame.locator("script, #copy").count() == 0, "the page's own button copies; the frame's would do nothing"
+    assert frame.locator("#check a.button").get_attribute("target") == "_blank"
+    height = page.evaluate("document.getElementById('report').getBoundingClientRect().height")
+    inside = page.evaluate("document.getElementById('report').contentDocument.body.offsetHeight")
+    assert height >= inside > 1000, "the frame is as tall as the review, so the page scrolls and the frame does not"
+
+    assert page.text_content("#copy-script") == "Copy the Python code"
+    page.click("#copy-script")
+    page.wait_for_function("document.getElementById('copied').textContent === 'Copied.'")
+    assert "numbers reproduced" in page.evaluate("navigator.clipboard.readText()")
+    with page.expect_download() as saved:
+        page.click("#save-report")
+    assert Path(saved.value.path()).read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+    assert saved.value.suggested_filename == "review.html"
+    with page.expect_download() as saved:
+        page.click("#save-calls")
+    lines = [json.loads(line) for line in Path(saved.value.path()).read_text(encoding="utf-8").splitlines()]
+    assert [(line["id"], line["outcome"]) for line in lines] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    assert all({"tool", "started", "seconds", "input", "output"} <= set(line) for line in lines), "what ran, and when"
+    assert lines != example["calls"], "the calls made here, not the stored ones"
+    assert page.text_content("#run") == "Run the calculations again"
+    assert page.is_enabled("#run")
+
+
+def test_the_frame_takes_the_color_mode_of_the_page(page) -> None:
+    shown(page)
+    theme = "document.getElementById('report').contentDocument.documentElement.dataset.theme ?? null"
+    assert page.evaluate(theme) is None
+    page.click("#mode")  # the site's switch: from the system's mode to the other one
+    chosen = page.evaluate("document.documentElement.dataset.theme")
+    assert chosen in {"light", "dark"}
+    page.wait_for_function(f"({theme}) === {chosen!r}")
+
+
+@pytest.mark.slow
+def test_rows_are_added_as_calls_start_when_they_are_not_known_before(page) -> None:
+    shown(page)
+    page.evaluate(GATE, "T2")
+    # Not awaited: the run holds at the gate, and the test looks at the table meanwhile.
+    page.evaluate(f"() => {{ window.__review.run({{ ...{ASKED}, known: false }}); }}")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [("T1", "ok"), ("T2", "running")], "no row waits"
+    assert page.text_content("#progress") == "Step 2: analyze_experiment is running."
+    page.evaluate("window.__release()")
+    finished(page)
+    assert [row["state"] for row in page.evaluate(ROWS)] == ["ok"] * 4
+    assert page.is_visible("#report")
+
+
+@pytest.mark.slow
+def test_a_review_that_fails_its_checks_draws_no_review_and_says_why(page) -> None:
+    shown(page)
+    page.evaluate(
+        f"""() => {{ const example = {ASKED};
+                   example.review.claims[1].recomputed.value = 123.456;
+                   return window.__review.run({{ ...example, known: true }}); }}"""
+    )
+    assert page.get_attribute("#status", "data-state") == "error"
+    assert "No review was drawn" in page.text_content("#status")
+    assert "123.456 is not in the output" in page.text_content("#faults")
+    assert page.is_hidden("#review"), "no page, no link and no script for a review that failed a check"
+    assert [row["state"] for row in page.evaluate(ROWS)] == ["ok"] * 4, "the calls themselves ran"
+
+
+@pytest.mark.slow
+def test_a_call_that_does_not_end_well_says_how_it_ended(page) -> None:
+    shown(page)
+    page.evaluate(
+        f"""() => {{ const example = {ASKED};
+                   example.calls[3] = {{ id: "T4", tool: "no_such_tool", input: {{}} }};
+                   return window.__review.run({{ ...example, known: true }}); }}"""
+    )
+    last = page.evaluate(ROWS)[3]
+    assert (last["state"], last["cells"][5]) == ("invalid", "Not accepted")
+    assert "Step 4 was not accepted: the input did not match what the tool takes." in page.text_content("#progress")
+
+
+def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
+    page.set_viewport_size({"width": 360, "height": 780})
+    own, side = page.locator(".review__own").bounding_box(), page.locator(".review__side").bounding_box()
+    assert own["y"] + own["height"] <= side["y"], "a report of your own first, then the examples under it"
+    shown(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    assert page.evaluate("getComputedStyle(document.querySelector('#steps tbody tr')).display") == "grid"
+    took = page.evaluate("getComputedStyle(document.querySelector('#steps tbody .steps__took'), '::before').content")
+    assert "Took, ms" in took, "a cell says what it is when the column heads are out of sight"
+    assert page.get_attribute("#steps", "role") == "table", "drawn as cards, and still read out as a table"
+
+
+# --------------------------------------------------------------------------- a report of the reader's own
+
+
+def unpacked(link: str) -> dict:
+    """Return the study a link to Factorial holds: what the app reads after the ``#c=``."""
+    packed = link.partition("#c=")[2]
+    return json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15))
+
+
+def reopened(page: Any, site: str, says: dict | int, search: str = "") -> None:  # noqa: ANN401
+    """Open the page again with the relay saying ``says`` of itself, or answering with that HTTP status."""
+    answer = {"status": says, "body": "Bad Gateway"} if isinstance(says, int) else {"json": says}
+    page.context.route(RELAY, lambda route: route.fulfill(**answer))
+    page.goto(f"{site}review/index.html{search}")
+    page.wait_for_selector("#examples li")
+    page.wait_for_load_state("networkidle")
+
+
+@pytest.mark.parametrize(
+    ("says", "search", "is_open", "note"),
+    [
+        (OPEN, "", True, None),
+        (OPEN | {"open": False}, "", False, "No room right now. No more reports are taken for the moment."),
+        (OPEN | {"trial": True}, "", False, "Not open yet."),
+        (OPEN | {"trial": True}, "?trial", True, None),
+        (OPEN | {"trial": True, "open": False}, "?trial", False, "No room right now."),
+        (502, "", False, "Not open yet."),
+    ],
+    ids=["open", "full", "a trial", "the trial's address", "a full trial", "no relay"],
+)
+def test_the_form_opens_when_the_relay_says_it_takes_reports(page, site, says, search, is_open, note) -> None:
+    reopened(page, site, says, search)
+    if says == 502:
+        logged = page.errors.pop()
+        assert "502" in logged, "the browser's own line for an address that did not answer"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is not is_open
+    assert page.is_hidden("#own-closed") is is_open
+    if is_open:
+        assert page.get_attribute("#own fieldset", "aria-describedby") is None
+        assert all(page.locator(control).is_enabled() for control in ("#file", "#email", "#send-code", "#code"))
+    else:
+        assert page.inner_text("#own-closed").startswith(note)
+    assert page.asked == [], "Python is not started to open a form"
+
+
+@pytest.fixture(scope="module")
+def app() -> ModuleType:
+    """Load the designed-experiments page's own Python, which makes the design a review's link opens."""
+    return load_module("review_app_e2e", WEB / "bootstrap.py")
+
+
+@pytest.fixture
+def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespace]:
+    """Put the review relay behind the page, and open the page again: the form is on.
+
+    The relay is the site's own, reached as on the site, with stand-ins for the model's API and the mail server
+    (``desk`` in ``tests/deploy/_relay.py`` says what is given).
+    """
+    kit = pytest.importorskip("tests.deploy._relay")
+    glue.designs_from(app)
+    with kit.desk(site.rstrip("/"), tmp_path, monkeypatch) as running:
+        page.context.route(RELAY, running.forward)
+        page.goto(f"{site}review/index.html")
+        page.wait_for_selector("#own fieldset:enabled")
+        yield running
+
+
+def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noqa: ANN401
+    """Choose a report, and wait until its text is read."""
+    page.set_input_files("#file", {"name": name, "mimeType": "text/markdown", "buffer": text.encode()})
+    page.wait_for_function("document.getElementById('file-said').textContent.includes('characters were read')")
+
+
+def signed_in(page: Any, desk: SimpleNamespace) -> str:  # noqa: ANN401
+    """Ask for a code for the reader's address, and type the code the email holds; return it."""
+    page.fill("#email", READER)
+    page.click("#send-code")
+    page.wait_for_function("document.getElementById('code-said').textContent.includes('on its way')")
+    code = desk.mail.code()
+    page.fill("#code", code)
+    return code
+
+
+def said_kept(page: Any) -> str:  # noqa: ANN401
+    """Return what the page says of the case that is kept, in one line."""
+    return " ".join(page.inner_text("#kept").split())
+
+
+def assert_the_case(folder: Path, example: dict, sent: str) -> None:
+    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address."""
+    case = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+    assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
+    assert case["report.txt"].split() == sent.split()
+    trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
+    stored = [(call["id"], call["tool"], call["input"], call["output"]) for call in example["calls"]]
+    assert [(call["id"], call["tool"], call["input"], call["output"]) for call in trace] == stored
+    assert json.loads(case["review.json"]) == example["review"]
+    assert READER not in "".join(case.values())
+
+
+def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
+    """Return a reviewer's answers that make the example's review: how a tool is called, its calls, then the check."""
+    calls = [desk.use("call", tool=call["tool"], input=call["input"]) for call in example["calls"]]
+    return [
+        desk.says(desk.use("spec", tool=example["calls"][0]["tool"])),
+        desk.says(*calls[:2]),  # two calls asked for in one answer
+        *(desk.says(call) for call in calls[2:]),
+        desk.says(desk.use("check", review=example["review"])),
+    ]
+
+
+@pytest.mark.slow
+def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+    assert page.inner_text("#shown-kind").startswith("Your report: the text of a file of plain text, as the reviewer")
+    assert page.is_hidden("#again"), "there is no stored run to make again"
+    assert page.is_hidden("#kept"), "nothing is kept of a report that was only chosen"
+    sent = page.text_content("#document")
+    assert sent.split() == example["document"].split(), "the reader sees what is sent before it is sent"
+    assert desk.model.requests == [], "choosing a file sends nothing"
+
+    signed_in(page, desk)
+    assert desk.mail.sent_to == [[READER]]
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+
+    # While it runs: a row is added as each call starts, the form is off, and an example does not take the table.
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [("T1", "ok"), ("T2", "running")], "no row waits"
+    assert rows[0]["cells"][1] == example["calls"][0]["tool"]
+    assert page.text_content("#progress") == f"Step 2: {example['calls'][1]['tool']} is running."
+    assert page.evaluate("document.querySelector('#own fieldset').disabled")
+    assert "The review is running" in page.inner_text("#own-said")
+    assert page.input_value("#code") == "", "a code is good for one review"
+    told = "This report is kept under the name ([0-9a-f]{12}), with its calculations and its review. To have it "
+    name = re.fullmatch(
+        told + "deleted, send us that name through Feedback on Factorial's start page.", said_kept(page)
+    )[1]
+    page.click(f"#examples a[href='#{EXAMPLE}']")
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+
+    page.evaluate("window.__release()")
+    finished(page)
+    rows = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in rows] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    assert re.match(r"4 steps ran on this device in \d+ ms\. Read the review\.", page.text_content("#progress"))
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert page.text_content("#open-study") == f"Open the {example['said']} in Factorial"
+    assert page.get_attribute("#open-study", "href").startswith("https://factori.al/#c=")
+    assert unpacked(page.get_attribute("#open-study", "href")) == unpacked(example["link"]), "the study the build made"
+    assert page.is_hidden("#no-study")
+    assert page.asked == ["api_read", *["api_answer"] * 6, "api_study", "api_report"]
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert page.inner_text("#own-said") == ""
+
+    # What the model was given: the text on the page, then what each call printed here; and what the relay kept.
+    first, *_, last = desk.model.requests
+    assert sent.strip() in first["messages"][0]["content"]
+    [result] = [block for block in last["messages"][-1]["content"] if block["type"] == "tool_result"]
+    assert result["content"].startswith("T4 ok "), "the last call's answer, as the reviewer's command prints one"
+    kept = [json.loads(line) for line in desk.relay.journal.read_text(encoding="utf-8").splitlines()]
+    steps = [(line["name"], line["outcome"]) for line in kept if "step" in line]
+    assert steps == [("spec", "ok"), *[("call", "ok")] * 4, ("check", "passed")]
+    assert kept[-1]["ended"] == "passed"
+    assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
+
+    assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
+    assert_the_case(desk.relay.cases / name, example, sent)
+
+
+#: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
+COUNTED = (
+    [("evaluate_design", "ok"), ("analyze_experiment", "ok"), ("robust_summary_stats", "ok")],
+    [("evaluate_design", "ok"), ("evaluate_design", "ok"), ("analyze_experiment", "ok")],
+    [("generate_design", "refused"), ("generate_design", "ok"), ("evaluate_design", "ok")],
+    [("evaluate_design", "ok"), ("analyze_experiment", "crashed"), ("analyze_experiment", "ok")],
+    [("evaluate_design", "ok"), ("?", "invalid")],
+    [("evaluate_design", "ok"), ("robust_summary_stats", "ok")],
+)
+# How long each of those 16 calls took, in seconds, in the order they are written: the median is 135 ms.
+TOOK = (0.004, 6.0, 0.012, 0.25, 0.015, 3.0, 0.03, 0.4, 0.045, 1.5, 0.06, 0.7, 0.08, 0.18, 0.12, 0.15)
+PARETO = """(table) => Array.from(document.querySelectorAll(`#${table} tbody tr`), (row) => ({
+  cells: Array.from(row.cells, (cell) => cell.innerText.trim()),
+  link: row.querySelector('a')?.href ?? null,
+  bar: row.querySelector('.bars__mark').getBoundingClientRect().width,
+}))"""
+
+
+def counted(desk: SimpleNamespace) -> None:
+    """Write six earlier reviews into the relay's journal, and have it count them at the next request."""
+    lines, took = [], iter(TOOK)
+    for n, calls in enumerate(COUNTED):
+        steps = [
+            {"review": f"r{n}", "step": step, "name": "call", "tool": tool, "outcome": outcome, "seconds": next(took)}
+            for step, (tool, outcome) in enumerate(calls, 1)
+        ]
+        end = {"review": f"r{n}", "ended": "passed" if n else "stopped", "day": f"2026-11-{20 + n}", "dollars": 0.4012}
+        if n:  # a review that passed says how its numbers fared: here 4 of 5 were computed again
+            end["claims"] = {"effect/reproduced/-": 3, "power/differs/source_error": 1, "other/not_checked/no_data": 1}
+        lines += [*steps, end]
+    desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    desk.relay.counts = ("", None)
+
+
+def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_opens_its_code(
+    page, desk, stored
+) -> None:
+    assert page.is_hidden("#counts"), "the relay has counted no review yet"
+    counted(desk)
+    page.reload()
+    page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
+    totals = page.eval_on_selector_all(
+        "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
+    )
+    assert totals == [
+        ["Reports reviewed", "6"],
+        ["Total cost", "$2.41"],
+        ["Median time per tool call", "135 ms"],
+        ["Numbers recomputed", "20"],
+    ], "four numbers, each with what it counts"
+    number, name = (page.locator(f"#counts-totals {tag}").first.bounding_box()["y"] for tag in ("dd", "dt"))
+    assert number < name, "the number is drawn over its name"
+    assert page.locator("#counts-totals").bounding_box()["y"] < page.locator("#counts-tools").bounding_box()["y"]
+    assert page.get_attribute("#counts-since", "datetime") == "2026-11-20"
+    assert page.inner_text("#counts-since") == "20 November 2026", "the day first, whatever the browser's language"
+    said = " ".join(page.inner_text("#counts .hint").split())
+    assert said == "Statistics are recorded from 20 November 2026, only on our server. No report is saved with them."
+
+    tools = page.evaluate(PARETO, "counts-tools")
+    assert [row["cells"] for row in tools] == [
+        ["evaluate_design", "7", "44%"],
+        ["analyze_experiment", "4", "69%"],
+        ["generate_design", "2", "81%"],
+        ["robust_summary_stats", "2", "94%"],
+        ["Not a tool", "1", "100%"],
+    ], "the most called first, with the running total"
+    code = stored["code"]
+    at = f"https://github.com/kgdunn/process-improve/blob/{code['commit']}/"
+    assert [row["link"] for row in tools] == [*(at + code["tools"][row["cells"][0]] for row in tools[:4]), None]
+    assert page.get_attribute("#counts-tools a", "target") == "_blank"
+    widths = [row["bar"] for row in tools]
+    assert widths == sorted(widths, reverse=True), "a bar is as long as its count"
+    assert widths[1] == pytest.approx(widths[0] * 4 / 7, abs=1)
+    assert widths[0] > 60, "the longest bar takes the room its column has"
+
+    endings = page.evaluate(PARETO, "counts-endings")
+    assert [row["cells"] for row in endings] == [
+        ["Done", "13", "81%"],
+        ["Failed", "1", "88%"],
+        ["Not accepted", "1", "94%"],
+        ["Refused", "1", "100%"],
+    ], "the words the table of calls uses for each ending"
+    assert all(row["link"] is None for row in endings)
+
+    times = page.evaluate(PARETO, "counts-times")
+    assert [row["cells"] for row in times] == [
+        ["Under 10", "1", "6%"],
+        ["10 to 20", "2", "19%"],
+        ["20 to 50", "2", "31%"],
+        ["50 to 100", "2", "44%"],
+        ["100 to 200", "3", "63%"],
+        ["200 to 500", "2", "75%"],
+        ["500 to 1,000", "1", "81%"],
+        ["1,000 to 2,000", "1", "88%"],
+        ["2,000 to 5,000", "1", "94%"],
+        ["5,000 or more", "1", "100%"],
+    ], "a histogram on its side: ten bins of time, the shortest first"
+    assert page.inner_text("#counts-times thead th") == "Milliseconds"
+    lengths = [row["bar"] for row in times]
+    assert lengths[4] == max(lengths), "the bin with the most calls has the longest bar"
+    assert lengths[0] == pytest.approx(lengths[4] / 3, abs=1)
+    assert page.evaluate("Array.from(document.querySelectorAll('#counts caption'), (each) => each.textContent)") == [
+        "The tools it called",
+        "How the calls ended",
+        "How long a call took",
+    ]
+    assert page.evaluate("document.querySelectorAll('#counts tbody th[scope=row]').length") == 19, "read as a table"
+
+
+def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk, example) -> None:
+    choose(page, example["document"])
+    code = signed_in(page, desk)
+    page.fill("#code", str((int(code) + 1) % 10**6).zfill(6))
+    page.click("#review-it")
+    page.wait_for_selector("#own-said.todo")
+    logged = page.errors.pop()
+    assert "403" in logged, "the browser's own line for a refusal"
+    assert page.inner_text("#own-said").endswith("."), "the relay's words, as a sentence"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert page.evaluate(ROWS) == []
+    assert desk.model.requests == [], "no model reads a report whose address is not confirmed"
+
+
+def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, example) -> None:
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Choose your report first."
+    assert page.get_attribute("#own-said", "class") == "hint review__said todo"
+
+    page.set_input_files("#file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"Too short to be one."})
+    page.wait_for_selector("#file-said.todo")
+    assert page.is_hidden("#shown"), "a file that is not a report shows no text"
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Choose your report first."
+
+    choose(page, example["document"])
+    page.click("#send-code")
+    assert page.inner_text("#code-said") == "Type your email address first."
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Type your email address, and ask for the code."
+    page.fill("#email", READER)
+    page.fill("#code", "12345")
+    page.click("#review-it")
+    assert page.inner_text("#own-said") == "Type the six digits of the code from the email."
+    assert desk.mail.emails == []
+    assert desk.model.requests == []
+
+
+@pytest.mark.slow
+def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk, example) -> None:
+    call = example["calls"][0]
+    desk.model.script += [
+        desk.says(desk.use("call", tool=call["tool"], input=call["input"])),
+        desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn"),
+    ]
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.uncheck("#keep")
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    assert page.is_hidden("#kept")
+    assert not desk.relay.cases.exists(), "the box was unticked: no copy is kept"
+    assert json.loads(desk.relay.journal.read_text(encoding="utf-8").splitlines()[-1])["kept"] is False
+    assert page.locator("#faults li").all_inner_texts() == [
+        "The reviewer stopped before its review passed the checker.",
+        "No review was made of this report.",
+    ]
+    assert page.is_hidden("#review")
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False

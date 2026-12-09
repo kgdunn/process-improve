@@ -10,10 +10,11 @@ Two methods, chosen by the design:
   (the block contrasts) are then confounded with blocks, together with their aliases
   in a fraction. The words are chosen so that no block contrast is a main effect or
   aliased with one, then so that as few as possible are two-factor interactions, then
-  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). Where
-  the words are too many to score them all and those scored hold no such set, any set
-  that leaves the main effects clear is taken (:func:`block_tails`), so a design is
-  refused only when it has none.
+  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). In a
+  fraction the words of one alias class split the runs alike, so one word of each class
+  is scored. Where the classes are too many to score every set of them and those scored
+  hold no such set, any set that leaves the main effects clear is taken
+  (:func:`block_tails`), so a design is refused only when it has none.
 - **Portions** (central composite designs). The axial runs are a block of their own
   and the cube runs fill the others, split by confounding as above, each portion with
   its own center runs (Box and Hunter 1957). The blocks are then orthogonal to every
@@ -225,6 +226,12 @@ def confounding_blocks(
 
     clear = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
     clear.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
+    # The words of one alias class are one column of the fraction, so they split it into the same blocks:
+    # keep the first of each class, the longest word by the sort, and score each set of blocks once.
+    classes: dict[int, int] = {}
+    for m in clear:
+        classes.setdefault(min(m ^ d for d in subgroup), m)
+    clear = list(classes.values())
     pool = clear
     while len(pool) > b and _n_choose(len(pool), b) > _MAX_GENERATOR_SETS:
         pool = pool[: max(b, int(len(pool) * 0.8))]

@@ -1108,7 +1108,11 @@ A crossed model needs every group's total fixed. Its terms are products of fract
 the whole formulation, so it predicts zero for a blend that leaves a group out. Where a
 total varies, ``generate_design`` refuses the crossed model and names the totals that
 vary; a Scheffé model in all the components (``model_type="scheffe_quadratic"``) fits
-that region. A crossed-model design does not take ``fixed_runs`` or ``candidates`` yet.
+that region.
+
+``fixed_runs`` and ``candidates`` work as for one mixture: the blends already made are
+kept as given and counted in the budget, and the other runs are chosen from the
+candidates that meet the constraints, each group's total among them.
 
 Mixture components with process factors
 ---------------------------------------

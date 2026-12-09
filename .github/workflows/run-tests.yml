@@ -12,6 +12,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # A draft runs no job; marking it ready for review runs them all once.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: ['**']
   # Nightly, so the Windows and macOS jobs, which a pull request does not run, and a new release of a
   # dependency are tested on a day nothing is merged. 04:17 UTC, off the hour most schedules start on.
@@ -34,6 +36,7 @@ concurrency:
 
 jobs:
   lint:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -57,6 +60,7 @@ jobs:
   # turns CI red. mypy is upper-bounded in the dev deps so a future mypy
   # release cannot silently break this gate.
   typecheck:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -74,6 +78,7 @@ jobs:
   # page that no longer reads a reply, or a step that breaks in the browser fails here and
   # not on a reader's screen. The rest of tests/web runs in every test job.
   web-app:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     # The browser tests in three duration-balanced parts (`--shard`, tests/_selection.py), as the
     # `coverage` job runs the suite: on one runner they took 24 of the job's 28 minutes. Each part
@@ -203,6 +208,7 @@ jobs:
   # clipboard or draws a finger's gesture is left to Chromium: Playwright's WebKit refuses the
   # first two and emulates the third differently, so its failure there says nothing of Safari.
   web-app-webkit:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     name: web-app (WebKit)
     # Playwright's own image holds WebKit's system packages, which were downloaded from Ubuntu's mirror on every
@@ -253,6 +259,7 @@ jobs:
         retention-days: 7
 
   test:
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
@@ -380,6 +387,7 @@ jobs:
   # duration-balanced shards (`--shard`, tests/_selection.py). Adding a shard is
   # one more number in the list: `strategy.job-total` follows it.
   coverage:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     # Python warns when code reads or writes text in the platform's default encoding,
     # cp1252 on Windows (#994); tests/conftest.py fails the run when the call is ours.
@@ -467,6 +475,7 @@ jobs:
         --compare-branch=origin/${{ github.base_ref }} --fail-under=100
 
   test-free-threaded:
+    if: ${{ !github.event.pull_request.draft }}
     # Free-threaded CPython (PEP 703), #43. Every dependency ships wheels for it,
     # numba included since 0.67, so the package installs and the whole suite runs.
     # An extension module that does not declare free-threading support turns the
@@ -522,7 +531,7 @@ jobs:
   # A push to main, the nightly run and a manual run still gate on every row.
   ci-passed:
     name: CI passed
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     needs: [lint, typecheck, web-app, web-app-webkit, test, coverage, test-free-threaded]
     runs-on: ubuntu-latest
     permissions:

@@ -1,0 +1,502 @@
+"""``web/review/bootstrap.py``, asked what the review page asks it, answered natively.
+
+The page's Python runs one tool call at a time and then checks a review against the calls it made. The
+recorder, the checker and the page that draws a review are the package's own reviewer
+(``process_improve.review``), which the page's wheel carries. For a reader's own report it also takes the text
+out of the file, answers each call of the language model that reviews it, and makes the study its link opens.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import zipfile
+import zlib
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from process_improve.review import brief, schema
+from process_improve.review import link as review_link
+from tests.web._support import WEB, load_module
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+
+@pytest.fixture(scope="module")
+def glue() -> ModuleType:
+    """Load the glue from its file, as the worker does."""
+    return load_module("review_bootstrap", WEB / "review" / "bootstrap.py")
+
+
+@pytest.fixture(scope="module")
+def stored(build_script: ModuleType) -> dict[str, Any]:
+    """Return what the build writes for the page: each tool's line, and the examples as they were stored."""
+    return build_script.review_examples()
+
+
+@pytest.fixture(scope="module")
+def example(stored: dict[str, Any]) -> dict[str, Any]:
+    """Return the stored example of a finished analysis, which the tests run again here."""
+    return next(each for each in stored["examples"] if each["name"] == "seal-strength")
+
+
+def ask(glue: ModuleType, fn: str, payload: dict) -> dict:
+    """Call an entry point with a request, as the page does, and return its answer read back."""
+    return json.loads(getattr(glue, fn)(json.dumps(payload)))
+
+
+def made(glue: ModuleType, example: dict) -> list[dict]:
+    """Make each call of the example, and return the trace's lines."""
+    asked = [{key: call[key] for key in ("id", "tool", "input")} for call in example["calls"]]
+    return [ask(glue, "api_call", call)["call"] for call in asked]
+
+
+def test_every_tool_has_a_line_of_seven_to_ten_words(glue: ModuleType) -> None:
+    tools = ask(glue, "api_tools", {})["tools"]
+    assert [tool["name"] for tool in tools] == sorted(tool["name"] for tool in tools)
+    # Tests of the registry add tools of their own to it, named for tests: they are no part of the package.
+    tools = [tool for tool in tools if not tool["name"].startswith(("_", "test_"))]
+    assert {tool["name"] for tool in tools} == set(glue.ABOUT), "a line for each tool of the package, and no other"
+    lengths = {tool["name"]: len(tool["about"].split()) for tool in tools}
+    assert {name: n for name, n in lengths.items() if not 7 <= n <= 10} == {}
+
+
+@pytest.mark.slow
+def test_a_call_returns_its_line_of_the_trace(glue: ModuleType, example: dict) -> None:
+    lines = made(glue, example)
+    assert [line["id"] for line in lines] == ["T1", "T2", "T3", "T4"]
+    assert {line["outcome"] for line in lines} == {"ok"}
+    assert all(isinstance(line["seconds"], float) and line["seconds"] >= 0 for line in lines)
+    assert [line["refused_parts"] for line in lines] == [[], [], [], []]
+    assert lines[0]["input"] == example["calls"][0]["input"]
+
+    fit = example["calls"][1]
+    corners = [run for run in fit["input"]["design_matrix"] if run["Temperature"] != 150]  # no centre runs
+    asked = {"id": "T5", "tool": fit["tool"], "input": fit["input"] | {"design_matrix": corners}}
+    line = ask(glue, "api_call", asked)["call"]
+    assert (line["outcome"], line["refused_parts"]) == ("ok", ["curvature_test"]), "a part a tool refused is named"
+
+
+@pytest.mark.slow
+def test_a_review_is_checked_against_the_calls_made_here_and_drawn(glue: ModuleType, example: dict) -> None:
+    lines = made(glue, example)
+    report = ask(glue, "api_report", {**example, "calls": lines})
+    assert report["ok"], report.get("error")
+    assert report["rating"] == "Do not rely on the conclusions as written"
+    assert report["html"].startswith("<!DOCTYPE html>")
+    assert f'href="{example["link"].replace("&", "&amp;")}"' in report["html"]
+    assert "numbers reproduced" in report["script"]
+
+    changed = json.loads(json.dumps(example["review"]))
+    changed["claims"][1]["recomputed"]["value"] = 123.456
+    refused = ask(glue, "api_report", {**example, "review": changed, "calls": lines})
+    assert not refused["ok"]
+    assert "123.456 is not in the output" in refused["error"], "a number no call gave here stops the page"
+
+    quoted = schema._quotations(schema.Review.model_validate(example["review"]))[0]
+    misquoted = example["document"].replace(quoted, "")
+    assert misquoted != example["document"]
+    refused = ask(glue, "api_report", {**example, "calls": lines, "document": misquoted})
+    assert not refused["ok"], "a quotation that is not in the document stops the page"
+
+
+@pytest.mark.parametrize(
+    ("fn", "payload", "reason"),
+    [
+        ("api_call", {"id": "X1", "tool": "evaluate_design", "input": {}}, "A call's id is T and a number"),
+        ("api_call", {"id": "T1", "tool": "evaluate_design", "input": "a table"}, "gives its input as an object"),
+        ("api_call", {"id": "T1", "tool": "evaluate_design"}, "input"),
+        (
+            "api_report",
+            {"review": {}, "calls": [], "link": "javascript:alert(1)"},
+            "links only to a study in Factorial",
+        ),
+        ("api_report", {"review": {}, "calls": [{}] * 201}, "at most 200 calls"),
+        ("api_report", {"review": {}, "calls": []}, "validation error"),
+    ],
+)
+def test_what_the_page_sends_is_checked(glue: ModuleType, fn: str, payload: dict, reason: str) -> None:
+    answer = ask(glue, fn, payload)
+    assert not answer["ok"]
+    assert reason in answer["error"]
+
+
+def test_a_request_must_be_an_object_of_a_size_the_page_sends(glue: ModuleType) -> None:
+    assert "A request is a JSON object." in json.loads(glue.api_tools("[]"))["error"]
+    assert "larger than the page sends" in json.loads(glue.api_call(" " * (glue.MAX_REQUEST + 1)))["error"]
+
+
+def test_a_tool_that_is_unknown_or_refuses_is_a_row_not_an_error(glue: ModuleType) -> None:
+    unknown = ask(glue, "api_call", {"id": "T1", "tool": "no_such_tool", "input": {}})
+    assert unknown["ok"], "the call was made, and the table shows how it ended"
+    assert unknown["call"]["outcome"] == "invalid"
+
+
+def test_what_is_not_json_crosses_as_text_or_as_nothing(glue: ModuleType) -> None:
+    cleaned = glue._clean({"a": float("nan"), "b": (1, float("inf")), 3: Path("x"), "c": None, "d": True})
+    assert cleaned == {"a": None, "b": [1, None], "3": "x", "c": None, "d": True}
+
+
+def test_the_build_stores_each_example_as_the_page_would_draw_it(
+    build_script: ModuleType, glue: ModuleType, stored: dict, tmp_path: Path
+) -> None:
+    build_script.write_review(tmp_path)
+    assert sorted(path.name for path in (tmp_path / "review").iterdir()) == ["examples.json", "reviewer.json"]
+    reviewer = json.loads((tmp_path / "review" / "reviewer.json").read_text(encoding="utf-8"))
+    assert reviewer == brief(), "what the server's reviewer is told: the package's own instructions, tools and words"
+    written = json.loads((tmp_path / "review" / "examples.json").read_text(encoding="utf-8"))
+    assert written == stored
+    assert written["tools"] == ask(glue, "api_tools", {})["tools"], "each tool's line, with no Python started"
+
+    code = written["code"]
+    assert code["commit"] == build_script.commit(), "the code a tool's name links to is the code of this build"
+    assert sorted(code["tools"]) == [tool["name"] for tool in written["tools"]], "every tool has its code"
+    # Tests of the registry add tools of their own to it, named for tests: they are no part of the package.
+    package = {name: where for name, where in code["tools"].items() if not name.startswith(("_", "test_"))}
+    assert set(package) == set(glue.ABOUT), "the tools of the package, each with its code"
+    for where in package.values():
+        path, line = where.split("#L")
+        assert path.startswith("src/process_improve/"), where
+        source = (build_script.ROOT / path).read_text(encoding="utf-8").splitlines()
+        assert source[int(line) - 1].startswith("@tool_spec("), "the line the tool starts at"
+
+    states = [each["review"]["reading"]["state"] for each in written["examples"]]
+    assert states == sorted(states, key=["plan_only", "data_no_analysis", "analysis_done"].index), "a plan comes first"
+    folders = {path.parent.name for path in build_script.REVIEW_EXAMPLES.glob("*/review.json")}
+    assert {each["name"] for each in written["examples"]} == folders
+    for each in written["examples"]:
+        assert set(each) == {"name", "document", "calls", "review", "link", "said", "stored"}
+        assert each["link"].startswith("https://factori.al/#c="), "every example opens in Factorial"
+        assert all({"id", "tool", "started", "seconds", "outcome", "input", "output"} <= set(c) for c in each["calls"])
+        drawn = ask(glue, "api_report", {key: each[key] for key in ("review", "calls", "document", "link", "said")})
+        assert {key: drawn[key] for key in ("html", "script", "rating", "title")} == each["stored"], (
+            "the page's own code"
+        )
+
+
+# --------------------------------------------------------------------------- a reader's own report
+WORDS = "The strength of each seal was measured in newtons, three times at each setting of the sealing press. "
+WORD_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+ <w:body>
+  <w:p><w:r><w:t>Seal strength</w:t></w:r></w:p>
+  <w:p><w:r><w:t xml:space="preserve">{words}</w:t></w:r><w:r><w:br/><w:t>A second line.</w:t></w:r></w:p>
+  <w:sdt><w:sdtContent><w:p><w:r><w:t>Run</w:t><w:tab/><w:t>Strength</w:t></w:r></w:p></w:sdtContent></w:sdt>
+  <w:tbl>
+   <w:tr><w:tc><w:p><w:r><w:t>Temperature</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Strength</w:t></w:r></w:p></w:tc></w:tr>
+   <w:tr><w:tc><w:p><w:r><w:t>150</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>21.4</w:t></w:r></w:p></w:tc></w:tr>
+  </w:tbl>
+  <w:p><m:oMath><m:r><m:t>y = 21.4 + 3.2x</m:t></m:r></m:oMath><w:r><w:delText>struck out</w:delText></w:r></w:p>
+ </w:body>
+</w:document>"""
+
+
+def word_document(xml: str = WORD_XML.format(words=WORDS * 3)) -> bytes:
+    """Return a Word document that holds ``xml`` as its text: a zip, with the one file a reader takes from it."""
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", xml)
+    return held.getvalue()
+
+
+def workbook() -> bytes:
+    """Return an Excel workbook of two sheets: a table of runs with an empty cell, and notes."""
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    runs = book.active
+    runs.title = "Runs"
+    for row in (["Run", "Temperature", "Strength"], [1, 150, 0.1 + 0.2], [2, None, 21.4], [None, None, None]):
+        runs.append(row)
+    notes = book.create_sheet("Notes")
+    notes.append([WORDS * 3])
+    held = io.BytesIO()
+    book.save(held)
+    return held.getvalue()
+
+
+def pdf(lines: list[str]) -> bytes:
+    """Return a PDF of one page that shows ``lines``, written out by hand with its table of where each part is."""
+    shown = "BT /F1 11 Tf 72 760 Td 14 TL " + " ".join(f"({line}) Tj T*" for line in lines) + " ET"
+    parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources 6 0 R >>",
+        f"<< /Length {len(shown)} >>\nstream\n{shown}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Font << /F1 5 0 R >> >>",
+    ]
+    file, starts = b"%PDF-1.4\n", []
+    for number, part in enumerate(parts, start=1):
+        starts.append(len(file))
+        file += f"{number} 0 obj\n{part}\nendobj\n".encode()
+    table = "".join(f"{start:010d} 00000 n \n" for start in starts)
+    end = f"trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(file)}\n%%EOF\n"
+    return file + f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}{end}".encode()
+
+
+def read(glue: ModuleType, name: str, data: bytes, **more: Any) -> dict:  # noqa: ANN401 - what a request adds
+    """Ask for a file's text as the page does: its name, and its bytes as base64."""
+    return ask(glue, "api_read", {"name": name, "data": base64.b64encode(data).decode(), **more})
+
+
+def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(glue: ModuleType) -> None:
+    report = read(glue, "Report.DOCX", word_document())
+    assert report["ok"], report.get("error")
+    assert (report["kind"], report["characters"]) == ("docx", len(report["text"]))
+    lines = report["text"].splitlines()
+    assert lines[0] == "Seal strength"
+    assert lines[1].startswith(WORDS)
+    assert lines[2] == "A second line.", "a line break in a paragraph"
+    assert lines[3] == "Run\tStrength", "a tab, and a paragraph inside a content control"
+    assert lines[4:6] == ["Temperature | Strength", "150 | 21.4"], "a table's row is one line"
+    assert lines[6] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
+
+
+def test_a_workbook_is_read_sheet_by_sheet_with_its_cells_in_their_columns(glue: ModuleType) -> None:
+    report = read(glue, "runs.xlsx", workbook())
+    assert report["ok"], report.get("error")
+    lines = report["text"].splitlines()
+    assert lines[:4] == ["[sheet Runs]", "Run\tTemperature\tStrength", "1\t150\t0.3", "2\t\t21.4"], (
+        "a number without its noise, an empty cell in its place, and no empty row"
+    )
+    assert lines[4] == "[sheet Notes]"
+    assert report["kind"] == "xlsx"
+
+
+def test_a_pdf_is_read_page_by_page(glue: ModuleType) -> None:
+    pytest.importorskip("pypdf")
+    words = WORDS.split(". ", maxsplit=1)[0].replace(",", "")
+    report = read(glue, "report.pdf", pdf([f"{words} {line}" for line in range(6)]))
+    assert report["ok"], report.get("error")
+    lines = report["text"].splitlines()
+    assert lines[0] == "[page 1]"
+    assert lines[1:] == [f"{words} {line}" for line in range(6)]
+    assert report["kind"] == "pdf"
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "report.md", "runs.csv"])
+def test_plain_text_is_read_as_it_is_without_its_padding(glue: ModuleType, name: str) -> None:
+    padded = f"\ufeff\n\n{WORDS * 3}\n\n\n\nRun        Strength   \n1          21.4\n"
+    report = read(glue, name, padded.encode())
+    assert report["ok"], report.get("error")
+    assert report["kind"] == "text"
+    assert report["text"] == f"{(WORDS * 3).strip()}\n\nRun  Strength\n1  21.4"
+    old = read(glue, name, (WORDS * 3 + "caf\xe9").encode("cp1252"))
+    assert old["text"].endswith("caf\xe9"), "a file a spreadsheet saved before UTF-8 was its default"
+
+
+def test_a_report_a_review_cannot_read_is_refused_with_what_to_do(glue: ModuleType) -> None:
+    def refused(name: str, data: bytes, **more: Any) -> str:  # noqa: ANN401
+        answer = read(glue, name, data, **more)
+        assert not answer["ok"]
+        return answer["error"]
+
+    assert "a Word document (.docx), a PDF or an Excel workbook (.xlsx)" in refused("report.pages", b"x")
+    assert "a Word document (.docx), a PDF" in refused("report", b"x"), "a name with no ending"
+    assert "at most 10 MB" in refused("report.txt", b" " * (glue.MAX_FILE + 1))
+    long = refused("report.txt", (WORDS * 30).encode(), most=1000)
+    assert "more than 1,000 characters" in long
+    assert "only the pages about the experiment" in long
+    assert "Almost no text was found" in refused("report.txt", b"Figure 1.")
+    assert "could not be read as a Word document (BadZipFile" in refused("report.docx", b"not a zip")
+    assert "could not be read as a Word document (KeyError" in refused("report.docx", workbook()), (
+        "a zip of another kind"
+    )
+    assert "could not be read as a Word document (ParseError" in refused("report.docx", word_document("<w:p>"))
+    assert "a file's name, and its bytes as base64" in ask(glue, "api_read", {"name": "a.txt", "data": 7})["error"]
+    assert "a whole number" in refused("report.txt", b"x", most="many")
+    assert not ask(glue, "api_read", {"name": "report.txt", "data": "not base64!"})["ok"]
+
+
+def test_a_locked_pdf_is_refused_and_one_locked_against_printing_alone_is_read(glue: ModuleType) -> None:
+    pypdf = pytest.importorskip("pypdf")
+    words = WORDS.split(". ", maxsplit=1)[0].replace(",", "")
+
+    def locked(password: str) -> bytes:
+        writer = pypdf.PdfWriter(clone_from=io.BytesIO(pdf([f"{words} {line}" for line in range(6)])))
+        writer.encrypt(user_password=password, owner_password="owner", algorithm="RC4-128")  # noqa: S106
+        held = io.BytesIO()
+        writer.write(held)
+        return held.getvalue()
+
+    answer = read(glue, "report.pdf", locked("secret"))
+    assert not answer["ok"]
+    assert "locked with a password" in answer["error"]
+    assert read(glue, "report.pdf", locked(""))["ok"], "no password is asked to open it"
+
+
+def test_a_package_a_report_is_read_with_is_asked_for_when_it_is_not_there(glue: ModuleType, monkeypatch) -> None:
+    def absent(name: str) -> None:
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    monkeypatch.setattr(glue.importlib, "import_module", absent)
+    assert json.loads(glue.api_read(json.dumps({"name": "r.pdf", "data": ""}))) == {"needs": "pypdf"}
+    assert json.loads(glue.api_read(json.dumps({"name": "r.xlsx", "data": ""}))) == {"needs": "openpyxl"}
+    glue.installed(json.dumps(["pypdf"]))  # the worker says so once it is in: nothing here waits for it
+
+    def other(_: dict) -> dict:
+        raise ModuleNotFoundError("No module named 'elsewhere'", name="elsewhere")
+
+    with pytest.raises(ModuleNotFoundError):  # a package the page does not install is a fault, not a wait
+        glue._reply(other, "{}")
+
+
+# --------------------------------------------------------------------------- the model's three calls
+def test_a_tool_s_inputs_are_given_as_the_spec_command_prints_them(glue: ModuleType, capsys) -> None:
+    from process_improve.review import __main__ as command
+
+    answer = ask(glue, "api_answer", {"name": "spec", "input": {"tool": "evaluate_design"}})
+    assert answer["ok"], answer.get("error")
+    command.main(["spec", "evaluate_design"])
+    assert answer["result"]["output"] == capsys.readouterr().out.rstrip("\n")
+    assert answer["result"] | {"output": "", "seconds": 0} == {
+        "output": "",
+        "error": False,
+        "outcome": "ok",
+        "seconds": 0,
+        "refused_parts": 0,
+        "passed": False,
+    }
+    assert "call" not in answer, "reading a tool's inputs is no line of the trace"
+
+    unknown = ask(glue, "api_answer", {"name": "spec", "input": {"tool": "no_such_tool"}})["result"]
+    assert (unknown["error"], unknown["outcome"]) == (True, "invalid")
+    assert unknown["output"].startswith("no tool is named 'no_such_tool'")
+
+
+@pytest.mark.slow
+def test_a_call_is_answered_as_the_call_command_prints_it_and_kept_as_a_line(glue: ModuleType, example: dict) -> None:
+    first = example["calls"][0]
+    asked = {"name": "call", "id": "T1", "input": {"tool": first["tool"], "input": first["input"]}}
+    answer = ask(glue, "api_answer", asked)
+    assert answer["ok"], answer.get("error")
+    line, result = answer["call"], answer["result"]
+    assert (line["id"], line["tool"], line["outcome"]) == ("T1", first["tool"], "ok")
+    head, _, output = result["output"].partition("\n")
+    assert head == f"T1 ok {line['seconds']} s"
+    assert json.loads(output) == line["output"]
+    assert (result["error"], result["outcome"], result["seconds"]) == (False, "ok", line["seconds"])
+
+    fit = example["calls"][1]
+    corners = [run for run in fit["input"]["design_matrix"] if run["Temperature"] != 150]
+    asked = {
+        "name": "call",
+        "id": "T2",
+        "input": {"tool": fit["tool"], "input": fit["input"] | {"design_matrix": corners}},
+    }
+    assert ask(glue, "api_answer", asked)["result"]["refused_parts"] == 1, "how many parts a tool refused"
+
+    unknown = ask(glue, "api_answer", {"name": "call", "id": "T3", "input": {"tool": "no_such_tool", "input": {}}})
+    assert (unknown["result"]["error"], unknown["result"]["outcome"]) == (True, "invalid")
+    assert unknown["result"]["output"].startswith("T3 invalid ")
+    assert unknown["call"]["outcome"] == "invalid", "a call that did not end well is a row of the table all the same"
+
+
+def test_a_long_answer_is_cut_for_the_model_and_kept_whole_in_the_trace(glue: ModuleType, monkeypatch) -> None:
+    monkeypatch.setattr(glue, "SAID_MOST", 80)
+    answer = ask(glue, "api_answer", {"name": "call", "id": "T1", "input": {"tool": "no_such_tool", "input": {}}})
+    said, whole = answer["result"]["output"], answer["call"]["output"]["error"]
+    assert len(whole) > 80
+    head, _, note = said.partition("\n[cut: ")
+    assert len(head) == 80
+    assert (
+        note == f"the answer holds {len(glue.recorder.printed(answer['call']))} characters, and its first 80 are here]"
+    )
+
+
+@pytest.mark.slow
+def test_a_review_is_checked_as_the_check_command_checks_it(glue: ModuleType, example: dict) -> None:
+    lines = made(glue, example)
+    asked = {"name": "check", "input": {"review": example["review"]}, "calls": lines, "document": example["document"]}
+    passed = ask(glue, "api_answer", asked)["result"]
+    assert passed["output"] == "OK: Do not rely on the conclusions as written"
+    assert (passed["passed"], passed["outcome"], passed["error"]) == (True, "passed", False)
+
+    changed = json.loads(json.dumps(example["review"]))
+    changed["claims"][1]["recomputed"]["value"] = 123.456
+    failed = ask(glue, "api_answer", asked | {"input": {"review": changed}})["result"]
+    assert (failed["passed"], failed["outcome"], failed["error"]) == (False, "failed", True)
+    assert "123.456 is not in the output" in failed["output"], "what to fix, in the checker's words"
+
+    unfit = ask(glue, "api_answer", asked | {"input": {"review": {"title": "No review"}}})["result"]
+    assert unfit["output"].startswith("the review does not fit the structure:")
+    assert not unfit["passed"]
+
+    misquoted = example["document"].replace(schema._quotations(schema.Review.model_validate(example["review"]))[0], "")
+    assert (
+        "quotation not in the document" in ask(glue, "api_answer", asked | {"document": misquoted})["result"]["output"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        ({"name": "page", "input": {}}, "three tools: spec, call and check"),
+        ({"name": "spec", "input": "evaluate_design"}, "A call's input is an object"),
+        ({"name": "spec", "input": {}}, "tool"),
+        (
+            {"name": "call", "id": "one", "input": {"tool": "evaluate_design", "input": {}}},
+            "A call's id is T and a number",
+        ),
+        ({"name": "call", "input": {"tool": "evaluate_design", "input": {}}}, "id"),
+        ({"name": "check", "input": {"review": {}}, "calls": [{}] * 201}, "at most 200 calls"),
+        ({"name": "check", "input": {"review": {}}}, "calls"),
+    ],
+)
+def test_what_the_model_asks_is_checked_before_it_is_answered(glue: ModuleType, payload: dict, reason: str) -> None:
+    answer = ask(glue, "api_answer", payload)
+    assert not answer["ok"]
+    assert reason in answer["error"]
+
+
+# --------------------------------------------------------------------------- the study a link opens
+def unpacked(link: str) -> dict:
+    """Return the study a link to Factorial holds: what the app reads after the ``#c=``."""
+    packed = link.partition("#c=")[2]
+    return json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15))
+
+
+@pytest.fixture(scope="module")
+def app() -> ModuleType:
+    """Load the designed-experiments page's own Python, as the review page's worker does for a review's link."""
+    return load_module("review_app_bootstrap", WEB / "bootstrap.py")
+
+
+def test_the_study_of_a_review_is_made_by_the_apps_own_python(
+    glue: ModuleType, app: ModuleType, build_script: ModuleType, stored: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(glue, "_APP", [])
+    asked = {"review": stored["examples"][0]["review"], "calls": stored["examples"][0]["calls"]}
+    absent = ask(glue, "api_study", asked)
+    assert not absent["ok"]
+    assert "is not here to make the study" in absent["error"]
+
+    app._NOT_YET.waiting.add("openpyxl")  # as in a browser, where it was absent when the app's Python was loaded
+    glue.designs_from(app)
+    assert app._NOT_YET.waiting == set(), "nothing is installed here while a call runs, so nothing is refused"
+    for each in stored["examples"]:
+        made = ask(glue, "api_study", {"review": each["review"], "calls": each["calls"]})
+        assert made["ok"], made.get("error")
+        assert made["said"] == each["said"]
+        study = build_script._campaign(made["title"], made["design"], made["responses"])
+        assert study == unpacked(each["link"]), "the study the build's link opens"
+
+
+def test_a_review_with_no_runs_or_with_runs_the_app_refuses_has_no_study(
+    glue: ModuleType, app: ModuleType, example: dict
+) -> None:
+    glue.designs_from(app)
+    none = ask(glue, "api_study", {"review": example["review"], "calls": []})
+    assert (none["ok"], none["design"], none["said"]) == (True, None, review_link.NO_RUNS)
+
+    fit = next(call for call in example["calls"] if call["tool"] == "analyze_experiment")
+    one_run = fit | {"input": fit["input"] | {"design_matrix": fit["input"]["design_matrix"][:1]}}
+    refused = ask(glue, "api_study", {"review": example["review"] | {"claims": []}, "calls": [one_run]})
+    assert refused["ok"]
+    assert refused["design"] is None
+    assert refused["said"].startswith(f"{review_link.REFUSED}: ")
