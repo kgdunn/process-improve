@@ -23,6 +23,7 @@ together with process factors ``designs_mixture_process.py``.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import logging
 import warnings
 from dataclasses import dataclass, replace
@@ -125,8 +126,11 @@ def _n_model_parameters(factors: list[Factor], model_type: str) -> int:
     return n_parameters
 
 
-def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: str) -> int:
+def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: str, *, to: int | None = None) -> int:
     """Raise the default ``budget`` to the model's parameter count, warning when it does.
+
+    ``to`` is the number of runs the warning names, when the caller raises the budget further (a strip-plot
+    design's grid); the parameter count is still what is returned.
 
     Only the default budget reaches this floor: a budget the caller gave is refused by
     :func:`~process_improve.experiments.designs_utils.refuse_budget_below_model` when it is
@@ -147,7 +151,7 @@ def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: 
             model_type,
             len(factors),
             n_parameters,
-            n_parameters,
+            to or n_parameters,
         )
         return n_parameters
     return budget
@@ -697,6 +701,40 @@ def _native_split_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
     return split_plot_design(req.factors, hard_to_change, budget, options, req.random_state)
 
 
+def _strip_plot_least(req: _OptimalRequest) -> tuple[int, int]:
+    """Return the fewest rows and columns of a strip-plot design: one more than the model terms in their factors."""
+
+    def least(names: list[str] | None) -> int:
+        return _n_model_parameters([f for f in req.factors if f.name in (names or [])], req.model_type) + 1
+
+    return least(req.very_hard_to_change), least(req.hard_to_change)
+
+
+def _strip_plot_grids(budget: int, least_rows: int, least_columns: int) -> list[tuple[int, int]]:
+    """Return each (rows, columns) whose product is ``budget``, with at least the least of each."""
+    return [(rows, budget // rows) for rows in range(least_rows, budget // least_columns + 1) if budget % rows == 0]
+
+
+def _strip_plot_budget(req: _OptimalRequest, budget: int) -> int:
+    """Return the smallest number of runs, from ``budget`` up, that a strip-plot grid holds."""
+    least_rows, least_columns = _strip_plot_least(req)
+    start = max(budget, least_rows * least_columns)
+    return next(b for b in itertools.count(start) if _strip_plot_grids(b, least_rows, least_columns))
+
+
+def _strip_plot_default(req: _OptimalRequest, settled: int | None) -> int:
+    """Return a strip-plot design's default runs: the default of any design, raised to the next grid.
+
+    ``settled`` is what blocks and fixed runs need, or None. A warning that the model needs more runs than
+    ``2 * k + 1`` names the runs the grid takes.
+    """
+    least = 2 * len(req.factors) + 1
+    grid = _strip_plot_budget(req, settled or max(least, _n_model_parameters(req.factors, req.model_type)))
+    if settled is None:
+        _floor_budget_at_model_size(req.factors, least, req.model_type, to=grid)
+    return grid
+
+
 def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tuple[np.ndarray, dict]:
     """Build a split-split-plot design, or a strip-plot design when the two kinds of plot are crossed.
 
@@ -753,18 +791,19 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         )
         design, meta = search.split_split_plot_design(req.factors, nested, options, req.random_state)
     else:
-        least = {key: count + 1 for key, count in n_terms.items()}
-        grids = [
-            (rows, budget // rows)
-            for rows in range(least["very_hard"], budget // least["hard"] + 1)
-            if budget % rows == 0
-        ]
+        least = least_rows, least_columns = _strip_plot_least(req)
+        grids = _strip_plot_grids(budget, least_rows, least_columns)
         if not grids:
+            smallest = least_rows * least_columns
+            # A grid below is named only if it can hold the model; the budget given can, so one above always can.
+            lowest = max(smallest, _n_model_parameters(req.factors, req.model_type))
+            below = next((b for b in range(budget - 1, lowest - 1, -1) if _strip_plot_grids(b, *least)), None)
+            above = _strip_plot_budget(req, budget)
+            nearest = f"the nearest are {below} and {above}" if below else f"the smallest that fits is {above}"
             raise ValueError(
                 f"A strip-plot design has a run where each row meets each column, with at least "
-                f"{least['very_hard']} rows for the very-hard-to-change factors and at least {least['hard']} "
-                f"columns for the hard-to-change factors. budget={budget} is not such a product; the smallest is "
-                f"{least['very_hard'] * least['hard']}."
+                f"{least_rows} rows for the very-hard-to-change factors and at least {least_columns} "
+                f"columns for the hard-to-change factors. budget={budget} is not such a product; {nearest}."
             )
         n_rows, n_columns = min(grids, key=lambda grid: (abs(grid[0] - grid[1]), grid[0]))
         cells = tuple((row, column) for row in range(n_rows) for column in range(n_columns))
@@ -850,6 +889,8 @@ def _dispatch_optimal(criterion: str, req: _OptimalRequest) -> tuple[np.ndarray,
         )
     _check_hard_to_change(req)
     settled = _settled_budget(req)
+    if req.budget is None and req.crossed:  # every row meets every column, so the default rounds up to such a grid
+        settled = _strip_plot_default(req, settled)
     if settled != req.budget:  # no budget was given: build with the default the blocks and fixed runs need
         return _dispatch_optimal(criterion, replace(req, budget=settled))
 
