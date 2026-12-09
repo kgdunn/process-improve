@@ -399,6 +399,7 @@ def test_the_sets_of_blocks_are_counted_by_the_gaussian_binomial(n_base: int) ->
             if len(group := _span(combo)) == 2**b
         }
         assert _sets_of_blocks(n_base, b) == len(spans), (n_base, b)
+    assert _sets_of_blocks(n_base, n_base + 1) == 0  # more blocks than runs
 
 
 def test_the_search_for_any_split_takes_words_that_leave_the_main_effects_clear() -> None:
