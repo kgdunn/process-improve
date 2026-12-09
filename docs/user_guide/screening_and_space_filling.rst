@@ -374,8 +374,9 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
   their correlation matrix is under ``1e-5``), and the message says to give a larger
   ``theta``. Ten runs in one factor at the default are refused for the same reason. A
   ``theta`` at which no two runs are correlated is refused too.
-* **The plain box only.** A constrained region and mixture components are refused: the
-  average over the box has a closed form, which the search relies on.
+* **The plain box only.** A constrained region, mixture components and a factor with a
+  ``min_when_used`` are refused: the average over the box has a closed form, which the
+  search relies on.
 
 The search moves the runs by a bounded continuous method, with the exact criterion and its
 gradient, from up to 8 Latin hypercubes, fewer for a large design. In the tests every seed
@@ -408,9 +409,9 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
 * ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
   determinant. For a mixture, ``theta`` is per proportion squared.
 
-The Latin hypercube types refuse a constrained or mixture region: their guarantee is
-about each factor's range, which a constraint cuts into pieces of unequal length.
-``"imse"`` refuses one too.
+The Latin hypercube types refuse a constrained or mixture region, and a factor with a
+``min_when_used``: their guarantee is about each factor's range, which a constraint or a
+gap cuts into pieces of unequal length. ``"imse"`` refuses them too.
 
 Categorical factors, or many runs: clustered MaxPro
 ---------------------------------------------------

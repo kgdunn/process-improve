@@ -301,10 +301,17 @@ def _maximin_in_region(
         if not improved:
             break
     if not _on_plain_box(region):
-        # shortcut: in a constrained or mixture region the runs stay on the sample's points; add a
-        # constrained continuous search if the sample's spacing is seen to limit the smallest distance.
+        # shortcut: in a constrained or mixture region, or with a factor's min_when_used, the runs stay on the
+        # sample's points; add a constrained continuous search if the sample's spacing is seen to limit the
+        # smallest distance.
         return pool[rows]
-    return _maximin_box_search(pool[rows], fixed, rng)
+    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
+    from threadpoolctl import threadpool_limits  # noqa: PLC0415
+
+    # One BLAS thread, as for the other searches: on these small matrices the pool's threads contend with
+    # the optimiser, and the search was 10 to 40 times slower with them. The runs are the same either way.
+    with threadpool_limits(limits=1, user_api="blas"):
+        return _maximin_box_search(pool[rows], fixed, rng)
 
 
 #: Exponents of Morris and Mitchell's criterion, raised in turn so that it approaches the smallest distance.
@@ -1459,8 +1466,8 @@ def space_filling_design(
         For an unknown method, a categorical factor (but for
         ``"clustered_maxpro"``, which refuses categorical factors alone and more
         than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
-        asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
-        request in a region too thin to fill from the first ``2**22`` points of the
+        asked for a constrained or mixture region or a factor with a ``min_when_used``, or a
+        ``"sobol"`` / ``"halton"`` request in a region too thin to fill from the first ``2**22`` points of the
         sequence. For ``theta`` with a method not in :data:`WITH_THETA`, with names that are
         not the factors' or a value that is not positive, and for a ``theta`` at which the
         runs are too strongly correlated for the method's criterion to be computed, or no
@@ -1482,11 +1489,11 @@ def space_filling_design(
     theta_of_points = _theta_of_points(factors, theta, method)
     rng = check_random_state(random_state)
     region = DesignRegion(factors, constraints)
-    on_box = _on_plain_box(region) and len(region.names) == len(factors)
-    if method in BOX_ONLY and not on_box:
+    on_box = region.kind == "box" and not region.is_constrained and len(region.names) == len(factors)
+    if method in BOX_ONLY and not (on_box and _on_plain_box(region)):
         raise ValueError(
             f"{method!r} works on the plain factor box only; for a constrained or mixture region, or a factor "
-            "with a min_when_used, use 'maximin', 'sobol' or 'halton'."
+            f"with a min_when_used, use one of {', '.join(repr(name) for name in ANY_REGION)}."
         )
     n = _run_count(n_runs, 10 * len(factors))
     points, n_levels = _points_of(method, region, n, rng, theta_of_points)
