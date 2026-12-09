@@ -211,8 +211,10 @@
     </div>
   </section>
 
+  <!-- Folded away, as most readers send a report in: the link beside the form opens it (app.js). -->
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">
-    <h2 id="yourself-title" tabindex="-1">Run it on your own computer</h2>
+    <details id="yourself-more">
+    <summary><h2 id="yourself-title">Run it on your own computer</h2></summary>
     <p>The reviewer is part of process-improve, the open-source package behind this site. An assistant on your
       computer reads your report, and the package's tools check it there. Your report goes to the assistant you
       choose, and nowhere else.</p>
@@ -233,6 +235,7 @@
     <p>Step 2 is all an assistant needs when it can run commands on your computer, as the coding assistants of
       OpenAI, Google, Cursor and GitHub can. The instructions are plain text, and each calculation is one command.
       Only Claude Code has been tested.</p>
+    </details>
   </section>
 </main>
 <script type="module" src="../site.js"></script>
