@@ -1,4 +1,4 @@
-"""The mixed logit model: part-worths that differ between respondents (#1649, item 1)."""
+"""The mixed logit model: part-worths that differ between respondents (#1649)."""
 
 from __future__ import annotations
 
@@ -20,17 +20,35 @@ PRODUCT = [
 ]
 MEAN = np.array([0.9, -0.3, -0.4, -0.8])
 SPREAD = np.array([0.8, 0.8, 0.5, 0.4])
+#: a factor of a covariance in which the two brands' part-worths go against each other
+FACTOR = np.array([[0.8, 0, 0, 0], [-0.6, 0.5, 0, 0], [0.2, 0.1, 0.5, 0], [0.1, -0.2, 0.1, 0.3]])
 
 
-def simulate(sets: pd.DataFrame, n: int, rng: np.random.Generator, spread: np.ndarray = SPREAD):
-    """Return every respondent's pick from every set, and each respondent's own part-worths."""
-    x = _rows(sets, _model(PRODUCT), "set")[0]
+def simulate(
+    sets: pd.DataFrame,
+    n: int,
+    rng: np.random.Generator,
+    spread: np.ndarray = SPREAD,
+    mean: np.ndarray = MEAN,
+    interactions: tuple = (),
+    opt_out: bool = False,
+):
+    """Return every respondent's pick from every set, and each respondent's own part-worths.
+
+    ``spread`` is the spreads, or a lower-triangular factor of the part-worths' covariance. With
+    ``opt_out`` the last part-worth is that of "none of these", and a set it wins has no pick.
+    """
+    x = _rows(sets, _model(PRODUCT, interactions), "set")[0]
     per_set = int(sets.groupby("set").size().iloc[0])
-    own = MEAN + spread * rng.standard_normal((n, len(MEAN)))
-    utility = (own @ x.T + rng.gumbel(size=(n, len(x)))).reshape(n, -1, per_set)
-    picked = (utility == utility.max(axis=2, keepdims=True)).astype(int)
+    draws = rng.standard_normal((n, len(mean)))
+    own = mean + (draws @ spread.T if spread.ndim == 2 else spread * draws)
+    utility = (own[:, : x.shape[1]] @ x.T + rng.gumbel(size=(n, len(x)))).reshape(n, -1, per_set)
+    best = utility.max(axis=2, keepdims=True)
+    picked = utility == best
+    if opt_out:
+        picked &= best > own[:, -1, None, None] + rng.gumbel(size=(n, utility.shape[1], 1))
     data = pd.concat([sets] * n, ignore_index=True)
-    return data.assign(respondent=np.repeat(np.arange(n), len(x)), choice=picked.ravel()), own
+    return data.assign(respondent=np.repeat(np.arange(n), len(x)), choice=picked.astype(int).ravel()), own
 
 
 @pytest.fixture(scope="module")
@@ -102,14 +120,17 @@ def test_the_layout_of_the_results(study) -> None:
     assert found["log_likelihood"] > found["log_likelihood_pooled"]
 
 
-def test_the_gradient_by_differences(sets: pd.DataFrame) -> None:
+@pytest.mark.parametrize("correlated", [False, True])
+def test_the_gradient_by_differences(sets: pd.DataFrame, correlated: bool) -> None:
     data, _ = simulate(sets, 20, np.random.default_rng(1))
     x, groups, _ = _rows(data, _model(PRODUCT), ("respondent", "set"))
     rows = np.concatenate(groups)
     starts = np.r_[0, np.cumsum([len(g) for g in groups])[:-1]]
     owners = data["respondent"].to_numpy()[[g[0] for g in groups]]
-    fit = module._Fit(x[rows], starts, data["choice"].to_numpy()[rows] == 1, owners, 50, np.random.default_rng(0))
-    theta = np.array([0.5, -0.2, -0.3, -0.6, 0.4, -0.3, 0.2, 0.5])
+    picked = data["choice"].to_numpy()[rows] == 1
+    fit = module._Fit(x[rows], starts, picked, owners, 50, np.random.default_rng(0), correlated=correlated)
+    spreads = [0.4, -0.3, 0.2, 0.5] if not correlated else [0.4, -0.3, 0.2, 0.1, 0.3, 0.5, -0.2, 0.1, 0.2, 0.3]
+    theta = np.array([0.5, -0.2, -0.3, -0.6, *spreads])
     gradient = fit.evaluate(theta)[1].sum(axis=0)
     step = 1e-6
     by_differences = [
@@ -209,6 +230,64 @@ def test_too_few_respondents(sets: pd.DataFrame) -> None:
     data, _ = simulate(sets, 8, np.random.default_rng(2))
     with pytest.raises(ValueError, match="8 means and spreads"):
         choice_mixed_logit(data, PRODUCT)
+    data, _ = simulate(sets, 14, np.random.default_rng(2))
+    with pytest.raises(ValueError, match="14 means, spreads and correlations, and needs more respondents"):
+        choice_mixed_logit(data, PRODUCT, correlated=True)
+    with pytest.raises(TypeError, match="correlated must be True or False"):
+        choice_mixed_logit(data, PRODUCT, correlated="yes")
+
+
+@pytest.mark.slow
+def test_correlated_part_worths_are_recovered_whichever_level_is_last() -> None:
+    """With independent spreads, listing the brands in another order gives another model; with a full covariance, not.
+
+    The covariance of the part-worths follows from the levels' order, as the last level's part-worth is
+    minus the sum of the others. A full covariance can be any, so another order gives the same model and,
+    but for the simulation's noise, the same fit.
+    """
+    data, _ = simulate(choice_design(PRODUCT, 10, 3, random_state=3)["sets"], 150, np.random.default_rng(7), FACTOR)
+    reordered = [Factor(name="brand", type="categorical", levels=["c", "a", "b"]), *PRODUCT[1:]]
+    found = {}
+    for correlated in (False, True):
+        for attributes in (PRODUCT, reordered):
+            fit = choice_mixed_logit(data, attributes, n_draws=300, random_state=1, correlated=correlated)
+            found[correlated, attributes is PRODUCT] = fit
+    first, second = found[True, True], found[True, False]
+    assert first["log_likelihood"] == pytest.approx(second["log_likelihood"], abs=3.0)
+    assert first["log_likelihood"] > found[False, True]["log_likelihood"] + 10
+    spreads = {key: fit["part_worths"]["spread"].sort_index() for key, fit in found.items()}
+    pd.testing.assert_series_equal(spreads[True, True], spreads[True, False], atol=0.05)
+    assert (spreads[False, True] - spreads[False, False]).abs().max() > 0.2  # the independent model's follow the order
+
+    coefficients, tastes = first["coefficients"], first["spread_covariance"]
+    assert np.all(np.abs(coefficients["mean"] - MEAN) < 3 * coefficients["std_error"])
+    spread = np.sqrt(np.diag(FACTOR @ FACTOR.T))
+    assert np.all(np.abs(coefficients["spread"] - spread) < 3 * coefficients["spread_std_error"])
+    assert tastes.loc["brand[a]", "brand[b]"] == pytest.approx((FACTOR @ FACTOR.T)[0, 1], abs=0.15)
+    assert np.diag(tastes) == pytest.approx(coefficients["spread"] ** 2)
+    assert tastes.index.tolist() == tastes.columns.tolist() == coefficients.index.tolist()
+
+
+def test_interactions_and_none_of_these(sets: pd.DataFrame) -> None:
+    """The mixed fit takes an interaction and "none of these", as the pooled fit does, and finds their part-worths."""
+    mean = np.array([0.6, -0.3, -0.4, -0.6, 0.3, -0.2, 1.0])  # brand, pack, price, brand:pack, none of these
+    model = {"interactions": [("brand", "pack")], "opt_out": True}
+    data, _ = simulate(sets, 80, np.random.default_rng(4), np.zeros(7), mean, **model)
+    assert (data.groupby(["respondent", "set"])["choice"].sum() == 0).mean() > 0.1  # "none" is picked
+    found = choice_mixed_logit(data, PRODUCT, n_draws=100, random_state=1, **model)
+    coefficients = found["coefficients"]
+    assert coefficients.index.tolist() == choice_analysis(data, PRODUCT, **model)["coefficients"].index.tolist()
+    # 80 respondents tell the spreads, here 0, only roughly; the means move with them
+    assert np.all(np.abs(coefficients["mean"] - mean) < 3 * coefficients["std_error"])
+    assert np.all(coefficients["spread"] < 3 * coefficients["spread_std_error"])
+    assert found["part_worths"].index[-1] == ("opt_out", "none of these")
+    assert ("brand:pack", "a:small") in found["part_worths"].index
+    spread_covariance = found["spread_covariance"].to_numpy()
+    assert spread_covariance == pytest.approx(np.diag(np.diag(spread_covariance)))  # independent spreads
+    with pytest.raises(ValueError, match="with at most one picked"):
+        choice_mixed_logit(data.assign(choice=1), PRODUCT, **model)
+    with pytest.raises(ValueError, match="with one picked"):
+        choice_mixed_logit(data, PRODUCT, interactions=model["interactions"])
 
 
 def test_a_level_picked_every_time_it_is_shown(sets: pd.DataFrame) -> None:

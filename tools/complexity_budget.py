@@ -142,8 +142,10 @@ BUDGET: dict[str, int] = {
     # (segments, scope), the same kind of first-class option as
     # `select_n_components`' own. The width stops there: the function forms forward
     # `**kwargs`, and the implementation takes a settings dataclass, so the
-    # signature is written once.
-    "PLR0913": 54,
+    # signature is written once. 55: `choice_mixed_logit` takes the model arguments of
+    # `choice_analysis` (`interactions`, `opt_out`) and its own `correlated`, so its width is
+    # inherited rather than invented.
+    "PLR0913": 55,
     # 25: #1105 moved batch_dtw's resampling onto the common time axis into a helper
     # DTWAligner shares, taking batch_dtw under PLR0915.
     # 26: TPLS.diagnose went under PLR0915, in #1028 (scores and deflation written over

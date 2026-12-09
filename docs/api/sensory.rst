@@ -83,8 +83,9 @@ estimates of a pilot study are the prior of the main study's design.
    :show-inheritance:
 
 When tastes differ, :func:`~process_improve.sensory.mixed_logit.choice_mixed_logit` fits the mixed
-logit model: each part-worth has a mean over the respondents and a spread, and each respondent's
-own part-worths are estimated from their answers.
+logit model: each part-worth has a mean over the respondents and a spread (with ``correlated``, a
+correlation with each other part-worth too), and each respondent's own part-worths are estimated
+from their answers.
 
 .. automodule:: process_improve.sensory.mixed_logit
    :members:
