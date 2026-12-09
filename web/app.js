@@ -4188,6 +4188,7 @@ async function downloadWorkbook() {
     ...keptAsked(), // the targets and the windows typed in Learn, as the study's file keeps them
     ...(state.buildsOn.length ? { builds_on: state.buildsOn } : {}),
     ...(Object.keys(state.settings).length ? { settings: state.settings } : {}),
+    ...(state.campaign?.procedure ? { procedure: state.campaign.procedure } : {}), // for the bench, and read back
     ...sentCurves(),
   });
   if (!reply.ok) {
@@ -4611,7 +4612,11 @@ async function readUpload(file) {
   state.shown = names[0];
   state.simulation = null;
   state.example = false;
-  state.campaign = { ...newCampaign(false), title: `${titleOf(r.spec)}, from ${file.name}`.slice(0, 200) };
+  state.campaign = {
+    ...newCampaign(false),
+    title: `${titleOf(r.spec)}, from ${file.name}`.slice(0, 200),
+    ...(r.procedure ? { procedure: r.procedure } : {}), // Python checked it, as a study's file is checked
+  };
   clearDraft();
   setModel(r.spec.analysis_model ?? $("#model").value);
   state.models = { [names[0]]: modelChoice(), ...(r.spec.analysis_models ?? {}) };

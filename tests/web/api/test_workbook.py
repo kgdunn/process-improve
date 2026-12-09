@@ -335,6 +335,33 @@ def test_a_study_built_on_that_the_page_did_not_write_is_refused(api, held, simu
     assert said == "The page sent a study this one builds on that this page did not write."
 
 
+#: How each run is made, as a reader writes it: lines, and a first character a spreadsheet would read as a formula.
+PROCEDURE = "=Weigh the resin to 0.1 g.\nMix for 5 min at 300 rpm, then cure 2 h at the run's temperature."
+
+
+def test_the_procedure_goes_through_the_workbook(api, held, simulated):
+    """Written for whoever reads the workbook at the bench, and read back from the design it keeps (#1544)."""
+    book = api.ok("api_workbook", {**held, "responses": simulated["responses"], "procedure": PROCEDURE})
+    sheets = sheets_of(book["xlsx_base64"])
+    assert list(sheets)[:2] == ["Runs", "Procedure"], "the run sheet first, the procedure beside it"
+    # A formula has no value until a spreadsheet works it out, so pandas would read it as blank.
+    assert sheets["Procedure"].iloc[0, 0] == PROCEDURE, "as text: a cell that starts with = is not a formula"
+    stored = json.loads(sheets["_pi_design"]["spec"].iloc[0])
+    assert stored["procedure"] == PROCEDURE
+    back = api.ok("api_read_workbook", book)
+    assert back["procedure"] == PROCEDURE
+    assert "procedure" not in back["spec"], "the page keeps it with the study, not with its design"
+    plain = api.ok("api_workbook", {**held, "responses": simulated["responses"]})
+    assert "Procedure" not in sheets_of(plain["xlsx_base64"])
+    assert "procedure" not in api.ok("api_read_workbook", plain)
+
+
+@pytest.mark.parametrize("procedure", [["Mix"], 7, "x" * 2001], ids=["a list", "a number", "too long"])
+def test_a_procedure_that_is_not_the_page_s_is_refused(api, held, simulated, procedure):
+    said = api.error("api_workbook", {**held, "responses": simulated["responses"], "procedure": procedure})
+    assert said == "The procedure is not text of at most 2,000 characters."
+
+
 def test_a_workbook_without_kept_settings_reads_back_without_them(api, held, simulated):
     for none in ({}, {"what_if": []}, {"what_if": None}):
         book = api.ok("api_workbook", {**held, "responses": simulated["responses"], **none})

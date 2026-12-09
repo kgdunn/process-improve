@@ -95,6 +95,8 @@ RUN_SHEET = "Runs"
 SPEC_VERSION = 1
 #: The sheet that holds each run's curve, when the study reads one: a row per run and a column per point.
 CURVE_SHEET = "Curves"
+#: The sheet that says how each run is made, for whoever reads the workbook at the bench; it is read back.
+PROCEDURE_SHEET = "Procedure"
 #: The run sheet's order columns; the Curves sheet repeats them, so the reader sees which run each row is.
 RUN_ORDER = "Run order"
 ORDERS = ("Std order", RUN_ORDER)
@@ -3370,12 +3372,27 @@ def _to_workbook(runs: pd.DataFrame, spec: dict, curves: np.ndarray | None = Non
         pd.DataFrame({"spec": [json.dumps(spec)]}).to_excel(xl, sheet_name=SPEC_SHEET, index=False)
         xl.book[SPEC_SHEET].sheet_state = "hidden"
         xl.book[RUN_SHEET].freeze_panes = "A2"
+        if spec.get("procedure"):
+            _procedure_sheet(xl.book, spec["procedure"])
         if curves is not None:
             orders = runs[[c for c in ORDERS if c in runs.columns]].reset_index(drop=True)
             points = pd.DataFrame(curves, columns=spec["curve"]["argument"]["values"])
             pd.concat([orders, points], axis=1).to_excel(xl, sheet_name=CURVE_SHEET, index=False)
             xl.book[CURVE_SHEET].freeze_panes = "A2"
     return base64.b64encode(_without_the_clock(buf.getvalue())).decode("ascii")
+
+
+def _procedure_sheet(book: Any, procedure: str) -> None:  # noqa: ANN401 - openpyxl's Workbook, imported lazily
+    """Write the procedure on a sheet of its own, beside the run sheet, as text whatever it starts with."""
+    from openpyxl.styles import Alignment  # noqa: PLC0415
+
+    sheet = book.create_sheet(PROCEDURE_SHEET, 1)
+    sheet["A1"] = "How each run is made"
+    cell = sheet["A2"]
+    cell.value = procedure
+    cell.data_type = "s"  # the reader's words: never a formula, even one that starts with "="
+    cell.alignment = Alignment(wrap_text=True, vertical="top")
+    sheet.column_dimensions["A"].width = 100
 
 
 def _read_workbook(data: bytes) -> tuple[pd.DataFrame, dict, pd.DataFrame | None]:
@@ -5300,6 +5317,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
         "targets",
         "windows",
         "builds_on",
+        "procedure",
         "curve",
         "possible",
     )
@@ -6358,8 +6376,24 @@ def _kept_beside(held: dict) -> dict[str, Any]:
     ``held`` is the page's request when a workbook is written and the workbook's stored specification when one is
     read, so both ways keep the same things under the same names.
     """
-    checks = {"what_if": _kept_settings, "builds_on": _built_on, "settings": _study_settings}
+    checks = {
+        "what_if": _kept_settings,
+        "builds_on": _built_on,
+        "settings": _study_settings,
+        "procedure": _procedure,
+    }
     return {name: check(held[name]) for name, check in checks.items() if held.get(name)}
+
+
+#: The most characters of a study's procedure, as ``PROCEDURE_HELD`` in web/campaign.js holds it.
+PROCEDURE_HELD = 2000
+
+
+def _procedure(value: object) -> str:
+    """Check how each run is made, in the reader's words: text of at most :data:`PROCEDURE_HELD` characters."""
+    if not isinstance(value, str) or len(value) > PROCEDURE_HELD:
+        raise ValueError(f"The procedure is not text of at most {PROCEDURE_HELD:,} characters.")
+    return value
 
 
 #: The most settings a study holds, as ``SETTINGS_HELD`` in web/campaign.js, and what a setting is named.
