@@ -626,6 +626,58 @@ class TestSteepestPath:
         result = _steepest_path(coeffs, FACTOR_NAMES_2F)
         assert "error" in result
 
+    @staticmethod
+    def _region(*constraints: str) -> DesignRegion:
+        return DesignRegion(
+            [Factor(name=name, low=how["low"], high=how["high"]) for name, how in FACTOR_RANGES_2F.items()],
+            list(constraints),
+        )
+
+    @pytest.mark.parametrize("method", ["steepest_ascent", "steepest_descent"])
+    def test_a_box_region_s_constraints_turn_the_path(self, method: str) -> None:
+        """#798: the path meets the region's limit, in actual units, and runs along it; the box is no limit."""
+        model = {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        limit = "A + 10*B <= 210" if method == "steepest_ascent" else "A + 10*B >= 200"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            path = optimize_responses([model], method=method, n_steps=6, region=self._region(limit))["steepest_path"]
+        assert path["legs"][0]["meets"] == [limit]
+        assert path["legs"][1]["limits"][0]["limit"] == limit
+        # At the center A + 10*B = 205; the path leaves the box (A beyond 150 to 200) but never crosses the limit.
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert totals[0] == pytest.approx(205.0)
+        assert all(abs(total - 205.0) <= 5.0 + 1e-9 for total in totals)
+        assert totals[-1] == pytest.approx(210.0 if method == "steepest_ascent" else 200.0)
+        assert not 150 <= path["steps"][-1]["actual"]["A"] <= 200
+
+    def test_the_region_codes_the_factors_factor_ranges_leaves_out(self) -> None:
+        """The region's factors give the actual units, so the limit is read where the region put it."""
+        model = {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        region = self._region("A + 10*B <= 210")
+        alone = optimize_responses([model], method="steepest_ascent", region=region)["steepest_path"]
+        both = optimize_responses([model], method="steepest_ascent", region=region, factor_ranges=FACTOR_RANGES_2F)[
+            "steepest_path"
+        ]
+        assert alone["steps"] == both["steps"]
+        assert alone["factor_ranges"] == {"A": {"low": 150.0, "high": 200.0}, "B": {"low": 1.0, "high": 5.0}}
+
+    def test_factor_ranges_that_code_the_region_s_factors_otherwise_are_refused(self) -> None:
+        """Read through another coding, the region's limit would sit somewhere else."""
+        model = {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        other = {**FACTOR_RANGES_2F, "B": {"low": 0, "high": 5}}
+        with pytest.raises(ValueError, match=r"factor_ranges codes \['B'\] from other ends than the region does"):
+            optimize_responses(
+                [model], method="steepest_ascent", region=self._region("A + 10*B <= 210"), factor_ranges=other
+            )
+
+    def test_a_mixture_region_is_still_ignored_by_the_path(self) -> None:
+        """The path steps off the simplex, so a mixture region's limits are not ones it can follow."""
+        model = {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        region = DesignRegion([Factor(name=name, type="mixture", low=0.0, high=1.0) for name in FACTOR_NAMES_2F])
+        with pytest.warns(UserWarning, match=r"it is ignored by 'steepest_ascent'\.$"):
+            path = optimize_responses([model], method="steepest_ascent", region=region)["steepest_path"]
+        assert path["legs"][0]["meets"] == []
+
 
 # ---------------------------------------------------------------------------
 # Desirability functions

@@ -130,7 +130,9 @@ class OptimizeResponsesInput(BaseModel):
             "Region the optimum must lie in, for 'desirability' and 'pareto_front': pass metadata['region'] "
             "from generate_design, so the recommended settings satisfy the design's constraints (and sum "
             "to 1 for a mixture). The result then reports 'within_region'. For a Scheffe mixture model, "
-            "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'."
+            "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. "
+            "'steepest_ascent' and 'steepest_descent' turn along a box region's constraints where the path "
+            "meets them; the box itself is no limit."
         ),
     )
     flat_tolerance: float = Field(
@@ -253,6 +255,10 @@ def _as_bounds(
         -> ``optimize_responses(fitted_models=[model],
                 goals=[{"response": "yield", "goal": "maximize", "low": 40, "high": 75}],
                 factor_ranges={"T": {"low": 100, "high": 150}, "D": {"low": 20, "high": 60}},
+                region=<metadata["region"] returned by generate_design>)``
+
+    # "Climb the surface without breaking the design's constraint 3*T + 5*D <= 600"
+        -> ``optimize_responses(fitted_models=[model], method="steepest_ascent",
                 region=<metadata["region"] returned by generate_design>)``
 
     # "Show me the trade-off between yield and cost, not a single weighted answer"

@@ -842,6 +842,7 @@ def _steepest_path(
     n_steps: int = 10,
     direction: str = "ascent",
     factor_ranges: dict[str, dict[str, float]] | None = None,
+    region: DesignRegion | None = None,
 ) -> dict[str, Any]:
     """Return the path of steepest ascent (or descent) from the design center, for ``optimize_responses``.
 
@@ -867,6 +868,10 @@ def _steepest_path(
         ``"ascent"`` or ``"descent"``.
     factor_ranges : dict or None
         For coded → actual conversion.
+    region : DesignRegion or None
+        A box region whose constraints, in actual units, the path turns along. Its factors give
+        the actual units of any factor *factor_ranges* leaves out. The box itself is no limit:
+        the path is for leaving it.
 
     Returns
     -------
@@ -878,7 +883,9 @@ def _steepest_path(
     ------
     ValueError
         If *step_size* is not a positive finite number or *n_steps* < 1: a
-        negative step would walk the path the wrong way.
+        negative step would walk the path the wrong way. Also if *factor_ranges* codes a factor
+        of *region* from other ends than the region does, or a constraint of *region* is not
+        one the path can turn along (:func:`~process_improve.experiments.sequential.steepest_path`).
     """
     from process_improve.experiments.sequential import NoSteepestDirectionError, steepest_path  # noqa: PLC0415
 
@@ -888,10 +895,24 @@ def _steepest_path(
     if n_steps < 1:
         msg = f"n_steps must be at least 1; got {n_steps}."
         raise ValueError(msg)
-    model = {"coefficients": coefficients, "factor_names": factor_names, "factor_coding": factor_ranges or {}}
+    coding = dict(factor_ranges or {})
+    constraints = None
+    if region is not None:
+        # The region's constraints are read through its own coding, so a different one would move them.
+        ends = {f.name: {"low": float(f.low), "high": float(f.high)} for f in region.factors if f.name in region.names}  # type: ignore[arg-type]
+        clash = sorted(
+            name
+            for name in ends.keys() & coding.keys()
+            if {k: float(coding[name][k]) for k in ends[name]} != ends[name]
+        )
+        if clash:
+            msg = f"factor_ranges codes {clash} from other ends than the region does: {ends}. Give one coding."
+            raise ValueError(msg)
+        coding, constraints = {**ends, **coding}, [constraint.expression for constraint in region.constraints]
+    model = {"coefficients": coefficients, "factor_names": factor_names, "factor_coding": coding}
     goal = "minimize" if direction == "descent" else "maximize"
     try:
-        return steepest_path(model, step_size, n_steps, goal=goal)
+        return steepest_path(model, step_size, n_steps, goal=goal, constraints=constraints)
     except NoSteepestDirectionError:
         return {"error": "All linear coefficients are zero - no steepest direction."}
 
@@ -1283,10 +1304,15 @@ def _straight_models(
 
 def _region_for_method(region: DesignRegion | None, method: str) -> DesignRegion | None:
     """Return ``region`` for the methods that search inside one, warning and dropping it otherwise."""
-    if region is not None and method not in {"desirability", "pareto_front"}:
+    steepest = method in {"steepest_ascent", "steepest_descent"}
+    if (
+        region is not None
+        and method not in {"desirability", "pareto_front"}
+        and not (steepest and region.kind == "box")
+    ):
         warnings.warn(
-            f"region is honored by 'desirability' and 'pareto_front' only; it is ignored by {method!r}, "
-            "which works over search_bounds instead.",
+            "region is honored by 'desirability', 'pareto_front' and, for a box region, the steepest paths; "
+            f"it is ignored by {method!r}" + ("." if steepest else ", which works over search_bounds instead."),
             UserWarning,
             stacklevel=user_stacklevel(),
         )
@@ -2957,8 +2983,11 @@ def optimize_responses(  # noqa: PLR0913
         replace *search_bounds*, and the optimum sums to 1. The desirability
         result then carries ``within_region``. For a Scheffé model,
         ``"stationary_point"`` and ``"canonical_analysis"`` take the mixture
-        region too: its limits decide ``inside_design_space``. Other methods
-        ignore it, with a warning.
+        region too: its limits decide ``inside_design_space``. A path of steepest
+        ascent or descent turns along a box region's constraints, read in actual units
+        through the region's factors (Box and Draper, 2007, Section 6.5); the box itself
+        is no limit, as the path is for leaving it. Other methods ignore the region, with
+        a warning.
 
         A Scheffé quadratic model (no intercept, no squares, a term for each
         component and for each pair) is the model of a blend, whose components
@@ -3110,7 +3139,7 @@ def optimize_responses(  # noqa: PLR0913
     elif method in ("steepest_ascent", "steepest_descent"):
         direction = "ascent" if method == "steepest_ascent" else "descent"
         result["steepest_path"] = _steepest_path(
-            coefficients, factor_names, step_size, n_steps, direction, factor_ranges
+            coefficients, factor_names, step_size, n_steps, direction, factor_ranges, region
         )
 
     elif method == "desirability":
