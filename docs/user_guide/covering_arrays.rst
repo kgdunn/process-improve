@@ -217,7 +217,8 @@ The function starts from the smallest of up to three arrays, and then removes ru
    * - Factors
      - Runs
    * - Two-level factors, strength 2
-     - The smallest there is: 6 runs for up to 10 factors, 7 for up to 15, 8 for up to 35
+     - The smallest there is when ``times`` is 1: 6 runs for up to 10 factors, 7 for up to 15, 8 for
+       up to 35
    * - At most ``q + 1`` factors of at most ``q`` levels, ``q`` a prime power
      - ``q ** strength``, the smallest there is when a set of ``strength`` factors has ``q`` levels each
    * - Any others, and all factors with ``disallowed``
@@ -236,5 +237,7 @@ Limits
 - At most 2,000,000 combinations are covered. Lower ``strength`` or leave out factors for more.
 - Every combination is asked for the same number of times: there is no way to ask for some
   combinations in more runs than others.
+- With ``times`` above 1 the array can have a few runs more than ``times`` copies of the array
+  for ``times=1``: 354 runs against three copies of 117 for ten 10-level factors.
 - A covering array does not estimate the effect of a factor. Use
   :func:`~process_improve.experiments.generate_design` for that.

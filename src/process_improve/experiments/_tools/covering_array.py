@@ -46,7 +46,7 @@ class CoveringArrayInput(BaseModel):
         ),
     )
     strength: int = Field(
-        2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least one run."
+        2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least `times` runs."
     )
     disallowed: list[Disallowed] | None = Field(
         None,
@@ -63,7 +63,9 @@ class CoveringArrayInput(BaseModel):
         description="Runs already made, one dict per run with every factor. The array keeps them first and adds "
         "runs for the combinations they do not hold `times` times.",
     )
-    # The search's moves are capped, so 3 times takes about as long as 1 at the most combinations above.
+    # The search's moves are capped, so without disallowed combinations 3 times takes about as long as 1 at the
+    # most combinations above. The greedy start is not capped: with the most disallowed combinations, 3 times
+    # took twice as long as 1 (21 s against 10 s for 18 three-level factors and 100 pairs).
     times: int = Field(
         1,
         ge=1,

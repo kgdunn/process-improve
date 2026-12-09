@@ -31,8 +31,8 @@ stops at the first run count the annealing cannot reach, or at the lower bound.
 
 **The lower bound.** Each run holds one combination of each set of :math:`t` factors, so the
 array needs as many runs as the largest number of combinations any one set has. For two-level
-factors and strength 2 the bound is the run count of the first construction, which is the best
-possible.
+factors, strength 2 and ``times`` 1 the bound is the run count of the first construction, which is
+the best possible.
 
 **Each combination more than once.** With ``times`` above 1 the array holds every combination in
 at least that many runs: a covering array of index :math:`\lambda` = ``times``. A failure that does not
@@ -122,8 +122,8 @@ def covering_array(
         The levels of each factor, by its name: ``{"browser": ["chrome", "firefox"], ...}``.
         Every factor has at least two levels, and the factors may differ in their number.
     strength : int, default 2
-        The number of factors whose every combination of levels is in at least one run. With 2,
-        every pair of levels of every two factors is covered.
+        The number of factors whose every combination of levels is in at least ``times`` runs. With
+        2, every pair of levels of every two factors is covered.
     disallowed : sequence of mapping or str, optional
         Combinations of levels that cannot be run together, each a mapping from factor to
         level, ``{"browser": "safari", "system": "linux"}``, or a rule that holds for the runs
@@ -248,7 +248,8 @@ def combination_coverage(
         or a rule, as in :func:`covering_array`. A combination that no allowed run can hold is not
         counted, even where a run of ``design`` that holds a disallowed combination holds it.
     times : int, default 1
-        The number of runs that must hold a combination for it to count as held.
+        The number of runs that must hold a combination for it to count as held. A run of ``design``
+        that holds a disallowed combination counts toward the others it holds, as with ``times`` 1.
 
     Returns
     -------
