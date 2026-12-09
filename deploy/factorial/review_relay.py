@@ -965,7 +965,7 @@ class Server(http.server.ThreadingHTTPServer):
             folder.mkdir(parents=True)
             made = True
             for name, words in holds.items():
-                (folder / name).write_text(words, encoding="utf-8")
+                (folder / name).write_text(words, encoding="utf-8", newline="")  # the bytes that are counted below
         except OSError as error:
             if made:  # half a case is no case; a folder this review did not make is another's, and stays
                 shutil.rmtree(folder, ignore_errors=True)
