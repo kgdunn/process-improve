@@ -13,6 +13,7 @@ proves that by listing every candidate column.
 from __future__ import annotations
 
 import itertools
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -27,6 +28,7 @@ from process_improve.experiments.designs_main_effects import (
     _interchanged,
     _j2_excess,
     _least_cost,
+    _least_sum,
     least_chi_square,
     least_runs,
     main_effects_plan,
@@ -189,11 +191,20 @@ def test_a_columns_cost_is_its_least_plus_its_chi_squares(n, n_levels):
         assert above >= -1e-9
 
 
-@pytest.mark.parametrize("n", [6, 8, 10, 12, 18, 20, 24, 30, 36, 60])
+@pytest.mark.parametrize("n", [6, 8, 10, 12, 18, 20, 24, 30, 36, 60, 1_000_020])
 def test_the_least_chi_square_is_that_of_counts_as_equal_as_can_be(n):
     n_levels = [count for count in (2, 2, 3, 4, 5, 6) if n % count == 0]
     by_pairs = sum(least_chi_square_of_a_pair(n, s, t) for s, t in itertools.combinations(n_levels, 2))
     assert least_chi_square(n, n_levels) == pytest.approx(by_pairs, abs=1e-12)
+
+
+@pytest.mark.parametrize("sizes", [[1, 1], [3, 1, 7], [1, 40], [5, 5, 4], [2, 9, 1, 30]])
+def test_the_least_sum_is_the_least_of_every_way_to_split_the_units(sizes):
+    """Every split of up to 10 units over sizes far apart, where the start the bound gives is furthest off."""
+    for at in range(11):
+        splits = (split for split in itertools.product(range(at + 1), repeat=len(sizes)) if sum(split) == at)
+        least = min(sum(Fraction(x * x, size) for x, size in zip(split, sizes, strict=True)) for split in splits)
+        assert _least_sum(at, np.array(sizes)) == least
 
 
 def test_no_two_columns_of_six_runs_go_under_the_least_chi_square():

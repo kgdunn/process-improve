@@ -159,10 +159,14 @@ def _least_sum(at: int, sizes: np.ndarray) -> Fraction:
     """Return the least sum of ``x_v^2 / sizes[v]`` over whole numbers ``x_v`` that add up to ``at``.
 
     The sum is convex in each ``x_v``, so adding the ``at`` units one at a time where each adds least
-    (``(2 x_v + 1) / sizes[v]``) gives the least.
+    (``(2 x_v + 1) / sizes[v]``) gives the least. With ``S`` the sum of ``sizes`` and ``m`` their count,
+    each ``x_v`` of the least is at least ``(sizes[v] (2 at - m) / S - 1) / 2``: its next unit would add no
+    less than the last unit added, which is at least ``(2 at - m) / S`` as the ``x_v`` add up to ``at``. The
+    units start there, which leaves at most ``m`` to add one at a time, so the time does not grow with ``at``.
     """
-    counts = [0] * len(sizes)
-    for _ in range(at):
+    total, m = int(sizes.sum()), len(sizes)
+    counts = [max(0, -((total - int(size) * (2 * at - m)) // (2 * total))) for size in sizes]
+    for _ in range(at - sum(counts)):
         v = min(range(len(sizes)), key=lambda v: Fraction(2 * counts[v] + 1, int(sizes[v])))
         counts[v] += 1
     return sum((Fraction(x * x, int(size)) for x, size in zip(counts, sizes, strict=True)), Fraction(0))
@@ -241,26 +245,29 @@ def _interchanged(delta: np.ndarray, column: np.ndarray, n_levels: int) -> tuple
     The cost is the sum, over the pairs of runs with the same level of the column (each run with itself,
     and every other pair twice), of the weight of that level times their agreement ``delta`` on the other
     columns. The J2 the column adds is twice the cost, plus a constant. With ``G[i, u]`` the sum of ``delta``
-    between run ``i`` and the runs at level ``u``, and ``w_i`` the weight of run ``i``'s level, interchanging
-    the levels of runs ``a`` and ``b`` changes the cost by ``2 (w_b G[a, b's level] + w_a G[b, a's level] -
-    w_a G[a, a's level] - w_b G[b, b's level] - (w_a + w_b) delta[a, b]) + (w_a + w_b) (delta[a, a] +
-    delta[b, b])``. The interchange that lowers it most is made each time; it keeps the runs at each level,
-    so the weights stay as they are.
+    between run ``i`` and the runs at level ``u``, ``w_i`` the weight of run ``i``'s level and ``P[a, b] =
+    w_b G[a, b's level] - w_a G[a, a's level]``, interchanging the levels of runs ``a`` and ``b`` changes the
+    cost by ``2 (P[a, b] + P[b, a]) + (w_a + w_b) (delta[a, a] + delta[b, b] - 2 delta[a, b])``. The
+    interchange that lowers it most is made each time; it keeps the runs at each level, so the weights stay
+    as they are. Two runs at the same level change nothing; their ``P`` is 0 and ``delta``, a sum of Gram
+    matrices, makes the last term at least 0, so they are never the interchange made.
     """
     column = column.copy()
     runs = np.arange(len(column))
     weight = len(column) / np.bincount(column, minlength=n_levels)
+    # A balanced column has one weight: a number in place of a runs-by-runs sum keeps each step quick.
+    equal = bool(np.all(weight == weight[0]))
     diagonal = np.diag(delta)
-    itself = diagonal[:, None] + diagonal[None, :]
+    apart = diagonal[:, None] + diagonal[None, :] - 2 * delta
+    levels = np.arange(n_levels)
     while True:
-        to_level = delta @ (column[:, None] == np.arange(n_levels))
-        w = weight[column]
+        to_level = delta @ (column[:, None] == levels)
+        w = weight[0] if equal else weight[column]
         own = w * to_level[runs, column]
-        other = to_level[:, column] * w[None, :]
-        both = w[:, None] + w[None, :]
-        change = 2 * (other + other.T - own[:, None] - own[None, :] - both * delta) + both * itself
-        change[column[:, None] == column[None, :]] = 0
-        a, b = np.unravel_index(np.argmin(change), change.shape)
+        gain = to_level[:, column] * w - own[:, None]
+        both = 2 * w if equal else w[:, None] + w[None, :]
+        change = 2 * (gain + gain.T) + both * apart
+        a, b = divmod(int(np.argmin(change)), len(column))
         if change[a, b] >= -_TOLERANCE:
             return column, float(own.sum())
         column[[a, b]] = column[[b, a]]
