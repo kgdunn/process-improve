@@ -114,8 +114,11 @@ def test_a_group_holding_a_fixed_run_keeps_its_setting_off_the_grid(kind):
 def test_fixed_runs_in_one_group_that_set_its_factor_differently_are_refused():
     fixed = pd.DataFrame({"x1": [1.0, -1.0], "x2": [1.0, -1.0], "x3": [1.0, 1.0]})  # both in row 0
 
-    with pytest.raises(ValueError, match=r"The fixed runs \[1, 2\] are in one group of runs, which shares one setting"):
+    with pytest.raises(
+        ValueError, match=r"The fixed runs \[1, 2\] are in one group of runs, which shares one setting"
+    ) as caught:
         search("strip", fixed_runs=fixed)
+    assert "this group holds runs [1, 2, 3]" in str(caught.value), "the message names the row's runs"
 
 
 def test_a_fixed_run_outside_the_limits_is_kept_with_a_warning(caplog):

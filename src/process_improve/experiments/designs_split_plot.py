@@ -599,7 +599,8 @@ class StripPlotOptions:
         as their labels), validated as ``generate_design`` validates them. They are the design's
         first runs, in the order of the layout. A group of runs that holds one keeps its settings
         for all its runs, and fixed runs that share a group must share its settings. A fixed run
-        may lie off the grid of levels, or outside the limits (with a warning).
+        may lie off the grid of levels, or outside the limits (with a warning) where the other
+        runs of its groups can still keep to them.
     """
 
     criterion: str = "d_optimal"
@@ -651,7 +652,9 @@ def strip_plot_design(
     layout : StripPlotLayout
         The row factors, the column factors and the cell of each run.
     options : StripPlotOptions
-        The criterion, the model, the two variance ratios and the number of starts.
+        The criterion, the model, the two variance ratios, the number of starts, the limits and
+        the fixed runs. A fixed run sets its row's settings for the whole row, and its column's
+        for the whole column.
     random_state : int, numpy.random.Generator or None
         Seeds the random starts.
 
@@ -662,8 +665,10 @@ def strip_plot_design(
         categorical factors as their labels), and metadata: ``optimality_criterion``,
         ``model_type``, ``backend`` (``"strip_plot_exchange"``), ``row_factors``,
         ``column_factors``, ``row`` and ``column`` (each run's), ``row_variance_ratio``,
-        ``column_variance_ratio``, ``n_starts``, and ``log_det_information`` for D or
-        ``trace_criterion`` for A and I, on :math:`M = X^T V^{-1} X`.
+        ``column_variance_ratio``, ``n_starts``, ``constraints_enforced`` with limits,
+        ``n_fixed_runs`` and ``n_fixed_runs_outside_region`` with fixed runs, and
+        ``log_det_information`` for D or ``trace_criterion`` for A and I, on
+        :math:`M = X^T V^{-1} X`.
 
     Raises
     ------
@@ -758,7 +763,8 @@ class SplitSplitPlotOptions:
         as their labels), validated as ``generate_design`` validates them. They are the design's
         first runs, in the order of the layout. A group of runs that holds one keeps its settings
         for all its runs, and fixed runs that share a group must share its settings. A fixed run
-        may lie off the grid of levels, or outside the limits (with a warning).
+        may lie off the grid of levels, or outside the limits (with a warning) where the other
+        runs of its groups can still keep to them.
     """
 
     criterion: str = "d_optimal"
@@ -791,7 +797,8 @@ def split_split_plot_design(
     layout : SplitSplitPlotLayout
         The whole-plot factors, the subplot factors, and the whole plot and subplot of each run.
     options : SplitSplitPlotOptions
-        The criterion, the model, the two variance ratios and the number of starts.
+        The criterion, the model, the two variance ratios, the number of starts, the limits and
+        the fixed runs.
     random_state : int, numpy.random.Generator or None
         Seeds the random starts.
 
@@ -803,8 +810,10 @@ def split_split_plot_design(
         ``model_type``, ``backend`` (``"split_split_plot_exchange"``), ``whole_plot_factors``,
         ``subplot_factors``, ``whole_plot`` and ``subplot`` (each run's, the subplots numbered
         from 0 over the whole design), ``whole_plot_variance_ratio``,
-        ``subplot_variance_ratio``, ``n_starts``, and ``log_det_information`` for D or
-        ``trace_criterion`` for A and I, on :math:`M = X^T V^{-1} X`.
+        ``subplot_variance_ratio``, ``n_starts``, ``constraints_enforced`` with limits,
+        ``n_fixed_runs`` and ``n_fixed_runs_outside_region`` with fixed runs, and
+        ``log_det_information`` for D or ``trace_criterion`` for A and I, on
+        :math:`M = X^T V^{-1} X`.
 
     Raises
     ------
@@ -962,7 +971,8 @@ def _check_fixed_groups(grid: _Grid, factors: list[Factor]) -> None:
                 msg = (
                     f"The fixed runs {(held + 1).tolist()} are in one group of runs, which shares one setting of "
                     f"{factors[j].name!r}, but they set it to different levels. The fixed runs are the design's first "
-                    "runs, in the order of the layout: order them so that those in a group share its settings."
+                    f"runs, in the order of the layout, and this group holds runs {(runs + 1).tolist()}: order the "
+                    "fixed runs, or choose a layout, so that those in a group share its settings."
                 )
                 raise ValueError(msg)
 
@@ -988,7 +998,10 @@ def _grid_start(model: _Model, grid: _Grid, rng: np.random.Generator) -> np.ndar
                 levels[runs, j] = grid.fixed[runs[0], j] if held else rng.integers(model.choices[j])
         if _moved_inside(model, grid, levels, rng):
             return levels
-    msg = "No design with every run inside the limits on the settings was found; check that the limits leave room."
+    msg = (
+        "No design with every run inside the limits on the settings was found; check that the limits leave room, "
+        "also for the runs that share a group with a fixed run, which keep its settings."
+    )
     raise ValueError(msg)
 
 
