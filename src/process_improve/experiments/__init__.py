@@ -83,7 +83,7 @@ if TYPE_CHECKING:
         omars_trade_off_table,
     )
     from process_improve.experiments.optimal_measures import optimal_measure
-    from process_improve.experiments.optimization import feasible_region, optimize_responses
+    from process_improve.experiments.optimization import feasible_region, optimize_responses, restriction_basis
     from process_improve.experiments.projections import evaluate_projections
     from process_improve.experiments.pseudocomponents import (
         from_pseudocomponents,
@@ -199,7 +199,7 @@ _WHERE = {
         "OmarsTradeOffTableEntry",
     ),
     "optimal_measures": ("optimal_measure",),
-    "optimization": ("feasible_region", "optimize_responses"),
+    "optimization": ("feasible_region", "optimize_responses", "restriction_basis"),
     "projections": ("evaluate_projections",),
     "pseudocomponents": ("from_pseudocomponents", "to_pseudocomponents", "u_simplex_check"),
     "random_effects": (
@@ -388,6 +388,7 @@ __all__ = [
     "recommend_next_step",
     "recommend_strategy",
     "rename_factors",
+    "restriction_basis",
     "reverse_yates",
     "run_order_trends",
     "run_sheet",

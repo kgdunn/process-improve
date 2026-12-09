@@ -28,6 +28,7 @@ there meets it.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
 import itertools
@@ -395,12 +396,17 @@ _NO_CANONICAL_FORM_OF_A_BLEND = (
 
 
 def _blend_for_method(
-    coefficients: list[dict[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+    coefficients: list[dict[str, Any]],
+    factor_names: list[str],
+    region: DesignRegion | None,
+    method: str,
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> DesignRegion | bool:
     """Return whether *method* is to work on the simplex: False, True, or the mixture region to work in.
 
     The stationary point of a blend is found on the simplex. A path of steepest ascent and a
-    ridge analysis step off it, so they refuse a blend.
+    ridge analysis step off it, so they refuse a blend, unless the ridge's *restrictions* hold
+    the components' total, as Box and Draper (2007, Section 19.4) trace it.
 
     Raises
     ------
@@ -411,14 +417,29 @@ def _blend_for_method(
     """
     if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
         return False
+    if method == "ridge_analysis" and restrictions is not None and _keeps_the_total(restrictions[0]):
+        return False
     if method not in {"stationary_point", "canonical_analysis"}:
         msg = (
             f"The model is a Scheffe model of a blend, whose components sum to 1; {method!r} moves each factor "
             "on its own and would leave the simplex. Use method='stationary_point' for the stationary blend, or "
-            "method='desirability' with the mixture region to optimize."
+            "method='desirability' with the mixture region to optimize"
+            + (
+                ", or give the ridge restrictions that hold the components' total, such as "
+                f"{' + '.join(factor_names)} == 1."
+                if method == "ridge_analysis"
+                else "."
+            )
         )
         raise ValueError(msg)
     return True if region is None else region
+
+
+def _keeps_the_total(rows: np.ndarray) -> bool:
+    """Return whether restrictions with these rows hold the sum of the settings, which a row of ones would."""
+    ones = np.ones(rows.shape[1])
+    left = ones - rows.T @ np.linalg.lstsq(rows.T, ones, rcond=None)[0]
+    return bool(np.linalg.norm(left) <= _ON_RESTRICTION * np.sqrt(len(ones)))
 
 
 def _on_the_simplex(b0: float, b: np.ndarray, B: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
@@ -1914,6 +1935,10 @@ _RIDGE_HARD_CASE_TOL = 1e-10
 #: Initial distance from the spectrum when bracketing the Lagrange multiplier.
 _RIDGE_BRACKET_START = 1e-6
 _RIDGE_BRACKET_MAX = 1e12
+#: What is left of a unit candidate direction once the restricted directions are taken out, below which it is rounding.
+_SAME_DIRECTION = 1e-9
+#: How far, relative to the settings' size, a point may miss a restriction and still meet it.
+_ON_RESTRICTION = 1e-9
 
 
 def _ridge_point(
@@ -2055,16 +2080,24 @@ def _ridge_analysis(
         on that coded point instead of the design center (Box and Draper 2007,
         Section 12.4): the ridge is that of the surface written about the focus,
         ``b0 + b'f + f'Bf``, ``b + 2Bf`` and the same *B*, so each radius, and
-        ``stationary_point_radius``, is the distance from the focus.
+        ``stationary_point_radius``, is the distance from the focus. Its
+        ``restrictions`` keep every point on ``A x = c`` (Box and Draper 2007,
+        Section 19.4): the ridge is traced in the directions ``T`` that keep them,
+        :func:`restriction_basis`, with ``x = f + T'w``, ``T(b + 2Bf)`` and
+        ``TBT'``. The focus is moved onto the restrictions, and is their point
+        nearest the design center when not given.
 
     Returns
     -------
     dict
-        ``direction``, ``eigenvalues``, ``max_radius``, ``stationary_point_radius``
-        (the distance to the unconstrained stationary point, beyond which the
-        ridge stops moving because the constraint no longer binds; ``None`` when
-        *B* is singular), and ``path``: one entry per radius, each carrying
-        ``radius``, ``mu``, ``coded`` and ``predicted_response``.
+        ``direction``, ``eigenvalues`` (of *B*, or of ``TBT'`` under restrictions:
+        the values a multiplier is compared with), ``max_radius``,
+        ``stationary_point_radius`` (the distance to the unconstrained stationary
+        point, beyond which the ridge stops moving because the constraint no
+        longer binds; ``None`` when *B* is singular), and ``path``: one entry per
+        radius, each carrying ``radius``, ``mu``, ``coded`` and
+        ``predicted_response``. With a focus or restrictions, ``focus``; with
+        restrictions, ``basis``, the rows of ``T`` by factor name.
 
         Returns a dict with a single ``error`` key when the model has no
         quadratic or interaction terms: there is then no curvature to trace, and
@@ -2094,27 +2127,37 @@ def _ridge_analysis(
 
     at = at or _RidgeAt()
     b0, b, B = _extract_b_and_B(coefficients, factor_names)
+    if at.restrictions is None:
+        basis = np.eye(len(factor_names))
+        focus = np.zeros(len(factor_names)) if at.focus is None else at.focus
+    else:
+        basis = restriction_basis(at.restrictions[0])
+        focus = _restricted_focus(*at.restrictions, at.focus)
+    # The surface written about the focus, then in the directions the restrictions leave: x = focus + basis.T @ w.
+    b0, b = b0 + b @ focus + focus @ B @ focus, basis @ (b + 2.0 * B @ focus)
+    B = basis @ B @ basis.T
     if np.allclose(B, 0):
         return {
             "error": (
                 "Model has no quadratic or interaction terms - ridge analysis needs curvature to trace. "
                 "Use 'steepest_ascent' or 'steepest_descent' for a first-order model."
+                if at.restrictions is None
+                else "The model has no curvature in the directions the restrictions leave, so there is no ridge "
+                "to trace."
             )
         }
 
     eigenvalues, eigenvectors = np.linalg.eigh(B)
-
-    focus = np.zeros(len(factor_names)) if at.focus is None else at.focus
-    b0, b = b0 + b @ focus + focus @ B @ focus, b + 2.0 * B @ focus  # the surface written about the focus
     chosen = at.radii is not None or at.multipliers is not None
     path: list[dict[str, Any]] = []
     grid = at.radii if chosen else np.linspace(0.0, max_radius, n_radii + 1)
-    for radius, z, mu in _ridge_points(b, B, (eigenvalues, eigenvectors), direction, grid, at.multipliers):
+    for radius, w, mu in _ridge_points(b, B, (eigenvalues, eigenvectors), direction, grid, at.multipliers):
+        z = basis.T @ w
         entry: dict[str, Any] = {
             "radius": radius,
             "mu": mu,
             "coded": {n: float(focus[i] + z[i]) for i, n in enumerate(factor_names)},
-            "predicted_response": float(b0 + b @ z + z @ B @ z),
+            "predicted_response": float(b0 + b @ w + w @ B @ w),
         }
         path.append(entry)
 
@@ -2129,17 +2172,124 @@ def _ridge_analysis(
         "stationary_point_radius": stationary_radius,
         "path": path,
     }
-    if at.focus is not None:
+    if at.focus is not None or at.restrictions is not None:
         result["focus"] = dict(zip(factor_names, map(float, focus), strict=True))
+    if at.restrictions is not None:
+        result["basis"] = [dict(zip(factor_names, map(float, row), strict=True)) for row in basis]
     return result
 
 
 class _RidgeAt(NamedTuple):
-    """Where to report a ridge, as :func:`_ridge_analysis` describes: radii or multipliers, and a focus."""
+    """Where to report a ridge, as :func:`_ridge_analysis` describes: radii or multipliers, a focus, restrictions."""
 
     radii: Sequence[float] | None = None
     multipliers: Sequence[float] | None = None
     focus: np.ndarray | None = None
+    #: The rows and right-hand sides of linear restrictions ``rows @ x = values`` on the coded settings.
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None
+
+
+def restriction_basis(rows: Sequence[Sequence[float]] | np.ndarray) -> np.ndarray:
+    """Return an orthonormal basis of the directions that keep linear restrictions, one direction per row.
+
+    For restrictions ``rows @ x = values``, a move ``d`` keeps them when ``rows @ d = 0``. The basis ``T``
+    has one row per such direction, with ``T @ rows.T = 0`` and ``T @ T.T = I``. Its rows are the normalized
+    orthogonal polynomials of degree 0 to ``k - 1`` over ``k`` equally spaced levels, each with what the
+    restrictions fix regressed out and normalized, and taken in turn while they add a direction (Box and
+    Draper 2007, Appendix 19A). For the mixture restriction alone, a row of ones, they are the orthogonal
+    polynomials of degree 1 to ``k - 1`` themselves. Any such ``T`` traces the same ridge.
+
+    Parameters
+    ----------
+    rows : array-like of shape (n_restrictions, k)
+        The coefficients of each restriction, one column per factor.
+
+    Returns
+    -------
+    numpy.ndarray of shape (k - rank, k)
+        The basis, with ``rank`` the number of independent restrictions; no rows when they fix every factor.
+
+    Raises
+    ------
+    ValueError
+        If *rows* is not a finite two-dimensional array with at least one column.
+
+    Examples
+    --------
+    >>> (restriction_basis([[1, 1, 1]]).round(6) + 0.0).tolist()  # + 0.0 turns a rounded -0.0 into 0.0
+    [[-0.707107, 0.0, 0.707107], [0.408248, -0.816497, 0.408248]]
+    """
+    restrictions = np.asarray(rows, dtype=float)
+    if restrictions.ndim != 2 or restrictions.shape[1] == 0 or not np.isfinite(restrictions).all():
+        msg = f"rows must be a finite two-dimensional array, one row per restriction; got {rows!r}."
+        raise ValueError(msg)
+    k = restrictions.shape[1]
+    polynomials, upper = np.linalg.qr(np.vander(np.arange(k) - (k - 1) / 2, k, increasing=True))
+    polynomials = polynomials * np.where(np.diag(upper) < 0, -1.0, 1.0)  # each with a positive leading term
+    singular = np.linalg.svd(restrictions, full_matrices=False)
+    spanned = singular.Vh[singular.S.max(initial=0.0) * k * np.finfo(float).eps < singular.S]
+    basis: list[np.ndarray] = []
+    for candidate in (polynomials - spanned.T @ (spanned @ polynomials)).T:
+        for row in basis:
+            candidate = candidate - (row @ candidate) * row  # noqa: PLW2901 - Gram-Schmidt, one row at a time
+        size = np.linalg.norm(candidate)
+        # Each candidate starts at unit length, so what is left below this is rounding, not a direction.
+        if size > _SAME_DIRECTION and len(basis) < k - len(spanned):
+            basis.append(candidate / size)
+    return np.array(basis).reshape(-1, k)
+
+
+def _restriction_rows(restrictions: Sequence[str], factor_names: list[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Return each restriction ``"x1 + x2 + x3 == 0.9"`` as a row of coefficients and its right-hand side."""
+    # Lazy: region and designs_constrained import the design engines, which import this module.
+    from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH  # noqa: PLC0415
+    from process_improve.experiments.designs_constrained import _compile, factor_lookup  # noqa: PLC0415
+    from process_improve.experiments.region import _exact_difference  # noqa: PLC0415
+
+    if isinstance(restrictions, str) or not restrictions:
+        msg = f"restrictions is a list of equalities such as ['x1 + x2 + x3 == 0.9']; got {restrictions!r}."
+        raise ValueError(msg)
+    lookup = factor_lookup(factor_names)
+    rows, values = [], []
+    for text in restrictions:
+        if not isinstance(text, str) or len(text) > MAX_EXPRESSION_LENGTH:
+            msg = f"A restriction is an equality of at most {MAX_EXPRESSION_LENGTH} characters; got {text!r}."
+            raise ValueError(msg)
+        try:
+            tree = ast.parse(re.sub(r"(?<![<>=!])=(?!=)", "==", text), mode="eval").body
+        except SyntaxError as err:
+            msg = f"Restriction {text!r} is not a valid expression: {err.msg}."
+            raise ValueError(msg) from err
+        if not (isinstance(tree, ast.Compare) and len(tree.ops) == 1 and isinstance(tree.ops[0], ast.Eq)):
+            msg = f"Restriction {text!r} must be one equality, such as 'x1 + x2 + x3 == 0.9'."
+            raise ValueError(msg)
+        for side in (tree.left, tree.comparators[0]):
+            _compile(side, lookup, "restriction")  # refuses a name that is not a factor, and other syntax
+        form = _exact_difference(tree.left, tree.comparators[0], factor_names)
+        if form is None or not np.any(form[0]):
+            msg = f"Restriction {text!r} must be linear in the factors, such as 'x1 + x2 + x3 == 0.9'."
+            raise ValueError(msg)
+        rows.append(form[0])
+        values.append(form[1])
+    return np.array(rows), np.array(values)
+
+
+def _restricted_focus(rows: np.ndarray, values: np.ndarray, focus: np.ndarray | None) -> np.ndarray:
+    """Return the focus moved onto the restrictions, or their point nearest the design center without one."""
+    start = np.zeros(rows.shape[1]) if focus is None else focus
+    moved = start - np.linalg.lstsq(rows, rows @ start - values, rcond=None)[0]
+    scale = max(1.0, float(np.abs(values).max()), float(np.abs(start).max()))
+    if np.abs(rows @ moved - values).max() > _ON_RESTRICTION * scale:
+        msg = f"The restrictions cannot all hold at once: no settings x give {rows.tolist()} @ x = {values.tolist()}."
+        raise ValueError(msg)
+    if focus is not None and np.abs(moved - focus).max() > _ON_RESTRICTION * scale:
+        warnings.warn(
+            f"The focus {focus.tolist()} does not meet the restrictions; the ridge is traced about the nearest "
+            f"point that does, {moved.tolist()}, which the result's focus gives.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return moved
 
 
 def _ridge_points(
@@ -2746,10 +2896,12 @@ def _check_ridge_options(
     radii: Sequence[float] | None,
     multipliers: Sequence[float] | None,
     focus: Mapping[str, float] | None,
+    restrictions: Sequence[str] | None = None,
 ) -> None:
-    """Refuse ridge radii, multipliers or a focus for a method that traces no ridge."""
-    if method != "ridge_analysis" and (radii is not None or multipliers is not None or focus is not None):
-        msg = f"radii, multipliers and focus go with method='ridge_analysis'; got method={method!r}."
+    """Refuse ridge radii, multipliers, a focus or restrictions for a method that traces no ridge."""
+    given = (radii, multipliers, focus, restrictions)
+    if method != "ridge_analysis" and any(option is not None for option in given):
+        msg = f"radii, multipliers, focus and restrictions go with method='ridge_analysis'; got method={method!r}."
         raise ValueError(msg)
 
 
@@ -2871,6 +3023,7 @@ def optimize_responses(  # noqa: PLR0913
     radii: Sequence[float] | None = None,
     multipliers: Sequence[float] | None = None,
     focus: Mapping[str, float] | None = None,
+    restrictions: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Find optimal factor settings for one or multiple responses.
 
@@ -3056,6 +3209,16 @@ def optimize_responses(  # noqa: PLR0913
         on, by factor name, in place of the design center (Box and Draper 2007,
         Section 12.4); a factor not named is at 0. Each path entry's ``radius``
         is then its distance from the focus, and the result carries ``focus``.
+    restrictions : Sequence[str] or None
+        For ``method="ridge_analysis"``: linear equalities in the coded settings
+        that every point of the ridge keeps, such as ``["x1 + x2 + x3 + x4 == 0.9"]``
+        for the components of a mixture (Box and Draper 2007, Section 19.4), or a
+        component held at a bound, ``"x3 == 0.08"``. The ridge is traced in the
+        directions that keep them, given by :func:`restriction_basis` and returned
+        as the result's ``basis``; its ``eigenvalues`` are then those of ``TBT'``,
+        which bound the paths. The focus is moved onto the restrictions, with a
+        warning if it is more than rounding away, and is their point nearest the
+        design center when not given.
 
     Returns
     -------
@@ -3117,15 +3280,16 @@ def optimize_responses(  # noqa: PLR0913
         raise ValueError(msg)
 
     _check_fitted_models(fitted_models, method)
-    _check_ridge_options(method, radii, multipliers, focus)
+    _check_ridge_options(method, radii, multipliers, focus, restrictions)
     factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, region.mixture_names if region else ())
 
     # Use factor_names from the first model as the canonical ordering
     factor_names = fitted_models[0]["factor_names"]
     coefficients = fitted_models[0]["coefficients"]
+    restriction_rows = None if restrictions is None else _restriction_rows(restrictions, factor_names)
 
     result: dict[str, Any] = {"method": method, "factor_names": factor_names}
-    blend = _blend_for_method(coefficients, factor_names, region, method)
+    blend = _blend_for_method(coefficients, factor_names, region, method, restriction_rows)
     region = None if blend is not False else _region_for_method(region, method)
 
     if method == "stationary_point":
@@ -3176,7 +3340,12 @@ def optimize_responses(  # noqa: PLR0913
                 search_bounds,
                 ridge_direction,
                 n_steps,
-                _RidgeAt(radii, multipliers, _focus_point(focus, factor_names)),
+                _RidgeAt(
+                    radii,
+                    multipliers,
+                    _focus_point(focus, factor_names),
+                    restriction_rows,
+                ),
             ),
             factor_ranges,
             "path",
