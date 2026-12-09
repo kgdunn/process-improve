@@ -1,0 +1,206 @@
+"""The simplex-centroid design (Scheffé 1963) and the extreme-vertices design (McLean and Anderson 1966)."""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pytest
+
+from process_improve.experiments import Constraint, Factor, generate_design
+from process_improve.experiments import designs_mixture_constrained as constrained
+from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
+from process_improve.tool_spec import execute_tool_call
+
+
+def blend(names: str, low: dict | None = None, high: dict | None = None, **kwargs) -> list[Factor]:
+    low, high = low or {}, high or {}
+    return [
+        Factor(name=n, type="mixture", low=low.get(n, 0.0), high=high.get(n, 1.0), **kwargs.get(n, {})) for n in names
+    ]
+
+
+def runs(result, names: str) -> np.ndarray:
+    return result.design_actual[list(names)].to_numpy(float)
+
+
+def same_rows(found: np.ndarray, expected: np.ndarray) -> bool:
+    return sorted(map(tuple, found.round(6))) == sorted(map(tuple, np.asarray(expected).round(6)))
+
+
+# ---------------------------------------------------------------------------
+# The simplex-centroid design
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("q", [2, 3, 4, 5, 6])
+def test_every_set_of_components_in_equal_proportions(q):
+    names = "ABCDEF"[:q]
+    found = generate_design(blend(names), design_type="simplex_centroid")
+    expected = [
+        [1.0 / len(chosen) if i in chosen else 0.0 for i in range(q)]
+        for r in range(1, q + 1)
+        for chosen in itertools.combinations(range(q), r)
+    ]
+    assert found.n_runs == 2**q - 1
+    assert same_rows(runs(found, names), expected)
+    assert found.metadata["method"] == "simplex_centroid"
+
+
+def test_five_components_take_every_blend_where_the_mixture_design_keeps_those_of_three_or_fewer():
+    names = "ABCDE"
+    full = generate_design(blend(names), design_type="simplex_centroid", model_type="scheffe_special_cubic")
+    sized = generate_design(blend(names), design_type="mixture", model_type="scheffe_special_cubic")
+    assert (full.n_runs, sized.n_runs) == (31, 26)
+    assert set(map(tuple, runs(sized, names).round(6))) < set(map(tuple, runs(full, names).round(6)))
+
+
+def test_lower_bounds_give_the_design_in_pseudocomponents():
+    """A blend z of the simplex is low + (1 - sum(low)) z in the proportions."""
+    low = {"A": 0.2, "B": 0.1}
+    found = generate_design(blend("ABC", low), design_type="simplex_centroid")
+    pure = generate_design(blend("ABC"), design_type="simplex_centroid")
+    expected = np.array([0.2, 0.1, 0.0]) + 0.7 * runs(pure, "ABC")
+    assert same_rows(runs(found, "ABC"), expected)
+    assert np.allclose(runs(found, "ABC").sum(axis=1), 1.0)
+
+
+@pytest.mark.parametrize(
+    ("factors", "kwargs", "message"),
+    [
+        (blend("ABC", high={"A": 0.5}), {}, r"the upper bounds of \['A'\] make another region"),
+        (blend("ABC"), {"constraints": [Constraint(expression="A + B <= 0.7")]}, "constraints make another region"),
+        (blend("ABC", A={"min_when_used": 0.1}), {}, "min_when_used make another region"),
+        (blend("ABC", {"A": 0.5, "B": 0.5}), {}, "lower bounds of the components sum to 1"),
+        (blend("ABC"), {"model_type": "scheffe_cubic"}, "7 blends cannot estimate the 10 terms of the scheffe_cubic"),
+        (blend("ABCDEFGHIJKLMNOP"), {}, "k=16 exceeds the SEC-19 cap of 15"),
+    ],
+)
+def test_a_simplex_centroid_design_refuses_what_it_cannot_make(factors, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        generate_design(factors, design_type="simplex_centroid", **kwargs)
+
+
+def test_its_size_is_fixed():
+    with pytest.raises(ValueError, match=r"\d"):
+        generate_design(blend("ABCD"), design_type="simplex_centroid", budget=10)
+
+
+# ---------------------------------------------------------------------------
+# The extreme-vertices design
+# ---------------------------------------------------------------------------
+
+#: Box and Draper (2007), Table 17.3: the flare's eight vertices, the centroids of its six facets and its centroid.
+FLARE = np.array(
+    [
+        [0.4, 0.1, 0.47, 0.03],
+        [0.4, 0.1, 0.42, 0.08],
+        [0.6, 0.1, 0.27, 0.03],
+        [0.6, 0.1, 0.22, 0.08],
+        [0.4, 0.47, 0.1, 0.03],
+        [0.4, 0.42, 0.1, 0.08],
+        [0.6, 0.27, 0.1, 0.03],
+        [0.6, 0.22, 0.1, 0.08],
+        [0.5, 0.1, 0.345, 0.055],
+        [0.5, 0.345, 0.1, 0.055],
+        [0.4, 0.2725, 0.2725, 0.055],
+        [0.6, 0.1725, 0.1725, 0.055],
+        [0.5, 0.235, 0.235, 0.03],
+        [0.5, 0.21, 0.21, 0.08],
+        [0.5, 0.2225, 0.2225, 0.055],
+    ]
+)
+
+
+def flare_components() -> list[Factor]:
+    return blend("ABCD", {"A": 0.4, "B": 0.1, "C": 0.1, "D": 0.03}, {"A": 0.6, "B": 0.5, "C": 0.5, "D": 0.08})
+
+
+def test_the_flare_design_of_box_and_draper():
+    found = generate_design(flare_components(), design_type="extreme_vertices")
+    assert found.n_runs == 15
+    assert same_rows(runs(found, "ABCD"), FLARE)
+    meta = found.metadata
+    assert (meta["n_vertices"], meta["n_facets"], meta["method"]) == (8, 6, "extreme_vertices_facet_centroids")
+    assert meta["model_type"] == "scheffe_quadratic"
+
+
+def test_the_runs_come_in_order_vertices_facets_centroid():
+    from process_improve.experiments.designs_mixture import extreme_vertices_design
+
+    blends, _ = extreme_vertices_design(flare_components())
+    assert same_rows(blends[:8], FLARE[:8])
+    assert same_rows(blends[8:14], FLARE[8:14])
+    assert np.allclose(blends[14], FLARE[14])
+
+
+def test_on_the_whole_simplex_the_facets_leave_one_component_out():
+    """Four components: the pure blends, the four blends of three in thirds, and the centroid.
+
+    Those nine blends are one fewer than the ten terms of the quadratic Scheffé model, which is refused.
+    """
+    found = generate_design(blend("ABCD"), design_type="extreme_vertices", model_type="scheffe_linear")
+    eye = np.eye(4)
+    assert same_rows(runs(found, "ABCD"), np.vstack([eye, (1 - eye) / 3, np.full((1, 4), 0.25)]))
+    with pytest.raises(ValueError, match="9 blends cannot estimate the 10 terms of the scheffe_quadratic model"):
+        generate_design(blend("ABCD"), design_type="extreme_vertices")
+
+
+def test_three_components_have_edges_for_facets():
+    """In three components a facet is an edge: the design is the seven-blend simplex centroid."""
+    found = generate_design(blend("ABC"), design_type="extreme_vertices")
+    centroid = generate_design(blend("ABC"), design_type="simplex_centroid")
+    assert same_rows(runs(found, "ABC"), runs(centroid, "ABC"))
+
+
+def test_a_constraint_s_facet_centroid_lies_on_it():
+    """A + B >= 0.4 cuts the corner of C: a quadrilateral, whose cut edge has its midpoint in the design."""
+    cap = Constraint(expression="A + B >= 0.4")
+    found = generate_design(blend("ABC"), design_type="extreme_vertices", constraints=[cap])
+    vertices = constrained.extreme_vertices(*constrained.mixture_inequalities(blend("ABC"), [cap]))
+    assert same_rows(vertices, [[1, 0, 0], [0, 1, 0], [0.4, 0, 0.6], [0, 0.4, 0.6]])
+    assert (found.metadata["n_vertices"], found.metadata["n_facets"], found.n_runs) == (4, 4, 9)
+    assert [0.2, 0.2, 0.6] in runs(found, "ABC").round(6).tolist()
+    assert found.metadata["constraints"] == ["A + B >= 0.4"]
+
+
+def test_a_bound_that_touches_the_region_on_an_edge_is_no_facet():
+    """With A + B <= 0.5, the bound A <= 0.5 holds only on the edge where B = 0: it adds no facet centroid."""
+    factors = blend("ABCD", high={"A": 0.5})
+    found = generate_design(
+        factors, design_type="extreme_vertices", constraints=[Constraint(expression="A + B <= 0.5")]
+    )
+    x = runs(found, "ABCD")
+    assert (found.metadata["n_vertices"], found.metadata["n_facets"]) == (6, 5)  # A, B, C, D = 0 and A + B = 0.5
+    assert [0.5, 0.0, 0.25, 0.25] not in x.round(6).tolist()
+    assert np.linalg.matrix_rank(scheffe_matrix(x, "scheffe_quadratic")) == 10
+
+
+@pytest.mark.parametrize(
+    ("factors", "kwargs", "message"),
+    [
+        (blend("ABC", A={"min_when_used": 0.1}), {}, "a region in pieces"),
+        (blend("ABC"), {"constraints": [Constraint(expression="count_nonzero(A, B, C) <= 2")]}, "a region in pieces"),
+        (blend("ABC", {"A": 0.6, "B": 0.6}), {}, "lower bounds sum to 1.2"),
+        (blend("A"), {}, "at least 2 components"),
+        (flare_components(), {"model_type": "scheffe_cubic"}, "15 blends cannot estimate the 20 terms"),
+    ],
+)
+def test_an_extreme_vertices_design_refuses_what_it_cannot_make(factors, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        generate_design(factors, design_type="extreme_vertices", **kwargs)
+
+
+def test_a_region_with_too_many_vertices_to_list_is_refused(monkeypatch):
+    monkeypatch.setattr(constrained, "MAX_VERTEX_SUBSETS", 1)
+    with pytest.raises(ValueError, match="use design_type='mixture' with a budget"):
+        generate_design(flare_components(), design_type="extreme_vertices")
+
+
+@pytest.mark.parametrize(("design_type", "n_runs"), [("simplex_centroid", 15), ("extreme_vertices", 9)])
+def test_both_are_made_through_the_tool(design_type, n_runs):
+    components = [{"name": n, "type": "mixture"} for n in "ABCD"]
+    asked = {"factors": components, "design_type": design_type, "model_type": "main_effects"}
+    result = execute_tool_call("generate_design", asked)
+    assert "error" not in result
+    assert result["n_runs"] == n_runs

@@ -49,6 +49,8 @@ class GenerateDesignInput(BaseModel):
             "alias_optimal",
             "mixture",
             "mixture_screening",
+            "simplex_centroid",
+            "extreme_vertices",
             "taguchi",
             "main_effects_plan",
             "supersaturated",
