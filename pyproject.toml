@@ -177,11 +177,15 @@ default-groups = ["dev", "concept-graph"]
 # strictly upstream. These overrides match this project's own floors, so they
 # change nothing else. Drop the plotly override once a pyoptex release ships
 # the relaxed pin, and all three when backend="pyoptex" is removed in 3.0 and
-# pyoptex leaves the dev group.
+# pyoptex leaves the dev group. pyoptex also pins kaleido==0.2.1, which cannot
+# export an image with plotly 7 (#1589); the kaleido floor is plotly's own, from
+# its `kaleido` extra. kaleido 1 drives a Chrome found on the machine, or one
+# that `kaleido_get_chrome` fetches.
 override-dependencies = [
     "plotly>=6.5.2",
     "numba>=0.63.1",
     "pandas>=2.3.3",
+    "kaleido>=1.1.0",
 ]
 # Each platform and Python a CI job installs on (tests/test_tooling_versions.py
 # checks this against the test job's matrix). For a package that publishes no
