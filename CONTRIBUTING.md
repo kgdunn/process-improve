@@ -63,8 +63,12 @@ a changed data file or document affects the code that names it. A change to
 everything. The analysis is static and cannot see every import-time side
 effect, so CI uses it only where a full run backs it up: on a pull request, the
 `test` and `test-free-threaded` rows run the affected tests, and the `coverage`
-job runs the whole suite. A push to `main` and the nightly run test everything
-on every row. Each job is split into duration-balanced shards: two for each
+job runs the whole suite. A pull request that changes only files under `web/`,
+`tests/web/`, `docs/` or `changelog.d/` cannot change what the library does on
+another Python or platform: its affected tests run once, in the ubuntu rows of
+the newest Python, and the other `test` rows, `test-free-threaded` and
+`coverage` skip their steps (`.github/actions/reaches-library`). A push to
+`main` and the nightly run test everything on every row. Each job is split into duration-balanced shards: two for each
 `test` and `test-free-threaded` row, four for the `coverage` job. The 3.12 `test` row
 runs under `python -O` (`PYTHONOPTIMIZE=1`), to catch validation that an
 `assert` would lose:

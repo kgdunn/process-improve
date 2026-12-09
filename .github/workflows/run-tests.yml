@@ -326,7 +326,17 @@ jobs:
     - uses: actions/checkout@v7
       with:
         fetch-depth: 0
+    # A pull request that changes only the browser app, its tests, the docs or the changelog cannot
+    # change what the library does on another Python or operating system. Its tests then run once,
+    # in the ubuntu rows of the newest Python, and every other row skips its steps
+    # (./.github/actions/reaches-library).
+    - name: Read whether this change can reach the library
+      id: change
+      uses: ./.github/actions/reaches-library
+      with:
+        always: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14' }}
     - name: Set up the project environment
+      if: steps.change.outputs.run == 'true'
       uses: ./.github/actions/setup-env
       with:
         python-version: ${{ matrix.python-version }}
@@ -336,7 +346,7 @@ jobs:
     # venv: `uv build` uses its own build environment, and the import check runs in an
     # ephemeral `--isolated --no-project` environment. One half of each row is enough.
     - name: Test building the distributions
-      if: matrix.shard == 1
+      if: steps.change.outputs.run == 'true' && matrix.shard == 1
       run: uv build
     # The package as `pip install process-improve` installs it, with no extra, and every one
     # of its modules imported: every other step installs all the extras, so a module that
@@ -344,7 +354,7 @@ jobs:
     # The MCP server is the one module that needs an extra to import, and it must refuse with
     # the ImportError of process_improve._extras, which names the extra to install.
     - name: Check that the built package imports every module without its extras
-      if: matrix.shard == 1
+      if: steps.change.outputs.run == 'true' && matrix.shard == 1
       run: |
         uv run --isolated --with . --no-project -- python - <<'EOF'
         import importlib, pkgutil, sys
@@ -375,6 +385,7 @@ jobs:
     # whole suite on every pull request, so a test the static selection misses is
     # caught there; pushes to main and the nightly run test everything here too.
     - name: Test with pytest, half ${{ matrix.shard }} of 2
+      if: steps.change.outputs.run == 'true'
       # PYTHONOPTIMIZE=1 is `python -O` for every interpreter the run starts, the xdist
       # workers included; the flag alone would reach only the controller. It is empty,
       # so asserts stay on, in every row but 3.12's.
@@ -397,9 +408,20 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    # Every shard reads the same answer, so the last to write it says it for all: `coverage-report`
+    # has no shards to combine when they skipped their steps.
+    outputs:
+      run: ${{ steps.change.outputs.run }}
     steps:
     - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0  # the base branch, for ./.github/actions/reaches-library
+    # The whole suite has nothing to say of a pull request that leaves the library alone: see `test`.
+    - name: Read whether this change can reach the library
+      id: change
+      uses: ./.github/actions/reaches-library
     - name: Set up the project environment
+      if: steps.change.outputs.run == 'true'
       uses: ./.github/actions/setup-env
       with:
         python-version: "3.13"
@@ -409,12 +431,15 @@ jobs:
     # files again, as tests/.test_durations.json is meant to be measured, so that
     # `coverage-report` can combine the shards into a fresh copy of it.
     - name: Test with pytest, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+      if: steps.change.outputs.run == 'true'
       run: uv run pytest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --cov-fail-under=0 --store-durations
     - name: Keep this shard's coverage data and durations
+      if: steps.change.outputs.run == 'true'
       run: |
         mv .coverage .coverage.shard-${{ matrix.shard }}
         mv tests/.test_durations.json .test_durations.shard-${{ matrix.shard }}.json
     - uses: actions/upload-artifact@v7
+      if: steps.change.outputs.run == 'true'
       with:
         name: coverage-shard-${{ matrix.shard }}
         path: |
@@ -425,6 +450,7 @@ jobs:
 
   coverage-report:
     needs: coverage
+    if: ${{ needs.coverage.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -498,16 +524,23 @@ jobs:
     - uses: actions/checkout@v7
       with:
         fetch-depth: 0  # `--affected-since` needs the base branch
+    # A pull request that leaves the library alone has nothing to run without the GIL: see `test`.
+    - name: Read whether this change can reach the library
+      id: change
+      uses: ./.github/actions/reaches-library
     - name: Set up the project environment
+      if: steps.change.outputs.run == 'true'
       uses: ./.github/actions/setup-env
       with:
         python-version: "3.14t"
     - name: Check that the interpreter is the free-threaded build
+      if: steps.change.outputs.run == 'true'
       run: >-
         uv run python -c "import sys, sysconfig;
         free = sysconfig.get_config_var('Py_GIL_DISABLED');
         print(sys.version); sys.exit(0 if free else 'not a free-threaded build')"
     - name: Test with pytest, without the GIL
+      if: steps.change.outputs.run == 'true'
       env:
         PYTHON_GIL: "0"
         AFFECTED: ${{ github.event_name == 'pull_request' && format('--affected-since=origin/{0}', github.base_ref) || '' }}
