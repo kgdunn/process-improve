@@ -46,7 +46,7 @@ class CoveringArrayInput(BaseModel):
         ),
     )
     strength: int = Field(
-        2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least one run."
+        2, ge=1, le=3, description="Every combination of the levels of this many factors is in at least `times` runs."
     )
     disallowed: list[Disallowed] | None = Field(
         None,
@@ -61,7 +61,17 @@ class CoveringArrayInput(BaseModel):
         None,
         max_length=500,
         description="Runs already made, one dict per run with every factor. The array keeps them first and adds "
-        "runs for the combinations they do not hold.",
+        "runs for the combinations they do not hold `times` times.",
+    )
+    # The search's moves are capped, so without disallowed combinations 3 times takes about as long as 1 at the
+    # most combinations above. The greedy start is not capped: with the most disallowed combinations, 3 times
+    # took twice as long as 1 (21 s against 10 s for 18 three-level factors and 100 pairs).
+    times: int = Field(
+        1,
+        ge=1,
+        le=3,
+        description="Each combination is in at least this many runs. 2 or 3 still finds a failure that does not show "
+        "every time it is run, or when a run is lost.",
     )
     random_state: int = Field(42, description="Seed of the search. The same seed gives the same runs.")
 
@@ -69,13 +79,13 @@ class CoveringArrayInput(BaseModel):
 @tool_spec(
     name="covering_array",
     description=(
-        "Build the runs of a covering array: every combination of the levels of any `strength` factors is in at "
-        "least one run, in far fewer runs than a factorial. It is a plan for finding a failure that a combination "
-        "of settings causes (software configurations, the parts of an assembly, a recipe's ingredients), not for "
-        "estimating effects: use generate_design for that. Returns 'design' (one dict per run: existing_runs "
-        "first, then the runs added), 'n_runs' and 'lower_bound', a run count that no such array is below; the "
-        "design is the smallest there is when n_runs equals it. After the runs, combination_coverage with "
-        "`passed` lists the combinations found only in failing runs."
+        "Build the runs of a covering array: every combination of the levels of any `strength` factors is in at least "
+        "one run (or in `times` runs), in far fewer runs than a factorial. It is a plan for finding a failure that a "
+        "combination of settings causes (software configurations, the parts of an assembly, a recipe's ingredients), "
+        "not for estimating effects: use generate_design for that. Returns 'design' (one dict per run: existing_runs "
+        "first, then the runs added), 'n_runs' and 'lower_bound', a run count that no such array is below; the design "
+        "is the smallest there is when n_runs equals it. After the runs, combination_coverage with `passed` lists the "
+        "combinations found only in failing runs."
     ),
     input_model=CoveringArrayInput,
     rng={"uses_rng": True, "seed_param": "random_state", "default_seed": 42},
@@ -86,6 +96,9 @@ class CoveringArrayInput(BaseModel):
 
     # "Safari only runs on the mac"
         -> ``covering_array(..., disallowed=["browser == 'safari' and system != 'mac'"])``
+
+    # "A failure shows only some of the time: test each pair twice"
+        -> ``covering_array(..., times=2)``
 
     # "We already ran these six configurations: what more is needed?"
         -> ``covering_array(..., existing_runs=[{"browser": "chrome", "system": "linux", "locale": "en"}, ...])``
@@ -115,6 +128,7 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
             strength=spec.strength,
             disallowed=spec.disallowed,
             existing_runs=pd.DataFrame(spec.existing_runs, dtype=object) if spec.existing_runs else None,
+            times=spec.times,
             random_state=spec.random_state,
         )
         return clean(

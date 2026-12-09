@@ -42,6 +42,9 @@ class CombinationCoverageInput(BaseModel):
         "the runs that cannot be made, as in covering_array. A combination that no allowed run can hold is not "
         "counted.",
     )
+    times: int = Field(
+        1, ge=1, le=1000, description="The number of runs that must hold a combination for it to count as held."
+    )
     passed: list[StrictBool] | None = Field(
         None,
         description="Whether each run passed, in the order of runs. With it, the combinations of up to `strength` "
@@ -52,11 +55,11 @@ class CombinationCoverageInput(BaseModel):
 @tool_spec(
     name="combination_coverage",
     description=(
-        "Check a set of runs, such as a test plan or a covering array: 'coverage' is the fraction of the "
-        "combinations of the levels of any `strength` factors that the runs hold (1.0 for a covering array of "
-        "that strength). With `passed`, after the runs are made, 'failing_combinations' lists the candidates for "
-        "the cause of a failure: each combination of up to `strength` factors found in failing runs and in no "
-        "passing run, with 'n_factors' and 'n_failing_runs', fewest factors and most failing runs first. A "
+        "Check a set of runs, such as a test plan or a covering array: 'coverage' is the fraction of the combinations "
+        "of the levels of any `strength` factors that the runs hold in at least `times` runs (1.0 for a covering "
+        "array of that strength and times). With `passed`, after the runs are made, 'failing_combinations' lists the "
+        "candidates for the cause of a failure: each combination of up to `strength` factors found in failing runs "
+        "and in no passing run, with 'n_factors' and 'n_failing_runs', fewest factors and most failing runs first. A "
         "candidate is not proof: run it again with the other factors changed to confirm it."
     ),
     input_model=CombinationCoverageInput,
@@ -89,7 +92,9 @@ def combination_coverage_tool(spec: CombinationCoverageInput) -> dict[str, Any]:
                 f"checks at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
             }
         result: dict[str, Any] = {
-            "coverage": combination_coverage(design, spec.strength, levels=spec.levels, disallowed=spec.disallowed),
+            "coverage": combination_coverage(
+                design, spec.strength, levels=spec.levels, disallowed=spec.disallowed, times=spec.times
+            ),
             "n_runs": len(design),
         }
         if spec.passed is not None:
