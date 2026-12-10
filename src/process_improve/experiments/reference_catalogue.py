@@ -83,6 +83,7 @@ from process_improve.experiments.design_measures import (
     run_counts,
 )
 from process_improve.experiments.designs import generate_design
+from process_improve.experiments.designs_mixture_process import mixture_process_model, process_terms
 from process_improve.experiments.designs_omars_ilp import generate_omars
 from process_improve.experiments.designs_response_surface import (
     all_bias_ccd,
@@ -110,7 +111,7 @@ from process_improve.experiments.random_effects import fixed_columns as _fixed_c
 from process_improve.experiments.run_order import run_order_trends
 from process_improve.experiments.separating import constraint_through_cuts
 from process_improve.experiments.sequential import steepest_ascent_cone, steepest_path
-from process_improve.experiments.surface_checks import fit_canonical_form
+from process_improve.experiments.surface_checks import curvature_contrast, fit_canonical_form
 from process_improve.experiments.three_level_components import interaction_components
 from process_improve.experiments.trade_off import minimum_aberration_generators
 from process_improve.experiments.variance_dispersion import variance_dispersion
@@ -2407,12 +2408,15 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "blocking_center_points": blocking_center_points,
     "ccd_center_points": ccd_center_points,
     "composite_desirability": composite_desirability,
+    "curvature_contrast": curvature_contrast,
     "get_omars_trade_off_table_entry": get_omars_trade_off_table_entry,
     "individual_desirability": individual_desirability,
     "lack_of_fit_detectability": lack_of_fit_detectability,
+    "mixture_process_model": mixture_process_model,
     "omars_minimum_runs": omars_minimum_runs,
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
+    "process_terms": process_terms,
     "region_moments": region_moments,
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
@@ -2431,7 +2435,8 @@ def _library_value(check: dict, experiment: dict | None = None) -> float:
     For a number the library computes directly, such as the run count of the OMARS estimability
     frontier, without building a design to read it from, or the canonical analysis of a fitted
     equation a source prints without its data. ``"design_from_runs": true`` passes the entry's runs, coded
-    (those ``check["runs"]`` names), as the first argument of a function of a design.
+    (those ``check["runs"]`` names), as the first argument of a function of a design; with
+    ``"with_responses": true`` the responses are columns of it too, for a function of the data.
     ``"squared": true`` returns the square of the number read, and ``"root": true`` its square root,
     a standard deviation from a variance. An eigenvector's sign is arbitrary: ``"abs": true`` reads
     its size only, and ``check["sign_of"]`` names the element the source prints positive, as for
@@ -2450,7 +2455,8 @@ def _library_call(check: dict, experiment: dict | None = None) -> tuple[Any, str
     """Call the library function ``check["function"]`` on its arguments; return its result and what it printed."""
     args = check.get("args", [])
     if check.get("design_from_runs"):  # a function of a design, given the entry's runs
-        args = [_coded_runs(experiment or {}, check.get("runs"))[0], *args]
+        settings, responses = _coded_runs(experiment or {}, check.get("runs"))
+        args = [settings.join(responses) if check.get("with_responses") else settings, *args]
     shown = io.StringIO()
     with contextlib.redirect_stdout(shown):  # a function that displays its result as well as returning it
         result = _LIBRARY[check["function"]](*args, **check.get("kwargs", {}))

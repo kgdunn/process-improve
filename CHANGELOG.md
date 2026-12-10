@@ -606,7 +606,7 @@ those changes.
   they are more accurate than the large-sample (Wald) intervals beside them
   ([#1554](https://github.com/kgdunn/process-improve/issues/1554)).
 - Two agent tools for life tests: `accelerated_life_test_plan` chooses the stress levels (of up to
-  three stresses) and the units at each (or, given a `plan`, evaluates a plan of the caller's own), and `analyze_life_test`
+  four stresses) and the units at each (or, given a `plan`, evaluates a plan of the caller's own), and `analyze_life_test`
   fits the results ([#1554](https://github.com/kgdunn/process-improve/issues/1554)).
 - `design_type="main_effects_plan"` takes any number of runs at or above the number of parameters of the main-effects model. When it is no multiple of a factor's level count, the factor uses its levels as equally often as it can (the first levels one run more), the search minimizes the exact total chi-square with each agreement weighted by `n` over the runs at that level, and `chi_square_lower_bound` allows for the unequal counts: one 3-level and three 2-level factors in 10 runs reach it. Before, such a number of runs was refused. Designs of a multiple of every level count are unchanged for the same `random_state` (#1594).
 - **Main-effects plans: orthogonal arrays built, not searched, where the search missed them.** `design_type="main_effects_plan"` now builds an orthogonal array before it searches: a difference scheme developed into one `r`-level and `c` columns of `s` levels in `r s` runs (stored schemes D(6, 6, 3), D(8, 8, 4), D(10, 10, 5), D(12, 12, 3) and D(12, 12, 4), every Hadamard matrix of order `n / 2`, and the multiplication table of the field GF(q) of a prime power `q`), or a stored array, with columns replaced by small arrays (a 12-level column by a 3 x 4 full factorial, a 4-level column by three 2-level columns) and levels merged (a column of `s` levels serves a factor of `t` levels when `t` divides `s`). The eight sets of level counts from 28 to 50 runs that the search missed are now orthogonal, in milliseconds: for example one 7-level and twelve 2-level factors in 28 runs (a total chi-square of up to 2.29 before), one 8-level and eight 4-level factors in 32 runs, and one 10-level and ten 5-level factors in 50 runs (up to 272.0 before); and nine 8-level factors in 64 runs, which took the search 32 s and were not orthogonal. The metadata's `construction` says how the array was built, and which columns' levels were merged. A size an array here holds no longer depends on `random_state`, so its design can differ from the one the search returned before (#1594).
@@ -854,6 +854,7 @@ those changes.
   they confound does not change, or falls.
 - `move_doehlert` refuses a move that takes a factor used only from some amount up (`min_when_used`) off
   zero, as such a factor's range starts at 0; it used to return a design with that factor's range moved (#1373).
+- `accelerated_life_test_plan` climbs the settings and the fractions of a plan with their exact derivatives, and its rounding to whole units makes at most 20 moves. A plan of 3 stresses takes under a second, a plan of 100,000 units no longer takes minutes, and the tool now takes up to 4 stresses, as the function does, in place of 3. A plan can change: the search can end at other settings, or at a different number of them. On the cases checked, the standard errors agree to 7 digits or are lower, and the efficiency bounds stay valid.
 - `design_type="main_effects_plan"` searches faster where a factor uses its levels equally often: thirty
   3-level factors in 99 runs take 19 s, against 32 s, and one 3-level and five 2-level factors in 12 runs 1.3 s,
   against 1.55 s. `least_chi_square` no longer adds one unit at a time: a million runs took 5.8 s before and now
@@ -1171,6 +1172,7 @@ those changes.
   level alone, a rule, or the same cells as combinations of more factors than `strength` now give the same fraction.
 - ECharts figures of a grid: a heat map or contour on an uneven grid, or one with a value twice, draws each cell once in its place, and a run or a line is placed between the two grid points it lies between (it was placed as if the grid were even). A second grid on other points, such as a contour's lines over part of a shaded grid, is placed on the first grid's points. A grid of names beside a grid of numbers keeps its names and places the numbers. A contour asked for more than 1000 levels draws the first 1001, as Plotly does, instead of running out of memory. `surface_3d` with a region writes null, not NaN, for the settings that cannot be run, so both figures are valid JSON (#1749).
 - A mixture candidate or run already made that is written with five decimals or fewer now meets a limit, and sums to 1, to its rounding. Such a blend was dropped with no message, or counted outside the region, when its rounding put it just past a limit: `0.13333` three times now meets `butter + palm + shea >= 0.4`, and three of the thirty blends of a rounded `{3,3} x {2,2}` lattice are no longer lost on a fat total of 0.4. A candidate kept this way is moved onto the limit, by the least, before it is used, so a design on an equality does not rest on the rounding. A blend written with more decimals is checked as before ([#1742](https://github.com/kgdunn/process-improve/issues/1742)).
+- **Two nearly parallel constraints no longer lose vertices, nor pass for redundant** (#973). The linear programs that test whether a constraint is implied by the others used HiGHS's default reduced-cost tolerance, 1e-7, and could stop short of the optimum by more than the 1e-9 they were compared with. With `A + B <= 0.5` and `A + 1.0000001*B <= 0.500000025` one of them was dropped, and the region of a mixture design kept 2 of its 4 vertices; `DesignRegion.redundant_constraints()` called one of them redundant. Both now solve to 1e-10. The vertices are also checked against the constraints kept, not those dropped as implied, whose margins of 1e-9 could add up and filter out a vertex.
 - `nonlinear_design` refuses a factor with `min_when_used`, which it ignored, and a factor named `n_runs`, whose settings the support points' column of runs overwrote.
 - `optimal_measure` no longer drops a support point whose prediction variance rounds a hair below the
   Harman-Pronzato bound near the optimum. On some orderings of the candidates it returned too few support
@@ -1178,6 +1180,10 @@ those changes.
 - `optimal_measure` no longer drops a support point of the optimum when rounding leaves that point's prediction
   variance a hair below the number of terms. The measure then lacked that point, and its fractions were not the
   optimum (the Python 3.11 test row with the lowest dependencies showed it).
+- **factori.al: a possible setting typed under the factors is kept as it is typed.** A design search that came back
+  while a lowest or highest possible setting was being typed drew the boxes again: the setting typed since the box
+  was entered was lost, and so were the focus and the keystrokes after it. Each keystroke is now kept, the box keeps
+  the focus and its caret, and a design picked in mid-typing leaves the text as typed (#1322).
 - `DesignRegion` diagnostics leave out the gap of a factor with a `min_when_used` (#1259):
   `vertices()` lists the vertices of every piece of the region, none in a gap;
   `volume_fraction()` is exact for the settings that use each such factor, as the sampled
@@ -1204,6 +1210,7 @@ those changes.
   where they said "share" for a fraction (a recipe's parts are fractions that add up to 1.0). The
   term-importance plot's axis reads "Percent of the total sum of squares", and the batch case studies
   print "fraction of the SPE per tag". Names in the API, such as the `share` field, are unchanged.
+- The constrained designs guide shows Box and Draper's mixture-amount models as the crossed mixture-process models, with the total amount as the one process factor (`model_type="scheffe_quadratic * quadratic"` is their double quadratic model), and a design that places blends at several amounts ([#973](https://github.com/kgdunn/process-improve/issues/973)).
 
 ## [2.7.5] - 2026-12-02
 

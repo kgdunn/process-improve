@@ -1689,7 +1689,7 @@ function renderHard() {
     label.append(tick, ` ${name}`);
     return label;
   });
-  $("#hard-factors").replaceChildren(...ticks);
+  redrawKeepingFocus($("#hard-factors"), ticks);
 }
 
 /** The numeric factor rows: those a possible range is typed for. */
@@ -1729,7 +1729,9 @@ function renderPossible() {
       input.size = 6;
       input.value = tr.dataset[key] ?? "";
       input.setAttribute("aria-label", `${words} setting of ${name}`);
-      input.addEventListener("change", () => {
+      // Kept at each keystroke, not when the box is left: a design search that comes back draws these rows again,
+      // and would take with it what was typed since.
+      input.addEventListener("input", () => {
         tr.dataset[key] = input.value.trim();
         renderPossibleCount();
         markStale();
@@ -1742,8 +1744,26 @@ function renderPossible() {
     row.append(el("th", "", name), cell("lowest", "Lowest possible"), cell("highest", "Highest possible"));
     return row;
   });
-  $("#possible-rows").replaceChildren(...lines);
+  redrawKeepingFocus($("#possible-rows"), lines);
   renderPossibleCount();
+}
+
+/**
+ * Draw a container's boxes again and keep the reader's place: a design search that comes back redraws them while the
+ * reader may be in one. The box that had the focus, found by its label, has it again, and a text box keeps its caret,
+ * counted from the end (a design pick draws the rows more than once, some of them empty).
+ */
+function redrawKeepingFocus(container, children) {
+  const held = container.contains(document.activeElement) ? document.activeElement : null;
+  container.replaceChildren(...children);
+  const label = held?.getAttribute("aria-label");
+  const again = label && [...container.querySelectorAll("input")].find((b) => b.getAttribute("aria-label") === label);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (again.type === "text") {
+    const end = Math.max(0, again.value.length - (held.value.length - held.selectionEnd));
+    again.setSelectionRange(end, end);
+  }
 }
 
 /** The badge on the possible ranges: how many factors have one. */
@@ -3064,7 +3084,10 @@ function pickDesign(designType, { byReader = true } = {}) {
   if (byReader) designChosen = true;
   // The comparison's designs are made from the brief alone, without the ticks and possible ranges typed meanwhile:
   // those stay, and the design is kept under the plan it was made for, so making the run sheet makes it again.
-  const [hard, possible] = [hardNames(), possibleRanges()];
+  // The text as typed, not the numbers read from it, so a pick in mid-typing leaves "0." or "-" as it is.
+  const typed = factorRows().filter((tr) => tr.dataset.lowest || tr.dataset.highest);
+  const possible = Object.fromEntries(typed.map((tr) => [box(tr, "name").value.trim(), [tr.dataset.lowest, tr.dataset.highest]]));
+  const hard = hardNames();
   setDesignForm(item.design.spec);
   state.picked = { key: planKey(), design: item.design, warnings: item.warnings ?? [] };
   setHard(hard);
