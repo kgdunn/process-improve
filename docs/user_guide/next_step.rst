@@ -322,8 +322,11 @@ before, which need not be made again:
 next move, or the next factor, starts from it. ``metadata["runs_made"]`` holds every run made once
 that design is run. Given to the next move as ``runs_made``, it marks a run of any earlier design,
 so a move back onto the first design finds all seven of its runs, where the design just before
-holds four. When the new design has more center runs than the earlier one made,
-``earlier_center_points`` says how many were made, and the rest are new runs:
+holds four. A first move takes the design moved to have made as many center runs as the new
+design; if it made another number, give its ``design_actual`` as ``runs_made``.
+
+When the new design has more center runs than the earlier one made, ``earlier_center_points`` says
+how many were made, and the rest are new runs:
 
 .. code-block:: python
 
