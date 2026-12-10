@@ -210,15 +210,18 @@ def _settled_budget(req: _OptimalRequest) -> int | None:
         refuse_budget_below_model(req.budget, n_parameters, repr(req.model_type))
         return req.budget
     k = len(req.factors)
+    n_blocks = req.n_blocks if req.n_blocks and req.n_blocks > 1 else 1
     # The blocks' effects are coefficients too; counting them keeps the default above what the engine needs.
-    n_parameters += req.n_blocks - 1 if req.n_blocks and req.n_blocks > 1 else 0
+    n_parameters += n_blocks - 1
     if req.fixed_runs is None or not len(req.fixed_runs):
-        return max(2 * k + 1, n_parameters) if req.n_blocks and req.n_blocks > 1 else None
+        return max(2 * k + 1, n_parameters, 2 * n_blocks) if n_blocks > 1 else None
+    # The engine wants two new runs in each block they fill; the fixed runs are a block of their own.
+    least_new = max(1, 2 * (n_blocks - 1))
     with contextlib.suppress(ValueError, KeyError, TypeError):  # invalid fixed runs are reported later, in full
         prior = _prepare_prior_runs(req.fixed_runs, req.factors, len(req.fixed_runs) + n_parameters)
         rank = int(np.linalg.matrix_rank(_coded_rows(req.factors, prior, req.model_type)))
-        return max(2 * k + 1, n_parameters, len(prior) + max(n_parameters - rank, 1))
-    return max(2 * k + 1, n_parameters, len(req.fixed_runs) + 1)
+        return max(2 * k + 1, n_parameters, len(prior) + max(n_parameters - rank, least_new))
+    return max(2 * k + 1, n_parameters, len(req.fixed_runs) + least_new)
 
 
 #: Map our optimality-criterion strings to pyoptex metric constructors.

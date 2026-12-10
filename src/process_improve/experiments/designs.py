@@ -1432,8 +1432,9 @@ def generate_design(  # noqa: PLR0913
         terms, which ``budget`` must cover, and are placed so that an active potential term
         biases those estimates little and can be detected. ``metadata["potential_terms"]``
         lists them, and :func:`~process_improve.experiments.evaluate_design` with
-        ``alias_terms`` shows what each would do to the estimates. Not with blocks,
-        ``hard_to_change`` or mixture components.
+        ``alias_terms`` shows what each would do to the estimates. With ``n_blocks`` the
+        block effects join the primary terms. Not with ``hard_to_change`` or mixture
+        components.
     tau : float
         With ``potential_terms``, the prior standard deviation of a potential term's
         coefficient in units of the error standard deviation, the term scaled to a range

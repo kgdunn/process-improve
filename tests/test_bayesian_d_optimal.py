@@ -37,8 +37,15 @@ def columns(x: np.ndarray, model: str) -> dict[str, np.ndarray]:
     return found
 
 
-def log_det_posterior(design: np.ndarray, candidates: np.ndarray, potential: list[str], tau: float = 1.0) -> float:
-    """Return ``log det(X'X + K / tau^2)`` from the definition, the primary model being the main effects."""
+def log_det_posterior(
+    design: np.ndarray, candidates: np.ndarray, potential: list[str], tau: float = 1.0, blocks: np.ndarray | None = None
+) -> float:
+    """Return ``log det(X'X + K / tau^2)`` from the definition, the primary model being the main effects.
+
+    With ``blocks`` (a label per run), the block effects enter the model with a flat prior, and the
+    value is for the factor effects adjusted for them: ``log det(M) - log det(Z'Z)``, ``Z`` being the
+    block columns, which is the log determinant of the Schur complement of ``Z'Z`` in ``M``.
+    """
 
     def split(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         primary, larger = columns(x, "main_effects"), columns(x, "quadratic")
@@ -50,7 +57,13 @@ def log_det_posterior(design: np.ndarray, candidates: np.ndarray, potential: lis
     scaled = (raw - primary @ slopes) / (residual.max(axis=0) - residual.min(axis=0))
     x = np.hstack([primary, scaled])
     prior = np.diag([0.0] * primary.shape[1] + [1.0] * scaled.shape[1]) / tau**2
-    return float(np.linalg.slogdet(x.T @ x + prior)[1])
+    if blocks is None:
+        return float(np.linalg.slogdet(x.T @ x + prior)[1])
+    labels = np.unique(blocks, return_inverse=True)[1]
+    z = np.vstack([np.eye(labels.max()), -np.ones(labels.max())])[labels]  # sum-to-zero, as the library codes blocks
+    information = np.hstack([x, z]).T @ np.hstack([x, z])
+    information[: len(prior), : len(prior)] += prior
+    return float(np.linalg.slogdet(information)[1] - np.linalg.slogdet(z.T @ z)[1])
 
 
 def potential_names(names: str, kind: str) -> list[str]:
@@ -182,6 +195,48 @@ def test_fixed_runs_count_among_the_runs():
     assert found.metadata["log_det_posterior_precision"] == pytest.approx(expected, abs=1e-9)
 
 
+@pytest.mark.parametrize("tau", [1.0, 0.5])
+def test_blocks_enter_the_model_with_a_flat_prior(tau):
+    """Two blocks of three runs: no split of the candidates does better on the factor effects adjusted for blocks."""
+    candidates = grid("AB").to_numpy()
+    names = potential_names("AB", "quadratic")
+    blocks = np.repeat([1, 2], 3)
+    trios = list(itertools.combinations_with_replacement(range(9), 3))
+    best = max(
+        log_det_posterior(candidates[[*first, *second]], candidates, names, tau, blocks)
+        for first, second in itertools.combinations_with_replacement(trios, 2)
+    )
+    found = build("AB", 6, potential_terms="quadratic", tau=tau, n_blocks=2, candidates=grid("AB"))
+    assert found.design["Block"].tolist() == blocks.tolist()
+    value = found.metadata["log_det_posterior_precision"]
+    assert value == pytest.approx(log_det_posterior(settings(found, "AB"), candidates, names, tau, blocks), abs=1e-9)
+    assert value == pytest.approx(best, abs=1e-9)
+
+
+@pytest.mark.parametrize("seed", [6, 11])
+def test_two_runs_trade_blocks_where_no_single_swap_gains(seed):
+    """The 2^3 factorial with ABC confounded with two blocks; these seeds stopped short of it without the trade."""
+    cube = grid("ABC", (-1.0, 1.0)).to_numpy()
+    blocks = np.where(cube.prod(axis=1) > 0, 1, 2)
+    names = potential_names("ABC", "interactions")
+    found = build("ABC", 8, potential_terms="interactions", n_blocks=2, random_state=seed, candidates=grid("ABC"))
+    expected = log_det_posterior(cube, grid("ABC").to_numpy(), names, 1.0, blocks)
+    assert found.metadata["log_det_posterior_precision"] == pytest.approx(expected, abs=1e-9)
+
+
+def test_the_default_budget_leaves_two_new_runs_in_each_block():
+    found = generate_design(
+        factors_named("AB"), "d_optimal", model_type="main_effects", n_blocks=3, potential_terms="quadratic"
+    )
+    assert found.design["Block"].value_counts().min() >= 2
+
+
+def test_a_large_tau_does_not_hide_the_rank_of_the_fixed_runs():
+    fixed = pd.DataFrame({"A": [-1.0, 1.0], "B": [-1.0, 1.0]})
+    found = build("AB", 6, potential_terms="quadratic", tau=1e16, n_blocks=2, fixed_runs=fixed)
+    assert found.n_runs == 6
+
+
 def test_the_runs_need_only_cover_the_primary_model():
     found = build("ABC", 4, potential_terms="interactions")
     assert found.n_runs == 4
@@ -210,7 +265,7 @@ def test_the_same_seed_gives_the_same_design():
     [
         ({"design_type": "i_optimal"}, "need design_type='d_optimal'; got design_type='i_optimal'"),
         ({"design_type": None}, "need design_type='d_optimal'"),
-        ({"n_blocks": 2}, "without blocks"),
+        ({"n_blocks": 3, "budget": 5}, "adds 2 block effect.s. to the model's 4 coefficients, so it needs at least 6"),
         ({"tau": 0}, "tau must be a positive number; got 0"),
         ({"tau": True}, "tau must be a positive number"),
         ({"tau": float("inf")}, "tau must be a positive number"),
