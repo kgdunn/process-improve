@@ -1235,7 +1235,93 @@ def test_a_reader_stops_a_review_and_the_relay_ends_it_at_once(page, desk, examp
     assert page.evaluate("window.__locks") == ["screen", "let go"]
     assert page.evaluate(HELD) is None
     page.wait_for_selector("#own fieldset:enabled")  # another report can be sent
+    assert page.evaluate("window.__review.own.quit") is False, "a later review starts its Python afresh when it breaks"
     page.errors.clear()  # the browser's console counts a request that was given up, or refused, as an error
+
+
+@pytest.mark.slow
+def test_a_review_stopped_while_a_turn_waits_to_be_given_again_stays_stopped(page, desk, example) -> None:
+    """The turn that waited is given no more: it would put the status back to a wait that never ends."""
+    seen = []
+
+    def fails(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        seen.append(route)
+        route.abort()
+
+    page.context.route(re.compile(r"/api/review/turn$"), fails)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('status').textContent.includes('asking again in 5 seconds')")
+    page.click("#stop")
+    page.wait_for_selector("#status[data-state=ok]")
+    page.wait_for_timeout(6000)  # past the 5 seconds after which the turn was to be given again
+    assert page.inner_text("#status .status__text") == "You stopped the review."
+    assert page.get_attribute("#status", "data-state") == "ok"
+    assert page.is_hidden("#status .status__clock"), "nothing is waited for"
+    assert len(seen) == 1, "the turn was not given again"
+    assert journal(desk)[-1]["ended"] == "quit"
+    page.errors.clear()  # the browser's console counts a request that failed as an error
+
+
+@pytest.mark.slow
+def test_a_review_that_passed_as_its_reader_stopped_it_is_drawn_all_the_same(page, desk, example) -> None:
+    """The turn that ends the review reaches the relay, its answer does not come back, and the reader stops."""
+    held, seen = [], []
+
+    def holds_last(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        seen.append(route)
+        if len(seen) != 6:  # the turn that ends the review
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers)
+        held.append(route)  # the relay has ended the review, and the page is never told
+
+    page.context.route(re.compile(r"/api/review/turn$"), holds_last)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    while not held:  # not a wait on a thread: the page's requests pass through this one
+        page.wait_for_timeout(20)
+    page.click("#stop")
+    finished(page)
+    assert len(seen) == 6, "the turn was not given again: the answer to the stop said how the review ended"
+    assert page.is_hidden("#stop")
+    assert page.is_hidden("#faults"), "a review was made of this report"
+    assert "stopped" not in page.inner_text("#progress")
+    assert [line["ended"] for line in journal(desk) if "ended" in line] == ["passed"]
+    assert page.evaluate(HELD) is None
+    page.errors.clear()  # the browser's console counts a request that was given up as an error
+
+
+@pytest.mark.slow
+def test_a_turn_whose_answer_is_slow_to_come_is_given_up_a_few_times_and_then_waited_for(page, desk, example) -> None:
+    """A slow link carries a long answer for longer than the relay takes to say it is ready: the page then waits."""
+    seen = []
+
+    def never_answers(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        seen.append(route)
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers)
+
+    page.context.route(re.compile(r"/api/review/turn$"), never_answers)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.querySelector('#stop:not([hidden])')")
+    end = time.monotonic() + 60
+    while len(seen) < 4 and time.monotonic() < end:  # given once, and given up three times
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(9000)  # twice as long as the page took to give the turn up each time
+    assert len(seen) == 4, "given up three times, and then waited for"
+    assert page.get_attribute("#status", "data-state") == "busy", "the page still waits for the answer"
+    assert len(desk.model.requests) == 1, "the model answered the turn once"
+    page.click("#stop")
+    page.wait_for_selector("#status[data-state=ok]")
+    page.errors.clear()  # the browser's console counts a request that was given up as an error
 
 
 @pytest.mark.slow

@@ -302,6 +302,8 @@ def test_a_word_document_s_lines_are_told_apart_for_the_page_and_its_text_is_not
     assert lines[2:] == ["", "The runs", *listed, "Run | Strength", "1 | 21.4", lines[-1]]
     assert report["shape"] == "1p 2iirrp", "one character for each line"
     assert read(glue, "report.docx", styled_word_document(styles=False))["shape"] == "pp piirrp", "no heading"
+    plain, broken = (read(glue, "report.docx", word_document(styles=styles)) for styles in ("", "<w:styles"))
+    assert broken == plain, "styles that cannot be read: the words are read all the same, with no heading"
 
 
 def test_a_workbook_is_read_sheet_by_sheet_with_its_cells_in_their_columns(glue: ModuleType) -> None:

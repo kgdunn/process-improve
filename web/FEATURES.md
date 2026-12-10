@@ -1357,7 +1357,8 @@ What a careful reader, or an organization, asks before using a tool.
     "Stop", beside the time waited, ends a review while it runs: the calculation that
     runs is ended, the language model is asked nothing more, and the page says "You stopped the
     review", in plain ink, since nothing failed. A review you stopped is given back as any that
-    ended with no review. A
+    ended with no review. A review that was finished at the moment you stopped it is drawn all the
+    same. A
     page that is loaded again, or that a phone put
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves

@@ -19,7 +19,7 @@
 
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, QUIT, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
+import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -568,7 +568,7 @@ function blockOf({ kind, lines }) {
     list.append(...lines.map((line) => worded("li", line)));
     return list;
   }
-  if (kind === "r") return tableOf(lines.map((line) => line.split(" | ")));
+  if (kind === "r") return tableOf(lines.map(cells));
   if (kind === "c") return tableOf(lines.map((line) => line.split("\t")));
   if (kind === "s") return worded("pre", lines.join("\n"));
   if (kind === "m") return worded("p", lines[0].replace(/^\[(.)(.*)\]$/, (_, first, rest) => first.toUpperCase() + rest), "review__mark");
@@ -795,6 +795,12 @@ const PROGRESS_MS = 2000;
 const LOST_ASKS = 2;
 
 /**
+ * How many times the page gives up its wait for one turn's answer. A slow link can take longer to carry a long
+ * answer than the relay takes to say the answer is ready: after these, the page waits for the answer to come.
+ */
+const DROPS_MOST = 3;
+
+/**
  * While `waits()` says the page waits for the model's answer, ask the relay what the model is writing, and tell
  * `heard` that, with whether the relay has answered `given()`, the turn the page waits on, and that turn. A page
  * that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay that has no such
@@ -873,6 +879,8 @@ async function carry(first, body = null) {
   let waits = true; // the page waits for the model's answer: not while a call runs here, or a turn is to be given again
   let drop = null; // gives up the request of the turn the page waits on
   let ready = 0; // how many times in a row the relay said that turn has its answer, while the page still waits for it
+  let drops = 0; // how many times the page gave up its wait for that turn's answer
+  let over = false; // the review has ended here: a turn that waited to be given again is given no more
   $("stop").hidden = false; // before the status is brought to the screen: on a phone the button makes its line taller
   thinking(asked.at);
   $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
@@ -881,7 +889,9 @@ async function carry(first, body = null) {
   const hears = (heard, answered, given) => {
     if (heard?.writing) thinking(asked.at, heard);
     ready = answered && given === asked.given ? ready + 1 : 0;
-    if (ready >= LOST_ASKS) drop?.abort();
+    if (ready < LOST_ASKS || drops >= DROPS_MOST) return;
+    drops += 1;
+    drop?.abort();
   };
   const deaf = listen(first.session, () => waits, () => asked.given, hears);
   // The reader can stop the review: what the page waits on is given up, a calculation that runs is ended with
@@ -892,9 +902,10 @@ async function carry(first, body = null) {
     quit = reject;
   });
   $("stop").onclick = () => {
-    if (own.quit) return;
-    [own.quit, waits] = [true, false];
+    if (over) return;
+    [own.quit, over, waits] = [true, true, false];
     $("stop").hidden = true;
+    forget(); // a tab that is loaded again from here has no review to go on with
     status("Stopping the review...");
     drop?.abort();
     state.rows = state.rows.map((each) => (each.state === "running" ? { ...each, state: "stopped" } : each)); // its calculation ends with Python
@@ -903,42 +914,57 @@ async function carry(first, body = null) {
     stopPython("the review was stopped");
     quit(Object.assign(new Error("you stopped the review"), { status: QUIT }));
   };
+  // A turn that waits to be given again outlives a review that was stopped: it then gives nothing, and says nothing.
+  const turn = (given) => {
+    if (over) return never;
+    if (asked.given !== given) [asked, drops] = [{ given, at: Date.now() }, 0];
+    waits = true;
+    thinking(asked.at);
+    const send = () => {
+      if (over) return never;
+      [drop, ready] = [new AbortController(), 0];
+      return ask("turn", given, fetch, drop.signal);
+    };
+    return present(send, { left, back });
+  };
+  const answer = (call) => {
+    waits = false;
+    return over ? never : answerHere(call);
+  };
+  const waiting = (ms) => {
+    if (over) return;
+    waits = false;
+    status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
+  };
+  const cut = (err) => `The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`;
+  let [end, failed] = [null, null];
   try {
-    const turn = (given) => {
-      if (asked.given !== given) asked = { given, at: Date.now() };
-      waits = true;
-      thinking(asked.at);
-      const send = () => {
-        if (own.quit) return never;
-        [drop, ready] = [new AbortController(), 0];
-        return ask("turn", given, fetch, drop.signal);
-      };
-      return present(send, { left, back });
-    };
-    const answer = (call) => {
-      waits = false;
-      return own.quit ? never : answerHere(call);
-    };
-    const waiting = (ms) => {
-      waits = false;
-      status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
-    };
-    const end = await Promise.race([converse(first, answer, { turn, waiting, saved: remember, body }), stopped]).finally(deaf);
-    if (end.done === "passed" && own.review) await drawOwn();
-    else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
+    end = await Promise.race([converse(first, answer, { turn, waiting, saved: remember, body }), stopped]).finally(deaf);
   } catch (err) {
     // The relay is told, so that it ends the review now and says whether the address has it back. It leaves an
     // answer the model is writing, which can take it a few seconds: it then says the model still answers, and
-    // is asked again. One that has ended, or a relay that cannot be reached, answers nothing to act on.
-    waits = false;
-    const told = await patiently(() => ask("stop", { session: first.session, status: err.status ?? 0 }), { again: lost, waits: [2000, 5000], still: 3000 }).catch(() => null);
-    const why = own.quit ? "You stopped the review.\nNo review was made of this report." : `The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`;
-    showFaults(why, told?.again ? GIVEN_BACK : "", own.quit);
+    // is asked again. One that has ended says how it ended, and a relay that cannot be reached says nothing.
+    [failed, waits] = [err, false];
+    end = await patiently(() => ask("stop", { session: first.session, status: err.status ?? 0 }), { again: lost, waits: [2000, 5000], still: 3000 }).catch(() => null);
   }
+  // The review has ended at the relay, and nothing is left to stop: a review that passed is drawn, even when its
+  // reader stopped it as it passed, or the answer that said so was lost.
+  const stoppedHere = own.quit;
+  over = true;
   $("stop").hidden = true;
+  $("stop").onclick = null;
+  try {
+    if (end?.done === "passed" && own.review) {
+      [own.quit, state.quit] = [false, false];
+      await drawOwn();
+    } else if (failed) showFaults(stoppedHere ? "You stopped the review.\nNo review was made of this report." : cut(failed), end?.again ? GIVEN_BACK : "", stoppedHere);
+    else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
+  } catch (err) {
+    showFaults(cut(err));
+  }
   forget();
   tell("own-said", "");
-  Object.assign(own, { running: false });
+  Object.assign(own, { running: false, quit: false });
   keepAwake();
   await openDoor(); // the relay is asked again: this review held a place, and the day may have no room left
 }

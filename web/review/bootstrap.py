@@ -255,8 +255,12 @@ def _levels(archive: zipfile.ZipFile) -> dict[str, str]:
         return {}
     if holds.file_size > MAX_UNPACKED:
         return {}
+    try:
+        styles = ET.fromstring(archive.read(holds))  # noqa: S314 - as the document itself
+    except (ET.ParseError, zipfile.BadZipFile):  # the text is read all the same: its headings as paragraphs
+        return {}
     levels = {}
-    for style in ET.fromstring(archive.read(holds)).iter(f"{_WORD}style"):  # noqa: S314 - as the document itself
+    for style in styles.iter(f"{_WORD}style"):
         name = style.find(f"{_WORD}name")
         said = "" if name is None else name.get(f"{_WORD}val", "").lower()
         if level := "1" if said == "title" else (_HEADING.fullmatch(said) or [None, None])[1]:

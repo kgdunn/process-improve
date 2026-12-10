@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -505,6 +505,15 @@ describe("a report read from a file, in the blocks the page draws", () => {
       { kind: "s", lines: ["End"] },
     ]);
     assert.deepEqual(shaped("[sheet Runs]\nRun\tN\n1\t21.4", "mcc")[1], { kind: "c", lines: ["Run\tN", "1\t21.4"] });
+  });
+
+  test("a row of a Word table keeps a cell that is empty, at its start, at its end or between two others", () => {
+    assert.deepEqual(cells("Run | Strength"), ["Run", "Strength"]);
+    assert.deepEqual(cells("| 150 | 21.4"), ["", "150", "21.4"], "the line lost the space before its first bar");
+    assert.deepEqual(cells("150 | 21.4 |"), ["150", "21.4", ""], "and the one after its last");
+    assert.deepEqual(cells("150 |  | 21.4"), ["150", "", "21.4"]);
+    assert.deepEqual(cells("|  |"), ["", "", ""], "a row of empty cells");
+    assert.deepEqual(cells("a|b"), ["a|b"], "a bar in a cell's own words is no bar between cells");
   });
 
   test("a line the shape says nothing of is a paragraph", () => {

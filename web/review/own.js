@@ -182,6 +182,12 @@ export function shaped(text, shape) {
 }
 
 /**
+ * The cells of one row of a table that was read from a Word file: bootstrap.py joins them with " | ", and a line
+ * loses the spaces at its ends, so a row whose first or last cell is empty starts or ends at the bar itself.
+ */
+export const cells = (line) => ` ${line} `.split(" | ").map((cell) => cell.trim());
+
+/**
  * What the status says while the model writes its answer, from what the relay's "progress" gave: `words`, which
  * change only when the model starts something else, so a screen reader reads out a handful of them, and `count`,
  * how much is written, which changes all the time and goes beside the clock. Null when the relay says nothing to

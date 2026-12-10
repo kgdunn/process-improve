@@ -441,15 +441,24 @@ asks every 2 seconds while it waits, also says which turn has its answer (`answe
 results). A page that hears this twice for the turn it waits on gives the request up and gives the turn again,
 which is answered at once as above. An older relay says no `answered`, and its page waits as before. A
 question that reaches the relay just after the review ended is answered `ended`, and is no refusal: the page
-asks while the turn that ends its review is answered.
+asks while the turn that ends its review is answered. A slow link can take longer to carry a long answer than
+the relay takes to say it is ready, so the page gives one turn's request up three times at most, and then
+waits for the answer.
 
 The reader can stop a review ("Stop", beside the time waited): the page gives `stop` the status 499.
 The relay then leaves the answer the model is writing, within 5 seconds, so nothing more is generated: the
-turn that waited for it is refused with HTTP 409. The answer that was left counts as a turn, with the tokens
-the model had reported by then: all that it read, and little of what it wrote, which the model's provider
-reports at an answer's end. So a review that was stopped while the model answered is given back twice a day
-at most, as any other, and not always, as one the model never answered. The review ends as `quit`, and
-its place among the eight is free at once. An older relay ends such a review as `broke`, with the status 499.
+turn that waited for it is refused with HTTP 409. A `stop` that waited those 5 seconds is refused in the same
+way, and the review ends all the same when its answer is left. The answer that was left counts as a turn: the
+tokens it read, as the model reported them, and the tokens it wrote, which the model's provider reports only
+at an answer's end, as one for each 3 characters written, which is on the high side. So a day's budget is not
+passed unseen, and a review that was stopped while the model answered is given back twice a day at most, as
+any other, and not always, as one the model never answered. The review ends as `quit`, and its place among
+the eight is free at once. An older relay ends such a review as `broke`, with the status 499. A `stop` that
+reaches the relay after the review ended is told how it ended: the page draws a review that passed as its
+reader stopped it.
+
+One answer of the model gives `check` or `revise` twice at most: each reaches the page as the whole review,
+so more of them are refused, and the model is told so.
 
 The page and the relay do not arrive together: a merge sends the page, and `setup.sh` the relay. A change to
 both goes to the relay first. An older page works with this relay, as its first turn holds no result either;
