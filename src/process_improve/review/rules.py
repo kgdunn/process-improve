@@ -59,7 +59,8 @@ MOST_CLAIMS = 120
 QUOTED_MOST = 300  # a quotation's longest length in a review
 #: The names the tools keep for themselves: the block of a run, and its place in the order the runs were made.
 KEPT_NAMES = {"Block", "RunOrder"}
-WORST_FIRST = ("problem", "concern", "ok")
+#: Of several responses, the check takes the worst status: one that cannot be judged counts before one that is fine.
+WORST_FIRST = ("problem", "concern", "cannot_tell", "ok")
 
 Fit = dict[str, Any]  # what ``analyze_experiment`` gave for one response
 Trace = dict[str, dict[str, Any]]  # each call's record, by the call's id
@@ -411,6 +412,8 @@ def _aliasing(runs: Runs, design: dict[str, Any]) -> Answer | None:
         return Answer(status, words, ({"value": resolution, "call": "T1", "key": ["resolution"], "data": "D1"},))
     if "resolution" not in (design.get("notes") or {}):
         return None
+    if "full factorial" in str(design["notes"]["resolution"]):  # the tool's own word for it, centre runs or not
+        return Answer("ok", "The runs are a full two-level factorial: no effect is aliased with another.")
     words = "The runs are no regular fraction of a two-level factorial. "
     if model_for(runs) == "main_effects":
         return Answer(
@@ -510,10 +513,20 @@ def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
     return Answer("ok", words + ", which the noise explains: no sign of curvature.", cited)
 
 
+EXACT = "the model uses every run, so it fits the results exactly"
+
+
+def _exact(fit: Fit) -> bool:
+    """Whether the model has a term for every run: no residual is left, so the fit cannot be judged by its own."""
+    return (fit.get("model_summary") or {}).get("df_residual") == 0
+
+
 def _model(name: str, fit: Fit, call: str) -> Answer | None:
     summary, lack = fit.get("model_summary") or {}, (fit.get("lack_of_fit") or {}).get("p_value")
     if summary.get("rank_deficient"):
         return Answer("problem", f"{name}: the runs cannot estimate every term of the model.")
+    if _exact(fit):
+        return Answer("cannot_tell", f"{name}: {EXACT}. Nothing is left to show whether it lacks a term.")
     if isinstance(lack, int | float) and lack < P_VALUE:
         words = f"{name}: the model does not fit. Its lack of fit is larger than the repeated runs' noise explains "
         return Answer(
@@ -528,6 +541,8 @@ def _model(name: str, fit: Fit, call: str) -> Answer | None:
 
 def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
     checks = fit.get("residual_diagnostics") or {}
+    if _exact(fit):
+        return Answer("cannot_tell", f"{name}: {EXACT}. Every residual is zero, and says nothing of the noise.")
     if not checks:
         return None
     here, serial = "residual_diagnostics", checks.get("run_order") or {}
