@@ -139,3 +139,50 @@ def test_the_fit_tool_refuses_an_integer_too_large_for_a_float() -> None:
     rows[0] = {**rows[0], "time": 10**400}
     result = execute_tool_call("analyze_life_test", {"data": rows, "stresses": AT_USE})
     assert "must be a positive number" in result["error"]
+
+
+#: The activation energy known only to lie between 0.5 and 0.9 eV, and sigma between 0.4 and 0.7.
+PRIOR = {
+    "life_at_use": 200_000,
+    "sigma": {"distribution": "uniform", "low": 0.4, "high": 0.7},
+    "temperature": {"distribution": "uniform", "low": 0.5, "high": 0.9},
+}
+
+
+def test_the_plan_tool_takes_a_prior() -> None:
+    tool_input = {"stresses": STRESSES, "planning_values": PRIOR, "n_units": 100, "censoring_time": 5000}
+    result = execute_tool_call("accelerated_life_test_plan", tool_input)
+    expected = accelerated_life_test_plan(STRESSES, PRIOR, n_units=100, censoring_time=5000)
+    assert result["plan"] == expected["plan"].to_dict("records")
+    assert result["quantile_standard_error"] == pytest.approx(expected["quantile_standard_error"])
+    plan = [{"temperature": 80, "n_units": 50}, {"temperature": 120, "n_units": 50}]
+    evaluated = execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": plan})
+    by_points = execute_tool_call(
+        "accelerated_life_test_plan", {**tool_input, "plan": plan, "planning_values": PLANNING}
+    )
+    expected = evaluate_life_test_plan(pd.DataFrame(plan), STRESSES, PRIOR, 5000)
+    assert evaluated["precision_factor"] == pytest.approx(expected["precision_factor"])
+    assert evaluated["precision_factor"] != pytest.approx(by_points["precision_factor"])
+
+
+def test_the_plan_tool_chooses_with_a_prior_for_at_most_two_stresses_and_checks_it() -> None:
+    stresses = {
+        **STRESSES,
+        "voltage": {"relationship": "inverse_power", "use": 10, "low": 12, "high": 30},
+        "humidity": {"relationship": "linear", "use": 40, "low": 50, "high": 85},
+    }
+    planning = {**PRIOR, "voltage": 2.0, "humidity": 0.03}
+    tool_input = {"stresses": stresses, "planning_values": planning, "censoring_time": 3000, "n_units": 300}
+    assert "more than 2 stresses" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
+    plan = [
+        {"temperature": t, "voltage": v, "humidity": h, "n_units": 50}
+        for t in (90, 120)
+        for v in (12, 30)
+        for h in (50, 85)
+    ]
+    assert "error" not in execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": plan[:6]})
+    wrong = {**tool_input, "stresses": STRESSES, "planning_values": {**PRIOR, "sigma": {"distribution": "uniform"}}}
+    assert "sigma" in execute_tool_call("accelerated_life_test_plan", wrong)["error"]
+    negative = {**PRIOR, "sigma": {"distribution": "normal", "mean": 0.1, "sd": 0.5}}
+    refused = execute_tool_call("accelerated_life_test_plan", {**wrong, "planning_values": negative})
+    assert "lognormal or a uniform prior" in refused["error"]
