@@ -127,3 +127,31 @@ def test_the_card_stays_open_or_closed_as_the_reader_left_it(blank_page):
     page.wait_for_function("localStorage.getItem('factorial-bench') === 'open'")
     page.reload()
     page.wait_for_function("document.querySelector('#bench')?.open === true")
+
+
+def test_a_run_that_failed_proposes_a_limit_that_learn_adds_to_the_study(blank_page):
+    """Run 1 fails at the highest temperature: Learn names it apart, and adds the limit that rules out its settings."""
+    page = blank_page
+    a_run_sheet(page)
+    page.click("#tab-simulate")
+    page.click("#simulate")
+    settled(page)
+    page.check("#bench-failed")  # the card opens at run 1
+    settled(page)
+    page.click("#go-learn")
+    page.wait_for_selector("#answer:not([hidden])")
+    reveal(page, "#analysis")
+    # The mark asks for the analysis again a moment later, as typing a result does.
+    page.wait_for_function("document.querySelector('#analysis').textContent.includes('Failed: 1')")
+    reveal(page, "#next")
+    page.wait_for_selector("#add-failed-limit")  # the next step follows the analysis
+    said = page.text_content("#next-out")
+    assert "A limit from the runs that failed" in said
+    assert "Run 1 failed. The limit " in said
+    page.click("#add-failed-limit")
+    settled(page)
+    assert page.locator("#limit-list .limit").count() == 1
+    assert page.input_value("#limit-list .limit input[name=note]") == "Run 1 failed"
+    assert page.is_hidden("#design-stale"), "the run sheet holds the limit: the plan has not changed since it was made"
+    # The next step is asked for again once the analysis is in: the limit now rules the run out.
+    page.locator("#add-failed-limit").wait_for(state="hidden")
