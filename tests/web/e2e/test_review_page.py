@@ -194,7 +194,48 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.is_hidden("#shown"), "no example is opened for the reader"
     assert page.is_hidden("#status"), "Python is not started for a reader who has not asked"
     assert page.is_hidden("#counts"), "no review service answers: there is nothing counted to show"
+    assert page.is_hidden("#sofar")
     assert page.asked == []
+
+
+#: What of the framed review could hold a swipe on a phone: whether the framed page can scroll, each part that is wider
+#: than the frame outside a table of runs, and each box that scrolls sideways.
+HOLDS = """() => {
+  const inside = document.getElementById('report').contentDocument;
+  const parts = [...inside.querySelectorAll('body *')];
+  const edge = inside.documentElement.clientWidth + 0.5;
+  return {
+    page: inside.documentElement.style.overflow,
+    wide: parts.filter((el) => !el.closest('.scroll') && el.getBoundingClientRect().right > edge)
+      .map((el) => el.tagName),
+    scroll: parts.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible')
+      .map((el) => el.className || el.tagName),
+  };
+}"""
+
+
+def test_on_a_phone_a_swipe_on_the_review_moves_the_page(page, example) -> None:
+    """The framed review never scrolls, nothing in it is wider than it, and only a table of runs scrolls sideways."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    shown(page)
+    page.wait_for_function("document.getElementById('report').contentDocument?.querySelector('h1')")
+    held = page.evaluate(HOLDS)
+    assert held["page"] == "hidden", "a frame that could scroll holds the swipe that was meant for the page"
+    assert held["wide"] == []
+    assert set(held["scroll"]) <= {"scroll", "PRE"}, "a table of runs, and the lines of the Python code"
+    assert page.frame_locator("#report").locator("table").count() == len(example["review"]["reading"]["datasets"])
+
+
+def test_a_row_of_the_calculations_is_shaded_by_how_its_call_stands(page) -> None:
+    """Green once it is done, ochre while it runs, red when it failed; a call that waits or was refused has none."""
+    page.emulate_media(reduced_motion="reduce")  # a shade then does not fade in: it is read as soon as it is set
+    shown(page)
+    page.wait_for_selector("#steps tr[data-state=ok]")
+    rows = "document.querySelectorAll('#steps tbody tr')"
+    page.evaluate(f"{rows}.forEach((row, n) => {{ row.dataset.state = ['ok', 'running', 'crashed', 'refused'][n]; }})")
+    shades = page.evaluate(f"Array.from({rows}, (row) => getComputedStyle(row).backgroundColor)")
+    assert len(set(shades)) == 4, "each state has its own shade"
+    assert shades[3] == "rgba(0, 0, 0, 0)", "a call that was refused has none: nothing failed"
 
 
 def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site) -> None:
@@ -214,7 +255,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     commands = page.locator("#yourself pre").all_inner_texts()
     assert commands[0] == "pip install process-improve"
     assert commands[1].startswith('Run "python -m process_improve.review instructions"')
-    assert commands[1].endswith("to review report.pdf"), "no file is chosen yet"
+    assert commands[1].endswith("to review <name of your file>"), "no file is chosen yet: the place of its name"
     assert "/plugin install doe-reviewer@process-improve" in commands[2]
     assert "Only Claude Code has been tested." in page.inner_text("#yourself")
 
@@ -287,7 +328,9 @@ def test_every_row_waits_in_grey_and_turns_to_ink_as_its_tool_runs(page, scheme)
     assert [row["state"] for row in rows] == ["ok", "running", "waiting", "waiting"], "all four rows from the start"
     assert [row["cells"][0] for row in rows] == ["1", "2", "3", "4"]
     assert [row["cells"][1] for row in rows] == ["evaluate_design", *["analyze_experiment"] * 3]
-    assert all(7 <= len(row["cells"][2].split()) <= 10 for row in rows), "what a tool does, in seven to ten words"
+    about = [row["cells"][2] for row in rows]
+    assert all(7 <= len(line.split()) <= 10 for line in about[:2]), "what a tool does, in seven to ten words"
+    assert [line.split(",")[0] for line in about[2:]] == ["As step 2", "As step 3"], "a tool called again says how"
     grey, fg = ink(page, "--muted"), ink(page, "--fg")
     assert grey != fg
     assert [row["color"] for row in rows] == [fg, fg, grey, grey], "a row that waits is grey; one that ran is in ink"
@@ -428,7 +471,8 @@ def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a
         "Do the conclusions follow?",
     ]
     assert happens.locator("li").all_inner_texts() == [
-        "A reviewer reads the report.",
+        "The reviewer skill of process-improve reads the report.",
+        "A language model runs the skill, not a person.",
         "Open-source tools do every calculation.",
         "You can watch each one run.",
         "The tools and the check run in your web browser.",
@@ -696,9 +740,14 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     page, desk, stored
 ) -> None:
     assert page.is_hidden("#counts"), "the relay has counted no review yet"
+    assert page.is_hidden("#sofar")
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
+    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar-title", "#counts-totals", "#own", "#counts")]
+    assert top == sorted(top), "the four numbers stand at the top of the page, over the form; the charts are under it"
+    assert page.inner_text("#sofar-title") == "What the reviewer skill has done so far"
+    assert page.get_attribute("#sofar a", "href") == "#counts", "a link at the numbers goes to their charts"
     totals = page.eval_on_selector_all(
         "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
     )
@@ -996,6 +1045,39 @@ def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(p
     kept = journal(desk)
     assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_the_wait_for_an_answer_is_counted_beside_the_status_and_a_tool_called_again_says_how(
+    page, desk, example
+) -> None:
+    held = []
+
+    def holds_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if held:
+            desk.forward(route)
+        else:
+            held.append(route)  # not answered yet: the page waits, as it does while the model writes
+
+    page.context.route(re.compile(r"/api/review/turn$"), holds_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("/^0:0[1-9]$/.test(document.querySelector('.status__clock').textContent)")
+    assert page.is_visible(".status__clock"), "the reader sees that the page still waits, and for how long"
+    assert "The reviewer skill is reading your report" in page.inner_text("#status .status__text")
+    # A screen reader reads the words out once. The count is a timer beside them, which it does not read each second.
+    roles = [page.get_attribute(part, "role") for part in ("#status", "#status .status__text", ".status__clock")]
+    assert roles == [None, "status", "timer"]
+    desk.forward(held[0])
+    finished(page)
+    assert page.is_hidden(".status__clock"), "the count ends with the wait"
+    about = page.locator("#steps tbody .steps__about").all_inner_texts()
+    tools = [call["tool"] for call in example["calls"]]
+    assert tools[1] == tools[2], "the example calls one tool twice in a row"
+    assert about[2].startswith("As step 2, with other settings"), "and its second row does not read as its first"
+    assert len(set(about)) == len(about), "no two rows read the same"
 
 
 @pytest.mark.slow

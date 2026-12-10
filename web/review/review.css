@@ -95,6 +95,10 @@ main.review { max-width: 1040px; }
 /* The counts: two Pareto charts, each drawn as a table. A row is one bar, with its name, its count and the running
    total in text, so nothing is read from the bar alone. One color: a bar's length is its count, its place its rank. */
 /* Four numbers over the charts: each number large, and what it counts under it in the quiet ink. */
+/* The four numbers stand at the top of the page, over the form: a panel with little room around them. */
+.review__sofar { margin: 24px 0 0; padding: 14px 20px; }
+.review__sofar p { margin: 0; }
+.review__sofar #sofar-title { font-size: 1.05rem; font-weight: 600; }
 .review__totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 14px 24px; margin: 14px 0 6px; }
 .review__totals div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .review__totals dt { color: var(--muted); font-size: 0.9rem; }
@@ -123,7 +127,9 @@ table.bars--close tbody th { white-space: nowrap; }
 table.bars--close .bars__mark { height: 18px; border-radius: 0 3px 3px 0; }
 
 /* The calls. A row that waits is grey; from the moment its tool runs it is in the page's own ink, black on the
-   light ground and white on the dark one, and it stays so once it has ended. */
+   light ground and white on the dark one, and it stays so once it has ended. Its shade says where its call
+   stands: ochre while it runs, green once it is done, red when it failed. A call the tool refused, or did not
+   accept, has no shade: nothing failed, and nothing was computed. */
 table.steps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 table.steps th, table.steps td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table.steps th { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
@@ -132,16 +138,20 @@ table.steps .steps__step { width: 3ch; }
 table.steps .steps__started, table.steps .steps__state, table.steps .steps__tool { white-space: nowrap; }
 table.steps code { font-size: 0.9em; overflow-wrap: anywhere; }
 .steps__settings { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
-table.steps tbody tr { color: var(--fg); transition: color 0.2s ease; }
+table.steps tbody tr { color: var(--fg); transition: color 0.2s ease, background-color 0.2s ease; }
 table.steps tbody tr[data-state="waiting"] { color: var(--muted); }
 table.steps tbody tr[data-state="waiting"] code { color: inherit; }
-table.steps tbody tr[data-state="running"] { box-shadow: inset 3px 0 0 var(--accent); }
+table.steps tbody tr[data-state="running"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent); box-shadow: inset 3px 0 0 var(--warn);
+}
+table.steps tbody tr[data-state="ok"] { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+table.steps tbody tr[data-state="crashed"] { background: color-mix(in srgb, var(--error) 14%, transparent); }
 
-/* How a call ended is a word with a mark before it, so the color is not the only sign. */
+/* How a call ended is a word with a mark before it, so neither the shade nor the color is the only sign. */
 .steps__state::before { content: "○"; display: inline-block; width: 1.3em; }
 tr[data-state="running"] .steps__state::before {
   content: ""; width: 0.7em; height: 0.7em; margin-right: 0.45em; border: 2px solid var(--line);
-  border-top-color: var(--accent); border-radius: 50%; animation: review-turn 0.9s linear infinite;
+  border-top-color: var(--warn); border-radius: 50%; animation: review-turn 0.9s linear infinite;
 }
 tr[data-state="ok"] .steps__state::before { content: "✓"; color: var(--ok); }
 tr[data-state="refused"] .steps__state::before, tr[data-state="invalid"] .steps__state::before { content: "–"; }
@@ -153,6 +163,9 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
   table.steps tbody tr { transition: none; }
 }
 .review__progress { min-height: 1.5em; margin: 10px 0 0; }
+
+/* The time a wait has lasted, at the end of the status line: each digit as wide as the next, so it does not shift. */
+.status__clock { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* On a narrow screen a row is a card: its step, tool and status on one line, what the tool does under it, then
    when it started and how long it took, each with its name before it. */
