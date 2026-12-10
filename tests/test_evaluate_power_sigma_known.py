@@ -108,6 +108,12 @@ def test_an_effect_size_no_copies_can_find_is_refused_in_a_note(effect_size: flo
     assert "a finite number other than 0" in found["notes"]["replicates_for_power"]
 
 
+def test_a_rank_deficient_design_gets_no_copies_and_says_why() -> None:
+    found = evaluate_design(_cube(2), model="quadratic", metric="replicates_for_power", effect_size=1.0)
+    assert found["replicates_for_power"] is None
+    assert "rank-deficient" in found["notes"]["replicates_for_power"]
+
+
 @pytest.mark.parametrize("target_power", [0.0, 0.05, 1.0, 1.5])
 def test_a_target_power_not_above_alpha_and_below_one_is_refused(target_power: float) -> None:
     with pytest.raises(ValueError, match="target_power must lie above alpha"):
