@@ -266,14 +266,14 @@ def test_the_command_writes_a_review_and_a_trace_that_check_passes(tmp_path: Pat
     table.write_text(json.dumps(table_of("milk-powder")), encoding="utf-8")
     run = [sys.executable, "-m", "process_improve.review"]
     wrote = subprocess.run(  # noqa: S603 - this interpreter, and files of the test's own
-        [*run, "rules", str(table), str(review), str(trace)], capture_output=True, text=True, check=False
+        [*run, "rules", str(table), str(review), str(trace)], capture_output=True, encoding="locale", check=False
     )
     assert wrote.returncode == 0, wrote.stderr
     assert "2 calls" in wrote.stdout
     document = tmp_path / "table.txt"
     document.write_text(rules.text_of(table_of("milk-powder")), encoding="utf-8")
     checked = subprocess.run(  # noqa: S603
-        [*run, "check", str(review), str(trace), str(document)], capture_output=True, text=True, check=False
+        [*run, "check", str(review), str(trace), str(document)], capture_output=True, encoding="locale", check=False
     )
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert checked.stdout.startswith("OK")
