@@ -305,8 +305,8 @@ def test_with_best_settings_the_triangle_is_drawn_at_them_and_stars_the_blend(ap
     assert plots["process_at"] == [
         {"name": "Thickness", "at": "best", "value": 80.0, "coded": 1.0, "units": "um", "best": 80.0}
     ]
-    drawn = max(plots["ternary"]["grid"]["fitted"])  # the lattice's blend nearest the best one, a step short of it
-    assert found["predicted"] - 0.4 < drawn < found["predicted"]
+    drawn = max(plots["ternary"]["grid"]["fitted"])  # the lattice reaches the best blend, at the region's corner
+    assert drawn == pytest.approx(found["predicted"])
     # At another setting the blend starred is not the best one there, so it is not starred.
     low = triangle_at(api, design, best=found["coded"], process_at={"Thickness": "low"})
     assert low["held_best"] is False
