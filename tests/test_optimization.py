@@ -717,6 +717,102 @@ class TestSteepestPath:
             path = optimize_responses([model], method="steepest_ascent", region=region)["steepest_path"]
         assert path["legs"][0]["meets"] == []
 
+    def test_a_limit_that_is_not_linear_is_left_out_with_a_warning(self) -> None:
+        """#798: a count_nonzero rule or a curved limit made the whole path raise; the path follows the linear one."""
+        region = DesignRegion(
+            [Factor(name="A", low=0, high=200), Factor(name="B", low=0, high=5)],
+            ["count_nonzero(A, B) <= 1", "A + 10*B <= 160", "A * B <= 1000"],
+        )
+        left_out = re.escape("leaves out ['count_nonzero(A, B) <= 1', 'A * B <= 1000']")
+        with pytest.warns(UserWarning, match=left_out):
+            path = optimize_responses([_linear_2f_model()], method="steepest_ascent", n_steps=8, region=region)[
+                "steepest_path"
+            ]
+        assert path["legs"][0]["meets"] == ["A + 10*B <= 160"]
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert max(totals) == pytest.approx(160.0)
+        assert all(total <= 160.0 + 1e-9 for total in totals)
+
+    def test_a_center_that_breaks_a_limit_is_refused_and_a_base_inside_starts_the_path(self) -> None:
+        """#798: the center, A + 10*B = 205, breaks A + 10*B <= 200; the path starts from a base that keeps it."""
+        region = self._region("A + 10*B <= 200")
+        with pytest.raises(ValueError, match=re.escape("The base of the path breaks the limit 'A + 10*B <= 200'")):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region)
+        with pytest.raises(ValueError, match=re.escape("The base of the path breaks the limit 'A + 10*B <= 200'")):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region, base={"A": 0.5})
+        path = optimize_responses(
+            [_linear_2f_model()], method="steepest_ascent", n_steps=4, region=region, base={"A": -0.5}
+        )["steepest_path"]
+        assert path["steps"][0]["coded"] == pytest.approx({"A": -0.5, "B": 0.0})
+        assert path["steps"][0]["actual"] == pytest.approx({"A": 162.5, "B": 3.0})
+        assert path["legs"][0]["meets"] == ["A + 10*B <= 200"]
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert totals[0] == pytest.approx(192.5)
+        assert max(totals) == pytest.approx(200.0)
+
+    def test_a_base_on_a_limit_runs_along_it_from_the_first_step(self) -> None:
+        """A = 170 and B = 3 sit on A + 10*B >= 200, which the descent would cross: the first leg runs along it."""
+        path = optimize_responses(
+            [_linear_2f_model()],
+            method="steepest_descent",
+            n_steps=4,
+            region=self._region("A + 10*B >= 200"),
+            base={"A": -0.2},
+        )["steepest_path"]
+        assert path["legs"][0]["limits"][0]["limit"] == "A + 10*B >= 200"
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert totals == pytest.approx([200.0] * 5)
+        assert path["steps"][-1]["predicted_response"] < path["steps"][0]["predicted_response"]
+
+    def test_the_path_leaves_the_base_along_the_gradient_there(self) -> None:
+        """On a curved surface the slopes at the base, not the linear coefficients, set the first step."""
+        model = {"coefficients": _quadratic_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        path = optimize_responses([model], method="steepest_ascent", n_steps=2, base={"A": 0.5})["steepest_path"]
+        # dy/dA = 5.25 - 6A + 1.5B and dy/dB = -2 - 3B + 1.5A, at A = 0.5 and B = 0.
+        assert path["gradient"] == pytest.approx({"A": 2.25, "B": -1.25})
+        assert path["steps"][0]["coded"] == pytest.approx({"A": 0.5, "B": 0.0})
+
+    def test_the_default_base_is_the_center(self) -> None:
+        """A base at the center, or naming no factor, gives the path without one."""
+        default = optimize_responses([_linear_2f_model()], method="steepest_ascent", factor_ranges=FACTOR_RANGES_2F)
+        for base in ({}, {"A": 0.0, "B": 0.0}):
+            given = optimize_responses(
+                [_linear_2f_model()], method="steepest_ascent", factor_ranges=FACTOR_RANGES_2F, base=base
+            )
+            assert given["steepest_path"] == default["steepest_path"]
+
+    def test_a_model_flat_at_the_base_reports_the_base(self) -> None:
+        """10 + 2A + 2B - A^2 - B^2 tops out at A = B = 1: its slopes there are zero, its linear coefficients not."""
+        model = {
+            "factor_names": FACTOR_NAMES_2F,
+            "coefficients": [
+                {"term": "Intercept", "coefficient": 10.0},
+                {"term": "A", "coefficient": 2.0},
+                {"term": "B", "coefficient": 2.0},
+                {"term": "I(A ** 2)", "coefficient": -1.0},
+                {"term": "I(B ** 2)", "coefficient": -1.0},
+            ],
+        }
+        result = optimize_responses([model], method="steepest_ascent", base={"A": 1.0, "B": 1.0})["steepest_path"]
+        assert set(result) == {"error"}
+        assert result["error"].startswith("The fitted model is flat at the base of the path")
+
+    @pytest.mark.parametrize(
+        ("options", "message"),
+        [
+            ({"base": {"C": 0.5}}, r"base must give finite coded values for factors among \['A', 'B'\]"),
+            ({"base": {"A": float("nan")}}, "base must give finite coded values"),
+            ({"base": {"A": float("inf")}}, "base must give finite coded values"),
+            (
+                {"base": {"A": 0.5}, "method": "stationary_point"},
+                "base goes with method='steepest_ascent' or 'steepest_descent'; got method='stationary_point'",
+            ),
+        ],
+    )
+    def test_a_base_the_path_cannot_start_from_is_refused(self, options: dict, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            optimize_responses([_linear_2f_model()], **{"method": "steepest_ascent", **options})
+
 
 # ---------------------------------------------------------------------------
 # Desirability functions
