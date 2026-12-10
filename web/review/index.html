@@ -76,11 +76,15 @@
       then reload the page.</p>
   </noscript>
 
+  <!-- The two forms are one choice, and a reader needs one of them: the line over them says so, and each form
+       begins with which of the two it is and where what it is given goes. -->
+  <p class="review__choose" id="choose">Use one of these two forms. You do not need both: each gives a review.</p>
   <div class="review__ways">
     <div class="review__main">
     <!-- A table of runs is reviewed by fixed rules, on the device: the form needs no relay, so it is always on.
          Its second and third steps wait until the table is read (app.js). -->
     <section class="review__runs" aria-labelledby="runs-title">
+      <p class="review__way" id="runs-way">Either: stays on your device</p>
       <h2 id="runs-title">Your runs</h2>
       <p>The table of an experiment's runs, <strong>pasted</strong> from a spreadsheet, or in a
         <strong>.csv</strong> or <strong>.xlsx</strong> file. Fixed rules review it: no language model, no email
@@ -124,6 +128,7 @@
     </section>
 
     <section class="review__own" aria-labelledby="own-title">
+      <p class="review__way" id="own-way">Or: sent to a language model</p>
       <h2 id="own-title">Your report</h2>
       <p>A plan, a set of results or a finished analysis, as a <strong>Word document</strong>, a
         <strong>PDF</strong> or an <strong>Excel workbook</strong>.</p>

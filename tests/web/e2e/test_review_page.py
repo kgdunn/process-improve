@@ -207,6 +207,17 @@ def test_the_page_opens_on_runs_and_a_report_of_your_own_with_the_examples_at_th
     assert page.asked == []
 
 
+def test_the_two_forms_are_one_choice_and_each_begins_with_where_what_it_is_given_goes(page, stored) -> None:
+    choose, forms = page.locator("#choose"), page.locator(".review__ways").bounding_box()
+    assert choose.text_content() == "Use one of these two forms. You do not need both: each gives a review."
+    line = choose.bounding_box()
+    assert line["y"] + line["height"] <= forms["y"], "the line that says to use one is over both forms"
+    for form, way in (("runs", "Either: stays on your device"), ("own", "Or: sent to a language model")):
+        first = page.locator(f".review__{form} > *").first
+        assert first.text_content() == way, "a form begins with which of the two it is"
+        assert first.bounding_box()["y"] < page.locator(f"#{form}-title").bounding_box()["y"], "over the form's title"
+
+
 #: What of the framed review could hold a swipe on a phone: whether the framed page can scroll, each part that is wider
 #: than the frame outside a table of runs, and each box that scrolls sideways.
 HOLDS = """() => {

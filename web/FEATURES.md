@@ -1351,7 +1351,9 @@ What a careful reader, or an organization, asks before using a tool.
   on your own computer. A table of runs is reviewed by fixed rules on your device, with no
   language model, no email address and no cost. A report is read by the reviewer, a skill of
   process-improve that a language model runs, and the page says so.
-  - *Details:* The page opens on "Your runs". Paste the table of an experiment's runs from a
+  - *Details:* A line over the two forms says to use one of them: you do not need both. Each
+    form begins with which of the two it is: "Either: stays on your device" over "Your runs",
+    and "Or: sent to a language model" over "Your report". The page opens on "Your runs". Paste the table of an experiment's runs from a
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
     into a study, and guesses what each column is: a factor, a result, the block, or not used.
     You correct the guesses, and say whether the rows are in the order the runs were made.
