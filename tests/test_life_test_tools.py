@@ -40,6 +40,20 @@ def test_the_plan_tool_gives_the_functions_plan() -> None:
     assert result["efficiency_lower_bound"] == pytest.approx(expected["efficiency_lower_bound"])
 
 
+def test_the_plan_tool_takes_three_stresses() -> None:
+    stresses = {
+        "temperature": {"relationship": "arrhenius", "use": 40, "low": 60, "high": 110},
+        "voltage": {"relationship": "inverse_power", "use": 10, "low": 10, "high": 20},
+        "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 85},
+    }
+    planning = {"life_at_use": 500_000, "sigma": 0.6, "temperature": 0.65, "voltage": 2.0, "humidity": 0.03}
+    tool_input = {"stresses": stresses, "planning_values": planning, "n_units": 300, "censoring_time": 3000}
+    result = execute_tool_call("accelerated_life_test_plan", {**tool_input, "criterion": "d_optimal"})
+    expected = accelerated_life_test_plan(stresses, planning, 300, 3000, criterion="d_optimal")
+    assert result["plan"] == expected["plan"].to_dict("records")
+    assert result["efficiency_lower_bound"] > 0.999
+
+
 def test_a_plan_of_ones_own_is_evaluated() -> None:
     plan = [
         {"temperature": 80, "n_units": 40},
@@ -55,11 +69,11 @@ def test_a_plan_of_ones_own_is_evaluated() -> None:
     )
 
 
-def test_the_plan_tool_needs_units_or_a_plan_and_at_most_two_stresses() -> None:
+def test_the_plan_tool_needs_units_or_a_plan_and_at_most_three_stresses() -> None:
     tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000}
     assert "Give n_units" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
-    stresses = {f"s{i}": {"relationship": "linear", "use": 0, "low": 1, "high": 2} for i in range(3)}
-    with pytest.raises(ToolInputInvalidError, match="at most 2"):
+    stresses = {f"s{i}": {"relationship": "linear", "use": 0, "low": 1, "high": 2} for i in range(4)}
+    with pytest.raises(ToolInputInvalidError, match="at most 3"):
         execute_tool_call("accelerated_life_test_plan", {**tool_input, "n_units": 50, "stresses": stresses})
     wrong = {**tool_input, "n_units": 50, "planning_values": {"sigma": 0.5}}
     assert "error" in execute_tool_call("accelerated_life_test_plan", wrong)
