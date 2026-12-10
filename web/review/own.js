@@ -27,25 +27,40 @@ export function sentence(words) {
 export const ANSWER_MS = 60_000;
 export const TURN_MS = 330_000;
 
+/** The status the page gives "stop" when its reader stopped the review (QUIT in the relay). */
+export const QUIT = 499;
+
+/** One signal that ends when either of two does: a request's time limit, and the page giving the request up. */
+function either(limit, drop) {
+  if (!limit || !drop) return limit ?? drop ?? undefined;
+  const both = new AbortController();
+  for (const each of [limit, drop]) {
+    if (each.aborted) both.abort(each.reason);
+    each.addEventListener("abort", () => both.abort(each.reason), { once: true });
+  }
+  return both.signal;
+}
+
 /**
  * Ask the relay for one step: "" to hear whether it takes reports, or "code", "start", "turn", "stop" or "progress"
  * with what the step takes. Resolves to its answer. A refusal is thrown in the relay's own words, with the HTTP status as
  * `status`, and `heard` says the words are the relay's: a proxy that answers in its place is not heard, nor is an
  * answer that was cut off on its way. A request that got no answer has no status: it failed on its way, or it was
  * given up after `TURN_MS` (a turn) or `ANSWER_MS`, so that a connection that died in silence cannot hold a review.
+ * `drop` is a signal with which the page gives the request up itself: what is thrown then says `dropped`.
  */
-export async function ask(step, body, send = fetch) {
+export async function ask(step, body, send = fetch, drop = null) {
   const options = body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const signal = AbortSignal.timeout?.(step === "turn" ? TURN_MS : ANSWER_MS); // an old browser has none, and waits
+  const signal = either(AbortSignal.timeout?.(step === "turn" ? TURN_MS : ANSWER_MS), drop); // an old browser has no time limit, and waits
+  const unanswered = (words, more) => Object.assign(new Error(words, more), { dropped: Boolean(drop?.aborted) });
   let response;
   try {
     response = await send(step ? `${RELAY}/${step}` : RELAY, { ...options, signal });
   } catch (err) {
-    const said = err.name === "TimeoutError" ? "the review service did not answer in time" : "the review service could not be reached";
-    throw new Error(said, { cause: err });
+    throw unanswered(err.name === "TimeoutError" ? "the review service did not answer in time" : "the review service could not be reached", { cause: err });
   }
   const reply = await response.json().catch(() => null);
-  if (!reply?.ok) throw Object.assign(new Error(reply?.error ?? `the review service did not answer (HTTP ${response.status})`), { status: response.status, heard: Boolean(reply) });
+  if (!reply?.ok) throw Object.assign(unanswered(reply?.error ?? `the review service did not answer (HTTP ${response.status})`), { status: response.status, heard: Boolean(reply) });
   return reply;
 }
 
@@ -107,7 +122,9 @@ export async function patiently(send, { again = lost, waits = AGAIN, still = STI
  * that shows another app freezes the page and closes its connection, while the relay goes on with the review: so
  * the reader loses nothing, and this uses up no wait of `patiently`. `left()` says whether the page was hidden
  * since `left` was last asked, `back()` resolves once the page is on the screen, and `said()` is told before the
- * request is sent again. An answer of the relay's, and a failure with the page on the screen, are thrown.
+ * request is sent again. A request that the page gave up itself (`dropped`: the relay said its answer was ready,
+ * and it did not come) is sent again in the same way. An answer of the relay's, and any other failure with the
+ * page on the screen, are thrown.
  */
 export async function present(send, { left, back, said = () => {} }) {
   for (;;) {
@@ -115,12 +132,18 @@ export async function present(send, { left, back, said = () => {} }) {
     try {
       return await send();
     } catch (err) {
-      if (err.heard || !left()) throw err;
+      if (err.heard || !(err.dropped || left())) throw err;
       await back();
       said();
     }
   }
 }
+
+/**
+ * Whether the relay has answered the turn that holds these results. "progress" gives `answered`, the ids of the
+ * results of the last turn it answered. A page that still waits for that turn's answer has lost it on its way.
+ */
+export const same = (ids, answered) => Array.isArray(answered) && answered.length === ids.length && ids.every((id) => answered.includes(id));
 
 /** What a review's parts hold, as the status says them: the relay names the part the model has reached. */
 export const PARTS = {
@@ -135,6 +158,34 @@ export const PARTS = {
   next_steps: "what to do next",
   not_checked: "what it did not check",
 };
+
+/** The kinds of line that make one block with the lines of that kind after them: a list, a table, a page as set. */
+const JOINED = new Set(["i", "r", "c", "s"]);
+
+/**
+ * A report that was read from a file, in the blocks the page draws. `shape` holds one character for each line of
+ * `text`, which says what the line is (bootstrap.py's PARAGRAPH and the others): a heading by its level, a
+ * paragraph, an item of a list, a row of a table, a mark of where a page or a sheet starts, a line of a page as it
+ * was set. Returns [{kind, lines}]: a blank line makes no block, and ends the one before it. A line the shape
+ * says nothing of is a paragraph.
+ */
+export function shaped(text, shape) {
+  const blocks = [];
+  let before = " ";
+  text.split("\n").forEach((line, at) => {
+    const kind = shape[at] ?? "p";
+    if (kind === before && JOINED.has(kind)) blocks.at(-1).lines.push(line);
+    else if (kind !== " ") blocks.push({ kind, lines: [line] });
+    before = kind;
+  });
+  return blocks;
+}
+
+/**
+ * The cells of one row of a table that was read from a Word file: bootstrap.py joins them with " | ", and a line
+ * loses the spaces at its ends, so a row whose first or last cell is empty starts or ends at the bar itself.
+ */
+export const cells = (line) => ` ${line} `.split(" | ").map((cell) => cell.trim());
 
 /**
  * What the status says while the model writes its answer, from what the relay's "progress" gave: `words`, which
@@ -151,6 +202,7 @@ export function writing(heard, locale) {
     spec: `The reviewer skill is looking up how ${tool || "a tool"} is called...`,
     call: `The reviewer skill is writing the input of ${tool ? `${tool}, its next calculation` : "its next calculation"}...`,
     check: `The reviewer skill is writing the review${reached ? `, part ${reached} of ${parts}${PARTS[part] ? `: ${PARTS[part]}` : ""}` : ""}...`,
+    revise: `The reviewer skill is correcting the review${PARTS[part] ? `: ${PARTS[part]}` : ""}...`,
   }[heard.writing];
   if (!words) return null;
   return { words, count: heard.characters > 0 ? `${heard.characters.toLocaleString(locale)} characters written` : "" };

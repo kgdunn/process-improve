@@ -53,6 +53,7 @@ SUITES = (
     "review-steps.test.mjs",
     "review-own.test.mjs",
     "review-counts.test.mjs",
+    "review-table.test.mjs",
 )
 
 #: The first Node.js that reads ``web/*.js`` as ES modules without being told.

@@ -127,6 +127,13 @@ const COLUMNS_HELD = FACTORS_HELD + 20;
 /** Where a link carries its campaign: the address's fragment, after this. */
 export const LINK_KEY = "#c=";
 
+/**
+ * Where Factorial leaves a study's run sheet for Second opinion (review/), in the browser's storage: {title, text},
+ * the text as CSV. "Get a second opinion", beside the run sheet, writes it and opens that page at "#runs"; the page
+ * takes it out once, and reads it as a table that was pasted.
+ */
+export const HANDED = "second-opinion-runs";
+
 /** The most a link may unpack to: a campaign of the largest designs the page makes is far smaller. */
 const MAX_BYTES = 2 ** 20;
 

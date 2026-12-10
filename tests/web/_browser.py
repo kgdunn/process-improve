@@ -179,6 +179,18 @@ RELEASE_TYPES = {
 }
 
 
+def close(context: Any) -> None:  # noqa: ANN401 - a Playwright BrowserContext
+    """Close a context, letting go first of the requests its routes still hold.
+
+    A route that fetches the answer it gives the page can still be waiting for it when the test ends. Closed under
+    it, that fetch fails, and Playwright raises the failure from the next call made: the setup of the test that
+    follows, which did nothing wrong.
+    """
+    for routed in (*context.pages, context):
+        routed.unroute_all(behavior="ignoreErrors")
+    context.close()
+
+
 def _on_disk(url: str) -> Path | None:
     """Return the copy on disk of a file of the page's Pyodide release, which CI fetches before the tests; else None.
 

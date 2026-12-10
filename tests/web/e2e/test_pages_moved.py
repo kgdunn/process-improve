@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.web._browser import serve
+from tests.web._browser import close, serve
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -64,7 +64,7 @@ def browser_context(chromium: Any) -> Iterator[Any]:  # noqa: ANN401 - a Playwri
         "https://factori.al/**", lambda route: route.fulfill(content_type="text/html", body="<title>f</title>")
     )
     yield context
-    context.close()
+    close(context)
 
 
 def test_a_browser_with_no_study_here_goes_on_to_the_same_page_at_factorial(browser_context, pages):
