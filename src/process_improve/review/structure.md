@@ -15,7 +15,7 @@ This part says why the structure is what it is.
 | Kind | What it is | How it is written | On the page |
 |---|---|---|---|
 | Stated | What the document says | `{"text": "<quotation>", "page": 3}` | In quotation marks, with its page |
-| Computed | A number or a text a tool returned | `{"value": 6.0, "call": "T2", "data": "D1"}` | In a fixed-width face, with the tags of its call and its table |
+| Computed | A number or a text a tool returned | `{"value": 6.0, "call": "T2", "key": ["effects", "Temperature"], "data": "D1"}` | In a fixed-width face, with the tags of its call and its table |
 | Judged | The reviewer's opinion | The plain text fields: `reason`, `detail`, `consequence`, `action` | Plain text, with the evidence it rests on |
 
 A Stated text is the document's own words. Given the document's text, the
@@ -23,8 +23,15 @@ checker refuses a quotation that is not in it (line breaks, ligatures and a
 table's rules aside).
 
 A number can enter a review only as a Computed value. The checker looks for it
-in the output of the call it names. The two must agree to the last decimal the
-value is written with, and to two significant figures at least: `6.04` matches
+in the output of the call it names, at its `key`: the keys and list positions
+from the top of that output, as `["effects", "Temperature"]` or
+`["anova_table", 6, "mean_sq"]`. Give the key of every number. Without one, the
+checker refuses a number the output holds at more than one place (a 1 can be a
+variance inflation, a degree of freedom and a correlation in one call), and
+lists the places.
+
+The number in the review and the number in the output must agree to the last
+decimal the review writes it with, and to two significant figures at least: `6.04` matches
 6.035 to 6.045, `6.0` and `6` both match 5.95 to 6.05, `0.3` matches 0.295 to
 0.305, and `0` matches only a zero. JSON keeps no trailing zero, so `6.00` is
 `6.0` to the checker: write the figures that matter. A Computed text (an alias
