@@ -641,9 +641,14 @@ def agree(ran: object, stored: object) -> bool:
     return math.isclose(ran, stored, rel_tol=1e-9, abs_tol=1e-12) if numbers else ran == stored
 
 
+def why(call: dict) -> str:
+    """Return the reason a stand-in reviewer gives for a call: the page shows it in the call's row."""
+    return f"To check what {call['tool']} gives for step {call['id']}."
+
+
 def asks(desk: SimpleNamespace, example: dict) -> list[dict]:
     """Return a reviewer's answers that make the example's review: how a tool is called, its calls, then the check."""
-    calls = [desk.use("call", tool=call["tool"], input=call["input"]) for call in example["calls"]]
+    calls = [desk.use("call", why=why(call), tool=call["tool"], input=call["input"]) for call in example["calls"]]
     return [
         desk.says(desk.use("spec", tool=example["calls"][0]["tool"])),
         desk.says(*calls[:2]),  # two calls asked for in one answer
@@ -713,6 +718,28 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
 
     assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
     assert_the_case(desk.relay.cases / name, example, sent)
+
+
+@pytest.mark.slow
+def test_each_row_of_a_reader_s_own_review_says_why_its_calculation_is_made(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    reasons = page.locator("#steps .steps__why")
+    assert reasons.all_inner_texts() == [why(call) for call in example["calls"][:2]], "as soon as a call starts"
+    said, does = (page.locator(f"#steps tr[data-id=T1] .steps__{part}") for part in ("why", "settings"))
+    assert said.evaluate("(node) => getComputedStyle(node).color") == ink(page, "--fg"), "in the ink of the row"
+    assert said.bounding_box()["y"] < does.bounding_box()["y"], "over the call's settings"
+    page.evaluate("window.__release()")
+    finished(page)
+    assert reasons.all_inner_texts() == [why(call) for call in example["calls"]]
+    assert "To check what" not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no word of them"
+    page.click(f"#examples a[href='#{EXAMPLE}']")
+    page.wait_for_selector("#steps tr[data-state=ok]")
+    assert reasons.count() == 0, "a stored example has none"
 
 
 #: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
@@ -916,6 +943,30 @@ def journal(desk: SimpleNamespace) -> list[dict]:
 
 
 @pytest.mark.slow
+def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whole(page, desk, example) -> None:
+    """The reviewer gives the part that was wrong, the relay puts it in, and the page checks the whole as before."""
+    *calls, _ = asks(desk, example)
+    short = {name: part for name, part in example["review"].items() if name != "summary"}
+    revise = desk.use("revise", parts={"summary": example["review"]["summary"]})
+    desk.model.script += [*calls, desk.says(desk.use("check", review=short)), desk.says(revise)]
+    choose(page, example["document"])
+    sent = page.text_content("#document")
+    signed_in(page, desk)
+    page.click("#review-it")
+    finished(page)
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+
+    told = [block for block in desk.model.requests[-1]["messages"][-1]["content"] if block["type"] == "tool_result"]
+    assert "summary" in told[0]["content"], "the reviewer is told what its review lacks"
+    kept = journal(desk)
+    steps = [line for line in kept if "step" in line]
+    assert [(line["name"], line["outcome"]) for line in steps[-2:]] == [("check", "failed"), ("revise", "passed")]
+    assert steps[-1]["asked"] < steps[-2]["asked"] / 5, "it wrote one part, not the review again"
+    assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+
+
+@pytest.mark.slow
 def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, monkeypatch) -> None:
     # One review at a time: the page that is loaded again is told there is no room, and its own review holds it.
     monkeypatch.setattr(pytest.importorskip("tests.deploy._relay").relay, "SESSIONS", 1)
@@ -941,6 +992,8 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, mon
     assert page.text_content("#document") == sent
     assert said_kept(page) == told, "the same review, kept under the same name"
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    reasons = page.locator("#steps .steps__why").all_inner_texts()
+    assert reasons == [why(call) for call in example["calls"]], "each row still says why its calculation was made"
     assert page.text_content("#verdict") == example["stored"]["rating"]
     assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
     assert len(desk.model.requests) == 5, "the model gave each of its answers once"

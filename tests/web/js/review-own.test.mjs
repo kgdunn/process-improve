@@ -355,6 +355,12 @@ describe("what the status says while the model writes", () => {
     assert.equal(writing(heard({ part: "a part with no words here", reached: 3 })).words, "The reviewer skill is writing the review, part 3 of 10...");
   });
 
+  test("a review that its checker refused, by the part that is corrected", () => {
+    const corrected = (more) => writing(heard({ writing: "revise", ...more })).words;
+    assert.equal(corrected({}), "The reviewer skill is correcting the review...");
+    assert.equal(corrected({ part: "claims", reached: 1 }), "The reviewer skill is correcting the review: the report's numbers, computed again...");
+  });
+
   test("a calculation, or a tool's inputs, by the tool once the relay names it", () => {
     assert.equal(writing(heard({ writing: "call" })).words, "The reviewer skill is writing the input of its next calculation...");
     assert.equal(writing(heard({ writing: "call", tool: "fit_model" })).words, "The reviewer skill is writing the input of fit_model, its next calculation...");

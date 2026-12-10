@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS review (
 CREATE TABLE IF NOT EXISTS tool_call (
     review text NOT NULL,         -- no foreign key: a review that still runs has calls and no end yet
     step integer NOT NULL,
-    command text NOT NULL,        -- what the model asked for: spec, call or check
+    command text NOT NULL,        -- what the model asked for: spec, call, check or revise
     tool text,
     outcome text NOT NULL,        -- ok, invalid, refused or crashed
     seconds real NOT NULL,        -- the tool's time in the reader's browser

@@ -174,6 +174,7 @@ export function writing(heard, locale) {
     spec: `The reviewer skill is looking up how ${tool || "a tool"} is called...`,
     call: `The reviewer skill is writing the input of ${tool ? `${tool}, its next calculation` : "its next calculation"}...`,
     check: `The reviewer skill is writing the review${reached ? `, part ${reached} of ${parts}${PARTS[part] ? `: ${PARTS[part]}` : ""}` : ""}...`,
+    revise: `The reviewer skill is correcting the review${PARTS[part] ? `: ${PARTS[part]}` : ""}...`,
   }[heard.writing];
   if (!words) return null;
   return { words, count: heard.characters > 0 ? `${heard.characters.toLocaleString(locale)} characters written` : "" };

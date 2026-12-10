@@ -99,9 +99,13 @@ sudo factorial-usage --days 366 --by month  # a year, a row a month
 ```
 
 Each page has a column: the app (Home), the concept map (Map), the design catalog's pages
-(Catalog), the multivariate page, About, the list of what Factorial does (Features), and any
-other page (Other). Readers are distinct networks and browsers in a day, and over a week or a
-month their average a day; Python counts the app's worker starting Python. Under the table, a
+(Catalog), the multivariate page, About, the list of what Factorial does (Features), Second
+opinion (Opinion), and any other page (Other). Readers are distinct networks and browsers in a
+day, and over a week or a month their average a day; Python counts the app's worker starting
+Python. The last two columns follow a reader through Second opinion: Codes counts the codes it
+mailed, and Reviews the reviews it began. Opinion, Codes and Reviews, read left to right, say
+where readers leave; how each review ended is in the relay's journal ("See what the reviewer
+did", below). Under the table, a
 line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
 
 Under the bars, the report says how long Python took to start, from opening the app to Python
@@ -420,6 +424,16 @@ asks it nothing: the page's first turn, which holds no result, does. `start` is 
 with the same code, until that first turn; with another report, the second takes the first's place. A page
 that is loaded again gives its last turn again, and so carries on: its tab keeps that turn, the report's text
 and the calls so far until the review ends.
+
+The model gives each calculation a reason (`why`, the first field of its `call` tool): one sentence for the
+reader, which the page shows in the calculation's row. It goes to the page with the call and is kept nowhere:
+the journal holds the size of a call's input, and no word of it.
+
+A review that the checker refuses is not written again whole. The model has a fourth tool, `revise`, which
+takes only the parts of the review that change, each by its name. The relay puts them into the review that was
+last checked and gives the page that whole review to check, so the page knows one way to check a review, and
+an older page works with this relay. The journal writes such a step as `revise`, with the size of what the
+model wrote: the `tool_call` table then shows how often a review is corrected, and at what size.
 
 A connection can also end with no sign of it, as on a tablet that comes back from another app: the relay's
 answer is ready, and the page waits for it until its time limit of 330 seconds. So `progress`, which the page

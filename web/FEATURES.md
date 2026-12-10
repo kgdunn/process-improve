@@ -1361,8 +1361,10 @@ What a careful reader, or an organization, asks before using a tool.
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
-    review stops when it keeps failing. The review is drawn when it passes its
-    check, with its verdict, a button that opens the runs in Factorial, the Python code that
+    review stops when it keeps failing. A tool that draws a chart installs what it draws with
+    the first time it is called, and the status line says so. A review that its check refuses is
+    corrected part by part, not written again whole, and the status line names the part. The
+    review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
@@ -1384,6 +1386,8 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    In a review of your own report, each row also says why the reviewer skill makes that
+    calculation, in one sentence of its own: what in your report it checks.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
     when it failed, and grey when you stopped the review while it ran. A tool that is called again does not repeat its line: its row says which step
     it is like and what it changed ("As step 2, with other settings"), so no two rows read the

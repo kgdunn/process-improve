@@ -20,9 +20,11 @@ Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), wi
 review ended. So the browser's first turn holds no result, and a turn is the only request that waits for the
 model. That wait can last minutes, so the page asks ``progress`` meanwhile: it answers which tool's input the model
 is writing, how many characters so far, and which part of the review it has reached. Fixed words and counts, and
-no word the model wrote (``follow``). The model has three tools, named after the commands of
-``python -m process_improve.review``: ``spec``, ``call`` and ``check``. A review is done when the browser's checker
-passes it; the browser then draws the page, the Python code and the link, with no word from the model.
+no word the model wrote (``follow``). The model has three tools named after the commands of
+``python -m process_improve.review``: ``spec``, ``call`` and ``check``. A fourth, ``revise``, corrects a review
+that the checker refused: the model gives the parts that change, and the browser checks the whole (``revised``).
+A review is done when the browser's checker passes it; the browser then draws the page, the Python code and the
+link, with no word from the model.
 
 What the relay decides, and a browser cannot change:
 
@@ -199,19 +201,25 @@ It is good for {minutes} minutes, and for one review. If you asked for no code, 
 email: someone else gave your address, and can do nothing without the code.
 """
 
-#: The model's three tools, each with what its input holds. They are the commands of
+#: The model's tools, each with what its input holds. The first three are the commands of
 #: ``python -m process_improve.review`` of the same names, which the reviewer's instructions are written for.
+#: ``revise`` is the relay's own: a review that ``check`` refused is corrected by its parts (``revised``).
 SHAPES: dict[str, dict[str, type]] = {
     "spec": {"tool": str},
-    "call": {"tool": str, "input": dict},
+    "call": {"why": str, "tool": str, "input": dict},  # ``why`` first: the model says it before it writes the input
     "check": {"review": dict},
+    "revise": {"parts": dict},
 }
 ABOUT = {
     "spec": "Return one tool's inputs in full, with examples. Read a tool's spec before your first call of it.",
-    "call": "Run one tool of process-improve on an input and record the call. It returns the call's id (T1, T2, "
-    "...), how the call ended (ok, invalid, refused or crashed) and its result.",
+    "call": "Run one tool of process-improve on an input and record the call. Give `why` first: one short sentence, "
+    "which the reader sees beside the calculation, on what in their document it checks. It returns the call's id "
+    "(T1, T2, ...), how the call ended (ok, invalid, refused or crashed) and its result.",
     "check": "Check the whole review against the recorded calls and the document. It returns OK, or what to fix. "
     "The review is done when it returns OK.",
+    "revise": "Correct the review that `check` last refused. Give only the parts that change, by name (a part is "
+    "one of the review's top-level names, such as `claims`), each part whole. They take the place of those parts in "
+    "the review last checked, and the whole is checked again. It returns what `check` returns.",
 }
 JSON_TYPE = {str: "string", dict: "object"}
 TOOLS: list[Any] = [
@@ -236,16 +244,22 @@ the instructions below say.
 You have no shell and no files here. Where the instructions run a command, call the tool of the same name:
 
 - `spec`, for `python -m process_improve.review spec TOOL`.
-- `call`, for `... call TRACE TOOL INPUT`: give the tool's name and its input as an object. The trace is kept.
+- `call`, for `... call TRACE TOOL INPUT`: give why, the tool's name and its input as an object. The trace is kept.
+  `why` is one short sentence for the reader, who watches each calculation as it runs: what in their document it
+  checks, in plain words, such as "To see whether 8 runs can find an effect of 2 N." It is no part of the review.
 - `check`, for `... check REVIEW TRACE DOCUMENT`: give the whole review as an object.
+- `revise`, which is no command of the instructions: once `check` has said what to fix, give only the parts of
+  the review that change, each whole, as an object by the part's name. The rest stays as you last gave it, and
+  the whole is checked again. So never write the whole review a second time.
 
 Each returns what its command prints: `call` gives the call's id (T1, T2, ...), how it ended and its time, then
 the tool's output.
 
 The tools run in the reader's browser. What `list` and `schema` print is at the end of the instructions: a
-review that does not fit that schema is refused, so write the review from it. You are done when `check` returns
-OK: the reader's browser then draws the page, the Python code and the link. So do not ask for `page`, `code`,
-`link` or `stats`, and write nothing to the reader: they see the review, and no other word of yours.
+review that does not fit that schema is refused, so write the review from it. You are done when `check` or
+`revise` returns OK: the reader's browser then draws the page, the Python code and the link. So do not ask for
+`page`, `code`, `link` or `stats`, and write nothing else to the reader: they see the review and each call's
+`why`, and no other word of yours.
 """
 #: How a report reaches the model: between two tags with a number made for this review, which its text cannot guess.
 DOCUMENT = """\
@@ -543,6 +557,8 @@ class Session:
     parts: tuple[str, ...] = ()  # a review's parts, in the order its structure gives them
     writing: dict[str, Any] | None = None  # what the model is writing, while it is asked (``follow``)
     halt: bool = False  # the browser stopped the review: the model's answer, if one is being written, is left
+    draft: dict[str, Any] | None = None  # the review as the browser last checked it, which ``revise`` corrects
+    whole: dict[str, dict[str, Any]] = field(default_factory=dict)  # by pending call: the review it has checked
 
 
 def asked(kind: str, words: str, keep: bool) -> str:
@@ -566,6 +582,38 @@ def fault(block: Any) -> str | None:  # noqa: ANN401 - a tool call as the SDK gi
         return f"The input must be an object that holds exactly: {', '.join(shape)}."
     wrong = [key for key, kind in shape.items() if not isinstance(given[key], kind)]
     return f"In the input, {wrong[0]} must be {JSON_TYPE[shape[wrong[0]]]}." if wrong else None
+
+
+def revised(draft: dict[str, Any] | None, block: Any, parts: tuple[str, ...]) -> tuple[str | None, Any]:  # noqa: ANN401
+    """Return what is wrong with a ``revise``, or None, and the whole review that the call has checked.
+
+    ``block`` is a ``check`` or a ``revise`` whose input fits its tool, and ``draft`` the review last checked. A
+    ``check`` gives the whole review. A ``revise`` gives the parts that change, which take their places in the draft.
+    """
+    if block.name == "check":
+        return None, block.input["review"]
+    changed = block.input["parts"]
+    if draft is None:
+        return "No review was checked yet. Give the whole review to `check` first.", draft
+    if not changed or not set(changed) <= set(parts):
+        return f"Give at least one part of the review, by its name. The parts are: {', '.join(parts)}.", draft
+    return None, draft | changed
+
+
+def faults(session: Session) -> dict[str, str | None]:
+    """Say what is wrong with each call the model asks for, by the call's id, or None.
+
+    With nothing wrong, the session holds the review that each ``check`` or ``revise`` has checked (``whole``),
+    and the last of them as the draft that the next ``revise`` corrects.
+    """
+    found = {block.id: fault(block) for block in session.pending}
+    draft, whole = session.draft, {}
+    for block in session.pending:  # in the order asked: a later ``revise`` corrects what an earlier one left
+        if found[block.id] is None and "tool" not in SHAPES[block.name]:
+            found[block.id], draft = revised(draft, block, session.parts)
+            whole[block.id] = draft
+    session.draft, session.whole = (session.draft, {}) if any(found.values()) else (draft, whole)
+    return found
 
 
 #: What an answer's events add to, by their kind: the model's words, its thoughts, or the input of a tool.
@@ -593,7 +641,8 @@ def follow(session: Session, event: Any) -> None:  # noqa: ANN401 - an event of 
     elif event.type in GROWS:
         now["characters"] += len(getattr(event, GROWS[event.type]))
         given = event.snapshot if now["writing"] in SHAPES else None  # of a tool the relay has: its input so far
-        tool, review = (given.get("tool"), given.get("review")) if isinstance(given, dict) else (None, None)
+        given = given if isinstance(given, dict) else {}
+        tool, review = given.get("tool"), given.get("review", given.get("parts"))  # all its parts, or those it changes
         if isinstance(tool, str) and tool in session.tools:
             now["tool"] = tool
         reached = [key for key in review if key in session.parts] if isinstance(review, dict) else []
@@ -1001,10 +1050,10 @@ class Server(http.server.ThreadingHTTPServer):
             if not isinstance(results, dict) or set(results) != {block.id for block in session.pending}:
                 raise RefusedError(400, "the results must be those of the calls the model asked for, each once")
             given = {name: result(each) for name, each in results.items()}
-            passed = [block for block in session.pending if block.name == "check" and given[block.id]["passed"]]
+            passed = [session.whole[b.id] for b in session.pending if b.id in session.whole and given[b.id]["passed"]]
             if passed:
                 self.record(session, given)
-                said = self.end(token, session, "passed", passed[-1].input["review"])
+                said = self.end(token, session, "passed", passed[-1])
             else:
                 answers = [
                     {"type": "tool_result", "tool_use_id": block.id, "content": given[block.id]["output"]}
@@ -1139,14 +1188,17 @@ class Server(http.server.ThreadingHTTPServer):
             if message is None or message.stop_reason != "tool_use":
                 return self.end(token, session, ended or STOPS.get(message.stop_reason, "stopped"))
             session.pending = [block for block in message.content if block.type == "tool_use"]
-            faults = {block.id: fault(block) for block in session.pending}
-            if not any(faults.values()):
+            found = faults(session)
+            if not any(found.values()):
                 session.touched = self.clock()
-                return {"calls": [{"id": b.id, "name": b.name, "input": b.input} for b in session.pending]}
+                # The browser has one way to check a review: a ``revise`` reaches it as a ``check`` of the whole.
+                whole = {name: {"name": "check", "input": {"review": review}} for name, review in session.whole.items()}
+                asked = [{"id": block.id, "name": block.name, "input": block.input} for block in session.pending]
+                return {"calls": [call | whole.get(call["id"], {}) for call in asked]}
             session.owed = [
                 {"type": "tool_result", "tool_use_id": name, "is_error": True}
                 | {"content": wrong or "Not run: another call of this turn did not fit its tool. Ask for it again."}
-                for name, wrong in faults.items()
+                for name, wrong in found.items()
             ]
             session.pending, answers = [], []
 
@@ -1197,7 +1249,7 @@ class Server(http.server.ThreadingHTTPServer):
             session.calls += 1
             made, tool = given[block.id], block.input.get("tool")
             line = {"review": session.name, "step": session.calls, "name": block.name}
-            if block.name != "check":
+            if "tool" in SHAPES[block.name]:
                 line["tool"] = tool if tool in session.tools else UNKNOWN
             sizes = {"asked": len(json.dumps(block.input)), "given": len(made["output"])}
             self.write(line | {key: made[key] for key in ("outcome", "seconds", "refused_parts")} | sizes)

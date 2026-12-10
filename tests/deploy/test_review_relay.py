@@ -19,6 +19,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
@@ -436,7 +437,7 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
     assert system["text"].endswith(f"{listed}\n## What `schema` prints\n\n{structure}\n")
     assert "What `list` and `schema` print is at the end of the instructions" in system["text"]
     assert system["cache_control"] == first["cache_control"] == {"type": "ephemeral"}
-    assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check"]
+    assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check", "revise"]
     mark = re.search(r"<document-([0-9a-f]{16})>\n", first["messages"][0]["content"])[1]
     assert f"<document-{mark}>\n{REPORT}\n</document-{mark}>" in first["messages"][0]["content"]
     assert second["system"] == first["system"], "the same instructions, word for word, at every turn"
@@ -559,12 +560,59 @@ def test_a_call_that_does_not_fit_its_tool_never_reaches_the_browser(server, out
     assert reply["calls"] == [{"id": fixed["id"], "name": "call", "input": fixed["input"]}]
     told = model.requests[1]["messages"][2]["content"]
     assert told[0] == {"type": "tool_result", "tool_use_id": bad["id"], "is_error": True,
-                       "content": "The input must be an object that holds exactly: tool, input."}  # fmt: skip
+                       "content": "The input must be an object that holds exactly: why, tool, input."}  # fmt: skip
     assert told[1]["content"].startswith("Not run: another call of this turn did not fit its tool.")
     assert "No tool is named 'page'" in model.requests[2]["messages"][4]["content"][0]["content"]
     assert turn(server, reply["session"], [fixed], outcome="invalid", error=True)[1]["done"] == "stopped"
     assert model.requests[3]["messages"][6]["content"][0]["is_error"] is True, "the browser's own refusal is one too"
     assert [line["outcome"] for line in journal(server) if "step" in line] == ["invalid"], "only the browser's call"
+
+
+def test_a_refused_review_is_corrected_by_its_parts_and_checked_whole(server, outbox, model):
+    """The model writes the parts that change, and the browser checks the review they leave: it has one way to."""
+    check, title = use("check", review=REVIEW), use("revise", parts={"title": "The coating"})
+    early, unknown, empty = (use("revise", parts=parts) for parts in ({"title": "x"}, {"claims": []}, {}))
+    last = use("revise", parts={"findings": [{"severity": "changes_conclusion"}]})
+    model.script += [says(early), says(check), says(unknown), says(empty), says(title, last)]
+
+    reply = start(server, outbox, keep=True)[1]
+    session, name = reply["session"], reply["case"]
+    assert reply["calls"] == [{"id": check["id"], "name": "check", "input": check["input"]}]
+    said = [request["messages"][-1]["content"][0] for request in model.requests]
+    assert said[1] == {"type": "tool_result", "tool_use_id": early["id"], "is_error": True,
+                       "content": "No review was checked yet. Give the whole review to `check` first."}  # fmt: skip
+
+    reply = turn(server, session, [check], output="F2 has no title", outcome="failed")[1]
+    named, whole = REVIEW | title["input"]["parts"], REVIEW | title["input"]["parts"] | last["input"]["parts"]
+    assert reply["calls"] == [
+        {"id": title["id"], "name": "check", "input": {"review": named}},
+        {"id": last["id"], "name": "check", "input": {"review": whole}},
+    ], "each is the check of what it leaves, in the order asked"
+    parts = "Give at least one part of the review, by its name. The parts are: title, findings."
+    said = [request["messages"][-1]["content"][0] for request in model.requests]
+    assert [each["content"] for each in said[2:]] == ["F2 has no title", parts, parts], "a part the build does not name"
+
+    status, reply = ask(server, "/turn", {"session": session, "results": {
+        title["id"]: gave("F2 has no title", outcome="failed"), last["id"]: gave("OK", outcome="passed", passed=True),
+    }})  # fmt: skip
+    assert (status, reply["done"]) == (200, "passed")
+    steps = [line for line in journal(server) if "step" in line]
+    assert [(line["name"], line["outcome"], line.get("tool")) for line in steps] == [
+        ("check", "failed", None), ("revise", "failed", None), ("revise", "passed", None),
+    ]  # fmt: skip
+    assert steps[2]["asked"] == len(json.dumps(last["input"])), "what the model wrote: the part, not the review"
+    assert journal(server)[-1]["findings"] == {"changes_conclusion": 1}, "the review that passed is the whole one"
+    assert json.loads(case(server, name)["review.json"]) == whole
+
+
+def test_a_revise_among_calls_that_do_not_fit_changes_nothing(server, outbox, model):
+    check, bad = use("check", review=REVIEW), use("call", tool="evaluate_design")
+    lost, kept = use("revise", parts={"title": "lost"}), use("revise", parts={"findings": []})
+    model.script += [says(check), says(lost, bad), says(kept)]
+    session = start(server, outbox)[1]["session"]
+    reply = turn(server, session, [check], output="F2 has no title", outcome="failed")[1]
+    assert reply["calls"] == [{"id": kept["id"], "name": "check", "input": {"review": REVIEW | {"findings": []}}}]
+    assert turn(server, session, [kept], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
 
 
 @pytest.mark.parametrize(("stop", "done"), [("end_turn", "stopped"), ("max_tokens", "cut"), ("refusal", "refused")])
@@ -716,7 +764,11 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
     # model is told that the first is no tool, and asks again.
     assert turn(server, session, [spec], output="the spec")[1]["calls"][0]["input"] == again["input"]
     assert {(said["writing"], said["tool"]) for at, said in seen if at == 2} == {("", ""), ("call", "")}
-    assert {(said["writing"], said["tool"]) for at, said in seen if at == 3} == {("call", "evaluate_design")}
+    # A call's reason comes first: the tool is named once the model has written it.
+    assert {(said["writing"], said["tool"]) for at, said in seen if at == 3} == {
+        ("call", ""),
+        ("call", "evaluate_design"),
+    }
 
     # The review: the part it has reached, by the parts the structure names, as the input comes piece by piece.
     assert turn(server, session, [again])[1]["calls"][0]["name"] == "check"
@@ -733,6 +785,15 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
     assert ask(server, "/progress", {"session": "no-such-review"}) == (404, {"ok": False, "error": relay.GONE})
     assert ask(server, "/progress", {"session": session, "more": 1})[0] == 400
     assert f"404 {relay.GONE}" in capsys.readouterr().err, "a refusal is logged, as any is"
+
+
+def test_progress_names_the_part_that_a_revise_changes():
+    session = relay.Session([], [], frozenset(), {}, "pdf", 0, 0.0, parts=("title", "findings"))
+    session.writing = relay.BLANK | {"writing": "revise"}
+    written = '{"parts": {"findings": ['
+    event = SimpleNamespace(type="input_json", partial_json=written, snapshot={"parts": {"findings": []}})
+    relay.follow(session, event)
+    assert session.writing == relay.BLANK | {"writing": "revise", "characters": 24, "part": "findings", "reached": 1}
 
 
 def test_progress_names_the_turn_that_has_its_answer_so_a_page_knows_one_that_was_lost(server, outbox, model):
