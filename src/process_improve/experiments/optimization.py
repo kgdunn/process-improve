@@ -10,7 +10,7 @@ Implemented methods
 - **desirability** - Derringer-Suich desirability functions (single and
   multi-response) with ``scipy.optimize.minimize`` (SLSQP).
 - **steepest_ascent** / **steepest_descent** - Move along the gradient
-  of a first-order model from the design center.
+  of a first-order model from the design center, or from a base given.
 - **stationary_point** - Locate the stationary point of a second-order
   model via ``numpy.linalg.solve``.
 - **canonical_analysis** - Eigenvalue decomposition of the *B* matrix
@@ -872,56 +872,58 @@ def _ridge_form(
 
 
 def _steepest_path(
-    coefficients: list[dict[str, Any]],
-    factor_names: list[str],
+    model: dict[str, Any],
     step_size: float = 0.5,
     n_steps: int = 10,
     direction: str = "ascent",
     factor_ranges: dict[str, dict[str, float]] | None = None,
     region: DesignRegion | None = None,
+    base: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Return the path of steepest ascent (or descent) from the design center, for ``optimize_responses``.
+    """Return the path of steepest ascent (or descent) from *base*, for ``optimize_responses``.
 
     :func:`~process_improve.experiments.sequential.steepest_path` sets the path out; this steps
     ``step_size``, a distance in coded units, as ``optimize_responses`` does.
 
     Parameters
     ----------
-    coefficients : list[dict]
-        Model coefficients.
-    factor_names : list[str]
-        Ordered factor names.
+    model : dict
+        The fitted model: its ``coefficients`` and its ordered ``factor_names``.
     step_size : float
         Euclidean distance, in coded units, between successive points on the
         path (default 0.5). Each step moves every factor in proportion to its
-        linear coefficient, so a factor moves by ``step_size * b_j / ||b||``.
+        slope, so a factor moves by ``step_size * b_j / ||b||``.
         Must be positive.
     n_steps : int
-        Number of steps to take away from the design center (default 10).
+        Number of steps to take away from the base (default 10).
         The returned ``steps`` list has ``n_steps + 1`` entries because it
-        also includes step 0 at the center.
+        also includes step 0 at the base.
     direction : str
         ``"ascent"`` or ``"descent"``.
     factor_ranges : dict or None
         For coded → actual conversion.
     region : DesignRegion or None
-        A box region whose constraints, in actual units, the path turns along, with the ends of
-        each factor with ``hard_limits``. The other ends are no limit: the path is for leaving the
-        box. Its factors code those that *factor_ranges* leaves out.
+        A box region whose linear constraints, in actual units, the path turns along, with the
+        ends of each factor with ``hard_limits`` (:func:`_path_limits`).
+    base : Mapping[str, float] or None
+        The coded point the path starts from, by factor name; a factor not named is at 0. By
+        default the path starts at the design center.
 
     Returns
     -------
     dict
         The path as :func:`~process_improve.experiments.sequential.steepest_path` returns it,
-        or ``{"error": ...}`` when every linear coefficient is zero.
+        or ``{"error": ...}`` when the model is flat at the base: every linear coefficient is
+        zero, for a path from the center.
 
     Raises
     ------
     ValueError
         If *step_size* is not a positive finite number or *n_steps* < 1: a
-        negative step would walk the path the wrong way. Also if *region* has constraints on
-        categorical factors, or one that the path cannot turn along or that the center breaks
-        (:func:`~process_improve.experiments.sequential.steepest_path`).
+        negative step would walk the path the wrong way. If *base* names a factor the model
+        lacks or gives a value that is not finite. Also if *region* has constraints on
+        categorical factors, or a linear one that names a factor the model lacks or that the
+        base breaks (:func:`~process_improve.experiments.sequential.steepest_path`).
     """
     from process_improve.experiments.sequential import NoSteepestDirectionError, steepest_path  # noqa: PLC0415
 
@@ -931,25 +933,63 @@ def _steepest_path(
     if n_steps < 1:
         msg = f"n_steps must be at least 1; got {n_steps}."
         raise ValueError(msg)
-    coding = dict(factor_ranges or {})
-    constraints = None
-    if region is not None:
-        _refuse_rules(region)
-        numeric = [factor for factor in region.factors if factor.name in region.names]
-        # A coded model's actual units are its coding's; the region's ends code a factor only where that is missing.
-        coding = {**{f.name: {"low": float(f.low), "high": float(f.high)} for f in numeric}, **coding}  # type: ignore[arg-type]
-        constraints = [constraint.expression for constraint in region.constraints] + [
-            f"{f.name} {sign} {end}"
-            for f in numeric
-            if f.hard_limits and f.name in factor_names
-            for sign, end in ((">=", f.low), ("<=", f.high))
-        ]
-    model = {"coefficients": coefficients, "factor_names": factor_names, "factor_coding": coding}
+    factor_names = model["factor_names"]
+    start = _coded_point(base, factor_names, "base")
+    coding, constraints = _path_limits(region, factor_names, dict(factor_ranges or {}))
+    # steepest_path reads its base in the factors' own units: actual units where the coding gives them.
+    at = None if start is None else _coded_to_actual(dict(zip(factor_names, map(float, start), strict=True)), coding)
+    path_model = {"coefficients": model["coefficients"], "factor_names": factor_names, "factor_coding": coding}
     goal = "minimize" if direction == "descent" else "maximize"
     try:
-        return steepest_path(model, step_size, n_steps, goal=goal, constraints=constraints)
-    except NoSteepestDirectionError:
-        return {"error": "All linear coefficients are zero - no steepest direction."}
+        return steepest_path(path_model, step_size, n_steps, base=at, goal=goal, constraints=constraints)
+    except NoSteepestDirectionError as flat:
+        return {"error": "All linear coefficients are zero - no steepest direction." if at is None else str(flat)}
+
+
+def _path_limits(
+    region: DesignRegion | None, factor_names: list[str], coding: dict[str, dict[str, float]]
+) -> tuple[dict[str, dict[str, float]], list[str] | None]:
+    """Return the coding of a path of steepest ascent, and the limits it turns along, from a box region.
+
+    The limits are the region's constraints that are linear, in actual units, and the ends of
+    each of the model's factors with ``hard_limits``. The other ends are no limit: the path is
+    for leaving the box. A path is straight between its turns, so it cannot follow a limit that
+    is not linear, such as ``A * B <= 1000`` or a ``count_nonzero`` rule: that one is left out,
+    with a warning that names it. The region's factors code those that *coding* leaves out.
+
+    Raises
+    ------
+    ValueError
+        If *region* has constraints on categorical factors: each combination of their levels
+        has its own region.
+    """
+    if region is None:
+        return coding, None
+    from process_improve.experiments.sequential import _linear_by_its_syntax  # noqa: PLC0415
+
+    _refuse_rules(region)
+    numeric = [factor for factor in region.factors if factor.name in region.names]
+    # A coded model's actual units are its coding's; the region's ends code a factor only where that is missing.
+    coding = {**{f.name: {"low": float(f.low), "high": float(f.high)} for f in numeric}, **coding}  # type: ignore[arg-type]
+    texts = [constraint.expression for constraint in region.constraints]
+    linear = [
+        text
+        for text, form in zip(texts, region.linear_forms(), strict=True)
+        if form is not None and _linear_by_its_syntax(text)
+    ]
+    if left_out := [text for text in texts if text not in linear]:
+        warnings.warn(
+            f"A path of steepest ascent or descent turns along linear limits only; it leaves out {left_out}, "
+            "which its steps may break.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return coding, linear + [
+        f"{f.name} {sign} {end}"
+        for f in numeric
+        if f.hard_limits and f.name in factor_names
+        for sign, end in ((">=", f.low), ("<=", f.high))
+    ]
 
 
 def _resolve_search_bounds(
@@ -2988,16 +3028,26 @@ def _check_ridge_options(
         raise ValueError(msg)
 
 
-def _focus_point(focus: Mapping[str, float] | None, factor_names: list[str]) -> np.ndarray | None:
-    """Return the ridge's focus as a coded point in the order of *factor_names*; a factor not named is at 0."""
-    if focus is None:
-        return None
-    unknown = sorted(set(focus) - set(factor_names))
-    point = np.array([float(focus.get(name, 0.0)) for name in factor_names])
-    if unknown or not np.all(np.isfinite(point)):
-        msg = f"focus must give finite coded values for factors among {factor_names}; got {dict(focus)}."
+def _check_path_base(method: str, base: Mapping[str, float] | None) -> None:
+    """Refuse a base for a method that steps along no path."""
+    if base is not None and method not in {"steepest_ascent", "steepest_descent"}:
+        msg = f"base goes with method='steepest_ascent' or 'steepest_descent'; got method={method!r}."
         raise ValueError(msg)
-    return point
+
+
+def _coded_point(point: Mapping[str, float] | None, factor_names: list[str], label: str) -> np.ndarray | None:
+    """Return a coded point given by factor name (*label*: a ridge's focus, a path's base) as a vector.
+
+    The vector is in the order of *factor_names*; a factor not named is at 0.
+    """
+    if point is None:
+        return None
+    unknown = sorted(set(point) - set(factor_names))
+    values = np.array([float(point.get(name, 0.0)) for name in factor_names])
+    if unknown or not np.all(np.isfinite(values)):
+        msg = f"{label} must give finite coded values for factors among {factor_names}; got {dict(point)}."
+        raise ValueError(msg)
+    return values
 
 
 def _check_alternatives(n_alternatives: int) -> int:
@@ -3107,6 +3157,7 @@ def optimize_responses(  # noqa: PLR0913
     multipliers: Sequence[float] | None = None,
     focus: Mapping[str, float] | None = None,
     restrictions: Sequence[str] | None = None,
+    base: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Find optimal factor settings for one or multiple responses.
 
@@ -3224,11 +3275,13 @@ def optimize_responses(  # noqa: PLR0913
         result then carries ``within_region``. For a Scheffé model,
         ``"stationary_point"`` and ``"canonical_analysis"`` take the mixture
         region too: its limits decide ``inside_design_space``. A path of steepest
-        ascent or descent turns along a box region's constraints, in actual units (Box and
-        Draper, 2007, Section 6.5), and along the ends of a factor with ``hard_limits``;
-        the other ends of the box are no limit, as the path is for leaving it. The
-        region's factors code those that *factor_ranges* and the models leave out. Other
-        methods ignore the region, with a warning.
+        ascent or descent turns along a box region's linear constraints, in actual units (Box
+        and Draper, 2007, Section 6.5), and along the ends of a factor with ``hard_limits``;
+        the other ends of the box are no limit, as the path is for leaving it. A path is
+        straight between its turns, so a constraint that is not linear, or a ``count_nonzero``
+        rule, is left out, with a warning that names it. The region's factors code those that
+        *factor_ranges* and the models leave out. Other methods ignore the region, with a
+        warning.
 
         A Scheffé quadratic model (no intercept, no squares, a term for each
         component and for each pair) is the model of a blend, whose components
@@ -3302,6 +3355,12 @@ def optimize_responses(  # noqa: PLR0913
         which bound the paths. The focus is moved onto the restrictions, with a
         warning if it is more than rounding away, and is their point nearest the
         design center when not given.
+    base : Mapping[str, float] or None
+        For ``"steepest_ascent"`` and ``"steepest_descent"``: the coded point the path
+        starts from, by factor name, in place of the design center; a factor not named is
+        at 0. The path leaves it along the model's gradient there. Start it here when the
+        center breaks one of the limits of *region*, which the base must keep, or to go on
+        from a step of an earlier path.
 
     Returns
     -------
@@ -3326,9 +3385,10 @@ def optimize_responses(  # noqa: PLR0913
         a method that needs goals is called without them, or if a model's
         coefficients are in actual units, two models code a factor from
         different ranges, or *factor_ranges* disagrees with a model's coding.
-        A path of steepest ascent or descent also raises it for a *region* with
-        constraints on categorical factors, or with one the path cannot turn along
-        (not linear, or naming a factor the model lacks) or that the center breaks.
+        A path of steepest ascent or descent also raises it for a *base* that names a
+        factor the model lacks or gives a value that is not finite, or that goes with
+        another method, and for a *region* with constraints on categorical factors, or
+        with a linear one that names a factor the model lacks or that the base breaks.
 
     Examples
     --------
@@ -3366,6 +3426,7 @@ def optimize_responses(  # noqa: PLR0913
 
     _check_fitted_models(fitted_models, method)
     _check_ridge_options(method, radii, multipliers, focus, restrictions)
+    _check_path_base(method, base)
     factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, region.mixture_names if region else ())
 
     # Use factor_names from the first model as the canonical ordering
@@ -3396,7 +3457,7 @@ def optimize_responses(  # noqa: PLR0913
     elif method in ("steepest_ascent", "steepest_descent"):
         direction = "ascent" if method == "steepest_ascent" else "descent"
         result["steepest_path"] = _steepest_path(
-            coefficients, factor_names, step_size, n_steps, direction, factor_ranges, region
+            fitted_models[0], step_size, n_steps, direction, factor_ranges, region, base
         )
 
     elif method == "desirability":
@@ -3428,7 +3489,7 @@ def optimize_responses(  # noqa: PLR0913
                 _RidgeAt(
                     radii,
                     multipliers,
-                    _focus_point(focus, factor_names),
+                    _coded_point(focus, factor_names, "focus"),
                     restriction_rows,
                 ),
             ),

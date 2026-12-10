@@ -58,6 +58,11 @@ def _linear_2f_coeffs() -> list[dict]:
     ]
 
 
+def _linear_2f_model() -> dict:
+    """Return the first-order model y = 30 + 4*A + 3*B, with its factor names."""
+    return {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+
+
 def _saddle_2f_coeffs() -> list[dict]:
     """Two-factor quadratic with saddle point: y = 50 + 2*A - A^2 + 3*B^2."""
     return [
@@ -576,26 +581,26 @@ class TestSteepestPath:
 
     def test_ascent_direction(self) -> None:
         """For y=30+4A+3B, ascent direction is positive for both factors."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="ascent")
+        result = _steepest_path(_linear_2f_model(), direction="ascent")
         dv = result["direction_vector"]
         assert dv["A"] > 0
         assert dv["B"] > 0
 
     def test_descent_direction(self) -> None:
         """Descent direction is negative for both factors."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="descent")
+        result = _steepest_path(_linear_2f_model(), direction="descent")
         dv = result["direction_vector"]
         assert dv["A"] < 0
         assert dv["B"] < 0
 
     def test_step_count(self) -> None:
         """Steps list has n_steps+1 entries (including step 0 at center)."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, n_steps=5)
+        result = _steepest_path(_linear_2f_model(), n_steps=5)
         assert len(result["steps"]) == 6
 
     def test_first_step_is_center(self) -> None:
         """Step 0 is at the design center (all coded values zero)."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F)
+        result = _steepest_path(_linear_2f_model())
         step0 = result["steps"][0]
         assert step0["step"] == 0
         assert step0["coded"]["A"] == pytest.approx(0.0)
@@ -603,14 +608,14 @@ class TestSteepestPath:
 
     def test_predicted_response_increases_for_ascent(self) -> None:
         """Each ascent step gives a higher predicted response."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="ascent")
+        result = _steepest_path(_linear_2f_model(), direction="ascent")
         responses = [s["predicted_response"] for s in result["steps"]]
         for i in range(1, len(responses)):
             assert responses[i] > responses[i - 1]
 
     def test_actual_values_with_factor_ranges(self) -> None:
         """Factor ranges trigger actual-unit conversion in step entries."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, factor_ranges=FACTOR_RANGES_2F)
+        result = _steepest_path(_linear_2f_model(), factor_ranges=FACTOR_RANGES_2F)
         step1 = result["steps"][1]
         assert "actual" in step1
         assert "A" in step1["actual"]
@@ -623,7 +628,7 @@ class TestSteepestPath:
             {"term": "A", "coefficient": 0.0},
             {"term": "B", "coefficient": 0.0},
         ]
-        result = _steepest_path(coeffs, FACTOR_NAMES_2F)
+        result = _steepest_path({"coefficients": coeffs, "factor_names": FACTOR_NAMES_2F})
         assert "error" in result
 
     @staticmethod
