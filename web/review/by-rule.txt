@@ -1,0 +1,2 @@
+The review page asks for this file as fixed rules finish a review of a table of runs, so that the site's log
+holds one line for the review and the site can count it. The request holds nothing of the table.

@@ -1,1 +1,0 @@
-- `mva_fit` with `kind="PLS"` returns `r2y_per_component` and `r2y_cumulative` as lists. They were pandas Series, which the MCP server sent as their printed form, a string. (#1682)

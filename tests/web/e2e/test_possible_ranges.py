@@ -39,6 +39,7 @@ def test_a_possible_range_is_kept_by_the_design_and_the_study_and_runs_past_it_a
     page = blank_page
     opened(page, FACTORS)
     bound(page, "Lowest possible", "P").fill("0.7")  # two factors: the low axial run of P is at 0.586 bar
+    assert page.text_content("#possible-count") == "1", "kept as typed, before the box is left"
     bound(page, "Lowest possible", "P").press("Tab")
     assert page.text_content("#possible-count") == "1"
     generate(page, design_type="ccd", alpha="rotatable")
@@ -62,3 +63,19 @@ def test_a_possible_range_stays_when_a_design_is_picked_after_it_and_the_design_
     assert bound(page, "Lowest possible", "P").input_value() == "0.7"
     generate(page)
     assert calls(page, "api_make_design")[-1]["payload"]["possible"] == {"P": [0.7, None]}
+
+
+def test_a_possible_range_typed_through_a_redraw_keeps_every_keystroke_and_the_focus(blank_page):
+    # A design search that comes back draws the rows again: once the typed text was lost, and then the focus with the
+    # keystrokes after it. Any refresh of the design draws them, as the search does.
+    page = blank_page
+    opened(page, FACTORS)
+    candidates_done(page)
+    bound(page, "Lowest possible", "P").click()
+    page.keyboard.type("0.")
+    page.evaluate("document.querySelector('#alpha').dispatchEvent(new Event('change'))")
+    page.locator("#candidates tbody tr").first.dispatch_event("click")
+    page.keyboard.type("7")
+    assert bound(page, "Lowest possible", "P").input_value() == "0.7"
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Lowest possible setting of P"
+    assert page.text_content("#possible-count") == "1"

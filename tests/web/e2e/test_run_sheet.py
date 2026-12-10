@@ -6,6 +6,7 @@ run still to do sorts last either way.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -223,6 +224,24 @@ def test_the_run_sheet_downloads_as_csv_with_its_results(page):
     assert lines[0] == "Std order,Run order,Temperature,Pressure,Flow,Yield"
     assert len(lines) == 17, "the headings, fifteen runs, and the last line's end"
     assert all(line.split(",")[-1] for line in lines[1:16]), "every run has its result"
+    assert page.evaluate("window.__pi.calls.length") == asked, "Python is not asked"
+
+
+def test_the_run_sheet_is_left_for_second_opinion_as_its_link_is_followed(page):
+    """The link opens the review page in a new tab; the runs cross in the browser's storage, and Python is not asked."""
+    reveal(page, "#second-opinion")
+    link = page.locator("#second-opinion")
+    assert link.inner_text() == "Get a second opinion"
+    opens = [link.get_attribute(name) for name in ("href", "target", "rel")]
+    assert opens == ["review/#runs", "_blank", "noopener"], "a link, so no pop-up has to be allowed"
+    asked = page.evaluate("window.__pi.calls.length")
+    page.evaluate("document.querySelector('#second-opinion').addEventListener('click', (e) => e.preventDefault())")
+    link.click()
+    handed = json.loads(page.evaluate("localStorage.getItem('second-opinion-runs')"))
+    lines = handed["text"].split("\r\n")
+    assert lines[0] == "Std order,Run order,Temperature,Pressure,Flow,Yield"
+    assert len(lines) == 17, "the headings, fifteen runs, and the last line's end"
+    assert handed["title"], "the study's title is the review's"
     assert page.evaluate("window.__pi.calls.length") == asked, "Python is not asked"
 
 

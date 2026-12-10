@@ -156,6 +156,25 @@ class TestExtremeVertices:
             assert lp.status == 0
             assert (vertices @ c).min() == pytest.approx(lp.fun, abs=1e-9)
 
+    def test_two_nearly_parallel_constraints_keep_every_vertex(self) -> None:
+        """#973: they cross at B = 0.25, and each holds the region on one side of it.
+
+        At its default tolerance the linear program found one of them implied by the other, and the
+        region lost the two vertices that need it.
+        """
+        cuts = [Constraint(expression="A + B <= 0.5"), Constraint(expression="A + 1.0000001*B <= 0.500000025")]
+        vertices = extreme_vertices(*mixture_inequalities(FULL, cuts))
+        b_at_a_zero = 0.500000025 / 1.0000001
+        want = [[0, 0, 1], [0.5, 0, 0.5], [0.25, 0.25, 0.5], [0, b_at_a_zero, 1 - b_at_a_zero]]
+        np.testing.assert_allclose(sorted(vertices.tolist()), sorted(want), rtol=0, atol=1e-9)
+
+    def test_two_rows_dropped_as_implied_do_not_filter_out_the_vertices(self) -> None:
+        """#973: each lower bound on B is implied to within 1e-9, but the vertices miss the lower one by more."""
+        factors = [FULL[0], Factor(name="B", type="mixture", low=0.25), FULL[2]]
+        cuts = [Constraint(expression="B >= 0.2499999993"), Constraint(expression="B >= 0.2499999986")]
+        vertices = extreme_vertices(*mixture_inequalities(factors, cuts))
+        np.testing.assert_allclose(sorted(vertices.tolist()), [[0, 0.25, 0.75], [0, 1, 0], [0.75, 0.25, 0]], atol=1e-8)
+
     def test_edge_midpoints_lie_on_the_boundary(self) -> None:
         a_mat, b_vec = mixture_inequalities(BOUNDED, [CAP])
         candidates = mixture_candidates(a_mat, b_vec)

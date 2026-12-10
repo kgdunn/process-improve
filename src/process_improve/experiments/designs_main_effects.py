@@ -159,13 +159,18 @@ def _least_sum(at: int, sizes: np.ndarray) -> Fraction:
     """Return the least sum of ``x_v^2 / sizes[v]`` over whole numbers ``x_v`` that add up to ``at``.
 
     The sum is convex in each ``x_v``, so adding the ``at`` units one at a time where each adds least
-    (``(2 x_v + 1) / sizes[v]``) gives the least.
+    (``(2 x_v + 1) / sizes[v]``) gives the least. Every unit that adds less than the last one added is
+    in the least, which puts each ``x_v`` within ``(m + 1) / 2`` of ``at sizes[v] / S``, its least when it
+    need not be whole (``m`` sizes adding up to ``S``). The units start that far below it, so only a few
+    are added one at a time.
     """
-    counts = [0] * len(sizes)
-    for _ in range(at):
-        v = min(range(len(sizes)), key=lambda v: Fraction(2 * counts[v] + 1, int(sizes[v])))
+    whole = [int(size) for size in sizes]
+    total = sum(whole)
+    counts = [max(0, (2 * at * size - (len(whole) + 1) * total) // (2 * total)) for size in whole]
+    for _ in range(at - sum(counts)):
+        v = min(range(len(whole)), key=lambda v: Fraction(2 * counts[v] + 1, whole[v]))
         counts[v] += 1
-    return sum((Fraction(x * x, int(size)) for x, size in zip(counts, sizes, strict=True)), Fraction(0))
+    return sum((Fraction(x * x, size) for x, size in zip(counts, whole, strict=True)), Fraction(0))
 
 
 @functools.cache
@@ -252,17 +257,25 @@ def _interchanged(delta: np.ndarray, column: np.ndarray, n_levels: int) -> tuple
     weight = len(column) / np.bincount(column, minlength=n_levels)
     diagonal = np.diag(delta)
     itself = diagonal[:, None] + diagonal[None, :]
+    # With its levels used equally often a column has one weight w, the usual case: the change is then 2 w times
+    # a sum whose last terms do not change from one interchange to the next. The weighted sum takes twice as long.
+    equal = bool(np.all(weight == weight[0]))
+    fixed, scale = (itself - 2 * delta, 2 * weight[0]) if equal else (None, 1.0)
     while True:
         to_level = delta @ (column[:, None] == np.arange(n_levels))
-        w = weight[column]
-        own = w * to_level[runs, column]
-        other = to_level[:, column] * w[None, :]
-        both = w[:, None] + w[None, :]
-        change = 2 * (other + other.T - own[:, None] - own[None, :] - both * delta) + both * itself
+        own = to_level[runs, column]
+        other = to_level[:, column]
+        if fixed is not None:
+            away = other - own[:, None]  # G[a, b's level] - G[a, a's level]
+            change = away + away.T + fixed
+        else:
+            w = weight[column]
+            own, other, both = w * own, other * w[None, :], w[:, None] + w[None, :]
+            change = 2 * (other + other.T - own[:, None] - own[None, :] - both * delta) + both * itself
         change[column[:, None] == column[None, :]] = 0
         a, b = np.unravel_index(np.argmin(change), change.shape)
-        if change[a, b] >= -_TOLERANCE:
-            return column, float(own.sum())
+        if change[a, b] * scale >= -_TOLERANCE:
+            return column, float(own.sum() * scale / 2 if equal else own.sum())
         column[[a, b]] = column[[b, a]]
 
 

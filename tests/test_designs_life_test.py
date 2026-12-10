@@ -350,6 +350,70 @@ def test_the_slope_of_the_loss_is_its_derivative(criterion: str) -> None:
     assert math.isfinite(loss)
 
 
+@pytest.mark.parametrize("distribution", life.LIFE_DISTRIBUTIONS)
+def test_the_slope_of_the_elements_is_their_derivative(distribution: str) -> None:
+    """Across the table and on both sides of its ends, where the elements stop changing."""
+    zeta = np.linspace(life._LOWEST + 0.01, life._HIGHEST - 0.01, 901)
+    numeric = (life._elements(zeta + 1e-5, distribution) - life._elements(zeta - 1e-5, distribution)) / 2e-5
+    slopes = life._element_slopes(zeta, distribution)
+    assert np.abs(slopes - numeric).max(axis=0) == pytest.approx(0.0, abs=1e-9 * np.abs(slopes).max())
+    assert not life._element_slopes(np.array([life._LOWEST - 1.0, life._HIGHEST + 1.0]), distribution).any()
+
+
+@pytest.mark.parametrize("criterion", life.CRITERIA)
+@pytest.mark.parametrize(("stresses", "planning"), [(TWO, TWO_PLANNING), (TEMPERATURE, PRIOR)], ids=["two", "prior"])
+def test_the_slopes_of_a_plan_are_its_derivatives(criterion: str, stresses: dict, planning: object) -> None:
+    """Minus the loss, in each coded setting of each stress and in each fraction."""
+    test = life._life_test(stresses, planning, (5000, "lognormal", 0.1), ranges=True)
+    coded = np.array([[0.1, 0.2], [0.9, 0.3], [0.4, 0.9], [1.0, 1.0]])[:, : len(stresses)]
+    fractions = np.array([0.4, 0.3, 0.2, 0.1])
+    _, by_setting, by_fraction = life._plan_value(test, coded, fractions, criterion)
+
+    def value(at: np.ndarray, units: np.ndarray) -> float:
+        return life._plan_value(test, at, units, criterion)[0]
+
+    for index in np.ndindex(coded.shape):
+        step = np.zeros_like(coded)
+        step[index] = 1e-6
+        numeric = (value(coded + step, fractions) - value(coded - step, fractions)) / 2e-6
+        assert by_setting[index] == pytest.approx(numeric, rel=1e-5, abs=1e-8 * np.abs(by_setting).max())
+    for index in range(4):
+        step = np.eye(4)[index] * 1e-6
+        numeric = (value(coded, fractions + step) - value(coded, fractions - step)) / 2e-6
+        assert by_fraction[index] == pytest.approx(numeric, rel=1e-5)
+
+
+def test_a_climb_from_a_plan_that_loses_a_coefficient_stays_there() -> None:
+    start = np.array([[0.2], [0.7]])
+    value, place = life._climbed(lambda at: (-math.inf, np.zeros_like(at)), start)
+    assert value == -math.inf
+    assert place is start
+
+
+def test_a_climb_that_finds_nothing_better_keeps_its_start() -> None:
+    """Slopes that overflow count as a lost coefficient, so the climb cannot leave for a worse plan."""
+    start = np.array([[0.2], [0.7]])
+    value, place = life._climbed(lambda at: (-float(at.sum()), np.full_like(at, np.nan)), start)
+    assert value == pytest.approx(-0.9)
+    assert place is start
+    value, place = life._climbed(lambda at: (-float(((at - 0.5) ** 2).sum()), -2 * (at - 0.5)), start)
+    assert value == pytest.approx(0.0)
+    assert place == pytest.approx(np.full((2, 1), 0.5))
+
+
+def test_a_polish_that_takes_every_unit_away_scores_as_a_lost_coefficient(monkeypatch: pytest.MonkeyPatch) -> None:
+    test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
+    seen: list[float] = []
+
+    def at_no_units(function: object, start: np.ndarray) -> tuple[float, np.ndarray]:
+        seen.append(function(np.concatenate([start[:2], np.zeros(2)]))[0])
+        return 0.0, start
+
+    monkeypatch.setattr(life, "_climbed", at_no_units)
+    life._polished(test, np.array([[0.2], [1.0]]), np.array([0.6, 0.4]), "quantile_variance")
+    assert seen == [-math.inf]
+
+
 def test_a_plan_that_loses_a_coefficient_scores_poorly_in_the_search() -> None:
     test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
     units = test.units(test.settings(np.array([[0.2], [1.0]])))
@@ -456,7 +520,6 @@ def test_a_stress_that_lengthens_life_mirrors_one_that_shortens_it() -> None:
     assert lengthens["quantile_standard_error"] == pytest.approx(shortens["quantile_standard_error"], rel=1e-8)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("criterion", life.CRITERIA)
 def test_two_stresses_give_a_plan_that_estimates_both(criterion: str) -> None:
     """The plan has three settings or more, off one line, and no random competitor passes its bound."""
@@ -481,7 +544,6 @@ def test_two_stresses_give_a_plan_that_estimates_both(criterion: str) -> None:
             assert efficiency * result["efficiency_lower_bound"] <= 1.0 + 1e-9
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("criterion", life.CRITERIA)
 def test_three_stresses(criterion: str) -> None:
     stresses = {**TWO, "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 85}}
@@ -558,7 +620,6 @@ def test_two_stresses_lose_nothing_against_the_plan_on_one_line() -> None:
     assert variance <= smallest * (1.0 + 2e-4)
 
 
-@pytest.mark.slow
 def test_a_prior_spreads_the_plan_and_a_table_is_the_same_prior() -> None:
     result = accelerated_life_test_plan(TEMPERATURE, PRIOR, 100, 5000)
     assert result["plan"]["n_units"].sum() == 100
@@ -620,18 +681,19 @@ def test_whole_units_take_nothing_from_an_empty_setting(monkeypatch: pytest.Monk
     test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
     wanted = np.array([0, 4, 2]) / 6
 
-    class _Distance:
-        def __init__(self, fractions: np.ndarray) -> None:
-            self.fractions = fractions
+    def distance(_test: object, coded: np.ndarray, fractions: np.ndarray, _criterion: str) -> tuple:
+        return -float(((fractions - wanted) ** 2).sum()), np.zeros_like(coded), np.zeros_like(fractions)
 
-        def loss(self, _criterion: str) -> float:
-            return float(((self.fractions - wanted) ** 2).sum())
-
-    monkeypatch.setattr(life, "_precision", lambda _test, _settings, fractions: _Distance(fractions))
+    monkeypatch.setattr(life, "_plan_value", distance)
     coded = np.array([[0.1], [0.5], [0.9]])
     settings, counts = life._whole_units(test, coded, np.array([0.34, 0.33, 0.33]), 6, "quantile_variance")
     assert settings[:, 0].tolist() == [0.5, 0.9]
     assert counts.tolist() == [4, 2]
+    # Two moves take the units from 2, 2, 2 to 0, 4, 2; the rounding stops after the most moves it makes.
+    monkeypatch.setattr(life, "_MAX_MOVES", 1)
+    settings, counts = life._whole_units(test, coded, np.array([0.34, 0.33, 0.33]), 6, "quantile_variance")
+    assert settings[:, 0].tolist() == [0.5, 0.9, 0.1]
+    assert counts.tolist() == [3, 2, 1]
 
 
 def test_settings_that_meet_are_joined() -> None:
