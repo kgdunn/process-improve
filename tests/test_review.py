@@ -565,6 +565,19 @@ def test_the_page_has_every_section_and_both_checks() -> None:
     assert "Do not rely on the conclusions as written" in html
 
 
+def test_a_plan_is_drawn_in_the_words_of_a_plan() -> None:
+    """A plan has no main fit: its link opens the planned runs, and each factor shows its column in the calls."""
+    plan = EXAMPLE.parent / "milk-powder"
+    html = render.page((plan / "review.json").read_text(encoding="utf-8"), plan / "trace.jsonl", ROOT)
+    assert "The runs of the plan, as a study" in html
+    assert "main fit" not in html
+    assert '<span class="hint">model: ' in html, "the model a plan is judged for is named"
+    assert "<dt>Atomizer speed</dt><dd>numeric" in html
+    assert "<code>C</code> in the calls" in html
+    finished = render.page((EXAMPLE / "review.json").read_text(encoding="utf-8"), EXAMPLE / "trace.jsonl", ROOT)
+    assert "The runs and results of the main fit" in finished
+
+
 def test_only_a_table_of_runs_is_drawn_as_a_table() -> None:
     """Each check, number, conclusion and call is a block as wide as the page: a phone squeezes no column."""
     review = json.loads((EXAMPLE / "review.json").read_text(encoding="utf-8"))
