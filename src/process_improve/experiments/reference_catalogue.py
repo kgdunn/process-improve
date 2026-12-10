@@ -100,7 +100,7 @@ from process_improve.experiments.layouts import estimate_missing, tukey_nonaddit
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
 from process_improve.experiments.multistratum import multistratum_anova
-from process_improve.experiments.omars import analyze_omars
+from process_improve.experiments.omars import OmarsResult, analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses
@@ -2514,19 +2514,38 @@ def _active(out: dict, check: dict) -> tuple[str, bool]:
     return ", ".join(sorted(found)), same
 
 
-def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
-    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+def _omars_result(experiment: dict, check: dict) -> OmarsResult:
+    """Return the library's analysis of an OMARS design of the entry's runs, with ``check["options"]``.
 
-    The entry's runs go to :func:`~process_improve.experiments.omars.analyze_omars` with
-    ``check["options"]``, such as the heredity the source assumes. The terms are written A, A·B and A²,
-    and an interaction agrees with its factors in either order.
+    The runs go to :func:`~process_improve.experiments.omars.analyze_omars` in coded units, with the
+    response ``check["response"]`` (the first by default) and the options, such as the heredity the source assumes.
     """
     settings, responses = _coded_runs(experiment, check.get("runs"))
     response = responses[check.get("response") or _first_scalar_response(experiment)]
-    result = analyze_omars(settings, response, **check.get("options", {}))
+    return analyze_omars(settings, response, **check.get("options", {}))
+
+
+def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
+    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+
+    The analysis is :func:`_omars_result`'s. The terms are written A, A·B and A², and an interaction
+    agrees with its factors in either order.
+    """
+    result = _omars_result(experiment, check)
     found = [*result.active_main_effects, *result.active_interactions, *result.active_quadratics]
     wanted = {frozenset(term.replace("²", "^2").split("·")) for term in check["terms"]}
     return ", ".join(found), {frozenset(term.split(":")) for term in found} == wanted
+
+
+def _omars_analysis(experiment: dict, check: dict) -> float:
+    """Return a number of the library's analysis of an OMARS design, :func:`_omars_result`'s.
+
+    ``check["key"]`` reads a field of the result: ``"updated_rmse"`` and ``"updated_error_df"``, the
+    error once the inactive main effects are pooled into it, which a source's first stage tests the
+    active ones against; or ``"main_effect_p_values.E"``, the p-value of the test that decides whether
+    E's main effect is active.
+    """
+    return _read(dataclasses.asdict(_omars_result(experiment, check)), check["key"])
 
 
 def _difference_of_means(experiment: dict, check: dict) -> float:
@@ -3628,6 +3647,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "marginal_means": _marginal_means,
     "nested_test": _nested_test,
     "nonadditivity": _nonadditivity,
+    "omars_analysis": _omars_analysis,
     "run_count": _run_count,
     "run_radius": _run_radius,
     "run_order_trends": _run_order_trends,

@@ -1504,9 +1504,9 @@ def test_a_run_count_keeps_the_runs_above_or_at_least_a_value():
 def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printed_ones():
     """Jones and Nachtsheim (2017), Table 2: 17 runs, six factors and two fake factors, with strong heredity."""
     from process_improve.experiments.omars import analyze_omars
-    from process_improve.experiments.reference_catalogue import _coded_runs, _omars_terms
+    from process_improve.experiments.reference_catalogue import _coded_runs, _omars_analysis, _omars_terms
 
-    (entry,) = reference_catalogue._selected("jones-nachtsheim-2017")[0]["experiments"]
+    (entry,) = [e for e in reference_experiments("jones-nachtsheim-2017") if e["name"].endswith("timing-study")]
     heredity = {"quadratic_heredity": "strong", "interaction_heredity": "strong"}
     printed = ["A", "B", "C", "E", "A·B", "A·C", "B·C", "A²"]
     found = "A, B, C, E, A:B, A:C, B:C, A^2"
@@ -1522,6 +1522,11 @@ def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printe
     result = analyze_omars(settings, responses["Time"], **heredity)
     assert (result.initial_error_df, result.updated_error_df) == (2, 4)
     assert result.active_main_effects == ["A", "B", "C", "E"]
+
+    # A number of the same analysis, by a path into its result: the pooled error Figure S3's stage 1 prints.
+    assert _omars_analysis(entry, {"options": heredity, "key": "updated_rmse"}) == pytest.approx(2.0208, abs=5e-5)
+    assert _omars_analysis(entry, {"options": heredity, "key": "updated_error_df"}) == 4
+    assert _omars_analysis(entry, {"options": heredity, "key": "main_effect_p_values.E"}) == pytest.approx(0.038224)
 
 
 def test_a_library_label_or_a_line_it_displays_is_compared_word_for_word():
