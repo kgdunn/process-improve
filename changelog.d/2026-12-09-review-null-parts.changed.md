@@ -1,1 +1,0 @@
-- The reviewer's trace (`python -m process_improve.review call`) now names a part of an `ok` output that is null with a note on why, such as `evaluate_design`'s `resolution` of a full factorial, among its `refused_parts`, so `stats` counts it (#1686). The review page lists `nonlinear_design` and `fit_nonlinear` with the other tools.

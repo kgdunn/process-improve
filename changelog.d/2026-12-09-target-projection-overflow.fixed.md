@@ -1,1 +1,0 @@
-- `target_projection` and `selectivity_ratio` on a model without an X scaler refuse scores that overflow the float range as infinite, not as having ~0 variance.
