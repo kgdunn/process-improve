@@ -23,6 +23,7 @@
 
 import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
+import { installFeedback } from "../feedback.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
@@ -305,7 +306,8 @@ const watching = [];
  * is ringed (PLACED) so that a reader sees where the tag led.
  */
 const FRAMED = "about:srcdoc";
-const PLACED = ":target { outline: 3px solid var(--accent); outline-offset: 4px; } [id] { scroll-margin-top: 16px; }";
+// The framed page ends as one of its sections does: the page's own section follows it, in the same sheet (review.css).
+const PLACED = ":target { outline: 3px solid var(--accent); outline-offset: 4px; } [id] { scroll-margin-top: 16px; } main { padding-bottom: 28px; }";
 
 function frameReview(html) {
   const frame = $("report");
@@ -1055,7 +1057,7 @@ async function carry(first, body = null) {
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback, at the top of this page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
   // What the wait for the model's answer says: what the relay says the model is writing, once it says so (`heard`).
@@ -1223,6 +1225,21 @@ async function start() {
   }
   resume(); // after the examples: a table's row names its tool in the words they hold
 }
+
+/** What is on show, in a word or two that hold nothing of a reader's report: the form, an example by its name, or a review of the reader's own. */
+const onShow = () => ($("shown").hidden ? "the form" : (state.example?.name ?? (own.kind === "table" ? "your table" : "your report")));
+
+// Feedback, from the button in the page's top line and from the review's ninth section: what the page adds names
+// the build and what is on show, and no word of a report. The reader sees the list, and the screenshot, before Send.
+installFeedback({
+  context: () => ({
+    commit: state.code?.commit ?? null,
+    tab: `Second opinion: ${onShow()}`,
+    browser: navigator.userAgent,
+    window: `${window.innerWidth} x ${window.innerHeight}`,
+  }),
+  shows: "your report and its review",
+});
 
 $("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
 $("copy-script").addEventListener("click", async () => {

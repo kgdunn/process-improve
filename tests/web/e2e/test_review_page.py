@@ -384,6 +384,50 @@ def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, exam
     assert page.asked == [], "a stored review is shown, not made again"
 
 
+def test_feedback_is_in_the_top_line_and_the_review_ends_with_a_section_that_opens_it(page, site) -> None:
+    posted: list[dict] = []
+
+    def relay(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        posted.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True, "reference": "FB-7K3Q2M", "receipt": False})
+
+    page.context.route(f"{site}api/feedback", relay)
+    listing = "document.querySelector('#feedback-sent').textContent.includes('Tab on show: Second opinion: {}')"
+    topic = "document.querySelector('#feedback-dialog input[name=topic]:checked').value"
+
+    top = page.evaluate("Array.from(document.querySelector('.site-top').children, (each) => each.className)")
+    assert top == ["about__back", "feedback-slot", "mode-switch"], "the way back, Feedback, the color mode"
+    page.click("#feedback")
+    page.wait_for_function(listing.format("the form"))
+    assert page.evaluate(topic) == "general"
+    assert page.text_content("#feedback-dialog [data-note='shows']").endswith("including your report and its review.")
+    assert not page.is_visible("#feedback-study"), "the page has no study to send"
+    page.click("#feedback-dialog .sheet__head [data-close]")
+
+    assert not page.is_visible("#say"), "no review is on show yet"
+    shown(page)
+    numbered = page.frame_locator("#report").locator("section > h2 > span").all_inner_texts()
+    assert numbered == [str(n) for n in range(1, 9)], "the eight sections of the framed review"
+    assert page.text_content("#say-title") == "9 Tell us what you think of this review", "and the page's, after them"
+    box = "document.querySelector('{}').getBoundingClientRect().toJSON()"
+    frame, said = (page.evaluate(box.format(each)) for each in ("#report", ".review__say"))
+    assert said["top"] == pytest.approx(frame["bottom"], abs=1), "in one sheet with the frame"
+    assert (said["left"], said["right"]) == (frame["left"], frame["right"])
+
+    page.click("#say")
+    page.wait_for_function(listing.format(EXAMPLE))
+    assert page.evaluate(topic) == "algorithm", 'the topic is "A result"'
+    page.wait_for_selector("#feedback-shot[src^='data:image/jpeg;base64,']")
+    page.fill("#feedback-message", "The review calls the centre runs a problem, and they are not one.")
+    page.click("#feedback-send")
+    page.wait_for_function("document.querySelector('#feedback-dialog [data-part=sent]').hidden === false")
+    [report] = posted
+    assert report["topic"] == "algorithm"
+    assert report["screenshot"].startswith("data:image/jpeg;base64,"), "a screenshot of the page, as the app sends"
+    assert report["context"]["tab"] == f"Second opinion: {EXAMPLE}", "which review, by its name"
+    assert set(report["context"]) <= {"commit", "tab", "browser", "window"}, "and no word of the report"
+
+
 def test_an_example_opens_from_its_address(page, site, stored) -> None:
     plan = stored["examples"][0]
     page.goto(f"{site}review/index.html#{plan['name']}")
@@ -827,7 +871,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.input_value("#code") == "", "a code is good for one review"
     told = "This report is kept under the name ([0-9a-f]{12}), with its calculations and its review. To have it "
     name = re.fullmatch(
-        told + "deleted, send us that name through Feedback on Factorial's start page.", said_kept(page)
+        told + "deleted, send us that name through Feedback, at the top of this page.", said_kept(page)
     )[1]
     page.click(f"#examples a[href='#{EXAMPLE}']")
     assert page.inner_text("#shown-title") == "Seal strength.md"
