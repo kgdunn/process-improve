@@ -160,6 +160,12 @@ def test_with_no_run_inside_the_windows_the_runs_go_where_they_are_likeliest_met
         assert run["why"] == "the windows are likeliest to be met there"
 
 
+def test_a_later_run_found_once_an_earlier_one_is_taken_inside_the_windows_says_so(bootstrap):
+    """In a batch, a run after one the model takes to be inside the windows has a gain, and is not the likeliest."""
+    words = bootstrap._suggested_why(gain=0.5, nearer=True, none_inside=True)
+    assert words == "it may do better than the runs above it"
+
+
 def test_the_runs_added_with_the_windows_are_the_runs_shown(api, two):
     windows = {"Cost": [None, 22]}
     found = api.ok("api_suggest_runs", {**two, "n_runs": 2, "windows": windows})
@@ -168,13 +174,25 @@ def test_the_runs_added_with_the_windows_are_the_runs_shown(api, two):
     assert sorted((run["T"], run["P"]) for run in added) == sorted(
         (run["settings"]["T"], run["settings"]["P"]) for run in found["runs"]
     )
-    assert any("inside their windows" in note for note in grown["facts"]["notes"])
+    assert any("the models put Cost inside the windows" in note for note in grown["facts"]["notes"])
+
+
+def test_one_run_added_is_named_alone_and_a_label_with_braces_is_kept(api, two):
+    responses = [TWO[0], {**TWO[1], "label": "Cost {per kg}"}]
+    spec = {**two["spec"], "responses": responses}
+    grown = api.ok(
+        "api_add_runs", {**two, "spec": spec, "kind": "suggested", "n_runs": 1, "windows": {"Cost": [None, 22]}}
+    )
+    first = len(two["rows"]) + 1
+    said = f"Run {first} is where a model of every run expected the most to gain, weighted by the chance"
+    assert any(note.startswith(said) and "Cost {per kg}" in note for note in grown["facts"]["notes"])
 
 
 def test_a_run_without_a_result_for_a_held_response_is_left_out(api, two):
     costs = [*two["more_responses"]["Cost"][:4], *([None] * (len(two["responses"]) - 4))]
     request = {**two, "more_responses": {"Cost": costs}, "windows": {"Cost": [None, 22]}}
-    assert "needs at least 5 runs with a result here; this study has 4" in api.error("api_suggest_runs", request)
+    refused = api.error("api_suggest_runs", request)
+    assert "needs at least 5 runs with a result for Yield and Cost; this study has 4" in refused
     assert api.ok("api_suggest_runs", {**request, "windows": {}})["held"] == [], "with no window, the cost is not read"
 
 

@@ -6,10 +6,13 @@ the runs where it expects the most to gain, each with why; another adds them to 
 
 from __future__ import annotations
 
-from tests.web.e2e._page import calls, last_reply, reveal, settled
-from tests.web.e2e.test_specification import studied, window
+from typing import Any
 
-__all__ = ["studied"]  # a fixture: a study of three responses, in Learn at the section of the windows
+import pytest
+
+from tests.web.e2e._page import calls, last_reply, practise, reveal, settled
+from tests.web.e2e.test_responses import three_responses
+from tests.web.e2e.test_specification import window
 
 PART = "#next-out .next__suggested"
 
@@ -56,20 +59,55 @@ def test_a_target_is_a_goal_runs_are_suggested_for_once_it_is_typed(page):
     assert (sent["goal"], sent["target"]) == ("target", 60)
 
 
-def test_a_window_typed_in_learn_holds_its_response_and_each_run_says_how_surely(studied):
-    page = studied
-    window(page, "Cost", "high", "62")
+@pytest.fixture
+def studied(fresh_page: Any) -> Any:  # noqa: ANN401 - a Playwright Page
+    """Return a study of three responses, its results simulated, in Learn at the section of the windows."""
+    three_responses(fresh_page)
+    practise(fresh_page)
+    reveal(fresh_page, "#window")
+    settled(fresh_page)
+    return fresh_page
+
+
+def suggest(page: Any) -> None:  # noqa: ANN401 - a Playwright Page
+    """Ask Next for runs from a model of every run, and wait for them to be listed."""
     reveal(page, "#next")
     page.click("#suggest-runs")
     page.wait_for_selector(f"{PART} tbody tr")
+
+
+def test_a_window_typed_in_learn_holds_its_response_and_each_run_says_how_surely(studied):
+    page = studied
+    window(page, "Cost", "high", "62")
+    suggest(page)
     assert calls(page, "api_suggest_runs")[-1]["payload"]["windows"] == {"Cost": [None, 62]}
     assert last_reply(page, "api_suggest_runs")["result"]["held"] == ["Cost"]
     heads = [head.strip() for head in page.locator(f"{PART} thead th").all_text_contents()]
-    assert heads[-2:] == ["Inside the windows", "Why here"]
+    assert heads[-2:] == ["Inside the windows, by the models", "Why here"]
     chances = page.locator(f"{PART} tbody tr td:nth-last-child(2)").all_text_contents()
     assert chances, "a chance for each run"
-    assert all(chance.endswith("%") and 0 <= int(chance[:-1]) <= 100 for chance in chances)
-    assert "The runs hold Cost inside the windows typed in Learn" in page.text_content(PART)
+    assert all(chance.endswith("%") for chance in chances)
+    said = page.text_content(PART)
+    assert "the models put Cost inside the windows typed in Learn" in said
+    assert "a single run scatters around them" in said
     page.click("#add-suggested")
     settled(page)
     assert calls(page, "api_add_runs")[-1]["payload"]["windows"] == {"Cost": [None, 62]}
+
+
+def test_a_window_typed_after_the_runs_are_suggested_takes_them_away(studied):
+    page = studied
+    window(page, "Cost", "high", "62")
+    suggest(page)
+    reveal(page, "#window")
+    window(page, "Cost", "high", "64")
+    page.wait_for_selector(f"{PART} tbody tr", state="detached")
+    assert page.locator("#add-suggested").count() == 0, "runs found for the old window are not added"
+
+
+def test_with_no_run_inside_the_windows_the_page_says_where_the_first_run_goes(studied):
+    page = studied
+    window(page, "Cost", "high", "1")
+    suggest(page)
+    assert last_reply(page, "api_suggest_runs")["result"]["best"] is None
+    assert "By the models, no run so far is inside the windows, so the first run goes where" in page.text_content(PART)
