@@ -11,6 +11,10 @@ out of the reader's file, here, so the file itself never leaves the device. ``ap
 one of the model's three calls with what the reviewer's command of the same name prints. ``api_study``
 makes the study that the review's link opens in Factorial.
 
+A table of runs needs no language model: fixed rules review it (``process_improve.review.rules``).
+``api_table`` reads the table a reader pasted or chose and guesses what each column is, ``api_rules_plan``
+lists the calls the rules need, and ``api_rules_review`` writes the review from what those calls gave.
+
 The recorder, the checker, the script builder and the page are the package's own reviewer
 (``process_improve.review``), which the wheel carries: a review is checked in the browser by the code
 that checks it anywhere else.
@@ -44,7 +48,7 @@ from xml.etree import ElementTree as ET
 from process_improve._extras import _MissingExtra
 from process_improve.review import calls as recorder
 from process_improve.review import link as review_link
-from process_improve.review import render, reproduce
+from process_improve.review import render, reproduce, rules
 from process_improve.review.schema import Review, checked, rating
 
 if TYPE_CHECKING:
@@ -503,6 +507,84 @@ def _study(request: dict) -> dict:
     return {"design": reply["result"], "responses": responses, "title": str(review["title"]), "said": said}
 
 
+# ---------------------------------------------------------------------------
+# A table of runs, reviewed by fixed rules: no language model reads anything
+# ---------------------------------------------------------------------------
+
+#: What a column of a reader's table can be to the rules; any other role the app's reader guesses is not used.
+ROLES = ("factor", "response", "block")
+
+
+def _app(fn: str, asked: dict) -> dict:
+    """Ask the designed-experiments page's own Python, and return its result; its refusal is the refusal here."""
+    if not _APP:
+        raise ValueError("The designed-experiments page's Python is not here to read the table.")
+    reply = json.loads(getattr(_APP[0], fn)(json.dumps(asked)))
+    if reply.get("needs"):  # what the worker installs, and then it asks again
+        raise ModuleNotFoundError(f"No module named {reply['needs']!r}", name=reply["needs"])
+    if not reply.get("ok"):
+        raise ValueError(reply.get("error"))
+    return reply["result"]
+
+
+#: Headings of a column that groups the runs, as a block does, in a table with no column headed as its block.
+_GROUPS = re.compile(r"(?i)^(day|batch|lot|shift|week|operator)s?$")
+
+
+def _role(column: dict, set_at: int) -> str:
+    """Guess what a column is to the rules, from what the app's reader took it to be. The reader corrects it.
+
+    The app's reader names a response in every table, as a study has one. A table of a plan has none: a response
+    at no more settings than a factor is set at (``set_at``) was named for want of one, and is a factor here.
+    """
+    if column["role"] == "response" and column["settings"] <= set_at:
+        return "factor"
+    return column["role"] if column["role"] in ROLES else "ignore"
+
+
+def _table(request: dict) -> dict:
+    asked = {key: request[key] for key in ("text", "xlsx_base64", "sheet") if isinstance(request.get(key), str)}
+    read = _app("api_read_table", asked)
+    # the most settings a factor of this table is set at; a column at more than a few was measured
+    factors = [column["settings"] for column in read["columns"] if column["role"] == "factor"]
+    set_at = min(max(factors, default=0), _APP[0].FEW_SETTINGS)
+    columns = [
+        {
+            "name": column["label"] or column["heading"],
+            "units": column["units"],
+            "role": _role(column, set_at),
+            "kind": column["kind"],
+            "settings": column["settings"],
+        }
+        for column in read["columns"]
+    ]
+    groups = [column for column in columns if column["role"] == "factor" and _GROUPS.match(column["name"])]
+    if groups and not any(column["role"] == "block" for column in columns):
+        groups[0]["role"] = "block"
+    return {"columns": columns, "rows": read["rows"], "sheets": read["sheets"], "sheet": read["sheet"]}
+
+
+def _trace(request: dict) -> tuple[dict, dict]:
+    """Return the table the reader confirmed and the calls made for it so far, by their ids."""
+    table, made = request["table"], request.get("calls", [])
+    if not isinstance(table, dict) or not isinstance(made, list) or len(made) > MAX_CALLS:
+        raise TypeError(f"A review by rule takes a table, and at most {MAX_CALLS} calls.")
+    return table, {call["id"]: call for call in made}
+
+
+def _rules_plan(request: dict) -> dict:
+    table, trace = _trace(request)
+    return {"calls": rules.plan(rules.read(table), trace)}
+
+
+def _rules_review(request: dict) -> dict:
+    table, trace = _trace(request)
+    report = request.get("report") or ""
+    if not isinstance(report, str) or len(report) > CHARACTERS:
+        raise TypeError(f"A report is text, of at most {CHARACTERS} characters.")
+    return {"review": _clean(rules.write(table, trace, report)), "document": rules.document_of(table, report)}
+
+
 def api_tools(payload: str) -> str:
     """Return every tool the registry holds, with the short line the table shows for it."""
     return _reply(_tools, payload)
@@ -547,3 +629,31 @@ def api_study(payload: str) -> str:
     in the review, or runs the app does not take, ``design`` is null and ``said`` is the reason.
     """
     return _reply(_study, payload)
+
+
+def api_table(payload: str) -> str:
+    """Read a table of runs, pasted as ``text`` or a workbook as ``xlsx_base64``, and guess what each column is.
+
+    The designed-experiments page's own Python reads it, as it reads a table a reader brings to a study. Each
+    column comes back with its ``name``, its ``units`` and a guessed ``role``, which the reader corrects: a
+    factor, a response, the block, or ``ignore``.
+    """
+    return _reply(_table, payload)
+
+
+def api_rules_plan(payload: str) -> str:
+    """List the calls the rules need for a ``table``, each ``{id, tool, input, why}``, given the ``calls`` made so far.
+
+    What a call gave can ask for one more: a fit with a run far out of line is made again without that run. The
+    page asks again after it made the calls, until the list holds no call it has not made.
+    """
+    return _reply(_rules_plan, payload)
+
+
+def api_rules_review(payload: str) -> str:
+    """Write the review of a ``table`` from the ``calls`` made for it, and return it with the text it quotes.
+
+    ``report`` is the text of a report on the same runs, if the reader gave one: each of its numbers that the
+    rules can place is compared with what the calls gave. The ``document`` is the table as text, then the report.
+    """
+    return _reply(_rules_review, payload)

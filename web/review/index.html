@@ -31,7 +31,8 @@
 <main class="review">
   <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
   <h1>Second opinion</h1>
-  <p class="review__lede">Send in a report of a designed experiment and get a second opinion on it.</p>
+  <p class="review__lede">Paste the runs of a designed experiment, or send in a report of one, and get a second
+    opinion on it.</p>
   <!-- What a review checks, and what happens when one is asked for: two lists, each under its title, side by
        side, and one under the other on a narrow screen (review.css). -->
   <div class="review__points">
@@ -52,6 +53,7 @@
         <li>Open-source tools do every calculation.</li>
         <li>You can watch each one run.</li>
         <li>The tools and the check run in your web browser.</li>
+        <li>A table of runs needs no language model: fixed rules review it.</li>
       </ul>
     </div>
   </div>
@@ -75,6 +77,52 @@
   </noscript>
 
   <div class="review__ways">
+    <div class="review__main">
+    <!-- A table of runs is reviewed by fixed rules, on the device: the form needs no relay, so it is always on.
+         Its second and third steps wait until the table is read (app.js). -->
+    <section class="review__runs" aria-labelledby="runs-title">
+      <h2 id="runs-title">Your runs</h2>
+      <p>The table of an experiment's runs, <strong>pasted</strong> from a spreadsheet, or in a
+        <strong>.csv</strong> or <strong>.xlsx</strong> file. Fixed rules review it: no language model, no email
+        address, no cost. The table stays on your device.</p>
+      <form id="runs" class="review__form" novalidate>
+        <ol class="review__how">
+          <li>
+            <label for="runs-text">Your table, with its headings in the first row</label>
+            <textarea id="runs-text" rows="6" spellcheck="false" autocomplete="off" aria-describedby="runs-hint runs-said"></textarea>
+            <span class="hint" id="runs-hint">Copy the cells in your spreadsheet and paste them here: a row for each
+              run, a column for each factor, and a column for each result if the runs are done.</span>
+            <button type="button" id="read-runs">Read the table</button>
+            <label for="runs-file" class="review__or">Or choose its file</label>
+            <input type="file" id="runs-file" accept=".csv,.tsv,.txt,.xlsx" aria-describedby="runs-said">
+            <span class="hint review__said" id="runs-said" role="status"></span>
+          </li>
+          <li id="runs-columns" hidden>
+            <span class="review__label" id="columns-title">What each column is</span>
+            <table class="review__columns" aria-labelledby="columns-title">
+              <thead><tr><th scope="col">Column, and its first values</th><th scope="col">What it is</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <span class="hint">These are guesses: change any that is wrong. A factor is what you set, a result is
+              what you measured, and the block is what groups the runs, such as the day.</span>
+            <label for="runs-ordered" class="review__tick"><input type="checkbox" id="runs-ordered" aria-describedby="ordered-hint">
+              The rows are in the order the runs were made</label>
+            <span class="hint" id="ordered-hint">Ticked, the review checks whether a drift over time could pass for
+              the effect of a factor.</span>
+          </li>
+          <li id="runs-report-step" hidden>
+            <label for="runs-report">A report on these runs, if you have one</label>
+            <input type="file" id="runs-report" accept=".docx,.pdf,.xlsx,.txt,.md,.csv" aria-describedby="runs-report-hint report-said">
+            <span class="hint" id="runs-report-hint">Its text is read on your device and goes nowhere. Each effect and
+              coefficient it prints in a table or a sentence is compared with what the tools compute.</span>
+            <span class="hint review__said" id="report-said" role="status"></span>
+          </li>
+        </ol>
+        <button type="submit" class="primary" id="review-runs" hidden>Review my runs</button>
+        <span class="hint review__said" id="runs-own-said" role="status"></span>
+      </form>
+    </section>
+
     <section class="review__own" aria-labelledby="own-title">
       <h2 id="own-title">Your report</h2>
       <p>A plan, a set of results or a finished analysis, as a <strong>Word document</strong>, a
@@ -123,6 +171,7 @@
         </fieldset>
       </form>
     </section>
+    </div>
 
     <div class="review__side">
       <section class="review__aside" id="examples-section" aria-labelledby="examples-title">
@@ -146,7 +195,7 @@
 
     <h3><span class="review__number">1</span> The report</h3>
     <details class="review__document">
-      <summary>Read the report</summary>
+      <summary id="document-open">Read the report</summary>
       <pre id="document" tabindex="0"></pre>
       <div id="document-read" class="review__read" tabindex="0" hidden></div>
     </details>

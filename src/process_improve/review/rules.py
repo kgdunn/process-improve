@@ -845,6 +845,11 @@ def text_of(table: dict[str, Any]) -> str:
     return "\n".join(["\t".join(columns), *rows])
 
 
+def document_of(table: dict[str, Any], report: str = "") -> str:
+    """Return the text a review by rule quotes, which the checker holds it to: the table, then the report."""
+    return f"{text_of(table)}\n\n{report}" if report else text_of(table)
+
+
 def _cell(cell: object) -> float | str:
     """Return a cell as a review holds it: a number, or a text that is not empty."""
     if isinstance(cell, int | float) and not isinstance(cell, bool):
@@ -923,9 +928,10 @@ def _findings(
     return [{"id": f"F{at}"} | found for at, found in enumerate(findings, 1)], steps[:12]
 
 
-def write(table: dict[str, Any], trace: Trace, document: str = "") -> dict[str, Any]:
-    """Write the review of a table from what its calls gave. ``document`` is a report whose numbers to compare."""
+def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, Any]:
+    """Write the review of a table from what its calls gave. ``report`` is a report whose numbers to compare."""
     runs = read(table)
+    document = document_of(table, report) if report else ""
     asked = _asked(runs, trace)
     design = _ok(trace.get("T1"))
     order = next((ask.id for ask in asked[1:] if ask.tool == "evaluate_design"), "")
@@ -957,11 +963,10 @@ def write(table: dict[str, Any], trace: Trace, document: str = "") -> dict[str, 
         )
     findings, steps = _findings(checks, differ)
     count = Counter(check["status"] for check in checks)
-    summary = "Written by fixed rules from what the tools computed: no language model read this. Of the 13 checks, "
-    summary += (
-        f"{count['ok']} found nothing wrong, {count['concern']} raise a concern, {count['problem']} found a problem, "
-    )
-    summary += f"and {count['cannot_tell']} need a reader."
+    summary = "Written by fixed rules from what the tools computed: no language model read this. "
+    summary += f"Of the {len(checks)} checks: nothing wrong in {count['ok']}, a concern in {count['concern']}, "
+    summary += f"a problem in {count['problem']}, {count['cannot_tell']} left to a reader, "
+    summary += f"{count['not_applicable']} not applicable."
     summary += f" {len(made) - len(differ)} number(s) of the document were reproduced." if document else ""
     state = "analysis_done" if made else "data_no_analysis" if fits else "plan_only"
     return {
@@ -978,14 +983,13 @@ def write(table: dict[str, Any], trace: Trace, document: str = "") -> dict[str, 
     }
 
 
-def by_rule(table: dict[str, Any], document: str = "") -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def by_rule(table: dict[str, Any], report: str = "") -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Make every call the rules ask for, and write the review: (review, the trace's lines)."""
     runs = read(table)
     trace: Trace = {}
     while new := [each for each in plan(runs, trace) if each["id"] not in trace]:  # a result can ask for another call
         trace |= {each["id"]: calls.run(each["tool"], each["input"], each["id"]) for each in new}
-    whole = f"{text_of(table)}\n\n{document}" if document else ""
-    return write(table, trace, whole), list(trace.values())
+    return write(table, trace, report), list(trace.values())
 
 
 def main(argv: list[str]) -> int:

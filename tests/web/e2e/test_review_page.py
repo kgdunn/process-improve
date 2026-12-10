@@ -1,7 +1,8 @@
 """The review page in Chromium, its Python answered natively by ``web/review/bootstrap.py``.
 
-The page opens on the way to send in a report of your own, which is off until the review relay says it takes
-reports. At its side, small, are three stored examples and the way to run the reviewer on a computer of your own.
+The page opens on two ways to a second opinion: a table of runs of your own, which fixed rules review on the
+device with no language model, and a report of your own, which is off until the review relay says it takes
+reports. At their side, small, are three stored examples and the way to run the reviewer on a computer of your own.
 An example opens as it was stored: its report, the record of its tool calls and its review, with no Python started.
 A reader can then run the calculations again. The table shows each tool call while it happens: every row waits in
 grey when the calls are known from the start, turns to the page's own ink as its tool runs, and ends with the time
@@ -163,9 +164,11 @@ def ink(page: Any, token: str) -> str:  # noqa: ANN401
     )
 
 
-def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(page, stored) -> None:
-    assert page.evaluate("Array.from(document.querySelectorAll('h2'), (h) => h.textContent)")[0] == "Your report"
-    own, side = page.locator(".review__own").bounding_box(), page.locator(".review__side").bounding_box()
+def test_the_page_opens_on_runs_and_a_report_of_your_own_with_the_examples_at_their_side(page, stored) -> None:
+    titles = page.evaluate("Array.from(document.querySelectorAll('h2'), (h) => h.textContent)")
+    assert titles[:2] == ["Your runs", "Your report"], "what costs nothing and waits for nobody comes first"
+    runs, own, side = (page.locator(f".review__{part}").bounding_box() for part in ("runs", "own", "side"))
+    assert runs["y"] + runs["height"] <= own["y"], "a report of your own under your runs"
     assert own["x"] + own["width"] <= side["x"], "the examples are at the side"
     assert own["width"] > 1.5 * side["width"], "a report of your own takes the room"
     assert all(kind in page.inner_text(".review__own") for kind in ("Word document", "PDF", "Excel workbook"))
@@ -464,8 +467,9 @@ def test_a_call_that_does_not_end_well_says_how_it_ended(page) -> None:
 
 def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
     page.set_viewport_size({"width": 360, "height": 780})
-    own, side = page.locator(".review__own").bounding_box(), page.locator(".review__side").bounding_box()
-    assert own["y"] + own["height"] <= side["y"], "a report of your own first, then the examples under it"
+    runs, own, side = (page.locator(f".review__{part}").bounding_box() for part in ("runs", "own", "side"))
+    assert runs["y"] + runs["height"] <= own["y"], "your runs first, then a report of your own"
+    assert own["y"] + own["height"] <= side["y"], "then the examples under them"
     shown(page)
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     assert page.evaluate("getComputedStyle(document.querySelector('#steps tbody tr')).display") == "grid"
@@ -489,6 +493,7 @@ def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a
         "Open-source tools do every calculation.",
         "You can watch each one run.",
         "The tools and the check run in your web browser.",
+        "A table of runs needs no language model: fixed rules review it.",
     ]
 
     def side_by_side(width: int) -> bool:
@@ -1580,3 +1585,146 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+
+
+# --------------------------------------------------------------------------- a table of runs, reviewed by fixed rules
+
+
+def pasted(example: dict) -> str:
+    """Return an example's table of runs as a spreadsheet's cells are pasted: a tab between cells, a line a row."""
+    data = example["review"]["reading"]["datasets"][0]
+    return "\n".join("\t".join(str(cell) for cell in row) for row in [data["columns"], *data["rows"]])
+
+
+def roles(page: Any) -> list[str]:  # noqa: ANN401
+    """Return what the form says each column is."""
+    return page.evaluate("Array.from(document.querySelectorAll('#runs-columns select'), (each) => each.value)")
+
+
+def read_runs(page: Any, text: str) -> None:  # noqa: ANN401
+    """Paste a table, have it read, and wait until its columns are on show."""
+    page.fill("#runs-text", text)
+    page.click("#read-runs")
+    page.wait_for_selector("#runs-columns:not([hidden])")
+
+
+INSIDE = "document.getElementById('report').contentDocument.body.innerText"
+
+
+@pytest.mark.slow
+def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(page, glue, app, example) -> None:
+    glue.designs_from(app)
+    to_relay: list[str] = []
+    page.on("request", lambda request: to_relay.append(request.url) if RELAY.search(request.url) else None)
+    assert page.evaluate("Array.from(document.querySelectorAll('h2'), (h) => h.textContent)")[:2] == [
+        "Your runs",
+        "Your report",
+    ]
+    assert "no language model, no email address, no cost" in page.inner_text(".review__runs")
+    assert page.is_enabled("#runs-text"), "this form needs no relay, so it is on while a report's form is off"
+    assert all(page.is_hidden(part) for part in ("#runs-columns", "#runs-report-step", "#review-runs"))
+
+    page.click("#read-runs")
+    assert page.inner_text("#runs-said") == "Paste your table first, or choose a file."
+    assert "todo" in page.get_attribute("#runs-said", "class"), "a step to take, not a failure"
+
+    read_runs(page, pasted(example))
+    assert page.inner_text("#runs-said") == "12 rows and 5 columns were read. Check what each column is, below."
+    assert roles(page) == ["ignore", "factor", "factor", "factor", "response"], "the page's guess, to correct"
+    listed = page.locator("#runs-columns tbody th").all_inner_texts()
+    assert listed[1].split("\n") == ["Temperature", "140, 160, 150"], "a column is known by its first values"
+    assert page.get_attribute("#runs-columns select >> nth=1", "aria-label") == "What the column Temperature is"
+    assert not page.is_checked("#runs-ordered"), "the order of the runs is the reader's to say"
+
+    page.check("#runs-ordered")
+    page.click("#review-runs")
+    finished(page)
+    assert page.inner_text("#shown-title") == "Your table of runs"
+    assert page.inner_text("#shown-kind").startswith("Your table of runs, as the rules read it. No language model")
+    made = page.evaluate(ROWS)
+    assert [(row["id"], row["state"]) for row in made] == [("T1", "ok"), ("T2", "ok"), ("T3", "ok")]
+    reasons = page.locator("#steps .steps__why").all_inner_texts()
+    assert len(reasons) == 3, "each row says why the rules ask for its calculation"
+    assert all(reason for reason in reasons)
+    asked = [fn for fn in page.asked if fn != "api_tools"]
+    assert asked[0] == "api_table"
+    assert asked.count("api_call") == 3
+    assert asked[-3:] == ["api_rules_review", "api_study", "api_report"]
+    assert "api_answer" not in asked, "no language model asked for anything"
+    assert to_relay == [], "and nothing was sent to the relay"
+
+    review = page.evaluate(INSIDE)
+    assert "Written by fixed rules from what the tools computed: no language model read this." in review
+    assert "0.87" in review, "the runs were made in an order that follows a factor"
+    assert page.locator("#document-read table tbody tr").count() == 12, "the table that was reviewed is on show"
+    assert page.is_hidden("#document")
+    assert page.is_visible("#open-study"), "its runs open in Factorial"
+    assert page.is_enabled("#review-runs"), "the form is on again"
+    assert page.inner_text("#runs-own-said") == ""
+
+
+@pytest.mark.slow
+def test_a_table_s_columns_are_the_reader_s_to_name_and_a_file_gives_the_review_its_title(
+    page, glue, app, stored
+) -> None:
+    glue.designs_from(app)
+    cover = next(each for each in stored["examples"] if each["name"] == "moulded-cover")
+    file = {"name": "Moulded cover.csv", "mimeType": "text/csv", "buffer": pasted(cover).replace("\t", ",").encode()}
+    page.set_input_files("#runs-file", file)
+    page.wait_for_selector("#runs-columns:not([hidden])")
+    assert roles(page) == ["ignore", "block", "factor", "factor", "factor", "response"], "the day groups the runs"
+
+    for at in (2, 3, 4):
+        page.select_option(f"#runs-columns select >> nth={at}", "ignore")
+    page.click("#review-runs")
+    assert page.inner_text("#runs-own-said") == "Name one column or more as a factor."
+    assert "todo" in page.get_attribute("#runs-own-said", "class")
+    assert page.is_hidden("#shown"), "nothing runs until the table can be reviewed"
+
+    for at in (2, 3, 4):
+        page.select_option(f"#runs-columns select >> nth={at}", "factor")
+    page.check("#runs-ordered")
+    page.click("#review-runs")
+    finished(page)
+    assert page.inner_text("#shown-title") == "Moulded cover"
+    made = page.evaluate(ROWS)
+    assert [row["id"] for row in made] == ["T1", "T2", "T3", "T4"], "what a fit gave asked for one more"
+    assert "Without row 7" in page.evaluate(INSIDE)
+
+
+@pytest.mark.slow
+def test_a_report_given_with_a_table_has_its_numbers_compared(page, glue, app, example) -> None:
+    glue.designs_from(app)
+    read_runs(page, pasted(example))
+    report = {"name": "Seal strength.md", "mimeType": "text/markdown", "buffer": example["document"].encode()}
+    page.set_input_files("#runs-report", report)
+    page.wait_for_function("document.getElementById('report-said').textContent.includes('characters were read')")
+    page.check("#runs-ordered")
+    page.click("#review-runs")
+    finished(page)
+    review = page.evaluate(INSIDE)
+    assert "number(s) of the document were reproduced" in review
+    assert "6.60" in review, "the effect the report misprints is found"
+    drawn = page.text_content("#document-read")  # folded away under "Read the report", so it has no drawn text
+    assert "Find the sealing conditions" in drawn, "the report is on show under the table it was compared with"
+    assert page.locator("#document-read table").count() == 1, "and the table is drawn as a table"
+
+
+def test_a_table_that_cannot_be_read_or_reviewed_says_what_to_change(page, glue, app) -> None:
+    glue.designs_from(app)
+    page.fill("#runs-text", "only one line")
+    page.click("#read-runs")
+    page.wait_for_function(
+        "document.getElementById('runs-said').textContent !== '' && !document.getElementById('read-runs').disabled"
+    )
+    assert "todo" in page.get_attribute("#runs-said", "class")
+    assert page.is_hidden("#runs-columns")
+
+    read_runs(page, "A\tB\tY\n1\t1\t5.1\n2\t2\t6.3")
+    page.click("#review-runs")
+    page.wait_for_selector("#faults:not([hidden])")
+    assert page.locator("#faults li").all_inner_texts() == [
+        "A table needs three runs or more, and a factor with two settings or more.",
+        "Change what each column is, in the form above, and review the runs again.",
+    ]
+    assert page.is_enabled("#review-runs")

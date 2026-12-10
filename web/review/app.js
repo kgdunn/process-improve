@@ -8,6 +8,10 @@
 // review is drawn here once it passes the checker, with the Python code that reproduces it and a link that opens
 // its runs in Factorial. The form is off until the relay says it takes reports.
 //
+// A table of runs of the reader's own needs no language model and no relay: fixed rules review it (table.js, and
+// process_improve.review.rules in the worker). The reader pastes the table or chooses its file, corrects what the
+// page guessed each column to be, and every calculation the rules ask for runs here as a row of the same table.
+//
 // An example is a made-up report, the review of it and the record of the review's tool calls, all made before and
 // written beside the page by the build (examples.json). Opening one draws all three from that file: no language
 // model reads the report again, and Python does not start. A reader can then run the calculations again in this
@@ -21,6 +25,7 @@ import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
+import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -394,6 +399,7 @@ function show(example) {
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
+  $("document-open").textContent = "Read the report";
   showReport(example.document, true);
   $("kept").hidden = true;
   $("status").hidden = true;
@@ -608,14 +614,19 @@ function showReport(text, written, shape = "") {
   [plain.hidden, read.hidden] = [Boolean(written), !written];
 }
 
-/** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
-function showOwn() {
+/**
+ * Put what the reader gave on show, and a table with no row yet: the report (`own`) as the reviewer skill reads
+ * its text, or a table of runs, {name, kind: "table", text, shape}, as the rules read it.
+ */
+function showOwn(given = own) {
   Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
-  $("shown-title").textContent = own.name;
-  $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
-  showReport(own.text, /\.md$/i.test(own.name), own.kind === "text" ? "" : own.shape);
+  $("shown-title").textContent = given.name;
+  const report = `Your report: the text of ${READ_FROM[given.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
+  $("shown-kind").textContent = given.kind === "table" ? "Your table of runs, as the rules read it. No language model reads it, and it stays on your device." : report;
+  $("document-open").textContent = given.kind === "table" ? "See the table" : "Read the report";
+  showReport(given.text, /\.md$/i.test(given.name), given.kind === "text" ? "" : given.shape);
   $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
@@ -695,10 +706,13 @@ async function answerHere({ name, input }) {
   }
 }
 
-/** Draw the review that passed: its page, the Python code, the calls, and the link that opens its runs in Factorial. */
-async function drawOwn() {
+/**
+ * Draw the review that passed: its page, the Python code, the calls, and the link that opens its runs in Factorial.
+ * It is the review of the reader's report, with the text it quotes, unless another is given.
+ */
+async function drawOwn(review = own.review, text = own.text) {
   status("Drawing the review...");
-  const asked = { review: own.review, calls: state.calls };
+  const asked = { review, calls: state.calls };
   const study = await call("api_study", asked).catch((err) => ({ design: null, said: err.message }));
   const opens = { link: null, said: study.said, why: study.said };
   try {
@@ -706,7 +720,122 @@ async function drawOwn() {
   } catch (err) {
     opens.why = err.message;
   }
-  ready(await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said }), opens);
+  ready(await call("api_report", { ...asked, document: text, link: opens.link, said: opens.said }), opens);
+}
+
+// ---------------------------------------------------------------------------
+// A table of runs of the reader's own: fixed rules review it, and no language model reads anything
+// ---------------------------------------------------------------------------
+
+/** The reader's table as Python read it, the title of its review, and the text of a report on the same runs. */
+const runs = { read: null, title: "", report: "" };
+
+/**
+ * One row of the form for each column: its name over its first values, which the reader knows it by, and what it
+ * is, which the reader corrects.
+ */
+function drawColumns() {
+  const rows = runs.read.columns.map((column, at) => {
+    const choice = document.createElement("select");
+    choice.setAttribute("aria-label", `What the column ${column.name} is`);
+    choice.append(...Object.entries(ROLES).map(([role, words]) => new Option(words, role, role === column.role, role === column.role)));
+    const [row, name, last] = [document.createElement("tr"), Object.assign(worded("th", named(column)), { scope: "row" }), document.createElement("td")];
+    name.append(worded("span", sample(runs.read.rows, at), "hint"));
+    last.append(choice);
+    row.append(name, last);
+    return row;
+  });
+  $("runs-columns").querySelector("tbody").replaceChildren(...rows);
+  for (const id of ["runs-columns", "runs-report-step", "review-runs"]) $(id).hidden = false;
+}
+
+/** Read the table the reader pasted, or the `file` the reader chose, in this browser's Python, and show its columns. */
+async function readRuns(file = null) {
+  const text = $("runs-text").value;
+  if (!file && !text.trim()) return tell("runs-said", "Paste your table first, or choose a file.", "todo");
+  if (file && file.size > MAX_FILE) return tell("runs-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a table may be.`, "todo");
+  $("read-runs").disabled = true;
+  tell("runs-said", "Reading the table. Python starts first, which takes about a minute the first time.");
+  try {
+    const given = file && (WORKBOOK.test(file.name) ? { xlsx_base64: await base64(file) } : { text: await file.text() });
+    Object.assign(runs, { read: await call("api_table", given || { text }), title: file ? titled(file.name) : "" });
+    tell("runs-said", summary(runs.read));
+    drawColumns();
+  } catch (err) {
+    tell("runs-said", sentence(err.message), err.failed ? "error" : "todo");
+  }
+  $("read-runs").disabled = false;
+}
+
+/** Take the text out of a report on the same runs, here: its numbers are compared with what the tools compute. */
+async function readReport() {
+  const file = $("runs-report").files[0];
+  runs.report = "";
+  if (!file) return tell("report-said", "");
+  if (file.size > MAX_FILE) return tell("report-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
+  tell("report-said", `Reading ${file.name}...`);
+  try {
+    const read = await call("api_read", { name: file.name, data: await base64(file) });
+    if ($("runs-report").files[0] !== file) return; // another file was chosen meanwhile: its own reading says the rest
+    runs.report = read.text;
+    tell("report-said", `${read.characters.toLocaleString("en")} characters were read. The review compares its numbers with what the tools compute.`);
+  } catch (err) {
+    if ($("runs-report").files[0] === file) tell("report-said", sentence(err.message), err.failed ? "error" : "todo");
+  }
+}
+
+/**
+ * Review a table by the rules. Python lists the calls the rules need, each with its reason, and each runs here as a
+ * row of the table. What a call gave can ask for one more (a fit again, without a run far out of line), so the list
+ * is asked for again until it holds no call that is not made. The review is then written from what the calls gave,
+ * and checked and drawn as any other.
+ */
+async function byRule(table) {
+  const plan = async () => (await call("api_rules_plan", { table, calls: state.calls })).calls;
+  let next = await plan();
+  state.rows = planned(next, state.about);
+  while (next.length) {
+    for (const each of next) {
+      state.rows = started(state.rows, each, state.about, new Date());
+      draw();
+      status("Running a calculation the rules ask for, on this device...");
+      const { call: record } = await call("api_call", asked(each));
+      state.calls.push(record);
+      state.rows = ended(state.rows, record);
+      draw();
+    }
+    next = unmade(await plan(), state.calls);
+  }
+  status("Writing the review from these results...");
+  const { review, document: quoted } = await call("api_rules_review", { table, calls: state.calls, report: runs.report });
+  showReport(quoted, false, shapeOf(quoted, table.rows.length)); // with the report whose numbers were compared
+  await drawOwn(review, quoted);
+}
+
+/** Review the reader's table as its columns are named in the form: on this device, from its first call to its page. */
+async function reviewRuns(event) {
+  event.preventDefault();
+  if (own.running) return tell("runs-own-said", "A review is being made. Wait until it ends, or stop it.", "todo");
+  const roles = Array.from($("runs-columns").querySelectorAll("select"), (each) => each.value);
+  if (missing(roles)) return tell("runs-own-said", missing(roles), "todo");
+  const table = confirmed(runs.read, roles, $("runs-ordered").checked, runs.title);
+  const text = asText(table);
+  own.running = true;
+  $("review-runs").disabled = true;
+  tell("runs-own-said", 'The review is running: watch it under "The calculations", below.');
+  showOwn({ name: runs.title || "Your table of runs", kind: "table", text, shape: shapeOf(text, table.rows.length) });
+  $("shown-title").focus({ preventScroll: true });
+  status("Asking the rules which calculations this table needs...");
+  $("steps-title").scrollIntoView(); // the form is above, and the review is made here
+  try {
+    await byRule(table);
+    tell("runs-own-said", "");
+  } catch (err) {
+    tell("runs-own-said", "");
+    showFaults(sentence(err.message), err.failed ? "" : "Change what each column is, in the form above, and review the runs again.");
+  }
+  own.running = false;
+  $("review-runs").disabled = false;
 }
 
 /**
@@ -1038,6 +1167,10 @@ $("copy-script").addEventListener("click", async () => {
   $("copied").textContent = "Copied.";
 });
 $("own").addEventListener("submit", review);
+$("runs").addEventListener("submit", reviewRuns);
+$("read-runs").addEventListener("click", () => readRuns());
+$("runs-file").addEventListener("change", () => readRuns($("runs-file").files[0] ?? null));
+$("runs-report").addEventListener("change", readReport);
 $("file").addEventListener("change", chosen);
 $("send-code").addEventListener("click", sendCode);
 window.addEventListener("hashchange", route);
@@ -1054,7 +1187,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 // For the browser tests, and for a reviewer that gives its calls one at a time: the page's state, and its runner.
-window.__review = { state, run, own };
+window.__review = { state, run, own, runs };
 
 start();
 openDoor();

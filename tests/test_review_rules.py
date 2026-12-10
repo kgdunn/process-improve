@@ -37,7 +37,7 @@ def made(example: str, document: str = "") -> tuple[dict[str, Any], dict[str, di
     """Return the review the rules write of an example, the records of its calls by id, and the text it quotes."""
     table = table_of(example)
     review, records = rules.by_rule(table, document)
-    whole = f"{rules.text_of(table)}\n\n{document}" if document else rules.text_of(table)
+    whole = rules.document_of(table, document)
     return review, {record["id"]: record for record in records}, whole
 
 

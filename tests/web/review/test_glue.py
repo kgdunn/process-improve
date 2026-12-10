@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from process_improve._extras import _MissingExtra
-from process_improve.review import brief, schema
+from process_improve.review import brief, rules, schema
 from process_improve.review import link as review_link
 from tests.web._support import WEB, load_module
 
@@ -591,3 +591,151 @@ def test_a_review_with_no_runs_or_with_runs_the_app_refuses_has_no_study(
     assert refused["ok"]
     assert refused["design"] is None
     assert refused["said"].startswith(f"{review_link.REFUSED}: ")
+
+
+# --------------------------------------------------------------------------- a table of runs, reviewed by fixed rules
+
+
+def pasted(example: dict) -> str:
+    """Return an example's table of runs as a spreadsheet's cells are pasted: a tab between cells, a line a row."""
+    data = example["review"]["reading"]["datasets"][0]
+    return "\n".join("\t".join(str(cell) for cell in row) for row in [data["columns"], *data["rows"]])
+
+
+#: What the page's reader takes each column of an example's table to be, before the reader corrects it.
+GUESSED = {
+    "seal-strength": ["ignore", "factor", "factor", "factor", "response"],
+    "moulded-cover": ["ignore", "block", "factor", "factor", "factor", "response"],  # the day groups the runs
+    "milk-powder": ["ignore", "factor", "factor", "factor", "factor", "factor"],  # a plan: it holds no result
+}
+
+
+def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
+    glue: ModuleType, app: ModuleType, stored: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(glue, "_APP", [])
+    absent = ask(glue, "api_table", {"text": "A\tY\n1\t2\n"})
+    assert not absent["ok"]
+    assert absent["error"] == "The designed-experiments page's Python is not here to read the table."
+
+    glue.designs_from(app)
+    for example in stored["examples"]:
+        read = ask(glue, "api_table", {"text": pasted(example)})
+        assert read["ok"], read.get("error")
+        assert [column["role"] for column in read["columns"]] == GUESSED[example["name"]], example["name"]
+        assert read["rows"] == example["review"]["reading"]["datasets"][0]["rows"]
+        assert set(read["columns"][0]) == {"name", "units", "role", "kind", "settings"}
+
+    text = "Temperature (°C),Whole plot,Yield [%]\n140,1,51.2\n160,1,60.5\n140,2,50.9\n"
+    headed = ask(glue, "api_table", {"text": text})
+    assert [(c["name"], c["units"], c["role"]) for c in headed["columns"]] == [
+        ("Temperature", "°C", "factor"),
+        ("Whole plot", "", "ignore"),  # the rules know no split plot: the reader is not offered one
+        ("Yield", "%", "response"),
+    ]
+    refused = ask(glue, "api_table", {"text": "   "})
+    assert not refused["ok"]
+    assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."
+
+
+def test_a_workbook_s_table_is_read_and_what_reads_it_is_asked_for_when_it_is_not_there(
+    glue: ModuleType, app: ModuleType, monkeypatch
+) -> None:
+    glue.designs_from(app)
+    read = ask(glue, "api_table", {"xlsx_base64": base64.b64encode(workbook()).decode()})
+    assert read["ok"], read.get("error")
+    assert read["sheets"]
+    assert read["sheet"] == read["sheets"][0]
+    assert len(read["rows"][0]) == len(read["columns"])
+
+    monkeypatch.setattr(app, "api_read_table", lambda _: json.dumps({"ok": False, "needs": "openpyxl"}))
+    asked_again = ask(glue, "api_table", {"xlsx_base64": "AAAA"})
+    assert asked_again == {"needs": "openpyxl"}, "the worker installs it, and asks again"
+
+
+#: A table small enough to write out: a 2^2 factorial with a centre run, and its result.
+SMALL = {
+    "columns": [{"name": "A", "role": "factor"}, {"name": "B", "role": "factor"}, {"name": "Y", "role": "response"}],
+    "rows": [[1, 1, 5.1], [2, 1, 6.3], [1, 2, 5.6], [2, 2, 7.2], [1.5, 1.5, 6.0]],
+}
+
+
+def by_rule(glue: ModuleType, table: dict, report: str = "") -> tuple[dict, list[dict]]:
+    """Review a table as the page does: ask for the plan, make its calls, and ask again until it holds no new call."""
+    made: list[dict] = []
+    while True:
+        plan = ask(glue, "api_rules_plan", {"table": table, "calls": made})
+        assert plan["ok"], plan.get("error")
+        new = [call for call in plan["calls"] if call["id"] not in {record["id"] for record in made}]
+        if not new:
+            break
+        assert all(call["why"] for call in new), "each call says why the rules ask for it"
+        made += [ask(glue, "api_call", {key: call[key] for key in ("id", "tool", "input")})["call"] for call in new]
+    written = ask(glue, "api_rules_review", {"table": table, "calls": made, "report": report})
+    assert written["ok"], written.get("error")
+    return written, made
+
+
+@pytest.mark.slow
+def test_a_table_is_reviewed_by_rule_call_by_call_and_its_review_passes_the_checker(
+    glue: ModuleType, app: ModuleType, stored: dict
+) -> None:
+    glue.designs_from(app)
+    cover = next(each for each in stored["examples"] if each["name"] == "moulded-cover")
+    read = ask(glue, "api_table", {"text": pasted(cover)})
+    table = {"title": "Moulded cover", "columns": read["columns"], "rows": read["rows"], "in_run_order": True}
+    written, made = by_rule(glue, table)
+    assert [call["id"] for call in made] == ["T1", "T2", "T3", "T4"], "what the fit gave asked for a fit without a run"
+    assert written["review"]["title"] == "Moulded cover"
+    assert written["review"]["summary"].startswith("Written by fixed rules")
+    assert written["document"] == rules.document_of(table)
+    drawn = ask(glue, "api_report", {"review": written["review"], "calls": made, "document": written["document"]})
+    assert drawn["ok"], drawn.get("error")
+    assert drawn["rating"]
+    study = ask(glue, "api_study", {"review": written["review"], "calls": made})
+    assert study["ok"], study.get("error")
+    assert study["design"], "its runs open in Factorial"
+
+
+@pytest.mark.slow
+def test_a_report_given_with_a_table_has_its_numbers_compared_and_is_quoted(
+    glue: ModuleType, app: ModuleType, example: dict
+) -> None:
+    glue.designs_from(app)
+    read = ask(glue, "api_table", {"text": pasted(example)})
+    table = {"title": "", "columns": read["columns"], "rows": read["rows"], "in_run_order": True}
+    written, made = by_rule(glue, table, example["document"])
+    assert written["document"] == rules.document_of(table, example["document"])
+    assert written["document"].endswith(example["document"])
+    differs = [claim for claim in written["review"]["claims"] if claim["status"] == "differs"]
+    assert any("6.60" in json.dumps(claim) for claim in differs), "the effect the report misprints"
+    drawn = ask(glue, "api_report", {"review": written["review"], "calls": made, "document": written["document"]})
+    assert drawn["ok"], drawn.get("error")
+
+
+@pytest.mark.parametrize(
+    ("fn", "payload", "reason"),
+    [
+        ("api_rules_plan", {"table": [], "calls": []}, "A review by rule takes a table"),
+        ("api_rules_plan", {"table": {}, "calls": [{}] * 201}, "at most 200 calls"),
+        ("api_rules_plan", {"table": {"columns": [], "rows": []}}, "A table needs a factor"),
+        ("api_rules_plan", {"calls": []}, "table"),
+        ("api_rules_review", {"table": {}, "calls": {}}, "A review by rule takes a table"),
+        ("api_rules_review", {"table": SMALL, "calls": [], "report": 7}, "A report is text"),
+        ("api_rules_review", {"table": SMALL, "calls": [], "report": "x" * 200_001}, "at most 200000 characters"),
+    ],
+)
+def test_what_the_page_sends_for_a_review_by_rule_is_checked(
+    glue: ModuleType, fn: str, payload: dict, reason: str
+) -> None:
+    refused = ask(glue, fn, payload)
+    assert not refused["ok"]
+    assert reason in refused["error"]
+
+
+def test_a_table_no_call_was_made_for_is_reviewed_as_far_as_the_rules_can_tell(glue: ModuleType) -> None:
+    written = ask(glue, "api_rules_review", {"table": SMALL, "calls": []})
+    assert written["ok"], written.get("error")
+    statuses = {check["id"]: check["status"] for check in written["review"]["checks"]}
+    assert "ok" not in statuses.values() or statuses["design_as_stated"] == "cannot_tell"
+    assert schema.checked(written["review"], {}, written["document"])[0], "and what it says holds without a call"

@@ -12,8 +12,9 @@ main.review { max-width: 1040px; }
 .review__points li { margin: 4px 0; }
 .review__ways { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 24px; }
 .review__ways section { margin: 0; }
-.review__own { border-top: 4px solid var(--accent); padding: 24px; }
-.review__own h2 { font-size: 1.5rem; }
+.review__main { display: grid; gap: 20px; }
+:is(.review__own, .review__runs) { border-top: 4px solid var(--accent); padding: 24px; }
+:is(.review__own, .review__runs) h2 { font-size: 1.5rem; }
 .review__side { display: grid; gap: 20px; }
 .review__aside { padding: 16px; }
 .review__aside h2 { font-size: 1.05rem; margin-bottom: 6px; }
@@ -32,6 +33,22 @@ main.review { max-width: 1040px; }
 .review__how input { display: block; width: 100%; max-width: 26rem; }
 .review__how .hint { display: block; margin-top: 4px; }
 .review__how button { margin-top: 8px; }
+/* A table of runs: where it is pasted, the choice of its file under that, and what each of its columns is. */
+.review__how textarea {
+  display: block; width: 100%; padding: 6px 8px; resize: vertical; background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--corner);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem;
+}
+.review__how .review__or { margin-top: 14px; }
+.review__how .review__label { display: block; font-weight: 600; margin-bottom: 4px; }
+.review__how .review__tick { margin-top: 12px; font-weight: 400; }
+.review__how .review__tick input { display: inline; width: auto; margin-right: 4px; }
+.review__columns { width: 100%; border-collapse: collapse; margin: 4px 0 6px; }
+.review__columns :is(th, td) { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: break-word; }
+.review__columns thead th { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.review__columns tbody th { font-weight: 600; }
+.review__columns tbody th .hint { display: block; margin: 0; font-weight: 400; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.review__columns td { width: 1%; white-space: nowrap; }
 /* The form's one choice: the box and its label on a line, and what ticking it means under them. */
 .review__keep { margin: 0 0 16px; }
 .review__keep label { font-weight: 600; }

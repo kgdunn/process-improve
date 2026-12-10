@@ -1333,11 +1333,25 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
-  design, its power, every number it prints and each conclusion. Send in a report of your own,
-  open one of three stored examples, or run the reviewer skill on your own computer. The
-  reviewer is a skill of process-improve that a language model runs, and the page says so.
-  - *Details:* The page opens on the form that sends in a report of your own: a Word document,
+- **[Second opinion](review/).** A second opinion on a designed experiment: its
+  design, its power, every number it prints and each conclusion. Paste the table of its runs,
+  send in a report of your own, open one of three stored examples, or run the reviewer skill
+  on your own computer. A table of runs is reviewed by fixed rules on your device, with no
+  language model, no email address and no cost. A report is read by the reviewer, a skill of
+  process-improve that a language model runs, and the page says so.
+  - *Details:* The page opens on "Your runs". Paste the table of an experiment's runs from a
+    spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
+    into a study, and guesses what each column is: a factor, a result, the block, or not used.
+    You correct the guesses, and say whether the rows are in the order the runs were made.
+    Fixed rules then ask the tools the same questions of every table: balance, aliasing,
+    degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
+    of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    Each calculation is a row of the table that says why it is made. A report on the same runs
+    is optional: each effect and coefficient it prints, in a table or a sentence, is compared
+    with what the tools compute. The review says that fixed rules wrote it, leaves the checks
+    that need a reader marked as not checked, and is checked and drawn as any other, with the
+    Python code and the button that opens the runs in Factorial. Nothing is sent anywhere.
+    Under it is the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
     it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
     document, a PDF page by page, a workbook sheet by sheet. Only that

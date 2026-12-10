@@ -9,7 +9,7 @@
 // Three things come later, since a reader who opens an example needs none of them. What a report is read with
 // (openpyxl for a workbook, pypdf for a PDF) and what a tool draws a chart with (plotly) are installed when a call
 // first lacks them. The designed-experiments page's own Python is loaded when the first review asks for the study
-// its link opens.
+// its link opens, or when a reader's table of runs is read, which that Python does for both pages.
 
 import { answer, loadGlue, onDemand, oneLine, provider, startPython } from "../python-boot.js";
 
@@ -38,9 +38,9 @@ const ready = boot().catch((err) => {
 ready.catch(() => {});
 
 /**
- * Hand the review's Python the designed-experiments page's own, which makes a study of a review's runs: the build's
- * archive of it, or the file as a plain preview of web/ serves it. It is loaded once; a load that failed is tried
- * again by the next review that asks.
+ * Hand the review's Python the designed-experiments page's own, which makes a study of a review's runs and reads a
+ * reader's table: the build's archive of it, or the file as a plain preview of web/ serves it. It is loaded once; a
+ * load that failed is tried again by the next call that asks.
  */
 let designs = null;
 function withDesigns({ pyodide, manifest, glue }) {
@@ -56,6 +56,9 @@ function withDesigns({ pyodide, manifest, glue }) {
 
 const ENTRY_POINT = /^api_[a-z_]+$/;
 
+/** The entry points that ask the designed-experiments page's own Python: it makes a study, and it reads a table. */
+const WITH_DESIGNS = new Set(["api_study", "api_table"]);
+
 self.onmessage = async ({ data: { id, fn, payload } }) => {
   try {
     const refused = new Error(`${JSON.stringify(fn)} is not one of the page's entry points.`);
@@ -63,7 +66,7 @@ self.onmessage = async ({ data: { id, fn, payload } }) => {
     const python = await ready;
     const entry = python.glue[fn];
     if (typeof entry !== "function") throw refused;
-    if (fn === "api_study") await withDesigns(python);
+    if (WITH_DESIGNS.has(fn)) await withDesigns(python);
     self.postMessage({ id, reply: await answer(entry, payload ?? "{}", python.provide) });
   } catch (err) {
     // `failed` tells the page that Python itself did not answer: a refusal of bootstrap.py's has none.
