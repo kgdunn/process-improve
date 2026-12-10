@@ -748,6 +748,25 @@ class TestOptimizeResponses:
         assert warning["category"] == "UserWarning"
         assert "it leaves out ['T * D <= 6000']" in warning["message"]
 
+    @pytest.mark.parametrize("where", ["factor_ranges", "factor_coding"])
+    def test_a_base_on_a_factor_coded_from_no_range_starts_the_path(self, where: str) -> None:
+        """A range of equal ends raised ZeroDivisionError, which the tool does not catch; the base is taken as coded."""
+        model = {
+            "factor_names": ["T", "D"],
+            "coefficients": [{"term": "T", "coefficient": 2.0}, {"term": "D", "coefficient": 1.0}],
+            "response_name": "y",
+        }
+        flat = {"T": {"low": 5.0, "high": 5.0}}
+        call = {"factor_ranges": flat} if where == "factor_ranges" else {}
+        if where == "factor_coding":
+            model["factor_coding"] = flat
+        result = execute_tool_call(
+            "optimize_responses",
+            {"fitted_models": [model], "method": "steepest_ascent", "n_steps": 1, "base": {"T": 0.5}, **call},
+        )
+        assert result["steepest_path"]["steps"][0]["coded"] == {"T": 0.5, "D": 0.0}
+        assert result["steepest_path"]["steps"][0]["actual"]["T"] == 5.0
+
     def test_a_base_for_a_model_without_factor_names_leaves_the_refusal_to_the_model(self) -> None:
         """The schema cannot check a base against names the model lacks; optimize_responses says they are missing."""
         result = execute_tool_call(
