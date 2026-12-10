@@ -390,6 +390,17 @@ def test_a_climb_from_a_plan_that_loses_a_coefficient_stays_there() -> None:
     assert place is start
 
 
+def test_a_climb_that_finds_nothing_better_keeps_its_start() -> None:
+    """Slopes that overflow count as a lost coefficient, so the climb cannot leave for a worse plan."""
+    start = np.array([[0.2], [0.7]])
+    value, place = life._climbed(lambda at: (-float(at.sum()), np.full_like(at, np.nan)), start)
+    assert value == pytest.approx(-0.9)
+    assert place is start
+    value, place = life._climbed(lambda at: (-float(((at - 0.5) ** 2).sum()), -2 * (at - 0.5)), start)
+    assert value == pytest.approx(0.0)
+    assert place == pytest.approx(np.full((2, 1), 0.5))
+
+
 def test_a_polish_that_takes_every_unit_away_scores_as_a_lost_coefficient(monkeypatch: pytest.MonkeyPatch) -> None:
     test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
     seen: list[float] = []

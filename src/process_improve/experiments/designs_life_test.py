@@ -682,13 +682,17 @@ def _plan_value(
 
 def _climbed(function: Callable[[np.ndarray], tuple[float, np.ndarray]], start: np.ndarray) -> tuple[float, np.ndarray]:
     """Raise ``function``, which also gives its derivative, from ``start`` inside the unit cube; return its top."""
-    if not math.isfinite(function(start)[0]):
+    begun = function(start)[0]
+    if not math.isfinite(begun):
         return -math.inf, start
 
     def lowered(flat: np.ndarray) -> tuple[float, np.ndarray]:
         value, slope = function(flat.reshape(start.shape))
         # A plan that loses a coefficient counts as a very poor one, so that the line search steps back from it.
-        return (-value, -slope.ravel()) if value > -_SINGULAR else (_SINGULAR, np.zeros(start.size))
+        # So does one whose information is so poorly conditioned that its slopes overflow.
+        if value > -_SINGULAR and np.isfinite(slope).all():
+            return -value, -slope.ravel()
+        return _SINGULAR, np.zeros(start.size)
 
     result = minimize(
         lowered,
@@ -698,6 +702,8 @@ def _climbed(function: Callable[[np.ndarray], tuple[float, np.ndarray]], start: 
         bounds=[(0.0, 1.0)] * start.size,
         options={"ftol": 1e-15, "gtol": 1e-10, "maxiter": 500},
     )
+    if -float(result.fun) <= begun:  # a climb that found nothing better keeps its start
+        return begun, start
     return -float(result.fun), result.x.reshape(start.shape)
 
 
@@ -721,11 +727,7 @@ def _loss_and_slope(
 
 
 def _reweighted(test: _LifeTest, units: tuple[np.ndarray, np.ndarray], start: np.ndarray, criterion: str) -> np.ndarray:
-    """Return the best fractions of the units at a few settings, which is a small convex problem.
-
-    The tolerance is relative to the loss: an absolute one below the loss's rounding is met only by chance,
-    and the search would run to its last iteration.
-    """
+    """Return the best fractions of the units at a few settings, which is a small convex problem."""
     result = minimize(
         _loss_and_slope,
         start,
