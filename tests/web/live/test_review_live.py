@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 #: What a second run, made in a browser, changes in the drawn review: how long each call took, and the ".0" of a
 #: whole number in a call's input, which JSON written by JavaScript does not keep.
-CHANGED = re.compile(r"<td>[0-9.e-]+ s</td>|(?<=[0-9])\.0(?![0-9])")
+CHANGED = re.compile(r'<span class="hint">[0-9.e-]+ s</span>|(?<=[0-9])\.0(?![0-9])')
 
 
 @pytest.fixture
