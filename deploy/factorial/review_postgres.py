@@ -3,9 +3,12 @@
 
 The relay (``review_relay.py``) writes ``reviews.jsonl``: a line for each tool call and a line for each review,
 with no address and no word of a report. This program adds the lines Postgres does not have yet to two tables,
-``review`` and ``tool_call``, and keeps two views over them: ``tool_statistics`` (each tool's calls, how many
-ended well, its median time) and ``tool_order`` (which tool follows which in a review). Postgres then keeps the
-lines, whatever becomes of the file.
+``review`` and ``tool_call``, and keeps five views over them. Three are of the reviews: ``review_days`` (each
+day's reviews, the percent that passed, what they cost), ``review_endings`` (how the reviews ended, and what
+each ending costs) and ``review_checks`` (how often a review passes its check, and what a correction saves).
+Two are of the tools: ``tool_statistics`` (each tool's calls, how many ended well, its median time) and
+``tool_order`` (which tool follows which in a review). Postgres then keeps the lines, whatever becomes of the
+file.
 
 It is a job of its own, run once a day by cron as root, so the relay, which answers the network, holds no
 password of a database and cannot reach one. Postgres runs in a container with no network
@@ -82,6 +85,36 @@ FROM (
 WHERE next_tool IS NOT NULL
 GROUP BY tool, next_tool
 ORDER BY times DESC, tool, next_tool;
+CREATE OR REPLACE VIEW review_days AS
+SELECT day,
+       count(*) AS reviews,
+       count(*) FILTER (WHERE ended = 'passed') AS passed,
+       round(100.0 * count(*) FILTER (WHERE ended = 'passed') / count(*), 1) AS percent_passed,
+       round(sum(dollars), 2) AS dollars,
+       round(avg(dollars) FILTER (WHERE ended = 'passed'), 2) AS dollars_a_passed_review,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY model_seconds))::numeric) AS median_model_seconds
+FROM review
+GROUP BY day
+ORDER BY day;
+CREATE OR REPLACE VIEW review_endings AS
+SELECT ended,
+       count(*) AS reviews,
+       round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS percent,
+       round(avg(dollars), 2) AS dollars_each,
+       round(avg(turns), 1) AS turns_each,
+       round(avg(calls), 1) AS calls_each
+FROM review
+GROUP BY ended
+ORDER BY reviews DESC, ended;
+CREATE OR REPLACE VIEW review_checks AS
+SELECT command,
+       count(*) AS times,
+       round(100.0 * count(*) FILTER (WHERE outcome = 'passed') / count(*), 1) AS percent_passed,
+       round(avg(asked_characters)) AS characters_written
+FROM tool_call
+WHERE command IN ('check', 'revise')
+GROUP BY command
+ORDER BY command;
 """
 
 # The journal's lines go in as they are, one JSON object a row, and SQL sorts them into the two tables. A line

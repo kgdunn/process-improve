@@ -555,18 +555,24 @@ day from then on. It adds the lines Postgres does not have yet, so it can run an
 container does not run it does nothing.
 
 Two tables hold what the journal holds and no more: `review`, a row for each review, with its whole line as
-JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Two views
-answer the first questions:
+JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Five
+views answer the first questions:
 
 ```bash
 sudo docker exec -it factorial-review-postgres psql -U postgres review
 ```
 
 ```sql
+SELECT * FROM review_days;        -- each day: its reviews, the percent that passed, their cost, the model's time
+SELECT * FROM review_endings;     -- how the reviews ended, and the dollars, turns and calls of each ending
+SELECT * FROM review_checks;      -- how often a review passes its check, and how little a correction writes
 SELECT * FROM tool_statistics;    -- each tool: its calls, the percent that ended well, its median time
 SELECT * FROM tool_order;         -- which tool follows which within a review, the most frequent first
-SELECT day, count(*) AS reviews, sum(dollars) AS dollars FROM review GROUP BY day ORDER BY day;
 ```
+
+`review_days` is the one to read each morning: a day whose `percent_passed` falls, or whose
+`dollars_a_passed_review` rises, is a day to open `review_endings` for. A view is made again at each run of the
+job, so a change to one reaches the server with `setup.sh` and the next run.
 
 The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
 Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The
