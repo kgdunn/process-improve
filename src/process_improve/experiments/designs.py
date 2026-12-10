@@ -309,12 +309,12 @@ def _dispatch_alias_optimal(
         _settled_budget,
     )
 
-    if (kwargs.get("n_blocks") or 1) > 1:
-        raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
-    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
-        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+    budget, fixed_runs, n_blocks = kwargs.get("budget"), kwargs.get("fixed_runs"), kwargs.get("n_blocks")
+    if budget is None:  # the default leaves room past the fixed runs and for the blocks, as for 'd_optimal'
+        request = _OptimalRequest(
+            factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None, n_blocks=n_blocks
+        )
         budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
@@ -322,6 +322,7 @@ def _dispatch_alias_optimal(
         min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
         candidates=kwargs.get("candidates"),
         fixed_runs=None if fixed_runs is None else _prepare_prior_runs(fixed_runs, factors, budget),
+        n_blocks=n_blocks,
     )
     return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
 
@@ -365,6 +366,21 @@ def _dispatch_mixture(
         model_type=kwargs.get("model_type", "interactions"),
         random_state=kwargs.get("random_state"),
     )
+
+
+def _dispatch_mixture_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import mixture_screening_design  # noqa: PLC0415
+
+    model_type = kwargs.get("model_type", "interactions")
+    if model_type.startswith("scheffe_") and model_type != "scheffe_linear":
+        raise ValueError(
+            f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
+            "blends than it has. Use design_type='mixture' for that model."
+        )
+    return mixture_screening_design(factors, kwargs.get("constraints"))
 
 
 def _dispatch_taguchi(
@@ -515,7 +531,7 @@ def _refuse_mixture_in_box_family(factors: list[Factor], design_type: str) -> No
 
     if not any(f.type == FactorType.mixture for f in factors):
         return
-    allowed = {"mixture", *_OPTIMAL_FAMILIES, *ANY_REGION}
+    allowed = {"mixture", "mixture_screening", *_OPTIMAL_FAMILIES, *ANY_REGION}
     if design_type not in allowed:
         raise ValueError(
             f"design_type={design_type!r} places runs in a box of factor settings, so it cannot give mixture "
@@ -553,6 +569,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "k_optimal": functools.partial(_dispatch_optimal_family, "k_optimal"),
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
+    "mixture_screening": _dispatch_mixture_screening,
     "taguchi": _dispatch_taguchi,
     "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
@@ -740,7 +757,16 @@ _OWN_CENTER_RUNS = frozenset({"dsd", "omars", "omars_ilp"})
 
 #: Design types whose run count the design structure fixes, so a budget cannot change it.
 _FIXED_SIZE = frozenset(
-    {"full_factorial", "fractional_factorial", "plackett_burman", "box_behnken", "doehlert", "ccd", "taguchi"}
+    {
+        "full_factorial",
+        "fractional_factorial",
+        "plackett_burman",
+        "box_behnken",
+        "doehlert",
+        "ccd",
+        "taguchi",
+        "mixture_screening",
+    }
 )
 
 
@@ -1177,6 +1203,7 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
+        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
         ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
         orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
@@ -1260,7 +1287,8 @@ def generate_design(  # noqa: PLR0913
         factor effects are estimated as precisely as they can be once block-to-block
         differences are removed (``metadata["blocking"]["method"]`` is
         ``"optimal_exchange"``); with *fixed_runs*, those runs are the first block, and
-        the new runs fill the others. A definitive screening design built from a
+        the new runs fill the others. An alias-optimal design is chosen the same way, its
+        aliasing measured for the model's terms adjusted for the blocks. A definitive screening design built from a
         conference matrix is blocked by its fold-over pairs: each run and its mirror
         image share a block, so the blocks are orthogonal to every main effect and to
         every fake factor (Jones and Nachtsheim 2016; ``metadata["blocking"]["method"]``
@@ -1406,8 +1434,9 @@ def generate_design(  # noqa: PLR0913
         terms, which ``budget`` must cover, and are placed so that an active potential term
         biases those estimates little and can be detected. ``metadata["potential_terms"]``
         lists them, and :func:`~process_improve.experiments.evaluate_design` with
-        ``alias_terms`` shows what each would do to the estimates. Not with blocks,
-        ``hard_to_change`` or mixture components.
+        ``alias_terms`` shows what each would do to the estimates. With ``n_blocks`` the
+        block effects join the primary terms. Not with ``hard_to_change`` or mixture
+        components.
     tau : float
         With ``potential_terms``, the prior standard deviation of a potential term's
         coefficient in units of the error standard deviation, the term scaled to a range
@@ -1420,8 +1449,8 @@ def generate_design(  # noqa: PLR0913
         larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
         ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
         for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
-        ``candidates``, ``constraints`` and ``fixed_runs`` are honored; blocks and
-        ``hard_to_change`` are refused.
+        ``candidates``, ``constraints``, ``fixed_runs`` and ``n_blocks`` are honored;
+        ``hard_to_change`` is refused.
     min_d_efficiency : float
         For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
         a fraction of the D-optimal design's for the same model, runs, candidates and
@@ -1457,8 +1486,8 @@ def generate_design(  # noqa: PLR0913
         ``True``, with ``hard_to_change`` and ``very_hard_to_change``, gives a strip-plot
         (two-way split-plot) design: the ``very_hard_to_change`` factors are set once for each
         row, the ``hard_to_change`` factors once for each column, and every row meets every
-        column in one run, so ``budget`` is the rows times the columns. The design has ``Row``
-        and ``Column`` columns.
+        column in one run, so ``budget`` is the rows times the columns; without ``budget``, the
+        default is raised to the next such product. The design has ``Row`` and ``Column`` columns.
 
     Returns
     -------
@@ -1651,7 +1680,7 @@ def generate_design(  # noqa: PLR0913
         alpha=meta.pop("alpha_value", None),
         metadata=meta,
         # Mixture designs return proportions (actual units), not coded
-        is_actual=design_type == "mixture" or all_mixture,
+        is_actual=design_type in {"mixture", "mixture_screening"} or all_mixture,
         n_leading_fixed=int(meta.get("n_fixed_runs", 0)),
         randomize=not split_plot,
         block_generators=block_generators,

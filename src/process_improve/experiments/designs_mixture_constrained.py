@@ -87,6 +87,9 @@ _N_REGION_SAMPLES = 20_000
 MAX_VERTEX_SUBSETS = 500_000
 _VERTEX_CHUNK = 50_000
 _TOL = 1e-9
+#: The most a proportion written with five decimals or fewer is off from the one it rounds. Such a blend from the
+#: caller meets a limit, and sums to 1, to its rounding, so a rounded blend on an equality is not lost (#1742).
+_ROUNDING = 5e-6
 
 
 def scheffe_model(model_type: str) -> str:
@@ -313,6 +316,9 @@ def _drop_redundant_rows(a_mat: np.ndarray, b_vec: np.ndarray) -> tuple[np.ndarr
             b_eq=[1.0],
             bounds=[(None, None)] * q,
             method="highs",
+            # HiGHS's default reduced-cost tolerance, 1e-7, can stop it short of the optimum by more than
+            # _TOL: a row nearly parallel to another would then pass for implied, and its vertices be lost (#973).
+            options={"dual_feasibility_tolerance": _TOL / 10},
         )
         implied = result.status == 0 and -result.fun <= b_vec[r] + _TOL
         keep[r] = not implied
@@ -394,7 +400,9 @@ def extreme_vertices(a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
         rhs = np.concatenate([b_red[subsets], np.full((len(subsets), 1), 1.0 / np.sqrt(q))], axis=1)
         solvable = np.abs(np.linalg.det(systems)) > 1e-12  # every row has unit length, so this is a relative test
         points = np.linalg.solve(systems[solvable], rhs[solvable][..., None])[..., 0]
-        found.append(points[np.all(points @ a_mat.T <= b_vec + 1e-9, axis=1)])
+        # filtered on the rows kept: a dropped row is implied only to within _TOL, and with several dropped those
+        # margins add up, so a vertex of the rows kept could fail one of them by more and be lost (#973)
+        found.append(points[np.all(points @ a_red.T <= b_red + _TOL, axis=1)])
     points = np.vstack(found) if found else np.empty((0, q))
     points[np.abs(points) < 1e-12] = 0.0  # no -0.0 or 1e-17 in a design sheet
     return _unique_rows(points)
@@ -712,7 +720,7 @@ def _blends(
 def _user_blends(
     factors: list[Factor], candidates: pd.DataFrame, a_mat: np.ndarray, b_vec: np.ndarray
 ) -> tuple[np.ndarray, list]:
-    """Return the supplied blends that sum to 1 and satisfy every constraint, with their index labels."""
+    """Return the supplied blends that sum to 1 and meet every constraint, moved onto a limit they pass by rounding."""
     names = [f.name for f in factors]
     missing = [n for n in names if n not in candidates.columns]
     if missing:
@@ -720,12 +728,59 @@ def _user_blends(
     blends = candidates[names].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     if np.isnan(blends).any():
         raise ValueError("candidates has missing or non-numeric proportions.")
-    if not np.allclose(blends.sum(axis=1), 1.0, atol=1e-6):
+    if not _sums_to_one(blends).all():
         raise ValueError("Every candidate blend must sum to 1 (proportions, not amounts).")
-    keep = np.all(blends @ a_mat.T <= b_vec + 1e-9, axis=1)
+    keep = _meets_constraints(blends, a_mat, b_vec)
+    floors = np.array([f.min_when_used or 0.0 for f in factors])
+    moved = np.array([_onto_region(blend, floors, a_mat, b_vec) for blend in blends[keep]]).reshape(-1, len(names))
+    keep[keep] = ~np.isnan(moved).any(axis=1)
     if not keep.any():
         raise ValueError("No candidate blend satisfies the component bounds and constraints.")
-    return blends[keep], list(candidates.index[keep])
+    return moved[~np.isnan(moved).any(axis=1)], list(candidates.index[keep])
+
+
+def _rounded(blends: np.ndarray) -> np.ndarray:
+    """Return whether each blend is written with five decimals or fewer, so that it may be rounded."""
+    return np.isclose(blends, blends.round(5), rtol=0, atol=1e-12).all(axis=1)
+
+
+def _sums_to_one(blends: np.ndarray) -> np.ndarray:
+    """Return whether each blend sums to 1: to 1.1e-5, or to its rounding when it may be rounded."""
+    off = np.abs(blends.sum(axis=1) - 1.0)
+    return np.isclose(off, 0.0, atol=1e-6 + 1e-5) | (_rounded(blends) & (off <= blends.shape[1] * _ROUNDING))
+
+
+def _meets_constraints(blends: np.ndarray, a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
+    """Return whether each blend the caller gave meets every constraint: to its rounding when it may be rounded."""
+    slack = np.where(_rounded(blends)[:, None], _ROUNDING * np.abs(a_mat).sum(axis=1), _TOL)
+    return np.all(blends @ a_mat.T <= b_vec + slack, axis=1)
+
+
+def _onto_region(blend: np.ndarray, floors: np.ndarray, a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
+    """Return a blend that passes a limit moved by the least onto it and a sum of 1, or NaNs if none is found.
+
+    A rounded blend just past an equality is the blend it rounds: left off it, the design would rest on the rounding
+    (#1742). Only the proportions above their ``min_when_used`` (or 0) by more than the rounding move, and one that
+    reaches its floor stops there, so no proportion is made a trace.
+    """
+    past = a_mat @ blend > b_vec + _TOL
+    if not past.any():
+        return blend
+    blend = blend.copy()
+    free = blend > floors + _ROUNDING
+    held = np.zeros(len(b_vec), dtype=bool)
+    for _ in range(len(b_vec) + len(blend)):
+        held |= past
+        rows = np.vstack([a_mat[held][:, free], np.ones((1, int(free.sum())))])
+        gaps = np.append(b_vec[held] - a_mat[held] @ blend, 1.0 - blend.sum())
+        blend[free] += np.linalg.lstsq(rows, gaps, rcond=None)[0]
+        below = free & (blend < floors)
+        blend[below] = floors[below]
+        free &= ~below
+        past = a_mat @ blend > b_vec + _TOL
+        if not past.any() and abs(blend.sum() - 1.0) <= _TOL:
+            return blend
+    return np.full(len(blend), np.nan)
 
 
 def _fixed_blends(factors: list[Factor], fixed_runs: pd.DataFrame | None) -> np.ndarray:
@@ -748,7 +803,7 @@ def _fixed_blends(factors: list[Factor], fixed_runs: pd.DataFrame | None) -> np.
     blends = fixed_runs[names].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     if np.isnan(blends).any():
         raise ValueError("fixed_runs has missing or non-numeric proportions.")
-    if not np.allclose(blends.sum(axis=1), 1.0, atol=1e-6):
+    if not _sums_to_one(blends).all():
         raise ValueError("Every fixed run must sum to 1 (proportions, not amounts).")
     return blends
 
@@ -768,7 +823,7 @@ def _fixed_run_metadata(fixed: np.ndarray, factors: list[Factor], limits: tuple,
     if not len(fixed):
         return {}
     a_mat, b_vec = limits
-    inside = np.all(fixed @ a_mat.T <= b_vec + 1e-9, axis=1) & ~_traces(factors, fixed)
+    inside = _meets_constraints(fixed, a_mat, b_vec) & ~_traces(factors, fixed)
     if sets is not None:
         inside &= sets.allows(fixed)
     meta = {"n_fixed_runs": len(fixed)}
@@ -853,7 +908,10 @@ def constrained_mixture_design(
         ``"e_optimal"``. ``fixed_runs``: blends already made, a column per component
         and a row per run, as proportions. They are the first rows of the design, kept
         as given (one outside the region too, with a warning), and the exchange chooses
-        the other ``budget - len(fixed_runs)`` runs beside them.
+        the other ``budget - len(fixed_runs)`` runs beside them. A blend given here or in
+        ``candidates`` with five decimals or fewer meets a limit, and sums to 1, to its
+        rounding: ``0.13333`` three times meets ``a + b + c >= 0.4``. Such a candidate
+        is moved onto the limit, by the least, before it is used.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange's random starts.
 
@@ -862,7 +920,7 @@ def constrained_mixture_design(
     tuple[np.ndarray, dict]
         Proportions ``(n_runs, q)`` whose rows sum to 1, and metadata.
         ``n_vertices`` counts the region's vertices and ``n_candidates`` the distinct
-        blends the runs were chosen from (the feasible supplied ones, with
+        blends the runs were chosen from (the supplied ones that meet the limits, with
         ``options.candidates``).
 
     Raises

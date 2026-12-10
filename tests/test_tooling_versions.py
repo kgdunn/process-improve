@@ -128,3 +128,58 @@ def test_uv_requires_a_wheel_for_every_platform_and_python_the_tests_run_on() ->
         if f"{RUNNER_PLATFORMS[os]} and python_version == '{python}'" not in environments
     ]
     assert not missing, f"[tool.uv] required-environments lacks {missing}"
+
+
+#: The jobs of ``run-tests.yml`` that test what the library does on each Python and platform.
+LIBRARY_JOBS = ("test", "coverage", "test-free-threaded")
+#: The condition each of their steps carries, after the step that reads the change.
+SKIPS = "steps.change.outputs.run == 'true'"
+
+
+@pytest.mark.parametrize(
+    ("changed", "outside"),
+    [
+        ("web/review/index.html", True),
+        ("tests/web/e2e/test_review_page.py", True),
+        ("docs/user_guide/index.rst", True),
+        ("changelog.d/2026-12-09-a-change.fixed.md", True),
+        ("src/process_improve/tool_spec.py", False),
+        ("tests/test_review.py", False),
+        ("tests/web.py", False),
+        ("website/index.html", False),
+        ("src/process_improve/web/index.html", False),
+        ("README.md", False),
+        ("pyproject.toml", False),
+        (".github/workflows/run-tests.yml", False),
+        ("", False),
+    ],
+)
+def test_only_the_app_its_tests_the_docs_and_the_changelog_are_outside_the_library(changed: str, outside: bool) -> None:
+    """A pull request skips the library's tests only when every file it changes is under one of four folders."""
+    action = yaml.safe_load((ROOT / ".github" / "actions" / "reaches-library" / "action.yml").read_text("utf-8"))
+    [step] = action["runs"]["steps"]
+    assert bool(re.search(step["env"]["OUTSIDE"], changed)) is outside
+
+
+def test_a_library_job_reads_the_change_first_and_skips_every_step_after_it() -> None:
+    """A step added to one of these jobs without the condition would run with no environment set up."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "run-tests.yml").read_text(encoding="utf-8"))
+    for name in LIBRARY_JOBS:
+        checkout, change, *rest = workflow["jobs"][name]["steps"]
+        assert checkout["with"]["fetch-depth"] == 0, f"{name}: the action needs the base branch"
+        assert (change["id"], change["uses"]) == ("change", "./.github/actions/reaches-library"), name
+        unconditional = [step.get("name", step.get("uses")) for step in rest if SKIPS not in step.get("if", "")]
+        assert not unconditional, f"{name}: {unconditional} would run for a change outside the library"
+    report = workflow["jobs"]["coverage-report"]
+    assert "needs.coverage.outputs.run == 'true'" in report["if"], "no shards to combine when they skipped"
+
+
+def test_the_row_that_tests_a_change_outside_the_library_is_a_row_a_pull_request_runs() -> None:
+    """Were that row taken out of the matrix, such a pull request would pass with none of its tests run."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "run-tests.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["test"]
+    assert job["steps"][1]["with"]["always"] == "${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14' }}"
+    matrix = job["strategy"]["matrix"]
+    assert "ubuntu-latest" in matrix["os"]
+    assert "3.14" in matrix["python-version"]
+    assert {"python-version": "3.14", "os": "ubuntu-latest"} not in matrix["exclude"]

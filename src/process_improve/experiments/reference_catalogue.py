@@ -74,6 +74,7 @@ from process_improve.experiments.allocation import allocate_runs
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.crossed_arrays import signal_to_noise
+from process_improve.experiments.design_bias import lack_of_fit_detectability, region_moments
 from process_improve.experiments.design_measures import (
     design_structure,
     projectivity,
@@ -2408,9 +2409,11 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "composite_desirability": composite_desirability,
     "get_omars_trade_off_table_entry": get_omars_trade_off_table_entry,
     "individual_desirability": individual_desirability,
+    "lack_of_fit_detectability": lack_of_fit_detectability,
     "omars_minimum_runs": omars_minimum_runs,
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
+    "region_moments": region_moments,
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
     "chi2_value": chi2_value,
@@ -2422,17 +2425,19 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
 }
 
 
-def _library_value(check: dict) -> float:
+def _library_value(check: dict, experiment: dict | None = None) -> float:
     """Return what a library function gives: ``check["function"]``, one of a few named here, on its arguments.
 
     For a number the library computes directly, such as the run count of the OMARS estimability
     frontier, without building a design to read it from, or the canonical analysis of a fitted
-    equation a source prints without its data. ``"squared": true`` returns the square of the number read,
-    and ``"root": true`` its square root, a standard deviation from a variance. An eigenvector's sign is
-    arbitrary: ``"abs": true`` reads its size only, and ``check["sign_of"]`` names the element the source
-    prints positive, as for :func:`_optimum`.
+    equation a source prints without its data. ``"design_from_runs": true`` passes the entry's runs, coded
+    (those ``check["runs"]`` names), as the first argument of a function of a design.
+    ``"squared": true`` returns the square of the number read, and ``"root": true`` its square root,
+    a standard deviation from a variance. An eigenvector's sign is arbitrary: ``"abs": true`` reads
+    its size only, and ``check["sign_of"]`` names the element the source prints positive, as for
+    :func:`_optimum`.
     """
-    result = _library_result(check)
+    result = _library_result(check, experiment)
     found = _read(result, check.get("key"))
     if check.get("sign_of"):
         found *= math.copysign(1.0, _read(result, check["sign_of"]))
@@ -2441,23 +2446,26 @@ def _library_value(check: dict) -> float:
     return found**2 if check.get("squared") else found
 
 
-def _library_call(check: dict) -> tuple[Any, str]:
+def _library_call(check: dict, experiment: dict | None = None) -> tuple[Any, str]:
     """Call the library function ``check["function"]`` on its arguments; return its result and what it printed."""
+    args = check.get("args", [])
+    if check.get("design_from_runs"):  # a function of a design, given the entry's runs
+        args = [_coded_runs(experiment or {}, check.get("runs"))[0], *args]
     shown = io.StringIO()
     with contextlib.redirect_stdout(shown):  # a function that displays its result as well as returning it
-        result = _LIBRARY[check["function"]](*check.get("args", []), **check.get("kwargs", {}))
+        result = _LIBRARY[check["function"]](*args, **check.get("kwargs", {}))
     return result, shown.getvalue()
 
 
-def _library_result(check: dict) -> Any:  # noqa: ANN401 - whatever the named library function returns
+def _library_result(check: dict, experiment: dict | None = None) -> Any:  # noqa: ANN401 - whatever the named library function returns
     """Return what the library function ``check["function"]`` gives; a dataclass comes back as a dict."""
-    result = _library_call(check)[0]
+    result = _library_call(check, experiment)[0]
     if dataclasses.is_dataclass(result) and not isinstance(result, type):  # a record, read by its fields' names
         return dataclasses.asdict(result)
     return result
 
 
-def _library_text(_experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
+def _library_text(experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
     """Compare a label or a line of text a library function gives with the printed text, word for word.
 
     ``check["key"]`` reads a field of the result, such as an OMARS trade-off cell's ``"label"``
@@ -2465,10 +2473,10 @@ def _library_text(_experiment: dict, check: dict, printed: str) -> tuple[str, bo
     function displays, or of the result as text if it displays nothing. Runs of white space count as one space.
     """
     if "line" in check:
-        result, shown = _library_call(check)
+        result, shown = _library_call(check, experiment)
         text = (shown or str(result)).splitlines()[check["line"]]
     else:
-        text = str(_walk(_library_result(check), check.get("key")))
+        text = str(_walk(_library_result(check, experiment), check.get("key")))
     return text, " ".join(text.split()) == " ".join(str(printed).split())
 
 
@@ -3610,7 +3618,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "optimal_measure": _optimal_measure,
     "design_structure": _design_structure,
     "projections": _projections,
-    "library_value": lambda _e, c: _library_value(c),
+    "library_value": lambda e, c: _library_value(c, e),
     "marginal_means": _marginal_means,
     "nested_test": _nested_test,
     "nonadditivity": _nonadditivity,
@@ -3698,6 +3706,7 @@ _ARRAY_KINDS: dict[str, Callable[[dict, dict], np.ndarray]] = {
     "design_metric": _design_metric_array,
     "normal_equations": _normal_equations_array,
     "yates": lambda e, c: np.asarray(_walk(_yates_result(e, c), c.get("key")), dtype=float),
+    "library_value": lambda e, c: np.asarray(_walk(_library_result(c, e), c.get("key")), dtype=float),
 }
 
 

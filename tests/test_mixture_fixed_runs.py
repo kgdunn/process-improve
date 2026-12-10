@@ -157,3 +157,16 @@ class TestRefusals:
     def test_a_split_plot_blend_design_is_still_refused(self) -> None:
         with pytest.raises(ValueError, match="hard_to_change is not supported for mixture designs"):
             _design(10, hard_to_change=["a"])
+
+
+@pytest.mark.parametrize(("fat", "outside"), [(0.13333, 0), (0.1333, 1)])
+def test_a_run_given_to_five_decimals_on_a_limit_is_inside(
+    fat: float, outside: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Three fats of 0.4 / 3 given to five decimals total 0.39999: inside ``>= 0.4`` (#1742); to four, outside."""
+    made = pd.DataFrame([[fat, fat, fat, 0.3, 1 - 3 * fat - 0.3]], columns=NAMES)
+    options = ConstrainedOptions(model_type="scheffe_linear", fixed_runs=made)
+    with caplog.at_level(logging.WARNING):
+        _, meta = constrained_mixture_design(COMPONENTS, 8, [Constraint(expression="a + b + c >= 0.4")], options, 1)
+    assert meta.get("n_fixed_runs_outside_region", 0) == outside
+    assert ("lie outside the constrained region" in caplog.text) == bool(outside)

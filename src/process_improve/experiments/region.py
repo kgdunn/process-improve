@@ -2159,8 +2159,15 @@ def _lp_extreme(c: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray | Non
     k = len(c)
     if k == 0:
         return np.zeros(0) if np.all(b >= -_TOL) else None
+    # HiGHS's default reduced-cost tolerance, 1e-7, can stop it short of the optimum by more than _TOL, so a
+    # constraint nearly parallel to another would pass for one that removes nothing (#973)
     result = linprog(
-        c, A_ub=a if len(b) else None, b_ub=b if len(b) else None, bounds=[(-1.0, 1.0)] * k, method="highs"
+        c,
+        A_ub=a if len(b) else None,
+        b_ub=b if len(b) else None,
+        bounds=[(-1.0, 1.0)] * k,
+        method="highs",
+        options={"dual_feasibility_tolerance": _TOL / 10},
     )
     return None if result.status == _INFEASIBLE else np.asarray(result.x)
 

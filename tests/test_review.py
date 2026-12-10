@@ -489,10 +489,23 @@ def test_a_plan_is_drawn_in_the_words_of_a_plan() -> None:
     html = render.page((plan / "review.json").read_text(encoding="utf-8"), plan / "trace.jsonl", ROOT)
     assert "The runs of the plan, as a study" in html
     assert "main fit" not in html
-    assert "<th>Model</th>" in html
-    assert "<td>Atomizer speed</td><td><code>C</code></td>" in html
+    assert '<span class="hint">model: ' in html, "the model a plan is judged for is named"
+    assert "<dt>Atomizer speed</dt><dd>numeric" in html
+    assert "<code>C</code> in the calls" in html
     finished = render.page((EXAMPLE / "review.json").read_text(encoding="utf-8"), EXAMPLE / "trace.jsonl", ROOT)
     assert "The runs and results of the main fit" in finished
+
+
+def test_only_a_table_of_runs_is_drawn_as_a_table() -> None:
+    """Each check, number, conclusion and call is a block as wide as the page: a phone squeezes no column."""
+    review = json.loads((EXAMPLE / "review.json").read_text(encoding="utf-8"))
+    trace = schema.load_trace(EXAMPLE / "trace.jsonl")
+    html = render.page(json.dumps(review), EXAMPLE / "trace.jsonl", ROOT)
+    assert html.count("<table") == len(review["reading"]["datasets"])
+    blocks = sum(len(review[part]) for part in ("checks", "claims", "conclusions")) + len(trace)
+    assert html.count('<article class="item">') == blocks
+    named = [*(part["id"] for part in review["checks"] + review["claims"]), *trace]
+    assert all(f'id="{name}"' in html for name in named), "a tag still goes to what it names"
 
 
 def test_text_from_a_document_is_escaped_in_the_page(review: dict) -> None:

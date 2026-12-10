@@ -460,6 +460,12 @@ class TestRunsAlreadyMadeAndCandidates:
         assert sum(result.metadata["selected_candidates"].values()) == 14
         assert str(len(lattice)) not in result.metadata["selected_candidates"]
 
+    def test_candidates_given_to_five_decimals_are_all_kept(self) -> None:
+        """A fat part of 0.4 / 3, given as 0.13333, totals 0.39999 on the fat equality, and is kept (#1742)."""
+        lattice = pd.DataFrame(_lattice_product([3, 2], [3, 2], [0.4, 0.6]), columns=NAMES).round(5)
+        result = self._design(candidates=lattice, budget=14)
+        assert (result.metadata["n_candidates_supplied"], result.metadata["n_candidates"]) == (30, 30)
+
     def test_without_a_budget_there_is_room_beside_the_runs_already_made(self) -> None:
         """24 runs that estimate all 12 coefficients: the default budget leaves one run to choose."""
         made = pd.DataFrame(np.tile(_lattice_product([3, 2], [2, 1], [0.4, 0.6]), (2, 1)), columns=NAMES)

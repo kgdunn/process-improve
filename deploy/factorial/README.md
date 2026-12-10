@@ -346,6 +346,21 @@ browser's checker passes it. The relay listens on `127.0.0.1:8792`, as an accoun
 each start, which can write only to `/var/lib/factorial-review`
 ([`factorial-review.service`](factorial-review.service)).
 
+An answer of the model can take minutes. While the page waits for one, it asks the relay every two seconds
+what the model is writing (`/api/review/progress`), and its status line says so: the tool whose input is
+being written, the part of the review that is reached, and the characters written so far. The relay answers
+in fixed words and counts, never a word the model wrote, and does not log these answers; Caddy's log keeps a
+line for each. A page whose relay has no such step counts the time and says no more, so the page and the
+relay can be deployed in either order. This line says whether the relay that runs has the step:
+
+```bash
+curl -s -X POST -H 'Origin: https://factori.al' -H 'Content-Type: application/json' -d '{"session": "none"}' https://factori.al/api/review/progress
+```
+
+It prints `"error": "no review is running under that name: ..."` when it has, and `"error": "only /api/review
+and its code, start, turn and stop are answered here"` when it is the relay from before: the steps under "A
+change to the relay", above, then install the new one.
+
 **The relay's settings decide who can send a report.** The page asks the relay whether it takes reports, and
 opens its form when the answer says so:
 
@@ -353,6 +368,10 @@ opens its form when the answer says so:
 - With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
   and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
 - With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
+  A review that ended with no review that passed is given back to its address: always, and its code with it,
+  when the model never answered or the relay was stopped, and twice a day otherwise
+  (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it starts three reviews a day at most
+  that the model answers.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -393,6 +412,43 @@ A report's text and the conversation about it are held in memory while the revie
 ends or after 30 minutes with no word from the browser: a kept case is all that stays. The model's provider
 receives both.
 
+An answer of the relay can be lost on its way to the browser: a phone changes network or sleeps, or a proxy
+before the relay stops waiting for the model. The page then gives the same turn again, and the relay answers
+it as it did before: the model is asked once, and each call is counted once. For that the relay holds, for 30
+minutes after a review ends, how it ended, in fixed words. So that only a turn waits for the model, `start`
+asks it nothing: the page's first turn, which holds no result, does. `start` is answered again as it was,
+with the same code, until that first turn; with another report, the second takes the first's place. A page
+that is loaded again gives its last turn again, and so carries on: its tab keeps that turn, the report's text
+and the calls so far until the review ends.
+
+The page and the relay do not arrive together: a merge sends the page, and `setup.sh` the relay. A change to
+both goes to the relay first. An older page works with this relay, as its first turn holds no result either;
+this page gives `start` 60 seconds, which an older relay, that asked the model in `start`, can exceed.
+
+A review ends with no review in one of these ways, and the journal's line says which:
+
+- `stopped`, `cut`, `refused`: the model stopped, its answer was cut off, or it declined the document.
+- `turns`, `calls`, `dollars`: the review reached a limit.
+- `broke`: the page got no answer that it could go on with, and said so. The line holds `status`, the HTTP
+  status the page was last given (0 for none).
+- `abandoned`: the browser never came back. The review is ended the next time the page asks whether reports
+  are taken, 30 minutes after its last word.
+- `restarted`: the relay was stopped while the review ran. `systemctl restart factorial-review`, and so
+  `setup.sh`, ends each running review this way, so restart the relay when no review runs if you can.
+
+Each of them is given back to its address within the limits above, and the line says so (`given_back`).
+A page that comes back to a review the relay has ended is told how it ended, for 30 minutes. After a
+restart the relay knows none of the reviews it ended, so the page of one says that it stopped, and not
+that the address has it back.
+
+**To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
+`/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
+review that did not pass its checker: the review's name, how it ended, its turns, its calls, its cost,
+whether its case is kept, and whether its address has the review back. The email
+holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
+to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
+alerts count in the relay's emails of the day.
+
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
 `setup.sh` installed the model's SDK in `/opt/factorial-review`, and made the relay's two files where only
@@ -401,7 +457,7 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
-sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com and REVIEW_DAILY_DOLLARS=5
+sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com, REVIEW_DAILY_DOLLARS=5, REVIEW_ALERT_EMAIL=you@example.com
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```

@@ -18,6 +18,7 @@ import base64
 import json
 import math
 import re
+import threading
 import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -49,7 +50,28 @@ GATE = """(held) => {
   };
 }"""
 
-ROWS = """Array.from(document.querySelectorAll('#steps tbody tr'), (row) => ({
+#: Stand in for the browser's hold on the screen: ``window.__locks`` lists each time it is asked for and let go.
+LOCKS = """() => { window.__locks = [];
+  const request = async (kind) => (window.__locks.push(kind), { release: async () => window.__locks.push("let go") });
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true }); }"""
+
+#: Make the page's Python fail to answer the first ``times`` calculations asked of it, as a worker that broke does
+#: (``failed``, in worker.js): ``window.__failed`` counts them.
+BREAKS = """(times) => {
+  const native = window.__reviewNative;
+  window.__failed = 0;
+  window.__reviewNative = async (fn, payload) => {
+    const calculation = fn === "api_answer" && JSON.parse(payload).name === "call";
+    if (!calculation || window.__failed >= times) return native(fn, payload);
+    window.__failed += 1;
+    return JSON.stringify({ ok: false, error: "Python ran out of memory", failed: true });
+  };
+}"""
+
+#: What the tab keeps of the review it is making (``RUNNING`` in the page's app.js), or null.
+HELD = "JSON.parse(sessionStorage.getItem('second-opinion-running'))"
+
+ROWS = """Array.from(document.querySelectorAll('#steps tbody tr[data-id]'), (row) => ({
   id: row.dataset.id, state: row.dataset.state, color: getComputedStyle(row).color,
   cells: Array.from(row.cells, (cell) => cell.firstChild?.textContent ?? ''),
 }))"""
@@ -173,15 +195,79 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.is_hidden("#shown"), "no example is opened for the reader"
     assert page.is_hidden("#status"), "Python is not started for a reader who has not asked"
     assert page.is_hidden("#counts"), "no review service answers: there is nothing counted to show"
+    assert page.is_hidden("#sofar")
     assert page.asked == []
 
 
-def test_the_way_to_run_it_yourself_is_one_link_away(page) -> None:
+#: What of the framed review could hold a swipe on a phone: whether the framed page can scroll, each part that is wider
+#: than the frame outside a table of runs, and each box that scrolls sideways.
+HOLDS = """() => {
+  const inside = document.getElementById('report').contentDocument;
+  const parts = [...inside.querySelectorAll('body *')];
+  const edge = inside.documentElement.clientWidth + 0.5;
+  return {
+    page: inside.documentElement.style.overflow,
+    wide: parts.filter((el) => !el.closest('.scroll') && el.getBoundingClientRect().right > edge)
+      .map((el) => el.tagName),
+    scroll: parts.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible')
+      .map((el) => el.className || el.tagName),
+  };
+}"""
+
+
+def test_on_a_phone_a_swipe_on_the_review_moves_the_page(page, example) -> None:
+    """The framed review never scrolls, nothing in it is wider than it, and only a table of runs scrolls sideways."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    shown(page)
+    page.wait_for_function("document.getElementById('report').contentDocument?.querySelector('h1')")
+    held = page.evaluate(HOLDS)
+    assert held["page"] == "hidden", "a frame that could scroll holds the swipe that was meant for the page"
+    assert held["wide"] == []
+    assert set(held["scroll"]) <= {"scroll", "PRE"}, "a table of runs, and the lines of the Python code"
+    assert page.frame_locator("#report").locator("table").count() == len(example["review"]["reading"]["datasets"])
+
+
+def test_a_row_of_the_calculations_is_shaded_by_how_its_call_stands(page) -> None:
+    """Green once it is done, ochre while it runs, red when it failed; a call that waits or was refused has none."""
+    page.emulate_media(reduced_motion="reduce")  # a shade then does not fade in: it is read as soon as it is set
+    shown(page)
+    page.wait_for_selector("#steps tr[data-state=ok]")
+    rows = "document.querySelectorAll('#steps tbody tr')"
+    page.evaluate(f"{rows}.forEach((row, n) => {{ row.dataset.state = ['ok', 'running', 'crashed', 'refused'][n]; }})")
+    shades = page.evaluate(f"Array.from({rows}, (row) => getComputedStyle(row).backgroundColor)")
+    assert len(set(shades)) == 4, "each state has its own shade"
+    assert shades[3] == "rgba(0, 0, 0, 0)", "a call that was refused has none: nothing failed"
+
+
+def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site) -> None:
+    assert page.is_visible("#yourself-title"), "its heading is on the page, and opens it"
+    assert page.is_hidden("#yourself pre"), "the rest is folded away: most readers send a report in"
     page.click(".review__side a[href='#yourself']")
     assert page.locator("#yourself").is_visible()
+    assert page.is_visible("#yourself pre")
+    page.click("#yourself summary")
+    assert page.is_hidden("#yourself pre"), "the heading folds it away again"
+    page.click(".review__side a[href='#yourself']")
+    assert page.is_visible("#yourself pre"), "and the link opens it again, at the address it already has"
+    page.goto(f"{site}review/index.html")
+    # The reviewer skill, where the page first names it, is a link to the same place, and there to its code.
+    page.click("#yourself summary")
+    page.click("ul[aria-labelledby=happens-title] a[href='#yourself']")
+    assert page.is_visible("#yourself pre"), "the link opens what is folded away"
+    assert page.evaluate("document.getElementById('yourself').getBoundingClientRect().top") < 200, "and goes to it"
+    code = page.locator("#yourself-more > p a")
+    assert code.inner_text() == "reviewer skill"
+    assert (
+        code.get_attribute("href") == "https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review"
+    )
+
+    page.goto(f"{site}review/index.html#yourself")
+    page.reload()
+    assert page.is_visible("#yourself pre"), "its address opens it too"
     commands = page.locator("#yourself pre").all_inner_texts()
     assert commands[0] == "pip install process-improve"
-    assert "python -m process_improve.review instructions" in commands[1]
+    assert commands[1].startswith('Run "python -m process_improve.review instructions"')
+    assert commands[1].endswith("to review <name of your file>"), "no file is chosen yet: the place of its name"
     assert "/plugin install doe-reviewer@process-improve" in commands[2]
     assert "Only Claude Code has been tested." in page.inner_text("#yourself")
 
@@ -195,7 +281,14 @@ def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, exam
     assert page.evaluate("document.activeElement.id") == "shown-title"
 
     page.click("details.review__document summary")
-    assert page.inner_text("#document").strip() == example["document"].strip()
+    assert page.text_content("#document").strip() == example["document"].strip()
+    written = example["document"].splitlines()
+    read = page.locator("#document-read")
+    assert read.is_visible(), "a report written in Markdown is drawn as its reader would see it"
+    assert page.is_hidden("#document")
+    assert read.locator("h4").inner_text() == written[0].removeprefix("# "), "its title, under the page's headings"
+    assert read.locator("table").count() == sum(line.startswith("|---") for line in written)
+    assert not any(mark in read.inner_text() for mark in ("|", "## ", "---")), "and none of its marks is shown"
 
     rows = page.evaluate(ROWS)
     assert [(row["id"], row["state"]) for row in rows] == [(call["id"], call["outcome"]) for call in example["calls"]]
@@ -247,7 +340,9 @@ def test_every_row_waits_in_grey_and_turns_to_ink_as_its_tool_runs(page, scheme)
     assert [row["state"] for row in rows] == ["ok", "running", "waiting", "waiting"], "all four rows from the start"
     assert [row["cells"][0] for row in rows] == ["1", "2", "3", "4"]
     assert [row["cells"][1] for row in rows] == ["evaluate_design", *["analyze_experiment"] * 3]
-    assert all(7 <= len(row["cells"][2].split()) <= 10 for row in rows), "what a tool does, in seven to ten words"
+    about = [row["cells"][2] for row in rows]
+    assert all(7 <= len(line.split()) <= 10 for line in about[:2]), "what a tool does, in seven to ten words"
+    assert [line.split(",")[0] for line in about[2:]] == ["As step 2", "As step 3"], "a tool called again says how"
     grey, fg = ink(page, "--muted"), ink(page, "--fg")
     assert grey != fg
     assert [row["color"] for row in rows] == [fg, fg, grey, grey], "a row that waits is grey; one that ran is in ink"
@@ -376,6 +471,49 @@ def test_on_a_narrow_screen_the_ways_stack_and_each_row_is_a_card(page) -> None:
     took = page.evaluate("getComputedStyle(document.querySelector('#steps tbody .steps__took'), '::before').content")
     assert "Took, ms" in took, "a cell says what it is when the column heads are out of sight"
     assert page.get_attribute("#steps", "role") == "table", "drawn as cards, and still read out as a table"
+
+
+def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a_narrow_screen(page) -> None:
+    # Each list is found by its title, so the title is the list's name to a screen reader too.
+    checks, happens = (page.get_by_role("list", name=title) for title in ("What it checks", "What happens"))
+    assert checks.locator("li").all_inner_texts() == [
+        "Is the design sound?",
+        "Could it detect what matters?",
+        "Does every number reproduce?",
+        "Do the conclusions follow?",
+    ]
+    assert happens.locator("li").all_inner_texts() == [
+        "The reviewer skill of process-improve reads the report.",
+        "A language model runs the skill, not a person.",
+        "Open-source tools do every calculation.",
+        "You can watch each one run.",
+        "The tools and the check run in your web browser.",
+    ]
+
+    def side_by_side(width: int) -> bool:
+        page.set_viewport_size({"width": width, "height": 780})
+        return checks.bounding_box()["y"] == happens.bounding_box()["y"]
+
+    narrow, wide = 300, 1280
+    assert side_by_side(wide), "side by side on a wide screen"
+    assert not side_by_side(narrow), "one under the other on a narrow one"
+    while wide - narrow > 1:  # close in on the narrowest screen that has them side by side
+        middle = (narrow + wide) // 2
+        narrow, wide = (narrow, middle) if side_by_side(middle) else (middle, wide)
+
+    assert side_by_side(wide)
+    left, right = checks.bounding_box(), happens.bounding_box()
+    assert left["x"] + left["width"] <= right["x"]
+    line = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.review__points')).lineHeight)")
+    heights = page.locator(".review__points li").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
+    assert max(heights) < 1.5 * line, f"no line is wrapped at {wide}px, the narrowest screen with two columns"
+
+    for width in (narrow, 360, 300):
+        assert not side_by_side(width)
+        left, right = checks.bounding_box(), happens.bounding_box()
+        assert left["x"] == right["x"], f"one column at {width}px"
+        assert left["y"] + left["height"] <= right["y"], f"the second list under the first at {width}px"
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
 
 
 # --------------------------------------------------------------------------- a report of the reader's own
@@ -614,9 +752,14 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     page, desk, stored
 ) -> None:
     assert page.is_hidden("#counts"), "the relay has counted no review yet"
+    assert page.is_hidden("#sofar")
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
+    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar-title", "#counts-totals", "#own", "#counts")]
+    assert top == sorted(top), "the four numbers stand at the top of the page, over the form; the charts are under it"
+    assert page.inner_text("#sofar-title") == "What the reviewer skill has done so far"
+    assert page.get_attribute("#sofar a", "href") == "#counts", "a link at the numbers goes to their charts"
     totals = page.eval_on_selector_all(
         "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
     )
@@ -723,6 +866,432 @@ def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, 
     assert desk.model.requests == []
 
 
+def test_a_report_written_in_markdown_is_drawn_and_puts_nothing_of_its_own_on_the_page(page, desk) -> None:
+    written = [
+        "# status",
+        "",
+        "A [link](https://example.com/), <img src=x onerror=alert(1)> and <script>alert(2)</script>,",
+        "on two lines.",
+        "",
+        "| Run | Strength |",
+        "|---|---|",
+        "| 1 | 20.4 |",
+        "",
+        "- one",
+        "- two",
+        "",
+        "## Results",
+        "",
+        "The seal strength was measured on eight pouches, in newtons, and each run was made once. " * 2,
+    ]
+    choose(page, "\n".join(written), "Notes.md")
+    assert page.text_content("#yourself pre >> nth=1").endswith("to review Notes.md"), "to run it yourself"
+    page.click("details.review__document summary")
+    read = page.locator("#document-read")
+    assert read.is_visible()
+    assert page.is_hidden("#document")
+    assert read.locator("h4").inner_text() == "status"
+    assert page.evaluate("document.querySelectorAll('#status').length") == 1, "a heading takes no name of the page's"
+    assert page.evaluate("[...document.querySelectorAll('#document-read *')].every((each) => !each.attributes.length)")
+    assert read.locator("a, img, script").count() == 0, "no address to follow, no picture and no script"
+    said = "A link, <img src=x onerror=alert(1)> and <script>alert(2)</script>, on two lines."
+    assert read.locator("p").first.inner_text() == said, "what is not Markdown is shown as it is typed"
+    assert read.locator("h5").inner_text() == "Results"
+    assert read.locator("th, td").all_inner_texts() == ["Run", "Strength", "1", "20.4"]
+    assert read.locator("li").all_inner_texts() == ["one", "two"]
+
+    choose(page, "\n".join(written), "Notes.txt")
+    assert page.is_hidden("#document-read"), "any other file is shown as its text was read"
+    assert page.inner_html("#document-read") == ""
+    assert page.text_content("#document").split() == " ".join(written).split()
+
+
+#: What the page adds when the relay gave the address its review back.
+GIVEN_BACK = "This one does not count as your review of today: ask for a new code, and send the report again."
+
+
+def journal(desk: SimpleNamespace) -> list[dict]:
+    return [json.loads(line) for line in desk.relay.journal.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.slow
+def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, monkeypatch) -> None:
+    # One review at a time: the page that is loaded again is told there is no room, and its own review holds it.
+    monkeypatch.setattr(pytest.importorskip("tests.deploy._relay").relay, "SESSIONS", 1)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    sent = page.text_content("#document")
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.evaluate(LOCKS)
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    assert page.evaluate("window.__locks") == ["screen"], "a phone that sleeps would stop the review"
+    told = said_kept(page)
+    held = page.evaluate(HELD)
+    assert (held["calls"], len(held["body"]["results"])) == ([], 1), "the turn it last gave: what the spec printed"
+    assert held["text"] == sent
+    assert len(desk.model.requests) == 2
+
+    page.once("dialog", lambda dialog: dialog.accept())  # the browser asks before a page with a review is left
+    page.reload()
+    finished(page)
+    assert page.inner_text("#shown-title") == "Seal strength.md"
+    assert page.text_content("#document") == sent
+    assert said_kept(page) == told, "the same review, kept under the same name"
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    assert page.text_content("#verdict") == example["stored"]["rating"]
+    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    kept = journal(desk)
+    assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+    assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+    assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
+    page.wait_for_selector("#own fieldset:enabled")  # the relay is asked again: the review's place is free
+    assert page.is_hidden("#own-closed")
+
+
+@pytest.mark.slow
+def test_a_copy_of_the_tab_leaves_the_review_to_the_tab_that_makes_it(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    held = page.evaluate("sessionStorage.getItem('second-opinion-running')")
+
+    copy = page.context.new_page()  # as the browser duplicates a tab: with what the first tab keeps
+    copy.add_init_script(f"sessionStorage.setItem('second-opinion-running', {json.dumps(held)})")
+    copy.goto(page.url)
+    copy.wait_for_selector("#own fieldset:enabled")
+    assert copy.evaluate(HELD) == json.loads(held), "it waits for the review's name, which the first tab holds"
+    copy.wait_for_function(f"{HELD} === null", timeout=10_000)
+    assert copy.is_hidden("#shown"), "it shows no review: it is a page like any other"
+    assert (len(desk.relay.sessions), len(desk.model.requests)) == (1, 2), "and it gave the relay nothing"
+    copy.close()
+
+    page.evaluate("window.__release()")
+    finished(page)
+    assert [line["ended"] for line in journal(desk) if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_a_review_that_is_cut_short_is_ended_at_the_relay_and_given_back(page, desk, example) -> None:
+    refusal = {"ok": False, "error": "the results must be those of the calls the model asked for, each once"}
+    page.context.route(re.compile(r"/api/review/turn$"), lambda route: route.fulfill(status=400, json=refusal))
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(LOCKS)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    assert page.evaluate("window.__locks") == ["screen", "let go"], "the screen is held only while a review runs"
+    lines = page.locator("#faults li")
+    assert lines.all_inner_texts() == [
+        "The review stopped: The results must be those of the calls the model asked for, each once.",
+        "We are sorry: the review was cut short, and the fault is not in your report.",
+        GIVEN_BACK,
+    ]
+    colors = lines.evaluate_all("(items) => items.map((item) => getComputedStyle(item).color)")
+    red, ochre = ink(page, "--error"), ink(page, "--warn")
+    assert colors == [red, red, ochre], "red for what failed, and ochre for what the reader can do"
+    line = journal(desk)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("broke", 400, True)
+    assert not desk.relay.sessions, "the review's place is free at once"
+    assert desk.model.requests == []
+    assert page.evaluate(HELD) is None
+    assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+    assert all("400" in error for error in page.errors), page.errors
+    page.errors.clear()  # the browser's console counts the refusal as an error
+
+
+@pytest.mark.slow
+def test_a_start_whose_answer_was_lost_is_sent_again_and_begins_one_review(page, desk, example) -> None:
+    lost = []
+
+    def loses_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if lost:
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        lost.append(route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/start", headers=headers))
+        route.abort()  # the relay answered, and its answer did not arrive
+
+    page.context.route(re.compile(r"/api/review/start$"), loses_the_first)
+    desk.model.script += [desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn")]
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('own-said').textContent.includes('Sending it again in 5 seconds')")
+    assert len(desk.relay.sessions) == 1, "the relay began the review whose answer was lost"
+    page.wait_for_selector("#status[data-state=error]", timeout=20_000)
+    assert page.locator("#faults li").first.inner_text() == "The reviewer stopped before its review passed the checker."
+    assert [line["ended"] for line in journal(desk)] == ["stopped"], "one review, and no second"
+    assert len(desk.mail.emails) == 1, "with the one code"
+    assert len(page.errors) <= 1, page.errors
+    page.errors.clear()  # Chromium's console counts the request that failed as an error; WebKit's does not
+
+
+@pytest.mark.slow
+def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(page, desk, example) -> None:
+    cut = []
+
+    def cuts_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if cut:
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        cut.append(route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers))
+        # the relay answered, and half of its answer arrived: HTTP 200, and no JSON to read
+        route.fulfill(status=200, content_type="application/json", body=cut[0].text()[:20])
+
+    page.context.route(re.compile(r"/api/review/turn$"), cuts_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('status').textContent.includes('asking again in 5 seconds')")
+    finished(page)
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    kept = journal(desk)
+    assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    # Something to read while the next call is awaited: what the last one was given, and what it gave.
+    assert page.locator("#steps .steps__result").count() == 1
+    assert page.get_attribute("#steps tr[data-id=T1] .steps__view", "aria-expanded") == "true"
+    given, gave = page.locator("#result-T1 pre.json").all_text_contents()
+    assert json.loads(given) == example["calls"][0]["input"], "the input, as the reviewer skill wrote it"
+    assert json.loads(gave) == page.evaluate("window.__review.state.calls[0].output"), "the output, as it was computed"
+    assert page.inner_text("#result-T1 .result__title >> nth=1").endswith("computed on this device")
+    assert page.locator("#steps tr[data-id=T2] .steps__view").count() == 0, "a call that still runs has no result"
+    # The reader opens the first call's result again once the second has taken its place: it then stays open.
+    page.evaluate("window.__release()")
+    page.wait_for_selector("#result-T2")
+    assert page.locator("#result-T1").count() == 0, "the result the page opened is folded away for the next"
+    page.click("#steps tr[data-id=T1] .steps__view")
+    finished(page)
+    opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
+    assert opened == ["result-T1"], "the wait is over: only what the reader opened is still open"
+    assert page.locator("#steps .steps__view").all_inner_texts() == ["Hide result", *["View result"] * 3]
+
+
+#: Let a test put the page away and bring it back, as a phone does when its reader opens another app.
+AWAY = """() => { let state = "visible";
+  Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+  window.__show = (now) => { state = now; document.dispatchEvent(new Event("visibilitychange")); }; }"""
+
+
+@pytest.mark.slow
+def test_a_review_goes_on_each_time_its_reader_leaves_the_page_and_comes_back(page, desk, example) -> None:
+    lost = []
+
+    def loses_four(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if len(lost) == 4:
+            desk.forward(route)
+        else:
+            lost.append(route)  # held: its connection is closed below, once the page is put away
+
+    page.context.route(re.compile(r"/api/review/turn$"), loses_four)
+    page.evaluate(AWAY)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    for times in (1, 2, 3, 4):  # more often than a turn is given again after an answer that was lost
+        page.wait_for_function("document.getElementById('status').textContent.includes('reading your report')")
+        while len(lost) < times:
+            page.wait_for_timeout(20)
+        page.evaluate("window.__show('hidden')")
+        lost[-1].abort("connectionfailed")  # a tablet that shows another app closes the page's connection
+        page.wait_for_timeout(200)
+        assert len(lost) == times, "a page that is put away asks nothing"
+        assert "No answer came back" not in page.inner_text("#status"), "and reports no failure: nothing is lost"
+        page.evaluate("window.__show('visible')")
+    page.errors.clear()  # Chromium's console counts each request that failed as an error; WebKit's does not
+    finished(page)
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    assert [line["ended"] for line in journal(desk) if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_while_the_model_writes_the_status_says_what_and_how_much(page, desk, example, capsys) -> None:
+    midway, go = threading.Event(), threading.Event()
+
+    def stops_in_the_review() -> None:
+        if len(desk.model.requests) == 5 and not midway.is_set():  # the fifth answer is the review itself
+            midway.set()
+            go.wait(60)
+
+    desk.model.piece, desk.model.between = 4000, stops_in_the_review
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    try:
+        page.wait_for_function("document.querySelector('#status .status__text').textContent.includes('part ')")
+        said = page.inner_text("#status .status__text")
+        assert re.fullmatch(r"The reviewer skill is writing the review, part \d+ of 10: [a-z' ,]+\.\.\.", said), said
+        assert re.fullmatch(r"[\d,]+ characters written", page.inner_text("#status .status__count"))
+        assert page.is_visible(".status__clock"), "the time is still counted beside it"
+        assert midway.is_set()
+    finally:
+        go.set()
+    finished(page)
+    assert page.is_hidden("#status .status__count"), "the count goes with the wait"
+    assert "/api/review/progress" not in capsys.readouterr().err, "what a page asks meanwhile is not logged"
+
+
+@pytest.mark.slow
+def test_a_rows_result_opens_and_closes_on_its_button_and_stays_as_the_reader_left_it(page, example) -> None:
+    shown(page)
+    assert page.locator("#steps .steps__view").all_inner_texts() == ["View result"] * len(example["calls"])
+    assert page.locator("#steps .steps__result").count() == 0, "an example opens with every result folded away"
+    view = page.locator("#steps tr[data-id=T1] .steps__view")
+    assert view.get_attribute("aria-label") == "View result of step 1"
+    view.focus()
+    page.keyboard.press("Enter")
+    assert view.inner_text() == "Hide result"
+    assert view.get_attribute("aria-expanded") == "true"
+    assert page.evaluate("document.activeElement.dataset.id") == "T1", "the button in use stays the one in use"
+    titles = page.locator("#result-T1 .result__title").all_inner_texts()
+    tool = example["calls"][0]["tool"]
+    assert titles == [
+        "Input: what the reviewer skill asked the tool to compute",
+        f"Output: what {tool} computed when the review was made",
+    ]
+    given, gave = page.locator("#result-T1 pre.json").all_text_contents()
+    assert json.loads(given) == example["calls"][0]["input"]
+    assert json.loads(gave) == example["calls"][0]["output"], "laid out to be read, and still the record's own JSON"
+    kinds = page.evaluate("Array.from(document.querySelectorAll('#result-T1 pre.json span'), (s) => s.className)")
+    assert set(kinds) >= {"json__key", "json__number", "json__string"}, "keys, texts and numbers each in a color"
+    code = page.get_attribute("#result-T1 .result__title a", "href")
+    assert code.startswith("https://github.com/kgdunn/process-improve/blob/"), "the tool's name opens its code"
+    # A second row opens beside the first, and running the calculations again folds both away.
+    page.click("#steps tr[data-id=T2] .steps__view")
+    assert page.locator("#steps .steps__result").count() == 2
+    view.click()
+    assert [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()] == ["result-T2"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    box, table = page.locator("#result-T2").bounding_box(), page.locator("#steps").bounding_box()
+    assert box["width"] <= table["width"] + 1, "on a phone the result is as wide as its card, and no wider"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
+        "and the page does not scroll sideways"
+    )
+
+
+@pytest.mark.slow
+def test_the_wait_for_an_answer_is_counted_beside_the_status_and_a_tool_called_again_says_how(
+    page, desk, example
+) -> None:
+    held = []
+
+    def holds_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if held:
+            desk.forward(route)
+        else:
+            held.append(route)  # not answered yet: the page waits, as it does while the model writes
+
+    page.context.route(re.compile(r"/api/review/turn$"), holds_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("/^0:0[1-9]$/.test(document.querySelector('.status__clock').textContent)")
+    assert page.is_visible(".status__clock"), "the reader sees that the page still waits, and for how long"
+    assert "The reviewer skill is reading your report" in page.inner_text("#status .status__text")
+    # A screen reader reads the words out once. The count is a timer beside them, which it does not read each second.
+    roles = [page.get_attribute(part, "role") for part in ("#status", "#status .status__text", ".status__clock")]
+    assert roles == [None, "status", "timer"]
+    desk.forward(held[0])
+    finished(page)
+    assert page.is_hidden(".status__clock"), "the count ends with the wait"
+    about = page.locator("#steps tbody .steps__about").all_inner_texts()
+    tools = [call["tool"] for call in example["calls"]]
+    assert tools[1] == tools[2], "the example calls one tool twice in a row"
+    assert about[2].startswith("As step 2, with other settings"), "and its second row does not read as its first"
+    assert len(set(about)) == len(about), "no two rows read the same"
+
+
+@pytest.mark.slow
+def test_a_python_that_broke_is_started_afresh_and_the_review_goes_on(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(BREAKS, 1)
+    page.click("#review-it")
+    finished(page)
+    assert page.evaluate("window.__failed") == 1
+    assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+    kept = journal(desk)
+    assert {line["outcome"] for line in kept if "step" in line} <= {"ok", "passed"}, "the model was told of no fault"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_a_python_that_keeps_failing_stops_the_review_and_it_is_given_back(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(BREAKS, 99)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    assert page.locator("#faults li").all_inner_texts() == [
+        "The review stopped: Python ran out of memory.",
+        "We are sorry: the review was cut short, and the fault is not in your report.",
+        GIVEN_BACK,
+    ]
+    assert page.evaluate("window.__failed") == 6, "three calculations in a row, each asked of a Python started afresh"
+    assert [row["state"] for row in page.evaluate(ROWS)] == ["crashed"], "no row is left as running"
+    kept = journal(desk)
+    assert [line["outcome"] for line in kept if line.get("name") == "call"] == ["crashed", "crashed"]
+    assert (kept[-1]["ended"], kept[-1]["status"], kept[-1]["given_back"]) == ("broke", 0, True)
+    assert len(desk.model.requests) == 3, "the model is asked no more: the relay's limits are not what ends it"
+    assert not desk.relay.sessions
+    assert page.evaluate(HELD) is None
+
+
+#: Whether an element is on the screen, whole.
+ON_SCREEN = """(id) => { const { top, bottom } = document.getElementById(id).getBoundingClientRect();
+  return top >= 0 && bottom <= window.innerHeight; }"""
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("watches", [True, False], ids=["watching", "scrolled away"])
+def test_the_page_follows_a_review_as_it_is_made_and_leaves_a_reader_who_scrolled_away(
+    page, desk, example, watches
+) -> None:
+    page.set_viewport_size({"width": 400, "height": 640})  # a phone: the form alone is taller than the screen
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    assert page.evaluate(ON_SCREEN, "status"), "the page went from the form to where the review is made"
+    assert page.evaluate("document.querySelector('#steps tr[data-id=T2]').getBoundingClientRect().bottom") <= 640
+    assert page.evaluate("document.activeElement.id") == "shown-title"
+    if not watches:
+        page.evaluate("window.scrollTo(0, 0)")
+    page.evaluate("window.__release()")
+    finished(page)
+    top = page.evaluate("document.getElementById('report-title').getBoundingClientRect().top")
+    if watches:
+        assert 0 <= top < 40, "the review is brought to the top of the screen"
+    else:
+        assert page.evaluate("window.scrollY") == 0, "a reader who went to another part of the page is left there"
+
+
 @pytest.mark.slow
 def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk, example) -> None:
     call = example["calls"][0]
@@ -741,6 +1310,7 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.locator("#faults li").all_inner_texts() == [
         "The reviewer stopped before its review passed the checker.",
         "No review was made of this report.",
+        GIVEN_BACK,
     ]
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"

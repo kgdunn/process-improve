@@ -21419,10 +21419,64 @@
       "source_kind": "prose",
       "quote": "the pure second-order region moment has value 1/(k + 2)"
      },
-     "check": {
-      "manual": "a moment of the uniform distribution on the unit ball, by calculus; all_bias_distance uses it, but the library has no function that returns a region's moments",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        1
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/4",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        1
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        1
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/6",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        1
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/7",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "all-bias condition",
@@ -22860,10 +22914,68 @@
       "source_kind": "prose",
       "quote": "the pure second-order region moment is 1/3 for all k"
      },
-     "check": {
-      "manual": "a moment of the uniform distribution on [-1, 1], by calculus; all_bias_distance uses it, but the library has no function that returns a region's moments",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        1,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        1,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        1,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        1,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "all-bias condition",
@@ -24516,10 +24628,218 @@
       "source_kind": "prose",
       "quote": "The pure second-order region moment has value 1/(k + 2)."
      },
-     "check": {
-      "manual": "the pure second-order, pure fourth-order and mixed fourth-order moments of the unit sphere, formulas; all_bias_ccd uses them, but the library has no function that returns the moments of a region or of a design",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/4",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "3/(4 * 6)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/(4 * 6)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "3/(5 * 7)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/(5 * 7)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/6",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "3/(6 * 8)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/(6 * 8)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/7",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "3/(7 * 9)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/(7 * 9)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/8",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "3/(8 * 10)",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/(8 * 10)",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "formulas",
@@ -25856,10 +26176,233 @@
       "source_kind": "prose",
       "quote": "The pure second-order region moment has value 1/3 for all k."
      },
-     "check": {
-      "manual": "the pure second-order, pure fourth-order and mixed fourth-order moments of the cube [-1, 1]^k; all_bias_ccd uses them, but the library has no function that returns the moments of a region or of a design",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        2,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/9",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        3,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/9",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        4,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/9",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        5,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/9",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "x1",
+        "x1"
+       ],
+       "printed": "1/3",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x1 ** 2)"
+       ],
+       "printed": "1/5",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "region_moments",
+       "args": [
+        6,
+        2,
+        "cuboidal"
+       ],
+       "key": [
+        "I(x1 ** 2)",
+        "I(x2 ** 2)"
+       ],
+       "printed": "1/9",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "formulas",
@@ -55488,8 +56031,18 @@
       "quote": "c integral over R of x_i^2 dx = 1/(k + 2). (13.6.13)"
      },
      "check": {
-      "manual": "1/5 for k = 3; the library has no moments of a region or weight function (here the uniform density over the unit sphere)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "region_moments",
+      "args": [
+       3,
+       1
+      ],
+      "key": [
+       "x1",
+       "x1"
+      ],
+      "printed": "1/5",
+      "expression": true
      }
     },
     {
@@ -55725,8 +56278,18 @@
       "quote": "integral over O of x_i^2 w(x) dx = 1/(k + 2); (13.6.16)"
      },
      "check": {
-      "manual": "1/5 for k = 3; the library has no moments of a region or weight function (here the uniform density over the unit sphere)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "region_moments",
+      "args": [
+       3,
+       2
+      ],
+      "key": [
+       "x1",
+       "x1"
+      ],
+      "printed": "1/5",
+      "expression": true
      }
     },
     {
@@ -55739,8 +56302,18 @@
       "quote": "integral over O of x_i^4 w(x) dx = 3/((k + 2)(k + 4)); (13.6.16)"
      },
      "check": {
-      "manual": "3/35 for k = 3; the library has no moments of a region or weight function (here the uniform density over the unit sphere)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "region_moments",
+      "args": [
+       3,
+       2
+      ],
+      "key": [
+       "I(x1 ** 2)",
+       "I(x1 ** 2)"
+      ],
+      "printed": "3/35",
+      "expression": true
      }
     },
     {
@@ -55753,8 +56326,18 @@
       "quote": "integral over O of x_i^2 x_j^2 w(x) dx = 1/((k + 2)(k + 4)). (13.6.16)"
      },
      "check": {
-      "manual": "1/35 for k = 3; the library has no moments of a region or weight function (here the uniform density over the unit sphere)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "region_moments",
+      "args": [
+       3,
+       2
+      ],
+      "key": [
+       "I(x1 ** 2)",
+       "I(x2 ** 2)"
+      ],
+      "printed": "1/35",
+      "expression": true
      }
     },
     {
@@ -56049,8 +56632,11 @@
       "quote": "Table 13.3 Design A: X_2.1 = [0 0 1; 0 0 -1; 0 0 -1; 0 0 1]"
      },
      "check": {
-      "manual": "the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "lack_of_fit_detectability",
+      "design_from_runs": true,
+      "key": "residual_columns",
+      "expression": true
      }
     },
     {
@@ -56079,8 +56665,11 @@
       "quote": "Table 13.3 Design A: X'_2.1 X_2.1 = [0 0 0; 0 0 0; 0 0 4]"
      },
      "check": {
-      "manual": "the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "lack_of_fit_detectability",
+      "design_from_runs": true,
+      "key": "noncentrality_matrix",
+      "expression": true
      }
     },
     {
@@ -56092,10 +56681,50 @@
       "source_kind": "table",
       "quote": "Table 13.3 ... Lack of fit 1 sigma^2 + 4 beta_12^2"
      },
-     "check": {
-      "manual": "sigma^2 + Lambda^2/f with Lambda^2 = beta_2'X_2.1'X_2.1 beta_2, Eq. (13.7.9); the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "x1:x2": 1.0
+        }
+       },
+       "printed": "1 + 4 * 1**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "I(x1 ** 2)": 2.0,
+         "I(x2 ** 2)": 3.0,
+         "x1:x2": 0.5
+        }
+       },
+       "printed": "1 + 4 * 0.5**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "x1:x2": 1.0
+        },
+        "sigma": 2.0
+       },
+       "printed": "2**2 + 4 * 1**2",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "df",
@@ -56328,8 +56957,11 @@
       "quote": "Table 13.3 Design B: X_2.1 = [1 -1 0; -1 1 0; -1 1 0; 1 -1 0]"
      },
      "check": {
-      "manual": "the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "lack_of_fit_detectability",
+      "design_from_runs": true,
+      "key": "residual_columns",
+      "expression": true
      }
     },
     {
@@ -56358,8 +56990,11 @@
       "quote": "Table 13.3 Design B: X'_2.1 X_2.1 = [4 -4 0; -4 4 0; 0 0 0]"
      },
      "check": {
-      "manual": "the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "lack_of_fit_detectability",
+      "design_from_runs": true,
+      "key": "noncentrality_matrix",
+      "expression": true
      }
     },
     {
@@ -56371,10 +57006,50 @@
       "source_kind": "table",
       "quote": "Table 13.3 ... Lack of fit 1 sigma^2 + 4(beta_22 - beta_11)^2"
      },
-     "check": {
-      "manual": "sigma^2 + Lambda^2/f with Lambda^2 = beta_2'X_2.1'X_2.1 beta_2, Eq. (13.7.9); the library has no residual matrix X_2.1 = X2 - X(X'X)^-1 X'X2 of the omitted terms, nor the noncentrality X_2.1'X_2.1 of the lack-of-fit test it gives",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "I(x1 ** 2)": 1.0
+        }
+       },
+       "printed": "1 + 4 * (0 - 1)**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "I(x1 ** 2)": 2.0,
+         "I(x2 ** 2)": 3.0,
+         "x1:x2": 0.5
+        }
+       },
+       "printed": "1 + 4 * (3 - 2)**2",
+       "expression": true
+      },
+      {
+       "kind": "library_value",
+       "function": "lack_of_fit_detectability",
+       "design_from_runs": true,
+       "key": "expected_lack_of_fit_mean_square",
+       "kwargs": {
+        "coefficients": {
+         "I(x1 ** 2)": 1.0
+        },
+        "sigma": 2.0
+       },
+       "printed": "2**2 + 4 * (0 - 1)**2",
+       "expression": true
+      }
+     ]
     },
     {
      "what": "df",

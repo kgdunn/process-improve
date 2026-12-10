@@ -658,9 +658,12 @@ potential terms are less likely to matter, and near 0 the design is the D-optima
 the primary model. ``metadata["log_det_posterior_precision"]`` is the value reached, and
 ``metadata["potential_terms"]`` lists the terms.
 
-Constraints, a candidate set, categorical factors and ``fixed_runs`` work as for any
-D-optimal design. Blocks, ``hard_to_change`` and mixture components are refused with
-``potential_terms``.
+Constraints, a candidate set, categorical factors, ``fixed_runs`` and ``n_blocks`` work as for
+any D-optimal design. The block effects are primary terms, with a flat prior, and the value
+reached is then for the factor effects adjusted for the blocks; a replicated design is split
+into blocks after it is chosen, as below, and its value is that of one replicate without
+blocks. ``hard_to_change`` and mixture
+components are refused with ``potential_terms``.
 
 DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to
 reduce dependence on an assumed model. *Technometrics*, 36(1), 37-47.
@@ -717,13 +720,22 @@ region only. Candidates with a middle setting let a run use it: four factors in 
 chosen from three levels have no aliasing of the interactions at 94.9% of the D-optimal
 design's efficiency. Constraints, a candidate set, categorical factors and ``fixed_runs``
 work as for a D-optimal design: the fixed runs come first, and the floor is set from the
-D-optimal design that holds them too. Blocks, ``hard_to_change`` and mixture components
-are refused.
+D-optimal design that holds them too. With ``n_blocks`` the block effects join the model,
+a run is exchanged for a candidate of its own block or trades blocks with another run, and
+both measures are for the model's terms adjusted for the blocks: a left-out term aliased with
+the blocks biases no factor effect. The intercept counted is the average of the block
+intercepts, so with blocks of unequal sizes a small block weighs in it as much as a large
+one. Three factors in eight runs in two blocks give the full factorial, each block a half of
+it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A replicated design
+is split into blocks after it is chosen, and its measures are those of one replicate without
+blocks. ``hard_to_change`` and mixture components are refused.
 
 The search exchanges one run at a time from many starts. It is checked against every
 possible design on small cases, and it is a heuristic on large ones: for ten factors or
 more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
-few values of ``random_state``. The generated grid has ``2^k`` corners for ``k`` two-level
+few values of ``random_state``. In blocks it can also stop short of the least aliased design
+on small cases (blocks of 4 and 3 runs of two factors on three levels, for one), so compare
+seeds there too. The generated grid has ``2^k`` corners for ``k`` two-level
 factors. Where it is too large for the exchange to try every corner from even a few starts,
 and no constraint removes points of it, a run moves along one factor at a time (a coordinate
 exchange), so fourteen factors in 20 runs take seconds. A smaller ``candidates`` set also
@@ -777,9 +789,9 @@ When the runs cannot all be made under the same conditions (on two days, from tw
 of raw material), pass ``n_blocks``. The analysis then fits a level for each block, so
 what the design has to estimate well is the factor effects once the differences
 between blocks are taken out. The D-, A- and I-optimal designs choose their runs for
-exactly that model: each block gets its own copy of the candidates, a run is only ever
-exchanged for a candidate of its own block, and the criterion is that of the factor
-effects adjusted for the blocks.
+exactly that model: each block gets its own copy of the candidates, a run is exchanged
+for a candidate of its own block or trades blocks with another run, and the criterion is
+that of the factor effects adjusted for the blocks.
 
 .. code-block:: python
 

@@ -252,7 +252,8 @@ def mixture_of_mixtures_design(
         use a number of components a ``count_nonzero`` limit does not allow are left out.
         ``fixed_runs``: blends already made, a column per component, kept as given (a
         warning counts those outside the region); the budget counts them, and the design
-        chooses the other runs beside them.
+        chooses the other runs beside them. A blend of five decimals or fewer meets a limit
+        and sums to 1 to its rounding, and such a candidate is moved onto the limit.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange's random starts and the region sample.
 

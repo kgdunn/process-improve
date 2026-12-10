@@ -280,8 +280,8 @@ Also:
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
   - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
-    whoever makes the runs. A locker has the procedure it was shared with, and the workbook
-    does not carry one.
+    whoever makes the runs. The workbook has it on a sheet of its own and reads it back. A
+    locker has the procedure it was shared with.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a
@@ -1335,20 +1335,37 @@ What a careful reader, or an organization, asks before using a tool.
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your own,
-  open one of three stored examples, or run the reviewer on your own computer.
+  open one of three stored examples, or run the reviewer skill on your own computer. The
+  reviewer is a skill of process-improve that a language model runs, and the page says so.
   - *Details:* The page opens on the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
-    it to you; only that text is sent, after a code mailed to your email address confirms the
+    it to you, a report written in Markdown with its headings, lists and tables drawn; only that
+    text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
-    a row of a table added when the calculation starts. The review is drawn when it passes its
+    a row of a table added when the calculation starts. The page goes to that table when the review
+    starts, keeps the line that says what is happening on the screen as rows are added, and brings
+    the review to the screen when it is ready; if you scroll to another part of the page, it leaves
+    you there. An answer of the relay that does not reach your browser, or that is cut off on its
+    way, is asked for again, and a request that gets no answer is given up and made again, so a
+    phone that changes network or sleeps does not end the review, and the page keeps the screen on
+    while a review runs, where the browser can. A phone or a tablet that shows another app
+    freezes the page and closes its connection: the review goes on meanwhile, and when you come
+    back the page asks for its answer at once, as often as you leave, and reports no failure. A
+    page that is loaded again, or that a phone put
+    away and brought back, carries on with its review: the tab keeps the report's text and the
+    calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
+    it to the first. If Python stops in the browser, it is started again and asked once more; the
+    review stops when it keeps failing. The review is drawn when it passes its
     check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
-    day. A box, "You may keep my upload to improve this tool", is ticked until you untick
+    day. One that ended with no review is given back, twice a day at most, and always when the
+    language model never answered: the page then says
+    that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
-    to test the reviewer, and the page names what is kept so that you can ask for it to be
-    deleted. Under the form, "What the reviewer has done so far" gives four numbers: the
+    to test the reviewer skill, and the page names what is kept so that you can ask for it to be
+    deleted. At the top of the page, "What the reviewer skill has done so far" gives four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
-    milliseconds, and how many of the reports' numbers the tools recomputed. Three charts of the calculations follow, each
+    milliseconds, and how many of the reports' numbers the tools recomputed. Under the form, three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
     tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
@@ -1361,8 +1378,26 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
-    The last part gives the commands that run the reviewer on your own computer with the
-    assistant you choose. The app does not link to the page yet.
+    A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
+    when it failed. A tool that is called again does not repeat its line: its row says which step
+    it is like and what it changed ("As step 2, with other settings"), so no two rows read the
+    same. "View result", under a row's status, opens the row: what the reviewer skill asked the
+    tool to compute, beside what the tool computed, each laid out and colored as JSON, with the
+    tool's name a link to its code. A run of a design is one line, and a matrix one line for each
+    of its rows. While a review is made, the last calculation to end is open, to read while the
+    next is awaited; it closes when the next has ended, and a row you open or close yourself
+    stays as you left it. While the page waits for the language model, the status line counts
+    the time waited, each second, and says what the model is writing: its next step, the input
+    of a calculation and the tool it is for, or the review and which of its parts it has
+    reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
+    a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
+    The last part, folded away until you open it or follow a link to it, gives the commands
+    that run the reviewer skill on your own computer with the assistant you choose. "Reviewer
+    skill", where the page first says it, is such a link, and in that part it opens the skill's
+    code; the
+    instruction ends with the name of the file you chose in the form, and with
+    "<name of your file>" until you choose one. The app does not
+    link to the page yet.
 
 ## The fine print
 
@@ -1425,6 +1460,7 @@ takes for it and what the app takes:
 | `k_optimal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=k_optimal). |
 | `alias_optimal` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=alias_optimal). |
 | `mixture` | 2 components or more | 3 to 6 components |
+| `mixture_screening` | 3 components or more | Not in the app yet. [Request it](https://factori.al/?request=mixture_screening). |
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `main_effects_plan` | 1 to 231 factors | Not in the app yet. [Request it](https://factori.al/?request=main_effects_plan). |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |

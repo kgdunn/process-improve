@@ -1,0 +1,1 @@
+- Factorial: a study's procedure (how each run is made) goes into its workbook, on a sheet of its own beside the run sheet, and is read back when the workbook is uploaded (#1544).
