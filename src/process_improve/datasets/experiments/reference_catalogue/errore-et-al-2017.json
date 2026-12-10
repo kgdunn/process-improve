@@ -382,7 +382,7 @@
      "what": "quadratic and main effects",
      "term": "m = 8",
      "value": "uncorrelated",
-     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.19 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one; that of two quadratic effects, which the property says is 0 too, is the next item",
      "where": {
       "page": 245,
       "source_kind": "prose",
@@ -397,6 +397,30 @@
       },
       "printed": "0",
       "decimals": 6
+     }
+    },
+    {
+     "what": "absolute correlation",
+     "term": "m = 8, two quadratic main effects",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of two quadratic main effects (two squares)",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "term_correlations",
+      "pairs": "two_squares",
+      "key": "max",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "0",
+      "decimals": 6,
+      "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 17 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.1905, not 0.",
+      "cause": "source_error"
      }
     },
     {
@@ -466,7 +490,7 @@
      "what": "quadratic and main effects",
      "term": "m = 10",
      "value": "uncorrelated",
-     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.22 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one; that of two quadratic effects, which the property says is 0 too, is the next item",
      "where": {
       "page": 245,
       "source_kind": "prose",
@@ -481,6 +505,30 @@
       },
       "printed": "0",
       "decimals": 6
+     }
+    },
+    {
+     "what": "absolute correlation",
+     "term": "m = 10, two quadratic main effects",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of two quadratic main effects (two squares)",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "term_correlations",
+      "pairs": "two_squares",
+      "key": "max",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "0",
+      "decimals": 6,
+      "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 21 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.2222, not 0.",
+      "cause": "source_error"
      }
     },
     {
@@ -550,7 +598,7 @@
      "what": "quadratic and main effects",
      "term": "m = 12",
      "value": "uncorrelated",
-     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.24 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one; that of two quadratic effects, which the property says is 0 too, is the next item",
      "where": {
       "page": 245,
       "source_kind": "prose",
@@ -565,6 +613,30 @@
       },
       "printed": "0",
       "decimals": 6
+     }
+    },
+    {
+     "what": "absolute correlation",
+     "term": "m = 12, two quadratic main effects",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of two quadratic main effects (two squares)",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "term_correlations",
+      "pairs": "two_squares",
+      "key": "max",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "0",
+      "decimals": 6,
+      "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 25 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.2424, not 0.",
+      "cause": "source_error"
      }
     },
     {
@@ -773,7 +845,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 8, the minimum-run-size DSD plus four runs",
      "value": "two",
      "analysis": "the fake factors of the library's definitive screening design in 8 factors and 21 runs, the budget the source gives",
@@ -796,7 +868,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 8, the minimum-run-size DSD plus eight runs",
      "value": "four",
      "analysis": "the fake factors of the library's definitive screening design in 8 factors and 25 runs, the budget the source gives",
@@ -839,7 +911,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 10, the minimum-run-size DSD plus four runs",
      "value": "two",
      "analysis": "the fake factors of the library's definitive screening design in 10 factors and 25 runs, the budget the source gives",
@@ -862,7 +934,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 10, the minimum-run-size DSD plus eight runs",
      "value": "four",
      "analysis": "the fake factors of the library's definitive screening design in 10 factors and 29 runs, the budget the source gives",
@@ -905,7 +977,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 12, the minimum-run-size DSD plus four runs",
      "value": "two",
      "analysis": "the fake factors of the library's definitive screening design in 12 factors and 29 runs, the budget the source gives",
@@ -928,7 +1000,7 @@
      }
     },
     {
-     "what": "residual_df",
+     "what": "fake factors",
      "term": "m = 12, the minimum-run-size DSD plus eight runs",
      "value": "four",
      "analysis": "the fake factors of the library's definitive screening design in 12 factors and 33 runs, the budget the source gives",
