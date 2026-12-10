@@ -333,7 +333,8 @@ def test_a_lower_floor_never_gives_more_aliasing():
     totals = [
         build("ABCDE", 12, min_d_efficiency=floor).metadata["alias_sum_of_squares"] for floor in (1.0, 0.95, 0.9, 0.8)
     ]
-    assert totals == sorted(totals, reverse=True)
+    # Two floors can reach the same design, whose total then differs in the last digits from one platform to another.
+    assert all(later <= earlier + 1e-12 for earlier, later in itertools.pairwise(totals))
     assert totals[0] > totals[-1]
 
 
