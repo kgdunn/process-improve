@@ -481,6 +481,21 @@ def test_each_way_a_source_blocks_the_runs_is_a_record_of_its_own():
     )
 
 
+def test_the_fake_factors_of_a_go_ssd_are_no_factors_of_its_record():
+    """Jones et al. (2020), Table 1: P1 to P3 are printed for their correlations; the design has 12 factors."""
+    entry = next(e for e in reference_designs("jones-et-al-2020") if e["name"] == "jones2020-table-1-go-ssd-12-runs")
+    record = design_catalog._published_record(entry, _SOURCE)
+    assert [f["name"] for f in record["factors"]] == list("ABCDEFGHIJKL")
+    assert (record["n_runs"], record["n_factors"], record["kind"], record["family"]) == (
+        12,
+        12,
+        "design",
+        "supersaturated",
+    )
+    unmarked = {**entry, "design": {k: v for k, v in entry["design"].items() if k != "fake_factors"}}
+    assert design_catalog._published_record(unmarked, _SOURCE)["n_factors"] == 15
+
+
 @pytest.mark.dataset
 def test_the_catalog_lists_each_arrangement_once_under_its_own_name(records):
     ids = [r["id"] for r in records]

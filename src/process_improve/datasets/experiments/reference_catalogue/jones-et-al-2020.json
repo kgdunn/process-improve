@@ -170,7 +170,12 @@
     "type": "group-orthogonal supersaturated design",
     "details": "D = H ⊗ T, H the Hadamard matrix of order 4 and T its first three rows; the first group is the intercept and the fake factors P1 to P3",
     "n_runs": 12,
-    "treatment_factors": 12
+    "treatment_factors": 12,
+    "fake_factors": [
+     "P1",
+     "P2",
+     "P3"
+    ]
    },
    "runs": {
     "columns": [
@@ -651,6 +656,72 @@
       },
       "printed": "12 * (16 - 12) / (16 - 1)",
       "expression": true
+     }
+    },
+    {
+     "what": "numerator df",
+     "term": "group F-test",
+     "value": "3",
+     "analysis": "the degrees of freedom of a group's mean square MSi, the rank of its columns: the group rank the library records, Rank(T), which analyze_go_ssd tests each group on",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "under the null hypothesis, the quantity MSi/s2ε has an F distribution with Rank(T) = 3 numerator degrees of freedom and Rank(T) − 1 = 2 denominator degrees of freedom"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "denominator df",
+     "term": "group F-test",
+     "value": "2",
+     "analysis": "the error degrees of freedom the 12 factors leave, the fake factors' Rank(T) − 1: the library's error_df, analyze_go_ssd's initial_error_df",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "under the null hypothesis, the quantity MSi/s2ε has an F distribution with Rank(T) = 3 numerator degrees of freedom and Rank(T) − 1 = 2 denominator degrees of freedom"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.error_df",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "number of group tests",
+     "term": null,
+     "value": "3",
+     "analysis": "the groups of factors, m − 1 for m = 4, one F-test each: the library's factor_groups",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "We perform the same F-test for each of the m − 1 = 3 groups."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.factor_groups.len",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
      }
     },
     {
@@ -5290,6 +5361,8 @@
     "section": "6. An Example: Time Required for Custom Design Construction",
     "pages": "411-412",
     "tables": [
+     "Table 6",
+     "Table 7",
      "Table 8"
     ],
     "figures": []
@@ -5464,7 +5537,7 @@
       "quote": "Table 8 ... Quadratic Terms in Model [Yes] 0.642 0.071 0.0001"
      },
      "check": {
-      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value to its printed digits",
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
       "cause": "data_not_printed"
      }
     },
@@ -5509,7 +5582,7 @@
       "quote": "Table 8 ... Optimality Criterion [A] 0.346 0.071 0.0028"
      },
      "check": {
-      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value to its printed digits",
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
       "cause": "data_not_printed"
      }
     },
@@ -5554,7 +5627,7 @@
       "quote": "Table 8 ... Number of Starts (100,1000) 1.238 0.067 <0.0001"
      },
      "check": {
-      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value to its printed digits",
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
       "cause": "data_not_printed"
      }
     },
@@ -5599,7 +5672,7 @@
       "quote": "Table 8 ... Extra Factors (0,8) 0.687 0.071 <0.0001"
      },
      "check": {
-      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value to its printed digits",
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
       "cause": "data_not_printed"
      }
     },
@@ -5644,8 +5717,128 @@
       "quote": "Table 8 ... More Extra Factors (0,4) 0.348 0.071 0.0028"
      },
      "check": {
-      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value to its printed digits",
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
       "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 0, More Extra Runs 0",
+     "value": "26",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 0 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 12, More Extra Runs 0",
+     "value": "38",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 12 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 0, More Extra Runs 4",
+     "value": "30",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 0 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 12, More Extra Runs 4",
+     "value": "42",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 12 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 0, More Extra Factors 0",
+     "value": "8",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 0 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 8, More Extra Factors 0",
+     "value": "16",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 8 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 0, More Extra Factors 4",
+     "value": "12",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 0 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 8, More Extra Factors 4",
+     "value": "20",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 8 + 4",
+      "cause": "not_a_result"
      }
     },
     {
@@ -5668,8 +5861,8 @@
  ],
  "not_captured": [
   "Section 2.2 and Propositions 2 and 3 (pp. 406, 412-413): which interaction columns are orthogonal to which main-effect columns, statements with no number to recompute.",
-  "Section 4.1, the steps of the analysis (pp. 407-408): analyze_go_ssd implements them, and the paper prints no intermediate number of them. The paper finds the inactive factors whose degrees of freedom are pooled by forward stepwise regression; analyze_go_ssd pools what the best-subset model of each active group leaves.",
+  "Section 4.1, the steps of the analysis (pp. 407-408): analyze_go_ssd implements them. The numbers p. 407 prints for the 12-run example, the F-tests' degrees of freedom and the number of groups tested, are checked on Table 1's design; the section prints no data to analyse. The paper finds the inactive factors whose degrees of freedom are pooled by forward stepwise regression; analyze_go_ssd pools what the best-subset model of each active group leaves.",
   "Section 5, Table 4 and Figures 1 and 2 (pp. 408-410): the simulation study of power and Type I error rates against the Lasso and the Dantzig selector, random simulations not reproducible from the paper. Its three designs, N24 C32 G8, N20 C32 G4 and N40 C64 G8, are rows of Table 3, checked there; their 28, 24 and 56 factors are (m - 1) q. The text of p. 408 names the third N40 C64 G4 once, where it means N40 C64 G8.",
-  "Tables 5, 6 and 7 (p. 411): the 32-run fractional factorial of the timing study and its estimates, standard errors and p-values, and the runs and factors of the designs the tool generates: the data are in the supplementary material, which was not read."
+  "Table 5 (p. 411): the estimates, standard errors and p-values of the 32-run fractional factorial the timing study ran first, on the factors and levels of the timing study: its runs and times are in the supplementary material, which was not read."
  ]
 }

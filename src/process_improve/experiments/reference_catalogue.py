@@ -1616,14 +1616,15 @@ def _design_property(check: dict) -> float:
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
     is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
-    number the construction records, such as a definitive screening design's ``conference_order``.
+    number the construction records, such as a definitive screening design's ``conference_order``, and
+    a path into it as :func:`_read` follows one: ``"metadata.factor_groups.len"`` counts the groups.
     """
     made = _made(json.dumps(check["design"], sort_keys=True))
     prop = check["property"]
     if prop == "fraction":
         value = made.n_runs / 2**made.n_factors
     elif prop.startswith("metadata."):  # a number the construction records, such as a DSD's conference order
-        value = float(made.metadata[prop.removeprefix("metadata.")])
+        value = _read(made.metadata, prop.removeprefix("metadata."))
     else:
         value = float(getattr(made, prop))
     value = value / check.get("blocks", 1)
