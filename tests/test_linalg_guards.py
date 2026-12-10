@@ -6,11 +6,19 @@ without raising. ``safe_inverse`` / ``is_singular`` detect that up front.
 
 from __future__ import annotations
 
+import contextlib
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 from threadpoolctl import threadpool_info, threadpool_limits
 
+import process_improve
 from process_improve._linalg import DEFAULT_COND_LIMIT, is_singular, one_blas_thread, safe_inverse
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class TestIsSingular:
@@ -74,25 +82,47 @@ def _blas_threads() -> set[int]:
     return {pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"}
 
 
-def test_overlapping_blocks_restore_the_process_count_once() -> None:
-    """Two calls in two threads whose blocks overlap, as in an MCP server's workers (#1780)."""
+@contextlib.contextmanager
+def _at_two_threads() -> Iterator[None]:
+    """Run BLAS at two threads for the block, or skip where it cannot run two."""
     if not _blas_threads():
         pytest.skip("numpy loaded no BLAS library that threadpoolctl can limit")
     with threadpool_limits(limits=2, user_api="blas"):
+        if _blas_threads() != {2}:
+            pytest.skip("this BLAS cannot run two threads")
+        yield
+
+
+def test_overlapping_blocks_restore_the_process_count_once() -> None:
+    """Two calls in two threads whose blocks overlap, as in an MCP server's workers (#1780)."""
+    with _at_two_threads():
         first, second = one_blas_thread(), one_blas_thread()
         first.__enter__()
         second.__enter__()
-        assert _blas_threads() == {1}
-        first.__exit__(None, None, None)  # the first to start ends first: the other still needs one thread
-        assert _blas_threads() == {1}
-        second.__exit__(None, None, None)
+        try:
+            assert _blas_threads() == {1}
+        finally:
+            first.__exit__(None, None, None)  # the first to start ends first: the other still needs one thread
+        try:
+            assert _blas_threads() == {1}
+        finally:
+            second.__exit__(None, None, None)
         assert _blas_threads() == {2}
 
 
 def test_a_block_that_raises_still_restores_the_count() -> None:
-    if not _blas_threads():
-        pytest.skip("numpy loaded no BLAS library that threadpoolctl can limit")
-    with threadpool_limits(limits=2, user_api="blas"):
+    with _at_two_threads():
         with pytest.raises(ValueError, match="inside"), one_blas_thread():
             raise ValueError("inside")
         assert _blas_threads() == {2}
+
+
+def test_the_package_limits_blas_threads_only_through_one_blas_thread() -> None:
+    """A bare threadpool_limits restores the count at its own end, under any block still running (#1780)."""
+    package = Path(process_improve.__file__).parent
+    bare = sorted(
+        str(path.relative_to(package))
+        for path in package.rglob("*.py")
+        if path.name != "_linalg.py" and "threadpool_limits" in path.read_text(encoding="utf-8")
+    )
+    assert bare == []
