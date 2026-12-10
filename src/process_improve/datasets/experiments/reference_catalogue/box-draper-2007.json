@@ -87685,8 +87685,23 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 3 −0.707107 0 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 3, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.707107 −0.000000 0.707107)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
      }
     },
     {
@@ -87699,8 +87714,23 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 3 0.408248 −0.816497 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 3, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.408248 −0.816497 0.408248)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -87713,8 +87743,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 −0.670820 −0.223607 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 4, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.670820 −0.223607 0.223607 0.670820)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.670820",
+       "−0.223607",
+       "0.223607",
+       "0.670820"
+      ]
      }
     },
     {
@@ -87727,8 +87774,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 0.5 −0.5 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 4, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.500000 −0.500000 −0.500000 0.500000)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -87741,8 +87805,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 −0.223607 0.670820 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 4, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.223607 0.670820 −0.670820 0.223607)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.223607",
+       "0.670820",
+       "−0.670820",
+       "0.223607"
+      ]
      }
     },
     {
@@ -87755,8 +87836,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 −0.632456 −0.316228 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 5, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.632456 −0.316228 −0.000000 0.316228 0.632456)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.632456",
+       "−0.316228",
+       "0",
+       "0.316228",
+       "0.632456"
+      ]
      }
     },
     {
@@ -87769,8 +87869,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 0.534522 −0.267261 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 5, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.534522 −0.267261 −0.534522 −0.267261 0.534522)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.534522",
+       "−0.267261",
+       "−0.534522",
+       "−0.267261",
+       "0.534522"
+      ]
      }
     },
     {
@@ -87783,8 +87902,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 −0.316228 0.632456 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 5, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.316228 0.632456 0.000000 −0.632456 0.316228)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.316228",
+       "0.632456",
+       "0",
+       "−0.632456",
+       "0.316228"
+      ]
      }
     },
     {
@@ -87797,8 +87935,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 0.119523 −0.478091 ..."
      },
      "check": {
-      "manual": "row 4 of T for q = 5, the normalized orthogonal polynomial of order 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.119523 −0.478091 0.717137 −0.478091 0.119523)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "3",
+      "printed": [
+       "0.119523",
+       "−0.478091",
+       "0.717137",
+       "−0.478091",
+       "0.119523"
+      ]
      }
     },
     {
@@ -87811,8 +87968,31 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.597614 0.358569 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 6, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.597614 −0.358569 −0.119523 0.119523 0.358569 0.597614; the second element is printed without its minus sign, so the printed row is orthogonal neither to 1' nor to the other rows)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.597614",
+       "0.358569",
+       "−0.119523",
+       "0.119523",
+       "0.358569",
+       "0.597614"
+      ],
+      "disagreement": "a misprint: the second element is printed without its minus sign, so the printed row is orthogonal neither to 1' nor to the other rows; the library gives −0.358569, the linear polynomial (−5, −3, −1, 1, 3, 5) normalized",
+      "cause": "source_error"
      }
     },
     {
@@ -87825,8 +88005,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 0.545545 −0.109109 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 6, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.545545 −0.109109 −0.436436 −0.436436 −0.109109 0.545545)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.545545",
+       "−0.109109",
+       "−0.436436",
+       "−0.436436",
+       "−0.109109",
+       "0.545545"
+      ]
      }
     },
     {
@@ -87839,8 +88040,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.372678 0.521749 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 6, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.372678 0.521749 0.298142 −0.298142 −0.521749 0.372678)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.372678",
+       "0.521749",
+       "0.298142",
+       "−0.298142",
+       "−0.521749",
+       "0.372678"
+      ]
      }
     },
     {
@@ -87853,8 +88075,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 0.188982 −0.566947 ..."
      },
      "check": {
-      "manual": "row 4 of T for q = 6, the normalized orthogonal polynomial of order 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.188982 −0.566947 0.377964 0.377964 −0.566947 0.188982)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "3",
+      "printed": [
+       "0.188982",
+       "−0.566947",
+       "0.377964",
+       "0.377964",
+       "−0.566947",
+       "0.188982"
+      ]
      }
     },
     {
@@ -87867,8 +88110,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.062994 0.314970 ..."
      },
      "check": {
-      "manual": "row 5 of T for q = 6, the normalized orthogonal polynomial of order 5; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.062994 0.314970 −0.629941 0.629941 −0.314970 0.062994)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "4",
+      "printed": [
+       "−0.062994",
+       "0.314970",
+       "−0.629941",
+       "0.629941",
+       "−0.314970",
+       "0.062994"
+      ]
      }
     }
    ]
@@ -421003,8 +421267,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 1 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.6708204",
+       "−0.2236068",
+       "0.2236068",
+       "0.6708204"
+      ]
      }
     },
     {
@@ -421017,8 +421298,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 2 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -421031,8 +421329,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 3 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.2236068",
+       "0.6708204",
+       "−0.6708204",
+       "0.2236068"
+      ]
      }
     },
     {
@@ -421045,8 +421360,8 @@
       "quote": "orthogonal polynomials for four levels, namely (−3, −1, 1, 3), (1, −1, −1, 1), (−1, 3, −3, 1)"
      },
      "check": {
-      "manual": "the integer orthogonal polynomials T normalizes; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "manual": "the integer orthogonal polynomials for four levels, which rows 1 to 3 of T normalize; those rows are checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -421171,8 +421486,33 @@
       "quote": "T = [0.267261 0.534523 0 −0.801784; 0.771517 −0.617213 0 −0.154303] (19.5.7)"
      },
      "check": {
-      "manual": "a row of T orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.267261",
+       "0.534523",
+       "0",
+       "−0.801784"
+      ],
+      "disagreement": "another orthonormal basis of the same plane: the library takes the orthogonal polynomials with what the restrictions fix regressed out (Appendix 19A), (−4, −1, 0, 5)/√42 and (2, −3, 0, 1)/√14, where the text picks (1, 2, 0, −3) and (5, −4, 0, −1); any such T traces the same ridge",
+      "cause": "method"
      }
     },
     {
@@ -421185,8 +421525,33 @@
       "quote": "T = [0.267261 0.534523 0 −0.801784; 0.771517 −0.617213 0 −0.154303] (19.5.7)"
      },
      "check": {
-      "manual": "a row of T orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.771517",
+       "−0.617213",
+       "0",
+       "−0.154303"
+      ],
+      "disagreement": "another orthonormal basis of the same plane: the library takes the orthogonal polynomials with what the restrictions fix regressed out (Appendix 19A), (−4, −1, 0, 5)/√42 and (2, −3, 0, 1)/√14, where the text picks (1, 2, 0, −3) and (5, −4, 0, −1); any such T traces the same ridge",
+      "cause": "method"
      }
     },
     {
@@ -421199,8 +421564,8 @@
       "quote": "are (1, 2, 0, −3) and (5, −4, 0, −1) renormalized to have sum of squares 1"
      },
      "check": {
-      "manual": "the integer rows T normalizes; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "manual": "the integer rows that the second set's rows of T normalize; those rows are checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -423927,8 +424292,38 @@
       "quote": "T = (0.707107, −0.707107, 0, 0), a normalized form of (1, −1, 0, 0)"
      },
      "check": {
-      "manual": "the one row orthogonal to the three restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.707107",
+       "−0.707107",
+       "0",
+       "0"
+      ],
+      "sign_of": "0.0"
      }
     },
     {
@@ -424949,8 +425344,38 @@
       "quote": "and T = (0.707107, 0, 0, −0.707107) or the vector with signs reversed"
      },
      "check": {
-      "manual": "a T the text proposes and does not use; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         1,
+         0,
+         0
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.707107",
+       "0",
+       "0",
+       "−0.707107"
+      ],
+      "sign_of": "0.0"
      }
     },
     {
@@ -426384,8 +426809,23 @@
       "quote": "A suitable T is ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
      }
     },
     {
@@ -426398,8 +426838,23 @@
       "quote": "A suitable T is ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -426986,8 +427441,28 @@
       "quote": "A suitable T is then T = [0 −0.707107 0.707107]"
      },
      "check": {
-      "manual": "the one row orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.57735,
+         0.57735,
+         0.57735
+        ],
+        [
+         1,
+         0,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0",
+       "−0.707107",
+       "0.707107"
+      ]
      }
     },
     {
@@ -427395,9 +427870,25 @@
       "quote": "= [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A); its third element is printed as the fraction 1/(−2^1/2) beside the decimal 0.707107, a sign slip in the fraction",
-      "cause": "library_gap"
-     }
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
+     },
+     "analysis": "its third element is printed as the fraction 1/(−2^1/2) beside the decimal 0.707107, a sign slip in the fraction; the decimal is the number checked"
     },
     {
      "what": "row of T",
@@ -427409,8 +427900,23 @@
       "quote": "= [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -428498,8 +429004,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, −0.670820 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.670820",
+       "−0.223607",
+       "0.223607",
+       "0.670820"
+      ]
      }
     },
     {
@@ -428512,8 +429035,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, 0.5 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -428526,8 +429066,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, −0.223607 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.223607",
+       "0.670820",
+       "−0.670820",
+       "0.223607"
+      ]
      }
     },
     {
@@ -429366,8 +429923,31 @@
       "quote": "T = [−0.707107 0 0.707107 0; 0.408248 −0.816497 0.408248 0]"
      },
      "check": {
-      "manual": "a row of T for q = 3 with a zero for x4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107",
+       "0"
+      ]
      }
     },
     {
@@ -429380,8 +429960,31 @@
       "quote": "T = [−0.707107 0 0.707107 0; 0.408248 −0.816497 0.408248 0]"
      },
      "check": {
-      "manual": "a row of T for q = 3 with a zero for x4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248",
+       "0"
+      ]
      }
     },
     {

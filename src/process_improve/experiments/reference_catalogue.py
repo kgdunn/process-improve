@@ -3709,11 +3709,18 @@ def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
     return np.abs(np.asarray(found, dtype=float)) if check.get("abs") else np.asarray(found, dtype=float)
 
 
+def _library_array(experiment: dict, check: dict) -> np.ndarray:
+    """Return the vector or matrix a library function gives, its sign turned by ``check["sign_of"]``."""
+    result = _library_result(check, experiment)
+    found = np.asarray(_walk(result, check.get("key")), dtype=float)
+    return found * math.copysign(1.0, _read(result, check["sign_of"])) if check.get("sign_of") else found
+
+
 _ARRAY_KINDS: dict[str, Callable[[dict, dict], np.ndarray]] = {
     "design_metric": _design_metric_array,
     "normal_equations": _normal_equations_array,
     "yates": lambda e, c: np.asarray(_walk(_yates_result(e, c), c.get("key")), dtype=float),
-    "library_value": lambda e, c: np.asarray(_walk(_library_result(c, e), c.get("key")), dtype=float),
+    "library_value": _library_array,
 }
 
 
