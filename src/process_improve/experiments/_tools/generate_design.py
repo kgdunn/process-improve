@@ -258,9 +258,10 @@ class GenerateDesignInput(BaseModel):
     n_groups: int | None = Field(
         None,
         ge=2,
+        le=200,  # designs_supersaturated._MAX_ORDER, the largest Hadamard order a GO-SSD is built from
         description=(
             "For design_type 'go_ssd' only: the number of groups, the first (the intercept and the fake factors) "
-            "included: 2, or a multiple of 4. Default: the most groups the run count allows."
+            "included: 2, or a multiple of 4 up to 200. Default: the most groups the run count allows."
         ),
     )
     random_state: int = Field(

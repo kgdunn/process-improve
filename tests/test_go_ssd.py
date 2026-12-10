@@ -7,8 +7,9 @@ import pandas as pd
 import pytest
 from scipy.linalg import hadamard
 
-from process_improve.experiments import Factor, analyze_go_ssd, generate_design
+from process_improve.experiments import Factor, analyze_go_ssd, designs_supersaturated, generate_design
 from process_improve.experiments.designs_supersaturated import dispatch_go_ssd, go_ssd_size
+from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
 
 #: The H and T of Jones et al. (2020), p. 404: X = H (x) T is their Table 1, a 12 x 16 GO-SSD.
@@ -115,10 +116,16 @@ def test_fewer_factors_than_columns_are_spread_over_the_groups():
     [
         (1, {}, "at least 2 factors"),
         (12, {"budget": 16, "n_groups": 4}, r"No group-orthogonal .* 16 runs for 12 factors in 4 groups.* \[12, "),
-        (12, {"budget": 13}, r"the run counts that have one, up to 26, are \[12, 14, 16, 18, 20, 22, 24, 26\]"),
+        (12, {"budget": 13}, r"the nearest run counts that have one are \[12, 14, 16, 18, 20\]\.$"),
+        (12, {"budget": 601}, r"nearest run counts that have one are \[588, 592, 596, 600, 604, 608, 612, 616\]\.$"),
+        (12, {"budget": 10**9}, r"for 12 factors has at most 2388 runs here, .* order up to 200; got budget="),
+        (12, {"budget": 12_001, "n_groups": 4}, r"12 factors in 4 groups has at most 796 runs here"),
         (2, {"budget": 4, "n_groups": 4}, r"4 runs for 2 factors in 4 groups"),
         (12, {"budget": 12.5}, "whole number of runs"),
         (12, {"n_groups": 3}, "n_groups=3 is not the order of a Hadamard matrix"),
+        (12, {"n_groups": 236}, r"n_groups=236: a GO-SSD is built here from Hadamard matrices of order up to 200\.$"),
+        (12, {"n_groups": 32768}, "n_groups=32768: a GO-SSD is built here from Hadamard matrices of order up to 200"),
+        (40_000, {}, "No group-orthogonal supersaturated design holds 40000 factors: .* order 200, the largest"),
         (12, {"n_groups": 1}, "n_groups=1"),
         (12, {"n_groups": True}, "n_groups=True"),
     ],
@@ -130,6 +137,60 @@ def test_impossible_sizes_are_refused_naming_what_is_possible(k: int, options: d
     """
     with pytest.raises(ValueError, match=message):
         dispatch_go_ssd(_factors(k), **options)
+
+
+def test_an_order_of_200_or_less_with_no_hadamard_matrix_is_named(monkeypatch: pytest.MonkeyPatch):
+    """Every multiple of 4 up to 200 has one here; were one missing, the refusal would not ask for a multiple of 4."""
+    monkeypatch.setattr(designs_supersaturated, "_has_hadamard", lambda order: order != 12)
+    with pytest.raises(ValueError, match=r"^n_groups=12: the library has no Hadamard matrix of order 12\.$"):
+        dispatch_go_ssd(_factors(12), n_groups=12)
+
+
+def test_the_run_counts_offered_are_those_that_have_a_design():
+    """The run counts a refusal offers, and the fewest and most runs, are exactly those go_ssd_size builds."""
+    for k, n_groups in [(2, None), (7, None), (12, None), (30, None), (2, 4), (12, 8), (40, 2)]:
+        offered = designs_supersaturated._go_ssd_run_counts(k, n_groups)
+        assert [n for n in offered if n <= 600] == [n for n in range(601) if go_ssd_size(k, n, n_groups) is not None]
+        assert go_ssd_size(k, offered[-1], n_groups) is not None
+        assert go_ssd_size(k, offered[-1] + 1, n_groups) is None or offered[-1] + 1 in offered
+
+
+def test_the_largest_design_is_built_without_its_full_matrix():
+    """200 groups of 200 columns: X would be 39,800 x 40,000; the two factors' columns and UE(s^2) come from T."""
+    design, meta = dispatch_go_ssd(_factors(2), budget=39_800, n_groups=200)
+    assert design.shape == (39_800, 2)
+    assert (meta["n_groups"], meta["group_size"], meta["group_rank"], meta["n_columns"]) == (200, 200, 199, 40_000)
+    assert meta["ue_s2"] == pytest.approx(39_800 * (40_000 - 39_800) / (40_000 - 1))
+
+
+def test_the_tool_refuses_more_than_200_groups():
+    factors = [{"name": f"X{i}", "low": -1, "high": 1} for i in range(12)]
+    with pytest.raises(ToolInputInvalidError, match="less than or equal to 200"):
+        execute_tool_call("generate_design", {"factors": factors, "design_type": "go_ssd", "n_groups": 204})
+
+
+@pytest.mark.parametrize(
+    ("k", "options", "factor_groups"),
+    [
+        (2, {"budget": 12}, [["X1", "X2"]]),  # four groups would leave one empty: two groups of 8 columns instead
+        (2, {"budget": 12, "n_groups": 4}, [["X1"], ["X2"]]),  # the third group, asked for, holds no factor
+        (3, {"budget": 12}, [["X1"], ["X2"], ["X3"]]),
+        (12, {"budget": 1000}, [*([f"X{i}", f"X{i + 1}"] for i in range(1, 11, 2)), ["X11"], ["X12"]]),  # not 199
+    ],
+)
+def test_the_factor_groups_hold_a_factor_each_and_go_back_into_the_analysis(
+    k: int, options: dict, factor_groups: list[list[str]]
+):
+    """No more groups than the factors fill, unless asked for; a group with no factor is not listed."""
+    design, meta = dispatch_go_ssd(_factors(k), **options)
+    assert meta["factor_groups"] == factor_groups
+    assert meta["note"].startswith(f"{k} factors in {'one group' if len(factor_groups) == 1 else len(factor_groups)}")
+    runs = pd.DataFrame(design, columns=[f"X{i}" for i in range(1, k + 1)])
+    y = 3 + 2 * runs["X1"] + np.random.default_rng(0).normal(scale=0.1, size=len(runs))
+    result = analyze_go_ssd(runs, y, groups=meta["factor_groups"])
+    assert result.success
+    assert list(result.groups.values()) == factor_groups
+    assert "X1" in result.active_main_effects
 
 
 def test_generate_design_makes_it_and_refuses_n_groups_elsewhere():

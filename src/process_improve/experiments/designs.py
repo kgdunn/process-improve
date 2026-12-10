@@ -1515,8 +1515,9 @@ def generate_design(  # noqa: PLR0913
         default is raised to the next such product. The design has ``Row`` and ``Column`` columns.
     n_groups : int or None
         For ``design_type="go_ssd"``, the number of groups of the design, its first group (the
-        intercept and the fake factors) included: 2, or a multiple of 4. ``None`` takes the most
-        groups the run count allows. Any other design type raises ``ValueError``.
+        intercept and the fake factors) included: 2, or a multiple of 4 up to 200. ``None`` takes
+        the most groups the run count allows, but no more than the factors fill. Any other design
+        type raises ``ValueError``.
 
     Returns
     -------
