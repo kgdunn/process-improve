@@ -5,7 +5,7 @@
 of process-improve compute, and they run in the reader's browser. This relay is the only part on the server. It
 holds what a browser cannot be given: the model's key, the limits, and the count of what a day has cost.
 
-Caddy passes it ``/api/review`` and the three paths under it (``factorial.caddy``), with the reader's address in
+Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), with the reader's address in
 ``X-Real-IP``. It listens on ``127.0.0.1:8792`` and answers one request per connection, in JSON::
 
     GET  /api/review         is it open, the most characters a report may hold, and the counts of the tools
@@ -13,11 +13,14 @@ Caddy passes it ``/api/review`` and the three paths under it (``factorial.caddy`
     POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
     POST /api/review/stop    {session, status}                   the browser stopped: end the review
+    POST /api/review/progress {session}                          what the model is writing now, for the page to say
 
 ``start`` answers the review's ``session`` and no call: the model is not asked yet. ``turn`` answers
 ``{"calls": [...]}``, the calls the model asks the browser to make, or ``{"done": ..., "said": ...}``, how the
 review ended. So the browser's first turn holds no result, and a turn is the only request that waits for the
-model. The model has three tools, named after the commands of
+model. That wait can last minutes, so the page asks ``progress`` meanwhile: it answers which tool's input the model
+is writing, how many characters so far, and which part of the review it has reached. Fixed words and counts, and
+no word the model wrote (``follow``). The model has three tools, named after the commands of
 ``python -m process_improve.review``: ``spec``, ``call`` and ``check``. A review is done when the browser's checker
 passes it; the browser then draws the page, the Python code and the link, with no word from the model.
 
@@ -268,6 +271,7 @@ ENDS = {
 WRONG_CODE = "that code is wrong, or it has ended: ask for a new one"
 #: What a turn, or a stop, is told of a review that does not run.
 GONE = "no review is running under that name: it ended, or it waited too long"
+QUIET = PATH + "/progress"  # a page asks it every few seconds while the model answers: its answers are not logged
 STILL = "the model is still answering this review's last turn"
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 #: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
@@ -530,6 +534,8 @@ class Session:
     code: str = ""  # the code it began with, until its first turn: ``start`` may be given again with it
     sent: str = ""  # what ``start`` was asked (``asked``): given again, it is the same review only if this is the same
     day: str = ""  # the day its mailbox was counted one review for it
+    parts: tuple[str, ...] = ()  # a review's parts, in the order its structure gives them
+    writing: dict[str, Any] | None = None  # what the model is writing, while it is asked (``follow``)
 
 
 def asked(kind: str, words: str, keep: bool) -> str:
@@ -553,6 +559,39 @@ def fault(block: Any) -> str | None:  # noqa: ANN401 - a tool call as the SDK gi
         return f"The input must be an object that holds exactly: {', '.join(shape)}."
     wrong = [key for key, kind in shape.items() if not isinstance(given[key], kind)]
     return f"In the input, {wrong[0]} must be {JSON_TYPE[shape[wrong[0]]]}." if wrong else None
+
+
+#: What an answer's events add to, by their kind: the model's words, its thoughts, or the input of a tool.
+GROWS = {"text": "text", "thinking": "thinking", "input_json": "partial_json"}
+#: What ``progress`` says before the model has written anything of an answer.
+BLANK: dict[str, Any] = {"writing": "", "characters": 0, "tool": "", "part": "", "reached": 0}
+
+
+def follow(session: Session, event: Any) -> None:  # noqa: ANN401 - an event of the SDK's stream
+    """Note what the model is writing, for ``progress``: fixed words and counts, and no word that it wrote.
+
+    ``writing`` is the relay's tool whose input it writes (``spec``, ``call`` or ``check``), or ``text`` or
+    ``thinking``. ``tool`` is the package's tool that input names, once it is one the build listed. ``part`` is the
+    last part of a review that the input holds, and ``reached`` how many parts it holds. The SDK reads an input
+    that is not whole yet, and leaves out a text that has not ended: a part that is one text is counted when it ends.
+    """
+    now = session.writing
+    if now is None:
+        return
+    if event.type == "content_block_start":
+        block = event.content_block
+        kind = block.name if block.type == "tool_use" else block.type
+        known = kind in SHAPES or kind in GROWS
+        session.writing = BLANK | {"writing": kind if known else "", "characters": now["characters"]}
+    elif event.type in GROWS:
+        now["characters"] += len(getattr(event, GROWS[event.type]))
+        given = event.snapshot if now["writing"] in SHAPES else None  # of a tool the relay has: its input so far
+        tool, review = (given.get("tool"), given.get("review")) if isinstance(given, dict) else (None, None)
+        if isinstance(tool, str) and tool in session.tools:
+            now["tool"] = tool
+        reached = [key for key in review if key in session.parts] if isinstance(review, dict) else []
+        if reached:
+            now["part"], now["reached"] = reached[-1], len(reached)
 
 
 def tally(review: object, words: Mapping[str, list[str]]) -> dict[str, Any]:
@@ -686,9 +725,10 @@ class Relay(http.server.BaseHTTPRequestHandler):
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
         server = self.server
         steps = {"code": server.code, "start": server.start, "turn": server.turn, "stop": server.stop}
+        steps["progress"] = server.progress
         step = steps.get(self.path.removeprefix(PATH + "/")) if self.path.startswith(PATH + "/") else None
         if step is None:
-            self.reply(404, f"only {PATH} and its code, start, turn and stop are answered here")
+            self.reply(404, f"only {PATH} and its {', '.join(steps)} are answered here")
         elif not self.server.slots.acquire(blocking=False):
             self.reply(503, "the relay is busy: try again in a minute")
         else:
@@ -747,7 +787,8 @@ class Relay(http.server.BaseHTTPRequestHandler):
         """
         answer = {"ok": True, **(sent or {})} if refusal is None else {"ok": False, "error": refusal}
         data = json.dumps(answer).encode()
-        log(f"{status} {refusal or self.path}" + (f" ({cause})" if cause else ""))
+        if refusal is not None or self.path != QUIET:
+            log(f"{status} {refusal or self.path}" + (f" ({cause})" if cause else ""))
         with contextlib.suppress(OSError):  # the client left: nobody to tell
             self.connection.settimeout(REPLY_SECONDS)
             self.send_response(status)
@@ -1003,6 +1044,20 @@ class Server(http.server.ThreadingHTTPServer):
             raise RefusedError(409, STILL)
         return self.end(token, session, "broke", status=status)
 
+    def progress(self, data: object, _: str) -> dict[str, Any]:
+        """Say what the model is writing for a review now (``follow``), or None while it is not asked.
+
+        The page asks while it waits for a turn, to say more than that it waits. So this waits for nothing, and
+        leaves the review as it is: a page that only asks this is as silent as one that asks nothing.
+        """
+        (token,) = fields(data, "session")
+        with self.lock:
+            session = self.sessions.get(token) if isinstance(token, str) else None
+        if session is None:
+            raise RefusedError(404, GONE)
+        writing = session.writing
+        return {"progress": writing and writing | {"parts": len(session.parts)}}
+
     # ----- their parts
     def most(self, to: str) -> dict[str, int]:
         """Return how many codes and reviews an address may have in a day; refuse one that a trial does not list."""
@@ -1038,6 +1093,7 @@ class Server(http.server.ThreadingHTTPServer):
             prompt = f"{PREAMBLE}\n{brief['instructions']}\n## The tools\n\n{listed}\n\n## What `schema` prints\n\n"
             prompt += f"{structure}\n"
             tools, fixed = frozenset(brief["tools"]), {name: list(each) for name, each in brief["words"].items()}
+            parts = tuple(brief["structure"].get("properties", ()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             reason = "the reviewer's instructions are not on the server"
             raise RefusedError(503, reason, type(error).__name__) from error
@@ -1045,7 +1101,8 @@ class Server(http.server.ThreadingHTTPServer):
         system = [{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}]
         first = DOCUMENT.format(kind=kind, mark=secrets.token_hex(8), text=words)
         asks = [{"role": "user", "content": first}]
-        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=words if keep else "")
+        kept = words if keep else ""
+        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=kept, parts=parts)
 
     def advance(
         self, token: str, session: Session, answers: list[Any], given: dict[str, dict[str, Any]] | None = None
@@ -1081,6 +1138,7 @@ class Server(http.server.ThreadingHTTPServer):
         """Ask the model for its next answer, and count what it cost. Nothing of a failed ask is kept."""
         messages = [*session.messages, *([{"role": "user", "content": answers}] if answers else [])]
         began = time.monotonic()
+        session.writing = dict(BLANK)
         try:
             with self.model.messages.stream(
                 model=MODEL,
@@ -1090,10 +1148,15 @@ class Server(http.server.ThreadingHTTPServer):
                 messages=messages,
                 cache_control={"type": "ephemeral"},  # the conversation so far is read from the cache at each turn
             ) as stream:
+                for event in stream:
+                    with contextlib.suppress(Exception):  # what the page says of the wait never ends a review
+                        follow(session, event)
                 message = stream.get_final_message()
         except (anthropic.APIError, ValueError) as error:  # ValueError: a tool's input that is not JSON at all
             reason = "the language model did not answer: try again in a minute"
             raise RefusedError(502, reason, type(error).__name__) from error
+        finally:
+            session.writing = None
         tokens, dollars = cost(message.usage)
         self.ledger.spend(dollars)
         session.messages = [*messages, {"role": "assistant", "content": message.content}]  # whole: its thinking too

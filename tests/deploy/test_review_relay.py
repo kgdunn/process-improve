@@ -42,7 +42,7 @@ REPORT = f"We ran a 2^3 factorial on the {TELLTALE} coating line. The mean thick
 BRIEF = {
     "instructions": "# Reviewing a document\n\nYou read and you judge. The tools compute.\n",
     "tools": {"evaluate_design": "Scores a design.", "analyze_experiment": "Fits a model to the runs."},
-    "structure": {"title": "Review", "type": "object", "required": ["title", "findings"]},
+    "structure": {"title": "Review", "type": "object", "properties": {"title": {}, "findings": {}}},
     "words": {
         "state": ["plan_only", "analysis_done"],
         "severity": ["changes_conclusion", "presentation"],
@@ -432,7 +432,7 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
     assert system["text"].startswith("You are the reviewer of Second opinion")
     assert BRIEF["instructions"] in system["text"]
     listed = "- `analyze_experiment`: Fits a model to the runs.\n- `evaluate_design`: Scores a design.\n"
-    structure = '{"title":"Review","type":"object","required":["title","findings"]}'
+    structure = '{"title":"Review","type":"object","properties":{"title":{},"findings":{}}}'
     assert system["text"].endswith(f"{listed}\n## What `schema` prints\n\n{structure}\n")
     assert "What `list` and `schema` print is at the end of the instructions" in system["text"]
     assert system["cache_control"] == first["cache_control"] == {"type": "ephemeral"}
@@ -673,6 +673,81 @@ def test_a_turn_the_model_failed_can_be_sent_again(server, outbox, model):
     assert [message["role"] for message in last] == ["user", "assistant", "user", "assistant", "user"]
     assert last[4]["content"][0]["tool_use_id"] == bad["id"]
     assert [line["step"] for line in journal(server) if "step" in line] == [1], "a call is counted once"
+
+
+# --------------------------------------------------------------------------- what the model is writing
+def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(server, outbox, model, capsys):
+    review = {"title": f"The {TELLTALE} coating", TELLTALE: 1, "findings": [{"severity": "presentation"}]}
+    spec, check = use("spec", tool="evaluate_design"), use("check", review=review)
+    other, call = use(TELLTALE, tool="evaluate_design"), use("call", tool=TELLTALE, input={"runs": 8})
+    again = use("call", tool="evaluate_design", input={"runs": 8})
+    model.script += [says({"type": "text", "text": f"I look up {TELLTALE}."}, spec), says(other, call), says(again)]
+    model.script.append(says(check))
+    seen: list[tuple[int, dict | None]] = []
+
+    def between() -> None:
+        """Keep what the relay says once it has read the piece the model just sent, which another thread does."""
+        [token] = server.sessions
+        answer = len(model.requests)
+        last = max((said["characters"] for at, said in seen if at == answer and said), default=0)
+        said: list = [None]
+
+        def read() -> bool:
+            said[0] = ask(server, "/progress", {"session": token})[1].get("progress")
+            return bool(said[0]) and said[0]["characters"] > last
+
+        until(read)
+        seen.append((answer, said[0]))
+
+    model.piece, model.between = 30, between
+    status, reply = start(server, outbox)
+    session = reply["session"]
+    assert status == 200, reply
+    blank = {"tool": "", "part": "", "reached": 0, "parts": 2}
+    words = len(f"I look up {TELLTALE}.")
+    assert [said for at, said in seen if at == 1] == [
+        blank | {"writing": "text", "characters": words},
+        blank | {"writing": "spec", "characters": words + len(json.dumps(spec["input"])), "tool": "evaluate_design"},
+    ]
+    assert ask(server, "/progress", {"session": session}) == (200, {"ok": True, "progress": None}), "nobody is asked"
+
+    # A tool the relay does not have, and a tool of the package that the build did not list, are not named. The
+    # model is told that the first is no tool, and asks again.
+    assert turn(server, session, [spec], output="the spec")[1]["calls"][0]["input"] == again["input"]
+    assert {(said["writing"], said["tool"]) for at, said in seen if at == 2} == {("", ""), ("call", "")}
+    assert {(said["writing"], said["tool"]) for at, said in seen if at == 3} == {("call", "evaluate_design")}
+
+    # The review: the part it has reached, by the parts the structure names, as the input comes piece by piece.
+    assert turn(server, session, [again])[1]["calls"][0]["name"] == "check"
+    written = [said for at, said in seen if at == len(model.requests)]
+    assert {said["writing"] for said in written} == {"check"}
+    assert [said["characters"] for said in written] == sorted({said["characters"] for said in written}), "it grows"
+    assert written[-1]["characters"] == len(json.dumps(check["input"]))
+    reached = [(said["part"], said["reached"]) for said in written]
+    assert sorted(set(reached), key=reached.index) == [("", 0), ("title", 1), ("findings", 2)]
+    assert TELLTALE not in json.dumps(seen), "no word that a model or a document wrote"
+
+    logged = capsys.readouterr().err
+    assert "/api/review/progress" not in logged, "a page asks it every few seconds: its answers are not logged"
+    assert ask(server, "/progress", {"session": "no-such-review"}) == (404, {"ok": False, "error": relay.GONE})
+    assert ask(server, "/progress", {"session": session, "more": 1})[0] == 400
+    assert f"404 {relay.GONE}" in capsys.readouterr().err, "a refusal is logged, as any is"
+
+
+def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outbox, model, clock):
+    model.script.append(says(use("spec", tool="evaluate_design")))
+    status, reply = start(server, outbox)
+    assert status == 200, reply
+    clock.now += relay.SESSION_SECONDS - 1
+    assert ask(server, "/progress", {"session": reply["session"]})[0] == 200
+    clock.now += 2
+    server.drop_idle()
+    assert ask(server, "/progress", {"session": reply["session"]})[0] == 404, "it waited too long, asked or not"
+
+
+def test_a_step_the_relay_does_not_have_is_told_which_it_has(server):
+    refusal = "only /api/review and its code, start, turn, stop, progress are answered here"
+    assert ask(server, "/nothing", {}) == (404, {"ok": False, "error": refusal})
 
 
 # --------------------------------------------------------------------------- a review kept as a case
