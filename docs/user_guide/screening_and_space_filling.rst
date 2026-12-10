@@ -76,8 +76,8 @@ variance free of every main effect.
 Twelve factors take three groups of four in 12 runs, with two degrees of freedom for error from
 the fake factors. The sizes are few: ``w`` must lie between ``q/2`` and ``q``, so the columns
 are fewer than twice the runs. Without a budget the fewest runs are used; ``budget`` asks for an
-exact number of runs, ``n_groups`` for ``m``, and a size with no design is refused with the run
-counts that have one.
+exact number of runs, ``n_groups`` for ``m`` (2, or a multiple of 4 up to 200), and a size with no
+design is refused with the nearest run counts that have one.
 
 ``analyze_go_ssd`` uses the groups in two stages, as the paper does. Each group is tested with an
 F-test against the fake factors' error, and the inactive groups are pooled into that error. Then,
