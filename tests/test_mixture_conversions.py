@@ -5,6 +5,7 @@ from __future__ import annotations
 import doctest
 import importlib
 import itertools
+import math
 import warnings
 from fractions import Fraction
 
@@ -122,6 +123,54 @@ def test_the_lattice_projects_onto_the_printed_lattices_of_amounts(drop: list[st
         degree = round(3 * amount)
         found = blends.loc[runs.index].drop_duplicates().sort_values(kept).to_numpy()
         np.testing.assert_allclose(found, lattice(len(kept), degree).sort_values(kept).to_numpy())
+
+
+# Box and Draper (2007), Section 18.4 and Table 18.11: dropping r of the components of the {q, m} lattice
+# leaves the lattice {q - r, m - k} at A = (m - k) / m, run C(r + k - 1, k) times.
+@pytest.mark.parametrize(
+    ("n_components", "degree", "n_dropped"),
+    [(4, 3, 1), (4, 3, 2), (5, 3, 1), (5, 3, 2), (5, 3, 3), (5, 4, 1), (5, 4, 2), (5, 4, 3)],
+)
+def test_each_amount_holds_the_printed_lattice_and_its_copies(n_components: int, degree: int, n_dropped: int) -> None:
+    drop = [f"x{n_components - i}" for i in range(n_dropped)]
+    found = project_mixture(lattice(n_components, degree), drop=drop)["lattices"]
+    expected = [(n_components - n_dropped, degree - k, math.comb(n_dropped + k - 1, k)) for k in range(degree + 1)]
+    assert [tuple(row) for row in found.itertuples(index=False)] == expected
+    np.testing.assert_allclose(found.index, [(degree - k) / degree for k in range(degree + 1)])
+
+
+def test_the_projected_simplex_centroid_holds_a_lattice_only_at_its_vertices_and_origin() -> None:
+    """Box and Draper (2007), Table 18.12: the four-component centroid without x4, at five amounts."""
+    centroid = pd.DataFrame(
+        [
+            np.isin(range(4), blend) / len(blend)
+            for size in range(1, 5)
+            for blend in itertools.combinations(range(4), size)
+        ],
+        columns=["x1", "x2", "x3", "x4"],
+    )
+    found = project_mixture(centroid, drop=["x4"])["lattices"]
+    assert list(found.index) == pytest.approx([1, 3 / 4, 2 / 3, 1 / 2, 0])
+    # The vertices, at A = 1/2, are the {3, 1} lattice; A = 1 adds the midpoints and centroid to them.
+    assert found["degree"].tolist() == [pd.NA, pd.NA, pd.NA, 1, 0]
+    assert found["copies"].tolist() == [pd.NA, pd.NA, pd.NA, 1, 1]
+    assert (found["components"] == 3).all()
+
+
+def test_blends_printed_to_three_decimals_are_on_their_lattice() -> None:
+    """1/3 printed as 0.333: each blend's proportions are within 0.005 of its lattice's."""
+    design = lattice(4, 3).round(3)
+    expected = project_mixture(lattice(4, 3), drop=["x3", "x4"])["lattices"].reset_index(drop=True)
+    found = project_mixture(design, drop=["x3", "x4"])["lattices"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(found, expected)
+
+
+def test_an_amount_with_and_without_blends_is_not_a_lattice() -> None:
+    """Kept amounts of 0 and 0.005 are one amount, within 1% of the total, but only one of the two has a blend."""
+    design = pd.DataFrame({"a": [1.0, 0.0, 0.0, 0.005], "b": [0.0, 1.0, 0.0, 0.0], "c": [0.0, 0.0, 1.0, 0.995]})
+    found = project_mixture(design, drop=["c"])["lattices"]
+    assert found["degree"].tolist() == [1, pd.NA]
+    assert found["copies"].tolist() == [1, pd.NA]
 
 
 def test_a_projection_in_percentages() -> None:
