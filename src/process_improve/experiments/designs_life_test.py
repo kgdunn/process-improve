@@ -794,36 +794,46 @@ def _polished(
 
     flat = _climbed(negative_loss, np.concatenate([coded.ravel(), fractions / fractions.max()]))[1]
     at = flat[: coded.size].reshape(coded.shape)
-    kept, fractions = _joined(test, at, flat[coded.size :] / flat[coded.size :].sum())
+    kept, fractions, at = _joined(test, at, flat[coded.size :] / flat[coded.size :].sum())
     return at[kept], fractions
 
 
-def _joined(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return the settings to keep, by index, and their fractions, joining those that are the same.
+def _joined(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the settings to keep, by index, their fractions, and the settings, joining those that are the same.
 
     A setting that holds no units is left out. A setting that the model needs to estimate every coefficient is
-    kept, and kept apart: when the criterion hardly depends on a coefficient, the search can leave the one setting
-    that estimates it almost no units, or move it next to another setting.
+    kept apart: when the criterion hardly depends on a coefficient, the search can leave the one setting that
+    estimates it almost no units, or move it next to another setting. A setting left out is kept apart before one
+    that was joined, and a joined one farther from the setting it joined first. A joined setting kept apart moves,
+    in the stress where it differs most from that setting, to the far end of the stress's range: next to it, the
+    coefficient is estimable in name only.
     """
+    coded = coded.copy()
     apart: set[int] = set()
     while True:
         kept: list[int] = []
         totals: list[float] = []
-        lost: list[int] = []  # joined or left out, the largest fraction first
+        lost: dict[int, float] = {}  # joined or left out, and how far from the setting it joined
         for index in map(int, np.argsort(-fractions)):
-            near = [j for j, other in enumerate(kept) if np.abs(coded[index] - coded[other]).max() < _SAME_SETTING]
+            gaps = [float(np.abs(coded[index] - coded[other]).max()) for other in kept]
+            near = [j for j, gap in enumerate(gaps) if gap < _SAME_SETTING]
             if near and index not in apart:
                 totals[near[0]] += fractions[index]
-                lost.append(index)
+                lost[index] = gaps[near[0]]
             elif fractions[index] > _DROPPED or index in apart:
                 kept.append(index)
                 totals.append(float(fractions[index]))
             else:
-                lost.append(index)
+                lost[index] = math.inf
         joined = np.array(totals) / sum(totals)
         if not lost or _precision(test, test.settings(coded[kept]), joined) is not None:
-            return np.array(kept), joined
-        apart.add(lost[0])
+            return np.array(kept), joined, coded
+        index = max(lost, key=lost.__getitem__)
+        if math.isfinite(lost[index]):
+            partner = min(kept, key=lambda other: np.abs(coded[index] - coded[other]).max())
+            stress = int(np.argmax(np.abs(coded[index] - coded[partner])))
+            coded[index, stress] = 1.0 if coded[partner, stress] < 0.5 else 0.0
+        apart.add(index)
 
 
 def _estimable(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> _Precision:
@@ -897,7 +907,7 @@ def _whole_units(
             break
         counts[giver] -= 1
         counts[taker] += 1
-    kept, fractions = _joined(test, coded, counts / n_units)
+    kept, fractions, coded = _joined(test, coded, counts / n_units)
     return coded[kept], np.rint(fractions * n_units).astype(int)
 
 
