@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 from scipy.optimize import minimize, minimize_scalar
 
-from process_improve.experiments import generate_design
+from process_improve.experiments import designs_space_filling, generate_design
 from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
 from process_improve.experiments.designs_space_filling import (
     _entropy_and_gradient,
@@ -367,7 +367,17 @@ def test_three_blends_are_the_pure_components():
 def test_six_blends_are_the_simplex_lattice():
     points, _ = blends(6)
     lattice = np.array([p for p in itertools.product([0, 0.5, 1], repeat=3) if sum(p) == 1])
-    assert points == pytest.approx(lattice[np.lexsort(lattice.T[::-1])], abs=1e-9)
+    # The continuous search reaches the edge midpoints to within its tolerance, not exactly.
+    assert points == pytest.approx(lattice[np.lexsort(lattice.T[::-1])], abs=1e-7)
+
+
+def test_blends_too_many_to_search_are_the_exchanges_own(monkeypatch):
+    """Past the coordinates a continuous search takes, the blends are the pool's: the lattice, exactly."""
+    monkeypatch.setattr(designs_space_filling, "_MOST_SEARCHED", 0)
+    monkeypatch.setattr(designs_space_filling, "_minimize_within", lambda *_args: pytest.fail("searched"))
+    points, _ = blends(6)
+    lattice = np.array([p for p in itertools.product([0, 0.5, 1], repeat=3) if sum(p) == 1])
+    np.testing.assert_array_equal(points, lattice[np.lexsort(lattice.T[::-1])])
 
 
 def test_blends_sum_to_one_inside_their_limits():
