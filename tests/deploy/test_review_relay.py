@@ -709,7 +709,8 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
         blank | {"writing": "text", "characters": words},
         blank | {"writing": "spec", "characters": words + len(json.dumps(spec["input"])), "tool": "evaluate_design"},
     ]
-    assert ask(server, "/progress", {"session": session}) == (200, {"ok": True, "progress": None}), "nobody is asked"
+    quiet = {"ok": True, "progress": None, "answered": []}
+    assert ask(server, "/progress", {"session": session}) == (200, quiet), "nobody is asked"
 
     # A tool the relay does not have, and a tool of the package that the build did not list, are not named. The
     # model is told that the first is no tool, and asks again.
@@ -732,6 +733,54 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
     assert ask(server, "/progress", {"session": "no-such-review"}) == (404, {"ok": False, "error": relay.GONE})
     assert ask(server, "/progress", {"session": session, "more": 1})[0] == 400
     assert f"404 {relay.GONE}" in capsys.readouterr().err, "a refusal is logged, as any is"
+
+
+def test_progress_names_the_turn_that_has_its_answer_so_a_page_knows_one_that_was_lost(server, outbox, model):
+    first, second = use("call", tool="evaluate_design", input={}), use("call", tool="evaluate_design", input={"n": 8})
+    model.script += [says(first, second), says(use("spec", tool="evaluate_design"))]
+    seen: list[tuple[int, object]] = []
+
+    def between() -> None:
+        """Keep which turn the relay says is answered while the model writes its answer to the next."""
+        [token] = server.sessions
+        seen.append((len(model.requests), ask(server, "/progress", {"session": token})[1]["answered"]))
+
+    model.between = between
+    session = start(server, outbox)[1]["session"]
+    assert {told for at, told in seen if at == 1} == {None}, "while the first turn waits, no turn has its answer"
+    assert ask(server, "/progress", {"session": session})[1]["answered"] == [], "the first turn holds no result"
+
+    assert turn(server, session, [first, second])[0] == 200
+    assert [told for at, told in seen if at == 2] == [[]], "still the turn before, while this one waits"
+    assert ask(server, "/progress", {"session": session})[1]["answered"] == sorted([first["id"], second["id"]])
+
+
+def test_a_stop_leaves_the_answer_the_model_is_writing_and_ends_the_review(server, outbox, model):
+    call = use("call", tool="evaluate_design", input={})
+    review = {"title": "A long review", "findings": [{"severity": "presentation"}] * 40}
+    model.script += [says(call), says(use("check", review=review))]
+    session = start(server, outbox)[1]["session"]
+    stop: list[Any] = []
+
+    def between() -> None:
+        """Stop the review once the model has begun its answer, which goes on when the relay knows of the stop."""
+        if stop:
+            return
+        sent = {"session": session, "status": relay.QUIT}
+        stop.append(threading.Thread(target=lambda: stop.append(ask(server, "/stop", sent))))
+        stop[0].start()
+        until(lambda: server.sessions[session].halt)
+
+    model.piece, model.between = 40, between
+    status, reply = turn(server, session, [call])
+    assert (status, reply["error"]) == (409, relay.HALTED), "the turn that waited is told so; nobody reads it"
+    stop[0].join(timeout=20)
+    assert stop[1] == (200, {"ok": True, "done": "quit", "said": relay.ENDS["quit"], "again": True})
+    line = journal(server)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("quit", relay.QUIT, True)
+    assert line["turns"] == 1, "the answer that was left is not counted"
+    assert not server.sessions, "its place is free"
+    assert turn(server, session, [call]) == stop[1], "a turn that comes late is told how the review ended"
 
 
 def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outbox, model, clock):
@@ -1006,13 +1055,14 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         server.shutdown()
 
 
-def test_a_browser_that_stopped_says_so_and_its_review_ends_at_once(server, outbox, model):
+def test_a_browser_that_stopped_says_so_and_its_review_ends_at_once(server, outbox, model, monkeypatch):
     call = use("call", tool="evaluate_design", input={})
     model.script += [says(call)]
     session = start(server, outbox)[1]["session"]
     for bad in (True, "524", 600, -1, 5.0, None):
         status, reply = ask(server, "/stop", {"session": session, "status": bad})
         assert (status, reply["error"]) == (400, "status is the HTTP status the browser was last given, or 0 for none")
+    monkeypatch.setattr(relay, "HALT_SECONDS", 0.05)
     with server.sessions[session].busy:
         assert ask(server, "/stop", {"session": session, "status": 524})[0] == 409, "the model still answers"
 

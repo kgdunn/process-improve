@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import email
 import email.policy
+import contextlib
 import http.server
 import importlib.util
 import json
@@ -172,10 +173,11 @@ class Answer(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for name, data in stream(answer, self.server.piece):
-            self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
-            if name == "content_block_delta" and self.server.between:
-                self.server.between()
+        with contextlib.suppress(ConnectionError):  # the relay leaves an answer nobody waits for
+            for name, data in stream(answer, self.server.piece):
+                self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
+                if name == "content_block_delta" and self.server.between:
+                    self.server.between()
 
     def log_message(self, *_: object) -> None:
         pass

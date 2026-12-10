@@ -12,8 +12,8 @@ Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), wi
     POST /api/review/code    {email}                             mail that address a six-digit code
     POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
-    POST /api/review/stop    {session, status}                   the browser stopped: end the review
-    POST /api/review/progress {session}                          what the model is writing now, for the page to say
+    POST /api/review/stop    {session, status}                   the browser stopped, or its reader: end the review
+    POST /api/review/progress {session}                          what the model is writing now, and the turn it answered
 
 ``start`` answers the review's ``session`` and no call: the model is not asked yet. ``turn`` answers
 ``{"calls": [...]}``, the calls the model asks the browser to make, or ``{"done": ..., "said": ...}``, how the
@@ -266,6 +266,7 @@ ENDS = {
     "dollars": "The review reached the most that one review may cost.",
     "abandoned": "The browser stopped answering.",
     "broke": "The browser got no answer that it could go on with.",
+    "quit": "The reader stopped the review.",
     "restarted": "The review service was restarted while the review ran.",
 }
 WRONG_CODE = "that code is wrong, or it has ended: ask for a new one"
@@ -273,6 +274,11 @@ WRONG_CODE = "that code is wrong, or it has ended: ask for a new one"
 GONE = "no review is running under that name: it ended, or it waited too long"
 QUIET = PATH + "/progress"  # a page asks it every few seconds while the model answers: its answers are not logged
 STILL = "the model is still answering this review's last turn"
+HALTED = "the review was stopped while the model answered"
+#: The status a page gives ``stop`` when its reader stopped the review: no answer of the relay's has it.
+QUIT = 499
+#: How long, in seconds, a ``stop`` waits for the model's answer to be left (``Session.halt``).
+HALT_SECONDS = 5
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 #: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
 ALERT_EMAIL = """\
@@ -536,6 +542,7 @@ class Session:
     day: str = ""  # the day its mailbox was counted one review for it
     parts: tuple[str, ...] = ()  # a review's parts, in the order its structure gives them
     writing: dict[str, Any] | None = None  # what the model is writing, while it is asked (``follow``)
+    halt: bool = False  # the browser stopped the review: the model's answer, if one is being written, is left
 
 
 def asked(kind: str, words: str, keep: bool) -> str:
@@ -1028,9 +1035,11 @@ class Server(http.server.ThreadingHTTPServer):
         """End a review whose browser stopped: it got no answer that it could go on with.
 
         ``status`` is the HTTP status the browser was last given, or 0 for none: a number, so the journal holds no
-        word of a browser's. The review's place is free at once, the maintainer is told, and the answer says, as
-        ``again``, whether the mailbox has its review back. Without this the review would hold its place until the
-        browser had been silent for ``SESSION_SECONDS``.
+        word of a browser's. ``QUIT`` says the reader stopped the review, which then ends as ``quit``. The
+        review's place is free at once, the maintainer is told, and the answer says, as ``again``, whether the
+        mailbox has its review back. Without this the review would hold its place until the browser had been
+        silent for ``SESSION_SECONDS``. An answer the model is writing is left where it is (``ask``), so the
+        model writes no more of it; if it is not left within ``HALT_SECONDS``, the browser asks again.
         """
         token, status = fields(data, "session", "status")
         if isinstance(status, bool) or not isinstance(status, int) or not 0 <= status <= 599:
@@ -1040,23 +1049,30 @@ class Server(http.server.ThreadingHTTPServer):
             return said
         if session is None:
             raise RefusedError(404, GONE)
-        if not session.busy.acquire(blocking=False):  # never released: the review is over
+        session.halt = True
+        if not session.busy.acquire(timeout=HALT_SECONDS):  # never released: the review is over
             raise RefusedError(409, STILL)
-        return self.end(token, session, "broke", status=status)
+        return self.end(token, session, "quit" if status == QUIT else "broke", status=status)
 
     def progress(self, data: object, _: str) -> dict[str, Any]:
         """Say what the model is writing for a review now (``follow``), or None while it is not asked.
 
         The page asks while it waits for a turn, to say more than that it waits. So this waits for nothing, and
         leaves the review as it is: a page that only asks this is as silent as one that asks nothing.
+
+        ``answered`` names the results of the last turn that has its answer, or None before the first. A page
+        that still waits for that turn's answer knows from it that the answer was lost on its way, and gives the
+        turn again, which is then answered at once.
         """
         (token,) = fields(data, "session")
         with self.lock:
             session = self.sessions.get(token) if isinstance(token, str) else None
+            told = self.told.get(token) if isinstance(token, str) else None
         if session is None:
             raise RefusedError(404, GONE)
         writing = session.writing
-        return {"progress": writing and writing | {"parts": len(session.parts)}}
+        answered = None if told is None or told[0] is None else sorted(told[0])
+        return {"progress": writing and writing | {"parts": len(session.parts)}, "answered": answered}
 
     # ----- their parts
     def most(self, to: str) -> dict[str, int]:
@@ -1149,6 +1165,8 @@ class Server(http.server.ThreadingHTTPServer):
                 cache_control={"type": "ephemeral"},  # the conversation so far is read from the cache at each turn
             ) as stream:
                 for event in stream:
+                    if session.halt:  # nobody waits for this answer: leaving the stream ends it at the model
+                        raise RefusedError(409, HALTED)
                     with contextlib.suppress(Exception):  # what the page says of the wait never ends a review
                         follow(session, event)
                 message = stream.get_final_message()
