@@ -665,7 +665,9 @@ those changes.
   until the site's server takes reports. At its side are three made-up reports, a plan, a set of results and a finished
   analysis, each stored with its review and the record of the review's tool calls, so opening one starts no Python
   and asks no language model; one button runs an example's calculations again in the browser. The page also gives
-  the commands that run the reviewer on a computer of your own.
+  the commands that run the reviewer on a computer of your own. Each finished row opens what the model asked
+  the tool to compute and what the tool computed, as colored JSON; while the model writes, the status says what it
+  is writing; and a review goes on when its reader leaves the page for another app and comes back.
 - **A reviewer of documents about designed experiments** (`process_improve.review`, and the `doe-reviewer` skill
   that points Claude at it). An assistant reads a plan, a set of results or a finished analysis, checks the design
   and the analysis with the library's tools, and returns a report with a fixed structure: 13 design questions, each
