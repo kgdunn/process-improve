@@ -1299,7 +1299,11 @@ def generate_design(  # noqa: PLR0913
         sets that cancel in every categorical column; without *n_center_points*, a pair of
         center runs, its categorical factors at opposite levels, is added for each block
         the squares need one in. A design with no numeric factor, and any other design,
-        is split into near-equal blocks after it is built.
+        is split into near-equal blocks after it is built, chosen for the largest of the
+        quadratic, interactions and main-effects models they leave estimable
+        (``metadata["blocking"]["model"]``). A Box-Behnken or Doehlert design whose runs
+        cannot hold the quadratic model and a mean for each block is blocked for a smaller
+        model, with a ``UserWarning``.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.

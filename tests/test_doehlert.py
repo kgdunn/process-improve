@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import doctest
 import itertools
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -15,6 +17,7 @@ from process_improve.experiments import (
     compare_designs,
     designs,
     designs_doehlert,
+    designs_utils,
     evaluate_design,
     generate_design,
     move_doehlert,
@@ -107,6 +110,45 @@ def test_the_design_can_be_evaluated_and_set_beside_a_box_behnken_design():
     compared = compare_designs({"Doehlert": design, "Box-Behnken": beside}, model="quadratic")
     assert compared.values["Doehlert [n=13]"]["fits"] is True
     assert compared.values["Doehlert [n=13]"]["residual_df"] == 3  # k (k - 1) / 2 for lack of fit
+
+
+@pytest.mark.parametrize(
+    ("design_type", "k", "n_blocks", "needed", "has", "centers"),
+    [(TYPE, 2, 3, 8, 7, 2), (TYPE, 3, 5, 14, 13, 2), ("box_behnken", 3, 5, 14, 13, 2)],  # the family's other member
+)
+def test_blocks_that_leave_too_few_runs_for_the_quadratic_model_warn_and_say_the_model_used(
+    design_type, k, n_blocks, needed, has, centers
+):
+    """The quadratic model's k(k + 3)/2 terms and a mean for each block need more runs than one center run gives."""
+    with pytest.warns(UserWarning, match=rf"need {needed} runs, and the design has {has}") as caught:
+        design = generate_design(
+            factors_of(k), design_type=design_type, n_center_points=1, n_blocks=n_blocks, random_state=0
+        )
+    assert design.metadata["blocking"]["model"] == "interactions"
+    said = str(caught[0].message)
+    assert "chosen for the 'interactions' model instead" in said
+    assert f"n_center_points={centers}" in said
+    # The center runs the warning gives are enough: the blocks are then chosen for the quadratic model, in silence.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        enough = generate_design(
+            factors_of(k), design_type=design_type, n_center_points=centers, n_blocks=n_blocks, random_state=0
+        )
+    assert enough.metadata["blocking"]["model"] == "quadratic"
+
+
+def test_blocks_that_the_exchange_cannot_fit_the_quadratic_model_into_warn_without_asking_for_center_runs(monkeypatch):
+    """A design with runs enough, whose blocks the exchange still chose for a smaller model, is told to use fewer."""
+    chosen = designs_utils.exchange_blocks
+    monkeypatch.setattr(
+        designs_utils,
+        "exchange_blocks",
+        lambda *args: dataclasses.replace(chosen(*args), model="main_effects"),
+    )
+    with pytest.warns(UserWarning, match="that the exchange tried keeps every term estimable") as caught:
+        generate_design(factors_of(2), design_type=TYPE, n_center_points=3, n_blocks=2, random_state=0)
+    assert "chosen for the 'main_effects' model instead" in str(caught[0].message)
+    assert str(caught[0].message).endswith("Use fewer blocks.")
 
 
 @pytest.mark.parametrize(

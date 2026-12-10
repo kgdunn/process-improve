@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -11,6 +12,7 @@ import pandas as pd
 from patsy.util import SortAnythingKey
 
 from process_improve._random import check_random_state
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments._blocking import (
     Blocking,
     ccd_blocks,
@@ -404,7 +406,42 @@ def _assign_blocks(
     if half:
         is_numeric = np.array([f.type.value != "categorical" for f in factors])
         return foldover_blocks(numeric, half, n_blocks, rng, is_numeric, n_replicates)
-    return exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
+    blocking = exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
+    _warn_if_blocks_drop_the_quadratic(design_type, blocking, numeric)
+    return blocking
+
+
+#: Design types built for the full quadratic model whose blocks are chosen by exchange after the design is built.
+_QUADRATIC_BLOCKED_BY_EXCHANGE = frozenset({"box_behnken", "doehlert"})
+
+
+def _warn_if_blocks_drop_the_quadratic(design_type: str, blocking: Blocking, runs: np.ndarray) -> None:
+    """Warn when the blocks of a Box-Behnken or Doehlert design are chosen for a smaller model than the quadratic.
+
+    The exchange chooses the blocks for the largest model they leave estimable (``blocking.model``). With too
+    few runs for the quadratic model's terms and a mean for each block, that is the interactions model.
+    """
+    if design_type not in _QUADRATIC_BLOCKED_BY_EXCHANGE or blocking.model == "quadratic":
+        return
+    (n_runs, k), n_blocks = runs.shape, len(np.unique(blocking.labels))
+    terms = k * (k + 3) // 2  # every factor of these designs has a middle level, so the model has each square
+    short = terms + n_blocks - n_runs
+    why = (
+        f"the model's {terms} terms and a mean for each block need {terms + n_blocks} runs, and the design has {n_runs}"
+        if short > 0
+        else f"no split of its {n_runs} runs into blocks that the exchange tried keeps every term estimable"
+    )
+    centers = int((runs == 0).all(axis=1).sum())
+    remedy = (
+        f"Add center runs (n_center_points={centers + short}) or use fewer blocks" if short > 0 else "Use fewer blocks"
+    )
+    warnings.warn(
+        f"This {design_type!r} design cannot fit the quadratic model it is built for in {n_blocks} blocks: {why}. The "
+        f"blocks were chosen for the {blocking.model!r} model instead (metadata['blocking']['model']), so not every "
+        f"term of the quadratic model can be estimated beside them. {remedy}.",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _given_blocks(matrix: np.ndarray, factors: list[Factor], n_blocks: int, generators: list[str]) -> Blocking:
