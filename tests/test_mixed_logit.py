@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import doctest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -199,6 +200,7 @@ def test_estimates_that_run_off_are_reported() -> None:
         (None, {"task": "set"}, TypeError, "sequence of column names"),
         (None, {"task": None}, TypeError, "sequence of column names"),
         (None, {"task": ["set"]}, ValueError, "respondent's column, then the set's"),
+        (None, {"task": "set", "correlated": "yes"}, TypeError, "sequence of column names"),
         (None, {"conflevel": 1.5}, ValueError, "conflevel"),
         ({"choice": 2}, {}, ValueError, "must be 0 or 1"),
         ({"choice": 1}, {}, ValueError, "one picked"),
@@ -227,8 +229,12 @@ def test_a_respondents_column_named_as_the_results_index_is_refused(sets: pd.Dat
 
 
 def test_too_few_respondents(sets: pd.DataFrame) -> None:
+    """Refused before the pooled fit, which could fail first with an error that does not say why."""
     data, _ = simulate(sets, 8, np.random.default_rng(2))
-    with pytest.raises(ValueError, match="8 means and spreads"):
+    with (
+        mock.patch.object(module, "fit_conditional_logit", side_effect=AssertionError("the pooled fit ran")),
+        pytest.raises(ValueError, match="8 means and spreads"),
+    ):
         choice_mixed_logit(data, PRODUCT)
     data, _ = simulate(sets, 14, np.random.default_rng(2))
     with pytest.raises(ValueError, match="14 means, spreads and correlations, and needs more respondents"):

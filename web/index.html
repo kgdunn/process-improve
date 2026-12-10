@@ -867,6 +867,9 @@
                  study together, encrypted, or to copy a plain link (app.js shareStudy). -->
             <span class="actions__pair"><button type="button" id="download" class="button">Download the run sheet (.xlsx)</button>
               <button type="button" id="csv" class="link">or as .csv</button></span>
+            <!-- A link, so it opens with no pop-up to allow; app.js hands the run sheet over as it is followed
+                 (handRuns), and Second opinion reviews it by fixed rules, on this device. -->
+            <a id="second-opinion" class="button" href="review/#runs" target="_blank" rel="noopener">Get a second opinion</a>
             <button type="button" id="locker-share" class="button with-lock"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg><span class="locker-share__words">Share this study</span></button>
           </div>
           <div id="share-out" class="share" hidden>

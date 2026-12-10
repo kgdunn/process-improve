@@ -291,11 +291,10 @@ def test_the_colors_mean_the_same_at_every_setting_of_the_process(api):
         extremes += [min(triangle["grid"]["fitted"]), max(triangle["grid"]["fitted"])]
     assert ranges[0] == ranges[1] == ranges[2]
     # The least is at the low thickness and the most at the high one, over the blends the triangle draws: its
-    # lattice stops a step short of the two best blends, which give 57.2 and 82.8.
+    # lattice reaches the two best blends, at the region's corners, which give 57.2 and 82.8 (#1531).
     least, most = ranges[0]
     assert (least, most) == pytest.approx((min(extremes), max(extremes)))
-    assert 57.2 < least < 57.6
-    assert 82.4 < most < 82.8
+    assert (least, most) == pytest.approx((57.2, 82.8))
 
 
 def test_with_best_settings_the_triangle_is_drawn_at_them_and_stars_the_blend(api):

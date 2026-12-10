@@ -10,10 +10,14 @@ main.review { max-width: 1040px; }
 .review__points p { margin: 0 0 2px; font-weight: 600; }
 .review__points ul { margin: 0; padding-left: 1.2em; }
 .review__points li { margin: 4px 0; }
-.review__ways { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 24px; }
+/* The two forms are one choice: the line over them says so, and each begins with which of the two it is. */
+.review__choose { margin: 24px 0 0; font-size: 1.05rem; font-weight: 600; }
+.review__way { margin: 0 0 4px; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.review__ways { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 12px; }
 .review__ways section { margin: 0; }
-.review__own { border-top: 4px solid var(--accent); padding: 24px; }
-.review__own h2 { font-size: 1.5rem; }
+.review__main { display: grid; gap: 20px; }
+:is(.review__own, .review__runs) { border-top: 4px solid var(--accent); padding: 24px; }
+:is(.review__own, .review__runs) h2 { font-size: 1.5rem; }
 .review__side { display: grid; gap: 20px; }
 .review__aside { padding: 16px; }
 .review__aside h2 { font-size: 1.05rem; margin-bottom: 6px; }
@@ -32,6 +36,22 @@ main.review { max-width: 1040px; }
 .review__how input { display: block; width: 100%; max-width: 26rem; }
 .review__how .hint { display: block; margin-top: 4px; }
 .review__how button { margin-top: 8px; }
+/* A table of runs: where it is pasted, the choice of its file under that, and what each of its columns is. */
+.review__how textarea {
+  display: block; width: 100%; padding: 6px 8px; resize: vertical; background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--corner);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem;
+}
+.review__how .review__or { margin-top: 14px; }
+.review__how .review__label { display: block; font-weight: 600; margin-bottom: 4px; }
+.review__how .review__tick { margin-top: 12px; font-weight: 400; }
+.review__how .review__tick input { display: inline; width: auto; margin-right: 4px; }
+.review__columns { width: 100%; border-collapse: collapse; margin: 4px 0 6px; }
+.review__columns :is(th, td) { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: break-word; }
+.review__columns thead th { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.review__columns tbody th { font-weight: 600; }
+.review__columns tbody th .hint { display: block; margin: 0; font-weight: 400; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.review__columns td { width: 1%; white-space: nowrap; }
 /* The form's one choice: the box and its label on a line, and what ticking it means under them. */
 .review__keep { margin: 0 0 16px; }
 .review__keep label { font-weight: 600; }
@@ -73,6 +93,16 @@ main.review { max-width: 1040px; }
   padding: 3px 16px 3px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap;
 }
 .review__read th:last-child, .review__read td:last-child { padding-right: 0; }
+/* A report read from a Word document, a PDF or a workbook, drawn by what each of its lines is (blockOf in app.js).
+   A cell of its tables may hold a sentence, so it wraps. A page of a PDF keeps its lines as they were set, in the
+   box of the report and not in one of its own. The label of a page or a sheet parts it from the one before. */
+.review__read--file th, .review__read--file td { white-space: normal; vertical-align: top; }
+.review__read pre { max-height: none; margin: 4px 0 10px; padding: 0; border: 0; background: none; overflow: visible; }
+.review__mark {
+  margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted);
+  font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.review__mark:first-child { margin-top: 8px; padding-top: 0; border-top: 0; }
 .review__document summary { cursor: pointer; color: var(--accent); }
 .review__again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .review__again .hint { flex: 1 1 24rem; }
@@ -137,10 +167,12 @@ table.steps .steps__took { text-align: right; }
 table.steps .steps__step { width: 3ch; }
 table.steps .steps__started, table.steps .steps__state, table.steps .steps__tool { white-space: nowrap; }
 table.steps code { font-size: 0.9em; overflow-wrap: anywhere; }
+/* Why the reviewer skill makes a call, in its own words: under what the tool does, in the ink of the row. */
+.steps__why { display: block; margin-top: 2px; font-style: italic; overflow-wrap: anywhere; }
 .steps__settings { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 table.steps tbody tr { color: var(--fg); transition: color 0.2s ease, background-color 0.2s ease; }
-table.steps tbody tr[data-state="waiting"] { color: var(--muted); }
-table.steps tbody tr[data-state="waiting"] code { color: inherit; }
+table.steps tbody tr[data-state="waiting"], table.steps tbody tr[data-state="stopped"] { color: var(--muted); }
+table.steps tbody tr[data-state="waiting"] code, table.steps tbody tr[data-state="stopped"] code { color: inherit; }
 table.steps tbody tr[data-state="running"] {
   background: color-mix(in srgb, var(--warn) 14%, transparent); box-shadow: inset 3px 0 0 var(--warn);
 }
@@ -164,12 +196,26 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
 }
 .review__progress { min-height: 1.5em; margin: 10px 0 0; }
 
-/* How much the model has written, and the time a wait has lasted, at the end of the status line: each digit as
-   wide as the next, so neither shifts. */
-.status__count, .status__clock { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.status__count { margin-left: auto; font-size: 0.85rem; }
-.status__clock { margin-left: auto; }
-.status__count:not([hidden]) + .status__clock { margin-left: 0; }
+/* How much the model has written, the time a wait has lasted, and the button that stops the review, at the end of
+   the status line: each digit as wide as the next, so neither shifts. On a phone the three go under the words,
+   which then keep the line's whole width. */
+.status { flex-wrap: wrap; row-gap: 6px; }
+.status__text { flex: 1 1 10rem; }
+.status__side { display: flex; flex: none; align-items: center; gap: 10px; margin-left: auto; }
+.status__count, .status__clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+.status__count { font-size: 0.85rem; }
+/* Ends the reader's own review while it runs: small and quiet, beside the time, since it is rarely wanted. */
+.status__stop {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.status__stop:hover, .status__stop:focus-visible { color: var(--fg); border-color: currentColor; }
 
 /* A call's result, under its row: a soft link in the last column opens it. What the tool was given stands beside
    what it gave back, each laid out and colored as JSON, and each scrolls within itself when it is long. No red and
@@ -231,3 +277,5 @@ pre.json {
 .review__faults { color: var(--error); }
 /* What the reader can do next is not a failure: ochre, with the diamond in place of the bullet. */
 .review__faults .todo { list-style: none; color: var(--warn); }
+/* A review its reader stopped: nothing failed. */
+.review__faults .said { color: var(--fg); }

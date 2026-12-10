@@ -57,10 +57,22 @@ def test_the_fit_and_then_the_runs_to_add() -> None:
     assert added["expected_log_determinant"] == pytest.approx(direct["expected_log_determinant"])
 
 
+def test_the_design_tool_keeps_to_the_constraints() -> None:
+    tool_input = {"model": MODEL, "factors": FACTORS, "parameter_priors": START, "n_runs": 4}
+    result = execute_tool_call("nonlinear_design", tool_input | {"constraints": ["substrate <= 5"]})
+    expected = nonlinear_design(
+        MODEL, [Factor(**FACTORS[0])], START, 4, random_state=42, constraints=["substrate <= 5"]
+    )
+    assert result["support_points"] == expected["support_points"].to_dict("records")
+    assert max(row["substrate"] for row in result["design"]) == pytest.approx(5.0)
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         ({"parameter_values": [START]}, "not both"),
+        ({"constraints": [f"substrate <= {i}" for i in range(11)]}, "at most 10 items"),
+        ({"constraints": [""]}, "at least 1 character"),
         ({"parameter_priors": None}, "not neither"),
         ({"factors": [{"name": f"x{i}", "low": 0, "high": 1} for i in range(4)]}, "at most 3"),
         ({"n_runs": 31}, "less than or equal to 30"),
@@ -83,6 +95,8 @@ def test_the_design_tool_refuses_an_input_outside_its_contract(change, message) 
         ({"parameter_priors": {"v_max": 2.0, "k_m": {"distribution": "normal", "mean": 1.5}}}, "prior of 'k_m'"),
         ({"fixed_runs": [{"rate": 1.0}]}, "no column for 'substrate'"),
         ({"factors": [{"name": "substrate", "low": 0, "high": 10, "min_when_used": 5}]}, "min_when_used"),
+        ({"constraints": ["substrate <= -1"]}, "too few to place runs in"),
+        ({"constraints": ["__import__('os') <= 1"]}, "Unsupported syntax"),
     ],
 )
 def test_the_design_tool_says_what_the_function_refuses(change, message) -> None:

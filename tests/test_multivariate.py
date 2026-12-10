@@ -1198,7 +1198,7 @@ def test_pca_select_n_components() -> None:
     assert (result.q2_se >= 0).all()
     X_arr = np.asarray(X, dtype=float)
     null_ss = _pca_ekf_press(
-        X_arr, max_comp, n_folds=5, random_state=0, n_repeats=1, ekf_max_iter=50, ekf_tol=1e-6, scale_inside_folds=True
+        X_arr, max_comp, n_folds=5, random_state=0, n_repeats=1, ekf_stop=(50, 1e-6), scale_inside_folds=True
     ).null_model_ss
     np.testing.assert_allclose(result.q2_se.to_numpy(), result.se_press.to_numpy() / null_ss, rtol=1e-9)
 
@@ -10153,7 +10153,7 @@ def test_ekf_press_by_hand(case: str) -> None:
     all equal, not when its sd is small (#1029).
     """
     X, A, n_folds, n_repeats, tol, scale = _EKF_CASES[case]
-    settings = {"n_folds": n_folds, "n_repeats": n_repeats, "ekf_max_iter": 50, "ekf_tol": tol}
+    settings = {"n_folds": n_folds, "n_repeats": n_repeats, "ekf_stop": (50, tol)}
     result = _pca_ekf_press(X, A, scale_inside_folds=scale, random_state=3, **settings)
     expected = _ekf_by_hand(X, A, n_folds=n_folds, n_repeats=n_repeats, seed=3, max_iter=50, tol=tol, scale=scale)
     for got, want in zip(result, expected, strict=True):
@@ -10170,9 +10170,7 @@ def test_ekf_null_reference_without_in_fold_scaling_is_the_centred_sum_of_square
     centred_ss = np.nansum((X - np.nanmean(X, axis=0)) ** 2, axis=0)
     with pytest.warns(SpecificationWarning):
         result = PCA.select_n_components(X, max_components=2, cv=3, scale_inside_folds=False, random_state=4)
-    ekf = _pca_ekf_press(
-        X, 2, n_folds=3, n_repeats=1, ekf_max_iter=50, ekf_tol=1e-6, scale_inside_folds=False, random_state=4
-    )
+    ekf = _pca_ekf_press(X, 2, n_folds=3, n_repeats=1, ekf_stop=(50, 1e-6), scale_inside_folds=False, random_state=4)
     np.testing.assert_allclose(result.q2, 1 - ekf.press / centred_ss.sum(), rtol=1e-12)
     np.testing.assert_allclose(result.q2_per_variable, 1 - ekf.per_column_press / centred_ss, rtol=1e-12)
 
