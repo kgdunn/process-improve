@@ -33,12 +33,15 @@ import io
 import json
 import logging
 import math
+import pkgutil
 import re
+import sys
 import time
 import zipfile
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
+from process_improve._extras import _MissingExtra
 from process_improve.review import calls as recorder
 from process_improve.review import link as review_link
 from process_improve.review import render, reproduce
@@ -67,9 +70,21 @@ MAX_UNPACKED = 64 * 2**20
 #: with less text than that is a scan, or holds only pictures.
 CHARACTERS = 200_000
 FEWEST = 200
-#: The packages a report is read with that start-up leaves out. A call that lacks one says so in place of its
-#: answer, and the worker installs it and asks again (``answer`` in ``web/python-boot.js``).
-ON_DEMAND = ("openpyxl", "pypdf")
+#: The packages start-up leaves out: what a report is read with, and what a tool draws a chart with. A call that
+#: lacks one says so in place of its answer, and the worker installs it and asks again (``answer`` in
+#: ``web/python-boot.js``).
+ON_DEMAND = ("openpyxl", "pypdf", "plotly")
+#: How a call's line of the trace says that a tool stopped for want of a module: in Python's own words, or in
+#: the library's (``_extras.require_extra``).
+_ABSENT = re.compile(r"(?:ModuleNotFoundError: No module named|ImportError: process_improve needs) '(\w+)")
+#: What the library's modules import from plotly, by the name each holds it under. A module that was imported
+#: before plotly was installed holds a stand-in under that name (``_extras._MissingExtra``).
+FROM_PLOTLY = {
+    "go": "plotly.graph_objects",
+    "pio": "plotly.io",
+    "make_subplots": "plotly.subplots.make_subplots",
+    "plotoffline": "plotly.offline.plot",
+}
 #: The most of one answer that the language model is given. The trace keeps the whole of it.
 SAID_MOST = 60_000
 
@@ -188,11 +203,20 @@ def _reply(fn: Callable[[dict], dict], payload: str) -> str:
         return json.dumps({"ok": False, "error": str(error)})
 
 
-def installed(_: str) -> None:
-    """Take the worker's word that a package of :data:`ON_DEMAND` is in (``provider`` in ``web/python-boot.js``).
+def installed(modules: str) -> None:
+    """Take the worker's word that packages of :data:`ON_DEMAND` are in (``provider`` in ``web/python-boot.js``).
 
-    Nothing waits for it here: a package is imported by the call that needs it, which the worker makes again.
+    A package is imported by the call that needs it, which the worker makes again. The library's own modules are
+    the exception: each tried plotly once, when start-up imported it, and holds a stand-in for it since. With
+    plotly in, each stand-in gives way to what the module wanted (:data:`FROM_PLOTLY`).
     """
+    if "plotly" not in json.loads(modules):
+        return
+    for name, module in list(sys.modules.items()):
+        if name.startswith("process_improve."):
+            for held, wanted in FROM_PLOTLY.items():
+                if isinstance(vars(module).get(held), _MissingExtra):
+                    setattr(module, held, pkgutil.resolve_name(wanted))
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +364,13 @@ def _call(request: dict) -> dict:
         raise ValueError("A call's id is T and a number, such as T1.")
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         raise TypeError("A call names a tool and gives its input as an object.")
-    return {"call": _clean(recorder.run(tool, tool_input, call_id))}
+    record = recorder.run(tool, tool_input, call_id)
+    # A tool that draws a chart imports plotly when it is called, and the recorder writes a tool that raises down
+    # as crashed. For want of a package the worker installs, the call is not answered: it is made again with it.
+    lacks = _ABSENT.match(str(record["output"].get("error"))) if record["outcome"] == "crashed" else None
+    if lacks and lacks[1] in ON_DEMAND:
+        raise ModuleNotFoundError(record["output"]["error"], name=lacks[1])
+    return {"call": _clean(record)}
 
 
 def _report(request: dict) -> dict:

@@ -8,7 +8,8 @@ makes each call and draws the review. It is not a smoke test, so a fault here do
 the designed-experiments page's deploy.
 
 A report of the reader's own goes the whole way too: the worker installs what reads a PDF when one
-is chosen, answers each call the reviewer asks for, and loads the designed-experiments page's own
+is chosen and what draws a chart when a tool first does, answers each call the reviewer asks for, and loads the
+designed-experiments page's own
 Python to make the study the review's link opens. The relay behind the page is the site's own, with
 a stand-in for the language model (``tests/deploy/_relay.py``), so the test costs nothing.
 """
@@ -136,8 +137,12 @@ def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
         assert page.inner_text("#shown-kind").startswith("Your report: the text of a PDF")
         assert page.text_content("#document").splitlines()[:3] == ["[page 1]", *lines[:2]]
 
-        # The example's own report, reviewed by a stand-in that asks for the example's calls.
-        desk.model.script += asks(desk, example)
+        # The example's own report, reviewed by a stand-in that asks for the example's calls, and then for a chart:
+        # what a tool draws one with is installed when the tool first lacks it, and the call is made again.
+        runs = [{"Temperature": low, "Pressure": high} for low in (-1, 1) for high in (-1, 1)]
+        chart = desk.use("call", tool="visualize_doe", input={"plot_type": "design_points", "design_data": runs})
+        *calls, check = asks(desk, example)
+        desk.model.script += [*calls, desk.says(chart), check]
         choose(page, example["document"])
         signed_in(page, desk)
         page.click("#review-it")
@@ -147,7 +152,10 @@ def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
             timeout=180_000,
         )
         assert "The review is ready" in page.text_content("#status"), page.text_content("#faults")
-        assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
+        drawn = page.evaluate("window.__review.state.calls[4]?.output")
+        states = [(row["id"], row["state"]) for row in page.evaluate(ROWS)]
+        assert states == [(f"T{n}", "ok") for n in range(1, 6)], drawn
+        assert page.evaluate("window.__review.state.calls[4].output.title").startswith("Design points: 4 runs")
         assert page.text_content("#verdict") == example["stored"]["rating"]
         assert unpacked(page.get_attribute("#open-study", "href")) == unpacked(example["link"])
         assert "numbers reproduced" in page.evaluate("window.__review.state.report.script")

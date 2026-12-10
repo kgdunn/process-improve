@@ -11,6 +11,8 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
+import sys
 import zipfile
 import zlib
 from pathlib import Path
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from process_improve._extras import _MissingExtra
 from process_improve.review import brief, schema
 from process_improve.review import link as review_link
 from tests.web._support import WEB, load_module
@@ -344,6 +347,47 @@ def test_a_package_a_report_is_read_with_is_asked_for_when_it_is_not_there(glue:
 
     with pytest.raises(ModuleNotFoundError):  # a package the page does not install is a fault, not a wait
         glue._reply(other, "{}")
+
+
+def test_a_tool_that_lacks_what_it_draws_a_chart_with_is_asked_for_again_and_not_written_down_as_a_fault(
+    glue: ModuleType, monkeypatch
+) -> None:
+    runs = [{"Temperature": low, "Pressure": high} for low in (-1, 1) for high in (-1, 1)]
+    asked = {"id": "T1", "tool": "visualize_doe", "input": {"plot_type": "design_points", "design_data": runs}}
+    drawn = json.loads(glue.api_call(json.dumps(asked)))
+    assert (drawn["ok"], drawn["call"]["outcome"]) == (True, "ok"), "with plotly there, the chart is drawn"
+
+    # As under Pyodide, where start-up leaves plotly out: each module of the library holds a stand-in for it.
+    for name, module in list(sys.modules.items()):
+        for held in glue.FROM_PLOTLY if name.startswith("process_improve.") else ():
+            if held in vars(module):
+                monkeypatch.setattr(module, held, _MissingExtra("plotly", "plotting"))
+    assert json.loads(glue.api_call(json.dumps(asked))) == {"needs": "plotly"}
+    answer = {"name": "call", "input": {"tool": asked["tool"], "input": asked["input"]}, "id": "T1"}
+    assert json.loads(glue.api_answer(json.dumps(answer))) == {"needs": "plotly"}, "the model's own call too"
+    glue.installed(json.dumps(["openpyxl"]))
+    assert json.loads(glue.api_call(json.dumps(asked))) == {"needs": "plotly"}, "another package does not mend it"
+    glue.installed(json.dumps(["plotly"]))  # the worker says so once it is in, then makes the call again
+    again = json.loads(glue.api_call(json.dumps(asked)))["call"]
+    assert (again["outcome"], again["output"]) == ("ok", drawn["call"]["output"])
+
+    def lacking(module: str) -> dict:
+        said = {"error": f"ModuleNotFoundError: No module named '{module}'"}
+        monkeypatch.setattr(glue.recorder, "run", lambda *_: drawn["call"] | {"outcome": "crashed", "output": said})
+        return json.loads(glue.api_call(json.dumps(asked)))
+
+    assert lacking("plotly.graph_objects") == {"needs": "plotly"}, "Python's own words for it, too"
+    # A module the page does not install is a fault of the tool, written down as any other.
+    fault = lacking("elsewhere")
+    assert (fault["ok"], fault["call"]["outcome"]) == (True, "crashed")
+    assert fault["call"]["output"] == {"error": "ModuleNotFoundError: No module named 'elsewhere'"}
+
+
+def test_the_glue_knows_every_name_the_library_holds_plotly_under(glue: ModuleType) -> None:
+    held, stand_in = set(), re.compile(r'^ +(\w+) = _MissingExtra\("plotly"', re.MULTILINE)
+    for path in (WEB.parent / "src" / "process_improve").rglob("*.py"):
+        held |= set(stand_in.findall(path.read_text(encoding="utf-8")))
+    assert held == set(glue.FROM_PLOTLY), "a module imported before plotly was installed keeps its stand-in"
 
 
 # --------------------------------------------------------------------------- the model's three calls

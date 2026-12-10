@@ -6,9 +6,10 @@
 // reviewer's own Python is in the wheel (process_improve.review); bootstrap.py, beside this file, holds the api_*
 // entry points, which are all the page calls.
 //
-// Two things come later, since a reader who opens an example needs neither. What a report is read with (openpyxl
-// for a workbook, pypdf for a PDF) is installed when a call first lacks it. The designed-experiments page's own
-// Python is loaded when the first review asks for the study its link opens.
+// Three things come later, since a reader who opens an example needs none of them. What a report is read with
+// (openpyxl for a workbook, pypdf for a PDF) and what a tool draws a chart with (plotly) are installed when a call
+// first lacks them. The designed-experiments page's own Python is loaded when the first review asks for the study
+// its link opens.
 
 import { answer, loadGlue, onDemand, oneLine, provider, startPython } from "../python-boot.js";
 
@@ -24,8 +25,9 @@ async function boot() {
   glue.api_tools("{}"); // fills the registry here, so that "Ready" means the page's first question is answered at once
   const version = pyodide.runPython("from importlib.metadata import version; version('process-improve')");
   say(`Ready: process-improve ${version}, running in this browser`, "ok");
-  const reading = { pypdf: { what: "pypdf", purpose: "PDF files", pins: runtime.reading }, openpyxl: onDemand(runtime, manifest).openpyxl };
-  return { pyodide, manifest, glue, provide: provider(pyodide, glue, reading, say) };
+  const { openpyxl, plotly } = onDemand(runtime, manifest);
+  const later = { pypdf: { what: "pypdf", purpose: "PDF files", pins: runtime.reading }, openpyxl, plotly };
+  return { pyodide, manifest, glue, provide: provider(pyodide, glue, later, say) };
 }
 
 const ready = boot().catch((err) => {
