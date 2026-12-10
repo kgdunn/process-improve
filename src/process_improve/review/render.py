@@ -220,7 +220,13 @@ def reading(r: Review) -> str:
         ("Design, as found", e(rd.design_found)),
     ]
     factors = [
-        (e(f.name), f"{e(f.kind)}: low {e(f.low)}, high {e(f.high)}{' ' + e(f.units) if f.units else ''}")
+        (
+            e(f.name),
+            (
+                f"{e(f.kind)}: low {e(f.low)}, high {e(f.high)}{' ' + e(f.units) if f.units else ''}; "
+                f"<code>{e(f.column or f.name)}</code> in the calls"
+            ),
+        )
         for f in rd.factors
     ]
     return facts(read) + "<h3>The factors</h3>" + facts(factors) + datasets(r)
@@ -275,8 +281,18 @@ def calls(trace: dict[str, dict[str, Any]]) -> str:
     )
 
 
-def check_it(link: str | None, said: str, code: str) -> str:
-    """Return section 8: the link that opens the data in Factorial, and the Python code that reproduces the review."""
+def check_it(link: str | None, said: str, code: str, plan: bool = False) -> str:
+    """Return section 8: the link that opens the data in Factorial, and the Python code that reproduces the review.
+
+    ``plan`` says the document has no results yet, so the link opens the runs of its plan.
+    """
+    what = (
+        "The runs of the plan, as a study you can open yourself: change the model, see what the runs can estimate, "
+        "add runs."
+        if plan
+        else "The runs and results of the main fit, as a study you can analyze yourself: change the model, look at "
+        "the charts, plan the next runs."
+    )
     opens = (
         f'<p><a class="button" href="{e(link)}">Open the {e(said)} in Factorial</a></p><p class="hint">The study '
         "travels inside the link, after the <code>#</code>, which a browser sends to no server.</p>"
@@ -287,8 +303,7 @@ def check_it(link: str | None, said: str, code: str) -> str:
     return f"""<section id="check"><h2><span>8</span> Can you check it yourself?</h2>
 <p class="hint">Two things come with every review. Code makes both from the recorded tool calls: no language
 model writes them.</p><div class="pair two">
-<article class="card"><h3>Open your data in Factorial</h3><p>The runs and results of the main fit, as a study
-you can analyze yourself: change the model, look at the charts, plan the next runs.</p>{opens}</article>
+<article class="card"><h3>Open your data in Factorial</h3><p>{what}</p>{opens}</article>
 <article class="card"><h3>The Python code that reproduces this review</h3><p>One script,
 {len(code.splitlines())} lines. It makes each tool call again with the open-source <code>process-improve</code>
 package, then checks every computed number in this report against what the call returns.</p>
@@ -310,7 +325,7 @@ def report(r: Review, trace: dict[str, dict[str, Any]], link: str | None, said: 
     for n, ((title, hint), html) in enumerate(zip(SECTIONS, drawn, strict=True), start=1):
         body += f"<section><h2><span>{n}</span> {title}</h2>"
         body += (f'<p class="hint">{hint}</p>' if hint else "") + html + "</section>"
-    return verdict(r) + KEY + body + check_it(link, said, code)
+    return verdict(r) + KEY + body + check_it(link, said, code, plan=r.reading.state == "plan_only")
 
 
 def drawn(review_json: str, trace: dict[str, dict], link: tuple[str | None, str], document: str | None) -> str:
