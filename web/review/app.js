@@ -21,11 +21,12 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
-import { HANDED, ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
+import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -834,6 +835,13 @@ async function byRule(table) {
 }
 
 /** Review the reader's table as its columns are named in the form: on this device, from its first call to its page. */
+/**
+ * Let the site count a review that fixed rules wrote. No relay saw the review, so the page asks for one small file,
+ * past every cache, and the web server's log holds that line (deploy/factorial/usage.py). The request holds nothing
+ * of the table. With no network, or in a copy of the site without the file, nothing is counted.
+ */
+const counted = () => fetch("by-rule.txt", { cache: "no-store" }).catch(() => {});
+
 async function reviewRuns(event) {
   event.preventDefault();
   if (own.running) return tell("runs-own-said", "A review is being made. Wait until it ends, or stop it.", "todo");
@@ -851,6 +859,7 @@ async function reviewRuns(event) {
   try {
     await byRule(table);
     tell("runs-own-said", "");
+    counted();
   } catch (err) {
     tell("runs-own-said", "");
     showFaults(sentence(err.message), err.failed ? "" : "Change what each column is, in the form above, and review the runs again.");

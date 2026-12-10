@@ -164,6 +164,7 @@ APP_SOURCES = (
     "review/table.js",
     "review/worker.js",
     "review/bootstrap.py",
+    "review/by-rule.txt",
     "build_web_app.py",
 )
 

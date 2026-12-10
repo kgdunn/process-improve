@@ -7,4 +7,5 @@
   effect and coefficient it prints, in a table or a sentence, is compared with what the tools compute.
   `python -m process_improve.review rules TABLE REVIEW TRACE [DOCUMENT]` runs it from a shell. On the page, a
   reader pastes the table or chooses a .csv or .xlsx file and corrects what the page guessed each column to be;
-  every calculation runs in the browser, and nothing is sent anywhere.
+  every calculation runs in the browser, and the table is sent nowhere. The site counts that a review was made
+  (the "Rules" column of `factorial-usage`), from one request that holds nothing of the table.

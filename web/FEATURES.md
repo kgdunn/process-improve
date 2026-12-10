@@ -1354,7 +1354,9 @@ What a careful reader, or an organization, asks before using a tool.
     is optional: each effect and coefficient it prints, in a table or a sentence, is compared
     with what the tools compute. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
-    Python code and the button that opens the runs in Factorial. Nothing is sent anywhere.
+    Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
+    review ends, the page asks the site for one small file, so that the site can count the
+    review: the request holds nothing of the table.
     "Get a second opinion", beside a study's run sheet in Factorial, opens the page with that
     study's runs already read.
     Under it is the form that sends in a report of your own: a Word document,

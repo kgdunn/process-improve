@@ -377,6 +377,7 @@ import {
   studySettings,
   timeAgo,
   unpackCampaign,
+  HANDED,
 } from "./campaign.js";
 import { fileStem, readStudyFile, runsDigest, studyFile } from "./study-file.js";
 import { LOCKER_KEY, LockerError, mergeLocker, newSecret, openStudy, readLocker, removeLocker, resultsOf, lockerOf, sealStudy, secretOf, writeLocker } from "./locker.js";
@@ -406,7 +407,6 @@ import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
 import { REQUEST_PARAM, installFeedback, keepError, requestWords } from "./feedback.js";
 import { drawUsage } from "./usage.js";
-import { HANDED } from "./review/table.js";
 
 // Where Process Improvement using Data explains each design, method and measure the page uses.
 const BOOK = "https://learnche.org/pid/design-analysis-experiments";

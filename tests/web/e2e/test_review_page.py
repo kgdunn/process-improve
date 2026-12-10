@@ -39,6 +39,8 @@ READER = "reader@example.com"
 
 #: The relay's address on the site, and what it says of itself when it has no budget: the form stays off.
 RELAY = re.compile(r"/api/review(/[a-z]+)?$")
+#: The file the page asks for as fixed rules finish a review, so that the site's log can count the review.
+BY_RULE = "/review/by-rule.txt"
 NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
 OPEN = NOT_SET_UP | {"open": True, "set_up": True}
 
@@ -787,8 +789,8 @@ def test_each_row_of_a_reader_s_own_review_says_why_its_calculation_is_made(page
     assert reasons.all_inner_texts() == [why(call) for call in example["calls"]]
     assert "To check what" not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no word of them"
     page.click(f"#examples a[href='#{EXAMPLE}']")
+    page.wait_for_function("document.querySelectorAll('#steps .steps__why').length === 0")  # a stored example has none
     page.wait_for_selector("#steps tr[data-state=ok]")
-    assert reasons.count() == 0, "a stored example has none"
 
 
 #: What the relay's journal holds of six earlier reviews: each one's tool calls, as (tool, how it ended).
@@ -1616,6 +1618,11 @@ def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(p
     glue.designs_from(app)
     to_relay: list[str] = []
     page.on("request", lambda request: to_relay.append(request.url) if RELAY.search(request.url) else None)
+    counted: list[tuple[str, str | None]] = []
+    page.on(
+        "request",
+        lambda asked: counted.append((asked.method, asked.post_data)) if asked.url.endswith(BY_RULE) else None,
+    )
     assert page.evaluate("Array.from(document.querySelectorAll('h2'), (h) => h.textContent)")[:2] == [
         "Your runs",
         "Your report",
@@ -1637,8 +1644,11 @@ def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(p
     assert not page.is_checked("#runs-ordered"), "the order of the runs is the reader's to say"
 
     page.check("#runs-ordered")
-    page.click("#review-runs")
-    finished(page)
+    assert counted == [], "reading a table counts nothing"
+    with page.expect_request(lambda asked: asked.url.endswith(BY_RULE)):
+        page.click("#review-runs")
+        finished(page)
+    assert counted == [("GET", None)], "the site counts the review: one request, which holds nothing of the table"
     assert page.inner_text("#shown-title") == "Your table of runs"
     assert page.inner_text("#shown-kind").startswith("Your table of runs, as the rules read it. No language model")
     made = page.evaluate(ROWS)
@@ -1652,6 +1662,7 @@ def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(p
     assert asked[-3:] == ["api_rules_review", "api_study", "api_report"]
     assert "api_answer" not in asked, "no language model asked for anything"
     assert to_relay == [], "and nothing was sent to the relay"
+    assert len(counted) == 1, "one review, counted once"
 
     review = page.evaluate(INSIDE)
     assert "Written by fixed rules from what the tools computed: no language model read this." in review
@@ -1712,6 +1723,8 @@ def test_a_report_given_with_a_table_has_its_numbers_compared(page, glue, app, e
 
 def test_a_table_that_cannot_be_read_or_reviewed_says_what_to_change(page, glue, app) -> None:
     glue.designs_from(app)
+    counted: list[str] = []
+    page.on("request", lambda asked: counted.append(asked.url) if asked.url.endswith(BY_RULE) else None)
     page.fill("#runs-text", "only one line")
     page.click("#read-runs")
     page.wait_for_function(
@@ -1728,6 +1741,7 @@ def test_a_table_that_cannot_be_read_or_reviewed_says_what_to_change(page, glue,
         "Change what each column is, in the form above, and review the runs again.",
     ]
     assert page.is_enabled("#review-runs")
+    assert counted == [], "no review was made, so none is counted"
 
 
 def test_runs_that_factorial_left_are_read_at_once_and_taken_out_of_the_browser_s_storage(page, glue, app) -> None:

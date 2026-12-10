@@ -191,6 +191,7 @@ APP_FILES = (
     "review/table.js",
     "review/worker.js",
     "review/bootstrap.py",
+    "review/by-rule.txt",
 )
 
 
