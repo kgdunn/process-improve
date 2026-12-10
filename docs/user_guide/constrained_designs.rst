@@ -1287,7 +1287,10 @@ with the dose. The design crosses blends with amounts:
 
 The 30 runs place the six blends of the ``{3, 2}`` lattice at three amounts. A model in
 the amounts of the components themselves, ``a_i = A x_i``, is a polynomial in factors that
-do not sum to a constant: treat the ``a_i`` as ordinary continuous factors.
+do not sum to a constant, so it is fitted with the ``a_i`` as ordinary continuous factors. A
+design in the ``a_i`` keeps the total amount in its range by two constraints,
+``a1 + a2 + a3 >= 0.75`` and ``a1 + a2 + a3 <= 3.0``; without them the runs fill a box, and its
+corners have totals of 0 and 9.
 
 Split-plot designs (``hard_to_change``), fixed runs, candidate sets, blocks, and
 constraints that join components and process factors are not yet available for

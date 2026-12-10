@@ -379823,7 +379823,7 @@
       "source_kind": "math",
       "quote": "c2 - c2' = 1.3925 +- 0.7520 (13.8.30)"
      },
-     "analysis": "Eq. (13.8.28) with sigma = 0.676018, the root of the pure error mean square s_e^2 = 0.457 Table 13.8 prints; the printed runs give 0.272 (see the notes)",
+     "analysis": "Eq. (13.8.28) with sigma = 0.676018, the root of the pure error mean square s_e^2 = 0.457 Table 13.8 prints; the printed runs give a pure error of 2.177 on 8 degrees of freedom, a mean square of 0.272 (see the notes)",
      "check": {
       "kind": "library_value",
       "function": "curvature_contrast",
@@ -379838,7 +379838,7 @@
       ],
       "kwargs": {
        "block_col": "Blocks",
-       "sigma": 0.676018
+       "sigma": 0.6760177512462229
       },
       "key": "std_error"
      }
