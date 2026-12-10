@@ -1529,6 +1529,22 @@ def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printe
     assert _omars_analysis(entry, {"options": heredity, "key": "main_effect_p_values.E"}) == pytest.approx(0.038224)
 
 
+def test_the_timing_study_takes_its_runs_from_the_full_factorial():
+    """Jones and Nachtsheim (2017): Table 2's settings of A, B and C, and its times, are runs of Table S1."""
+    study, factorial = (
+        next(e for e in reference_experiments("jones-nachtsheim-2017") if e["name"].endswith(name))
+        for name in ("timing-study", "timing-factorial")
+    )
+
+    def runs(entry: dict) -> list[tuple]:
+        table = pd.DataFrame(entry["runs"]["rows"], columns=entry["runs"]["columns"])
+        return [tuple(run) for run in table[["A", "B", "C", "Time"]].to_numpy().tolist()]
+
+    assert set(runs(study)) <= set(runs(factorial))
+    assert len(set(runs(factorial))) == 27
+    assert len(set(runs(study))) == 15  # Table 2's runs 9 and 13, and 10 and 14, are each one run of the factorial
+
+
 def test_a_library_label_or_a_line_it_displays_is_compared_word_for_word():
     from process_improve.experiments.reference_catalogue import _library_text
 

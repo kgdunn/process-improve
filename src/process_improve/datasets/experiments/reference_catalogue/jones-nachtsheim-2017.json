@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Jones and Nachtsheim (2017) give a method of analysis for definitive screening designs that uses their structure: the main effects are tested first, against an error estimated from fake factors or centre runs, and the second-order terms are then selected from the part of the response the main effects leave. experiments: the timing study of Section 5, a 17-run design in six factors (Table 2), with the effects the method finds active and the prediction equation. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."],
+ "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Jones and Nachtsheim (2017) give a method of analysis for definitive screening designs that uses their structure: the main effects are tested first, against an error estimated from fake factors or centre runs, and the second-order terms are then selected from the part of the response the main effects leave. experiments: the timing study of Section 5, a 17-run design in six factors (Table 2), with the effects the method finds active, the prediction equation and each stage of the analysis (Figure S3 of the supplementary material); and the full 3^3 factorial its times are taken from (Table S1), with its fitted equation. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."],
  "source": {
   "key": "jones-nachtsheim-2017",
   "authors": ["Bradley Jones", "Christopher J. Nachtsheim"],
@@ -1613,7 +1613,244 @@
     }
    ],
    "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine coefficients of the printed equation follow from the printed runs; Figure S3 of the supplementary material prints all nine as the library finds them, so the other three are misprints. Figure S3 prints each stage of the authors' analysis: stage 1 tests the active main effects against what they leave of the odd part of the response (the fold-over differences: the two fake factors and the pooled D and F), stage 2 tests the second-order terms found against what they leave of the even part, and the combined model fits both by least squares. Each is checked by least squares in its own part of the response."
+  },
+  {
+   "name": "jones-nachtsheim-2017-timing-factorial",
+   "title": "Time to analyse a simulated model, in the full 3^3 factorial of the timing study: the fitted equation",
+   "topics": ["computing"],
+   "kind": "example",
+   "where": {
+    "section": "5. Example: Timing Study",
+    "pages": "327, S3",
+    "tables": ["Table S1"],
+    "figures": []
+   },
+   "factors": [
+    {
+     "name": "A",
+     "description": "number of active main effects: 4, 5 and 6",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "B",
+     "description": "number of active two-factor interactions: 1, 2 and 3",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    },
+    {
+     "name": "C",
+     "description": "number of active quadratic effects: 1, 2 and 3",
+     "low": -1,
+     "high": 1,
+     "units": "coded",
+     "type": "numeric"
+    }
+   ],
+   "responses": [
+    {
+     "name": "Time",
+     "description": "time the method takes to analyse the simulated models",
+     "units": "s"
+    }
+   ],
+   "design": {
+    "type": "3^3 full factorial",
+    "details": "every combination of three levels of A, B and C; each time is that of 1,000 analyses",
+    "n_runs": 27
+   },
+   "runs": {
+    "columns": ["Run", "A", "B", "C", "Time"],
+    "rows": [
+     [1, -1, -1, -1, 2.367],
+     [2, -1, -1, 0, 3.633],
+     [3, -1, -1, 1, 3.983],
+     [4, -1, 0, -1, 3.633],
+     [5, -1, 0, 0, 4.517],
+     [6, -1, 0, 1, 4.783],
+     [7, -1, 1, -1, 4.6],
+     [8, -1, 1, 0, 4.567],
+     [9, -1, 1, 1, 4.767],
+     [10, 0, -1, -1, 4.167],
+     [11, 0, -1, 0, 7.65],
+     [12, 0, -1, 1, 13.6],
+     [13, 0, 0, -1, 8.1],
+     [14, 0, 0, 0, 13.783],
+     [15, 0, 0, 1, 14.483],
+     [16, 0, 1, -1, 14.633],
+     [17, 0, 1, 0, 15.067],
+     [18, 0, 1, 1, 15.783],
+     [19, 1, -1, -1, 7.717],
+     [20, 1, -1, 0, 17.333],
+     [21, 1, -1, 1, 33.367],
+     [22, 1, 0, -1, 16.417],
+     [23, 1, 0, 0, 37.833],
+     [24, 1, 0, 1, 43.1],
+     [25, 1, 1, -1, 42.8],
+     [26, 1, 1, 0, 45.383],
+     [27, 1, 1, 1, 48.167]
+    ],
+    "coded": true,
+    "notes": "Table S1 of the supplementary material (its Table 1), in the printed order"
+   },
+   "expected": [
+    {
+     "what": "design",
+     "term": "Table S1",
+     "value": "full 3^3 factorial",
+     "analysis": "the printed settings of A, B and C against the library's 3^3 full factorial, whatever the order of the runs",
+     "where": {
+      "page": "S3",
+      "source_kind": "prose",
+      "quote": "Table 1 contains the timing study data for full 3^3 factorial described in Section 5 of the paper."
+     },
+     "check": {
+      "kind": "same_runs",
+      "design": {
+       "design_type": "full_factorial",
+       "k": 3,
+       "levels": 3,
+       "options": {
+        "n_center_points": 0
+       }
+      }
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "Intercept",
+     "value": "11.9",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A",
+     "value": "14.2",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B",
+     "value": "5.7",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "C",
+     "value": "4.3",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "AB",
+     "value": "6.2",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "AC",
+     "value": "4.6",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "BC",
+     "value": "-2.5",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A2",
+     "value": "6.4",
+     "analysis": "least squares on the 27 printed runs with the seven effects of the equation",
+     "where": {
+      "page": 327,
+      "source_kind": "math",
+      "quote": "11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    }
+   ],
+   "notes": "The equation is the full quadratic model of A, B and C less the squares of B and C. The 17 runs of Table 2 take their settings of A, B and C, and their times, from these runs: Table 2's runs 9 and 13 are both run 25 here, and its runs 10 and 14 both run 3. The quotation of the equation is the catalogue's transcription of p. 327, made when the article was read."
   }
  ],
- "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The 27-run factorial of the timing study, its fitted equation (11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2) and its predictions of 2.4 s and 50.8 s (p. 327): the data are Table S1 of the supplementary material, which was not read. The two predictions are the equation at every factor low and at every factor high."]
+ "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The predictions of 2.4 s and 50.8 s of the 27-run factorial's equation (p. 327), at every factor low and every factor high: the article was not at hand when Table S1 was added, so the sentence that prints them is not quoted. Worked from the printed coefficients they are 2.4 and 50.8; the least-squares coefficients, unrounded, give 2.35 and 50.66.", "Figures S1 and S2 of the supplementary material (pp. S1-S2), the power of the method for eight and ten factors with two fake factors, and the prose that reads them: random simulations, plotted as conditional effects, not reproducible from the paper."]
 }
