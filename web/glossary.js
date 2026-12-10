@@ -102,9 +102,8 @@ export const GLOSSARY = {
     "than doubled.",
   effect: "The change in the response from a factor's low setting to its high one: twice its coefficient.",
   verdict:
-    "An effect's interval, in the response's units over its factors' ranges, read against the smallest change worth " +
-    "finding: Matters when the whole interval is past that change, Too small to matter when it is all within it, and " +
-    "Cannot tell yet when it holds changes on both sides of it, which more runs would settle.",
+    "An effect's interval, in the response's units, against the smallest change worth finding: Matters if all of " +
+    "it is beyond, Too small to matter if all is within, Cannot tell yet if it is on both sides.",
   "cox-direction":
     "The line on which one component's fraction of a blend changes while the others keep their proportions to each " +
     "other. The component's effect is the change in the fitted response along it.",

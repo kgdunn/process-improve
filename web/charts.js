@@ -4,8 +4,8 @@
 // be reached costs the picture, not the result. Nothing runs against the document until a
 // chart is built or drawn, so tests/web/js imports this module under Node.
 
-import { confidencePercent, decimalMark, marked as inMark, withUnits } from "./numbers.js"; // "marked" is this module's own word for a run
-import { termSpan, VERDICT_WORDS } from "./logic.js";
+// "marked" is this module's own word for a run
+import { VERDICT_WORDS, confidencePercent, decimalMark, marked as inMark, termSpan, withUnits } from "./numbers.js";
 
 const CDN = (version) => `https://cdn.jsdelivr.net/npm/plotly.js-dist-min@${version}/plotly.min.js`;
 /**

@@ -247,8 +247,9 @@ Also:
     if the study has any, and no blocks. Learn fits the spread from whole plot to whole plot and from run
     to run (REML) for the coefficients' errors and p-values. In place of the ANOVA table and
     the lack-of-fit test, which have one error, a table tests each term against its own
-    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts, the best settings and the predictions
-    come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
+    coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
+    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -1064,7 +1065,7 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 80 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 81 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the

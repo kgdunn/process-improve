@@ -337,7 +337,6 @@ import {
   withProcess,
   withUnits,
   TOUR,
-  VERDICT_WORDS,
   WHY,
 } from "./logic.js";
 import {
@@ -403,7 +402,7 @@ import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
 import { closeOnBackdrop } from "./dialogs.js";
-import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
+import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
 import { installImport, openedWords } from "./import.js";
 import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
@@ -1199,7 +1198,8 @@ function responseChanged() {
     const after = studyResponses();
     const changed = (keys, which = after) => which.some((r) => keys.some((key) => before[r.name]?.[key] !== r[key]));
     if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
-    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target"])) scheduleAnalysis(); // the best settings and the balance follow the goals
+    // The best settings and the balance follow the goals, and each effect's verdict the change worth finding.
+    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change"])) scheduleAnalysis();
     scheduleSave();
   }
   scheduleCandidates();

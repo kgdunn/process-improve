@@ -85,7 +85,7 @@ import {
   termRowsHeight,
   startingEye,
 } from "../../../web/charts.js";
-import { termSpan } from "../../../web/logic.js";
+import { termSpan } from "../../../web/numbers.js";
 
 const COLOURS = { fg: "#111", muted: "#666", line: "#ddd", accent: "#06c" };
 

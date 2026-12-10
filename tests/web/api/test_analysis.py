@@ -139,7 +139,7 @@ def test_on_the_log_scale_an_effect_is_a_ratio(api, held, simulated):
     assert "verdict" not in kinds(findings), "and no effect is judged against it"
 
 
-# --------------------------------------------------------------------------- each effect against the change worth finding
+# ------------------------------------------------------------------------ each effect against the change worth finding
 @pytest.mark.parametrize(
     ("term", "interval", "verdict"),
     [
@@ -201,8 +201,11 @@ def test_a_fit_of_every_run_sets_its_leading_effect_against_the_change_by_its_si
 
 @pytest.mark.slow
 def test_on_pure_noise_an_effect_is_said_to_matter_no_more_often_than_the_study_s_level(api, held):
-    """Each effect's interval is at the study's level, so with no change too small to count, "matters" is a p-value
-    under that level: on results of pure noise, a fraction of 5% of the effects, within Monte Carlo error."""
+    """Each effect's interval is at the study's level, so "matters" is a p-value under that level.
+
+    With no change too small to count, on results of pure noise, a fraction of 5% of the effects says "matters",
+    within Monte Carlo error.
+    """
     rng = np.random.default_rng(1804)
     spec = {**held["spec"], "response_info": {**held["spec"]["response_info"], "smallest_change": 1e-9}}
     rates = []

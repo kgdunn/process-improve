@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { confidencePercent, heldWords, marked, pointed, significance, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, heldWords, marked, pointed, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -1396,16 +1396,6 @@ export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 9
 
 /** A quantity with its units after it, or alone. */
 const amountIn = (text, units) => (units ? `${text} ${units}` : text);
-
-/**
- * How far a term moves the response over the factors' ranges, as a multiple of its coefficient in coded units: a
- * factor from its low end to its high end is two coded units, and so is an interaction across its factors' ends; a
- * square moves the response by its coefficient from the center to an end. Mirrors bootstrap._swing.
- */
-export const termSpan = (term) => (/^I\(.+ \*\* 2\)$/.test(term) ? 1 : 2);
-
-/** Each verdict on an effect against the smallest change worth finding (bootstrap._verdict), in a few words. */
-export const VERDICT_WORDS = { matters: "Matters", cannot_tell: "Cannot tell yet", too_small: "Too small to matter" };
 
 /** One of the other real factors, as the finding that lists them says it: its name and which way it moves the response. */
 export const alsoWords = (one) => `${one.name} (${one.up ? "raises" : "lowers"} it)`;
