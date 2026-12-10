@@ -1,0 +1,957 @@
+{
+ "schema": 1,
+ "about": ["Part of the reference catalogue: designs from Errore, Jones, Li and Nachtsheim (2017), a simulation study of how well model selection finds the active first- and second-order effects in data from a definitive screening design.", "designs: Table 2's minimum run sizes of central composite and definitive screening designs for 4 to 8 factors; the structure and the four properties of definitive screening designs that Section 1 lists, checked on the library's designs; and the designs of the simulation study, 8, 10 and 12 factors with zero, two and four fake factors.", "The paper prints no data and no design: each number is checked on the design the library makes. The simulation's results are averages over random responses the paper does not print, by selection methods the library does not have (see not_captured).", "Read with process_improve.experiments.reference_catalogue.reference_designs; tests/test_reference_catalogue.py recomputes every number that has a check."],
+ "source": {
+  "key": "errore-et-al-2017",
+  "authors": ["Anna Errore", "Bradley Jones", "William Li", "Christopher J. Nachtsheim"],
+  "title": "Using Definitive Screening Designs to Identify Active First- and Second-Order Factor Effects",
+  "work": "Journal of Quality Technology",
+  "volume": "49",
+  "issue": "3",
+  "pages": "244-264",
+  "year": 2017,
+  "publisher": "American Society for Quality",
+  "doi": "10.1080/00224065.2017.11917993",
+  "url": "https://doi.org/10.1080/00224065.2017.11917993",
+  "cite": "Errore, Jones, Li and Nachtsheim (2017), \"Using Definitive Screening Designs to Identify Active First- and Second-Order Factor Effects\", Journal of Quality Technology 49(3), 244-264",
+  "read": "2026-12-10, the article (21 pages)",
+  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
+ },
+ "experiments": [],
+ "designs": [
+  {
+   "name": "errore-et-al-2017-table-2-run-sizes",
+   "title": "Table 2: the minimum run sizes of central composite designs and orthogonal definitive screening designs in 4 to 8 factors",
+   "topics": ["general"],
+   "kind": "design",
+   "where": {
+    "section": "1. Introduction",
+    "pages": "246",
+    "tables": ["Table 2"],
+    "figures": []
+   },
+   "design": {
+    "type": "central composite and definitive screening designs",
+    "details": "one design of each type in 4, 5, 6, 7 and 8 factors, at its minimum run size"
+   },
+   "expected": [
+    {
+     "what": "n_runs",
+     "term": "central composite design, 4 factors",
+     "value": "25",
+     "analysis": "the library's central composite design with one center run: the 2^4 factorial, 8 axial runs and the center run",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 CCD 25 27 45 79 81"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 4,
+       "options": {
+        "n_center_points": 1
+       }
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "central composite design, 5 factors",
+     "value": "27",
+     "analysis": "the library's central composite design with one center run: the smallest resolution V fraction of the 2^5 factorial, 10 axial runs and the center run",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 CCD 25 27 45 79 81"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 5,
+       "options": {
+        "n_center_points": 1,
+        "cube": "fractional",
+        "resolution": 5
+       }
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "central composite design, 6 factors",
+     "value": "45",
+     "analysis": "the library's central composite design with one center run: the smallest resolution V fraction of the 2^6 factorial, 12 axial runs and the center run",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 CCD 25 27 45 79 81"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 6,
+       "options": {
+        "n_center_points": 1,
+        "cube": "fractional",
+        "resolution": 5
+       }
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "central composite design, 7 factors",
+     "value": "79",
+     "analysis": "the library's central composite design with one center run: the smallest resolution V fraction of the 2^7 factorial, 14 axial runs and the center run",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 CCD 25 27 45 79 81"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 7,
+       "options": {
+        "n_center_points": 1,
+        "cube": "fractional",
+        "resolution": 5
+       }
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "central composite design, 8 factors",
+     "value": "81",
+     "analysis": "the library's central composite design with one center run: the smallest resolution V fraction of the 2^8 factorial, 16 axial runs and the center run",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 CCD 25 27 45 79 81"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 8,
+       "options": {
+        "n_center_points": 1,
+        "cube": "fractional",
+        "resolution": 5
+       }
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "definitive screening design, 4 factors",
+     "value": "9",
+     "analysis": "the library's definitive screening design, from a conference matrix: 2m + 1 runs",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 ... DSD 9 13 13 17 17"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 4
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "definitive screening design, 5 factors",
+     "value": "13",
+     "analysis": "the library's definitive screening design, from a conference matrix: 2m + 3 runs, as an orthogonal design for an odd m drops a column of the design for m + 1 factors",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 ... DSD 9 13 13 17 17"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 5
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "definitive screening design, 6 factors",
+     "value": "13",
+     "analysis": "the library's definitive screening design, from a conference matrix: 2m + 1 runs",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 ... DSD 9 13 13 17 17"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 6
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "definitive screening design, 7 factors",
+     "value": "17",
+     "analysis": "the library's definitive screening design, from a conference matrix: 2m + 3 runs, as an orthogonal design for an odd m drops a column of the design for m + 1 factors",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 ... DSD 9 13 13 17 17"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 7
+      }
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "definitive screening design, 8 factors",
+     "value": "17",
+     "analysis": "the library's definitive screening design, from a conference matrix: 2m + 1 runs",
+     "where": {
+      "page": 246,
+      "source_kind": "table",
+      "quote": "TABLE 2. Comparison of Minimum Run Sizes for Central Composite Designs and Orthogonal Definitive Screening Designs ... Design type 4 5 6 7 8 ... DSD 9 13 13 17 17"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "errore-et-al-2017-dsd-properties",
+   "title": "The structure and the four properties of definitive screening designs that Section 1 lists, on the library's designs in 5 to 18 factors",
+   "topics": ["general"],
+   "kind": "design",
+   "where": {
+    "section": "1. Introduction",
+    "pages": "245-246",
+    "tables": ["Table 1"],
+    "figures": []
+   },
+   "design": {
+    "type": "definitive screening design",
+    "details": "m fold-over pairs, each with one factor at its center, and a center run (Table 1): here the library's designs, made from conference matrices"
+   },
+   "expected": [
+    {
+     "what": "n_runs",
+     "term": "m = 8",
+     "value": "2m + 1",
+     "analysis": "the run count of the library's definitive screening design in 8 factors",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "For m factors, these designs require (a minimum of) n = 2m+1 runs and have the structure described in Table 1"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "17"
+     }
+    },
+    {
+     "what": "fold-over pairs",
+     "term": "m = 8",
+     "value": "m pairs of foldover rows",
+     "analysis": "whether the runs other than the center run are pairs of a run and its fold-over (1 for true)",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "A typical DSD is comprised of m pairs of foldover rows in which one factor is kept at its center value and the others are at the extremes."
+     },
+     "check": {
+      "kind": "design_structure",
+      "key": "foldover",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "1"
+     }
+    },
+    {
+     "what": "middle_level_count",
+     "term": "m = 8",
+     "value": "one factor is kept at its center value",
+     "analysis": "the runs with each factor at its center, the fewest and the most of any factor: the two runs of its own fold-over pair and the center run",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "A typical DSD is comprised of m pairs of foldover rows in which one factor is kept at its center value and the others are at the extremes."
+     },
+     "check": [
+      {
+       "kind": "design_structure",
+       "key": "level_counts.0.min",
+       "design": {
+        "design_type": "dsd",
+        "k": 8
+       },
+       "printed": "3"
+      },
+      {
+       "kind": "design_structure",
+       "key": "level_counts.0.max",
+       "design": {
+        "design_type": "dsd",
+        "k": 8
+       },
+       "printed": "3"
+      }
+     ]
+    },
+    {
+     "what": "n_center_runs",
+     "term": "m = 8",
+     "value": "a final row has all factors set to their center values",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "A final row has all factors set to their center values."
+     },
+     "check": {
+      "kind": "design_structure",
+      "key": "n_center_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "1"
+     }
+    },
+    {
+     "what": "estimable",
+     "term": "m = 8, linear and quadratic main effects",
+     "value": "estimable",
+     "analysis": "the rank of the model of the 8 linear and 8 quadratic main effects, less the intercept: 16 when every one is estimable",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "design_metric",
+      "metric": "degrees_of_freedom",
+      "key": "model",
+      "model": "A + B + C + D + E + F + G + H + I(A ** 2) + I(B ** 2) + I(C ** 2) + I(D ** 2) + I(E ** 2) + I(F ** 2) + I(G ** 2) + I(H ** 2)",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "16"
+     }
+    },
+    {
+     "what": "quadratic and main effects",
+     "term": "m = 8",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.19 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_square",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "main effects and two-factor interactions",
+     "term": "m = 8",
+     "value": "statistically independent",
+     "analysis": "the largest correlation of a main effect with a two-factor interaction",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "2. Main effects are statistically independent of two-factor interactions."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_interaction",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "two-factor interactions",
+     "term": "m = 8",
+     "value": "not confounded with any other two-factor interactions",
+     "analysis": "the pairs of columns, main effects and two-factor interactions, that are equal or opposite. Two interactions are correlated, as the property says: r = 0.67 at most",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "3. Two-factor interactions are not confounded with any other two-factor interactions, although they are correlated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "confounded_pairs",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "estimable",
+     "term": "m = 10, linear and quadratic main effects",
+     "value": "estimable",
+     "analysis": "the rank of the model of the 10 linear and 10 quadratic main effects, less the intercept: 20 when every one is estimable",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "design_metric",
+      "metric": "degrees_of_freedom",
+      "key": "model",
+      "model": "A + B + C + D + E + F + G + H + J + K + I(A ** 2) + I(B ** 2) + I(C ** 2) + I(D ** 2) + I(E ** 2) + I(F ** 2) + I(G ** 2) + I(H ** 2) + I(J ** 2) + I(K ** 2)",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "20"
+     }
+    },
+    {
+     "what": "quadratic and main effects",
+     "term": "m = 10",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.22 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_square",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "main effects and two-factor interactions",
+     "term": "m = 10",
+     "value": "statistically independent",
+     "analysis": "the largest correlation of a main effect with a two-factor interaction",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "2. Main effects are statistically independent of two-factor interactions."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_interaction",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "two-factor interactions",
+     "term": "m = 10",
+     "value": "not confounded with any other two-factor interactions",
+     "analysis": "the pairs of columns, main effects and two-factor interactions, that are equal or opposite. Two interactions are correlated, as the property says: r = 0.75 at most",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "3. Two-factor interactions are not confounded with any other two-factor interactions, although they are correlated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "confounded_pairs",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "estimable",
+     "term": "m = 12, linear and quadratic main effects",
+     "value": "estimable",
+     "analysis": "the rank of the model of the 12 linear and 12 quadratic main effects, less the intercept: 24 when every one is estimable",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "design_metric",
+      "metric": "degrees_of_freedom",
+      "key": "model",
+      "model": "A + B + C + D + E + F + G + H + J + K + L + M + I(A ** 2) + I(B ** 2) + I(C ** 2) + I(D ** 2) + I(E ** 2) + I(F ** 2) + I(G ** 2) + I(H ** 2) + I(J ** 2) + I(K ** 2) + I(L ** 2) + I(M ** 2)",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "24"
+     }
+    },
+    {
+     "what": "quadratic and main effects",
+     "term": "m = 12",
+     "value": "uncorrelated",
+     "analysis": "the largest correlation of a linear main effect with a quadratic one. Two quadratic effects are correlated with each other (r = 0.24 at most), so the property is read as p. 246 states it: linear main effects are orthogonal to quadratic main effects",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "1. The set of all linear and quadratic main effects is estimable and uncorrelated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_square",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "main effects and two-factor interactions",
+     "term": "m = 12",
+     "value": "statistically independent",
+     "analysis": "the largest correlation of a main effect with a two-factor interaction",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "2. Main effects are statistically independent of two-factor interactions."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "max_abs_r_main_interaction",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "0",
+      "decimals": 6
+     }
+    },
+    {
+     "what": "two-factor interactions",
+     "term": "m = 12",
+     "value": "not confounded with any other two-factor interactions",
+     "analysis": "the pairs of columns, main effects and two-factor interactions, that are equal or opposite. Two interactions are correlated, as the property says: r = 0.40 at most",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "3. Two-factor interactions are not confounded with any other two-factor interactions, although they are correlated."
+     },
+     "check": {
+      "kind": "interaction_columns",
+      "key": "confounded_pairs",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "full quadratic models in three factors",
+     "term": "m = 6",
+     "value": "project to efficient response surface designs in any three factors",
+     "analysis": "the projections onto three factors whose full quadratic model is not estimable; how efficient each projection is, the source does not print",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "4. DSDs having six or more factors project to efficient response surface designs in any three factors."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 3,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 6
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "full quadratic models in three factors",
+     "term": "m = 8",
+     "value": "project to efficient response surface designs in any three factors",
+     "analysis": "the projections onto three factors whose full quadratic model is not estimable; how efficient each projection is, the source does not print",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "4. DSDs having six or more factors project to efficient response surface designs in any three factors."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 3,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "full quadratic models in three factors",
+     "term": "m = 10",
+     "value": "project to efficient response surface designs in any three factors",
+     "analysis": "the projections onto three factors whose full quadratic model is not estimable; how efficient each projection is, the source does not print",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "4. DSDs having six or more factors project to efficient response surface designs in any three factors."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 3,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "full quadratic models in three factors",
+     "term": "m = 12",
+     "value": "project to efficient response surface designs in any three factors",
+     "analysis": "the projections onto three factors whose full quadratic model is not estimable; how efficient each projection is, the source does not print",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "4. DSDs having six or more factors project to efficient response surface designs in any three factors."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 3,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "projections",
+     "term": "m = 18, full quadratic models in four factors",
+     "value": "project to efficient response surface designs in any four factors",
+     "analysis": "the projections of the library's 37-run design onto four factors whose full quadratic model is not estimable; how efficient each projection is, the source does not print",
+     "where": {
+      "page": 245,
+      "source_kind": "prose",
+      "quote": "DSDs having 18 or more factors similarly project to efficient response surface designs in any four factors."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 4,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 18
+      },
+      "printed": "0"
+     }
+    },
+    {
+     "what": "full quadratic models in three factors",
+     "term": "m = 5, 13 runs",
+     "value": "the full quadratic model is estimable",
+     "analysis": "the projections of the library's 13-run design in five factors onto three factors whose full quadratic model is not estimable",
+     "where": {
+      "page": 246,
+      "source_kind": "prose",
+      "quote": "Moreover, if three or fewer main effects are active, DSDs with 13 runs or more project to highly efficient RSDs, and model selection becomes much easier because the full quadratic model is estimable."
+     },
+     "check": {
+      "kind": "estimable_projections",
+      "order": 3,
+      "squares": true,
+      "design": {
+       "design_type": "dsd",
+       "k": 5
+      },
+      "printed": "0"
+     }
+    }
+   ]
+  },
+  {
+   "name": "errore-et-al-2017-simulation-designs",
+   "title": "The designs of the simulation study: definitive screening designs in 8, 10 and 12 factors with zero, two and four fake factors",
+   "topics": ["general"],
+   "kind": "design",
+   "where": {
+    "section": "3. Simulation Study Setup",
+    "pages": "248",
+    "tables": [],
+    "figures": []
+   },
+   "design": {
+    "type": "definitive screening design",
+    "details": "the minimum-run-size design, and the designs of four and eight more runs whose extra columns, fake factors, are not run"
+   },
+   "expected": [
+    {
+     "what": "n_runs",
+     "term": "m = 8, no fake factor",
+     "value": "the minimum-run-size DSD",
+     "analysis": "the run count of the library's definitive screening design in 8 factors, 2m + 1",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "1. Number of factors, m, in the DSD. This design factor assumed three levels: 8, 10 and 12. ... namely, the minimum-run-size DSD"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 8
+      },
+      "printed": "17"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 8, the minimum-run-size DSD plus four runs",
+     "value": "two",
+     "analysis": "the fake factors of the library's definitive screening design in 8 factors and 21 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 8,
+       "options": {
+        "budget": 21
+       }
+      },
+      "printed": "2"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 8, the minimum-run-size DSD plus eight runs",
+     "value": "four",
+     "analysis": "the fake factors of the library's definitive screening design in 8 factors and 25 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 8,
+       "options": {
+        "budget": 25
+       }
+      },
+      "printed": "4"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "m = 10, no fake factor",
+     "value": "the minimum-run-size DSD",
+     "analysis": "the run count of the library's definitive screening design in 10 factors, 2m + 1",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "1. Number of factors, m, in the DSD. This design factor assumed three levels: 8, 10 and 12. ... namely, the minimum-run-size DSD"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 10
+      },
+      "printed": "21"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 10, the minimum-run-size DSD plus four runs",
+     "value": "two",
+     "analysis": "the fake factors of the library's definitive screening design in 10 factors and 25 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 10,
+       "options": {
+        "budget": 25
+       }
+      },
+      "printed": "2"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 10, the minimum-run-size DSD plus eight runs",
+     "value": "four",
+     "analysis": "the fake factors of the library's definitive screening design in 10 factors and 29 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 10,
+       "options": {
+        "budget": 29
+       }
+      },
+      "printed": "4"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "m = 12, no fake factor",
+     "value": "the minimum-run-size DSD",
+     "analysis": "the run count of the library's definitive screening design in 12 factors, 2m + 1",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "1. Number of factors, m, in the DSD. This design factor assumed three levels: 8, 10 and 12. ... namely, the minimum-run-size DSD"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "dsd",
+       "k": 12
+      },
+      "printed": "25"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 12, the minimum-run-size DSD plus four runs",
+     "value": "two",
+     "analysis": "the fake factors of the library's definitive screening design in 12 factors and 29 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 12,
+       "options": {
+        "budget": 29
+       }
+      },
+      "printed": "2"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "m = 12, the minimum-run-size DSD plus eight runs",
+     "value": "four",
+     "analysis": "the fake factors of the library's definitive screening design in 12 factors and 33 runs, the budget the source gives",
+     "where": {
+      "page": 248,
+      "source_kind": "prose",
+      "quote": "The numbers of fake factors used was zero, two, and four. This resulted in three different run sizes for each number of factors, namely, the minimum-run-size DSD, the minimum-run-size DSD plus four runs, and the minimum-run-size DSD plus eight runs, respectively."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.fake_factors",
+      "design": {
+       "design_type": "dsd",
+       "k": 12,
+       "options": {
+        "budget": 33
+       }
+      },
+      "printed": "4"
+     }
+    }
+   ]
+  }
+ ],
+ "not_captured": ["Sections 3 and 4, Table 3 and Figures 1 to 11: the simulation study's results, the sensitivity and specificity of each model-selection method over 500 random responses for each setting. The responses are random and not printed, and the library has forward stepwise selection by p-value or AICc but not the Lasso, the Gauss-Dantzig selector or SHIM, the other methods compared. Its averages, such as the mean specificities 0.937, 0.942, 0.958 and 0.953 of SW/p-value, SW/AICc, Lasso/AICc and Dantzig/AICc (p. 252), are not recomputed.", "Table 1 prints the structure of a definitive screening design with +-1 signs, not a design: its structure is checked on the library's designs (errore-et-al-2017-dsd-properties)."]
+}
