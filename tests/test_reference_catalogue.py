@@ -520,6 +520,28 @@ def test_a_printed_alpha_is_the_axial_distance_of_the_library_design():
     assert _same_runs(entry, ccd, "9")[1]
 
 
+def test_a_printed_hexagon_is_the_doehlert_design_once_its_second_column_is_scaled():
+    """The hexagon printed in the shell's own units: its second column is +/-0.866 where the library's is +/-1."""
+    from process_improve.experiments.reference_catalogue import _same_runs
+
+    half = math.sqrt(0.75)
+    hexagon = [[1, 0], [0.5, half], [-0.5, half], [-1, 0], [-0.5, -half], [0.5, -half], [0, 0]]
+    entry = _printed_design(["A", "B"], hexagon)
+    doehlert = {"design": {"design_type": "doehlert", "k": 2, "options": {"n_center_points": 1}}, "round": 3}
+    assert _same_runs(entry, doehlert, "7") == ("3 of 7 printed runs, of 7 the library's", False)
+    assert _same_runs(entry, {**doehlert, "scale": [1, half]}, "7") == ("7 of 7 printed runs, of 7 the library's", True)
+
+
+@pytest.mark.parametrize("scale", [[1, 0.866, 1], [0.866], 0.866])
+def test_a_same_runs_scale_without_one_number_for_each_column_is_refused(scale):
+    from process_improve.experiments.reference_catalogue import _same_runs
+
+    entry = _printed_design(["A", "B"], [[1, 0], [0, 0]])
+    doehlert = {"design": {"design_type": "doehlert", "k": 2, "options": {"n_center_points": 1}}, "scale": scale}
+    with pytest.raises(ValueError, match=r"takes one number for each of the library's 2 columns; it gives"):
+        _same_runs(entry, doehlert, "2")
+
+
 def test_a_stored_array_can_have_a_column_written_as_two():
     """The six levels of the first column of L18(6^1 3^6) are a two-level and a three-level column."""
     from process_improve.experiments.reference_catalogue import _array_runs
