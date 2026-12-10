@@ -228,11 +228,11 @@ def test_on_a_phone_a_swipe_on_the_review_moves_the_page(page, example) -> None:
 
 def test_a_row_of_the_calculations_is_shaded_by_how_its_call_stands(page) -> None:
     """Green once it is done, ochre while it runs, red when it failed; a call that waits or was refused has none."""
+    page.emulate_media(reduced_motion="reduce")  # a shade then does not fade in: it is read as soon as it is set
     shown(page)
     page.wait_for_selector("#steps tr[data-state=ok]")
     rows = "document.querySelectorAll('#steps tbody tr')"
     page.evaluate(f"{rows}.forEach((row, n) => {{ row.dataset.state = ['ok', 'running', 'crashed', 'refused'][n]; }})")
-    page.wait_for_timeout(300)  # the shade fades in
     shades = page.evaluate(f"Array.from({rows}, (row) => getComputedStyle(row).backgroundColor)")
     assert len(set(shades)) == 4, "each state has its own shade"
     assert shades[3] == "rgba(0, 0, 0, 0)", "a call that was refused has none: nothing failed"
