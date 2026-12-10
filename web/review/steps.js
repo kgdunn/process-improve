@@ -96,6 +96,46 @@ export function ended(rows, record) {
 /** The rows of calls made before, as the record of each holds it: when it started, how long it took, how it ended. */
 export const recorded = (calls, about) => calls.reduce((rows, call) => ended(started(rows, call, about, new Date(call.started)), call), []);
 
+/** A value of JSON on one line, with room after each comma and colon. */
+const inline = (value) => {
+  if (Array.isArray(value)) return `[${value.map(inline).join(", ")}]`;
+  if (value && typeof value === "object") return `{${Object.entries(value).map(([key, each]) => `${JSON.stringify(key)}: ${inline(each)}`).join(", ")}}`;
+  return JSON.stringify(value) ?? "null";
+};
+
+/**
+ * A call's input or output, laid out to be read: anything that fits in `width` characters stays on one line, so a
+ * run of a design is one line and a matrix is one line for each of its rows. A text is shown as it is.
+ */
+export function pretty(value, width = 72, indent = "") {
+  if (typeof value === "string" && !indent) return value;
+  const line = inline(value);
+  if (value === null || typeof value !== "object" || indent.length + line.length <= width) return line;
+  const deeper = `${indent}  `;
+  const parts = Array.isArray(value) ? value.map((each) => pretty(each, width, deeper)) : Object.entries(value).map(([key, each]) => `${JSON.stringify(key)}: ${pretty(each, width, deeper)}`);
+  return `${Array.isArray(value) ? "[" : "{"}\n${parts.map((part) => deeper + part).join(",\n")}\n${indent}${Array.isArray(value) ? "]" : "}"}`;
+}
+
+const TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+
+/**
+ * The text of `pretty`, cut into pieces to color: each is [kind, text], where the kind is "key", "string", "number",
+ * "word" (true, false or null) or "" for what stands between them. Together the pieces are the text, whole.
+ */
+export function tokens(text) {
+  const pieces = [];
+  let at = 0;
+  for (const found of text.matchAll(TOKEN)) {
+    const [, quoted, colon, word, number] = found;
+    if (found.index > at) pieces.push(["", text.slice(at, found.index)]);
+    if (quoted) pieces.push([colon ? "key" : "string", quoted], ...(colon ? [["", colon]] : []));
+    else pieces.push([word ? "word" : "number", word ?? number]);
+    at = found.index + found[0].length;
+  }
+  if (at < text.length) pieces.push(["", text.slice(at)]);
+  return pieces;
+}
+
 /** What kind of report a review read, by the state the review gives it. */
 export const KINDS = {
   plan_only: "A plan, with no results yet",

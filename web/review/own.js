@@ -28,8 +28,8 @@ export const ANSWER_MS = 60_000;
 export const TURN_MS = 330_000;
 
 /**
- * Ask the relay for one step: "" to hear whether it takes reports, or "code", "start", "turn" or "stop" with what
- * the step takes. Resolves to its answer. A refusal is thrown in the relay's own words, with the HTTP status as
+ * Ask the relay for one step: "" to hear whether it takes reports, or "code", "start", "turn", "stop" or "progress"
+ * with what the step takes. Resolves to its answer. A refusal is thrown in the relay's own words, with the HTTP status as
  * `status`, and `heard` says the words are the relay's: a proxy that answers in its place is not heard, nor is an
  * answer that was cut off on its way. A request that got no answer has no status: it failed on its way, or it was
  * given up after `TURN_MS` (a turn) or `ANSWER_MS`, so that a connection that died in silence cannot hold a review.
@@ -100,6 +100,60 @@ export async function patiently(send, { again = lost, waits = AGAIN, still = STI
       await pause(ms);
     }
   }
+}
+
+/**
+ * Send a request, and send it again each time no answer came while the page was put away. A phone or a tablet
+ * that shows another app freezes the page and closes its connection, while the relay goes on with the review: so
+ * the reader loses nothing, and this uses up no wait of `patiently`. `left()` says whether the page was hidden
+ * since `left` was last asked, `back()` resolves once the page is on the screen, and `said()` is told before the
+ * request is sent again. An answer of the relay's, and a failure with the page on the screen, are thrown.
+ */
+export async function present(send, { left, back, said = () => {} }) {
+  for (;;) {
+    left(); // what was before this request is not its absence
+    try {
+      return await send();
+    } catch (err) {
+      if (err.heard || !left()) throw err;
+      await back();
+      said();
+    }
+  }
+}
+
+/** What a review's parts hold, as the status says them: the relay names the part the model has reached. */
+export const PARTS = {
+  schema_version: "its version",
+  title: "its title",
+  summary: "its summary",
+  findings: "what it found",
+  reading: "how it read your report",
+  checks: "the design and the analysis",
+  claims: "the report's numbers, computed again",
+  conclusions: "whether the conclusions follow",
+  next_steps: "what to do next",
+  not_checked: "what it did not check",
+};
+
+/**
+ * What the status says while the model writes its answer, from what the relay's "progress" gave: `words`, which
+ * change only when the model starts something else, so a screen reader reads out a handful of them, and `count`,
+ * how much is written, which changes all the time and goes beside the clock. Null when the relay says nothing to
+ * tell: the model is not asked now, or has written nothing yet.
+ */
+export function writing(heard, locale) {
+  if (!heard?.writing) return null;
+  const { tool, part, reached, parts } = heard;
+  const words = {
+    thinking: "The reviewer skill is working out its next step...",
+    text: "The reviewer skill is working out its next step...",
+    spec: `The reviewer skill is looking up how ${tool || "a tool"} is called...`,
+    call: `The reviewer skill is writing the input of ${tool ? `${tool}, its next calculation` : "its next calculation"}...`,
+    check: `The reviewer skill is writing the review${reached ? `, part ${reached} of ${parts}${PARTS[part] ? `: ${PARTS[part]}` : ""}` : ""}...`,
+  }[heard.writing];
+  if (!words) return null;
+  return { words, count: heard.characters > 0 ? `${heard.characters.toLocaleString(locale)} characters written` : "" };
 }
 
 /**

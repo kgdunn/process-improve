@@ -19,13 +19,21 @@
 
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, sentence, studyOf, unanswered, unheard } from "./own.js";
-import { KINDS, STATES, clock, elapsed, ended, planned, progress, recorded, started } from "./steps.js";
+import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
+import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, recorded, started, tokens } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls. */
-const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null };
+/**
+ * What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls, and
+ * which rows show their result (`view`): the ones the reader opened, the ones the reader closed, and `latest`, the
+ * last call to end, which the page opens itself while the reader waits for the next.
+ */
+const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null };
+
+/** No row shows its result: the table is another review's now. */
+const folded = () => ({ opened: new Set(), closed: new Set(), latest: null });
+state.view = folded();
 
 // ---------------------------------------------------------------------------
 // Python: the worker, or the test's native answers
@@ -56,15 +64,19 @@ let ticking = null; // the timer of the status line's clock, while a wait is cou
 
 /**
  * Say what the page is doing. `since` is when a wait began, in ms: its time is then counted beside the words, each
- * second, until the status says something else. A reader sees that the page still waits, and for how long.
+ * second, until the status says something else. A reader sees that the page still waits, and for how long. `count`
+ * is how much the model has written so far, beside the time: it changes every few seconds, so it is no part of the
+ * words, which a screen reader reads out when they change.
  */
-function status(text, kind = "busy", since = null) {
+function status(text, kind = "busy", since = null, count = "") {
+  const words = $("status").querySelector(".status__text");
   following(() => {
     $("status").hidden = false;
     $("status").dataset.state = kind;
-    $("status").querySelector(".status__text").textContent = text;
+    if (words.textContent !== text) words.textContent = text;
   });
-  const waited = $("status").querySelector(".status__clock");
+  const [written, waited] = [$("status").querySelector(".status__count"), $("status").querySelector(".status__clock")];
+  Object.assign(written, { hidden: !count, textContent: count });
   clearInterval(ticking);
   waited.hidden = since === null;
   if (since === null) return;
@@ -152,15 +164,107 @@ function drawRow(row) {
   const took = cell("steps__took", row.ms === null ? "" : String(row.ms), "Took, ms");
   const ending = cell("steps__state", STATES[row.state]);
   line.append(cell("steps__step", String(row.step)), tool, about, at, took, ending);
+  const record = row.ms === null ? null : state.calls.find((each) => each.id === row.id);
+  if (!record) return [line];
+  const open = shown(row);
+  const view = Object.assign(document.createElement("button"), { type: "button", className: "steps__view", textContent: open ? "Hide result" : "View result" });
+  view.dataset.id = row.id;
+  view.setAttribute("aria-label", `${view.textContent} of step ${row.step}`);
+  view.setAttribute("aria-expanded", String(open));
+  ending.append(view);
+  return open ? [line, drawResult(row, record)] : [line];
+}
+
+/** Whether a row shows its result: the reader opened it, or it is the last call to end and the reader left it open. */
+const shown = (row) => state.view.opened.has(row.id) || (state.view.latest === row.id && !state.view.closed.has(row.id));
+
+/** The most characters of an input or an output that a row shows: a longer one is cut, and says so. */
+const SHOWN_MOST = 40_000;
+
+/**
+ * A call's input or output, laid out and colored as JSON. Every piece is put on the page as text, so whatever a
+ * report or a tool wrote in it is shown, and never run. Each line is its own block: one that is too long for the
+ * screen goes on under itself, set in from where it began (review.css).
+ */
+function colored(value) {
+  const whole = pretty(value);
+  const text = whole.slice(0, SHOWN_MOST);
+  const block = Object.assign(document.createElement("pre"), { className: "json", tabIndex: 0 });
+  const span = (className, piece) => Object.assign(document.createElement("span"), { className, textContent: piece });
+  for (const each of text.split("\n")) {
+    const line = span("json__line", "");
+    line.style.setProperty("--indent", String(each.length - each.trimStart().length));
+    line.append(...(typeof value === "string" ? [each] : tokens(each).map(([kind, piece]) => (kind ? span(`json__${kind}`, piece) : piece))), "\n");
+    block.append(line);
+  }
+  if (whole.length > text.length) block.append(span("json__cut", `... cut here: the first ${text.length.toLocaleString()} of ${whole.length.toLocaleString()} characters.`));
+  return block;
+}
+
+/** The rows' results that are drawn, each by its call's record: a row that is drawn again keeps its own. */
+const results = new WeakMap();
+
+/**
+ * The row under a call's row that shows what the call was given and what it gave back, as the record of the call
+ * holds them. The reader checks the review's numbers here: the input is what the reviewer skill wrote, and the
+ * output is what the tool computed from it, whose name opens its code.
+ */
+function drawResult(row, record) {
+  if (results.has(record)) return results.get(record);
+  const line = document.createElement("tr");
+  line.className = "steps__result";
+  line.id = `result-${row.id}`;
+  line.setAttribute("role", "row");
+  const part = (title, value) => {
+    const box = Object.assign(document.createElement("div"), { className: "result__part" });
+    const named = Object.assign(document.createElement("p"), { className: "result__title" });
+    named.append(...title);
+    box.append(named, colored(value));
+    return box;
+  };
+  const href = codeOf(state.code, row.tool);
+  const tool = Object.assign(document.createElement(href ? "a" : "code"), { textContent: row.tool, ...(href ? { href, target: "_blank", rel: "noopener" } : {}) });
+  const when = state.recorded ? "when the review was made" : "on this device";
+  const both = Object.assign(document.createElement("div"), { className: "result" });
+  both.append(part(["Input: what the reviewer skill asked the tool to compute"], record.input), part(["Output: what ", tool, ` computed ${when}`], record.output));
+  const held = cell("steps__io", "");
+  held.colSpan = 6;
+  held.append(both);
+  line.append(held);
+  results.set(record, line);
   return line;
+}
+
+/**
+ * Draw the table's rows. A result that is open keeps the place the reader scrolled it to, and the button the
+ * reader is on stays the one in use: the rows are made anew, and a reader who works by keyboard would lose it.
+ */
+function drawRows() {
+  const body = $("steps").querySelector("tbody");
+  const at = document.activeElement?.closest?.(".steps__view")?.dataset.id;
+  const scrolled = [...body.querySelectorAll("pre.json")].map((block) => [block, block.scrollTop]);
+  body.replaceChildren(...state.rows.flatMap(drawRow));
+  for (const [block, top] of scrolled) block.scrollTop = top;
+  if (at) [...body.querySelectorAll(".steps__view")].find((view) => view.dataset.id === at)?.focus({ preventScroll: true });
 }
 
 function draw() {
   following(() => {
-    $("steps").querySelector("tbody").replaceChildren(...state.rows.map(drawRow));
+    drawRows();
     $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
     $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
   });
+}
+
+/** Open or close a row's result when its button is used. The reader's choice then holds for that row. */
+function toggle(event) {
+  const id = event.target.closest?.(".steps__view")?.dataset.id;
+  const row = state.rows.find((each) => each.id === id);
+  if (!row) return;
+  const [to, from] = shown(row) ? [state.view.closed, state.view.opened] : [state.view.opened, state.view.closed];
+  from.delete(id);
+  to.add(id);
+  drawRows();
 }
 
 // ---------------------------------------------------------------------------
@@ -231,9 +335,17 @@ function showReview(made, source) {
   $("review").hidden = false;
 }
 
+/** Fold away the result the page opened itself while the reader waited: the wait is over. */
+function settle() {
+  if (state.view.latest === null) return;
+  state.view.latest = null;
+  drawRows();
+}
+
 /** Show the review that was made, and take a reader who watched it being made to it. */
 function ready(made, source) {
   const follows = watched();
+  settle();
   showReview(made, source);
   $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
   status(`The review is ready: ${made.rating}.`, "ok");
@@ -247,6 +359,7 @@ function ready(made, source) {
  */
 function showFaults(reason, todo = "") {
   const follows = watched();
+  settle();
   const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line }));
   if (todo) lines.push(Object.assign(document.createElement("li"), { className: "todo", textContent: todo }));
   $("faults").replaceChildren(...lines);
@@ -274,7 +387,7 @@ function listExamples() {
 
 /** Show an example as it was stored: nothing is computed, and nothing is read again. */
 function show(example) {
-  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started) });
+  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started), view: folded() });
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
@@ -312,7 +425,7 @@ function route() {
  */
 async function run(source) {
   $("run").disabled = true;
-  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null });
+  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null, view: folded() });
   $("faults").hidden = true;
   $("review").hidden = true;
   $("shown").hidden = false;
@@ -449,7 +562,7 @@ function showReport(text, written) {
 
 /** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
 function showOwn() {
-  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null });
+  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded() });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
@@ -515,6 +628,7 @@ async function answerHere({ name, input }) {
       const { call: record, result } = await call("api_answer", { name, input, id: each.id });
       state.calls.push(record);
       state.rows = ended(state.rows, record);
+      state.view.latest = record.id; // something to read while the model takes in what this call gave
       draw();
       return { ...result, record: own.kept ? kept(record) : null };
     }
@@ -601,6 +715,57 @@ function keepAwake() {
 }
 document.addEventListener("visibilitychange", keepAwake);
 
+// A phone or a tablet that shows another app freezes this page and closes its connection, and a request that waited
+// then fails when the reader comes back. The relay went on with the review meanwhile, so the page asks again at once
+// (`present` in own.js): `left` says whether the page was hidden since it was last asked, and `back` resolves once
+// the page is on the screen.
+let hid = false;
+document.addEventListener("visibilitychange", () => {
+  hid ||= document.visibilityState === "hidden";
+});
+const left = () => {
+  const was = hid || document.visibilityState === "hidden";
+  hid = false;
+  return was;
+};
+const back = () =>
+  new Promise((go) => {
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", look);
+      go();
+    };
+    document.addEventListener("visibilitychange", look);
+    look();
+  });
+
+/** How often the page asks the relay what the model is writing, while it waits for the model's answer, in ms. */
+const PROGRESS_MS = 2000;
+
+/**
+ * While `waits()` says the page waits for the model's answer, ask the relay what the model is writing, and tell
+ * `heard`. A page that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay
+ * that has no such step, or whose review has ended, is asked no more. Returns what stops the asking.
+ */
+function listen(session, waits, heard) {
+  let on = true;
+  (async () => {
+    while (on) {
+      await new Promise((go) => setTimeout(go, PROGRESS_MS));
+      if (!on || !waits() || document.visibilityState !== "visible") continue;
+      try {
+        const { progress: said } = await ask("progress", { session });
+        if (on && waits()) heard(said);
+      } catch (err) {
+        if (err.status === 404) return;
+      }
+    }
+  })();
+  return () => {
+    on = false;
+  };
+}
+
 /** How long a tab waits for a review's name before it takes the review to be another tab's, in ms. */
 const TAB_MS = 3000;
 
@@ -637,23 +802,35 @@ async function carry(first, body = null) {
   $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
-  // What the wait for the model's answer says. The answer that takes the longest is the review itself.
-  const thinking = (since) => {
+  // What the wait for the model's answer says: what the relay says the model is writing, once it says so (`heard`).
+  // The answer that takes the longest is the review itself.
+  const thinking = (since, heard = null) => {
     const first = "The reviewer skill is reading your report, and deciding what to compute first. This can take a minute or two...";
     const next = "The reviewer skill is reading these results. It then asks for another calculation, or writes the review, which can take a minute or two...";
-    status(state.calls.length ? next : first, "busy", since);
+    const said = writing(heard);
+    status(said?.words ?? (state.calls.length ? next : first), "busy", since, said?.count);
   };
   let asked = { given: null, at: Date.now() }; // the turn the page waits on: one that is given again keeps its time
+  let waits = true; // the page waits for the model's answer: not while a call runs here, or a turn is to be given again
   thinking(asked.at);
   $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
+  const deaf = listen(first.session, () => waits, (heard) => heard?.writing && thinking(asked.at, heard));
   try {
     const turn = (given) => {
       if (asked.given !== given) asked = { given, at: Date.now() };
+      waits = true;
       thinking(asked.at);
-      return ask("turn", given);
+      return present(() => ask("turn", given), { left, back });
     };
-    const waiting = (ms) => status(`No answer came back. Asking again in ${ms / 1000} seconds...`);
-    const end = await converse(first, answerHere, { turn, waiting, saved: remember, body });
+    const answer = (call) => {
+      waits = false;
+      return answerHere(call);
+    };
+    const waiting = (ms) => {
+      waits = false;
+      status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
+    };
+    const end = await converse(first, answer, { turn, waiting, saved: remember, body }).finally(deaf);
     if (end.done === "passed" && own.review) await drawOwn();
     else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
   } catch (err) {
@@ -744,7 +921,8 @@ window.addEventListener("hashchange", route);
 const unfold = () => {
   $("yourself-more").open = true;
 };
-document.querySelector('a[href="#yourself"]').addEventListener("click", unfold);
+for (const link of document.querySelectorAll('a[href="#yourself"]')) link.addEventListener("click", unfold);
+$("steps").querySelector("tbody").addEventListener("click", toggle);
 if (location.hash === "#yourself") unfold();
 // A tab that is loaded again carries on with its review, and one that is closed loses it: the browser asks first.
 window.addEventListener("beforeunload", (event) => {

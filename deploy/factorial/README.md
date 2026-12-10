@@ -346,6 +346,21 @@ browser's checker passes it. The relay listens on `127.0.0.1:8792`, as an accoun
 each start, which can write only to `/var/lib/factorial-review`
 ([`factorial-review.service`](factorial-review.service)).
 
+An answer of the model can take minutes. While the page waits for one, it asks the relay every two seconds
+what the model is writing (`/api/review/progress`), and its status line says so: the tool whose input is
+being written, the part of the review that is reached, and the characters written so far. The relay answers
+in fixed words and counts, never a word the model wrote, and does not log these answers; Caddy's log keeps a
+line for each. A page whose relay has no such step counts the time and says no more, so the page and the
+relay can be deployed in either order. This line says whether the relay that runs has the step:
+
+```bash
+curl -s -X POST -H 'Origin: https://factori.al' -H 'Content-Type: application/json' -d '{"session": "none"}' https://factori.al/api/review/progress
+```
+
+It prints `"error": "no review is running under that name: ..."` when it has, and `"error": "only /api/review
+and its code, start, turn and stop are answered here"` when it is the relay from before: the steps under "A
+change to the relay", above, then install the new one.
+
 **The relay's settings decide who can send a report.** The page asks the relay whether it takes reports, and
 opens its form when the answer says so:
 

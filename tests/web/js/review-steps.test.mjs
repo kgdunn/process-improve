@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, elapsed, ended, planned, progress, recorded, settings, started } from "../../../web/review/steps.js";
+import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, elapsed, ended, planned, pretty, progress, recorded, settings, started, tokens } from "../../../web/review/steps.js";
 
 const ABOUT = { evaluate_design: "Scores a design", analyze_experiment: "Fits a model" };
 const CALLS = [
@@ -180,5 +180,38 @@ describe("the line under the table", () => {
   test("calls that were made before say when, and not that they ran here", () => {
     const rows = ended(started([], CALLS[0], ABOUT, AT), { id: "T1", outcome: "ok", seconds: 0.04 });
     assert.equal(progress(rows, { known: true, recorded: AT }), "1 step ran on 8 December 2026, when the review was made, in 40 ms.");
+  });
+});
+
+describe("a call's input or output, laid out to be read", () => {
+  const INPUT = { design_matrix: [{ A: -1, B: 1, y: 45.2 }, { A: 1, B: 1, y: 51 }], model: "y ~ A*B", metric: Array(9).fill("degrees_of_freedom"), alpha: 0.05, center: null, robust: true };
+
+  test("what fits stays on one line, so a run is a line, and what does not is set in under its key", () => {
+    assert.equal(pretty({ A: -1, B: 1 }), '{"A": -1, "B": 1}');
+    const lines = pretty(INPUT).split("\n");
+    assert.deepEqual(lines.slice(0, 5), ["{", '  "design_matrix": [{"A": -1, "B": 1, "y": 45.2}, {"A": 1, "B": 1, "y": 51}],', '  "model": "y ~ A*B",', '  "metric": [', '    "degrees_of_freedom",']);
+    assert.deepEqual(lines.slice(-5), ["  ],", '  "alpha": 0.05,', '  "center": null,', '  "robust": true', "}"]);
+    assert.ok(pretty({ matrix: Array(12).fill(Array(12).fill(0.5)) }).split("\n").length === 16, "a matrix is a line for each of its rows");
+  });
+
+  test("it is still the same JSON, whatever it holds", () => {
+    const odd = { 'a "quoted" key': "a \"quoted\" text: with 12, true and null\nand a second line", nested: [[], {}, [[1e-7, -2.5e+21]]], "": 0 };
+    for (const value of [INPUT, odd, [], {}, 3, null, [INPUT, odd]]) assert.deepEqual(JSON.parse(pretty(value)), value);
+    for (const width of [1, 20, 200]) assert.deepEqual(JSON.parse(pretty(INPUT, width)), INPUT);
+  });
+
+  test("a text that is the whole of it is shown as it is", () => {
+    assert.equal(pretty("The tool refused:\nno column named y"), "The tool refused:\nno column named y");
+  });
+
+  test("its pieces are the text, whole, each named for its color", () => {
+    const text = pretty({ model: "y ~ A:B", "a key: with a colon": [1, -2.5e-3, true, null], note: 'she said "12" and null' });
+    const pieces = tokens(text);
+    assert.equal(pieces.map(([, piece]) => piece).join(""), text);
+    const named = (kind) => pieces.filter(([each]) => each === kind).map(([, piece]) => piece);
+    assert.deepEqual(named("key"), ['"model"', '"a key: with a colon"', '"note"']);
+    assert.deepEqual(named("string"), ['"y ~ A:B"', '"she said \\"12\\" and null"'], "a number or a word inside a text is text");
+    assert.deepEqual(named("number"), ["1", "-0.0025"]);
+    assert.deepEqual(named("word"), ["true", "null"]);
   });
 });
