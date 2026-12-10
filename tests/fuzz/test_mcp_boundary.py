@@ -31,15 +31,14 @@ _EXPECTED = (ValueError, TypeError, KeyError, ToolInputInvalidError)
 _finite_floats = st.floats(allow_nan=False, allow_infinity=False, width=64)
 
 discover_tools()
-# Exclude test-only tools (a leading underscore, or "test_"). tests/test_tool_safety.py
+# Exclude test-only tools (leading underscore). tests/test_tool_safety.py
 # registers real tools at import time, including a deliberate infinite loop
-# (_safety_test_busy_loop) and a memory bomb, and tests/test_tool_spec.py registers
-# test_dummy_* tools, one of which returns a bare number; whether they are visible here
+# (_safety_test_busy_loop) and a memory bomb; whether they are visible here
 # depends only on module import order (the pytest command line, xdist worker
 # assignment), and fuzzing them IN-PROCESS with no timeout hangs the run
-# until CI's 6-hour limit, or fails it. Production tools start with neither.
+# until CI's 6-hour limit. Production tools never start with "_".
 _SPECS = sorted(
-    (s for s in get_tool_specs() if not s["name"].startswith(("_", "test_"))),
+    (s for s in get_tool_specs() if not s["name"].startswith("_")),
     key=lambda s: s["name"],
 )
 
