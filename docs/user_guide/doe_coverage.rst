@@ -54,6 +54,11 @@ with one ``generate_design`` call.
      - ``"supersaturated"``
      - Balanced columns, :math:`E(s^2)` at or near its lower bound
      - ``TestSupersaturated``
+   * - Group-orthogonal supersaturated (GO-SSD)
+     - ``"go_ssd"``
+     - :math:`X = H \otimes T`: groups orthogonal to each other, each of rank :math:`w`, balanced
+       columns, :math:`UE(s^2)` at its lower bound; Tables 1 to 3 of Jones et al. (2020)
+     - ``tests/test_go_ssd.py``
    * - Taguchi orthogonal array
      - ``"taguchi"``
      - Strength 2: every pair of columns balanced

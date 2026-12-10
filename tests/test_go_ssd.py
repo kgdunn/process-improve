@@ -302,3 +302,15 @@ def test_the_tool_analyses_the_runs_generate_design_gives():
     assert execute_tool_call("analyze_go_ssd", unknown) == {
         "error": "factor_names ['Q'] are not columns of design_matrix."
     }
+
+
+def test_the_documented_example_finds_its_two_active_factors():
+    """The example of analyze_go_ssd's docstring and of the user guide prints what they say it prints."""
+    design = generate_design(_factors(12), design_type="go_ssd")
+    runs = design.design[design.factor_names]
+    y = 3 + 1.2 * runs["X1"] + 0.7 * runs["X5"] + np.random.default_rng(1).normal(scale=0.1, size=12)
+    result = analyze_go_ssd(runs, y, groups=design.metadata["factor_groups"])
+    assert (design.n_runs, design.metadata["n_groups"], design.metadata["group_rank"]) == (12, 4, 3)
+    assert result.active_groups == ["group 2", "group 3"]
+    assert result.active_main_effects == ["X1", "X5"]
+    assert result.unresolved_groups == []

@@ -54,6 +54,49 @@ half-fractions, so Paley's construction is used wherever it exists (orders ``N``
 requested run count forces fully aliased pairs, a warning names the run count that
 avoids them.
 
+Group-orthogonal supersaturated designs
+---------------------------------------
+
+A group-orthogonal supersaturated design (GO-SSD; Jones, Lekivetz, Majumdar, Nachtsheim and
+Stallrich 2020) puts the factors in groups whose columns are orthogonal to the columns of every
+other group. It is the Kronecker product ``H ⊗ T`` of a Hadamard matrix ``H`` of order ``m``
+and the first ``w`` rows ``T`` of a Hadamard matrix of order ``q``: ``m w`` runs and ``m q``
+columns, in ``m`` groups of ``q`` columns, each group of rank ``w``. The first group is the
+intercept and ``q - 1`` fake factors: no factor is assigned to them, and they estimate the error
+variance free of every main effect.
+
+.. code-block:: python
+
+   twelve = [Factor(name=f"X{i + 1}", low=-1, high=1) for i in range(12)]
+   go = generate_design(twelve, design_type="go_ssd")
+   groups = go.metadata["factor_groups"]
+   print(go.n_runs, go.metadata["n_groups"], go.metadata["group_rank"])   # 12 4 3
+   print(groups[0], go.metadata["error_df"])                              # ['X1', 'X2', 'X3', 'X4'] 2
+
+Twelve factors take three groups of four in 12 runs, with two degrees of freedom for error from
+the fake factors. The sizes are few: ``w`` must lie between ``q/2`` and ``q``, so the columns
+are fewer than twice the runs. Without a budget the fewest runs are used; ``budget`` asks for an
+exact number of runs, ``n_groups`` for ``m``, and a size with no design is refused with the run
+counts that have one.
+
+``analyze_go_ssd`` uses the groups in two stages, as the paper does. Each group is tested with an
+F-test against the fake factors' error, and the inactive groups are pooled into that error. Then,
+in each active group, the fewest factors that leave no significant residual are found. A group of
+rank ``w`` resolves up to ``w - 1`` active factors; a group with more is listed in
+``unresolved_groups``, and runs that vary only its factors are needed.
+
+.. code-block:: python
+
+   import numpy as np
+
+   from process_improve.experiments import analyze_go_ssd
+
+   runs = go.design[go.factor_names]
+   y = 3 + 1.2 * runs["X1"] + 0.7 * runs["X5"] + np.random.default_rng(1).normal(scale=0.1, size=12)
+   found = analyze_go_ssd(runs, y, groups=groups)
+   print(found.active_groups, found.active_main_effects)   # ['group 2', 'group 3'] ['X1', 'X5']
+   print(found.unresolved_groups)                          # []
+
 Main effects of factors with different numbers of levels
 --------------------------------------------------------
 

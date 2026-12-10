@@ -94,7 +94,7 @@ Designed Experiments
    :members: main_effects_plan, pairwise_chi_square, least_chi_square, least_runs
 
 .. automodule:: process_improve.experiments.designs_supersaturated
-   :members: dispatch_supersaturated, hadamard, e_s2, e_s2_lower_bound, n_fully_aliased
+   :members: dispatch_supersaturated, dispatch_go_ssd, go_ssd_size, hadamard, e_s2, e_s2_lower_bound, n_fully_aliased
 
 .. automodule:: process_improve.experiments.designs_space_filling
    :members: space_filling_design
@@ -127,6 +127,9 @@ Designed Experiments
 
 .. automodule:: process_improve.experiments.omars
    :members: analyze_omars, OmarsResult
+
+.. automodule:: process_improve.experiments.go_ssd
+   :members: analyze_go_ssd, GoSsdResult
 
 .. automodule:: process_improve.experiments.marginal_means
    :members: marginal_means_prediction

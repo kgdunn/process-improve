@@ -31,7 +31,10 @@ paper's Section 4.1 does:
 
 The paper's condition (6) compares critical values for ``df_num`` numerator degrees of freedom,
 the rank of the group pooled. When the part of a group its active factors leave is pooled, the
-degrees of freedom pooled take that place here.
+degrees of freedom pooled take that place here. The paper finds the inactive factors of an active
+group, whose degrees of freedom it pools, by forward stepwise regression; here they are the
+factors that the group's best-subset model of step 4 leaves out, so the part pooled and the
+factors reported active always split the group the same way.
 
 References
 ----------
