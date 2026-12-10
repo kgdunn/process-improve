@@ -335,15 +335,21 @@ def _figures(value: float, figures: int = 2) -> float:
     return float(f"{value:.{figures}g}")
 
 
-def _cited(value: float, call: str) -> dict[str, Any]:
-    """Return a number as a review cites it: rounded, with the call that gave it."""
-    return {"value": _figures(value), "call": call, "data": "D1"}
+def _cited(value: float, call: str, *key: str | int) -> dict[str, Any]:
+    """Return a number as a review cites it: rounded, with the call that gave it and its place in that call's output.
+
+    The checker reads the number at that place: without it, a 1 could be any of the 1s a call gives.
+    """
+    return {"value": _figures(value), "call": call, "key": list(key), "data": "D1"}
 
 
-def _numbers(values: object) -> list[float]:
-    """Return the numbers among a tool's values: a term's value can be null where the runs cannot estimate it."""
-    held = values.values() if isinstance(values, dict) else values if isinstance(values, list) else []
-    return [v for v in held if isinstance(v, int | float)]
+def _numbers(values: object) -> list[tuple[float, str | int]]:
+    """Return the numbers among a tool's values, each with its name or its position.
+
+    A term's value can be null where the runs cannot estimate it.
+    """
+    held = values.items() if isinstance(values, dict) else enumerate(values) if isinstance(values, list) else []
+    return [(v, at) for at, v in held if isinstance(v, int | float)]
 
 
 def _times(count: int) -> str:
@@ -381,10 +387,10 @@ def _balance(design: dict[str, Any]) -> Answer | None:
     inflation = _numbers(design.get("vif"))
     if not inflation:
         return None
-    worst = max(inflation)
+    worst, term = max(inflation)
     status = _level(worst, LIMITS["vif"])
     words = f"The largest variance inflation of a term is {_figures(worst):g}: {BALANCE[status]}."
-    return Answer(status, words, (_cited(worst, "T1"),))
+    return Answer(status, words, (_cited(worst, "T1", "vif", term),))
 
 
 ALIASED = {
@@ -402,7 +408,7 @@ def _aliasing(runs: Runs, design: dict[str, Any]) -> Answer | None:
         if chains:
             more = "; ..." if len(chains) > 4 else ""
             words += f" The aliases: {'; '.join(runs.worded(str(chain)) for chain in chains[:4])}{more}."
-        return Answer(status, words, ({"value": resolution, "call": "T1", "data": "D1"},))
+        return Answer(status, words, ({"value": resolution, "call": "T1", "key": ["resolution"], "data": "D1"},))
     if "resolution" not in (design.get("notes") or {}):
         return None
     words = "The runs are no regular fraction of a two-level factorial. "
@@ -428,24 +434,25 @@ def _error(design: dict[str, Any]) -> Answer | None:
     if not isinstance(pure, int) or not isinstance(residual, int):
         return None
     if pure > 0:
-        words, status, left = f"Repeated runs give {pure} degree(s) of freedom of pure error.", "ok", pure
+        words, status, source = f"Repeated runs give {pure} degree(s) of freedom of pure error.", "ok", "pure_error"
     elif residual > 0:
         words = f"No setting is repeated. The noise is estimated from the {residual} degree(s) of freedom the model "
-        words, status, left = words + "leaves, so a term the model lacks counts as noise.", "concern", residual
+        words, status, source = words + "leaves, so a term the model lacks counts as noise.", "concern", "residual"
     else:
         words = "The model uses every run: nothing is left to estimate the noise from, so no effect can be tested."
-        status, left = "problem", 0
-    return Answer(status, words, ({"value": left, "call": "T1", "data": "D1"},))
+        status, source = "problem", "residual"
+    cited = {"value": freedom[source], "call": "T1", "key": ["degrees_of_freedom", source], "data": "D1"}
+    return Answer(status, words, (cited,))
 
 
 def _power(design: dict[str, Any]) -> Answer | None:
     power = _numbers(design.get("power"))
     if not power:
         return None
-    least = min(power)
+    least, term = min(power)
     words = "The table names no size of effect that matters. For an effect of twice the noise's standard deviation, "
     words += f"from low to high, the least power among the model's terms is {_figures(least):g}."
-    return Answer(_level(least, LIMITS["power"], under=True), words, (_cited(least, "T1"),))
+    return Answer(_level(least, LIMITS["power"], under=True), words, (_cited(least, "T1", "power", term),))
 
 
 def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
@@ -459,16 +466,16 @@ def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
             "cannot_tell", "With a factor that is not a number, no rule compares the settings with the run order."
         )
     order = terms.index("RunOrder")
-    size, name = max((abs(matrix[terms.index(n)][order]), runs.heading(n)) for n in runs.names)
-    status = _level(size, LIMITS["run_order_correlation"])
+    held, row = max(((matrix[terms.index(n)][order], terms.index(n)) for n in runs.names), key=lambda at: abs(at[0]))
+    name, status = runs.heading(terms[row]), _level(abs(held), LIMITS["run_order_correlation"])
     words = {
         "ok": "No factor's settings follow the order of the runs.",
         "concern": f"The settings of {name} partly follow the order of the runs.",
         "problem": f"The settings of {name} follow the order of the runs, as in a table listed in standard order: "
         f"a drift over the runs would look like an effect of {name}.",
     }[status]
-    words += f" The largest correlation of a factor with the run order is {_figures(size):g}."
-    return Answer(status, words, (_cited(size, call),))
+    words += f" The largest correlation of a factor with the run order is {_figures(held):g}."
+    return Answer(status, words, (_cited(held, call, "column_correlation", "matrix", row, order),))
 
 
 def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], trend_call: str) -> dict[str, Answer]:
@@ -493,7 +500,10 @@ def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
         return None
     side = "more" if difference < 0 else "less"
     words = f"{name}: the centre runs average {_figures(abs(difference)):g} {side} than the other runs"
-    cited = (_cited(difference, call), _cited(p_value, call))
+    cited = (
+        _cited(difference, call, "curvature_test", "difference"),
+        _cited(p_value, call, "curvature_test", "p_value"),
+    )
     if p_value < P_VALUE:
         words += ", more than the noise explains: the response is curved, and the model has no term for it."
         return Answer("problem", words, cited)
@@ -506,27 +516,31 @@ def _model(name: str, fit: Fit, call: str) -> Answer | None:
         return Answer("problem", f"{name}: the runs cannot estimate every term of the model.")
     if isinstance(lack, int | float) and lack < P_VALUE:
         words = f"{name}: the model does not fit. Its lack of fit is larger than the repeated runs' noise explains "
-        return Answer("problem", words + f"(p-value {_figures(lack):g}).", (_cited(lack, call),))
+        return Answer(
+            "problem", words + f"(p-value {_figures(lack):g}).", (_cited(lack, call, "lack_of_fit", "p_value"),)
+        )
     explained = summary.get("r_squared")
     if not isinstance(explained, int | float):
         return None
     words = f"{name}: no sign that the model lacks a term. It explains {_figures(100 * explained):g}% of the variation."
-    return Answer("ok", words, (_cited(explained, call),))
+    return Answer("ok", words, (_cited(explained, call, "model_summary", "r_squared"),))
 
 
 def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
     checks = fit.get("residual_diagnostics") or {}
     if not checks:
         return None
-    normal, even, serial = (checks.get(key) or {} for key in ("shapiro_wilk", "breusch_pagan", "run_order"))
+    here, serial = "residual_diagnostics", checks.get("run_order") or {}
     doubts, cited = [], []
-    for test, words in ((normal, "they are not close to normal"), (even, "their spread changes with the factors")):
-        if isinstance(test.get("p_value"), int | float) and test["p_value"] < P_VALUE:
+    tests = {"shapiro_wilk": "they are not close to normal", "breusch_pagan": "their spread changes with the factors"}
+    for test, words in tests.items():
+        p_value = (checks.get(test) or {}).get("p_value")
+        if isinstance(p_value, int | float) and p_value < P_VALUE:
             doubts.append(words)
-            cited.append(_cited(test["p_value"], call))
+            cited.append(_cited(p_value, call, here, test, "p_value"))
     if serial.get("serially_dependent") is True:
         doubts.append("they depend on one another in run order")
-        cited.append(_cited(serial["lag1_autocorrelation"], call))
+        cited.append(_cited(serial["lag1_autocorrelation"], call, here, "run_order", "lag1_autocorrelation"))
     if doubts:
         return Answer(
             "concern", f"{name}: the residuals raise {len(doubts)} doubt(s): {', and '.join(doubts)}.", tuple(cited)
@@ -542,14 +556,23 @@ def _effects(fit: Fit) -> dict[str, float]:
     return {term: value for term, value in (fit.get("effects") or kept).items() if isinstance(value, int | float)}
 
 
+def _effect_key(fit: Fit, term: str) -> list[str | int]:
+    """Return where a fit holds a term's effect: among its effects, or its coefficient where no effect is given."""
+    if fit.get("effects"):
+        return ["effects", term]
+    rows = fit.get("coefficients") or []
+    return ["coefficients", next(at for at, row in enumerate(rows) if str(row.get("term")) == term), "coefficient"]
+
+
 def _outliers(runs: Runs, response: str, fit: Fit, call: str, second: tuple[str, Fit, int] | None) -> Answer | None:
     """Say whether a run is out of line, and what the fit gives without it: ``second`` is that fit, and its call."""
     worst = _worst(fit)
     if worst is None:
         return None
     size, at = worst
-    residual = fit["residual_diagnostics"]["externally_studentized_residuals"][at]
-    far = max(_numbers(fit["residual_diagnostics"].get("cooks_distance")), default=0.0)
+    here = "residual_diagnostics"
+    residual = fit[here]["externally_studentized_residuals"][at]
+    far, where = max(_numbers(fit[here].get("cooks_distance")), default=(0.0, None))
     grades = (_level(size, LIMITS["studentized"]), _level(far, LIMITS["cooks_distance"]))
     status = min(grades, key=WORST_FIRST.index)
     row = _rows_of(runs, response)[at]
@@ -558,18 +581,19 @@ def _outliers(runs: Runs, response: str, fit: Fit, call: str, second: tuple[str,
         "concern": f"Row {row} of the table stands apart from the others",
         "problem": f"Row {row} of the table is out of line with the others",
     }[status]
-    words = (
-        f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_figures(residual):g}, "
-    )
-    words += f"and the largest Cook's distance {_figures(far):g}."
-    cited = [_cited(residual, call), _cited(far, call)]
+    words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_figures(residual):g}"
+    cited = [_cited(residual, call, here, "externally_studentized_residuals", at)]
+    if where is not None:  # the tool gave a Cook's distance
+        words += f", and the largest Cook's distance {_figures(far):g}"
+        cited.append(_cited(far, call, here, "cooks_distance", where))
+    words += "."
     with_it, less = _effects(fit), _effects(second[1]) if second else {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
         words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_figures(now):g}; "
         words += f"with it, {_figures(was):g}." + (" Its sign changes." if was * now < 0 else "")
-        cited += [_cited(now, second[0]), _cited(was, call)]
+        cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
     return Answer(status, words, tuple(cited))
 
 
@@ -678,14 +702,23 @@ def _term(cell: str, runs: Runs) -> frozenset[str] | None:
     return frozenset(known[part] for part in parts) if all(part in known for part in parts) else None
 
 
-def _of_term(fit: Fit, key: str, term: frozenset[str]) -> float | None:
-    """Return a fit's number for a term: its effect, or a statistic of its coefficient. None if the fit has none."""
+def _of_term(fit: Fit, key: str, term: frozenset[str]) -> tuple[float, list[str | int]] | None:
+    """Return a fit's number for a term, and its place in the fit. None if the fit has none.
+
+    The number is the term's effect, or a statistic of its coefficient.
+    """
+    found: list[tuple[Any, list[str | int]]]
     if key == "effects":
-        found = [value for name, value in (fit.get("effects") or {}).items() if frozenset(name.split(":")) == term]
+        held = (fit.get("effects") or {}).items()
+        found = [(value, ["effects", name]) for name, value in held if frozenset(name.split(":")) == term]
     else:
-        rows = fit.get("coefficients") or []
-        found = [row.get(key) for row in rows if frozenset(str(row.get("term")).split(":")) == term]
-    return found[0] if len(found) == 1 and isinstance(found[0], int | float) else None
+        rows = enumerate(fit.get("coefficients") or [])
+        found = [
+            (row.get(key), ["coefficients", at, key])
+            for at, row in rows
+            if frozenset(str(row.get("term")).split(":")) == term
+        ]
+    return found[0] if len(found) == 1 and isinstance(found[0][0], int | float) else None
 
 
 def _table_claims(document: str, fits: dict[str, tuple[str, Fit]], runs: Runs) -> list[dict[str, Any]]:
@@ -717,24 +750,31 @@ def _table_claims(document: str, fits: dict[str, tuple[str, Fit]], runs: Runs) -
                 statistic = "Effect" if key == "effects" else key.replace("_", " ").capitalize()
                 quantity = f"{statistic} of {cells[0]} on {runs.heading(chosen[0])}"[:120]
                 claim = {"quantity": quantity, "kind": STATISTICS[key][1], "stated": {"text": line[:QUOTED_MOST]}}
-                made.append(claim | _compared(given, _number(cell), key, call))
+                made.append(claim | _compared(given, _number(cell), key, call))  # given: the number, and its place
     return made
 
 
-def _compared(given: float, printed: float, key: str, call: str) -> dict[str, Any]:
-    """Return how a printed number stands against the tool's: the same, the same by another convention, or not."""
+def _compared(held: tuple[float, list[str | int]], printed: float, key: str, call: str) -> dict[str, Any]:
+    """Return how a printed number stands against the tool's: the same, the same by another convention, or not.
+
+    ``held`` is the tool's number and its place in the call's output.
+    """
+    given, place = held
     if same(given, printed):
-        return {"recomputed": {"value": printed, "call": call, "data": "D1"}, "status": "reproduced"}
+        return {"recomputed": {"value": printed, "call": call, "key": place, "data": "D1"}, "status": "reproduced"}
     times, convention = CONVENTIONS.get(key, (None, ""))
     known = times is not None and same(given * times, printed)
-    recomputed = {"value": _figures(given, 6), "call": call, "data": "D1"}
+    recomputed = {"value": _figures(given, 6), "call": call, "key": place, "data": "D1"}
     cause, note = ("method", convention) if known else ("unexplained", ANOTHER)
     return {"recomputed": recomputed, "status": "differs", "cause": cause, "note": note}
 
 
-def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[tuple[float, str, str, str, tuple[str, ...]]]:
-    """List a fit's numbers a sentence may print: (value, call, what it is, its kind, the words that name it)."""
-    found: list[tuple[float, str, str, str, tuple[str, ...]]] = []
+Candidate = tuple[float, dict[str, Any], str, str, tuple[str, ...]]
+
+
+def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[Candidate]:
+    """List a fit's numbers a sentence may print: (value, its call and place, what it is, its kind, its words)."""
+    found: list[Candidate] = []
     response = runs.heading(name)
 
     def words(term: str) -> tuple[str, ...]:
@@ -743,10 +783,12 @@ def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[tuple[float,
     for key, value in (fit.get("model_summary") or {}).items():
         if key in STATISTICS and isinstance(value, int | float):
             pattern, kind = STATISTICS[key]
-            found.append((value, call, f"{key.replace('_', ' ')} of {response}", kind, (pattern,)))
+            where = {"call": call, "key": ["model_summary", key], "data": "D1"}
+            found.append((value, where, f"{key.replace('_', ' ')} of {response}", kind, (pattern,)))
     for term, value in _effects(fit).items() if fit.get("effects") else []:
         what = f"Effect of {runs.headed(term)} on {response}"
-        found.append((value, call, what, "effect", (STATISTICS["effects"][0], *words(term))))
+        where = {"call": call, "key": ["effects", term], "data": "D1"}
+        found.append((value, where, what, "effect", (STATISTICS["effects"][0], *words(term))))
     return found
 
 
@@ -768,10 +810,10 @@ def claims(document: str, fits: dict[str, tuple[str, Fit]], runs: Runs) -> list[
             hits = [c for c in pool if same(c[0], value) and all(re.search(w, sentence, re.IGNORECASE) for w in c[4])]
             if len(hits) != 1 or (hits[0][2], printed) in used:
                 continue
-            _, call, what, kind, _ = hits[0]
+            _, where, what, kind, _ = hits[0]
             used.add((what, printed))
             claim = {"quantity": what[:120], "kind": kind, "stated": {"text": _quoted(sentence, printed)}}
-            made.append(claim | {"recomputed": {"value": value, "call": call, "data": "D1"}, "status": "reproduced"})
+            made.append(claim | {"recomputed": {"value": value} | where, "status": "reproduced"})
     return [{"id": f"C{at}"} | claim for at, claim in enumerate(made[:MOST_CLAIMS], 1)]
 
 

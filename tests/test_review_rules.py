@@ -81,7 +81,12 @@ def test_a_table_in_standard_order_is_found_with_its_centre_runs_listed_last(sea
     found = answer(seal[0], "randomization")
     assert found["status"] == "problem"
     assert "Dwell" in found["reason"]
-    assert found["evidence"][0] == {"value": 0.87, "call": "T2", "data": "D1"}
+    assert found["evidence"][0] == {
+        "value": 0.87,
+        "call": "T2",
+        "key": ["column_correlation", "matrix", 2, 3],
+        "data": "D1",
+    }
 
 
 @pytest.mark.slow
@@ -242,6 +247,9 @@ def reviewed(table: dict[str, Any], report: str = "") -> dict[str, dict[str, Any
         review, {record["id"]: record for record in records}, rules.document_of(table, report)
     )
     assert passed, said
+    cited = [each for check in review["checks"] for each in check.get("evidence", [])]
+    cited += [claim["recomputed"] for claim in review.get("claims", []) if "recomputed" in claim]
+    assert all(each.get("key") for each in cited), "every number names its place in the output of its call"
     return {check["id"]: check for check in review["checks"]}
 
 
@@ -268,8 +276,17 @@ def test_a_factor_that_is_no_number_a_response_hardly_measured_and_a_row_with_no
 def test_a_model_that_uses_every_run_leaves_nothing_to_test_an_effect_against() -> None:
     plan = reviewed({"columns": columns(A="factor", B="factor"), "rows": [row[:2] for row in CORNERS]})
     error = plan["error_estimate"]
-    assert (error["status"], error["evidence"]) == ("problem", [{"value": 0, "call": "T1", "data": "D1"}])
+    cited = {"value": 0, "call": "T1", "key": ["degrees_of_freedom", "residual"], "data": "D1"}
+    assert (error["status"], error["evidence"]) == ("problem", [cited])
     assert error["reason"].startswith("The model uses every run")
+
+
+@pytest.mark.slow
+def test_settings_that_fall_as_the_runs_go_on_are_cited_with_the_sign_the_tool_gave() -> None:
+    falling = {"columns": CENTRED["columns"], "rows": CORNERS[::-1], "in_run_order": True}
+    order = reviewed(falling)["randomization"]
+    assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.89)
+    assert order["reason"].endswith("The largest correlation of a factor with the run order is -0.89.")
 
 
 @pytest.mark.slow
@@ -318,6 +335,12 @@ def test_a_fit_that_gave_part_of_what_was_asked_leaves_its_other_checks_to_a_rea
         assert (checks[check]["status"], checks[check]["evidence"]) == ("cannot_tell", []), check
 
 
+def test_an_effect_is_cited_where_the_fit_holds_it_among_its_effects_or_as_a_coefficient() -> None:
+    rows = [{"term": "Intercept", "coefficient": 10.0}, {"term": "A", "coefficient": 2.0}]
+    assert rules._effect_key({"effects": {"A": 4.0}, "coefficients": rows}, "A") == ["effects", "A"]
+    assert rules._effect_key({"coefficients": rows}, "A") == ["coefficients", 1, "coefficient"]
+
+
 @pytest.mark.slow
 def test_a_document_with_no_number_of_the_fits_is_told_that_none_was_placed() -> None:
     compared = reviewed(CENTRED, "The trial went well, and nobody was late.")["data_as_analyzed"]
@@ -352,7 +375,7 @@ def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> No
         ("C2", "reproduced", None),
     ]
     assert claims[0]["note"].startswith("The document prints half the effect")
-    assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "data": "D1"}
+    assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "key": ["effects", "A"], "data": "D1"}
 
 
 def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_is() -> None:
