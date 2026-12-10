@@ -70,8 +70,9 @@ never answered or the relay itself was stopped, and ``GIVEN_BACK_PER_MAILBOX`` t
 that gets no answer it can go on with says so (``stop``), and the relay ends the review at once. When the relay
 itself is stopped, it ends each review that runs.
 
-When ``REVIEW_ALERT_EMAIL`` is set, that address is mailed the journal's line of each review that ended with no
-review that passed: numbers and fixed words, as the journal holds them.
+When ``REVIEW_ALERT_EMAIL`` is set, that address is mailed the journal's line of each review that ended, passed or
+not, with how many reviews ended that day and what the day has cost: numbers and fixed words, as the journal holds
+them, and no address of a reader.
 
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
 ``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS``,
@@ -300,10 +301,11 @@ REVIEWS_A_TURN = 2
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 #: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
 ALERT_EMAIL = """\
-A review on {page} ended with no review that passed.
+A review on {page} ended.
 
     Review    {review}
     Ended     {ended}: {said}
+    Today     review {today} of the day (UTC); {spent} of {budget} dollars spent
     Report    {kind}, {characters} characters
     Turns     {turns}
     Calls     {calls}
@@ -889,7 +891,7 @@ class Server(http.server.ThreadingHTTPServer):
     ) -> None:
         super().__init__(where, Relay)
         self.mail, self.model, self.budget = mail, model, budget
-        self.alert = alert  # the address that is mailed each review that ended with no review; "" for none
+        self.alert = alert  # the address that is mailed each review that ended; "" for none
         self.only = frozenset(map(mailbox, only))  # a trial: the only mailboxes that reviews are taken from
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
@@ -1320,7 +1322,7 @@ class Server(http.server.ThreadingHTTPServer):
         line |= {"given_back": back} | ({} if status is None else {"status": status})
         line |= {"kept": bool(session.document) and self.keep(session, line, review)}
         self.write(line)
-        if how != "passed" and self.alert:
+        if self.alert:
             # In a thread of its own: the browser does not wait for the mail server. Not a daemon: a relay that is
             # stopping sends the email of each review it ends before it goes.
             threading.Thread(target=self.tell, args=(line,)).start()
@@ -1333,13 +1335,22 @@ class Server(http.server.ThreadingHTTPServer):
         for token, session in running:
             self.end(token, session, "restarted")
 
+    def ended_on(self, date: str) -> int:
+        """Return how many reviews the journal says ended on ``date``; 0 when it cannot be read."""
+        with self.lock, contextlib.suppress(OSError, ValueError, TypeError):  # written under this lock
+            lines = map(json.loads, self.journal.read_text(encoding="utf-8").splitlines())
+            return sum(1 for each in lines if "ended" in each and each.get("day") == date)
+        return 0
+
     def tell(self, line: dict[str, Any]) -> None:
-        """Email the maintainer the journal's line of a review that ended with no review that passed."""
+        """Email the maintainer the journal's line of a review that ended, and what the day has come to."""
         kept = "yes, as the case of that name (cases/)" if line["kept"] else "no"
         back = "yes: its address may start another review today" if line["given_back"] else "no"
-        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT)}
+        today = self.ended_on(line["day"])
+        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT), "today": today}
+        said |= {"spent": f"{self.ledger.dollars:.2f}", "budget": f"{self.budget:.2f}"}
         words = ALERT_EMAIL.format(page=PAGE, said=ENDS[line["ended"]], **(line | said))
-        subject = f"Second opinion: review {line['review']} ended as {line['ended']}"
+        subject = f"Second opinion: review {today} of today ended as {line['ended']}"
         if not self.ledger.mail():
             log("the maintainer was not told of a review (the day's emails are all sent)")
             return
