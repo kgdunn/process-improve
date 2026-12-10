@@ -40,9 +40,11 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
     read = page.locator(FINDINGS).evaluate_all(READ)
     assert [item["pictures"] for item in read] == [
         ["A line that rises."],
-        [],
         ["A line that falls.", "A line that rises."],
         ["A line that is level."],
+        [],  # each verdict against the change worth finding: Matters, Cannot tell yet, Too small to matter
+        [],
+        [],
         ["Two lines: the response rises at both ends of Pressure, faster at its high end."],
         ["A curve that peaks inside the range."],
         [],
@@ -51,13 +53,41 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
     assert read[0]["words"] == (
         "Temperature matters most: raising Temperature from 150 to 200 degC raises Yield by 7.9 %, on average."
     )
-    assert read[2]["words"] == "Also real: Pressure (lowers it), Flow (raises it)."
-    assert read[3]["words"].startswith(
+    assert read[1]["words"] == "Also real: Pressure (lowers it), Flow (raises it)."
+    assert read[2]["words"].startswith(
         "No sign of an effect in these runs: Temperature·Flow, Pressure·Flow, Temperature², Pressure²."
     )
+    assert read[3]["words"] == (
+        "Matters: Temperature, Pressure, Flow. Over the whole of each one's 95% interval, it moves Yield by more "
+        "than the 2 % you said is worth finding."
+    )
+    assert read[4]["words"].startswith("Cannot tell yet: Temperature·Pressure, Temperature·Flow, Pressure·Flow, Flow².")
+    assert read[5]["words"].startswith("Too small to matter: Temperature², Pressure².")
     # A picture stands before the words it shows: each of the other real factors has its own.
     assert read[0]["after"][0].startswith("Temperature matters most")
-    assert [words.split(",")[0] for words in read[2]["after"]] == ["Pressure (lowers it)", "Flow (raises it)."]
+    assert [words.split(",")[0] for words in read[1]["after"]] == ["Pressure (lowers it)", "Flow (raises it)."]
+
+
+def test_each_effect_of_the_worked_example_has_its_verdict_in_the_table(page):
+    """The worked example's brief says 2 % is the smallest change worth finding: every effect is read against it."""
+    matters, unsure, small = "Matters", "Cannot tell yet", "Too small to matter"
+    assert {term: row["Verdict"] for term, row in coefficients(page).items()} == {
+        "Intercept": "",
+        **dict.fromkeys(["Temperature", "Pressure", "Flow"], matters),
+        **dict.fromkeys(["Temperature·Pressure", "Temperature·Flow", "Pressure·Flow", "Flow²"], unsure),
+        **dict.fromkeys(["Temperature²", "Pressure²"], small),
+    }
+
+
+def test_with_no_change_worth_finding_no_effect_has_a_verdict(blank_page):
+    page = blank_page
+    generate(page)
+    practise(page)
+    page.click("#go-learn")
+    page.wait_for_selector("#findings")
+    assert "Verdict" not in next(iter(coefficients(page).values()))
+    said = page.locator(FINDINGS).all_text_contents()
+    assert not [words for words in said if words.split(":")[0] in ("Matters", "Cannot tell yet", "Too small to matter")]
 
 
 def test_the_pictures_share_one_scale_so_a_steeper_line_is_a_larger_effect(page):
@@ -82,7 +112,7 @@ def test_a_switch_shows_the_numbers_behind_each_finding_and_takes_them_away(page
     assert page.text_content("#findings-numbers") == "Hide the numbers"
     assert page.get_attribute("#findings-numbers", "aria-pressed") == "true"
     shown = page.locator("#findings .finding__numbers").all_text_contents()
-    assert len(shown) == 5, "one for each finding about terms: none for the change worth finding or for the fit"
+    assert len(shown) == 8, "one for each finding about terms: none for the fit"
     row = coefficients(page)["Temperature"]
     assert shown[0] == (
         f"Temperature: coefficient {row['Coefficient']} (95% interval {row['95% low']} to {row['95% high']}), "
@@ -90,6 +120,7 @@ def test_a_switch_shows_the_numbers_behind_each_finding_and_takes_them_away(page
     ), "the table's own"
     assert shown[1].startswith("Pressure: coefficient -")
     assert "; Flow: coefficient " in shown[1], "each of the other real factors"
+    assert shown[3].startswith("Temperature: effect "), "a verdict reads the effect, in the response's units"
 
     # The choice is the reader's for as long as the page is open: the next analysis shows its numbers too.
     page.select_option("#model", "main_effects")

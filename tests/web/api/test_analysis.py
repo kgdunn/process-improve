@@ -48,8 +48,8 @@ def kinds(findings: list[dict]) -> list[str]:
 def test_the_findings_are_what_the_worked_example_found(api, held, simulated):
     """Python finds; the page writes the sentences (logic.findingWords, in tests/web/js/logic.test.mjs)."""
     findings = api.ok("api_analyze_runs", {**held, "responses": simulated["responses"]})["findings"]
-    assert kinds(findings) == ["leads", "worth", "also", "no_sign", "depends", "curves", "fit"]
-    leads, worth, also, _, depends, curves, fit = findings
+    assert kinds(findings) == ["leads", "also", "no_sign", "verdict", "verdict", "verdict", "depends", "curves", "fit"]
+    leads, also, _, matters, cannot_tell, too_small, depends, curves, fit = findings
     assert {key: leads[key] for key in ("factor", "categorical", "low", "high", "factor_units", "up")} == {
         "factor": "T",
         "categorical": False,
@@ -59,7 +59,12 @@ def test_the_findings_are_what_the_worked_example_found(api, held, simulated):
         "up": True,
     }
     assert leads["change"] == pytest.approx(7.9)
-    assert (worth["than"], worth["worth"]) == ("more", 2)
+    # Each effect against the 2 % the brief says is worth finding, by its interval (#1804).
+    assert [(f["verdict"], f["names"], f["worth"]) for f in (matters, cannot_tell, too_small)] == [
+        ("matters", ["T", "P", "F"], 2),
+        ("cannot_tell", ["T·P", "T·F", "P·F", "F²"], 2),
+        ("too_small", ["T²", "P²"], 2),
+    ]
     assert also["factors"] == [{"name": "P", "up": False}, {"name": "F", "up": True}]
     assert (depends["factor"], depends["on"], curves["factor"]) == ("T", "P", "F")
     assert (round(fit["explained"], 2), round(fit["unseen"], 2)) == (0.99, 0.82)
@@ -68,12 +73,14 @@ def test_the_findings_are_what_the_worked_example_found(api, held, simulated):
 def test_each_finding_names_its_terms_and_the_picture_it_takes(api, held, simulated):
     """A slope for a factor's own effect, a curve for a square, two lines for a pair, a flat line for no sign."""
     analysis = api.ok("api_analyze_runs", {**held, "responses": simulated["responses"]})
-    shown = {f["kind"]: (f["terms"], f["picture"]) for f in analysis["findings"]}
+    shown = {f.get("verdict", f["kind"]): (f["terms"], f["picture"]) for f in analysis["findings"]}
     unclear = ["T:F", "P:F", "I(T ** 2)", "I(P ** 2)"]
     assert shown == {
         "leads": (["T"], "slope"),
-        "worth": ([], None),
         "also": (["P", "F"], "slope"),
+        "matters": (["T", "P", "F"], None),
+        "cannot_tell": (["T:P", "T:F", "P:F", "I(F ** 2)"], None),
+        "too_small": (["I(T ** 2)", "I(P ** 2)"], None),
         "no_sign": (shown["no_sign"][0], "flat"),
         "depends": (["T:P"], "pair"),
         "curves": (["I(F ** 2)"], "curve"),
@@ -129,6 +136,84 @@ def test_on_the_log_scale_an_effect_is_a_ratio(api, held, simulated):
     assert findings[0]["ratio"] == pytest.approx(1.14, abs=0.005)
     assert "change" not in findings[0], "that change is a ratio, not an amount in percent"
     assert "worth" not in kinds(findings), "so it is not set against the change worth finding"
+    assert "verdict" not in kinds(findings), "and no effect is judged against it"
+
+
+# --------------------------------------------------------------------------- each effect against the change worth finding
+@pytest.mark.parametrize(
+    ("term", "interval", "verdict"),
+    [
+        ("T", (1.5, 2.0), "matters"),  # a main effect is twice its coefficient: 3 to 4, past the 2 worth finding
+        ("T", (-2.0, -1.0), "matters"),  # -4 to -2, past it the other way and ending at its edge
+        ("T", (-0.5, 0.5), "too_small"),  # -1 to 1, all within it
+        ("T", (0.5, 1.5), "cannot_tell"),  # 1 to 3, on both sides of its edge
+        ("T", (-1.5, 1.5), "cannot_tell"),  # -3 to 3, past both edges
+        ("T:P", (-0.9, -0.1), "too_small"),  # an interaction too: -1.8 to -0.2
+        ("I(T ** 2)", (1.5, 1.9), "too_small"),  # a square moves it by its coefficient, from the center to an end
+        ("I(T ** 2)", (2.5, 3.0), "matters"),
+    ],
+)
+def test_an_effect_s_verdict_reads_its_interval_against_the_change_worth_finding(bootstrap, term, interval, verdict):
+    low, high = interval
+    assert bootstrap._verdict({"term": term, "ci_low": low, "ci_high": high}, 2.0) == verdict
+
+
+def test_a_term_with_no_interval_has_no_verdict(bootstrap):
+    assert bootstrap._verdict({"term": "T", "ci_low": None, "ci_high": None}, 2.0) is None
+    assert bootstrap._verdict({"term": "T", "ci_low": float("nan"), "ci_high": float("nan")}, 2.0) is None
+
+
+def test_with_no_change_worth_finding_no_effect_is_judged(api, held, simulated):
+    info = {key: value for key, value in held["spec"]["response_info"].items() if key != "smallest_change"}
+    request = {**held, "spec": {**held["spec"], "response_info": info}, "responses": simulated["responses"]}
+    analysis = api.ok("api_analyze_runs", request)
+    assert not any("verdict" in c for c in analysis["coefficients"]), "the page is as it was without one"
+    assert not {"verdict", "worth"} & set(kinds(analysis["findings"]))
+
+
+def test_the_intercept_and_a_block_have_no_verdict(api, held, simulated):
+    analysis = api.ok("api_analyze_runs", {**held, "responses": simulated["responses"]})
+    by_term = {c["term"]: c for c in analysis["coefficients"]}
+    assert by_term["Intercept"]["verdict"] is None
+    assert all(c["verdict"] for term, c in by_term.items() if term != "Intercept"), "every effect has one"
+    spec = {"design_type": "full_factorial", "factors": factors_named(*"AB"), "n_blocks": 2, "n_center_points": 0}
+    spec["response_info"] = {"smallest_change": 1.0}
+    blocked = held_of(api.ok("api_make_design", spec))
+    responses = list(np.random.default_rng(3).normal(10, 1, len(blocked["rows"])))
+    coefficients = api.ok("api_analyze_runs", {**blocked, "responses": responses, "model": "main_effects"})[
+        "coefficients"
+    ]
+    assert any(c["block"] for c in coefficients), "the blocks are fitted"
+    assert all(c["verdict"] is None for c in coefficients if c["block"])
+
+
+def test_a_fit_of_every_run_sets_its_leading_effect_against_the_change_by_its_size_alone(api):
+    """No run is left to give an interval, so no effect has a verdict, and the leading one's size is compared."""
+    spec = {"design_type": "plackett_burman", "factors": factors_named(*"ABCDEFG"), "n_center_points": 0}
+    spec["response_info"] = {"smallest_change": 2.0}
+    held = held_of(api.ok("api_make_design", spec))
+    responses = api.ok("api_simulate", {**held, "scenario": "main_effects", "seed": 1})["responses"]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": responses})
+    assert all(c["verdict"] is None for c in analysis["coefficients"])
+    assert kinds(analysis["findings"])[:2] == ["leads", "worth"]
+    assert "verdict" not in kinds(analysis["findings"])
+
+
+@pytest.mark.slow
+def test_on_pure_noise_an_effect_is_said_to_matter_no_more_often_than_the_study_s_level(api, held):
+    """Each effect's interval is at the study's level, so with no change too small to count, "matters" is a p-value
+    under that level: on results of pure noise, a fraction of 5% of the effects, within Monte Carlo error."""
+    rng = np.random.default_rng(1804)
+    spec = {**held["spec"], "response_info": {**held["spec"]["response_info"], "smallest_change": 1e-9}}
+    rates = []
+    for _ in range(60):
+        responses = [float(v) for v in rng.normal(62, 1, len(held["rows"]))]
+        coefficients = api.ok("api_analyze_runs", {**held, "spec": spec, "responses": responses})["coefficients"]
+        judged = [c for c in coefficients if c["verdict"]]
+        assert len(judged) == len(coefficients) - 1, "every effect, and not the intercept"
+        assert all((c["verdict"] == "matters") == (c["p_value"] < 0.05) for c in judged)
+        rates.append(np.mean([c["verdict"] == "matters" for c in judged]))
+    assert np.mean(rates) <= 0.05 + 3 * np.std(rates, ddof=1) / np.sqrt(len(rates))
 
 
 def test_a_result_far_from_the_others_is_a_run_to_look_at_again(api, held, simulated):

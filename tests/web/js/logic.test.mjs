@@ -633,6 +633,20 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "worth", than: "same", worth: 2 }), "That is the same as the 2 you said is worth finding.");
     assert.equal(say({ kind: "none" }), "No factor's effect on y stands out from the noise.");
     assert.equal(say({ kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] }), "No sign of an effect in these runs: D, T·E, E².");
+    const verdict = (kind, names, worth = 2) => say({ kind: "verdict", verdict: kind, worth, names }, { label: "Yield", units: "%" });
+    assert.equal(
+      verdict("matters", ["T", "P"]),
+      "Matters: T, P. Over the whole of each one's 95% interval, it moves Yield by more than the 2 % you said is worth finding.",
+    );
+    assert.equal(
+      verdict("too_small", ["T²"], 0.25),
+      "Too small to matter: T². Over the whole of its 95% interval, it moves Yield by less than the 0.25 % you said is worth finding.",
+    );
+    assert.equal(
+      verdict("cannot_tell", ["T·P"]),
+      "Cannot tell yet: T·P. Its 95% interval holds changes in Yield both smaller and larger than the 2 % you said is worth finding: more runs would settle it.",
+    );
+    assert.match(verdict("cannot_tell", ["T·P", "F²"]), /^Cannot tell yet: T·P, F². Each one's 95% interval .* would settle them\.$/);
     assert.equal(say({ kind: "tangled", factors: ["T", "P"] }), "T and P moved together with other factors in these runs, so the runs cannot judge any of them alone.");
     assert.equal(say({ kind: "tangled", factors: ["T"] }), "T moved together with other factors in these runs, so the runs cannot judge it alone.");
     assert.equal(say({ kind: "fit", explained: 0.9961, unseen: null }), "The model explains more than 99% of the variation in y.");
@@ -658,6 +672,12 @@ describe("words and numbers", () => {
     assert.equal(numbers([]), "", "a finding about the whole fit has none");
     assert.equal(numbers(["of-another-fit"]), "");
     assert.equal(findingNumbers({ kind: "of-an-earlier-page" }, coefficients, String, pval), "");
+    // A verdict reads the effect in the response's units, as the Effects view draws it: a square's is its coefficient.
+    const effects = [...coefficients, { term: "I(T ** 2)", label: "T²", coefficient: -0.5, std_error: 0.2, ci_low: -1, ci_high: 0, p_value: 0.04 }];
+    assert.equal(
+      findingNumbers({ kind: "verdict", terms: ["T", "I(T ** 2)"] }, effects, (v) => v.toFixed(2), pval),
+      "T: effect 7.90 (95% interval 5.22 to 10.58); T²: effect -0.50 (95% interval -1.00 to 0.00)",
+    );
   });
 
   test("one of the other real factors is said as the finding that lists them says it", () => {

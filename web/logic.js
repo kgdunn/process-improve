@@ -1397,6 +1397,16 @@ export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 9
 /** A quantity with its units after it, or alone. */
 const amountIn = (text, units) => (units ? `${text} ${units}` : text);
 
+/**
+ * How far a term moves the response over the factors' ranges, as a multiple of its coefficient in coded units: a
+ * factor from its low end to its high end is two coded units, and so is an interaction across its factors' ends; a
+ * square moves the response by its coefficient from the center to an end. Mirrors bootstrap._swing.
+ */
+export const termSpan = (term) => (/^I\(.+ \*\* 2\)$/.test(term) ? 1 : 2);
+
+/** Each verdict on an effect against the smallest change worth finding (bootstrap._verdict), in a few words. */
+export const VERDICT_WORDS = { matters: "Matters", cannot_tell: "Cannot tell yet", too_small: "Too small to matter" };
+
 /** One of the other real factors, as the finding that lists them says it: its name and which way it moves the response. */
 export const alsoWords = (one) => `${one.name} (${one.up ? "raises" : "lowers"} it)`;
 
@@ -1422,6 +1432,18 @@ const FINDINGS = {
   also: (f) => `Also real: ${f.factors.map(alsoWords).join(", ")}.`,
   none: (_, { label }) => `No factor's effect on ${label} stands out from the noise.`,
   no_sign: (f) => `No sign of an effect in these runs: ${f.names.join(", ")}.`,
+  verdict(f, { label, units }) {
+    const each = f.names.length === 1 ? "its" : "each one's";
+    const worth = `the ${amountIn(figures(f.worth), units)} you said is worth finding`;
+    const why = {
+      matters: `Over the whole of ${each} ${confidencePercent()} interval, it moves ${label} by more than ${worth}.`,
+      too_small: `Over the whole of ${each} ${confidencePercent()} interval, it moves ${label} by less than ${worth}.`,
+      cannot_tell:
+        `${each[0].toUpperCase()}${each.slice(1)} ${confidencePercent()} interval holds changes in ${label} both smaller and ` +
+        `larger than ${worth}: more runs would settle ${f.names.length === 1 ? "it" : "them"}.`,
+    }[f.verdict];
+    return `${VERDICT_WORDS[f.verdict]}: ${f.names.join(", ")}. ${why}`;
+  },
   tangled: (f) =>
     `${listNames(f.factors)} moved together with other factors in these runs, so the runs cannot judge ` +
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
@@ -1451,11 +1473,20 @@ export const findingWords = (findings, response) =>
 /**
  * The numbers behind a finding, as the table of coefficients has them: for each term it is about, its coefficient
  * with the 95% interval and the p-value when the fit could test it. ``fmt`` and ``pval`` write them as the table does.
+ * A verdict judges an effect in the response's units, so its numbers are the effect and its interval, as the
+ * coefficients' Effects view draws them.
  */
 export function findingNumbers(finding, coefficients, fmt, pval) {
-  return (finding.terms ?? [])
-    .map((term) => coefficients.find((c) => c.term === term))
-    .filter(Boolean)
+  const found = (finding.terms ?? []).map((term) => coefficients.find((c) => c.term === term)).filter(Boolean);
+  if (finding.kind === "verdict") {
+    return found
+      .map((c) => {
+        const span = termSpan(c.term);
+        return `${c.label}: effect ${fmt(span * c.coefficient)} (${confidencePercent()} interval ${fmt(span * c.ci_low)} to ${fmt(span * c.ci_high)})`;
+      })
+      .join("; ");
+  }
+  return found
     .map((c) => {
       const tested = c.std_error !== null && c.std_error !== undefined;
       const interval = tested ? ` (${confidencePercent()} interval ${fmt(c.ci_low)} to ${fmt(c.ci_high)})` : "";

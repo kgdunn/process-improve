@@ -682,6 +682,14 @@ const OWN_FIGURES = {
       ? [
           "# A change smaller than the one you said is worth finding lies inside the band.",
           `figure.add_vrect(x0=${-change}, x1=${change}, fillcolor="gray", opacity=0.18, line_dash="dot", line_width=1)`,
+          "# Each effect's verdict against that change, read from its interval: wholly past it, wholly within it, or",
+          "# holding changes on both sides of it. The page gives none to a block, nor to a factor of three levels or more.",
+          "verdicts = {}",
+          'for c in (c for c in terms if c.get("ci_low") is not None):  # none without an interval',
+          '    low, high = span(c) * c["ci_low"], span(c) * c["ci_high"]',
+          `    beyond, within = low >= ${change} or high <= ${-change}, ${-change} < low and high < ${change}`,
+          '    verdicts[c["term"]] = "Matters" if beyond else "Too small to matter" if within else "Cannot tell yet"',
+          "print(verdicts)",
         ]
       : []),
     'figure.update_yaxes(autorange="reversed")  # the largest at the top',

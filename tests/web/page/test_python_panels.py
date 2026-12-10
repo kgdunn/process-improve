@@ -2128,7 +2128,9 @@ def test_the_effects_view_s_code_draws_each_effect_over_its_range_and_the_change
     held = held_of(api.ok("api_make_design", demo["design"]))
     responses = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 1})["responses"]
     analysis = api.ok("api_analyze_runs", {**held, "responses": responses})
-    figure = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "effects", held["spec"], {"change": 2})
+    steps = (*steps_of(held, responses, analysis), ("ownFigureCode", ["effects", "A figure", held["spec"], {"change": 2}]))
+    ran = drawn_by(monkeypatch, panel(node, *steps))
+    figure = ran["figure"]
     bars = figure.data[0]
     span = lambda c: 1 if c["term"].startswith("I(") else 2  # noqa: E731 - a square from the center to an end
     shown = sorted(
@@ -2145,6 +2147,8 @@ def test_the_effects_view_s_code_draws_each_effect_over_its_range_and_the_change
     (band,) = figure.layout.shapes
     assert (band.x0, band.x1) == (-2, 2), "the change worth finding, either side of no change"
     assert figure.layout.xaxis.title.text == "Change in Yield [%] over the range"
+    said = {"matters": "Matters", "too_small": "Too small to matter", "cannot_tell": "Cannot tell yet"}
+    assert ran["verdicts"] == {c["term"]: said[c["verdict"]] for c in shown}, "each effect's verdict, as the page's"
 
 
 @pytest.mark.slow

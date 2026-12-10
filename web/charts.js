@@ -5,6 +5,7 @@
 // chart is built or drawn, so tests/web/js imports this module under Node.
 
 import { confidencePercent, decimalMark, marked as inMark, withUnits } from "./numbers.js"; // "marked" is this module's own word for a run
+import { termSpan, VERDICT_WORDS } from "./logic.js";
 
 const CDN = (version) => `https://cdn.jsdelivr.net/npm/plotly.js-dist-min@${version}/plotly.min.js`;
 /**
@@ -1051,18 +1052,12 @@ export function pictureWords(finding, lines) {
 export const pictureReach = (pictures) => Math.max(0, ...pictures.flat(3).map(([, y]) => Math.abs(y)));
 
 /**
- * How far a term moves the response over the factors' ranges, as a multiple of its coefficient in coded units: a
- * factor from its low end to its high end is two coded units, and so is an interaction across its factors' ends; a
- * square moves the response by its coefficient from the center to an end. Mirrors bootstrap._swing.
- */
-export const termSpan = (term) => (/^I\(.+ \*\* 2\)$/.test(term) ? 1 : 2);
-
-/**
  * The effects in the response's own units: how far each term moves the response over the factors' ranges, the
  * largest at the top, orange for a rise and blue for a fall, each with its 95% interval when the fit has one.
  * With the smallest change worth finding (``change``, in the response's units) a band marks the changes smaller
- * than it: an effect inside the band may be real, and still smaller than the reader cares about. ``label`` and
- * ``units`` name the response on the axis. The true sizes are marked when the results were simulated.
+ * than it: an effect inside the band may be real, and still smaller than the reader cares about. A term's verdict
+ * against that change (bootstrap._verdict), when it has one, is said where the pointer rests on its bar. ``label``
+ * and ``units`` name the response on the axis. The true sizes are marked when the results were simulated.
  */
 export function effectsFigure(coefficients, { simulated = false, change = null, label = "the response", units = "" } = {}, colours = palette()) {
   const terms = coefficients
@@ -1071,6 +1066,8 @@ export function effectsFigure(coefficients, { simulated = false, change = null, 
     .sort((a, b) => Math.abs(b.span * b.coefficient) - Math.abs(a.span * a.coefficient));
   const labels = terms.map((c) => c.label);
   const intervals = terms.some((c) => c.ci_high !== null && c.ci_high !== undefined);
+  const verdict = (c) => (c.verdict ? `, ${VERDICT_WORDS[c.verdict].toLowerCase()}` : "");
+  const judged = terms.some((c) => c.verdict);
   const bars = (positive) => {
     const picked = terms.filter((c) => c.coefficient > 0 === positive);
     return {
@@ -1083,7 +1080,8 @@ export function effectsFigure(coefficients, { simulated = false, change = null, 
       error_x: intervals
         ? { type: "data", array: picked.map((c) => c.span * (c.ci_high - c.coefficient)), color: colours.fg, thickness: 1.5, width: 5 }
         : { visible: false },
-      hovertemplate: "%{y}: %{x:.4g}<extra></extra>",
+      ...(judged ? { customdata: picked.map(verdict) } : {}),
+      hovertemplate: `%{y}: %{x:.4g}${judged ? "%{customdata}" : ""}<extra></extra>`,
     };
   };
   const data = [bars(true), bars(false)].filter((trace) => trace.x.length > 0);

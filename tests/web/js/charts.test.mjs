@@ -71,7 +71,6 @@ import {
   RUN_RING,
   paretoFigure,
   effectsFigure,
-  termSpan,
   pictureLines,
   pictureReach,
   pictureWords,
@@ -86,6 +85,7 @@ import {
   termRowsHeight,
   startingEye,
 } from "../../../web/charts.js";
+import { termSpan } from "../../../web/logic.js";
 
 const COLOURS = { fg: "#111", muted: "#666", line: "#ddd", accent: "#06c" };
 
@@ -232,6 +232,17 @@ describe("the effects in the response's own units", () => {
     assert.deepEqual([band.type, band.x0, band.x1, band.yref, band.layer], ["rect", -2, 2, "paper", "below"]);
     assert.equal(data.at(-1).name, "Smaller than the change worth finding");
     assert.deepEqual(effectsFigure(coefficients, { ...words, change: 0 }, COLOURS).layout.shapes, [], "none for a change of 0");
+  });
+
+  test("each effect's verdict against the change worth finding is said where the pointer rests on its bar", () => {
+    const verdicts = { T: "matters", P: "cannot_tell", "T:P": "too_small" }; // T² has none, as a block would
+    const judged = coefficients.map((c) => ({ ...c, verdict: verdicts[c.term] ?? null }));
+    const [rises, falls] = effectsFigure(judged, { ...words, change: 2 }, COLOURS).data;
+    assert.deepEqual(rises.customdata, [", matters", ", too small to matter"]);
+    assert.deepEqual(falls.customdata, ["", ", cannot tell yet"]);
+    assert.equal(rises.hovertemplate, "%{y}: %{x:.4g}%{customdata}<extra></extra>");
+    const [unjudged] = effectsFigure(coefficients, { ...words, change: 2 }, COLOURS).data;
+    assert.deepEqual([unjudged.customdata, unjudged.hovertemplate], [undefined, "%{y}: %{x:.4g}<extra></extra>"]);
   });
 
   test("simulated results mark each true effect, and a fit of every run draws no interval", () => {

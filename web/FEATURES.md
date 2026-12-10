@@ -447,6 +447,19 @@ Also:
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
     reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
     interval and its p-value under it. The report holds the pictures too.
+- **Each effect against the change worth finding.** With the smallest change worth finding in
+  the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
+  findings name the effects that have each, and the table of the coefficients has a column for
+  it.
+  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+    factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
+    small to matter when all of it is within the change, and Cannot tell yet when it holds
+    changes on both sides of it, which more runs would settle. "Show the numbers" puts each
+    effect and its interval under the verdict. The coefficients' Effects view says each verdict
+    where the pointer rests on a bar, and its Python code computes them. A fit that uses every
+    run has no interval and so no verdict; nor has a fit on a transform's scale, a mixture, a
+    block, or a factor of three levels or more. Without a smallest change worth finding,
+    Learn is as it was.
 - **Choose how much the model holds.** As designed, the factors on their own, the factors
   and how pairs of them act together, or curves as well.
   - *Details:* As designed, main effects, main effects and two-factor interactions, or the

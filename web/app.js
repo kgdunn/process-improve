@@ -337,6 +337,7 @@ import {
   withProcess,
   withUnits,
   TOUR,
+  VERDICT_WORDS,
   WHY,
 } from "./logic.js";
 import {
@@ -11039,9 +11040,11 @@ function builtTable(columns, rows) {
  *   right, so the three read in the order of their size. The ends are dimmed and the estimate is bold.
  * - The file is the table as it is shown, its rows in the order the reader left them in, with each number in full:
  *   the page shows four figures, and a reader who works on with the numbers wants what was computed.
+ * - With the smallest change worth finding, each effect's verdict against it (bootstrap._verdict) has a column.
  */
 function coefficientsTable(coefficients, { ratio, vif, simulated }) {
   const listed = bySignificance(coefficients);
+  const verdict = coefficients.some((c) => c.verdict);
   const end = (c, which) => (c.std_error === null ? "" : fmt(c[which]));
   const columns = [
     ["Term", (c) => c.label, (c) => c.label],
@@ -11050,6 +11053,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
     [`${confidencePercent()} high`, (c) => end(c, "ci_high"), (c) => c.ci_high],
     ["Std. error", (c) => fmt(c.std_error), (c) => c.std_error],
     ["p-value", (c) => pval(c.p_value), (c) => c.p_value],
+    ...(verdict ? [["Verdict", (c) => VERDICT_WORDS[c.verdict] ?? "", (c) => VERDICT_WORDS[c.verdict] ?? null]] : []),
     ...(ratio ? [["Low to high", (c) => (c.ratio === undefined || c.ratio === null ? "" : `×${fmt(c.ratio)}`), (c) => c.ratio]] : []),
     ...(vif ? [["VIF", (c) => fmt(c.vif), (c) => c.vif]] : []),
     ...(simulated ? [["True value", (c) => fmt(c.true_value), (c) => c.true_value]] : []),
@@ -11066,6 +11070,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
       [`${confidencePercent()} high`]: "interval",
       "Std. error": "std-error",
       "p-value": "p-value",
+      Verdict: "verdict",
       VIF: "vif",
       "True value": "true-value",
     },
