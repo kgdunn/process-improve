@@ -124,6 +124,7 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
         ({"goal": "target", "target": float("inf")}, "goal='target' with target=inf"),
         ({"response": "z"}, "The runs have no column 'z'"),
         ({"n_runs": 0}, "propose 1 to 50 runs"),
+        ({"factors": [Factor(name="predicted", low=0.0, high=1.0)]}, "may not be named 'predicted'"),
     ],
 )
 def test_what_it_cannot_work_with_is_refused_in_a_sentence(change, refusal):

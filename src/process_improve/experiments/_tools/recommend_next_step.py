@@ -20,6 +20,7 @@ Action = Literal[
     "de_alias",
     "augment_to_rsm",
     "add_runs_for_model",
+    "add_runs_by_expected_improvement",
     "move_region",
     "investigate",
 ]
@@ -103,7 +104,8 @@ class RecommendNextStepInput(BaseModel):
     description=(
         "Decide the next round of a designed experiment from the results so far: call it after every round with "
         "every run made, and do what it says. Returns 'action' (stop, confirm, add_center_points, replicate, "
-        "widen_ranges, de_alias, augment_to_rsm, add_runs_for_model, move_region or investigate), a 'headline', "
+        "widen_ranges, de_alias, augment_to_rsm, add_runs_for_model, add_runs_by_expected_improvement, move_region "
+        "or investigate), a 'headline', "
         "'reasons' with the numbers behind them, 'runs' (the next round, in the factors' own units; add the "
         "response column as each is made), 'after' (how to use those runs), the model it read, the evidence "
         "(active terms, curvature, lack of fit, aliasing, the predicted optimum with its interval) and "

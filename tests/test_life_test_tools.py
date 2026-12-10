@@ -69,14 +69,29 @@ def test_a_plan_of_ones_own_is_evaluated() -> None:
     )
 
 
-def test_the_plan_tool_needs_units_or_a_plan_and_at_most_three_stresses() -> None:
+def test_the_plan_tool_needs_units_or_a_plan_and_at_most_four_stresses() -> None:
     tool_input = {"stresses": STRESSES, "planning_values": PLANNING, "censoring_time": 5000}
     assert "Give n_units" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
-    stresses = {f"s{i}": {"relationship": "linear", "use": 0, "low": 1, "high": 2} for i in range(4)}
-    with pytest.raises(ToolInputInvalidError, match="at most 3"):
+    stresses = {f"s{i}": {"relationship": "linear", "use": 0, "low": 1, "high": 2} for i in range(5)}
+    with pytest.raises(ToolInputInvalidError, match="at most 4"):
         execute_tool_call("accelerated_life_test_plan", {**tool_input, "n_units": 50, "stresses": stresses})
     wrong = {**tool_input, "n_units": 50, "planning_values": {"sigma": 0.5}}
     assert "error" in execute_tool_call("accelerated_life_test_plan", wrong)
+
+
+def test_the_plan_tool_takes_four_stresses() -> None:
+    stresses = {
+        **STRESSES,
+        "voltage": {"relationship": "inverse_power", "use": 10, "low": 10, "high": 20},
+        "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 85},
+        "vibration": {"relationship": "linear", "use": 1, "low": 1, "high": 5},
+    }
+    planning = {**PLANNING, "voltage": 2.0, "humidity": 0.03, "vibration": 0.2}
+    tool_input = {"stresses": stresses, "planning_values": planning, "censoring_time": 3000, "n_units": 300}
+    result = execute_tool_call("accelerated_life_test_plan", tool_input)
+    assert sum(row["n_units"] for row in result["plan"]) == 300
+    assert {"temperature", "voltage", "humidity", "vibration"} <= set(result["plan"][0])
+    assert result["efficiency_lower_bound"] > 0.99
 
 
 def test_the_fit_tool_gives_the_functions_fit() -> None:

@@ -12,14 +12,17 @@ import warnings
 
 import numpy as np
 import pytest
+import scipy.linalg
 
 from process_improve.experiments.optimization import (
     _extract_b_and_B,
+    _farthest_on_restrictions,
     _non_dominated,
     _pareto_front,
     _ridge_analysis,
     _simplex_weights,
     optimize_responses,
+    restriction_basis,
 )
 
 TERMS_2D = ("Intercept", "A", "B", "I(A ** 2)", "I(B ** 2)", "A:B")
@@ -499,3 +502,271 @@ def test_a_focus_at_the_centre_changes_nothing() -> None:
 def test_a_bad_focus_is_refused(options: dict, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         optimize_responses([model("y", HOERL)], **options)
+
+
+# ---------------------------------------------------------------------------
+# Ridge analysis under linear restrictions (#970), Box and Draper (2007) Chapter 19
+# ---------------------------------------------------------------------------
+
+#: The Anik-Sukumar solubility mixture, Eq. (19.2.4): a Scheffe quadratic in four components that add up to 0.9.
+SOLUBILITY = {
+    "x1": 49.716,
+    "x2": 8.414,
+    "x3": 29.95,
+    "x4": 4.3365,
+    "x1:x2": -58.671,
+    "x1:x3": -27.83,
+    "x1:x4": -74.902,
+    "x2:x3": 10.20,
+    "x3:x4": 33.81,
+}
+COMPONENTS = ["x1", "x2", "x3", "x4"]
+
+
+def solubility_ridge(restrictions: list[str], focus: dict[str, float], multipliers: list[float]) -> dict:
+    """Trace the solubility ridge under the restrictions, at Box and Draper's multipliers."""
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    return optimize_responses(
+        [fit], method="ridge_analysis", restrictions=restrictions, focus=focus, multipliers=multipliers
+    )["ridge_analysis"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([[1, 1, 1]], [[-0.707107, 0, 0.707107], [0.408248, -0.816497, 0.408248]]),
+        (
+            [[1, 1, 1, 1]],
+            [
+                [-0.670820, -0.223607, 0.223607, 0.670820],
+                [0.5, -0.5, -0.5, 0.5],
+                [-0.223607, 0.670820, -0.670820, 0.223607],
+            ],
+        ),
+        (
+            [[1, 1, 1, 1, 1]],
+            [
+                [-0.632456, -0.316228, 0, 0.316228, 0.632456],
+                [0.534522, -0.267261, -0.534522, -0.267261, 0.534522],
+                [-0.316228, 0.632456, 0, -0.632456, 0.316228],
+                [0.119523, -0.478091, 0.717137, -0.478091, 0.119523],
+            ],
+        ),
+    ],
+)
+def test_the_basis_for_the_mixture_restriction_is_appendix_19a(rows: list, expected: list) -> None:
+    """Under x1 + ... + xq = constant, the basis is Appendix 19A's orthogonal polynomials, sign for sign."""
+    np.testing.assert_allclose(restriction_basis(rows), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [[1, 1, 1, 1], [0, 0, 1, 0]],
+        [[1, 1, 1, 1], [0, 0, 1, 0], [0, 0, 0, 1]],
+        [[2, -1, 0.5, 3]],
+        [[1, 1, 0, 0]] * 2,
+        [[1, 1.000000266, 1.000000532, 1.000000798]],  # all but in the span of the first polynomial
+        [[1, 0, 0, 0], [0, 1e-20, 0, 0]],  # a row's size says nothing about its direction
+    ],
+)
+def test_the_basis_keeps_the_restrictions_and_is_orthonormal(rows: list) -> None:
+    """T A' = 0 and T T' = I, with one row for each direction the independent restrictions leave free."""
+    restrictions = np.array(rows, dtype=float)
+    restrictions /= np.linalg.norm(restrictions, axis=1, keepdims=True)
+    basis = restriction_basis(rows)
+    assert basis.shape == (4 - np.linalg.matrix_rank(restrictions), 4)
+    np.testing.assert_allclose(basis @ restrictions.T, 0.0, atol=1e-12)
+    np.testing.assert_allclose(basis @ basis.T, np.eye(len(basis)), atol=1e-12)
+
+
+def test_restrictions_that_fix_every_factor_leave_no_direction() -> None:
+    assert restriction_basis(np.eye(3)).shape == (0, 3)
+
+
+@pytest.mark.parametrize("rows", [[1, 1, 1], [[]], [[1, float("nan")]]])
+def test_a_bad_restriction_matrix_is_refused(rows: list) -> None:
+    with pytest.raises(ValueError, match="finite two-dimensional array"):
+        restriction_basis(rows)
+
+
+def test_the_restricted_ridge_gives_table_19_2() -> None:
+    """x1 + x2 + x3 + x4 = 0.9 about f = (0.21, 0.21, 0.04, 0.44): Table 19.2 and the eigenvalues of T B T'."""
+    ridge = solubility_ridge(
+        ["x1 + x2 + x3 + x4 == 0.9"], {"x1": 0.21, "x2": 0.21, "x3": 0.04, "x4": 0.44}, [2000, 400, 48, -436]
+    )
+    assert ridge["eigenvalues"] == pytest.approx([-20.043, 2.524, 46.867], abs=5e-4)
+    printed = [
+        ([0.209, 0.207, 0.048, 0.436], 0.010, 6.64),
+        ([0.205, 0.196, 0.080, 0.419], 0.048, 8.10),
+        ([0.920, -0.131, 0.168, -0.057], 0.940, 55.58),
+        ([0.216, 0.223, 0.000, 0.462], 0.048, 4.32),
+    ]
+    for entry, (x, radius, y) in zip(ridge["path"], printed, strict=True):
+        assert list(entry["coded"].values()) == pytest.approx(x, abs=5e-4)
+        assert sum(entry["coded"].values()) == pytest.approx(0.9)
+        assert entry["radius"] == pytest.approx(radius, abs=5e-4)
+        assert entry["predicted_response"] == pytest.approx(y, abs=5e-3)
+
+
+def test_three_restrictions_leave_one_direction_and_give_table_19_4() -> None:
+    """With x3 = 0.08 and x4 = 0.30 too, the ridge runs along x1 - x2 only: Table 19.4's two paths."""
+    ridge = solubility_ridge(
+        ["x1 + x2 + x3 + x4 = 0.9", "x3 = 0.08", "x4 = 0.30"],
+        {"x1": 0.26, "x2": 0.26, "x3": 0.08, "x4": 0.30},
+        [1000, 100, 57.5, 1.15, 0, -10, -750],
+    )
+    assert ridge["eigenvalues"] == pytest.approx([29.335], abs=5e-4)
+    (direction,) = ridge["basis"]
+    assert list(direction.values()) == pytest.approx([-0.707107, 0.707107, 0, 0], abs=1e-6)
+    responses = [entry["predicted_response"] for entry in ridge["path"]]
+    assert responses == pytest.approx([9.51, 10.51, 12.81, 8.39, 8.38, 8.45, 9.37], abs=5e-3)
+    for entry in ridge["path"]:
+        assert [entry["coded"]["x3"], entry["coded"]["x4"]] == pytest.approx([0.08, 0.30])
+
+
+@pytest.mark.parametrize("direction", ["maximize", "minimize"])
+def test_the_restricted_ridge_is_the_best_point_on_each_circle_in_the_restricted_plane(direction: str) -> None:
+    """At each radius from the focus, no point that keeps the restrictions predicts more (or less)."""
+    focus = np.array([0.203, 0.203, 0.08, 0.414])
+    rows = np.array([[1.0, 1, 1, 1], [0, 0, 1, 0]])
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    ridge = optimize_responses(
+        [fit],
+        method="ridge_analysis",
+        restrictions=["x1 + x2 + x3 + x4 == 0.9", "x3 == 0.08"],
+        focus=dict(zip(COMPONENTS, focus, strict=True)),
+        radii=[0.05, 0.2],
+        ridge_direction=direction,
+    )["ridge_analysis"]
+    b0, b, big_b = _extract_b_and_B(fit["coefficients"], COMPONENTS)
+    plane = scipy.linalg.null_space(rows).T  # built here, not from the result's basis
+    angles = np.linspace(0.0, 2 * np.pi, 20_001)
+    for entry in ridge["path"]:
+        point = np.array(list(entry["coded"].values()))
+        assert rows @ point == pytest.approx([0.9, 0.08])
+        assert np.linalg.norm(point - focus) == pytest.approx(entry["radius"])
+        circle = focus + entry["radius"] * np.column_stack([np.cos(angles), np.sin(angles)]) @ plane
+        values = b0 + circle @ b + np.einsum("ij,jk,ik->i", circle, big_b, circle)
+        best = values.max() if direction == "maximize" else values.min()
+        assert entry["predicted_response"] == pytest.approx(best, abs=1e-6)
+
+
+def test_the_default_path_goes_to_the_farthest_blend_that_keeps_the_restrictions() -> None:
+    """A Scheffe model's components are held to 0 or more: the path runs out to the farthest vertex of the simplex."""
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ridge = optimize_responses([fit], method="ridge_analysis", restrictions=["x1 + x2 + x3 + x4 == 0.9"])[
+            "ridge_analysis"
+        ]
+    # From the centroid 0.225 to a vertex such as (0.9, 0, 0, 0).
+    assert ridge["max_radius"] == pytest.approx(np.sqrt(0.675**2 + 3 * 0.225**2))
+    for entry in ridge["path"]:
+        settings = np.array(list(entry["coded"].values()))
+        assert settings.sum() == pytest.approx(0.9)
+        assert entry["inside_search_bounds"] == bool(np.all(settings >= -1e-9))
+    assert not ridge["path"][-1]["inside_search_bounds"] or ridge["path"][-1]["radius"] == ridge["max_radius"]
+
+
+def test_the_default_path_of_a_process_model_stays_in_the_box_that_keeps_the_restrictions() -> None:
+    """A + B = 1.8 in the cube from -1 to 1 is the segment from (0.8, 1) to (1, 0.8): 0.141 each side of its middle."""
+    ridge = optimize_responses([model("y", HOERL)], method="ridge_analysis", restrictions=["A + B == 1.8"])
+    path = ridge["ridge_analysis"]
+    assert path["focus"] == pytest.approx({"A": 0.9, "B": 0.9})
+    assert path["max_radius"] == pytest.approx(0.1 * np.sqrt(2))
+    assert all(entry["inside_search_bounds"] for entry in path["path"])
+
+
+def test_a_focus_off_the_restrictions_is_moved_onto_them_with_a_warning() -> None:
+    with pytest.warns(UserWarning, match="does not meet the restrictions"):
+        ridge = solubility_ridge(["x1 + x2 + x3 + x4 == 0.9"], {"x1": 0.25, "x2": 0.25}, [400])
+    assert sum(ridge["focus"].values()) == pytest.approx(0.9)
+    assert ridge["focus"] == pytest.approx({"x1": 0.35, "x2": 0.35, "x3": 0.1, "x4": 0.1})
+
+
+def test_without_a_focus_the_ridge_starts_at_the_restrictions_point_nearest_the_centre() -> None:
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ridge = optimize_responses(
+            [fit], method="ridge_analysis", restrictions=["x1 + x2 + x3 + x4 == 0.9"], multipliers=[float("inf")]
+        )["ridge_analysis"]
+    assert ridge["focus"] == pytest.approx(dict.fromkeys(COMPONENTS, 0.225))
+
+
+@pytest.mark.parametrize(
+    ("restrictions", "match"),
+    [
+        ("x1 + x2 + x3 + x4 == 0.9", "list of equalities"),
+        ([], "list of equalities"),
+        ([3], "an equality of at most"),
+        (["x1 + x2 + x3 + x4 <= 0.9"], "must be one equality"),
+        (["x1 + x2 == x3 == 0.5"], "must be one equality"),
+        (["x1 + x5 == 0.9"], "x5"),
+        (["x1 * x2 == 0.1"], "must be linear"),
+        (["x1 == 1e308 * 10"], "must be linear"),
+        (["x1 == 1" + "0" * 400], "must be linear"),
+        (["x1 - x1 == 0.1"], "no factor left"),
+        (["0 == 1"], "no factor left"),
+        (["x1 == 0.2", "x2 == 0.3", "x3 == 0.1", "x4 == 0.3"], "fix every factor"),
+        (["1e-12 * (x1 + x2 + x3 + x4) == 0", "x1 + x2 + x3 + x4 == 1"], "cannot all hold at once"),
+        (["x1 + == 0.9"], "not a valid expression"),
+        (["x1 + x2 + x3 + x4 == 0.9", "x1 + x2 + x3 + x4 == 1"], "cannot all hold at once"),
+    ],
+)
+def test_a_bad_restriction_is_refused(restrictions: object, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        solubility_ridge(restrictions, {}, [400])  # type: ignore[arg-type]
+
+
+def test_a_mixture_model_needs_restrictions_that_keep_the_total() -> None:
+    """A Scheffe model has no intercept: its ridge means something only along directions that keep the total."""
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    with pytest.raises(ValueError, match="give the ridge restrictions that hold the components' total"):
+        optimize_responses([fit], method="ridge_analysis")
+    with pytest.raises(ValueError, match="give the ridge restrictions that hold the components' total"):
+        optimize_responses([fit], method="ridge_analysis", restrictions=["x3 == 0.08"])
+
+
+def test_the_farthest_point_on_a_restriction_is_a_vertex_unless_there_are_too_many() -> None:
+    """A + B + C + D = 0 in [-1, 1]^4 reaches (1, 1, -1, -1), 2 from the centre; twenty factors have 20 * 2**19."""
+    assert _farthest_on_restrictions(np.ones((1, 4)), np.zeros(4), [(-1.0, 1.0)] * 4) == pytest.approx(2.0)
+    assert _farthest_on_restrictions(np.ones((1, 20)), np.zeros(20), [(-1.0, 1.0)] * 20) is None
+
+
+def test_restrictions_go_with_ridge_analysis_only() -> None:
+    with pytest.raises(ValueError, match="go with method='ridge_analysis'"):
+        optimize_responses([model("y", HOERL)], method="stationary_point", restrictions=["A + B == 0"])
+
+
+def test_a_restriction_on_a_process_model_traces_the_ridge_along_it() -> None:
+    """Hoerl's surface held to A = B: the ridge runs along the diagonal, and the multiplier is still Eq. (19.4)'s."""
+    ridge = optimize_responses(
+        [model("y", HOERL)], method="ridge_analysis", restrictions=["A - B == 0"], radii=[0.5, 1.0]
+    )["ridge_analysis"]
+    for entry in ridge["path"]:
+        assert entry["coded"]["A"] == pytest.approx(entry["coded"]["B"])
+        assert np.hypot(entry["coded"]["A"], entry["coded"]["B"]) == pytest.approx(entry["radius"])
+        # Along (1, 1) / sqrt(2) the surface is 80 + 0.3 t / sqrt(2) + 0.75 t^2: the larger end is t > 0.
+        assert entry["coded"]["A"] > 0

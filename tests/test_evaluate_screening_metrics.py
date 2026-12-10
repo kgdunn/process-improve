@@ -240,6 +240,13 @@ class TestScreeningPower:
         assert found["screening_power"] is None
         assert "numeric factors only" in found["notes"]["screening_power"]
 
+    def test_a_resolution_three_fraction_has_no_power_and_a_note_says_why(self) -> None:
+        runs = [(a, b, c, a * b, a * c) for c in (-1, 1) for b in (-1, 1) for a in (-1, 1)]  # 2^(5-2), D = AB, E = AC
+        found = evaluate_design(pd.DataFrame(runs, columns=list("ABCDE")), metric="screening_power")
+        assert all(h["average_power"] is None for h in found["screening_power"]["hypotheses"])
+        assert "use the power metric" in found["notes"]["screening_power"]
+        assert "screening_power" not in evaluate_design(_six_factor_dsd(), metric="screening_power").get("notes", {})
+
     def test_both_new_metrics_are_part_of_all(self) -> None:
         found = evaluate_design(_six_factor_dsd(), model="main_effects", metric="all", n_samples=200)
         assert found["screening_power"]["hypotheses"]

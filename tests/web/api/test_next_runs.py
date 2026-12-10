@@ -248,6 +248,28 @@ def test_a_study_followed_round_by_round_stops_at_its_confirmed_optimum(api):
     assert done["recommendation"]["does"] is None
 
 
+def test_results_no_quadratic_fits_call_for_runs_where_a_model_of_every_run_expects_most(api):
+    """A cubic in A and B on a face-centred design: the full quadratic misses the repeats; a Gaussian process leads."""
+    design = make(
+        api,
+        design_type="ccd",
+        factors=factors_named("A", "B"),
+        alpha="face_centered",
+        n_center_points=5,
+        response_info={"goal": "maximize"},
+    )
+    x = coded(run_sheet(design), design["spec"]["factors"])
+    a, b = x["A"].to_numpy(dtype=float), x["B"].to_numpy(dtype=float)
+    noise = np.random.default_rng(0).normal(0, 0.5, len(a))
+    y = (50 + 3 * a - 8 * a**2 + 6 * a**2 * b - 5 * b**2 + 6 * a * b**2 + noise).round(3).tolist()
+    called = api.ok("api_next_runs", {**held_of(design), "responses": y})["recommendation"]
+    assert called["action"] == "add_runs_by_expected_improvement"
+    assert called["does"] == "runs"
+    assert called["label"] == "Add these 3 runs"
+    grown = api.ok("api_add_runs", {**held_of(design), "responses": y, "kind": "recommended"})
+    assert grown["added"] == 3
+
+
 def test_the_worked_example_calls_for_a_new_study_further_along(api, held, simulated):
     called = api.ok("api_next_runs", {**held, "responses": simulated["responses"]})["recommendation"]
     assert called["action"] == "move_region"
