@@ -775,6 +775,16 @@ async function readRuns(file = null, title = "") {
 }
 
 /**
+ * Put the form for a table of runs on the page, with the words that go with it (data-runs). It is off the page for
+ * now, so that the page asks for one thing, a report: only "Get a second opinion" in Factorial, which opens the page
+ * at "#runs", shows it.
+ */
+function withRuns() {
+  if (location.hash !== "#runs") return;
+  for (const part of document.querySelectorAll("[data-runs]")) part.hidden = false;
+}
+
+/**
  * Take the run sheet Factorial left for this page (HANDED), once, and read it as a table that was pasted. Its rows
  * are in the order the app lists the runs to be made, so that box is ticked for the reader to untick.
  */
@@ -1225,4 +1235,5 @@ window.__review = { state, run, own, runs };
 
 start();
 openDoor();
+withRuns();
 takeHanded();
