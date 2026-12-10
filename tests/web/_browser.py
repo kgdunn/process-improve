@@ -180,12 +180,18 @@ RELEASE_TYPES = {
 
 
 def close(context: Any) -> None:  # noqa: ANN401 - a Playwright BrowserContext
-    """Close a context, letting go first of the requests its routes still hold.
+    """Close a context: its pages leave first, while its routes still answer, then the routes let go of what they hold.
+
+    A page that goes out of sight asks for what it needs then: the locker's last look, the build's manifest. Asked
+    once the routes were gone, such a request reached the test's own server, which has no such file, and the 404
+    in the console failed the test's teardown in some runs. A blank page asks for nothing.
 
     A route that fetches the answer it gives the page can still be waiting for it when the test ends. Closed under
     it, that fetch fails, and Playwright raises the failure from the next call made: the setup of the test that
     follows, which did nothing wrong.
     """
+    for page in context.pages:
+        page.goto("about:blank")
     for routed in (*context.pages, context):
         routed.unroute_all(behavior="ignoreErrors")
     context.close()
