@@ -34,9 +34,10 @@ const $ = (id) => document.getElementById(id);
 /**
  * What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls, and
  * which rows show their result (`view`): the ones the reader opened, the ones the reader closed, and `latest`, the
- * last call to end, which the page opens itself while the reader waits for the next.
+ * last call to end, which the page opens itself while the reader waits for the next. `table` says that what the
+ * reader gave is a table of runs, and not a report.
  */
-const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
+const state = { about: {}, code: null, examples: [], example: null, table: false, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
 
 /** No row shows its result: the table is another review's now. */
 const folded = () => ({ opened: new Set(), closed: new Set(), latest: null });
@@ -644,7 +645,7 @@ function showReport(text, written, shape = "") {
  * its text, or a table of runs, {name, kind: "table", text, shape}, as the rules read it.
  */
 function showOwn(given = own) {
-  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
+  Object.assign(state, { example: null, table: given.kind === "table", rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = given.name;
@@ -1227,7 +1228,7 @@ async function start() {
 }
 
 /** What is on show, in a word or two that hold nothing of a reader's report: the form, an example by its name, or a review of the reader's own. */
-const onShow = () => ($("shown").hidden ? "the form" : (state.example?.name ?? (own.kind === "table" ? "your table" : "your report")));
+const onShow = () => ($("shown").hidden ? "the form" : (state.example?.name ?? (state.table ? "your table" : "your report")));
 
 // Feedback, from the button in the page's top line and from the review's ninth section: what the page adds names
 // the build and what is on show, and no word of a report. The reader sees the list, and the screenshot, before Send.

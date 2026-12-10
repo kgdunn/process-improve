@@ -167,6 +167,15 @@ def finished(page: Any) -> None:  # noqa: ANN401
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
 
 
+def on_show(page: Any) -> list[str]:  # noqa: ANN401
+    """Return what Feedback, opened from the review's last section, lists as sent; the dialog is closed again."""
+    page.click("#say")
+    page.wait_for_function("document.querySelector('#feedback-sent').textContent.includes('Tab on show')")
+    listed = page.locator("#feedback-sent li").all_text_contents()
+    page.click("#feedback-dialog .sheet__head [data-close]")
+    return listed
+
+
 def ink(page: Any, token: str) -> str:  # noqa: ANN401
     """Return one of the page's colors as the browser computes it."""
     return page.evaluate(
@@ -923,6 +932,9 @@ def test_each_row_of_a_reader_s_own_review_says_why_its_calculation_is_made(page
     finished(page)
     assert reasons.all_inner_texts() == [why(call) for call in example["calls"]]
     assert "To check what" not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no word of them"
+    listed = on_show(page)
+    assert "Tab on show: Second opinion: your report" in listed, "feedback on the review says what it is of"
+    assert not any(word in " ".join(listed) for word in (example["review"]["title"], READER)), "and no more of it"
     page.click(f"#examples a[href='#{EXAMPLE}']")
     page.wait_for_function("document.querySelectorAll('#steps .steps__why').length === 0")  # a stored example has none
     page.wait_for_selector("#steps tr[data-state=ok]")
@@ -1860,6 +1872,7 @@ def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(p
     assert page.is_visible("#open-study"), "its runs open in Factorial"
     assert page.is_enabled("#review-runs"), "the form is on again"
     assert page.inner_text("#runs-own-said") == ""
+    assert "Tab on show: Second opinion: your table" in on_show(page), "feedback on it says what it is of"
 
 
 @pytest.mark.slow
