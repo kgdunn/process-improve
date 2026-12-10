@@ -6,12 +6,14 @@ The log has one line per request, written with the reader's address cut to its n
 
     pages      each page loaded in a browser: the app (Home), the concept map (Map), the pages
                of the design catalog (Catalog), the multivariate page, About, the list of what
-               Factorial does (Features), and any other page
+               Factorial does (Features), Second opinion (Opinion), and any other page
     readers    distinct networks and browsers among them: approximate, since one network can
                hold many readers and one reader can move between networks
     python     Python started in the app: its worker reads runtime.json, past every cache, as it
                starts
     previews   the link card fetched by a chat or a social site, to show a link to the app
+    codes      codes that Second opinion mailed: a reader gave an address to have a report reviewed
+    reviews    reviews that Second opinion began: how each ended is in the relay's journal
 
 Under the table it says how long Python took to start, from opening the app to Python ready, where the log
 can time it: when the browser downloaded the app's Python, on a reader's first visit and after a deploy. Each
@@ -78,10 +80,17 @@ PAGES = {
     "Multivariate": {"/mva/", "/mva/index.html"},
     "About": {"/technical-details-how-factorial-works.html", "/about.html"},
     "Features": {"/features.html"},
+    "Opinion": {"/review/", "/review/index.html"},
     "Other": set(),
 }
-#: What the report counts each day, in the order of its columns and of the file that keeps them.
-COLUMNS = (*PAGES, "Readers", "Python", "Previews")
+#: A reader's way through Second opinion, after its page: the steps of its relay that the log holds, each by the
+#: column that counts the times it was answered. With the page's column they say where readers leave: the page
+#: opened, a code asked for, a review begun. The log holds no body, so no address and no report.
+STEPS = {"/api/review/code": "Codes", "/api/review/start": "Reviews"}
+#: What the report counts each day, in the order of its columns and of the file that keeps them. Second opinion's
+#: three stand together, last, to be read left to right: its page, the codes, the reviews.
+FUNNEL = ("Opinion", *STEPS.values())
+COLUMNS = (*(name for name in PAGES if name not in FUNNEL), "Readers", "Python", "Previews", *FUNNEL)
 #: Python is started by the app's worker, which reads runtime.json past every cache as it starts. The app's own
 #: Python used to be fetched as bootstrap.py; a build now ships it in an archive kept for a year, which a returning
 #: browser does not ask for again. The page reads runtime.json too, for the copy it keeps for use without a network,
@@ -138,6 +147,7 @@ class Day:
     readers: set[tuple[str, str]] = field(default_factory=set)
     python: int = 0
     previews: int = 0
+    steps: Counter[str] = field(default_factory=Counter)
     #: Seconds from opening the app to Python ready, each start the log can time: a reader's first in the log read
     #: ("First visit"), and any later one ("Returning"), whose browser has Pyodide kept already. Not in the kept file.
     starts: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
@@ -147,8 +157,9 @@ class Day:
 
     def counts(self) -> dict[str, int]:
         """Return the day's counts, as the report's columns and the file that keeps them name them."""
-        pages = {name: self.pages[name] for name in PAGES}
-        return {**pages, "Readers": len(self.readers), "Python": self.python, "Previews": self.previews}
+        others = {"Readers": len(self.readers), "Python": self.python, "Previews": self.previews}
+        counted = {**self.pages, **self.steps, **others}
+        return {name: counted.get(name, 0) for name in COLUMNS}
 
 
 @dataclass
@@ -201,6 +212,14 @@ def page(path: str) -> str | None:
     return "Catalog" if path.startswith("/catalog/") else "Other"
 
 
+def step(entry: dict) -> str | None:
+    """Name the column a request to Second opinion's relay is counted in, or None: a step it answered a reader."""
+    request = entry["request"]
+    answered = request.get("method") == "POST" and entry.get("status") == 200
+    reader = not NOT_A_READER.search(header(request, "User-Agent"))
+    return STEPS.get(urlsplit(request.get("uri", "")).path) if answered and reader else None
+
+
 def lines(paths: Iterable[Path]) -> Iterator[str]:
     """Yield every line of the log files, the rolled ones gzipped."""
     for path in sorted(paths):
@@ -246,6 +265,8 @@ def tally(entries: Iterable[dict], since: datetime) -> tuple[dict[str, Day], Cou
     for entry in entries:
         when = datetime.fromtimestamp(entry.get("ts", 0), UTC)
         request = entry["request"]
+        if when >= since and (took := step(entry)):
+            days[when.strftime("%Y-%m-%d")].steps[took] += 1
         if when < since or request.get("method") != "GET" or entry.get("status") not in {200, 304}:
             continue
         day = days[when.strftime("%Y-%m-%d")]
@@ -450,7 +471,7 @@ def report(
         out.append(f"* The {by} so far, to {last}.")
     if len(rows) > 1:
         out += ["", f"Each page over the period, a bar a {by}:"]
-        for name in [*PAGES, "Readers"]:
+        for name in [*(name for name in COLUMNS if name in PAGES), "Readers"]:
             values = [
                 sum(c[name] for c in counts) / len(counts) if name == "Readers" else sum(c[name] for c in counts)
                 for counts in rows.values()
