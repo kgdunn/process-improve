@@ -406,6 +406,8 @@ HEAD = (
     "Day         Home  Map  Catalog  Multivariate  About  Features  Other  Readers  Python  Previews  Opinion  Codes"
     "  Reviews"
 )
+#: A row's last three columns, Second opinion's, on a day that nothing touched it.
+QUIET = "        0      0        0"
 
 
 def test_the_report_has_a_row_for_every_day_the_periods_totals_and_a_bar_a_day_for_each_page():
@@ -414,10 +416,10 @@ def test_the_report_has_a_row_for_every_day_the_periods_totals_and_a_bar_a_day_f
         "factori.al, 2026-10-10 to 2026-10-12 (UTC), a row a day",
         "",
         HEAD,
-        "2026-10-10     0    0        0             0      0         0      0        0       0         0        0      0        0",
-        "2026-10-11     1    0        0             0      0         0      0        1       1         0        0      0        0",
-        "2026-10-12     2    1        0             0      0         0      0        2       0         0        0      0        0",
-        "All            3    1        0             0      0         0      0      1.0       1         0        0      0        0",
+        "2026-10-10     0    0        0             0      0         0      0        0       0         0" + QUIET,
+        "2026-10-11     1    0        0             0      0         0      0        1       1         0" + QUIET,
+        "2026-10-12     2    1        0             0      0         0      0        2       0         0" + QUIET,
+        "All            3    1        0             0      0         0      0      1.0       1         0" + QUIET,
         "",
         "Readers are distinct networks and browsers in a day: approximate. Over several days, the average a day.",
         "",
@@ -504,9 +506,9 @@ def test_the_report_reads_the_kept_counts_for_the_days_the_log_no_longer_holds(t
     keeps["2026-10-11"] = {**dict.fromkeys(usage.COLUMNS, 0), "Home": 1, "Readers": 1, "Python": 1}
     lines = usage.report(days, keeps, referrers, date(2026, 10, 10), date(2026, 10, 12)).splitlines()
     assert lines[3:6] == [
-        "2026-10-10     9    4        0             0      0         0      0        5       0         0        0      0        0",
-        "2026-10-11     1    0        0             0      0         0      0        1       1         0        0      0        0",
-        "2026-10-12     2    1        0             0      0         0      0        2       0         0        0      0        0",
+        "2026-10-10     9    4        0             0      0         0      0        5       0         0" + QUIET,
+        "2026-10-11     1    0        0             0      0         0      0        1       1         0" + QUIET,
+        "2026-10-12     2    1        0             0      0         0      0        2       0         0" + QUIET,
     ]
 
 
