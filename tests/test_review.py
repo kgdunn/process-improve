@@ -178,6 +178,40 @@ def test_a_plan_with_findings_is_told_not_to_go_on(review: dict, state: str) -> 
     assert schema.rating(schema.Review.model_validate(review)) == "Do not go on as planned"
 
 
+def no_experiment(review: dict) -> dict:
+    """Return the review of a document that holds no experiment: it gives no number and no check applies."""
+    review.update(claims=[], conclusions=[], next_steps=[], findings=review["findings"][:1])
+    review["findings"][0].update(severity="limits_conclusion", evidence=[review["checks"][0]["id"]])
+    review["reading"].update(state="plan_only", factors=[], responses=[], design_stated=None, datasets=[])
+    for check in review["checks"]:
+        check.update(status="not_applicable", reason="The document describes no experiment.", evidence=[])
+    return review
+
+
+def test_a_document_with_no_experiment_is_told_so_and_not_that_its_plan_holds(review: dict, tmp_path: Path) -> None:
+    """A schedule or a letter has no plan to hold: one finding with limits once gave "The plan holds, with limits"."""
+    nothing = no_experiment(review)
+    assert problems(nothing, []) == [], "it calls no tool, and the checker takes it"
+    assert schema.rating(schema.Review.model_validate(nothing)) == "No designed experiment to review"
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("", encoding="utf-8")
+    html = render.page(json.dumps(nothing), trace, ROOT)
+    assert '<p class="eyebrow">Review of a document</p>' in html
+    assert '<p class="rating">No designed experiment to review</p>' in html
+
+
+@pytest.mark.parametrize("still", ["a number", "a check"])
+def test_a_review_that_checked_anything_keeps_the_headline_of_its_findings(review: dict, still: str) -> None:
+    """One number given, or one check that is not "not applicable", and there was an experiment to review."""
+    claim = review["claims"][0]
+    nothing = no_experiment(review)
+    if still == "a number":
+        nothing["claims"] = [claim | {"recomputed": None, "status": "not_checked", "cause": "data_not_printed"}]
+    else:
+        nothing["checks"][0]["status"] = "cannot_tell"
+    assert schema.rating(schema.Review.model_validate(nothing)) == "The plan holds, with limits"
+
+
 @pytest.mark.parametrize(
     ("written", "matches", "does_not"),
     [

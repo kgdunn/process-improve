@@ -173,15 +173,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /**
  * The line under the table: how far the calls have got, and once all have ended, how long they took together.
  * `recorded` is the date of calls that were made before, when the review was: the line then says so. `quit` says
- * the reader stopped the review: no step is waited for.
+ * the reader stopped the review, and `made` that the review is written: no step is waited for.
  */
-export function progress(rows, { known, recorded = null, quit = false }) {
+export function progress(rows, { known, recorded = null, quit = false, made = false }) {
   const done = rows.filter((each) => each.ms !== null);
   const running = rows.find((each) => each.state === "running");
   if (running) return `Step ${running.step}${known ? ` of ${rows.length}` : ""}: ${running.tool} is running.`;
   const stopped = rows.find((each) => each.state === "stopped");
   if (stopped) return `Step ${stopped.step}: ${stopped.tool} was stopped.`;
   if (quit && !rows.length) return "No step ran.";
+  if (made && !rows.length) return "No tool was run: the review needed no calculation.";
   if (!rows.length || done.length < rows.length) return known ? `${plural(rows.length, "step")} to run.` : "Waiting for the first step.";
   const total = done.reduce((sum, each) => sum + each.ms, 0);
   const apart = rows.filter((each) => each.state !== "ok");

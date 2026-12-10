@@ -1039,6 +1039,31 @@ def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whol
 
 
 @pytest.mark.slow
+def test_a_document_with_no_experiment_runs_no_tool_and_the_page_says_so(page, desk, example) -> None:
+    """A schedule has no plan to hold: the review calls no tool, and the page waits for no step once it is drawn."""
+    review = json.loads(json.dumps(example["review"])) | {"claims": [], "conclusions": [], "next_steps": []}
+    review["findings"] = [review["findings"][0] | {"severity": "limits_conclusion", "evidence": ["design_as_stated"]}]
+    review["reading"].update(state="plan_only", factors=[], responses=[], design_stated=None, datasets=[])
+    for check in review["checks"]:
+        check.update(status="not_applicable", reason="The document describes no experiment.", evidence=[])
+    desk.model.script += [desk.says(desk.use("check", review=review))]
+    shifts = "Line 2 fills product A on the early shift and product B on the late shift.\n\n" * 8
+    choose(page, f"# Shifts of next week\n\n{shifts}", "Shifts.md")
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_function("document.getElementById('status').textContent.includes('The review is ready')")
+
+    assert page.inner_text("#status").endswith("The review is ready: No designed experiment to review.")
+    assert page.text_content("#verdict") == "No designed experiment to review"
+    assert page.text_content("#progress") == "No tool was run: the review needed no calculation. Read the review."
+    assert page.evaluate(ROWS) == [], "no row was added"
+    assert page.frame_locator("#report").locator(".eyebrow").inner_text().lower() == "review of a document"
+    assert page.is_hidden("#open-study"), "there are no runs to open in Factorial"
+    steps = [(line["name"], line["outcome"]) for line in journal(desk) if "step" in line]
+    assert steps == [("check", "passed")]
+
+
+@pytest.mark.slow
 def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, monkeypatch) -> None:
     # One review at a time: the page that is loaded again is told there is no room, and its own review holds it.
     monkeypatch.setattr(pytest.importorskip("tests.deploy._relay").relay, "SESSIONS", 1)

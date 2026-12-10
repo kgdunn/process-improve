@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import link as factorial_link
 from . import reproduce
-from .schema import CHECKS, Computed, Review, Stated, check_review, load_trace, rating
+from .schema import CHECKS, NO_EXPERIMENT, Computed, Review, Stated, check_review, load_trace, rating
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -170,9 +170,11 @@ def verdict(r: Review) -> str:
         ("Design questions", len(r.checks), tally([c.status for c in r.checks])),
     ]
     cells = "".join(f'<div><dt>{a}</dt><dd>{b}</dd><dd class="sub">{c}</dd></div>' for a, b, c in counts)
+    headline = rating(r)
+    reviewed = "a document" if headline == NO_EXPERIMENT else "a designed experiment"
     return (
-        f'<section class="verdict"><p class="eyebrow">Review of a designed experiment</p><h1>{e(r.title)}</h1>'
-        f'<p class="rating">{e(rating(r))}</p><p class="lede">{e(r.summary)}</p>'
+        f'<section class="verdict"><p class="eyebrow">Review of {reviewed}</p><h1>{e(r.title)}</h1>'
+        f'<p class="rating">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
         f'<dl class="counts">{cells}</dl></section>'
     )
 

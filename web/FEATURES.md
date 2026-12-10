@@ -1397,7 +1397,9 @@ What a careful reader, or an organization, asks before using a tool.
     the first time it is called, and the status line says so. A review that its check refuses is
     corrected part by part, not written again whole, and the status line names the part. The
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
-    reproduces every number, and the record of the calls to keep. An address has one review a
+    reproduces every number, and the record of the calls to keep. A document with no designed
+    experiment in it, a production schedule for one, gets a short review headed "No designed
+    experiment to review": no tool is run, and the table of calculations says so. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick

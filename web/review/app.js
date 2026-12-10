@@ -255,11 +255,14 @@ function drawRows() {
   if (at) [...body.querySelectorAll(".steps__view")].find((view) => view.dataset.id === at)?.focus({ preventScroll: true });
 }
 
+/** The line under the table. Once the review is written no step is waited for, though it called no tool. */
+const sofar = () => progress(state.rows, { ...state, made: Boolean(state.report) });
+
 function draw() {
   following(() => {
     drawRows();
     $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded, quit: state.quit });
+    $("progress").textContent = sofar();
   });
 }
 
@@ -354,7 +357,7 @@ function ready(made, source) {
   const follows = watched();
   settle();
   showReview(made, source);
-  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+  $("progress").replaceChildren(sofar(), " ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
   status(`The review is ready: ${made.rating}.`, "ok");
   // once its frame is as tall as the review: the page is then long enough to bring the heading to the top
   if (follows) $("report").addEventListener("load", () => $("report-title").scrollIntoView(), { once: true });
