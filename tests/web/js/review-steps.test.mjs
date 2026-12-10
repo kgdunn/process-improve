@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ENDINGS, KINDS, SETTINGS_MOST, STATES, clock, day, elapsed, ended, planned, pretty, progress, recorded, settings, started, tokens } from "../../../web/review/steps.js";
+import { ENDINGS, KINDS, SETTINGS_MOST, STATES, WHY_MOST, clock, day, elapsed, ended, planned, pretty, progress, reason, recorded, settings, started, tokens } from "../../../web/review/steps.js";
 
 const ABOUT = { evaluate_design: "Scores a design", analyze_experiment: "Fits a model" };
 const CALLS = [
@@ -35,6 +35,17 @@ describe("the rows of the table", () => {
     rows = ended(rows, { id: "T1", outcome: "ok", seconds: 0.0424 });
     rows = started(rows, CALLS[1], ABOUT, AT);
     assert.deepEqual(rows.map((row) => [row.step, row.id, row.state]), [[1, "T1", "ok"], [2, "T2", "running"]]);
+  });
+
+  test("a call of a reader's own review says why it is made, on one line that a row has room for", () => {
+    const why = "To see whether 8 runs\n  can find an effect of 2 N.";
+    const [row] = started([], { ...CALLS[0], why }, ABOUT, AT);
+    assert.equal(row.why, "To see whether 8 runs can find an effect of 2 N.");
+    assert.equal(ended([row], { id: "T1", outcome: "ok", seconds: 0.04 })[0].why, row.why, "it stays when the call ends");
+    assert.deepEqual(planned(CALLS, ABOUT).map((each) => each.why), ["", ""], "a stored call has none");
+    for (const none of [undefined, null, 7, { why: "x" }, "", "   "]) assert.equal(reason(none), "");
+    const long = reason("word ".repeat(100));
+    assert.ok(long.length <= WHY_MOST && long.endsWith("…"), "a long one is cut, and says so");
   });
 
   test("a call that ends takes the trace's outcome and Python's time, in whole milliseconds", () => {

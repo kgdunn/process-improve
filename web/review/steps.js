@@ -75,7 +75,19 @@ function again(input = {}, before) {
 function row(call, step, about, rows) {
   const before = [...rows].reverse().find((each) => each.tool === call.tool);
   const said = before ? again(call.input, before) : { about: about[call.tool] ?? "", settings: settings(call.input) };
-  return { step, id: call.id, tool: call.tool, input: call.input, ...said, state: "waiting", started: null, ms: null };
+  return { step, id: call.id, tool: call.tool, input: call.input, ...said, why: reason(call.why), state: "waiting", started: null, ms: null };
+}
+
+/** The most characters of a call's reason that a row shows. */
+export const WHY_MOST = 240;
+
+/**
+ * Why a call is made, as the reviewer skill says it of a reader's own report: one line, cut where it is too long
+ * for a row. A stored call has none.
+ */
+export function reason(why) {
+  const line = typeof why === "string" ? why.replace(/\s+/g, " ").trim() : "";
+  return line.length > WHY_MOST ? `${line.slice(0, WHY_MOST - 1).trimEnd()}…` : line;
 }
 
 /** The rows of calls known before the first runs: all of them, waiting. */

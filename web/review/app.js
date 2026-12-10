@@ -20,7 +20,7 @@
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, QUIT, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
-import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, recorded, started, tokens } from "./steps.js";
+import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -158,6 +158,7 @@ function drawRow(row) {
   const tool = cell("steps__tool", "");
   tool.append(Object.assign(document.createElement("code"), { textContent: row.tool }));
   const about = cell("steps__about", row.about);
+  if (row.why) about.append(Object.assign(document.createElement("span"), { className: "steps__why", textContent: row.why }));
   if (row.settings) about.append(Object.assign(document.createElement("span"), { className: "steps__settings", textContent: row.settings }));
   const at = cell("steps__started", "", "Started");
   if (row.started) at.append(Object.assign(document.createElement("time"), { dateTime: row.started.toISOString(), textContent: clock(row.started) }));
@@ -623,7 +624,7 @@ async function sendCode() {
 async function answerHere({ name, input }) {
   try {
     if (name === "call") {
-      const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input };
+      const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input, why: input.why };
       state.rows = started(state.rows, each, state.about, new Date());
       draw();
       status("Running the calculation the reviewer skill asked for, on this device...");
@@ -672,7 +673,8 @@ const RUNNING = "second-opinion-running";
 
 /** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
 function remember(body) {
-  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, review: own.review, body };
+  const why = Object.fromEntries(state.rows.filter((row) => row.why).map((row) => [row.id, row.why]));
+  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, why, review: own.review, body };
   try {
     sessionStorage.setItem(RUNNING, JSON.stringify(held));
   } catch {
@@ -931,7 +933,8 @@ async function resume() {
   await alone(held.session, async () => {
     Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
     showOwn();
-    Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
+    const rows = recorded(held.calls, state.about).map((row) => ({ ...row, why: reason(held.why?.[row.id]) }));
+    Object.assign(state, { calls: held.calls, rows });
     draw();
     await carry({ session: held.session, case: held.case }, held.body);
   });

@@ -95,9 +95,14 @@ def smtp(box: Outbox) -> type:
     return SMTP
 
 
+#: Why a stand-in model says it makes a calculation, where a test gives no reason of its own.
+WHY = "To check a number that the report gives."
+
+
 def use(name: str, **given: object) -> dict:
-    """Return one call of a tool, as the model asks for it."""
+    """Return one call of a tool, as the model asks for it: a calculation with its reason, which the relay requires."""
     use.made = getattr(use, "made", 0) + 1
+    given = {"why": WHY} | given if name == "call" else given
     return {"type": "tool_use", "id": f"toolu_{use.made:04d}", "name": name, "input": given}
 
 

@@ -137,6 +137,8 @@ table.steps .steps__took { text-align: right; }
 table.steps .steps__step { width: 3ch; }
 table.steps .steps__started, table.steps .steps__state, table.steps .steps__tool { white-space: nowrap; }
 table.steps code { font-size: 0.9em; overflow-wrap: anywhere; }
+/* Why the reviewer skill makes a call, in its own words: under what the tool does, in the ink of the row. */
+.steps__why { display: block; margin-top: 2px; font-style: italic; overflow-wrap: anywhere; }
 .steps__settings { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 table.steps tbody tr { color: var(--fg); transition: color 0.2s ease, background-color 0.2s ease; }
 table.steps tbody tr[data-state="waiting"], table.steps tbody tr[data-state="stopped"] { color: var(--muted); }
