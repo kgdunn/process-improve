@@ -248,10 +248,12 @@ def test_a_factor_of_several_levels_is_kept_or_dropped_whole(api):
 
 
 def test_an_interaction_the_blocks_took_is_not_proposed_back(api):
-    """A 2^4 in four blocks gives C·D to the blocks. The fit leaves it out, and so does the search.
+    """A 2^4 in four blocks gives one two-factor interaction, B·C, to the blocks. The fit leaves it out, and so does
+    the search.
 
-    Searched as a candidate, C·D could not be told from the blocks, cost nothing to keep, and held C and D in the
-    model with it: the page proposed adding a term its own fit had just said the runs cannot estimate.
+    Searched as a candidate, that interaction could not be told from the blocks, cost nothing to keep, and held its
+    two factors in the model with it: the page proposed adding a term its own fit had just said the runs cannot
+    estimate.
     """
     factors = [{"name": name, "low": 0, "high": 10} for name in "ABCD"]
     spec = {"design_type": "full_factorial", "factors": factors, "n_blocks": 4, "n_center_points": 0}

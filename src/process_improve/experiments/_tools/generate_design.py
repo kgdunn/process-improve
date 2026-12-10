@@ -219,7 +219,7 @@ class GenerateDesignInput(BaseModel):
             "For design_type 'd_optimal': terms beyond model_type that may be active although the runs cannot "
             "estimate them all, for a Bayesian D-optimal design. A larger model type ('interactions' or "
             "'quadratic') or the terms by name, an interaction as 'A:B' and a square as 'A^2'. The budget must "
-            "cover the model_type terms only. Not with blocks, hard_to_change or mixture components."
+            "cover the model_type terms only. Not with hard_to_change or mixture components."
         ),
     )
     tau: float | None = Field(

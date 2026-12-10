@@ -17,8 +17,10 @@ Box and Draper (2007, section 18.5) build the designs below from such squares, a
 - four components: two pairs of mated 4 x 4 squares, one square of each pair in each block, and
   the common run in each, 18 runs (Table 18.16); one pair alone gives 10 runs for 11 parameters.
 
-The levels are free, and set how much the design tells about the Scheffé quadratic model, as
-the determinant of :math:`X'X` with the block coded -1 and +1, as Box and Draper code it.
+The levels and the common run are free, and set how much the design tells about the Scheffé
+quadratic model, as the determinant of :math:`X'X` with the block coded -1 and +1, as Box and
+Draper code it. Box and Draper take the centroid as the common run; for four components a pure
+component gives a larger determinant, which ``common_run="search"`` finds.
 
 Examples
 --------
@@ -63,7 +65,7 @@ from process_improve.experiments.designs_mixture_constrained import scheffe_matr
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 #: The squares of each block, one row a run, each letter the place of a level in ``levels``:
 #: Box and Draper's Tables 18.13 (three components) and 18.16 (four components).
@@ -118,34 +120,52 @@ def _log_determinant(levels: np.ndarray, common_run: np.ndarray) -> float:
     return float(np.linalg.slogdet(model.T @ model)[1])
 
 
-def _best_levels(q: int, common_run: np.ndarray) -> np.ndarray:
-    """Return the levels that make |X'X| largest: the best of a grid, then polished."""
+def _best_blend(q: int, score: Callable[[np.ndarray], float]) -> np.ndarray:
+    """Return the ``q`` proportions that make ``score`` largest: the best of a grid, then polished."""
     grid = (
         np.array([*point, _GRID - sum(point)]) / _GRID for point in itertools.product(range(_GRID + 1), repeat=q - 1)
     )
-    candidates = [levels for levels in grid if levels.min() >= 0]
-    values = np.array([_log_determinant(levels, common_run) for levels in candidates])
+    candidates = [blend for blend in grid if blend.min() >= 0]
+    values = np.array([score(blend) for blend in candidates])
     # Orderings of one set of levels often tie: take the first in order, so rounding does not choose.
-    tied = [tuple(levels) for levels, value in zip(candidates, values, strict=True) if value >= values.max() - _TOL]
+    tied = [tuple(blend) for blend, value in zip(candidates, values, strict=True) if value >= values.max() - _TOL]
     start = np.array(min(tied))
+    if values.max() == -math.inf:  # no blend of the grid fits the model: there is nothing to polish
+        return start
     polished = minimize(
-        lambda levels: -_log_determinant(levels, common_run),
+        lambda blend: -score(blend),
         start,
         method="SLSQP",
         bounds=[(0.0, 1.0)] * q,
-        constraints=({"type": "eq", "fun": lambda levels: levels.sum() - 1.0},),
+        constraints=({"type": "eq", "fun": lambda blend: blend.sum() - 1.0},),
         options={"ftol": 1e-14, "maxiter": 500},
     )
     # The optimum lies on the boundary, which SLSQP reaches only to within its tolerance.
-    levels = np.where(polished.x < _TOL, 0.0, np.clip(polished.x, 0.0, 1.0))
-    levels /= levels.sum()
-    return max((levels, start), key=lambda found: _log_determinant(found, common_run))
+    blend = np.where(polished.x < _TOL, 0.0, np.clip(polished.x, 0.0, 1.0))
+    blend /= blend.sum()
+    return max((blend, start), key=score)
+
+
+def _best_levels(q: int, common_run: np.ndarray) -> np.ndarray:
+    """Return the levels that make |X'X| largest with this common run."""
+    return _best_blend(q, lambda levels: _log_determinant(levels, common_run))
+
+
+def _best_pair(q: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the levels and the common run that make |X'X| largest together.
+
+    The common run is the best of the centroid and the pure components, with the levels searched
+    for each; the first of a tie is kept. For four components the centroid is not the best of them.
+    """
+    found = [(_best_levels(q, common), common) for common in (np.full(q, 1.0 / q), *np.eye(q))]
+    values = [_log_determinant(*pair) for pair in found]
+    return found[next(i for i, value in enumerate(values) if value >= max(values) - _TOL)]
 
 
 def orthogonal_mixture_blocks(
     n_components: int,
     levels: Sequence[float] | None = None,
-    common_run: Sequence[float] | None = None,
+    common_run: Sequence[float] | str | None = None,
     *,
     components: Sequence[str] | None = None,
 ) -> dict[str, Any]:
@@ -163,11 +183,15 @@ def orthogonal_mixture_blocks(
         The proportions :math:`(a, b, c)` or :math:`(a, b, c, d)`, adding to 1; each run of a
         square is one ordering of them. ``None`` searches for the levels that make
         :math:`|X'X|` largest.
-    common_run : sequence of float or None, default None
+    common_run : sequence of float, "search" or None, default None
         The blend run once in every block, adding to 1. ``None`` takes the centroid, as Box and
         Draper (2007, section 18.5) do: with the levels searched for three components, it makes
         :math:`|X'X|` largest. It need not otherwise: for four components, or with ``levels``
-        given, a pure component as the common run can give a larger :math:`|X'X|`.
+        given, a pure component as the common run can give a larger :math:`|X'X|`. ``"search"``
+        searches for the common run that makes :math:`|X'X|` largest with the ``levels`` given.
+        Without ``levels``, it takes the best of the centroid and the pure components as the
+        common run, with the levels searched for each: for four components a pure component, and
+        :math:`|X'X|` about 10% larger than at the centroid.
     components : sequence of str or None, default None
         The component names, ``x1``, ``x2``, ... when ``None``.
 
@@ -183,7 +207,8 @@ def orthogonal_mixture_blocks(
     ------
     ValueError
         If ``n_components`` is not 3 or 4, the ``levels`` or ``common_run`` are not proportions
-        adding to 1, or the ``components`` are not that many distinct names.
+        adding to 1, ``common_run`` is a string other than ``"search"``, or the ``components`` are
+        not that many distinct names.
 
     Warns
     -----
@@ -218,15 +243,24 @@ def orthogonal_mixture_blocks(
             f"components must be {q} distinct names, none of them {', '.join(RESERVED_COLUMN_NAMES)}; "
             f"got {components!r}."
         )
-    common = np.full(q, 1.0 / q) if common_run is None else _proportions(common_run, q, "common_run")
-    chosen = _best_levels(q, common) if levels is None else _proportions(levels, q, "levels")
+    if isinstance(common_run, str) and common_run != "search":
+        raise ValueError(f"common_run must be {q} proportions adding to 1, 'search' or None; got {common_run!r}.")
+    given = None if levels is None else _proportions(levels, q, "levels")
+    searching = isinstance(common_run, str)  # an array compared with a string would compare each element
+    if searching and given is None:
+        chosen, common = _best_pair(q)
+    elif searching:
+        chosen, common = given, _best_blend(q, lambda blend: _log_determinant(given, blend))
+    else:
+        common = np.full(q, 1.0 / q) if common_run is None else _proportions(common_run, q, "common_run")
+        chosen = _best_levels(q, common) if given is None else given
     x, blocks = _runs(chosen, common)
     log_determinant = _log_determinant(chosen, common)
     if log_determinant == -math.inf:
         warnings.warn(
             f"The levels {chosen.tolist()} and the common run {common.tolist()} leave the Scheffé quadratic "
-            "model with no unique fit: |X'X| is 0. Leave levels out to search for the best ones, or move the "
-            "common run.",
+            "model with no unique fit: |X'X| is 0. Leave levels out to search for the best ones"
+            + ("." if searching else ", or move the common run."),
             UserWarning,
             stacklevel=user_stacklevel(),
         )

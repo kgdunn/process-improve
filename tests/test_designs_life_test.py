@@ -499,6 +499,25 @@ def test_three_stresses(criterion: str) -> None:
     assert again["log_determinant"] == pytest.approx(result["log_determinant"], rel=1e-8)
 
 
+def test_the_fractions_of_three_stresses_are_found_before_the_iteration_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first choice of fractions is over 27 settings, whose sum is rounded beyond 1e-15 of 1."""
+    stresses = {**TWO, "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 85}}
+    test = life._life_test(stresses, {**TWO_PLANNING, "humidity": 0.03}, (3000, "weibull", 0.1), ranges=True)
+    iterations = []
+
+    def counted(*args: object, **kwargs: object) -> optimize.OptimizeResult:
+        result = optimize.minimize(*args, **kwargs)
+        if not iterations:
+            assert len(args[1]) == 27, "the first choice is over every setting of three stresses at 3 levels"  # type: ignore[arg-type]
+        iterations.append(result.nit)
+        return result
+
+    monkeypatch.setattr(life, "minimize", counted)
+    monkeypatch.setattr(life, "_polished", lambda _test, coded, fractions, _criterion: life._joined(coded, fractions))
+    life._best_fractions(test, "d_optimal")
+    assert 0 < iterations[0] < 100
+
+
 @pytest.mark.slow
 def test_two_stresses_lose_nothing_against_the_plan_on_one_line() -> None:
     """A plan on a line through the use conditions cannot estimate both stresses; the plan built matches it.

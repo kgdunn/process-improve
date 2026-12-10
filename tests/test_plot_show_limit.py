@@ -77,8 +77,9 @@ def test_an_opls_spe_plot_takes_the_full_count_only() -> None:
     for count in (2, -1):
         drawn = model.spe_plot(n_components=count, settings={"show_limit": False}).data[0].y
         assert np.array_equal(drawn, model.spe_.iloc[:, -1].to_numpy())
-    with pytest.raises(ValueError, match=r"one of the counts this model keeps, \[2\]; got 1\."):
-        model.spe_plot(n_components=1)
+    for count in (1, 3, -3):  # out of range too, the refusal names the count kept
+        with pytest.raises(ValueError, match=rf"one of the counts this model keeps, \[2\]; got {count}\."):
+            model.spe_plot(n_components=count)
 
 
 @pytest.mark.parametrize("count", [True, 1.0, -1.0])
@@ -92,8 +93,18 @@ def test_a_count_of_components_is_an_integer(plot: str, count: object) -> None:
 def test_an_adaptive_model_plots_only_the_count_it_keeps(plot: str) -> None:
     model = FITTED["AdaptivePCA"]()
     assert getattr(model, plot)(n_components=2).data
-    with pytest.raises(ValueError, match=r"one of the counts this model keeps, \[2\]; got 1\."):
-        getattr(model, plot)(n_components=1)
+    for count in (1, -2, 3, -3):  # out of range or not, the refusal names the count that can be asked (#1149)
+        with pytest.raises(ValueError, match=rf"one of the counts this model keeps, \[2\]; got {count}\."):
+            getattr(model, plot)(n_components=count)
+
+
+@pytest.mark.parametrize("name", ["AdaptivePCA", "AdaptivePLS"])
+def test_an_adaptive_t2_plot_draws_the_models_own_limit_from_the_rows_it_was_fitted_to(name: str) -> None:
+    """Its T2 holds the rows streamed since the fit: none just after it, 10 here, not the 30 the limit counts."""
+    fresh = AdaptivePCA(n_components=2).fit(X) if name == "AdaptivePCA" else AdaptivePLS(n_components=2).fit(X, Y)
+    for model in (fresh, FITTED[name]()):
+        drawn = model.t2_plot(judged_rows="new").layout.shapes[0].y0
+        assert drawn == pytest.approx(model.hotellings_t2_limit(judged_rows="new"))
 
 
 def test_a_t2_plot_without_its_limit_line_does_not_warn_about_that_limit() -> None:

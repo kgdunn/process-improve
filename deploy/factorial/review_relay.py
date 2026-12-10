@@ -5,16 +5,22 @@
 of process-improve compute, and they run in the reader's browser. This relay is the only part on the server. It
 holds what a browser cannot be given: the model's key, the limits, and the count of what a day has cost.
 
-Caddy passes it ``/api/review`` and the three paths under it (``factorial.caddy``), with the reader's address in
+Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), with the reader's address in
 ``X-Real-IP``. It listens on ``127.0.0.1:8792`` and answers one request per connection, in JSON::
 
     GET  /api/review         is it open, the most characters a report may hold, and the counts of the tools
     POST /api/review/code    {email}                             mail that address a six-digit code
     POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
+    POST /api/review/stop    {session, status}                   the browser stopped: end the review
+    POST /api/review/progress {session}                          what the model is writing now, for the page to say
 
-``start`` and ``turn`` answer ``{"calls": [...]}``, the calls the model asks the browser to make, or
-``{"done": ..., "said": ...}``, how the review ended. The model has three tools, named after the commands of
+``start`` answers the review's ``session`` and no call: the model is not asked yet. ``turn`` answers
+``{"calls": [...]}``, the calls the model asks the browser to make, or ``{"done": ..., "said": ...}``, how the
+review ended. So the browser's first turn holds no result, and a turn is the only request that waits for the
+model. That wait can last minutes, so the page asks ``progress`` meanwhile: it answers which tool's input the model
+is writing, how many characters so far, and which part of the review it has reached. Fixed words and counts, and
+no word the model wrote (``follow``). The model has three tools, named after the commands of
 ``python -m process_improve.review``: ``spec``, ``call`` and ``check``. A review is done when the browser's checker
 passes it; the browser then draws the page, the Python code and the link, with no word from the model.
 
@@ -50,12 +56,28 @@ A report's text, and the conversation about it, are held in memory while the rev
 ends, or after ``SESSION_SECONDS`` with no word from the browser: a kept case is all that stays. The model's
 provider receives them: the page says so.
 
+An answer can be lost on its way to the browser: a phone changes network or puts the browser to sleep, or a proxy
+between the two stops waiting for the model. So a turn may be given twice, and the relay answers the second as it
+answered the first: the model is asked once, and each call is counted once. While the model still answers, the
+second is told so (409), and the browser asks again. ``start`` may be given twice too, with the same code, until
+the review's first turn: with another report, the second takes the place of the first. A browser that was reloaded
+gives its last turn again, and so carries on. A turn, or a ``stop``, of a review that has ended is told how it ended.
+
+A mailbox whose review ended with no review that passed has it back: always, and its code with it, when the model
+never answered or the relay itself was stopped, and ``GIVEN_BACK_PER_MAILBOX`` times a day otherwise. A browser
+that gets no answer it can go on with says so (``stop``), and the relay ends the review at once. When the relay
+itself is stopped, it ends each review that runs.
+
+When ``REVIEW_ALERT_EMAIL`` is set, that address is mailed the journal's line of each review that ended with no
+review that passed: numbers and fixed words, as the journal holds them.
+
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
-``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS`` and
-``REVIEW_ONLY`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is a trial: the only addresses a report is taken
-from, each with ``TRIAL_PER_MAILBOX`` reviews a day. The SMTP password and the model's key are the credentials
-``smtp-password`` and ``model-key`` (``LoadCredential=`` in ``factorial-review.service``). It needs one package
-beyond the standard library, the model's own SDK, which ``setup.sh`` installs in ``/opt/factorial-review``.
+``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS``,
+``REVIEW_ONLY`` and ``REVIEW_ALERT_EMAIL`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is a trial: the only
+addresses a report is taken from, each with ``TRIAL_PER_MAILBOX`` reviews a day. The SMTP password and the model's
+key are the credentials ``smtp-password`` and ``model-key`` (``LoadCredential=`` in ``factorial-review.service``).
+It needs one package beyond the standard library, the model's own SDK, which ``setup.sh`` installs in
+``/opt/factorial-review``.
 """
 
 from __future__ import annotations
@@ -71,6 +93,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import smtplib
 import socket
 import ssl
@@ -130,6 +153,8 @@ MILLISECONDS = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
 #: How many reviews and codes a mailbox gets in a day (UTC), how many emails the relay sends in one, how many
 #: mailboxes a day's counts hold, and how many codes one network (a /24 of IPv4, a /48 of IPv6) may ask in an hour.
 PER_MAILBOX = 1
+#: How many times a day a mailbox has back a review that the model began, and that ended with none that passed.
+GIVEN_BACK_PER_MAILBOX = 2
 CODES_PER_MAILBOX = 3
 TRIAL_PER_MAILBOX = 20  # codes, and reviews, for an address a trial lists (REVIEW_ONLY)
 EMAILS_PER_DAY = 300
@@ -240,8 +265,34 @@ ENDS = {
     "calls": f"The review made more than {CALLS} calls.",
     "dollars": "The review reached the most that one review may cost.",
     "abandoned": "The browser stopped answering.",
+    "broke": "The browser got no answer that it could go on with.",
+    "restarted": "The review service was restarted while the review ran.",
 }
+WRONG_CODE = "that code is wrong, or it has ended: ask for a new one"
+#: What a turn, or a stop, is told of a review that does not run.
+GONE = "no review is running under that name: it ended, or it waited too long"
+QUIET = PATH + "/progress"  # a page asks it every few seconds while the model answers: its answers are not logged
+STILL = "the model is still answering this review's last turn"
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
+#: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
+ALERT_EMAIL = """\
+A review on {page} ended with no review that passed.
+
+    Review    {review}
+    Ended     {ended}: {said}
+    Report    {kind}, {characters} characters
+    Turns     {turns}
+    Calls     {calls}
+    Seconds   {seconds} (the model's answers, together)
+    Dollars   {dollars}
+    Kept      {kept}
+    Status    {status} (the HTTP status the browser was last given, when it says that it stopped)
+    Again     {given_back}
+
+The journal holds this line and one for each call (reviews.jsonl). Each request's line is in the relay's log:
+
+    journalctl -u factorial-review
+"""
 CLOSED = "Second opinion takes no more reports now: try again later"
 TRIAL = "Second opinion is not open yet: a few addresses are trying it"
 #: How a call of a tool ends (``process_improve.review.calls``), and how a check does.
@@ -325,16 +376,16 @@ class Mail:
     sender: str
 
 
-def send_code(mail: Mail, to: str, code: str, now: float) -> None:
-    """Email ``to`` its code, over STARTTLS: ``CODE_EMAIL``, and the code in the subject, where a phone shows it."""
+def send(mail: Mail, to: str, subject: str, words: str, now: float) -> None:
+    """Email ``to`` these words, over STARTTLS."""
     message = EmailMessage()
     message["From"] = Address(SENDER_NAME, addr_spec=mail.sender)
     message["To"] = Address(addr_spec=to)
-    message["Subject"] = f"{code} is your code for Second opinion"
+    message["Subject"] = subject
     message["Auto-Submitted"] = "auto-generated"  # RFC 3834: an auto-responder does not answer it
     message["Date"] = email.utils.formatdate(now, usegmt=True)
     message["Message-ID"] = email.utils.make_msgid(domain=mail.sender.rpartition("@")[2])
-    message.set_content(CODE_EMAIL.format(page=PAGE, code=code, minutes=CODE_SECONDS // 60))
+    message.set_content(words)
     try:
         with smtplib.SMTP(mail.host, mail.port, timeout=SMTP_SECONDS) as smtp:
             smtp.starttls(context=ssl.create_default_context())
@@ -343,6 +394,12 @@ def send_code(mail: Mail, to: str, code: str, now: float) -> None:
             smtp.send_message(message, from_addr=mail.sender, to_addrs=[to])
     except OSError as error:  # smtplib's errors, TLS's and the network's
         raise RefusedError(502, "the email could not be sent: try again in a minute", type(error).__name__) from error
+
+
+def send_code(mail: Mail, to: str, code: str, now: float) -> None:
+    """Email ``to`` its code: ``CODE_EMAIL``, and the code in the subject, where a phone shows it."""
+    words = CODE_EMAIL.format(page=PAGE, code=code, minutes=CODE_SECONDS // 60)
+    send(mail, to, f"{code} is your code for Second opinion", words, now)
 
 
 # --------------------------------------------------------------------------- what a day has cost
@@ -361,12 +418,12 @@ class Ledger:
             secret.write_bytes(secrets.token_bytes(32))
         self.key = secret.read_bytes()
         self.day, self.dollars, self.emails = day(clock()), 0.0, 0
-        self.counts: dict[str, dict[str, int]] = {"codes": {}, "reviews": {}}
+        self.counts: dict[str, dict[str, int]] = {"codes": {}, "reviews": {}, "given_back": {}}
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):  # no file yet, or one cut short
             kept = json.loads(self.file.read_text(encoding="utf-8"))
             if kept["day"] == self.day:
                 self.dollars, self.emails = float(kept["dollars"]), int(kept["emails"])
-                self.counts = {name: dict(kept[name]) for name in self.counts}
+                self.counts = {name: dict(kept.get(name, {})) for name in self.counts}  # an older file holds fewer
 
     def box(self, to: str) -> str:
         """Return the keyed hash a mailbox is counted under."""
@@ -415,12 +472,39 @@ class Ledger:
             self.save()
             return None
 
-    def give_back(self, box: str) -> None:
-        """Give a mailbox its review back: the model never began it."""
+    def mail(self) -> bool:
+        """Count one email that is not a code, and say whether the day had room for it."""
         with self.lock:
             self.today()
-            self.counts["reviews"][box] = max(self.counts["reviews"].get(box, 0) - 1, 0)
+            if self.emails >= EMAILS_PER_DAY:
+                return False
+            self.emails += 1
             self.save()
+            return True
+
+    def give_back(self, box: str, counted: str, *, free: bool) -> bool:
+        """Give a mailbox back a review that ended with none that passed, and say whether it has it back.
+
+        ``free`` says the mailbox did nothing to lose it: the model never answered, or the relay itself was
+        stopped. It is given back always, and with it the code it began with: a model that is down for some
+        minutes would otherwise use up the day's codes. One the model began is given back
+        ``GIVEN_BACK_PER_MAILBOX`` times a day, so no mailbox can spend the day's budget alone. ``counted`` is the
+        day the review was counted on: on a later day the mailbox's counts are new ones, and nothing is taken
+        off them.
+        """
+        with self.lock:
+            self.today()
+            if counted != self.day:
+                return True
+            had = self.counts["given_back"].get(box, 0)
+            if not free and had >= GIVEN_BACK_PER_MAILBOX:
+                return False
+            for name in ("reviews", "codes") if free else ("reviews",):
+                self.counts[name][box] = max(self.counts[name].get(box, 0) - 1, 0)
+            if not free:
+                self.counts["given_back"][box] = had + 1
+            self.save()
+            return True
 
 
 # --------------------------------------------------------------------------- one review
@@ -446,6 +530,17 @@ class Session:
     busy: threading.Lock = field(default_factory=threading.Lock)
     document: str = ""  # the report's text, held to the end only when the reader lets the review be kept as a case
     trace: list[Any] = field(default_factory=list)  # that case's calls, each as the browser recorded it
+    box: str = ""  # the mailbox's keyed hash: the one that has the review back when it ends with none
+    code: str = ""  # the code it began with, until its first turn: ``start`` may be given again with it
+    sent: str = ""  # what ``start`` was asked (``asked``): given again, it is the same review only if this is the same
+    day: str = ""  # the day its mailbox was counted one review for it
+    parts: tuple[str, ...] = ()  # a review's parts, in the order its structure gives them
+    writing: dict[str, Any] | None = None  # what the model is writing, while it is asked (``follow``)
+
+
+def asked(kind: str, words: str, keep: bool) -> str:
+    """Return what tells one request to start a review from another: a hash of the report and of what to do with it."""
+    return hashlib.sha256(json.dumps([kind, words, keep]).encode()).hexdigest()
 
 
 def cost(usage: Any) -> tuple[Counter[str], float]:  # noqa: ANN401 - the SDK's own count of an answer's tokens
@@ -464,6 +559,39 @@ def fault(block: Any) -> str | None:  # noqa: ANN401 - a tool call as the SDK gi
         return f"The input must be an object that holds exactly: {', '.join(shape)}."
     wrong = [key for key, kind in shape.items() if not isinstance(given[key], kind)]
     return f"In the input, {wrong[0]} must be {JSON_TYPE[shape[wrong[0]]]}." if wrong else None
+
+
+#: What an answer's events add to, by their kind: the model's words, its thoughts, or the input of a tool.
+GROWS = {"text": "text", "thinking": "thinking", "input_json": "partial_json"}
+#: What ``progress`` says before the model has written anything of an answer.
+BLANK: dict[str, Any] = {"writing": "", "characters": 0, "tool": "", "part": "", "reached": 0}
+
+
+def follow(session: Session, event: Any) -> None:  # noqa: ANN401 - an event of the SDK's stream
+    """Note what the model is writing, for ``progress``: fixed words and counts, and no word that it wrote.
+
+    ``writing`` is the relay's tool whose input it writes (``spec``, ``call`` or ``check``), or ``text`` or
+    ``thinking``. ``tool`` is the package's tool that input names, once it is one the build listed. ``part`` is the
+    last part of a review that the input holds, and ``reached`` how many parts it holds. The SDK reads an input
+    that is not whole yet, and leaves out a text that has not ended: a part that is one text is counted when it ends.
+    """
+    now = session.writing
+    if now is None:
+        return
+    if event.type == "content_block_start":
+        block = event.content_block
+        kind = block.name if block.type == "tool_use" else block.type
+        known = kind in SHAPES or kind in GROWS
+        session.writing = BLANK | {"writing": kind if known else "", "characters": now["characters"]}
+    elif event.type in GROWS:
+        now["characters"] += len(getattr(event, GROWS[event.type]))
+        given = event.snapshot if now["writing"] in SHAPES else None  # of a tool the relay has: its input so far
+        tool, review = (given.get("tool"), given.get("review")) if isinstance(given, dict) else (None, None)
+        if isinstance(tool, str) and tool in session.tools:
+            now["tool"] = tool
+        reached = [key for key in review if key in session.parts] if isinstance(review, dict) else []
+        if reached:
+            now["part"], now["reached"] = reached[-1], len(reached)
 
 
 def tally(review: object, words: Mapping[str, list[str]]) -> dict[str, Any]:
@@ -595,10 +723,12 @@ class Relay(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
-        steps = {"code": self.server.code, "start": self.server.start, "turn": self.server.turn}
+        server = self.server
+        steps = {"code": server.code, "start": server.start, "turn": server.turn, "stop": server.stop}
+        steps["progress"] = server.progress
         step = steps.get(self.path.removeprefix(PATH + "/")) if self.path.startswith(PATH + "/") else None
         if step is None:
-            self.reply(404, f"only {PATH} and its code, start and turn are answered here")
+            self.reply(404, f"only {PATH} and its {', '.join(steps)} are answered here")
         elif not self.server.slots.acquire(blocking=False):
             self.reply(503, "the relay is busy: try again in a minute")
         else:
@@ -657,7 +787,8 @@ class Relay(http.server.BaseHTTPRequestHandler):
         """
         answer = {"ok": True, **(sent or {})} if refusal is None else {"ok": False, "error": refusal}
         data = json.dumps(answer).encode()
-        log(f"{status} {refusal or self.path}" + (f" ({cause})" if cause else ""))
+        if refusal is not None or self.path != QUIET:
+            log(f"{status} {refusal or self.path}" + (f" ({cause})" if cause else ""))
         with contextlib.suppress(OSError):  # the client left: nobody to tell
             self.connection.settimeout(REPLY_SECONDS)
             self.send_response(status)
@@ -689,9 +820,11 @@ class Server(http.server.ThreadingHTTPServer):
         origin: str = ORIGIN,
         only: Iterable[str] = (),
         clock: Callable[[], float] = time.time,
+        alert: str = "",
     ) -> None:
         super().__init__(where, Relay)
         self.mail, self.model, self.budget = mail, model, budget
+        self.alert = alert  # the address that is mailed each review that ended with no review; "" for none
         self.only = frozenset(map(mailbox, only))  # a trial: the only mailboxes that reviews are taken from
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
@@ -703,6 +836,10 @@ class Server(http.server.ThreadingHTTPServer):
         self.asked: dict[str, list[float]] = {}  # when each network asked for a code, within the hour
         self.codes: dict[str, tuple[str, float, int]] = {}  # each mailbox's code, when it ends, the tries left
         self.sessions: dict[str, Session] = {}  # each review that runs, by the token its browser holds
+        # What each review's browser was told last: the calls it had answered, the answer, and when. An answer can
+        # be lost on its way, and the browser then gives the turn again. Of a review that ended it holds how it
+        # ended, in fixed words, and nothing else.
+        self.told: dict[str, tuple[frozenset[str], dict[str, Any], float]] = {}
         self.counts: tuple[str, dict[str, Any] | None] = ("", None)  # the day the journal was counted, and its counts
 
     # ----- the steps
@@ -710,8 +847,10 @@ class Server(http.server.ThreadingHTTPServer):
         """Say whether a review can start now: the build's brief is there, and today's budget has room for one more.
 
         Each review that runs holds back what it may still cost. So a review is never stopped for the day's
-        budget, and a day goes over it by less than one review.
+        budget, and a day goes over it by less than one review. A review whose browser went silent is ended
+        first: it holds a place, and the page asks this before it lets anyone start.
         """
+        self.drop_idle()
         with self.lock:
             running = len(self.sessions)
             held = sum(max(REVIEW_DOLLARS - session.dollars, 0) for session in self.sessions.values())
@@ -744,7 +883,12 @@ class Server(http.server.ThreadingHTTPServer):
         return {"minutes": CODE_SECONDS // 60}
 
     def start(self, data: object, _: str) -> dict[str, Any]:
-        """Begin a review: the code proves the address, the mailbox has today's review left, and the model reads."""
+        """Begin a review: the code proves the address, and the mailbox has today's review left.
+
+        The model is not asked here. The answer holds the review's ``session`` and no call, and the browser's first
+        turn, which holds no result, asks the model. So this answer goes at once, and only a turn waits for the
+        model: a turn can be given again, and a browser that never had this answer would hold no session to give.
+        """
         to, code, document, keep = fields(data, "email", "code", "document", "keep")
         kind, words = fields(document, "kind", "text")
         if kind not in KINDS:
@@ -754,53 +898,94 @@ class Server(http.server.ThreadingHTTPServer):
         words = text(words, "report", CHARACTERS)
         to = address(to)
         most, box = self.most(to), self.ledger.box(to)
-        held = self.enter(box, code)
-        token = secrets.token_urlsafe(32)
-        try:
-            return {"session": token, **self.begin(token, box, most["reviews"], kind, words, keep)}
-        except RefusedError:  # no review began: the code is good for the next try
+        waits = self.begun(box, code)
+        if waits is None:
+            held = self.enter(box, code)
+            try:
+                return self.begin(secrets.token_urlsafe(32), box, most["reviews"], kind, words, keep, held[0])
+            except RefusedError:  # no review began: the code is good for the next try
+                with self.lock:
+                    self.codes.setdefault(box, held)
+                raise
+        token, session = waits
+        if session.sent != asked(kind, words, keep):
+            # The answer of ``start`` was lost, and the reader then chose another report, or changed whether it is
+            # kept. The review that waits has had no turn: the one asked for now takes its place.
+            fresh = self.made(box, session.code, kind, words, keep)
+            fresh.day = session.day
             with self.lock:
-                self.sessions.pop(token, None)
-                self.codes.setdefault(box, held)
-            raise
+                if self.sessions.get(token) is not session:
+                    raise RefusedError(403, WRONG_CODE)
+                self.sessions[token] = session = fresh
+        return self.first(token, session)
 
-    def begin(self, token: str, box: str, most: int, kind: str, words: str, keep: bool = False) -> dict[str, Any]:
-        """Count the review for its mailbox, which has ``most`` a day, and ask the model for its first answer.
+    def begin(
+        self, token: str, box: str, most: int, kind: str, words: str, keep: bool = False, code: str = ""
+    ) -> dict[str, Any]:
+        """Count the review for its mailbox, which has ``most`` a day, and hold it for the browser's first turn.
 
         With ``keep``, and room for one more case, the review is kept as a case when it ends, however it ends: the
         answer then gives its name as ``case``.
         """
-        self.drop_idle()
         if not self.open():
             raise RefusedError(503, CLOSED)
-        with self.lock:
-            keep = keep and self.held < CASES_BYTES
-        session = self.session(kind, words, keep)
+        session = self.made(box, code, kind, words, keep)
+        session.day = day(self.clock())
         refused = self.ledger.count("reviews", box, most)
         if refused:
             raise RefusedError(429, refused)
         with self.lock:
             self.sessions[token] = session
-        try:
-            with session.busy:
-                return self.advance(token, session, []) | ({"case": session.name} if keep else {})
-        except RefusedError:  # the model did not answer: the mailbox has its review still
-            self.ledger.give_back(box)
-            raise
+        return self.first(token, session)
+
+    def made(self, box: str, code: str, kind: str, words: str, keep: bool) -> Session:
+        """Make the review of a mailbox's report, which ``code`` begins; it is kept as a case only if there is room."""
+        with self.lock:
+            room = self.held < CASES_BYTES
+        session = self.session(kind, words, keep and room)
+        session.box, session.code, session.sent = box, code, asked(kind, words, keep)
+        return session
+
+    @staticmethod
+    def first(token: str, session: Session) -> dict[str, Any]:
+        """Return what ``start`` answers: the review's session, no call yet, and its case's name when it is kept."""
+        return {"session": token, "calls": []} | ({"case": session.name} if session.document else {})
+
+    def begun(self, box: str, code: object) -> tuple[str, Session] | None:
+        """Return a mailbox's review that has had no turn yet, under its name, if ``code`` began that review.
+
+        The answer of ``start`` can be lost on its way, as a turn's can: the browser then gives ``start`` again. The
+        code is good for that until the first turn, and a wrong one ends it: nobody tries a second.
+        """
+        with self.lock:
+            waiting = [(token, each) for token, each in self.sessions.items() if each.box == box and each.code]
+            for token, each in waiting:
+                if isinstance(code, str) and hmac.compare_digest(code.encode(), each.code.encode()):
+                    return token, each
+            for _, each in waiting:
+                each.code = ""
+        return None
 
     def turn(self, data: object, _: str) -> dict[str, Any]:
         """Give the model what the browser's calls gave, and answer what it asks next.
 
-        A turn the model did not answer (502) changed nothing: the browser gives the same turn again.
+        A turn the model did not answer (502) changed nothing: the browser gives the same turn again. So it does
+        when the answer did not reach it, and it is then told what it was told before.
         """
         token, results = fields(data, "session", "results")
-        with self.lock:
-            session = self.sessions.get(token) if isinstance(token, str) else None
+        ids = frozenset(results) if isinstance(results, dict) else None
+        session, said = self.heard(token, ids)
+        if said is not None:
+            return said
         if session is None:
-            raise RefusedError(404, "no review is running under that name: it ended, or it waited too long")
+            raise RefusedError(404, GONE)
+        session.code = ""  # the browser has the answer of ``start``: the code has done its work
         if not session.busy.acquire(blocking=False):
-            raise RefusedError(409, "the model is still answering this review's last turn")
+            raise RefusedError(409, STILL)
         try:
+            said = self.heard(token, ids)[1]  # the same turn, answered while this one waited to be taken
+            if said is not None:
+                return said
             if session.owed and not session.pending:
                 # The model has this turn's results: it then asked for a call that did not fit its tool, and
                 # did not answer when told so. The browser gives the turn again, as after any answer that
@@ -812,15 +997,66 @@ class Server(http.server.ThreadingHTTPServer):
             passed = [block for block in session.pending if block.name == "check" and given[block.id]["passed"]]
             if passed:
                 self.record(session, given)
-                return self.end(token, session, "passed", passed[-1].input["review"])
-            answers = [
-                {"type": "tool_result", "tool_use_id": block.id, "content": given[block.id]["output"]}
-                | ({"is_error": True} if given[block.id]["error"] else {})
-                for block in session.pending
-            ]
-            return self.advance(token, session, answers, given)
+                said = self.end(token, session, "passed", passed[-1].input["review"])
+            else:
+                answers = [
+                    {"type": "tool_result", "tool_use_id": block.id, "content": given[block.id]["output"]}
+                    | ({"is_error": True} if given[block.id]["error"] else {})
+                    for block in session.pending
+                ]
+                said = self.advance(token, session, answers, given)
+            with self.lock:
+                if token in self.sessions:  # of a review that ended, ``end`` keeps how
+                    self.told[token] = (ids, said, self.clock())
+            return said
         finally:
             session.busy.release()
+
+    def heard(self, token: object, ids: frozenset[str] | None) -> tuple[Session | None, dict[str, Any] | None]:
+        """Return the review of that name, if it runs, and what a turn with the results ``ids`` is told again.
+
+        That is the answer the same turn had before. Of a review that has ended, any turn is told how it ended,
+        and so is a ``stop`` (``ids`` is then None).
+        """
+        with self.lock:
+            session = self.sessions.get(token) if isinstance(token, str) else None
+            told = self.told.get(token) if isinstance(token, str) else None
+        again = told is not None and (told[0] is None or (ids is not None and ids == told[0]))
+        return session, told[1] if again else None
+
+    def stop(self, data: object, _: str) -> dict[str, Any]:
+        """End a review whose browser stopped: it got no answer that it could go on with.
+
+        ``status`` is the HTTP status the browser was last given, or 0 for none: a number, so the journal holds no
+        word of a browser's. The review's place is free at once, the maintainer is told, and the answer says, as
+        ``again``, whether the mailbox has its review back. Without this the review would hold its place until the
+        browser had been silent for ``SESSION_SECONDS``.
+        """
+        token, status = fields(data, "session", "status")
+        if isinstance(status, bool) or not isinstance(status, int) or not 0 <= status <= 599:
+            raise RefusedError(400, "status is the HTTP status the browser was last given, or 0 for none")
+        session, said = self.heard(token, None)
+        if session is None and said is not None:  # the relay ended it first: the browser hears how
+            return said
+        if session is None:
+            raise RefusedError(404, GONE)
+        if not session.busy.acquire(blocking=False):  # never released: the review is over
+            raise RefusedError(409, STILL)
+        return self.end(token, session, "broke", status=status)
+
+    def progress(self, data: object, _: str) -> dict[str, Any]:
+        """Say what the model is writing for a review now (``follow``), or None while it is not asked.
+
+        The page asks while it waits for a turn, to say more than that it waits. So this waits for nothing, and
+        leaves the review as it is: a page that only asks this is as silent as one that asks nothing.
+        """
+        (token,) = fields(data, "session")
+        with self.lock:
+            session = self.sessions.get(token) if isinstance(token, str) else None
+        if session is None:
+            raise RefusedError(404, GONE)
+        writing = session.writing
+        return {"progress": writing and writing | {"parts": len(session.parts)}}
 
     # ----- their parts
     def most(self, to: str) -> dict[str, int]:
@@ -833,7 +1069,7 @@ class Server(http.server.ThreadingHTTPServer):
 
     def enter(self, box: str, code: object) -> tuple[str, float, int]:
         """Take a mailbox's code out, if ``code`` is the one it was sent; a wrong one costs it a try."""
-        refused = RefusedError(403, "that code is wrong, or it has ended: ask for a new one")
+        refused = RefusedError(403, WRONG_CODE)
         with self.lock:
             held = self.codes.get(box)
             if held is None or held[1] <= self.clock():
@@ -857,6 +1093,7 @@ class Server(http.server.ThreadingHTTPServer):
             prompt = f"{PREAMBLE}\n{brief['instructions']}\n## The tools\n\n{listed}\n\n## What `schema` prints\n\n"
             prompt += f"{structure}\n"
             tools, fixed = frozenset(brief["tools"]), {name: list(each) for name, each in brief["words"].items()}
+            parts = tuple(brief["structure"].get("properties", ()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             reason = "the reviewer's instructions are not on the server"
             raise RefusedError(503, reason, type(error).__name__) from error
@@ -864,7 +1101,8 @@ class Server(http.server.ThreadingHTTPServer):
         system = [{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}]
         first = DOCUMENT.format(kind=kind, mark=secrets.token_hex(8), text=words)
         asks = [{"role": "user", "content": first}]
-        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=words if keep else "")
+        kept = words if keep else ""
+        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=kept, parts=parts)
 
     def advance(
         self, token: str, session: Session, answers: list[Any], given: dict[str, dict[str, Any]] | None = None
@@ -900,6 +1138,7 @@ class Server(http.server.ThreadingHTTPServer):
         """Ask the model for its next answer, and count what it cost. Nothing of a failed ask is kept."""
         messages = [*session.messages, *([{"role": "user", "content": answers}] if answers else [])]
         began = time.monotonic()
+        session.writing = dict(BLANK)
         try:
             with self.model.messages.stream(
                 model=MODEL,
@@ -909,10 +1148,15 @@ class Server(http.server.ThreadingHTTPServer):
                 messages=messages,
                 cache_control={"type": "ephemeral"},  # the conversation so far is read from the cache at each turn
             ) as stream:
+                for event in stream:
+                    with contextlib.suppress(Exception):  # what the page says of the wait never ends a review
+                        follow(session, event)
                 message = stream.get_final_message()
         except (anthropic.APIError, ValueError) as error:  # ValueError: a tool's input that is not JSON at all
             reason = "the language model did not answer: try again in a minute"
             raise RefusedError(502, reason, type(error).__name__) from error
+        finally:
+            session.writing = None
         tokens, dollars = cost(message.usage)
         self.ledger.spend(dollars)
         session.messages = [*messages, {"role": "assistant", "content": message.content}]  # whole: its thinking too
@@ -934,19 +1178,60 @@ class Server(http.server.ThreadingHTTPServer):
                 session.trace.append(made["record"])
         session.pending = []
 
-    def end(self, token: str, session: Session, how: str, review: object = None) -> dict[str, Any]:
+    def end(
+        self, token: str, session: Session, how: str, review: object = None, status: int | None = None
+    ) -> dict[str, Any]:
         """End a review: forget its conversation, write its line of the journal, and keep its case if it has one.
 
-        ``review`` is the review that passed its check, which the journal counts by its fixed words.
+        ``review`` is the review that passed its check, which the journal counts by its fixed words. ``status`` is
+        what a browser that stopped was last given. A review that ended with no review that passed is given back
+        to its mailbox, if the mailbox may have it (``Ledger.give_back``): the answer then holds ``again``. A
+        review ends once: one that has ended already is left as it ended.
         """
         with self.lock:
-            self.sessions.pop(token, None)
+            ended = self.sessions.pop(token, None) is None
+        if ended:
+            return {"done": how, "said": ENDS[how]}
+        free = session.turns == 0 or how == "restarted"
+        back = how != "passed" and self.ledger.give_back(session.box, session.day, free=free)
+        said = {"done": how, "said": ENDS[how]} | ({"again": True} if back else {})
+        with self.lock:
+            # In place of the calls the model last asked for: a browser that comes back is told how it ended.
+            self.told[token] = (None, said, self.clock())
         line = {"review": session.name, "ended": how, "day": day(self.clock()), "model": MODEL, "kind": session.kind}
         line |= {"characters": session.characters, "turns": session.turns, "calls": session.calls}
         line |= {"seconds": round(session.seconds, 1), "dollars": round(session.dollars, 4)}
         line |= {"tokens": dict(session.tokens)} | ({} if review is None else tally(review, session.words))
-        self.write(line | {"kept": bool(session.document) and self.keep(session, line, review)})
-        return {"done": how, "said": ENDS[how]}
+        line |= {"given_back": back} | ({} if status is None else {"status": status})
+        line |= {"kept": bool(session.document) and self.keep(session, line, review)}
+        self.write(line)
+        if how != "passed" and self.alert:
+            # In a thread of its own: the browser does not wait for the mail server. Not a daemon: a relay that is
+            # stopping sends the email of each review it ends before it goes.
+            threading.Thread(target=self.tell, args=(line,)).start()
+        return said
+
+    def leave(self) -> None:
+        """End each review that runs, as the relay stops: its line is written, and its mailbox has it back."""
+        with self.lock:
+            running = list(self.sessions.items())
+        for token, session in running:
+            self.end(token, session, "restarted")
+
+    def tell(self, line: dict[str, Any]) -> None:
+        """Email the maintainer the journal's line of a review that ended with no review that passed."""
+        kept = "yes, as the case of that name (cases/)" if line["kept"] else "no"
+        back = "yes: its address may start another review today" if line["given_back"] else "no"
+        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT)}
+        words = ALERT_EMAIL.format(page=PAGE, said=ENDS[line["ended"]], **(line | said))
+        subject = f"Second opinion: review {line['review']} ended as {line['ended']}"
+        if not self.ledger.mail():
+            log("the maintainer was not told of a review (the day's emails are all sent)")
+            return
+        try:
+            send(self.mail, self.alert, subject, words, self.clock())
+        except RefusedError as refusal:
+            log(f"the maintainer was not told of a review ({refusal.cause})")
 
     def keep(self, session: Session, line: dict[str, Any], review: object) -> bool:
         """Write the case of a review whose reader let it be kept, and say whether it was written.
@@ -994,6 +1279,11 @@ class Server(http.server.ThreadingHTTPServer):
         now = self.clock()
         with self.lock:
             idle = [(token, each) for token, each in self.sessions.items() if now - each.touched > SESSION_SECONDS]
+            self.told = {
+                token: each
+                for token, each in self.told.items()
+                if token in self.sessions or now - each[2] <= SESSION_SECONDS
+            }
         for token, session in idle:
             if session.busy.acquire(blocking=False):  # never released: the review is over
                 self.end(token, session, "abandoned")
@@ -1051,6 +1341,10 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
     if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in only):
         msg = "REVIEW_ONLY is not a list of email addresses with commas between them"
         raise ValueError(msg)
+    alert = environ.get("REVIEW_ALERT_EMAIL", "")
+    if alert and not (len(alert) <= EMAIL_MAX and EMAIL.fullmatch(alert)):
+        msg = "REVIEW_ALERT_EMAIL is not one email address"
+        raise ValueError(msg)
     user = environ.get("SMTP_USER", "")
     password, key = credential(environ, "smtp-password"), credential(environ, "model-key")
     if user and not password:
@@ -1067,6 +1361,7 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
         "brief": Path(environ.get("REVIEW_BRIEF") or BRIEF),
         "origin": environ.get("REVIEW_ORIGIN") or ORIGIN,
         "only": only,
+        "alert": alert,
     }
 
 
@@ -1083,7 +1378,11 @@ def main(argv: list[str] | None = None) -> int:
     with Server(ADDRESS, **given) as server:
         whose = f"from {len(given['only'])} addresses, " if given["only"] else ""
         log(f"taking reviews on {ADDRESS[0]}:{ADDRESS[1]}{PATH}, {whose}up to {given['budget']:.2f} dollars a day")
-        server.serve_forever()
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # systemd's stop: leave through the lines below
+        try:
+            server.serve_forever()
+        finally:
+            server.leave()
     return 0
 
 
