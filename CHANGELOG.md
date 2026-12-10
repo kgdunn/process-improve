@@ -565,7 +565,8 @@ those changes.
   [-1, 1]^k and a design; `integrated_bias` gives the integrated variance, the integrated squared bias
   and their sum for a polynomial fitted when the truth is of higher degree, and whether the design
   meets the all-bias condition; `lack_of_fit_detectability` gives the part of each omitted term that a
-  lack-of-fit test sees, and the expected lack-of-fit mean square (#972 V1, V4, V6).
+  lack-of-fit test sees, and the expected lack-of-fit mean square (#972 V1, V4, V6). All four import
+  from `process_improve.experiments`.
 - **Doehlert (uniform shell) designs.** `generate_design(factors, design_type="doehlert")` makes the quadratic design of Doehlert (1970): `k^2 + k` runs on a shell around the center (the differences of the vertices of a regular simplex, each column then stretched to its factor's range), plus `n_center_points` center runs (at least one, default 3). For two factors it is a hexagon and its center: 7 runs, against 9 for a face-centered central composite design. The factors' order sets their levels: the first has 5, the last 3, those between 7. `move_doehlert(factors, onto=run)` centers the design on one of its runs, keeps every attribute of each factor (a factor with `hard_limits` is not moved), and marks in `metadata["already_made"]` the `2k` runs it keeps; `add_doehlert_factor(factors, new_factor)` gives the design with one more factor, which keeps every run and adds `2(k + 1)`. The type is in the `generate_design` tool, the design catalogue and the knowledge base of design types (#1373).
 - `lenth(effects)`, `normal_plot_line(values)` and `aberrant_run(effects, active)` in
   `process_improve.experiments` judge the effects of an unreplicated two-level factorial
@@ -604,8 +605,8 @@ those changes.
   `likelihood_ci_high` in `coefficients`, and the same keys in `quantile_at_use`. With few failures
   they are more accurate than the large-sample (Wald) intervals beside them
   ([#1554](https://github.com/kgdunn/process-improve/issues/1554)).
-- Two agent tools for life tests: `accelerated_life_test_plan` chooses the stress levels and the
-  units at each (or, given a `plan`, evaluates a plan of the caller's own), and `analyze_life_test`
+- Two agent tools for life tests: `accelerated_life_test_plan` chooses the stress levels (of up to
+  three stresses) and the units at each (or, given a `plan`, evaluates a plan of the caller's own), and `analyze_life_test`
   fits the results ([#1554](https://github.com/kgdunn/process-improve/issues/1554)).
 - `design_type="main_effects_plan"` takes any number of runs at or above the number of parameters of the main-effects model. When it is no multiple of a factor's level count, the factor uses its levels as equally often as it can (the first levels one run more), the search minimizes the exact total chi-square with each agreement weighted by `n` over the runs at that level, and `chi_square_lower_bound` allows for the unequal counts: one 3-level and three 2-level factors in 10 runs reach it. Before, such a number of runs was refused. Designs of a multiple of every level count are unchanged for the same `random_state` (#1594).
 - **Main-effects plans: orthogonal arrays built, not searched, where the search missed them.** `design_type="main_effects_plan"` now builds an orthogonal array before it searches: a difference scheme developed into one `r`-level and `c` columns of `s` levels in `r s` runs (stored schemes D(6, 6, 3), D(8, 8, 4), D(10, 10, 5), D(12, 12, 3) and D(12, 12, 4), every Hadamard matrix of order `n / 2`, and the multiplication table of the field GF(q) of a prime power `q`), or a stored array, with columns replaced by small arrays (a 12-level column by a 3 x 4 full factorial, a 4-level column by three 2-level columns) and levels merged (a column of `s` levels serves a factor of `t` levels when `t` divides `s`). The eight sets of level counts from 28 to 50 runs that the search missed are now orthogonal, in milliseconds: for example one 7-level and twelve 2-level factors in 28 runs (a total chi-square of up to 2.29 before), one 8-level and eight 4-level factors in 32 runs, and one 10-level and ten 5-level factors in 50 runs (up to 272.0 before); and nine 8-level factors in 64 runs, which took the search 32 s and were not orthogonal. The metadata's `construction` says how the array was built, and which columns' levels were merged. A size an array here holds no longer depends on `random_state`, so its design can differ from the one the search returned before (#1594).
@@ -664,9 +665,7 @@ those changes.
   until the site's server takes reports. At its side are three made-up reports, a plan, a set of results and a finished
   analysis, each stored with its review and the record of the review's tool calls, so opening one starts no Python
   and asks no language model; one button runs an example's calculations again in the browser. The page also gives
-  the commands that run the reviewer on a computer of your own. Each finished row opens what the model asked
-  the tool to compute and what the tool computed, as colored JSON; while the model writes, the status says what it
-  is writing; and a review goes on when its reader leaves the page for another app and comes back.
+  the commands that run the reviewer on a computer of your own.
 - **A reviewer of documents about designed experiments** (`process_improve.review`, and the `doe-reviewer` skill
   that points Claude at it). An assistant reads a plan, a set of results or a finished analysis, checks the design
   and the analysis with the library's tools, and returns a report with a fixed structure: 13 design questions, each
@@ -713,12 +712,14 @@ those changes.
 - `generate_design(..., design_type="alias_optimal", fixed_runs=...)` keeps runs already made, as the design's first
   rows, and chooses the others to alias the left-out terms least. The D-efficiency floor is a fraction of the D-optimal
   design that holds the same fixed runs. Before, `fixed_runs` was refused for this design type.
+- **A Bayesian D-optimal design can run in blocks** (#1653). `generate_design(..., design_type="d_optimal", potential_terms=..., n_blocks=...)` was refused; it now builds the design, with the block effects as primary terms. `metadata["log_det_posterior_precision"]` is then for the factor effects adjusted for the blocks.
 - `covering_array(..., times=2)` builds a covering array in which each combination of the levels of any `strength` factors is in at least `times` runs (a covering array of index above one), for a failure that does not show every time or a run that is lost. `combination_coverage(..., times=2)` gives the fraction held in at least that many runs, and both tools take `times` ([#1553](https://github.com/kgdunn/process-improve/issues/1553)).
 - `curvature_contrast` compares the curvature that a composite design's cube block measures with the curvature its
   star block measures (Box and Draper, Section 13.8). A contrast far from zero, against its standard error, says that
   a second-order model misses part of the surface, a lack of fit that the usual lack-of-fit test cannot see when the
   blocks carry the center runs.
 - `choice_mixed_logit` takes `interactions` and `opt_out`, as `choice_analysis` does, and `correlated=True` fits a full covariance of the part-worths over the respondents, so the fit no longer depends on which level of a categorical attribute is listed last. It returns that covariance as `spread_covariance`.
+- **`orthogonal_mixture_blocks(..., common_run="search")` searches for the common run** (#973 M7). Box and Draper take the centroid as the run common to both blocks. For four components a pure component gives a |X'X| about 10% larger (1.35895e-6 against 1.23976e-6), with the levels searched again to (0, 0, 0.27639, 0.72361). Without `levels`, it takes the best of the centroid and the pure components as the common run, with the levels searched for each. With `levels` given, it searches for the common run alone. The default is unchanged.
 - A design whose mixture components are grouped into major components (a crossed mixture-of-mixtures
   model) now takes `fixed_runs` and `candidates`, as other mixture designs do: the blends already
   made are kept and counted in the budget, and the other runs are chosen from the candidates that
@@ -1117,6 +1118,7 @@ those changes.
   confounded 19, in 14 contrasts (13 factors: 23 in 12 contrasts, was 26 in 15). The search is 7 to 80 times
   faster on 16- and 32-run fractions of 12 to 15 factors in 4 blocks (12 factors in 16 runs: 0.1 s, was 7 s);
   in 2 blocks it takes as long as before. ([#1593](https://github.com/kgdunn/process-improve/issues/1593))
+- **Blocked D-, A- and I-optimal designs no longer stop short of a better split into blocks** (#1653). The exchange swapped a run only for a candidate of its own block, so it could stop where two runs, each moved to the other's block, would still gain: the 2^3 factorial with its three-factor interaction confounded with two blocks was missed for 4 of 20 seeds. It now also trades two runs between blocks, so a blocked design can differ from the one an earlier release gave for the same seed. Without a budget, the default now also leaves two new runs in each block, which the exchange needs.
 - The ECharts figures of the designed-experiment plots now draw what the Plotly figures draw
   ([#1616](https://github.com/kgdunn/process-improve/issues/1616)):
   - A significance threshold, reference line or band beyond the data is in view: the axis is widened
