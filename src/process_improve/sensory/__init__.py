@@ -18,7 +18,8 @@ Best-worst (MaxDiff) studies are apart from that pipeline: :func:`maxdiff_design
 makes the sets and :func:`maxdiff_analysis` scores the items. So are choice
 experiments: :func:`choice_design` makes the choice sets and
 :func:`choice_analysis` estimates the part-worths, one set for all respondents;
-:func:`choice_mixed_logit` estimates how they differ, and each respondent's own.
+:func:`choice_mixed_logit` estimates how they differ, and each respondent's own, and
+:func:`choice_latent_class` finds segments of respondents with part-worths of their own.
 """
 
 from process_improve.sensory._conditional_logit import NoFiniteEstimateError
@@ -46,6 +47,7 @@ from process_improve.sensory.diagnostics import (
     detection_rate,
 )
 from process_improve.sensory.ingest import reshape_to_long
+from process_improve.sensory.latent_class import choice_latent_class
 from process_improve.sensory.mam import (
     MAMRemlResult,
     MAMResult,
@@ -82,6 +84,7 @@ __all__ = [
     "choice_analysis",
     "choice_d_error",
     "choice_design",
+    "choice_latent_class",
     "choice_mixed_logit",
     "compare_products",
     "detection_rate",
