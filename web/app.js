@@ -406,6 +406,7 @@ import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
 import { REQUEST_PARAM, installFeedback, keepError, requestWords } from "./feedback.js";
 import { drawUsage } from "./usage.js";
+import { HANDED } from "./review/table.js";
 
 // Where Process Improvement using Data explains each design, method and measure the page uses.
 const BOOK = "https://learnche.org/pid/design-analysis-experiments";
@@ -4205,6 +4206,21 @@ function downloadCsv() {
   if (!state.design) return;
   const text = runSheetCsv(state.design, state.results);
   download(new Blob([text], { type: "text/csv" }), `${state.design.spec.design_type}-${runCount()}-runs.csv`);
+}
+
+/**
+ * Leave the run sheet, with the results it has, where Second opinion (review/) finds it, as its link is followed:
+ * that page opens in a new tab and reviews the runs by fixed rules, on this device. In a browser that keeps nothing
+ * for a page the link still opens, and the reader pastes the runs there.
+ */
+function handRuns() {
+  if (!state.design) return;
+  const title = state.campaign?.title ?? titleOf(state.design.spec);
+  try {
+    localStorage.setItem(HANDED, JSON.stringify({ title, text: runSheetCsv(state.design, state.results) }));
+  } catch {
+    /* storage refused: nothing is handed over */
+  }
 }
 
 /** Hand the reader a file, as a download. */
@@ -11605,6 +11621,7 @@ $("#window-what-if").addEventListener("click", windowToWhatIf);
 $("#remove-confirmation").onclick = removeConfirmationRuns;
 $("#download").onclick = downloadWorkbook;
 $("#csv").onclick = downloadCsv;
+$("#second-opinion").addEventListener("click", handRuns);
 $("#curve-use").onclick = useCurves;
 $("#curve-target-find").onclick = findTarget;
 $("#curve-clear").onclick = () => setCurve(null, null);

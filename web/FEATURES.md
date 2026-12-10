@@ -834,6 +834,10 @@ Also:
     targets and the specification limits typed in Learn, so they come back with the workbook.
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
+- **Get a second opinion.** A link beside the run sheet's downloads opens
+  [Second opinion](review/) in a new tab with the study's runs and the results they have.
+  - *Details:* Fixed rules review the runs there, on your device: no language model, and
+    nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
   analysis.
   - *Details:* An .ipynb file: "Python notebook", the third button of Report, at Learn's foot.
@@ -1351,6 +1355,8 @@ What a careful reader, or an organization, asks before using a tool.
     with what the tools compute. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. Nothing is sent anywhere.
+    "Get a second opinion", beside a study's run sheet in Factorial, opens the page with that
+    study's runs already read.
     Under it is the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
     it to you with its headings, lists and tables drawn: a report written in Markdown, a Word

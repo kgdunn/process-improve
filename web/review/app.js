@@ -25,7 +25,7 @@ import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
-import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
+import { HANDED, ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -749,8 +749,11 @@ function drawColumns() {
   for (const id of ["runs-columns", "runs-report-step", "review-runs"]) $(id).hidden = false;
 }
 
-/** Read the table the reader pasted, or the `file` the reader chose, in this browser's Python, and show its columns. */
-async function readRuns(file = null) {
+/**
+ * Read the table the reader pasted, or the `file` the reader chose, in this browser's Python, and show its columns.
+ * A file's name is the title of the review, or `title` is, for a table that came with one.
+ */
+async function readRuns(file = null, title = "") {
   const text = $("runs-text").value;
   if (!file && !text.trim()) return tell("runs-said", "Paste your table first, or choose a file.", "todo");
   if (file && file.size > MAX_FILE) return tell("runs-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a table may be.`, "todo");
@@ -758,13 +761,31 @@ async function readRuns(file = null) {
   tell("runs-said", "Reading the table. Python starts first, which takes about a minute the first time.");
   try {
     const given = file && (WORKBOOK.test(file.name) ? { xlsx_base64: await base64(file) } : { text: await file.text() });
-    Object.assign(runs, { read: await call("api_table", given || { text }), title: file ? titled(file.name) : "" });
+    Object.assign(runs, { read: await call("api_table", given || { text }), title: file ? titled(file.name) : title });
     tell("runs-said", summary(runs.read));
     drawColumns();
   } catch (err) {
     tell("runs-said", sentence(err.message), err.failed ? "error" : "todo");
   }
   $("read-runs").disabled = false;
+}
+
+/**
+ * Take the run sheet Factorial left for this page (HANDED), once, and read it as a table that was pasted. Its rows
+ * are in the order the app lists the runs to be made, so that box is ticked for the reader to untick.
+ */
+function takeHanded() {
+  let given = null;
+  try {
+    given = JSON.parse(localStorage.getItem(HANDED));
+    localStorage.removeItem(HANDED);
+  } catch {
+    /* storage refused, or not what the app writes: nothing was handed over */
+  }
+  if (location.hash !== "#runs" || typeof given?.text !== "string") return;
+  $("runs-text").value = given.text;
+  $("runs-ordered").checked = true;
+  readRuns(null, String(given.title ?? "").slice(0, 120));
 }
 
 /** Take the text out of a report on the same runs, here: its numbers are compared with what the tools compute. */
@@ -1191,3 +1212,4 @@ window.__review = { state, run, own, runs };
 
 start();
 openDoor();
+takeHanded();

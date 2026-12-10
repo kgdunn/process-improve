@@ -1728,3 +1728,27 @@ def test_a_table_that_cannot_be_read_or_reviewed_says_what_to_change(page, glue,
         "Change what each column is, in the form above, and review the runs again.",
     ]
     assert page.is_enabled("#review-runs")
+
+
+def test_runs_that_factorial_left_are_read_at_once_and_taken_out_of_the_browser_s_storage(page, glue, app) -> None:
+    glue.designs_from(app)
+    sheet = "Std order,Run order,Temperature,Pressure,Yield\r\n3,1,140,4,50.9\r\n1,2,140,2,51.2\r\n"
+    sheet += "4,3,160,4,61.0\r\n2,4,160,2,60.5\r\n"
+    leave = "(left) => localStorage.setItem('second-opinion-runs', JSON.stringify(left))"
+    page.evaluate(leave, {"title": "Yield of a reactor", "text": sheet})
+    page.evaluate("location.hash = '#runs'")
+    page.reload()
+    page.wait_for_selector("#runs-columns:not([hidden])")
+    assert page.input_value("#runs-text") == sheet.replace("\r\n", "\n"), "as if the reader had pasted it"
+    assert roles(page) == ["ignore", "ignore", "factor", "factor", "response"]
+    assert page.is_checked("#runs-ordered"), "the app lists the runs in the order to make them"
+    assert page.evaluate("window.__review.runs.title") == "Yield of a reactor"
+    assert page.evaluate("localStorage.getItem('second-opinion-runs')") is None, "taken out once"
+
+    page.evaluate(leave, {"title": "Another", "text": sheet})
+    page.evaluate("location.hash = ''")
+    page.reload()
+    page.wait_for_selector("#examples li")
+    assert page.input_value("#runs-text") == "", "a page that was not opened for the runs reads none"
+    assert page.is_hidden("#runs-columns")
+    assert page.evaluate("localStorage.getItem('second-opinion-runs')") is None, "and leaves none behind"

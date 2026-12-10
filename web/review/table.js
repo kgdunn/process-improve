@@ -3,6 +3,13 @@
 // language model reads anything, no address is asked for, and nothing leaves the device. This module touches no
 // document, so it is tested under Node.js.
 
+/**
+ * Where Factorial leaves a study's run sheet for this page, in the browser's storage: {title, text}, the text as
+ * CSV. "Get a second opinion", beside the run sheet, writes it and opens this page at "#runs"; the page takes it
+ * out once, and reads it as a table that was pasted.
+ */
+export const HANDED = "second-opinion-runs";
+
 /** What a column can be to the rules, with the words the form shows for each. */
 export const ROLES = { factor: "A factor", response: "A result", block: "The block", ignore: "Not used" };
 
