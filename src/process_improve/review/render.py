@@ -22,11 +22,14 @@ import json
 from collections import Counter
 from html import escape as e
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import link as factorial_link
 from . import reproduce
-from .schema import CHECKS, Computed, Review, Stated, check_review, load_trace, rating
+from .schema import CHECKS, NO_EXPERIMENT, Computed, Review, Stated, check_review, load_trace, rating
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 WORDS = {  # the one word shown for each status, everywhere
     "ok": "OK",
@@ -125,11 +128,28 @@ def refs(ids: list[str]) -> str:
     return " ".join(f'<a class="chip" href="#{e(i)}">{e(i.replace("_", " "))}</a>' for i in ids)
 
 
-def table(head: list[str], rows: list[list[str]], cls: str = "") -> str:
-    """Return a table from cells that are already HTML."""
+def table(head: list[str], rows: list[list[str]]) -> str:
+    """Return a table of runs from cells that are already HTML, in a box that scrolls when it is too wide."""
     th = "".join(f"<th>{h}</th>" for h in head)
     body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return f'<div class="scroll"><table class="{cls}"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table></div>'
+    return f'<div class="scroll"><table class="data"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def facts(pairs: list[tuple[str, str]]) -> str:
+    """Return names, each with what it holds, from cells that are already HTML."""
+    return '<dl class="facts">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in pairs) + "</dl>"
+
+
+def listed(items: Iterable[tuple[str, ...]]) -> str:
+    """Return blocks one under the other: each is a line that names it, then the parts it has.
+
+    Only a table of runs is drawn as a table. A block is as wide as the page, on a phone too, so no column is
+    squeezed and nothing scrolls sideways.
+    """
+    blocks = "".join(
+        f'<article class="item"><header>{head}</header>{"".join(parts)}</article>' for head, *parts in items
+    )
+    return f'<div class="list">{blocks}</div>'
 
 
 def tally(statuses: list[str]) -> str:
@@ -150,9 +170,11 @@ def verdict(r: Review) -> str:
         ("Design questions", len(r.checks), tally([c.status for c in r.checks])),
     ]
     cells = "".join(f'<div><dt>{a}</dt><dd>{b}</dd><dd class="sub">{c}</dd></div>' for a, b, c in counts)
+    headline = rating(r)
+    reviewed = "a document" if headline == NO_EXPERIMENT else "a designed experiment"
     return (
-        f'<section class="verdict"><p class="eyebrow">Review of a designed experiment</p><h1>{e(r.title)}</h1>'
-        f'<p class="rating">{e(rating(r))}</p><p class="lede">{e(r.summary)}</p>'
+        f'<section class="verdict"><p class="eyebrow">Review of {reviewed}</p><h1>{e(r.title)}</h1>'
+        f'<p class="rating">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
         f'<dl class="counts">{cells}</dl></section>'
     )
 
@@ -181,7 +203,7 @@ def datasets(r: Review) -> str:
         rows = [[cell(v) for v in row] for row in d.rows]
         figures.append(
             f'<figure id="{e(d.id)}"><figcaption><b>{e(d.id)}</b> {e(d.origin)}, from {stated(d.where)}. '
-            f"{e(d.note or '')}</figcaption>{table([e(c) for c in d.columns], rows, 'data')}{proof}</figure>"
+            f"{e(d.note or '')}</figcaption>{table([e(c) for c in d.columns], rows)}{proof}</figure>"
         )
     return f'<div class="pair">{"".join(figures)}</div>'
 
@@ -190,73 +212,87 @@ def reading(r: Review) -> str:
     """Return section 2: what the reviewer took the document to be."""
     rd = r.reading
     responses = "; ".join(f"{e(x.name)} ({e(x.units or '')}), to {e(x.goal)}" for x in rd.responses)
-    facts = [
+    read = [
         ("Aim", e(rd.objective)),
         ("State", e(WORDS[rd.state])),
         ("Response", responses),
         ("Design, as stated", stated(rd.design_stated) if rd.design_stated else "Not stated"),
         ("Design, as found", e(rd.design_found)),
     ]
-    rows = [[e(f.name), e(f.kind), e(f.low), e(f.high), e(f.units or "")] for f in rd.factors]
-    return (
-        '<dl class="facts">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in facts) + "</dl>"
-        + table(["Factor", "Kind", "Low", "High", "Units"], rows) + datasets(r)
-    )  # fmt: skip
+    factors = [
+        (
+            e(f.name),
+            (
+                f"{e(f.kind)}: low {e(f.low)}, high {e(f.high)}{' ' + e(f.units) if f.units else ''}; "
+                f"<code>{e(f.column or f.name)}</code> in the calls"
+            ),
+        )
+        for f in rd.factors
+    ]
+    return facts(read) + "<h3>The factors</h3>" + facts(factors) + datasets(r)
 
 
 def checks(r: Review) -> str:
     """Return section 3: the fixed questions, each with its answer."""
-    rows = [
-        [
-            f'<span id="{e(c.id)}">{e(CHECKS[c.id])}</span>',
-            pill(c.status),
-            e(c.reason),
-            " ".join(map(computed, c.evidence)),
-        ]
+    return listed(
+        (
+            f'<h3 id="{e(c.id)}">{e(CHECKS[c.id])}</h3>{pill(c.status)}',
+            f"<p>{e(c.reason)}</p>",
+            f'<p class="values">{" ".join(map(computed, c.evidence))}</p>' if c.evidence else "",
+        )
         for c in r.checks
-    ]
-    return table(["Question", "Answer", "Why", "Computed"], rows)
+    )
 
 
 def claims(r: Review) -> str:
     """Return section 4: each number the document reports, beside the number the tools give."""
-    rows = [
-        [
-            f'<span class="id" id="{e(c.id)}">{e(c.id)}</span>',
-            e(c.quantity),
-            stated(c.stated),
-            computed(c.recomputed) if c.recomputed else "",
-            pill(c.status) + (f'<span class="cause">{e(WORDS[c.cause])}</span>' if c.cause else ""),
-            e(c.note or ""),
-        ]
+    return listed(
+        (
+            f'<span class="id" id="{e(c.id)}">{e(c.id)}</span><h3>{e(c.quantity)}</h3>{pill(c.status)}',
+            f'<p class="cause">{e(WORDS[c.cause])}</p>' if c.cause else "",
+            facts([("Stated", stated(c.stated)), *([("Recomputed", computed(c.recomputed))] if c.recomputed else [])]),
+            f"<p>{e(c.note)}</p>" if c.note else "",
+        )
         for c in r.claims
-    ]
-    return table(["", "What the document reports", "Stated", "Recomputed", "Result", "Note"], rows)
+    )
 
 
 def conclusions(r: Review) -> str:
     """Return section 5: each conclusion the document draws, and whether it follows."""
-    rows = [[stated(k.stated), pill(k.verdict), e(k.reason), refs(k.evidence)] for k in r.conclusions]
-    return table(["The document concludes", "Verdict", "Why", "Evidence"], rows)
+    return listed(
+        (
+            f"<p>{stated(k.stated)}</p>{pill(k.verdict)}",
+            f"<p>{e(k.reason)}</p>",
+            f'<p class="evidence">Evidence {refs(k.evidence)}</p>' if k.evidence else "",
+        )
+        for k in r.conclusions
+    )
 
 
 def calls(trace: dict[str, dict[str, Any]]) -> str:
-    """Return the tool calls behind the numbers: the tool, how the call ended and how long it took."""
-    rows = [
-        [
-            f'<span class="id" id="{e(i)}">{e(i)}</span>',
-            f"<code>{e(c['tool'])}</code>",
-            pill(c.get("outcome", "ok")),
-            f"{c['seconds']:g} s" if "seconds" in c else "",
-            e(str(c["input"].get("model") or "")),
-        ]
+    """Return the tool calls behind the numbers: the tool, how the call ended, how long it took, the model fitted."""
+    return listed(
+        (
+            f'<span class="id" id="{e(i)}">{e(i)}</span><code>{e(c["tool"])}</code>{pill(c.get("outcome", "ok"))}'
+            + (f'<span class="hint">{c["seconds"]:g} s</span>' if "seconds" in c else "")
+            + (f'<span class="hint">model: {e(str(c["input"]["model"]))}</span>' if c["input"].get("model") else ""),
+        )
         for i, c in trace.items()
-    ]
-    return table(["Call", "Tool", "Ended", "Time", "Model fitted"], rows)
+    )
 
 
-def check_it(link: str | None, said: str, code: str) -> str:
-    """Return section 8: the link that opens the data in Factorial, and the Python code that reproduces the review."""
+def check_it(link: str | None, said: str, code: str, plan: bool = False) -> str:
+    """Return section 8: the link that opens the data in Factorial, and the Python code that reproduces the review.
+
+    ``plan`` says the document has no results yet, so the link opens the runs of its plan.
+    """
+    what = (
+        "The runs of the plan, as a study you can open yourself: change the model, see what the runs can estimate, "
+        "add runs."
+        if plan
+        else "The runs and results of the main fit, as a study you can analyze yourself: change the model, look at "
+        "the charts, plan the next runs."
+    )
     opens = (
         f'<p><a class="button" href="{e(link)}">Open the {e(said)} in Factorial</a></p><p class="hint">The study '
         "travels inside the link, after the <code>#</code>, which a browser sends to no server.</p>"
@@ -267,8 +303,7 @@ def check_it(link: str | None, said: str, code: str) -> str:
     return f"""<section id="check"><h2><span>8</span> Can you check it yourself?</h2>
 <p class="hint">Two things come with every review. Code makes both from the recorded tool calls: no language
 model writes them.</p><div class="pair two">
-<article class="card"><h3>Open your data in Factorial</h3><p>The runs and results of the main fit, as a study
-you can analyze yourself: change the model, look at the charts, plan the next runs.</p>{opens}</article>
+<article class="card"><h3>Open your data in Factorial</h3><p>{what}</p>{opens}</article>
 <article class="card"><h3>The Python code that reproduces this review</h3><p>One script,
 {len(code.splitlines())} lines. It makes each tool call again with the open-source <code>process-improve</code>
 package, then checks every computed number in this report against what the call returns.</p>
@@ -290,7 +325,7 @@ def report(r: Review, trace: dict[str, dict[str, Any]], link: str | None, said: 
     for n, ((title, hint), html) in enumerate(zip(SECTIONS, drawn, strict=True), start=1):
         body += f"<section><h2><span>{n}</span> {title}</h2>"
         body += (f'<p class="hint">{hint}</p>' if hint else "") + html + "</section>"
-    return verdict(r) + KEY + body + check_it(link, said, code)
+    return verdict(r) + KEY + body + check_it(link, said, code, plan=r.reading.state == "plan_only")
 
 
 def drawn(review_json: str, trace: dict[str, dict], link: tuple[str | None, str], document: str | None) -> str:

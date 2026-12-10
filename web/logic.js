@@ -1317,10 +1317,10 @@ export function boxCoxSentence(hint, label) {
 }
 
 /**
- * The fit at a glance, a line each, as the page lists them: the runs fitted and any still to do,
+ * The fit at a glance, a line each, as the page lists them: the runs fitted, any still to do and any that failed,
  * then the fit statistics. One the fit cannot give is left out, and a missing predicted R² is explained.
  */
-export function fitStatistics(s, completed, pending = []) {
+export function fitStatistics(s, completed, pending = [], failed = []) {
   const known = (x) => x !== null && x !== undefined;
   const stats = [
     ["R²", s.r_squared],
@@ -1334,6 +1334,7 @@ export function fitStatistics(s, completed, pending = []) {
   return [
     `${completed} completed runs`,
     ...(pending.length ? [`Still to run: ${pending.join(", ")}`] : []),
+    ...(failed.length ? [`Failed: ${failed.join(", ")}`] : []),
     ...stats.filter(([, x]) => known(x)).map(([name, x]) => `${name} = ${fmt(x)}`),
     ...predicted,
     `Residual degrees of freedom = ${s.df_residual}`,
@@ -2275,6 +2276,20 @@ export function shareText(share) {
 export function levelLimit(factor, level, numeric, side, value) {
   const quoted = `'${String(level).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
   return `not (${factor} == ${quoted} and ${numeric} ${side === "least" ? "<" : ">"} ${value})`;
+}
+
+/**
+ * What the next step says of the runs that failed (bootstrap._failed_limit): which failed, and the straight limit that
+ * rules out their settings and keeps every run that gave a result, or why there is none.
+ */
+export function failedLimitWords(proposed) {
+  const { runs } = proposed;
+  const named = runs.length === 1 ? `Run ${runs[0]} failed` : `Runs ${listNames(runs.map(String))} failed`;
+  if (proposed.problem) return `${named}. ${proposed.problem}`;
+  return (
+    `${named}. The limit ${proposed.expression} rules out their settings and keeps every run that gave a result. ` +
+    `It rules out ${shareText(proposed.removed)} of your ranges.`
+  );
 }
 
 export function limitEffect(entry, probes) {

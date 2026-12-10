@@ -210,15 +210,18 @@ def _settled_budget(req: _OptimalRequest) -> int | None:
         refuse_budget_below_model(req.budget, n_parameters, repr(req.model_type))
         return req.budget
     k = len(req.factors)
+    n_blocks = req.n_blocks if req.n_blocks and req.n_blocks > 1 else 1
     # The blocks' effects are coefficients too; counting them keeps the default above what the engine needs.
-    n_parameters += req.n_blocks - 1 if req.n_blocks and req.n_blocks > 1 else 0
+    n_parameters += n_blocks - 1
     if req.fixed_runs is None or not len(req.fixed_runs):
-        return max(2 * k + 1, n_parameters) if req.n_blocks and req.n_blocks > 1 else None
+        return max(2 * k + 1, n_parameters, 2 * n_blocks) if n_blocks > 1 else None
+    # The engine wants two new runs in each block they fill; the fixed runs are a block of their own.
+    least_new = max(1, 2 * (n_blocks - 1))
     with contextlib.suppress(ValueError, KeyError, TypeError):  # invalid fixed runs are reported later, in full
         prior = _prepare_prior_runs(req.fixed_runs, req.factors, len(req.fixed_runs) + n_parameters)
         rank = int(np.linalg.matrix_rank(_coded_rows(req.factors, prior, req.model_type)))
-        return max(2 * k + 1, n_parameters, len(prior) + max(n_parameters - rank, 1))
-    return max(2 * k + 1, n_parameters, len(req.fixed_runs) + 1)
+        return max(2 * k + 1, n_parameters, len(prior) + max(n_parameters - rank, least_new))
+    return max(2 * k + 1, n_parameters, len(req.fixed_runs) + least_new)
 
 
 #: Map our optimality-criterion strings to pyoptex metric constructors.
@@ -751,8 +754,9 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
     count is more than the model terms in its factors; of the counts that fit, the two nearest to
     each other are taken.
 
-    Either search keeps to ``constraints`` and keeps ``fixed_runs`` as the design's first runs: the
-    first subplots, or the first row from its first column on.
+    Either search keeps to ``constraints`` and keeps ``fixed_runs`` as the design's first runs, in
+    subplots, or rows and columns, chosen so that the fixed runs in a group share its settings
+    (:func:`~process_improve.experiments.designs_split_plot._fixed_runs_first`).
 
     Raises
     ------
@@ -783,8 +787,11 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
         n_whole_plots = min(n_subplots, n_whole_plots)
         subplot = np.arange(budget) * n_subplots // budget
         whole_plot = (np.arange(n_subplots) * n_whole_plots // n_subplots)[subplot]
+        plots = zip(whole_plot.tolist(), subplot.tolist(), strict=True)
         nested = search.SplitSplitPlotLayout(
-            tuple(very_hard), tuple(hard), tuple(zip(whole_plot.tolist(), subplot.tolist(), strict=True))
+            tuple(very_hard),
+            tuple(hard),
+            search._fixed_runs_first(tuple(plots), req.fixed_runs, (very_hard, hard), crossed=False),
         )
         options = search.SplitSplitPlotOptions(
             criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs
@@ -807,6 +814,7 @@ def _two_kinds_of_plot(criterion: str, req: _OptimalRequest, budget: int) -> tup
             )
         n_rows, n_columns = min(grids, key=lambda grid: (abs(grid[0] - grid[1]), grid[0]))
         cells = tuple((row, column) for row in range(n_rows) for column in range(n_columns))
+        cells = search._fixed_runs_first(cells, req.fixed_runs, (very_hard, hard), crossed=True)
         crossed = search.StripPlotLayout(tuple(very_hard), tuple(hard), cells)
         grid_options = search.StripPlotOptions(
             criterion, req.model_type, ratio, ratio, region=region, fixed_runs=req.fixed_runs

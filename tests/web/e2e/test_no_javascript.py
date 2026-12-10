@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.web._browser import close
+
 #: Each page, its notice, and a control that does nothing without JavaScript and so is hidden.
 PAGES = {
     "": ("Factorial needs JavaScript", "#go-plan"),
@@ -25,7 +27,7 @@ def no_script(chromium):
     """Return a browser context with JavaScript turned off."""
     context = chromium.new_context(java_script_enabled=False)
     yield context
-    context.close()
+    close(context)
 
 
 @pytest.mark.parametrize("where", PAGES)
@@ -47,6 +49,7 @@ def test_the_review_page_still_says_how_to_run_the_reviewer_yourself(no_script, 
     page = no_script.new_page()
     page.goto(f"{site}review/")
     assert page.locator("#own-title").is_visible()
+    page.click("#yourself summary")  # folded away, and opened by the browser itself
     assert page.locator("#yourself pre").first.inner_text() == "pip install process-improve"
     assert page.locator("#shown").is_hidden()
 

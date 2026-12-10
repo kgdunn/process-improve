@@ -239,7 +239,7 @@ class TestCentralCompositeBlocks:
 
     def test_losing_an_interaction_to_blocks_warns(self) -> None:
         """Four cube blocks of a 2^4 confound a two-factor interaction, which the quadratic model then loses."""
-        with pytest.warns(UserWarning, match="confounds x2:x3 with blocks"):
+        with pytest.warns(UserWarning, match=r"confounds x\d:x\d with blocks"):
             generate_design(_factors(4), "ccd", n_blocks=5)
 
 

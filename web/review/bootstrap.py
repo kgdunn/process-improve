@@ -11,6 +11,10 @@ out of the reader's file, here, so the file itself never leaves the device. ``ap
 one of the model's three calls with what the reviewer's command of the same name prints. ``api_study``
 makes the study that the review's link opens in Factorial.
 
+A table of runs needs no language model: fixed rules review it (``process_improve.review.rules``).
+``api_table`` reads the table a reader pasted or chose and guesses what each column is, ``api_rules_plan``
+lists the calls the rules need, and ``api_rules_review`` writes the review from what those calls gave.
+
 The recorder, the checker, the script builder and the page are the package's own reviewer
 (``process_improve.review``), which the wheel carries: a review is checked in the browser by the code
 that checks it anywhere else.
@@ -33,20 +37,25 @@ import io
 import json
 import logging
 import math
+import pkgutil
 import re
+import sys
 import time
 import zipfile
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
+from process_improve._extras import _MissingExtra
 from process_improve.review import calls as recorder
 from process_improve.review import link as review_link
-from process_improve.review import render, reproduce
+from process_improve.review import render, reproduce, rules
 from process_improve.review.schema import Review, checked, rating
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
     from types import ModuleType
+
+    Lines = Iterator[tuple[str, str]]  # a report's lines, each with what it is (``PARAGRAPH`` and the others)
 
 #: The only link a report takes: a study packed after the ``#`` of the app's own address.
 STUDY_LINK = "https://factori.al/#c="
@@ -67,9 +76,21 @@ MAX_UNPACKED = 64 * 2**20
 #: with less text than that is a scan, or holds only pictures.
 CHARACTERS = 200_000
 FEWEST = 200
-#: The packages a report is read with that start-up leaves out. A call that lacks one says so in place of its
-#: answer, and the worker installs it and asks again (``answer`` in ``web/python-boot.js``).
-ON_DEMAND = ("openpyxl", "pypdf")
+#: The packages start-up leaves out: what a report is read with, and what a tool draws a chart with. A call that
+#: lacks one says so in place of its answer, and the worker installs it and asks again (``answer`` in
+#: ``web/python-boot.js``).
+ON_DEMAND = ("openpyxl", "pypdf", "plotly")
+#: How a call's line of the trace says that a tool stopped for want of a module: in Python's own words, or in
+#: the library's (``_extras.require_extra``).
+_ABSENT = re.compile(r"(?:ModuleNotFoundError: No module named|ImportError: process_improve needs) '(\w+)")
+#: What the library's modules import from plotly, by the name each holds it under. A module that was imported
+#: before plotly was installed holds a stand-in under that name (``_extras._MissingExtra``).
+FROM_PLOTLY = {
+    "go": "plotly.graph_objects",
+    "pio": "plotly.io",
+    "make_subplots": "plotly.subplots.make_subplots",
+    "plotoffline": "plotly.offline.plot",
+}
 #: The most of one answer that the language model is given. The trace keeps the whole of it.
 SAID_MOST = 60_000
 
@@ -188,11 +209,20 @@ def _reply(fn: Callable[[dict], dict], payload: str) -> str:
         return json.dumps({"ok": False, "error": str(error)})
 
 
-def installed(_: str) -> None:
-    """Take the worker's word that a package of :data:`ON_DEMAND` is in (``provider`` in ``web/python-boot.js``).
+def installed(modules: str) -> None:
+    """Take the worker's word that packages of :data:`ON_DEMAND` are in (``provider`` in ``web/python-boot.js``).
 
-    Nothing waits for it here: a package is imported by the call that needs it, which the worker makes again.
+    A package is imported by the call that needs it, which the worker makes again. The library's own modules are
+    the exception: each tried plotly once, when start-up imported it, and holds a stand-in for it since. With
+    plotly in, each stand-in gives way to what the module wanted (:data:`FROM_PLOTLY`).
     """
+    if "plotly" not in json.loads(modules):
+        return
+    for name, module in list(sys.modules.items()):
+        if name.startswith("process_improve."):
+            for held, wanted in FROM_PLOTLY.items():
+                if isinstance(vars(module).get(held), _MissingExtra):
+                    setattr(module, held, pkgutil.resolve_name(wanted))
 
 
 # ---------------------------------------------------------------------------
@@ -209,26 +239,63 @@ _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _TEXT = {f"{_WORD}t", f"{_MATH}t"}
 _BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n"}
 _SPACES = re.compile(r" {3,}")
+_HEADING = re.compile(r"heading ([1-6])")
+#: What a line of a report is, in one character. A reader of a file gives it with each line, and the page draws
+#: the report by it (``shaped`` in ``web/review/own.js``); the text that is reviewed holds no sign of it. A heading
+#: is its level, 1 to 6. The others: a paragraph, an item of a list, a row of a table (a bar between its cells), a
+#: row of a sheet (a tab between its cells), a mark of where a page or a sheet starts, a line of a page as it was
+#: set, and a blank line.
+PARAGRAPH, ITEM, ROW, CELLS, MARK, SET, BLANK = "p", "i", "r", "c", "m", "s", " "
 
 
-def _blocks(node: ET.Element) -> Iterator[str]:
+def _levels(archive: zipfile.ZipFile) -> dict[str, str]:
+    """Return the level of each heading style of a Word document, by the style's id.
+
+    A style's id follows the language Word was set to, and its name does not: it is "heading 1" in every one.
+    """
+    try:
+        holds = archive.getinfo("word/styles.xml")
+    except KeyError:
+        return {}
+    if holds.file_size > MAX_UNPACKED:
+        return {}
+    try:
+        styles = ET.fromstring(archive.read(holds))  # noqa: S314 - as the document itself
+    except (ET.ParseError, zipfile.BadZipFile):  # the text is read all the same: its headings as paragraphs
+        return {}
+    levels = {}
+    for style in styles.iter(f"{_WORD}style"):
+        name = style.find(f"{_WORD}name")
+        said = "" if name is None else name.get(f"{_WORD}val", "").lower()
+        if level := "1" if said == "title" else (_HEADING.fullmatch(said) or [None, None])[1]:
+            levels[style.get(f"{_WORD}styleId")] = level
+    return levels
+
+
+def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
     """Yield a Word document's paragraphs in order, and each row of a table as one line, a bar between its cells."""
     for part in node:
         if part.tag == f"{_WORD}p":
-            yield "".join(each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
+            style = part.find(f"{_WORD}pPr/{_WORD}pStyle")
+            heading = None if style is None else levels.get(style.get(f"{_WORD}val"))
+            listed = part.find(f"{_WORD}pPr/{_WORD}numPr") is not None
+            text = (each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
+            yield heading or (ITEM if listed else PARAGRAPH), "".join(text)
         elif part.tag == f"{_WORD}tr":
-            yield " | ".join(" ".join(_blocks(cell)).strip() for cell in part.findall(f"{_WORD}tc"))
+            cells = (" ".join(text for _, text in _blocks(cell, levels)) for cell in part.findall(f"{_WORD}tc"))
+            yield ROW, " | ".join(cell.strip() for cell in cells)
         else:
-            yield from _blocks(part)
+            yield from _blocks(part, levels)
 
 
-def _docx(raw: bytes) -> Iterator[str]:
+def _docx(raw: bytes) -> Lines:
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         holds = archive.getinfo("word/document.xml")
         if holds.file_size > MAX_UNPACKED:
             raise _RefusedError(f"The document unpacks to more than {MAX_UNPACKED // 2**20} MB, which is not read.")
         body = ET.fromstring(archive.read(holds))  # noqa: S314 - the reader's own file, in their own tab
-    yield from _blocks(body)
+        levels = _levels(archive)
+    yield from _blocks(body, levels)
 
 
 def _cell(value: object) -> str:
@@ -238,17 +305,17 @@ def _cell(value: object) -> str:
     return f"{value:.10g}" if isinstance(value, float) else str(value)
 
 
-def _xlsx(raw: bytes) -> Iterator[str]:
+def _xlsx(raw: bytes) -> Lines:
     openpyxl = importlib.import_module("openpyxl")
     book = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)  # a formula's last value
     for sheet in book.worksheets:
-        yield f"[sheet {sheet.title}]"
+        yield MARK, f"[sheet {sheet.title}]"
         for row in sheet.iter_rows(values_only=True):
             if line := "\t".join(map(_cell, row)).rstrip("\t"):
-                yield line
+                yield CELLS, line
 
 
-def _pdf(raw: bytes) -> Iterator[str]:
+def _pdf(raw: bytes) -> Lines:
     pypdf = importlib.import_module("pypdf")
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # it warns of each line of text set at an angle, page by page
     reader = pypdf.PdfReader(io.BytesIO(raw))
@@ -260,41 +327,43 @@ def _pdf(raw: bytes) -> Iterator[str]:
         if not opened:
             raise _RefusedError("The PDF is locked with a password. Save a copy without one, and choose that.")
     for number, page in enumerate(reader.pages, start=1):
-        yield f"[page {number}]"
-        yield page.extract_text(extraction_mode="layout") or ""  # a table's columns stay in their rows
+        yield MARK, f"[page {number}]"
+        yield SET, page.extract_text(extraction_mode="layout") or ""  # a table's columns stay in their rows
 
 
-def _plain(raw: bytes) -> Iterator[str]:
+def _plain(raw: bytes) -> Lines:
     try:
-        yield from raw.decode("utf-8-sig").splitlines()
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:  # a file saved by a spreadsheet before UTF-8 was its default
-        yield from raw.decode("cp1252", errors="replace").splitlines()
+        text = raw.decode("cp1252", errors="replace")
+    yield PARAGRAPH, text
 
 
-READERS: dict[str, Callable[[bytes], Iterator[str]]] = {"docx": _docx, "pdf": _pdf, "xlsx": _xlsx, "text": _plain}
+READERS: dict[str, Callable[[bytes], Lines]] = {"docx": _docx, "pdf": _pdf, "xlsx": _xlsx, "text": _plain}
 
 
-def _tidy(parts: Iterable[str]) -> Iterator[str]:
+def _tidy(parts: Iterable[tuple[str, str]]) -> Lines:
     """Yield a report's lines without the padding its layout leaves: a run of spaces as two, a blank line once."""
     blank = True  # so that no report starts with one
-    for part in parts:
+    for kind, part in parts:
         for line in part.splitlines() or [""]:
             tidy = _SPACES.sub("  ", line).strip(" ")
             if tidy or not blank:
-                yield tidy
+                yield (kind if tidy else BLANK), tidy
             blank = not tidy
 
 
-def _within(lines: Iterable[str], most: int) -> str:
-    """Join a report's lines, and stop at one that holds more than a review reads."""
-    kept, size = [], 0
-    for line in lines:
+def _within(lines: Iterable[tuple[str, str]], most: int) -> tuple[str, str]:
+    """Join a report's lines, and what each is, and stop at a line that holds more than a review reads."""
+    kinds, kept, size = [], [], 0
+    for kind, line in lines:
         size += len(line) + 1
         if size > most:
             reason = f"The report holds more than {most:,} characters, the most a review reads."
             raise _RefusedError(f"{reason} Choose a file with only the pages about the experiment.")
+        kinds.append(kind)
         kept.append(line)
-    return "\n".join(kept)
+    return "\n".join(kept), "".join(kinds)
 
 
 def _read(request: dict) -> dict:
@@ -310,17 +379,19 @@ def _read(request: dict) -> dict:
     if len(raw) > MAX_FILE:
         raise ValueError(f"A report is a file of at most {MAX_FILE // 2**20} MB.")
     try:
-        text = _within(_tidy(READERS[kind](raw)), most)
+        read, shape = _within(_tidy(READERS[kind](raw)), most)
     except (ModuleNotFoundError, _RefusedError):  # the worker installs what reads it; or the reader is told why
         raise
     except Exception as error:  # a file nobody vetted can stop its reader in any way
         reason = f"{type(error).__name__}: {error}"[:200]
         raise ValueError(f"The file could not be read as {WHAT[kind]} ({reason}).") from error
-    text = text.encode("utf-8", errors="replace").decode("utf-8").replace("\x00", "").strip()
+    text = read.encode("utf-8", errors="replace").decode("utf-8").replace("\x00", "").strip()
     if len("".join(text.split())) < FEWEST:
         reason = "A scanned report is a picture of its words, which a review cannot read."
         raise ValueError(f"Almost no text was found in the file. {reason}")
-    return {"kind": kind, "text": text, "characters": len(text)}
+    # The text lost the white space at its two ends, and with it any line that held nothing else: so did the shape.
+    first = read[: len(read) - len(read.lstrip())].count("\n")
+    return {"kind": kind, "text": text, "characters": len(text), "shape": shape[first:][: text.count("\n") + 1]}
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +411,13 @@ def _call(request: dict) -> dict:
         raise ValueError("A call's id is T and a number, such as T1.")
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         raise TypeError("A call names a tool and gives its input as an object.")
-    return {"call": _clean(recorder.run(tool, tool_input, call_id))}
+    record = recorder.run(tool, tool_input, call_id)
+    # A tool that draws a chart imports plotly when it is called, and the recorder writes a tool that raises down
+    # as crashed. For want of a package the worker installs, the call is not answered: it is made again with it.
+    lacks = _ABSENT.match(str(record["output"].get("error"))) if record["outcome"] == "crashed" else None
+    if lacks and lacks[1] in ON_DEMAND:
+        raise ModuleNotFoundError(record["output"]["error"], name=lacks[1])
+    return {"call": _clean(record)}
 
 
 def _report(request: dict) -> dict:
@@ -430,6 +507,84 @@ def _study(request: dict) -> dict:
     return {"design": reply["result"], "responses": responses, "title": str(review["title"]), "said": said}
 
 
+# ---------------------------------------------------------------------------
+# A table of runs, reviewed by fixed rules: no language model reads anything
+# ---------------------------------------------------------------------------
+
+#: What a column of a reader's table can be to the rules; any other role the app's reader guesses is not used.
+ROLES = ("factor", "response", "block")
+
+
+def _app(fn: str, asked: dict) -> dict:
+    """Ask the designed-experiments page's own Python, and return its result; its refusal is the refusal here."""
+    if not _APP:
+        raise ValueError("The designed-experiments page's Python is not here to read the table.")
+    reply = json.loads(getattr(_APP[0], fn)(json.dumps(asked)))
+    if reply.get("needs"):  # what the worker installs, and then it asks again
+        raise ModuleNotFoundError(f"No module named {reply['needs']!r}", name=reply["needs"])
+    if not reply.get("ok"):
+        raise ValueError(reply.get("error"))
+    return reply["result"]
+
+
+#: Headings of a column that groups the runs, as a block does, in a table with no column headed as its block.
+_GROUPS = re.compile(r"(?i)^(day|batch|lot|shift|week|operator)s?$")
+
+
+def _role(column: dict, set_at: int) -> str:
+    """Guess what a column is to the rules, from what the app's reader took it to be. The reader corrects it.
+
+    The app's reader names a response in every table, as a study has one. A table of a plan has none: a response
+    at no more settings than a factor is set at (``set_at``) was named for want of one, and is a factor here.
+    """
+    if column["role"] == "response" and column["settings"] <= set_at:
+        return "factor"
+    return column["role"] if column["role"] in ROLES else "ignore"
+
+
+def _table(request: dict) -> dict:
+    asked = {key: request[key] for key in ("text", "xlsx_base64", "sheet") if isinstance(request.get(key), str)}
+    read = _app("api_read_table", asked)
+    # the most settings a factor of this table is set at; a column at more than a few was measured
+    factors = [column["settings"] for column in read["columns"] if column["role"] == "factor"]
+    set_at = min(max(factors, default=0), _APP[0].FEW_SETTINGS)
+    columns = [
+        {
+            "name": column["label"] or column["heading"],
+            "units": column["units"],
+            "role": _role(column, set_at),
+            "kind": column["kind"],
+            "settings": column["settings"],
+        }
+        for column in read["columns"]
+    ]
+    groups = [column for column in columns if column["role"] == "factor" and _GROUPS.match(column["name"])]
+    if groups and not any(column["role"] == "block" for column in columns):
+        groups[0]["role"] = "block"
+    return {"columns": columns, "rows": read["rows"], "sheets": read["sheets"], "sheet": read["sheet"]}
+
+
+def _trace(request: dict) -> tuple[dict, dict]:
+    """Return the table the reader confirmed and the calls made for it so far, by their ids."""
+    table, made = request["table"], request.get("calls", [])
+    if not isinstance(table, dict) or not isinstance(made, list) or len(made) > MAX_CALLS:
+        raise TypeError(f"A review by rule takes a table, and at most {MAX_CALLS} calls.")
+    return table, {call["id"]: call for call in made}
+
+
+def _rules_plan(request: dict) -> dict:
+    table, trace = _trace(request)
+    return {"calls": rules.plan(rules.read(table), trace)}
+
+
+def _rules_review(request: dict) -> dict:
+    table, trace = _trace(request)
+    report = request.get("report") or ""
+    if not isinstance(report, str) or len(report) > CHARACTERS:
+        raise TypeError(f"A report is text, of at most {CHARACTERS} characters.")
+    return {"review": _clean(rules.write(table, trace, report)), "document": rules.document_of(table, report)}
+
+
 def api_tools(payload: str) -> str:
     """Return every tool the registry holds, with the short line the table shows for it."""
     return _reply(_tools, payload)
@@ -474,3 +629,31 @@ def api_study(payload: str) -> str:
     in the review, or runs the app does not take, ``design`` is null and ``said`` is the reason.
     """
     return _reply(_study, payload)
+
+
+def api_table(payload: str) -> str:
+    """Read a table of runs, pasted as ``text`` or a workbook as ``xlsx_base64``, and guess what each column is.
+
+    The designed-experiments page's own Python reads it, as it reads a table a reader brings to a study. Each
+    column comes back with its ``name``, its ``units`` and a guessed ``role``, which the reader corrects: a
+    factor, a response, the block, or ``ignore``.
+    """
+    return _reply(_table, payload)
+
+
+def api_rules_plan(payload: str) -> str:
+    """List the calls the rules need for a ``table``, each ``{id, tool, input, why}``, given the ``calls`` made so far.
+
+    What a call gave can ask for one more: a fit with a run far out of line is made again without that run. The
+    page asks again after it made the calls, until the list holds no call it has not made.
+    """
+    return _reply(_rules_plan, payload)
+
+
+def api_rules_review(payload: str) -> str:
+    """Write the review of a ``table`` from the ``calls`` made for it, and return it with the text it quotes.
+
+    ``report`` is the text of a report on the same runs, if the reader gave one: each of its numbers that the
+    rules can place is compared with what the calls gave. The ``document`` is the table as text, then the report.
+    """
+    return _reply(_rules_review, payload)

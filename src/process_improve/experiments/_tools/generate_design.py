@@ -219,7 +219,7 @@ class GenerateDesignInput(BaseModel):
             "For design_type 'd_optimal': terms beyond model_type that may be active although the runs cannot "
             "estimate them all, for a Bayesian D-optimal design. A larger model type ('interactions' or "
             "'quadratic') or the terms by name, an interaction as 'A:B' and a square as 'A^2'. The budget must "
-            "cover the model_type terms only. Not with blocks, hard_to_change or mixture components."
+            "cover the model_type terms only. Not with hard_to_change or mixture components."
         ),
     )
     tau: float | None = Field(
@@ -273,11 +273,14 @@ class GenerateDesignInput(BaseModel):
 
 
 def _jsonable(value: Any) -> Any:  # noqa: ANN401
-    """Turn design metadata into JSON-friendly values: dataclasses to dicts, frames to records."""
+    """Turn design metadata into JSON-friendly values: dataclasses and models to dicts, frames to records."""
     import dataclasses  # noqa: PLC0415
 
     import pandas as pd  # noqa: PLC0415
+    from pydantic import BaseModel  # noqa: PLC0415
 
+    if isinstance(value, BaseModel):  # a Factor, as a moved Doehlert design's metadata["factors"] holds
+        return value.model_dump(mode="json")
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return _jsonable(dataclasses.asdict(value))
     if isinstance(value, pd.DataFrame):

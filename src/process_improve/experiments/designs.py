@@ -309,12 +309,12 @@ def _dispatch_alias_optimal(
         _settled_budget,
     )
 
-    if (kwargs.get("n_blocks") or 1) > 1:
-        raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
-    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
-        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+    budget, fixed_runs, n_blocks = kwargs.get("budget"), kwargs.get("fixed_runs"), kwargs.get("n_blocks")
+    if budget is None:  # the default leaves room past the fixed runs and for the blocks, as for 'd_optimal'
+        request = _OptimalRequest(
+            factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None, n_blocks=n_blocks
+        )
         budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
@@ -322,6 +322,7 @@ def _dispatch_alias_optimal(
         min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
         candidates=kwargs.get("candidates"),
         fixed_runs=None if fixed_runs is None else _prepare_prior_runs(fixed_runs, factors, budget),
+        n_blocks=n_blocks,
     )
     return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
 
@@ -1286,7 +1287,8 @@ def generate_design(  # noqa: PLR0913
         factor effects are estimated as precisely as they can be once block-to-block
         differences are removed (``metadata["blocking"]["method"]`` is
         ``"optimal_exchange"``); with *fixed_runs*, those runs are the first block, and
-        the new runs fill the others. A definitive screening design built from a
+        the new runs fill the others. An alias-optimal design is chosen the same way, its
+        aliasing measured for the model's terms adjusted for the blocks. A definitive screening design built from a
         conference matrix is blocked by its fold-over pairs: each run and its mirror
         image share a block, so the blocks are orthogonal to every main effect and to
         every fake factor (Jones and Nachtsheim 2016; ``metadata["blocking"]["method"]``
@@ -1432,8 +1434,9 @@ def generate_design(  # noqa: PLR0913
         terms, which ``budget`` must cover, and are placed so that an active potential term
         biases those estimates little and can be detected. ``metadata["potential_terms"]``
         lists them, and :func:`~process_improve.experiments.evaluate_design` with
-        ``alias_terms`` shows what each would do to the estimates. Not with blocks,
-        ``hard_to_change`` or mixture components.
+        ``alias_terms`` shows what each would do to the estimates. With ``n_blocks`` the
+        block effects join the primary terms. Not with ``hard_to_change`` or mixture
+        components.
     tau : float
         With ``potential_terms``, the prior standard deviation of a potential term's
         coefficient in units of the error standard deviation, the term scaled to a range
@@ -1446,8 +1449,8 @@ def generate_design(  # noqa: PLR0913
         larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
         ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
         for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
-        ``candidates``, ``constraints`` and ``fixed_runs`` are honored; blocks and
-        ``hard_to_change`` are refused.
+        ``candidates``, ``constraints``, ``fixed_runs`` and ``n_blocks`` are honored;
+        ``hard_to_change`` is refused.
     min_d_efficiency : float
         For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
         a fraction of the D-optimal design's for the same model, runs, candidates and
@@ -1472,11 +1475,12 @@ def generate_design(  # noqa: PLR0913
         ``hard_to_change`` factors once for each subplot inside it, and the other factors for
         each run. The design has ``WholePlot`` and ``SubPlot`` columns. Each of the two
         variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
-        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs, so they
-        fill the first subplots (or the first row) in order. A whole plot or subplot that holds
-        one keeps its settings for all its runs; in a strip-plot design, so do its row and its
-        column. The layout is chosen by rule from ``budget``, so fixed runs whose plots do not
-        fall together in it are refused: to add runs to a design with two kinds of plot, call
+        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs. A whole plot
+        or subplot that holds one keeps its settings for all its runs; in a strip-plot design, so
+        do its row and its column. A search places each fixed run where its plots, or its row and
+        column, hold no fixed run with other settings, so a design's own runs can often be grown
+        to a larger budget. The fixed runs then take the plots of the new layout, not those they
+        were run in. Fixed runs for which no such place is found are refused: then call
         :func:`~process_improve.experiments.designs_split_plot.split_split_plot_design` or
         :func:`~process_improve.experiments.designs_split_plot.strip_plot_design` with a layout that fits.
     crossed : bool

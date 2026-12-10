@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import doctest
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from process_improve.experiments import (
     generate_design,
     move_doehlert,
 )
+from process_improve.experiments._tools.generate_design import _jsonable
 from process_improve.experiments.designs_doehlert import doehlert_shell
 
 TYPE = "doehlert"
@@ -223,6 +225,62 @@ def test_another_factor_keeps_every_run_and_adds_two_k_plus_two(k):
     assert wider.n_runs - made.sum() == 2 * (k + 1)
     assert (wider.design_actual["new"].to_numpy()[made] == 7).all()  # held at the middle of its range
     assert wider.factor_names[-1] == "new"
+
+
+def test_a_moved_design_carries_its_factors_to_the_next_move_and_the_next_factor():
+    """Two moves along T, then a factor: each step starts from the factors the step before it gave."""
+    factors = [Factor(name="T", low=100, high=140, units="degC"), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    assert [(f.low, f.high, f.units) for f in moved.metadata["factors"]] == [(120, 160, "degC"), (1, 3, "")]
+    again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
+    assert (again.design_actual["T"].min(), again.design_actual["T"].max()) == (140, 180)
+    assert sum(again.metadata["already_made"]) == 4
+    wider = add_doehlert_factor(again.metadata["factors"], Factor(name="t", low=10, high=30), n_center_points=1)
+    assert [f.name for f in wider.metadata["factors"]] == ["T", "P", "t"]
+    assert wider.design_actual["T"].min() == 140
+
+
+@pytest.mark.parametrize(("earlier", "made"), [(None, 3), (1, 1), (5, 3)])
+def test_the_earlier_designs_center_runs_are_counted_as_made_up_to_those_it_had(earlier, made):
+    """Three center runs now: those the earlier design made are marked, and no more than three."""
+    factors = factors_of(2)
+    wider = add_doehlert_factor(factors, Factor(name="new", low=5, high=9), 3, earlier_center_points=earlier)
+    at_center = (wider.design[wider.factor_names] == 0).all(axis=1).to_numpy()
+    assert np.array(wider.metadata["already_made"])[at_center].sum() == made
+    assert sum(wider.metadata["already_made"]) == 6 + made
+
+
+@pytest.mark.parametrize("earlier", [0, -1, 1.5, True])
+def test_an_earlier_design_without_a_whole_number_of_center_runs_is_refused(earlier):
+    with pytest.raises(ValueError, match="earlier_center_points must be a whole number, 1 or more"):
+        add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), earlier_center_points=earlier)
+
+
+@pytest.mark.parametrize(("center", "earlier", "made"), [(np.int64(3), None, 9), (None, None, 9), (3, np.int64(1), 7)])
+def test_center_runs_may_be_numpy_integers_or_the_default(center, earlier, made):
+    wider = add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), center, earlier_center_points=earlier)
+    assert (wider.n_runs, sum(wider.metadata["already_made"])) == (15, made)
+
+
+def test_no_center_run_is_refused_in_the_name_the_caller_gave():
+    with pytest.raises(ValueError, match="n_center_points=0"):
+        add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), n_center_points=0)
+
+
+def test_the_factors_given_back_are_copies_that_json_can_carry():
+    factors = factors_of(2)
+    wider = add_doehlert_factor(factors, Factor(name="new", low=5, high=9))
+    wider.metadata["factors"][0].low = -1
+    assert factors[0].low != -1
+    moved = move_doehlert(factors, onto=generate_design(factors, design_type=TYPE).design_actual.iloc[0][["x1", "x2"]])
+    assert [type(f.low) for f in moved.metadata["factors"]] == [float, float]
+    assert json.loads(json.dumps(_jsonable(moved.metadata)))["factors"][0]["name"] == "x1"
+
+
+def test_a_factor_used_only_from_some_amount_up_is_not_moved_off_zero():
+    factors = [Factor(name="V", low=0, high=50, min_when_used=5), Factor(name="P", low=1, high=3)]
+    with pytest.raises(ValueError, match="min_when_used"):
+        move_doehlert(factors, onto={"V": 50, "P": 2})
 
 
 def test_a_factor_without_a_range_is_refused():

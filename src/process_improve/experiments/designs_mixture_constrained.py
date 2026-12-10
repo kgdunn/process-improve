@@ -316,6 +316,9 @@ def _drop_redundant_rows(a_mat: np.ndarray, b_vec: np.ndarray) -> tuple[np.ndarr
             b_eq=[1.0],
             bounds=[(None, None)] * q,
             method="highs",
+            # HiGHS's default reduced-cost tolerance, 1e-7, can stop it short of the optimum by more than
+            # _TOL: a row nearly parallel to another would then pass for implied, and its vertices be lost (#973).
+            options={"dual_feasibility_tolerance": _TOL / 10},
         )
         implied = result.status == 0 and -result.fun <= b_vec[r] + _TOL
         keep[r] = not implied
@@ -397,7 +400,9 @@ def extreme_vertices(a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
         rhs = np.concatenate([b_red[subsets], np.full((len(subsets), 1), 1.0 / np.sqrt(q))], axis=1)
         solvable = np.abs(np.linalg.det(systems)) > 1e-12  # every row has unit length, so this is a relative test
         points = np.linalg.solve(systems[solvable], rhs[solvable][..., None])[..., 0]
-        found.append(points[np.all(points @ a_mat.T <= b_vec + 1e-9, axis=1)])
+        # filtered on the rows kept: a dropped row is implied only to within _TOL, and with several dropped those
+        # margins add up, so a vertex of the rows kept could fail one of them by more and be lost (#973)
+        found.append(points[np.all(points @ a_red.T <= b_red + _TOL, axis=1)])
     points = np.vstack(found) if found else np.empty((0, q))
     points[np.abs(points) < 1e-12] = 0.0  # no -0.0 or 1e-17 in a design sheet
     return _unique_rows(points)

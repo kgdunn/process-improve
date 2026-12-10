@@ -395,7 +395,8 @@
         the instructions this site's build wrote for the reviewer. Each calculation the model asks for runs in
         your browser, and the relay passes its result back to the model: so Anthropic receives the text, the results
         computed from it and the review. The relay holds the text and that conversation in memory while the review
-        runs. The form's box, "You may keep my upload to improve this tool", is ticked until you untick it.
+        runs. Your browser's tab keeps the text and the calculations made so far while the review runs, so that a
+        page loaded again goes on with its review; the tab removes them when the review ends. The form's box, "You may keep my upload to improve this tool", is ticked until you untick it.
         With it ticked, the relay keeps the review as a test case when it ends: the report's text, each calculation with its result,
         and the review, with no address, to test and improve the reviewer. The page names the case, so that you can
         ask through Feedback for it to be deleted. With the box unticked, the relay writes none of them down. Its
@@ -410,6 +411,9 @@
         keyed hash of the address in that day's count, and starts the count afresh each day. The code is mailed through the email provider that sends the
         site's mail. A copy of Factorial at another address sends nothing itself.
         <a href="https://github.com/kgdunn/process-improve/blob/main/deploy/factorial/review_relay.py" target="_blank" rel="noopener">Read the code</a>.</li>
+        <li><strong>A table of runs given to Second opinion is sent nowhere.</strong> Fixed rules review it in your
+        browser, with no language model. As a review ends, the page asks the site for one small file, so that the
+        site's log holds a line for the review and the site can count it. The request holds nothing of the table.</li>
       </ul>
     </details>
   </section>

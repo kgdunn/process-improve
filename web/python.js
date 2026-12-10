@@ -796,10 +796,7 @@ const OWN_FIGURES = {
           ]
         : ["fraction = 1"]),
       `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
-      "steps = 40",
-      "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-      `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
-      "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
+      ...latticeCode(names),
       ...(held ? ["grid = grid.assign(**held)"] : []),
       ...(set
         ? [
@@ -1053,6 +1050,31 @@ export function sensitivityCode(names, spec, model, complete = true) {
 }
 
 /**
+ * The Python code of the grid of blends a triangle is drawn over, as ``bootstrap._lattice`` makes it: 40 steps a side
+ * from the lower proportions, each blend less than a step past an upper proportion moved onto it (#1531). It needs
+ * ``fraction``, ``low`` and ``high``, and leaves ``grid``, a frame of the blends with a column per component.
+ */
+function latticeCode(names) {
+  return [
+    "steps = 40",
+    "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
+    "grid = low + (fraction - low.sum()) * lattice",
+    "one_step = (fraction - low.sum()) / steps",
+    "# A blend less than a step past an upper proportion is moved onto it. The excess goes to the others with room,",
+    "# in proportion to how far each is above its lower proportion (evenly when none is).",
+    "grid = grid[(grid - high < max(one_step, 2e-9) - 1e-9).all(axis=1)]",
+    "for _ in range(3):",
+    "    room = grid < high - 1e-9",
+    "    grid = np.minimum(grid, high)",
+    "    above = room * (grid - low)",
+    "    weight = np.where(above.sum(axis=1, keepdims=True) > 1e-9, above, room)",
+    "    grid = grid + weight * ((fraction - grid.sum(axis=1)) / np.maximum(weight.sum(axis=1), 1e-9))[:, None]",
+    "grid = grid[(grid <= high + 1e-9).all(axis=1) & np.isclose(grid.sum(axis=1), fraction)]",
+    `grid = pd.DataFrame(grid.round(9), columns=${repr(names)})`,
+  ];
+}
+
+/**
  * The overlay of the responses' acceptable blends over the triangle of three components (#1242), after the balance's
  * code (balanceCode), which leaves each response's ``models`` entry and ``goals`` entry and the ``balanced`` blend:
  * each response's Scheffé model over the grid of blends the page draws, 40 steps a side, and where it is acceptable,
@@ -1078,10 +1100,7 @@ function blendOverlayCode(overlay, spec) {
       ? [`held = ${repr(held)}  # the other components, held at the balanced blend`, "fraction = 1 - sum(held.values())  # what the held components leave to the three on the triangle"]
       : ["fraction = 1"]),
     `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
-    "steps = 40",
-    "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-    `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
-    "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
+    ...latticeCode(names),
     ...(held ? ["grid = grid.assign(**held)"] : []),
     "acceptable = pd.Series(True, index=grid.index)  # where every response is acceptable",
     "figure = go.Figure()",

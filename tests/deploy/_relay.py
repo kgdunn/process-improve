@@ -11,6 +11,7 @@ review page (``tests/web/e2e/test_review_page.py``) and the trial script (``test
 
 from __future__ import annotations
 
+import contextlib
 import email
 import email.policy
 import http.server
@@ -31,7 +32,7 @@ from process_improve import review
 anthropic = pytest.importorskip("anthropic")
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from typing import Self
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "factorial" / "review_relay.py"
@@ -94,9 +95,14 @@ def smtp(box: Outbox) -> type:
     return SMTP
 
 
+#: Why a stand-in model says it makes a calculation, where a test gives no reason of its own.
+WHY = "To check a number that the report gives."
+
+
 def use(name: str, **given: object) -> dict:
-    """Return one call of a tool, as the model asks for it."""
+    """Return one call of a tool, as the model asks for it: a calculation with its reason, which the relay requires."""
     use.made = getattr(use, "made", 0) + 1
+    given = {"why": WHY} | given if name == "call" else given
     return {"type": "tool_use", "id": f"toolu_{use.made:04d}", "name": name, "input": given}
 
 
@@ -105,14 +111,16 @@ def says(*content: dict, stop: str = "tool_use", **usage: int) -> dict:
     return {"content": list(content), "stop_reason": stop, "usage": {"input_tokens": 100, "output_tokens": 50} | usage}
 
 
-def stream(message: dict) -> Iterator[tuple[str, dict]]:
-    """Yield the events the API streams for one message."""
+def stream(message: dict, piece: int | None = None) -> Iterator[tuple[str, dict]]:
+    """Yield the events the API streams for one message: a tool's input whole, or ``piece`` characters at a time."""
     usage = {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0} | message["usage"]
     head = {"id": "msg_01", "type": "message", "role": "assistant", "model": relay.MODEL, "content": []}
     yield "message_start", {"message": head | {"stop_reason": None, "stop_sequence": None, "usage": usage}}
     for index, block in enumerate(message["content"]):
         if block["type"] == "tool_use":
-            empty, deltas = {"input": {}}, [{"type": "input_json_delta", "partial_json": json.dumps(block["input"])}]
+            written = json.dumps(block["input"])
+            pieces = [written[at : at + piece] for at in range(0, len(written), piece)] if piece else [written]
+            empty, deltas = {"input": {}}, [{"type": "input_json_delta", "partial_json": each} for each in pieces]
         elif block["type"] == "thinking":
             deltas = [{"type": "thinking_delta", "thinking": block["thinking"]}]
             deltas += [{"type": "signature_delta", "signature": block["signature"]}]
@@ -131,6 +139,10 @@ def stream(message: dict) -> Iterator[tuple[str, dict]]:
 class Model(http.server.ThreadingHTTPServer):
     """A stand-in for the model's API: ``script`` holds the answers to come (a number is an error's HTTP status), and
     ``requests`` what it was sent.
+
+    An answer is long in the writing, and a test of what is said meanwhile needs it to stop midway: with ``piece``,
+    a tool's input comes that many characters at a time, and ``between`` is called after each piece of an answer has
+    been sent, in the thread that sends it.
     """
 
     daemon_threads = True
@@ -139,6 +151,8 @@ class Model(http.server.ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Answer)
         self.script: list[dict | int] = []
         self.requests: list[dict] = []
+        self.piece: int | None = None
+        self.between: Callable[[], None] | None = None
 
     def client(self) -> Any:  # noqa: ANN401 - the SDK's client
         """Return the SDK's client, sent here and told not to try twice."""
@@ -164,8 +178,11 @@ class Answer(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for name, data in stream(answer):
-            self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
+        with contextlib.suppress(ConnectionError):  # the relay leaves an answer nobody waits for
+            for name, data in stream(answer, self.server.piece):
+                self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
+                if name == "content_block_delta" and self.server.between:
+                    self.server.between()
 
     def log_message(self, *_: object) -> None:
         pass

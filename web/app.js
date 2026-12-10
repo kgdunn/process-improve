@@ -245,6 +245,7 @@ import {
   boxCoxSentence,
   boxWithin,
   bySignificance,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -377,6 +378,7 @@ import {
   studySettings,
   timeAgo,
   unpackCampaign,
+  HANDED,
 } from "./campaign.js";
 import { fileStem, readStudyFile, runsDigest, studyFile } from "./study-file.js";
 import { LOCKER_KEY, LockerError, mergeLocker, newSecret, openStudy, readLocker, removeLocker, resultsOf, lockerOf, sealStudy, secretOf, writeLocker } from "./locker.js";
@@ -1688,7 +1690,7 @@ function renderHard() {
     label.append(tick, ` ${name}`);
     return label;
   });
-  $("#hard-factors").replaceChildren(...ticks);
+  redrawKeepingFocus($("#hard-factors"), ticks);
 }
 
 /** The numeric factor rows: those a possible range is typed for. */
@@ -1728,7 +1730,9 @@ function renderPossible() {
       input.size = 6;
       input.value = tr.dataset[key] ?? "";
       input.setAttribute("aria-label", `${words} setting of ${name}`);
-      input.addEventListener("change", () => {
+      // Kept at each keystroke, not when the box is left: a design search that comes back draws these rows again,
+      // and would take with it what was typed since.
+      input.addEventListener("input", () => {
         tr.dataset[key] = input.value.trim();
         renderPossibleCount();
         markStale();
@@ -1741,8 +1745,26 @@ function renderPossible() {
     row.append(el("th", "", name), cell("lowest", "Lowest possible"), cell("highest", "Highest possible"));
     return row;
   });
-  $("#possible-rows").replaceChildren(...lines);
+  redrawKeepingFocus($("#possible-rows"), lines);
   renderPossibleCount();
+}
+
+/**
+ * Draw a container's boxes again and keep the reader's place: a design search that comes back redraws them while the
+ * reader may be in one. The box that had the focus, found by its label, has it again, and a text box keeps its caret,
+ * counted from the end (a design pick draws the rows more than once, some of them empty).
+ */
+function redrawKeepingFocus(container, children) {
+  const held = container.contains(document.activeElement) ? document.activeElement : null;
+  container.replaceChildren(...children);
+  const label = held?.getAttribute("aria-label");
+  const again = label && [...container.querySelectorAll("input")].find((b) => b.getAttribute("aria-label") === label);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (again.type === "text") {
+    const end = Math.max(0, again.value.length - (held.value.length - held.selectionEnd));
+    again.setSelectionRange(end, end);
+  }
 }
 
 /** The badge on the possible ranges: how many factors have one. */
@@ -3063,7 +3085,10 @@ function pickDesign(designType, { byReader = true } = {}) {
   if (byReader) designChosen = true;
   // The comparison's designs are made from the brief alone, without the ticks and possible ranges typed meanwhile:
   // those stay, and the design is kept under the plan it was made for, so making the run sheet makes it again.
-  const [hard, possible] = [hardNames(), possibleRanges()];
+  // The text as typed, not the numbers read from it, so a pick in mid-typing leaves "0." or "-" as it is.
+  const typed = factorRows().filter((tr) => tr.dataset.lowest || tr.dataset.highest);
+  const possible = Object.fromEntries(typed.map((tr) => [box(tr, "name").value.trim(), [tr.dataset.lowest, tr.dataset.highest]]));
+  const hard = hardNames();
   setDesignForm(item.design.spec);
   state.picked = { key: planKey(), design: item.design, warnings: item.warnings ?? [] };
   setHard(hard);
@@ -4205,6 +4230,21 @@ function downloadCsv() {
   if (!state.design) return;
   const text = runSheetCsv(state.design, state.results);
   download(new Blob([text], { type: "text/csv" }), `${state.design.spec.design_type}-${runCount()}-runs.csv`);
+}
+
+/**
+ * Leave the run sheet, with the results it has, where Second opinion (review/) finds it, as its link is followed:
+ * that page opens in a new tab and reviews the runs by fixed rules, on this device. In a browser that keeps nothing
+ * for a page the link still opens, and the reader pastes the runs there.
+ */
+function handRuns() {
+  if (!state.design) return;
+  const title = state.campaign?.title ?? titleOf(state.design.spec);
+  try {
+    localStorage.setItem(HANDED, JSON.stringify({ title, text: runSheetCsv(state.design, state.results) }));
+  } catch {
+    /* storage refused: nothing is handed over */
+  }
 }
 
 /** Hand the reader a file, as a download. */
@@ -5701,7 +5741,8 @@ function comparisonNotes(r) {
 function fitLines(r) {
   const aside = new Set(asideRuns().map(runOrderOf));
   const pending = r.pending_runs.filter((run) => !aside.has(run));
-  if (!several()) return fitStatistics(r.summary, r.n_completed, pending);
+  const failed = r.failed_runs ?? [];
+  if (!several()) return fitStatistics(r.summary, r.n_completed, pending, failed);
   const names = resultNames();
   const confirming = new Set(apartRows(state.design));
   const complete = completeRuns(state.results, names).filter((ok, i) => ok && !confirming.has(i)).length;
@@ -5709,7 +5750,7 @@ function fitLines(r) {
   const runs = partialRuns(state.results, names)
     .filter((i) => !confirming.has(i))
     .map((i) => state.design.rows[i][order] ?? i + 1);
-  const lines = fitStatistics(r.summary, complete, pending);
+  const lines = fitStatistics(r.summary, complete, pending, failed);
   if (runs.length) lines.splice(1, 0, partialSentence(runs, wordsOf(state.shown).label, r.n_completed));
   return lines;
 }
@@ -8925,6 +8966,7 @@ const nextOf = (result) => ({
   notes: result.notes ?? [],
   recommendation: result.recommendation ?? null,
   waiting: result.waiting ?? null,
+  failedLimit: result.failed_limit ?? null,
 });
 
 /**
@@ -8939,7 +8981,8 @@ function renderNext() {
   const best = state.best?.settings && !isMixture(design?.spec.design_type) ? state.best : null;
   const move = !called && Boolean(best) && movesOn(best);
   const rows = pathRows(design ?? { columns: [], rows: [] }).length;
-  const shown = called || next.waiting || move || next.offers.length || next.notes.length || rows || (design && suggestable(design));
+  const shown =
+    called || next.waiting || move || next.failedLimit || next.offers.length || next.notes.length || rows || (design && suggestable(design));
   $("#next").hidden = !design || !state.analysis || !shown;
   $("#to-next").hidden = $("#next").hidden;
   $("#next-empty").hidden = !$("#next").hidden;
@@ -8949,9 +8992,47 @@ function renderNext() {
     ...(called ? calledFor(called) : next.waiting ? [said("hint", next.waiting)] : []),
     ...pathPart(called?.path ?? null, called?.path_stopped),
     ...(move ? movedStudy(best) : []),
+    ...failedLimitPart(next.failedLimit),
     ...(next.offers.length || next.notes.length ? addedRuns(next, Boolean(called)) : []),
     ...suggestedPart(design),
   );
+}
+
+/**
+ * The limit the runs that failed suggest (bootstrap._failed_limit), with a button that adds it to the study's limits: the
+ * run sheet keeps its runs, and the runs added from then on keep to the limit.
+ */
+function failedLimitPart(proposed) {
+  if (!proposed) return [];
+  const part = el("div", "next__part next__failed", "");
+  part.append(el("h4", "", "A limit from the runs that failed"), said(proposed.problem ? "hint todo" : "hint", failedLimitWords(proposed)));
+  if (!proposed.problem) {
+    const add = el("button", "button", "Add this limit");
+    add.type = "button";
+    add.id = "add-failed-limit";
+    add.onclick = () => addFailedLimit(proposed);
+    part.append(add);
+  }
+  return [part];
+}
+
+/**
+ * Add the limit proposed to the study on the page: to its run sheet's specification and to the limits in Plan. Only the
+ * new limit is added, so a note edited in Plan since stays as it is. A plan that has not changed since the run sheet
+ * was made stays in step with it; one that has changed stays marked as changed.
+ */
+async function addFailedLimit(proposed) {
+  const added = proposed.constraints.at(-1);
+  const stale = planIsStale();
+  const stored = state.design.spec.constraints ?? [];
+  state.design = { ...state.design, spec: { ...state.design.spec, constraints: [...stored, added] } };
+  const { type: _, ...typed } = added;
+  setLimits([...currentLimits(), typed]);
+  if (!stale) state.planKey = planKey();
+  renderStudyBar();
+  scheduleSave();
+  await analyseRuns();
+  setStatus("The limit is added to your limits in [Plan]. The runs added from here keep to it.");
 }
 
 /** The most runs a model of every run is asked for at once (bootstrap.MAX_SUGGESTED), and the choices offered. */
@@ -11605,6 +11686,7 @@ $("#window-what-if").addEventListener("click", windowToWhatIf);
 $("#remove-confirmation").onclick = removeConfirmationRuns;
 $("#download").onclick = downloadWorkbook;
 $("#csv").onclick = downloadCsv;
+$("#second-opinion").addEventListener("click", handRuns);
 $("#curve-use").onclick = useCurves;
 $("#curve-target-find").onclick = findTarget;
 $("#curve-clear").onclick = () => setCurve(null, null);

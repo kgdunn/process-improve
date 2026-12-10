@@ -32,6 +32,12 @@ if TYPE_CHECKING:
         failing_combinations,
     )
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
+    from process_improve.experiments.design_bias import (
+        design_moments,
+        integrated_bias,
+        lack_of_fit_detectability,
+        region_moments,
+    )
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
     from process_improve.experiments.designs_cost_aware import cost_aware_design
@@ -83,7 +89,7 @@ if TYPE_CHECKING:
         omars_trade_off_table,
     )
     from process_improve.experiments.optimal_measures import optimal_measure
-    from process_improve.experiments.optimization import feasible_region, optimize_responses
+    from process_improve.experiments.optimization import feasible_region, optimize_responses, restriction_basis
     from process_improve.experiments.projections import evaluate_projections
     from process_improve.experiments.pseudocomponents import (
         from_pseudocomponents,
@@ -152,6 +158,7 @@ _WHERE = {
     "compare": ("compare_designs", "DesignComparison"),
     "covering_arrays": ("covering_array", "combination_coverage", "failing_combinations"),
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
+    "design_bias": ("design_moments", "integrated_bias", "lack_of_fit_detectability", "region_moments"),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
     "designs_cost_aware": ("cost_aware_design",),
@@ -199,7 +206,7 @@ _WHERE = {
         "OmarsTradeOffTableEntry",
     ),
     "optimal_measures": ("optimal_measure",),
-    "optimization": ("feasible_region", "optimize_responses"),
+    "optimization": ("feasible_region", "optimize_responses", "restriction_basis"),
     "projections": ("evaluate_projections",),
     "pseudocomponents": ("from_pseudocomponents", "to_pseudocomponents", "u_simplex_check"),
     "random_effects": (
@@ -331,6 +338,7 @@ __all__ = [
     "curvature_contrast",
     "defining_relation",
     "definitive_screening_runs",
+    "design_moments",
     "doe_knowledge",
     "estimate_missing",
     "evaluate_all",
@@ -355,9 +363,11 @@ __all__ = [
     "get_trade_off_table_entry",
     "grocery",
     "group_test",
+    "integrated_bias",
     "interaction_components",
     "intraclass_correlation_interval",
     "is_omars",
+    "lack_of_fit_detectability",
     "least_squares_means",
     "lenth",
     "lm",
@@ -387,7 +397,9 @@ __all__ = [
     "read_run_sheet",
     "recommend_next_step",
     "recommend_strategy",
+    "region_moments",
     "rename_factors",
+    "restriction_basis",
     "reverse_yates",
     "run_order_trends",
     "run_sheet",

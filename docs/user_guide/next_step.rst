@@ -61,7 +61,7 @@ actions so far. Some actions ask for more:
        reply may ask for the confirmation again: add the runs that missed to ``runs``, and
        pass only the new ones as ``confirmation_runs``.
    * - ``add_center_points``, ``replicate``, ``de_alias``, ``augment_to_rsm``,
-       ``add_runs_for_model``
+       ``add_runs_for_model``, ``add_runs_by_expected_improvement``
      - Make them and append them to ``runs``.
    * - ``widen_ranges``
      - Set each factor's range to ``new_ranges`` and start the runs afresh with the ones given.
@@ -140,7 +140,16 @@ The rules, in order
    repeats too, and its own test has less power.
 7. The best settings sit at an **edge**, and the goal improves past it by more than twice the
    noise per coded unit: when the ranges may move, four runs along the path of steepest ascent.
-8. Otherwise, **confirm** at the predicted optimum.
+8. A **lack of fit that remains** in the full quadratic model in every factor with some evidence
+   of an effect, though the runs fit that model: no polynomial describes the response over the
+   ranges. Three runs go where a Gaussian process of every run expects the most improvement on
+   the best so far, inside the ranges
+   (:func:`~process_improve.experiments.suggest_next_runs`); the results of earlier blocks are
+   first shifted to the latest. Once it expects less than 1% of the range of the results more,
+   the study stops at the run it rates best: confirmation runs are judged against the
+   polynomial, which does not fit. The edge rule comes first, as the Gaussian process cannot
+   look past the ranges.
+9. Otherwise, **confirm** at the predicted optimum.
 
 How the terms are judged
 ------------------------
@@ -294,9 +303,10 @@ A design that moves with the study
 A Doehlert design fits the quadratic model in ``k^2 + k`` runs on a shell around its center,
 plus center runs: for two factors, a hexagon and its center. Two of its properties suit a study
 made in rounds. Centered on one of its own runs, the new design holds ``2k`` runs of the first,
-so a move towards an optimum costs ``k^2 - k`` new shell runs and its center runs. With one more factor, held at the
-middle of its range while the first runs were made, every run is kept and ``2(k + 1)`` are
-added. ``metadata["already_made"]`` marks the runs that need not be made again:
+so a move towards an optimum costs ``k^2 - k + 1`` new shell runs and ``n_center_points - 1`` new center runs.
+With one more factor, held at the middle of its range while the first runs were made, every run is
+kept and ``2(k + 1)`` are added. ``metadata["already_made"]`` marks the runs of the design just
+before, which need not be made again:
 
 .. code-block:: python
 
@@ -307,6 +317,21 @@ added. ``metadata["already_made"]`` marks the runs that need not be made again:
     print(moved.n_runs, sum(moved.metadata["already_made"]))  # 7 4
     wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), n_center_points=1)
     print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 13 6
+
+``metadata["factors"]`` holds the factors of the design just made, with their moved ranges, so the
+next move, or the next factor, starts from it. Only the design just before is compared: a move
+back onto an earlier design repeats runs that ``already_made`` does not mark. When the new design
+has more center runs than the earlier one made, ``earlier_center_points`` says how many were made,
+and the rest are new runs:
+
+.. code-block:: python
+
+    again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
+    print(again.design_actual["T"].min(), again.design_actual["T"].max())  # 140.0 180.0
+    wider = add_doehlert_factor(
+        again.metadata["factors"], Factor(name="t", low=10, high=30), n_center_points=3, earlier_center_points=1
+    )
+    print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 15 8
 
 Each column of the shell is stretched to its factor's range, so every factor reaches its low and
 its high. The factors do not have the same number of levels: the first has 5, the last 3 and
