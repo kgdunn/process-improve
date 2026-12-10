@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +145,11 @@ def test_a_plan_is_reviewed_with_no_fit_and_its_aliases_are_in_the_table_s_words
 
 
 # --------------------------------------------------------------------------- the table
+def columns(**roles: str) -> list[dict[str, str]]:
+    """Return a table's columns from the role of each, by its name."""
+    return [{"name": name, "role": role} for name, role in roles.items()]
+
+
 def small(**change: Any) -> dict[str, Any]:  # noqa: ANN401 - a part of the table
     """Return a table of four runs in two factors, with what a test changes in it."""
     columns = [{"name": "Temp (C)", "role": "factor"}, {"name": "2nd factor", "role": "factor"}]
@@ -182,8 +188,9 @@ def test_a_row_with_no_setting_is_left_out_and_the_runs_keep_their_rows_of_the_t
         (small(columns=[{"name": "y", "role": "response"}], rows=[[1], [2], [3]]), ValueError),
         (small(rows=[[10, "a", 1.0], [20, "a", 2.0]]), ValueError),
         (small(rows=[[10, "a", 1.0]] * 4), ValueError),
+        (small(columns=columns(A="factor", Day="block", Shift="block")), ValueError),
     ],
-    ids=["no columns", "a ragged row", "no factor", "two runs", "no factor that changes"],
+    ids=["no columns", "a ragged row", "no factor", "two runs", "no factor that changes", "two block columns"],
 )
 def test_a_table_that_is_none_is_refused_in_words(table: dict[str, Any], error: type[Exception]) -> None:
     with pytest.raises(error, match="table"):
@@ -218,6 +225,104 @@ def test_the_first_calls_are_asked_with_a_reason_and_the_second_only_once_the_fi
     near = {"residual_diagnostics": {"externally_studentized_residuals": [2.9] * 16}}
     assert len(rules.plan(runs, {"T3": {"outcome": "ok", "output": near}})) == len(first), "no run is far enough out"
     assert len(rules.plan(runs, {"T3": {"outcome": "error", "output": None}})) == len(first), "a call that failed"
+
+
+# --------------------------------------------------------------------------- tables at the edges
+CORNERS = [[-1, -1, 10.1], [1, -1, 14.0], [-1, 1, 11.9], [1, 1, 16.1]]
+CENTRED = {
+    "columns": columns(A="factor", B="factor", y="response"),
+    "rows": [*CORNERS, *([0, 0, y] for y in (13.0, 13.2, 12.9))],
+}
+
+
+def reviewed(table: dict[str, Any], report: str = "") -> dict[str, dict[str, Any]]:
+    """Return each check of the review the rules write of a table, by its id, once the checker has taken the review."""
+    review, records = rules.by_rule(table, report)
+    passed, said = schema.checked(
+        review, {record["id"]: record for record in records}, rules.document_of(table, report)
+    )
+    assert passed, said
+    return {check["id"]: check for check in review["checks"]}
+
+
+@pytest.mark.slow
+def test_a_factor_that_is_no_number_a_response_hardly_measured_and_a_row_with_no_setting_are_reviewed() -> None:
+    settings = list(product("AB", (150, 170))) * 2
+    rows = [
+        [catalyst, heat, made, None]
+        for (catalyst, heat), made in zip(settings, (50, 61, 55, 70, 51, 60, 56, 71), strict=True)
+    ]
+    rows[0][3], rows[1][3] = 9, 8  # Purity was measured in two runs: too few to fit
+    rows.insert(3, ["A", None, 58, None])
+    roles = columns(Catalyst="factor", Temperature="factor", Yield="response", Purity="response")
+    checks = reviewed({"columns": roles, "rows": rows, "in_run_order": True})
+    assert checks["runs_complete"]["status"] == "concern"
+    assert "1 row(s) with no setting for some factor were left out" in checks["runs_complete"]["reason"]
+    assert checks["randomization"]["status"] == "cannot_tell"
+    assert checks["randomization"]["reason"].startswith("With a factor that is not a number")
+    assert checks["model"]["reason"].startswith("Yield:")
+    assert "Purity" not in checks["model"]["reason"], "a response measured twice is not fitted"
+
+
+@pytest.mark.slow
+def test_a_model_that_uses_every_run_leaves_nothing_to_test_an_effect_against() -> None:
+    plan = reviewed({"columns": columns(A="factor", B="factor"), "rows": [row[:2] for row in CORNERS]})
+    error = plan["error_estimate"]
+    assert (error["status"], error["evidence"]) == ("problem", [{"value": 0, "call": "T1", "data": "D1"}])
+    assert error["reason"].startswith("The model uses every run")
+
+
+@pytest.mark.slow
+def test_runs_that_are_no_regular_fraction_and_cannot_fit_the_interactions_are_left_to_a_reader() -> None:
+    first = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]  # Plackett and Burman's twelve runs, in five of their columns
+    twelve = [[first[(column - row) % 11] for column in range(5)] for row in range(11)] + [[-1] * 5]
+    aliasing = reviewed({"columns": columns(**dict.fromkeys("ABCDE", "factor")), "rows": twelve})["aliasing"]
+    assert aliasing["status"] == "cannot_tell"
+    assert "They cannot fit every two-factor interaction" in aliasing["reason"]
+
+
+@pytest.mark.slow
+def test_a_response_with_fewer_results_than_the_model_has_terms_is_a_problem_of_the_model() -> None:
+    rows = [*CORNERS[:3], [1, 1, None]]
+    checks = reviewed({"columns": CENTRED["columns"], "rows": rows})
+    assert (checks["model"]["status"], checks["model"]["reason"]) == (
+        "problem",
+        "y: the runs cannot estimate every term of the model.",
+    )
+    assert checks["outliers"]["status"] == "cannot_tell", "no run can be judged against the others"
+
+
+@pytest.mark.slow
+def test_centre_runs_in_line_with_the_others_are_no_sign_of_curvature() -> None:
+    curvature = reviewed(CENTRED)["curvature"]
+    assert curvature["status"] == "ok"
+    assert curvature["reason"].endswith("which the noise explains: no sign of curvature.")
+    assert [cited["call"] for cited in curvature["evidence"]] == ["T2", "T2"], "the difference, and its p-value"
+
+
+@pytest.mark.slow
+def test_a_factor_at_three_settings_lets_the_runs_see_curvature_with_no_centre_run() -> None:
+    noise = (0.1, -0.2, 0.05, 0.15, -0.1, 0.2, -0.05, 0.1, -0.15)
+    grid = [[a, b, 10 + 2 * a + b + noise[at]] for at, (a, b) in enumerate(product((-1, 0, 1), repeat=2))]
+    curvature = reviewed({"columns": CENTRED["columns"], "rows": grid})["curvature"]
+    assert (curvature["status"], curvature["evidence"]) == ("ok", [])
+    assert curvature["reason"].startswith("Some factor has three settings or more")
+
+
+def test_a_fit_that_gave_part_of_what_was_asked_leaves_its_other_checks_to_a_reader() -> None:
+    """A tool of a later release may give less: each rule takes what is there, and says when nothing is."""
+    calls = rules.plan(rules.read(CENTRED))
+    trace = {call["id"]: call | {"outcome": "ok", "output": {"effects": {"A": 4.05}}} for call in calls}
+    checks = {check["id"]: check for check in rules.write(CENTRED, trace)["checks"]}
+    for check in ("model", "residuals", "outliers", "balance"):
+        assert (checks[check]["status"], checks[check]["evidence"]) == ("cannot_tell", []), check
+
+
+@pytest.mark.slow
+def test_a_document_with_no_number_of_the_fits_is_told_that_none_was_placed() -> None:
+    compared = reviewed(CENTRED, "The trial went well, and nobody was late.")["data_as_analyzed"]
+    assert compared["status"] == "cannot_tell"
+    assert compared["reason"] == "No number of the document was placed among the numbers of these fits."
 
 
 # --------------------------------------------------------------------------- a document's tables
@@ -259,7 +364,51 @@ def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_
     assert all(c["status"] == "reproduced" for c in claims)
 
 
+def test_a_column_of_coefficients_is_compared_and_a_term_the_fit_lacks_is_no_claim() -> None:
+    claims = fitted("Term | Estimate | Std. error\nA | 1.5 | 0.25\nB | -0.5 | 0.4\nA x B | 2.0 | 0.25")
+    assert [(c["quantity"], c["status"]) for c in claims] == [
+        ("Coefficient of A on y", "reproduced"),
+        ("Std error of A on y", "reproduced"),
+        ("Coefficient of B on y", "reproduced"),
+        ("Std error of B on y", "differs"),
+    ], "the fit has no term A x B: nothing to compare its row with"
+    assert (claims[3]["cause"], claims[3]["recomputed"]["value"]) == ("unexplained", 0.25)
+
+
+def test_a_table_of_effects_is_compared_only_when_it_says_which_response_it_is_of() -> None:
+    runs = rules.read(small(columns=columns(A="factor", y="response", z="response"), rows=[[-1, 1, 5], [1, 4, 5]] * 2))
+    fits = {name: (call, {"effects": {"A": size}}) for name, call, size in (("y", "T2", 3.0), ("z", "T3", 0.0))}
+    assert rules.claims("Term | Effect\nA | 3.0", fits, runs) == [], "two responses, and the table names neither"
+    named = rules.claims("Term | Effect on z\nA | 0.0", fits, runs)
+    assert [(c["quantity"], c["recomputed"]["call"]) for c in named] == [("Effect of A on z", "T3")]
+
+
+def test_a_long_sentence_is_quoted_around_its_number() -> None:
+    sentence = "After " + "many words " * 40 + "the R-squared is 0.90."
+    (claim,) = fitted(sentence)
+    quoted = claim["stated"]["text"]
+    assert len(quoted) <= rules.QUOTED_MOST
+    assert quoted in sentence, "the checker holds a quotation to the document's own words"
+    assert quoted.endswith("the R-squared is 0.90.")
+
+
 # --------------------------------------------------------------------------- the command
+@pytest.mark.slow
+def test_the_command_says_how_it_is_used_and_writes_the_review_and_its_trace(tmp_path: Path, capsys) -> None:
+    assert rules.main([]) == 1
+    assert "python -m process_improve.review rules TABLE REVIEW TRACE [DOCUMENT]" in capsys.readouterr().out
+    table, review, trace, report = (
+        tmp_path / name for name in ("table.json", "review.json", "trace.jsonl", "report.md")
+    )
+    table.write_text(json.dumps(CENTRED), encoding="utf-8")
+    report.write_text("The trial went well.", encoding="utf-8")
+    assert rules.main([str(table), str(review), str(trace), str(report)]) == 0
+    assert capsys.readouterr().out == f"Wrote {review} and {trace}: 2 calls.\n"
+    document = rules.document_of(CENTRED, "The trial went well.")
+    passed, said = schema.checked(review.read_text(encoding="utf-8"), schema.load_trace(trace), document)
+    assert passed, said
+
+
 @pytest.mark.slow
 def test_the_command_writes_a_review_and_a_trace_that_check_passes(tmp_path: Path) -> None:
     table, review, trace = (tmp_path / name for name in ("table.json", "review.json", "trace.jsonl"))

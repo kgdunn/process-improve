@@ -263,8 +263,11 @@ def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(gl
     assert report["shape"] == "pppprrp", "one character for each line: a paragraph, or a row of the table"
 
 
-def styled_word_document(styles: bool = True) -> bytes:
-    """Return a Word document with a title, a heading, a list and a table, in styles named as German Word names them."""
+def styled_word_document(styles: bool = True, padding: int = 0) -> bytes:
+    """Return a Word document with a title, a heading, a list and a table, in styles named as German Word names them.
+
+    ``padding`` is how many spaces its styles hold beside their names: a file of styles as large as one likes.
+    """
     space = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
     styled = '<w:style w:styleId="{id}"><w:name w:val="{name}"/></w:style>'
     names = {"Titel": "Title", "berschrift2": "heading 2", "Listenabsatz": "List Paragraph"}
@@ -289,7 +292,7 @@ def styled_word_document(styles: bool = True) -> bytes:
         paragraph("A heading of a style the file does not hold", "Heading9"),
     ]
     xml = f"<w:document {space}><w:body>{''.join(body)}</w:body></w:document>"
-    return word_document(xml, f"<w:styles {space}>{named}</w:styles>" if styles else "")
+    return word_document(xml, f"<w:styles {space}>{named}{' ' * padding}</w:styles>" if styles else "")
 
 
 def test_a_word_document_s_lines_are_told_apart_for_the_page_and_its_text_is_not_changed(glue: ModuleType) -> None:
@@ -304,6 +307,15 @@ def test_a_word_document_s_lines_are_told_apart_for_the_page_and_its_text_is_not
     assert read(glue, "report.docx", styled_word_document(styles=False))["shape"] == "pp piirrp", "no heading"
     plain, broken = (read(glue, "report.docx", word_document(styles=styles)) for styles in ("", "<w:styles"))
     assert broken == plain, "styles that cannot be read: the words are read all the same, with no heading"
+
+
+def test_styles_too_large_to_unpack_are_not_read_and_the_words_are(
+    glue: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    large = styled_word_document(padding=50_000)
+    assert read(glue, "report.docx", large)["shape"] == "1p 2iirrp", "styles of any size the limit allows are read"
+    monkeypatch.setattr(glue, "MAX_UNPACKED", 40_000)  # more than the text unpacks to, less than its styles
+    assert read(glue, "report.docx", large) == read(glue, "report.docx", styled_word_document(styles=False))
 
 
 def test_a_workbook_is_read_sheet_by_sheet_with_its_cells_in_their_columns(glue: ModuleType) -> None:
