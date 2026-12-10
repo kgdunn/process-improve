@@ -14,7 +14,7 @@
   "doi": "10.1080/00401706.2016.1234979",
   "url": "https://doi.org/10.1080/00401706.2016.1234979",
   "cite": "Jones and Nachtsheim (2017), \"Effective Design-Based Model Selection for Definitive Screening Designs\", Technometrics 59(3), 319-329",
-  "read": "2026-12-07, the article, pp. 319-329, without its supplementary material",
+  "read": "2026-12-07, the article, pp. 319-329; 2026-12-10, its supplementary material, 4 pages, which numbers its figures 1 to 3 and its table 1: here Figures S1 to S3 and Table S1",
   "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
  },
  "experiments": [
@@ -197,8 +197,8 @@
       "kind": "coefficient",
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "B",
-      "disagreement": "the printed runs give 6.47: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model, and none gives 6.6; the other main effects and the four second-order coefficients but one agree, so the printed runs are the paper's",
-      "cause": "unexplained"
+      "disagreement": "the printed runs give 6.47, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints 6.4691 for B in each of its three stages: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model, and the 6.6 of the equation is a misprint",
+      "cause": "source_error"
      }
     },
     {
@@ -231,8 +231,8 @@
       "kind": "coefficient",
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "E",
-      "disagreement": "the printed runs give -2.42, the printed size with the other sign: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model; E is the factor the paper calls a Type I error, so the sign of its coefficient has no meaning to check it against",
-      "cause": "unexplained"
+      "disagreement": "the printed runs give -2.42, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints -2.423 for E in each of its three stages: the equation prints it with the other sign",
+      "cause": "source_error"
      }
     },
     {
@@ -265,8 +265,8 @@
       "kind": "coefficient",
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "A:C",
-      "disagreement": "the printed runs give 3.93 in the model of the eight active effects, and 3.60 in the full quadratic model of A, B and C; the printed 3.2 is also the coefficient of C",
-      "cause": "unexplained"
+      "disagreement": "the printed runs give 3.93 in the model of the eight active effects, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints 3.9251 for A*C in that model: the 3.2 of the equation is a misprint, the coefficient of C",
+      "cause": "source_error"
      }
     },
     {
@@ -302,7 +302,7 @@
      }
     }
    ],
-   "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine printed coefficients follow from the printed runs."
+   "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine coefficients of the printed equation follow from the printed runs; Figure S3 of the supplementary material prints all nine as the library finds them, so the other three are misprints."
   }
  ],
  "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The 27-run factorial of the timing study, its fitted equation (11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2) and its predictions of 2.4 s and 50.8 s (p. 327): the data are Table S1 of the supplementary material, which was not read. The two predictions are the equation at every factor low and at every factor high.", "Figure S3 of the supplementary material, the result of each phase of the model selection for Table 2: not read."]
