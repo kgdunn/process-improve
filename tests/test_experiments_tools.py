@@ -736,6 +736,18 @@ class TestOptimizeResponses:
         with pytest.raises(ToolInputInvalidError):
             self._path_call(**extra)
 
+    def test_a_limit_the_path_leaves_out_is_reported_with_the_path(self) -> None:
+        """#798: a curved limit made the whole path an error; the path follows the linear one and says what it left."""
+        region = {
+            "factors": [{"name": "T", "low": 100, "high": 150}, {"name": "D", "low": 20, "high": 60}],
+            "constraints": ["3*T + 5*D <= 600", "T * D <= 6000"],
+        }
+        result = self._path_call(region=region)
+        assert result["steepest_path"]["legs"][0]["meets"] == ["3*T + 5*D <= 600"]
+        [warning] = result["library_warnings"]
+        assert warning["category"] == "UserWarning"
+        assert "it leaves out ['T * D <= 6000']" in warning["message"]
+
     def test_a_base_for_a_model_without_factor_names_leaves_the_refusal_to_the_model(self) -> None:
         """The schema cannot check a base against names the model lacks; optimize_responses says they are missing."""
         result = execute_tool_call(

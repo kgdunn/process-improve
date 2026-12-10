@@ -182,8 +182,10 @@ class OptimizeResponsesInput(BaseModel):
     def _base_starts_a_path(self) -> OptimizeResponsesInput:
         """Refuse a base for a method other than a steepest path, or one that names a factor the model lacks."""
         _check_path_base(self.method, self.base)
-        if "factor_names" in self.fitted_models[0]:  # a model without them is refused by optimize_responses
-            _coded_point(self.base, list(self.fitted_models[0]["factor_names"]), "base")
+        names = self.fitted_models[0].get("factor_names")
+        # A model without its names, or with names that are not text, is refused by optimize_responses.
+        if isinstance(names, list) and all(isinstance(name, str) for name in names):
+            _coded_point(self.base, names, "base")
         return self
 
     @model_validator(mode="after")
