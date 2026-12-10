@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, sentence, studyOf, unanswered, unheard } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -244,6 +244,84 @@ describe("a review, from the relay's first answer to its end", () => {
       passed: false,
       record: null,
     });
+  });
+});
+
+describe("a request that waited while the page was put away", () => {
+  const dropped = () => new Error("the review service could not be reached");
+  /** A page that `hidden` says was hidden once for each true it holds, and what `present` was told of it. */
+  const page = (hidden) => {
+    const told = [];
+    const left = () => hidden.shift() ?? false;
+    return { told, left, back: async () => told.push("back"), said: () => told.push("said") };
+  };
+
+  test("an answer that came is given, and nobody is told", async () => {
+    const { told, ...options } = page([false]);
+    assert.equal(await present(async () => "the answer", options), "the answer");
+    assert.deepEqual(told, []);
+  });
+
+  test("it is sent again once the page is back, each time, and that uses up no wait", async () => {
+    // before each request `left` forgets what was: then it says whether the page was hidden while the request waited
+    const { told, ...options } = page([false, true, false, true, false, true, false, true, false, true, false]);
+    let sent = 0;
+    const send = async () => {
+      if (++sent <= 5) throw dropped();
+      return "the answer";
+    };
+    const waited = [];
+    assert.equal(await patiently(() => present(send, options), { pause: async (ms) => waited.push(ms) }), "the answer");
+    assert.equal(sent, 6, "more often than a lost answer is asked for again");
+    assert.deepEqual(waited, [], "no wait is used up, and the reader is told of no failure");
+    assert.deepEqual(told, Array(5).fill(["back", "said"]).flat(), "each time it waits for the page, then says so");
+  });
+
+  test("a request that failed with the page on the screen is thrown, for the page to wait and ask again", async () => {
+    const { told, ...options } = page([false, false]);
+    await assert.rejects(present(async () => { throw dropped(); }, options), /could not be reached/);
+    assert.deepEqual(told, []);
+  });
+
+  test("an answer of the relay's is thrown whatever the page did meanwhile", async () => {
+    const { told, ...options } = page([false, true]);
+    await assert.rejects(present(async () => { throw refused(409, "the model is still answering"); }, options), /still answering/);
+    assert.deepEqual(told, []);
+  });
+});
+
+describe("what the status says while the model writes", () => {
+  const heard = (more) => ({ writing: "check", characters: 5120, tool: "", part: "", reached: 0, parts: 10, ...more });
+
+  test("nothing, while the model is not asked or has written nothing", () => {
+    assert.equal(writing(null), null);
+    assert.equal(writing(undefined), null);
+    assert.equal(writing(heard({ writing: "", characters: 0 })), null);
+    assert.equal(writing(heard({ writing: "a word the page does not know" })), null);
+  });
+
+  test("the review, by the part it has reached", () => {
+    assert.deepEqual(writing(heard({}), "en-GB"), { words: "The reviewer skill is writing the review...", count: "5,120 characters written" });
+    const reached = writing(heard({ part: "claims", reached: 7 }), "en-GB");
+    assert.equal(reached.words, "The reviewer skill is writing the review, part 7 of 10: the report's numbers, computed again...");
+    assert.equal(writing(heard({ part: "a part with no words here", reached: 3 })).words, "The reviewer skill is writing the review, part 3 of 10...");
+  });
+
+  test("a calculation, or a tool's inputs, by the tool once the relay names it", () => {
+    assert.equal(writing(heard({ writing: "call" })).words, "The reviewer skill is writing the input of its next calculation...");
+    assert.equal(writing(heard({ writing: "call", tool: "fit_model" })).words, "The reviewer skill is writing the input of fit_model, its next calculation...");
+    assert.equal(writing(heard({ writing: "spec" })).words, "The reviewer skill is looking up how a tool is called...");
+    assert.equal(writing(heard({ writing: "spec", tool: "fit_model" })).words, "The reviewer skill is looking up how fit_model is called...");
+  });
+
+  test("its own words and thoughts are its next step, and no count stands beside nothing written", () => {
+    for (const kind of ["text", "thinking"]) assert.deepEqual(writing(heard({ writing: kind, characters: 0 })), { words: "The reviewer skill is working out its next step...", count: "" });
+  });
+
+  test("each part of a review has its words", async () => {
+    const schema = await readFile(new URL("../../../src/process_improve/review/schema.py", import.meta.url), "utf8");
+    const fields = schema.slice(schema.indexOf("class Review(Part):")).split("\n\n\n")[0].matchAll(/^ {4}([a-z_]+): /gm);
+    assert.deepEqual(Object.keys(PARTS), Array.from(fields, ([, name]) => name), "the parts of a review, in its structure's order");
   });
 });
 

@@ -164,8 +164,41 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
 }
 .review__progress { min-height: 1.5em; margin: 10px 0 0; }
 
-/* The time a wait has lasted, at the end of the status line: each digit as wide as the next, so it does not shift. */
-.status__clock { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* How much the model has written, and the time a wait has lasted, at the end of the status line: each digit as
+   wide as the next, so neither shifts. */
+.status__count, .status__clock { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.status__count { margin-left: auto; font-size: 0.85rem; }
+.status__clock { margin-left: auto; }
+.status__count:not([hidden]) + .status__clock { margin-left: 0; }
+
+/* A call's result, under its row: a soft link in the last column opens it. What the tool was given stands beside
+   what it gave back, each laid out and colored as JSON, and each scrolls within itself when it is long. No red and
+   no ochre among its colors: on this page those say that something failed, or what to do next. */
+.steps__view {
+  display: block; margin: 2px 0 0 1.3em; padding: 4px 0; border: 0; border-radius: 3px; background: none;
+  color: var(--accent); font-size: 0.82rem; text-decoration: underline dashed color-mix(in srgb, currentColor 55%, transparent);
+  text-decoration-thickness: 1px; text-underline-offset: 3px;
+}
+.steps__view:hover { text-decoration-color: currentColor; }
+.steps__view:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+table.steps tbody tr.steps__result { background: none; }
+table.steps tbody tr.steps__result td { padding-top: 4px; }
+.result { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px 16px; }
+.result__title { margin: 0 0 4px; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+pre.json {
+  overflow: auto; max-height: 22rem; margin: 0; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: var(--corner); background: var(--bg); color: var(--fg); font-size: 0.8rem; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.json__line { display: block; padding-left: calc(var(--indent, 0) * 1ch + 4ch); text-indent: calc(var(--indent, 0) * -1ch - 4ch); }
+.json__key { color: var(--accent); }
+.json__string { color: var(--ok); }
+.json__number { color: var(--kind-mixture); }
+.json__word, .json__cut { color: var(--muted); font-style: italic; }
+@media (max-width: 800px) {
+  .result { grid-template-columns: minmax(0, 1fr); }
+  pre.json { max-height: 18rem; }
+}
 
 /* On a narrow screen a row is a card: its step, tool and status on one line, what the tool does under it, then
    when it started and how long it took, each with its name before it. */
@@ -184,6 +217,8 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
   table.steps .steps__took { grid-area: 3 / 3; }
   table.steps .steps__started, table.steps .steps__took { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
   table.steps td[data-label]:not(:empty)::before { content: attr(data-label) " "; }
+  table.steps tbody tr.steps__result { display: block; padding: 0 8px 10px; }
+  .steps__view { margin-left: 0; text-align: right; }
 }
 
 /* The review: its verdict and what a reader can take away, then the page itself, drawn in a frame that runs no script. */

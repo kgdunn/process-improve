@@ -47,7 +47,7 @@
     <div>
       <p id="happens-title">What happens</p>
       <ul aria-labelledby="happens-title">
-        <li>The reviewer skill of process-improve reads the report.</li>
+        <li>The <a href="#yourself">reviewer skill</a> of process-improve reads the report.</li>
         <li>A language model runs the skill, not a person.</li>
         <li>Open-source tools do every calculation.</li>
         <li>You can watch each one run.</li>
@@ -174,11 +174,12 @@
       <span class="hint">It starts Python in your browser, which takes about a minute the first time. Nothing is
         sent to a server, and no language model is asked.</span>
     </p>
-    <!-- The words are the status a screen reader reads out; the time of a wait is a timer beside them, which it
-         does not read out each second (app.js). -->
+    <!-- The words are the status a screen reader reads out; how much the model has written, and the time of a
+         wait, stand beside them, and it reads neither out as they change (app.js). -->
     <div id="status" class="status" data-state="busy" hidden>
       <span class="status__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="14.68" cy="42" r="7"/><circle cx="32" cy="52" r="7"/><circle cx="49.32" cy="42" r="7"/><circle cx="49.32" cy="22" r="7"/><circle cx="32" cy="12" r="7"/><circle cx="14.68" cy="22" r="7"/><circle cx="32" cy="32" r="7"/></svg></span>
       <span class="status__text" role="status" aria-live="polite">Starting Python in your browser...</span>
+      <span class="status__count" hidden></span>
       <span class="status__clock" role="timer" aria-label="Time waited" hidden></span>
     </div>
 
@@ -229,7 +230,8 @@
   <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">
     <details id="yourself-more">
     <summary><h2 id="yourself-title">Run it on your own computer</h2></summary>
-    <p>The reviewer skill is part of process-improve, an open-source package. Would you rather run the review on your
+    <p>The <a href="https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review">reviewer skill</a>
+      is part of process-improve, an open-source package. Would you rather run the review on your
       own computer? You need Python 3.11 or later, and an assistant that can run commands there.</p>
     <ol class="review__steps">
       <li>Install the package.

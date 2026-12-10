@@ -1348,7 +1348,10 @@ What a careful reader, or an organization, asks before using a tool.
     you there. An answer of the relay that does not reach your browser, or that is cut off on its
     way, is asked for again, and a request that gets no answer is given up and made again, so a
     phone that changes network or sleeps does not end the review, and the page keeps the screen on
-    while a review runs, where the browser can. A page that is loaded again, or that a phone put
+    while a review runs, where the browser can. A phone or a tablet that shows another app
+    freezes the page and closes its connection: the review goes on meanwhile, and when you come
+    back the page asks for its answer at once, as often as you leave, and reports no failure. A
+    page that is loaded again, or that a phone put
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
@@ -1378,12 +1381,20 @@ What a careful reader, or an organization, asks before using a tool.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
     when it failed. A tool that is called again does not repeat its line: its row says which step
     it is like and what it changed ("As step 2, with other settings"), so no two rows read the
-    same. While the page waits for the language model, the status line counts the time waited,
-    each second, and says what the wait is for: the report being read, or the results being
-    read and the review written. The review reads as blocks one under the other, each as wide as the page: only
+    same. "View result", under a row's status, opens the row: what the reviewer skill asked the
+    tool to compute, beside what the tool computed, each laid out and colored as JSON, with the
+    tool's name a link to its code. A run of a design is one line, and a matrix one line for each
+    of its rows. While a review is made, the last calculation to end is open, to read while the
+    next is awaited; it closes when the next has ended, and a row you open or close yourself
+    stays as you left it. While the page waits for the language model, the status line counts
+    the time waited, each second, and says what the model is writing: its next step, the input
+    of a calculation and the tool it is for, or the review and which of its parts it has
+    reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
     a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
-    The last part, folded away until you open it or follow the link to it, gives the commands
-    that run the reviewer skill on your own computer with the assistant you choose; the
+    The last part, folded away until you open it or follow a link to it, gives the commands
+    that run the reviewer skill on your own computer with the assistant you choose. "Reviewer
+    skill", where the page first says it, is such a link, and in that part it opens the skill's
+    code; the
     instruction ends with the name of the file you chose in the form, and with
     "<name of your file>" until you choose one. The app does not
     link to the page yet.

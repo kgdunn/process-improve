@@ -18,6 +18,7 @@ import base64
 import json
 import math
 import re
+import threading
 import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -70,7 +71,7 @@ BREAKS = """(times) => {
 #: What the tab keeps of the review it is making (``RUNNING`` in the page's app.js), or null.
 HELD = "JSON.parse(sessionStorage.getItem('second-opinion-running'))"
 
-ROWS = """Array.from(document.querySelectorAll('#steps tbody tr'), (row) => ({
+ROWS = """Array.from(document.querySelectorAll('#steps tbody tr[data-id]'), (row) => ({
   id: row.dataset.id, state: row.dataset.state, color: getComputedStyle(row).color,
   cells: Array.from(row.cells, (cell) => cell.firstChild?.textContent ?? ''),
 }))"""
@@ -249,6 +250,17 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     page.click(".review__side a[href='#yourself']")
     assert page.is_visible("#yourself pre"), "and the link opens it again, at the address it already has"
     page.goto(f"{site}review/index.html")
+    # The reviewer skill, where the page first names it, is a link to the same place, and there to its code.
+    page.click("#yourself summary")
+    page.click("ul[aria-labelledby=happens-title] a[href='#yourself']")
+    assert page.is_visible("#yourself pre"), "the link opens what is folded away"
+    assert page.evaluate("document.getElementById('yourself').getBoundingClientRect().top") < 200, "and goes to it"
+    code = page.locator("#yourself-more > p a")
+    assert code.inner_text() == "reviewer skill"
+    assert (
+        code.get_attribute("href") == "https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review"
+    )
+
     page.goto(f"{site}review/index.html#yourself")
     page.reload()
     assert page.is_visible("#yourself pre"), "its address opens it too"
@@ -1039,12 +1051,143 @@ def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(p
     choose(page, example["document"])
     signed_in(page, desk)
     page.click("#review-it")
-    page.wait_for_function("document.getElementById('status').textContent.includes('Asking again in 5 seconds')")
+    page.wait_for_function("document.getElementById('status').textContent.includes('asking again in 5 seconds')")
     finished(page)
     assert len(desk.model.requests) == 5, "the model gave each of its answers once"
     kept = journal(desk)
     assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, desk, example) -> None:
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T2")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
+    # Something to read while the next call is awaited: what the last one was given, and what it gave.
+    assert page.locator("#steps .steps__result").count() == 1
+    assert page.get_attribute("#steps tr[data-id=T1] .steps__view", "aria-expanded") == "true"
+    given, gave = page.locator("#result-T1 pre.json").all_text_contents()
+    assert json.loads(given) == example["calls"][0]["input"], "the input, as the reviewer skill wrote it"
+    assert json.loads(gave) == page.evaluate("window.__review.state.calls[0].output"), "the output, as it was computed"
+    assert page.inner_text("#result-T1 .result__title >> nth=1").endswith("computed on this device")
+    assert page.locator("#steps tr[data-id=T2] .steps__view").count() == 0, "a call that still runs has no result"
+    # The reader opens the first call's result again once the second has taken its place: it then stays open.
+    page.evaluate("window.__release()")
+    page.wait_for_selector("#result-T2")
+    assert page.locator("#result-T1").count() == 0, "the result the page opened is folded away for the next"
+    page.click("#steps tr[data-id=T1] .steps__view")
+    finished(page)
+    opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
+    assert opened == ["result-T1"], "the wait is over: only what the reader opened is still open"
+    assert page.locator("#steps .steps__view").all_inner_texts() == ["Hide result", *["View result"] * 3]
+
+
+#: Let a test put the page away and bring it back, as a phone does when its reader opens another app.
+AWAY = """() => { let state = "visible";
+  Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+  window.__show = (now) => { state = now; document.dispatchEvent(new Event("visibilitychange")); }; }"""
+
+
+@pytest.mark.slow
+def test_a_review_goes_on_each_time_its_reader_leaves_the_page_and_comes_back(page, desk, example) -> None:
+    lost = []
+
+    def loses_four(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if len(lost) == 4:
+            desk.forward(route)
+        else:
+            lost.append(route)  # held: its connection is closed below, once the page is put away
+
+    page.context.route(re.compile(r"/api/review/turn$"), loses_four)
+    page.evaluate(AWAY)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    for times in (1, 2, 3, 4):  # more often than a turn is given again after an answer that was lost
+        page.wait_for_function("document.getElementById('status').textContent.includes('reading your report')")
+        while len(lost) < times:
+            page.wait_for_timeout(20)
+        page.evaluate("window.__show('hidden')")
+        lost[-1].abort("connectionfailed")  # a tablet that shows another app closes the page's connection
+        page.wait_for_timeout(200)
+        assert len(lost) == times, "a page that is put away asks nothing"
+        assert "No answer came back" not in page.inner_text("#status"), "and reports no failure: nothing is lost"
+        page.evaluate("window.__show('visible')")
+    page.errors.clear()  # Chromium's console counts each request that failed as an error; WebKit's does not
+    finished(page)
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    assert [line["ended"] for line in journal(desk) if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+def test_while_the_model_writes_the_status_says_what_and_how_much(page, desk, example, capsys) -> None:
+    midway, go = threading.Event(), threading.Event()
+
+    def stops_in_the_review() -> None:
+        if len(desk.model.requests) == 5 and not midway.is_set():  # the fifth answer is the review itself
+            midway.set()
+            go.wait(60)
+
+    desk.model.piece, desk.model.between = 4000, stops_in_the_review
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    try:
+        page.wait_for_function("document.querySelector('#status .status__text').textContent.includes('part ')")
+        said = page.inner_text("#status .status__text")
+        assert re.fullmatch(r"The reviewer skill is writing the review, part \d+ of 10: [a-z' ,]+\.\.\.", said), said
+        assert re.fullmatch(r"[\d,]+ characters written", page.inner_text("#status .status__count"))
+        assert page.is_visible(".status__clock"), "the time is still counted beside it"
+        assert midway.is_set()
+    finally:
+        go.set()
+    finished(page)
+    assert page.is_hidden("#status .status__count"), "the count goes with the wait"
+    assert "/api/review/progress" not in capsys.readouterr().err, "what a page asks meanwhile is not logged"
+
+
+@pytest.mark.slow
+def test_a_rows_result_opens_and_closes_on_its_button_and_stays_as_the_reader_left_it(page, example) -> None:
+    shown(page)
+    assert page.locator("#steps .steps__view").all_inner_texts() == ["View result"] * len(example["calls"])
+    assert page.locator("#steps .steps__result").count() == 0, "an example opens with every result folded away"
+    view = page.locator("#steps tr[data-id=T1] .steps__view")
+    assert view.get_attribute("aria-label") == "View result of step 1"
+    view.focus()
+    page.keyboard.press("Enter")
+    assert view.inner_text() == "Hide result"
+    assert view.get_attribute("aria-expanded") == "true"
+    assert page.evaluate("document.activeElement.dataset.id") == "T1", "the button in use stays the one in use"
+    titles = page.locator("#result-T1 .result__title").all_inner_texts()
+    tool = example["calls"][0]["tool"]
+    assert titles == [
+        "Input: what the reviewer skill asked the tool to compute",
+        f"Output: what {tool} computed when the review was made",
+    ]
+    given, gave = page.locator("#result-T1 pre.json").all_text_contents()
+    assert json.loads(given) == example["calls"][0]["input"]
+    assert json.loads(gave) == example["calls"][0]["output"], "laid out to be read, and still the record's own JSON"
+    kinds = page.evaluate("Array.from(document.querySelectorAll('#result-T1 pre.json span'), (s) => s.className)")
+    assert set(kinds) >= {"json__key", "json__number", "json__string"}, "keys, texts and numbers each in a color"
+    code = page.get_attribute("#result-T1 .result__title a", "href")
+    assert code.startswith("https://github.com/kgdunn/process-improve/blob/"), "the tool's name opens its code"
+    # A second row opens beside the first, and running the calculations again folds both away.
+    page.click("#steps tr[data-id=T2] .steps__view")
+    assert page.locator("#steps .steps__result").count() == 2
+    view.click()
+    assert [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()] == ["result-T2"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    box, table = page.locator("#result-T2").bounding_box(), page.locator("#steps").bounding_box()
+    assert box["width"] <= table["width"] + 1, "on a phone the result is as wide as its card, and no wider"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
+        "and the page does not scroll sideways"
+    )
 
 
 @pytest.mark.slow
