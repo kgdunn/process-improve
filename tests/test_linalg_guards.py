@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from threadpoolctl import threadpool_info, threadpool_limits
 
-from process_improve._linalg import DEFAULT_COND_LIMIT, is_singular, safe_inverse
+from process_improve._linalg import DEFAULT_COND_LIMIT, is_singular, one_blas_thread, safe_inverse
 
 
 class TestIsSingular:
@@ -67,3 +68,31 @@ class TestSafeInverse:
                 assert not np.all(np.isfinite(inv))
             except np.linalg.LinAlgError:
                 pass  # exactly-singular path: inv raises, also fine
+
+
+def _blas_threads() -> set[int]:
+    return {pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"}
+
+
+def test_overlapping_blocks_restore_the_process_count_once() -> None:
+    """Two calls in two threads whose blocks overlap, as in an MCP server's workers (#1780)."""
+    if not _blas_threads():
+        pytest.skip("numpy loaded no BLAS library that threadpoolctl can limit")
+    with threadpool_limits(limits=2, user_api="blas"):
+        first, second = one_blas_thread(), one_blas_thread()
+        first.__enter__()
+        second.__enter__()
+        assert _blas_threads() == {1}
+        first.__exit__(None, None, None)  # the first to start ends first: the other still needs one thread
+        assert _blas_threads() == {1}
+        second.__exit__(None, None, None)
+        assert _blas_threads() == {2}
+
+
+def test_a_block_that_raises_still_restores_the_count() -> None:
+    if not _blas_threads():
+        pytest.skip("numpy loaded no BLAS library that threadpoolctl can limit")
+    with threadpool_limits(limits=2, user_api="blas"):
+        with pytest.raises(ValueError, match="inside"), one_blas_thread():
+            raise ValueError("inside")
+        assert _blas_threads() == {2}

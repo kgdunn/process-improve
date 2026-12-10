@@ -82,6 +82,7 @@ from scipy.spatial.distance import cdist, pdist
 from scipy.special import erf, logsumexp
 from scipy.stats import qmc
 
+from process_improve._linalg import one_blas_thread
 from process_improve._random import check_random_state
 from process_improve.experiments.designs_utils import categorical_codes
 from process_improve.experiments.factor import FactorType
@@ -305,12 +306,9 @@ def _maximin_in_region(
         # sample's points; add a constrained continuous search if the sample's spacing is seen to limit the
         # smallest distance.
         return pool[rows]
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
-
     # One BLAS thread, as for the other searches: on these small matrices the pool's threads contend with
     # the optimiser, and the search was 10 to 40 times slower with them. The runs are the same either way.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         return _maximin_box_search(pool[rows], fixed, rng)
 
 
@@ -709,9 +707,6 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
-
     on_box = _on_plain_box(region)
 
     greedy = _RunsInASample(pool, theta, n)
@@ -722,7 +717,7 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     starts = [greedy.runs, *(pool[rng.choice(len(pool), size=n, replace=False)] for _ in range(n_random))]
     # One BLAS thread: its pool and the optimiser's contend on these small matrices, and the search
     # was 12 times slower with them at 120 runs in 12 factors. The design is the same either way.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         best = max(
             (_entropy_exchanges(runs, pool, theta, on_box) for runs in starts),
             key=lambda runs: _entropy_log_det(runs, theta),
@@ -898,8 +893,6 @@ def _least_imse(n: int, k: int, rng: np.random.Generator, theta: np.ndarray) -> 
         When the criterion cannot rank designs at this ``theta``
         (:func:`_refuse_unrankable`).
     """
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
 
     def least_eigenvalue(runs: np.ndarray) -> float:
         return float(np.linalg.eigvalsh(_gaussian_correlation(runs, runs, theta))[0])
@@ -908,7 +901,7 @@ def _least_imse(n: int, k: int, rng: np.random.Generator, theta: np.ndarray) -> 
     starts = [2.0 * qmc.LatinHypercube(d=k, rng=rng).random(n) - 1.0 for _ in range(n_starts)]
     # One thread: these matrices are small, and numpy's threads and the search's get in each other's way
     # (5 times slower for 120 runs in 12 factors).
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         found = [_imse_search(start, theta, 1e-9) for start in starts]
         computable = [runs for runs in found if least_eigenvalue(runs) >= _IMSE_LEAST_EIGENVALUE] or found
         best = min(computable, key=lambda runs: _imse_and_gradient(runs.ravel(), n, k, theta)[0])
