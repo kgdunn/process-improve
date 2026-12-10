@@ -1441,6 +1441,8 @@ What a careful reader, or an organization, asks before using a tool.
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
     a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
+    A tag in the review, such as T1 or aliasing, names a calculation, a table or a check: press it
+    and the page goes to what it names, which is ringed. A line above the review says so.
     The last part, folded away until you open it or follow a link to it, gives the commands
     that run the reviewer skill on your own computer with the assistant you choose. "Reviewer
     skill", where the page first says it, is such a link, and in that part it opens the skill's
