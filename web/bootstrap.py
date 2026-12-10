@@ -7706,12 +7706,29 @@ def _sub_triangle(
 
 
 def _lattice(low: np.ndarray, high: np.ndarray, total: float) -> tuple[np.ndarray, list[tuple[int, int]]]:
-    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places."""
+    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places.
+
+    The lattice starts from the lower bounds, so an upper bound can fall between two of its steps. A blend less
+    than a step past an upper bound is moved onto it, and the excess goes to the components with room, in
+    proportion to how far each is above its lower bound (evenly when none is). A component on its lower bound
+    stays there, so the corners where an upper and a lower bound meet are drawn. Each blend keeps the place it
+    was moved from, so two places can hold the same blend.
+    """
     n = TERNARY_STEPS
     places = [(i, j) for i in range(n + 1) for j in range(n + 1 - i)]
     steps = np.array([(i, j, n - i - j) for i, j in places], dtype=float) / n
-    grid = low + (total - low.sum()) * steps
-    kept = np.all(grid <= high + PROPORTION_TOLERANCE, axis=1)
+    span = total - low.sum()
+    grid = low + span * steps
+    near = np.all(grid - high < max(span / n, 2 * PROPORTION_TOLERANCE) - PROPORTION_TOLERANCE, axis=1)
+    for _ in range(len(low)):  # each pass sets at least one more component on its bound, or moves nothing
+        full = grid >= high - PROPORTION_TOLERANCE
+        grid = np.minimum(grid, high)
+        above = ~full * (grid - low)
+        weight = np.where(above.sum(axis=1, keepdims=True) > PROPORTION_TOLERANCE, above, ~full)
+        grid = (
+            grid + weight * ((total - grid.sum(axis=1)) / np.maximum(weight.sum(axis=1), PROPORTION_TOLERANCE))[:, None]
+        )
+    kept = near & np.all(grid <= high + PROPORTION_TOLERANCE, axis=1) & np.isclose(grid.sum(axis=1), total)
     return grid[kept].round(9), [place for place, keep in zip(places, kept, strict=True) if keep]
 
 
@@ -7721,7 +7738,7 @@ def _ternary_grid(spec: dict) -> tuple[np.ndarray, list[tuple[int, int]]]:
     The grid covers the smallest triangle holding the blends the lower proportions allow (the whole
     triangle without lower bounds), in :data:`TERNARY_STEPS` steps a side: the blend at ``(i, j)`` has
     ``i`` and ``j`` steps of the first two components. It keeps the blends the upper proportions
-    allow too.
+    allow, and a blend within a step of an upper bound is moved onto it (:func:`_lattice`).
     """
     low, high = _bounds(spec)
     return _lattice(low, high, 1.0)

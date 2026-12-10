@@ -141,14 +141,13 @@ def _opposes_convention(loadings: np.ndarray) -> np.ndarray:
     return np.signbit(loadings[np.argmax(np.abs(loadings), axis=0), np.arange(loadings.shape[1])])
 
 
-def _pca_ekf_press(  # noqa: PLR0913, PLR0915
+def _pca_ekf_press(  # noqa: PLR0915
     X: np.ndarray,
     max_components: int,
     *,
     n_folds: int,
     n_repeats: int,
-    ekf_max_iter: int,
-    ekf_tol: float,
+    ekf_stop: tuple[int, float],
     scale_inside_folds: bool,
     random_state: int | np.random.Generator | None,
 ) -> _EkfPress:
@@ -181,14 +180,13 @@ def _pca_ekf_press(  # noqa: PLR0913, PLR0915
         permutation. Each repeat covers every cell exactly once; ``n_repeats
         > 1`` averages over different element-fold partitions, narrowing
         the per-component PRESS standard error at extra runtime.
-    ekf_max_iter : int
-        Maximum number of EM iterations per fold and component count. Named
-        for the loop it bounds: this is the imputation EM inside one fold, a
-        different loop from the per-component NIPALS loop that ``PCA.max_iter``
-        caps (#588).
-    ekf_tol : float
-        Relative change in the held-out cell predictions below which EM
-        stops early. Likewise distinct from ``PCA.tol``.
+    ekf_stop : tuple[int, float]
+        When the EM stops: ``(ekf_max_iter, ekf_tol)``, as ``PCA.select_n_components``
+        takes them. ``ekf_max_iter`` is the most EM iterations per fold and component
+        count. Named for the loop it bounds: this is the imputation EM inside one fold,
+        a different loop from the per-component NIPALS loop that ``PCA.max_iter`` caps
+        (#588). ``ekf_tol`` is the relative change in the held-out cell predictions
+        below which EM stops early, likewise distinct from ``PCA.tol``.
     scale_inside_folds : bool
         If True, fit per-column mean and unit-variance constants on each
         fold's in-fold cells and apply them to the whole matrix before
@@ -246,6 +244,7 @@ def _pca_ekf_press(  # noqa: PLR0913, PLR0915
     *J. Chemometrics*, 26(7), 361-373. DOI 10.1002/cem.2440.
     """
     n, p = X.shape
+    ekf_max_iter, ekf_tol = ekf_stop
     rng = np.random.default_rng(random_state)
     # A cell the caller never measured has no true value to predict, so it is
     # never held out and never scored. It still has to be filled for the SVD,
@@ -2076,8 +2075,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
                 max_components,
                 n_folds=n_folds,
                 n_repeats=n_repeats,
-                ekf_max_iter=ekf_max_iter,
-                ekf_tol=ekf_tol,
+                ekf_stop=(ekf_max_iter, ekf_tol),
                 scale_inside_folds=scale_inside_folds,
                 random_state=random_state,
             )
