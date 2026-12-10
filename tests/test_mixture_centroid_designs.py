@@ -9,6 +9,7 @@ import pytest
 
 from process_improve.experiments import Constraint, Factor, generate_design
 from process_improve.experiments import designs_mixture_constrained as constrained
+from process_improve.experiments.designs_mixture import extreme_vertices_design
 from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
 from process_improve.tool_spec import execute_tool_call
 
@@ -187,6 +188,11 @@ def test_a_bound_that_touches_the_region_on_an_edge_is_no_facet():
         (blend("ABC"), {"constraints": [Constraint(expression="count_nonzero(A, B, C) <= 2")]}, "a region in pieces"),
         (blend("ABC", {"A": 0.6, "B": 0.6}), {}, "lower bounds sum to 1.2"),
         (blend("A"), {}, "at least 2 components"),
+        (
+            blend("ABC"),
+            {"constraints": [Constraint(expression="A + B >= 0.9"), Constraint(expression="C >= 0.5")]},
+            "No mixture satisfies all the constraints",
+        ),
         (blend("ABC", {"A": 0.5, "B": 0.3, "C": 0.2}), {}, r"leave one blend only, \[0.5, 0.3, 0.2\]"),
         (blend("ABC", high={"A": 0.5, "B": 0.3, "C": 0.2}), {}, r"leave one blend only, \[0.5, 0.3, 0.2\]"),
         (flare_components(), {"model_type": "scheffe_cubic"}, "15 blends has rank 15, fewer than the 20 terms"),
@@ -195,6 +201,12 @@ def test_a_bound_that_touches_the_region_on_an_edge_is_no_facet():
 def test_an_extreme_vertices_design_refuses_what_it_cannot_make(factors, kwargs, message):
     with pytest.raises(ValueError, match=message):
         generate_design(factors, design_type="extreme_vertices", **kwargs)
+
+
+def test_an_extreme_vertices_design_is_of_mixture_components_alone():
+    """generate_design sends a process variable to an optimal design first; the function refuses one too."""
+    with pytest.raises(ValueError, match="needs every factor to be a mixture component"):
+        extreme_vertices_design([*blend("AB"), Factor(name="T", low=0, high=1)])
 
 
 def test_a_count_rule_that_never_binds_is_no_constraint():
