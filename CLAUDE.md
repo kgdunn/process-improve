@@ -357,6 +357,8 @@ Docs are Sphinx with the PyData theme, NumPy docstrings via `sphinx.ext.napoleon
    user can watch it land.
 4. **Mark it ready for review** once the adversarial review's fixes are
    pushed. That runs CI once, on the finished branch.
+5. **Merge a pull request you opened once every check is green**; do not wait
+   to be asked.
 
 This is the default - don't ask the user whether to do it, just do it.
 

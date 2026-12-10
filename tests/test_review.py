@@ -483,6 +483,18 @@ def test_the_page_has_every_section_and_both_checks() -> None:
     assert "Do not rely on the conclusions as written" in html
 
 
+def test_only_a_table_of_runs_is_drawn_as_a_table() -> None:
+    """Each check, number, conclusion and call is a block as wide as the page: a phone squeezes no column."""
+    review = json.loads((EXAMPLE / "review.json").read_text(encoding="utf-8"))
+    trace = schema.load_trace(EXAMPLE / "trace.jsonl")
+    html = render.page(json.dumps(review), EXAMPLE / "trace.jsonl", ROOT)
+    assert html.count("<table") == len(review["reading"]["datasets"])
+    blocks = sum(len(review[part]) for part in ("checks", "claims", "conclusions")) + len(trace)
+    assert html.count('<article class="item">') == blocks
+    named = [*(part["id"] for part in review["checks"] + review["claims"]), *trace]
+    assert all(f'id="{name}"' in html for name in named), "a tag still goes to what it names"
+
+
 def test_text_from_a_document_is_escaped_in_the_page(review: dict) -> None:
     """Markup in any text of a review is shown as text, never run."""
     review["title"] = HOSTILE

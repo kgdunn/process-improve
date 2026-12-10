@@ -586,18 +586,16 @@ def _component_column(
     if n_components == 0:
         raise ValueError("`n_components` must be >= 1, or specified with negative indexing.")
     fitted = _fitted_n_components(model)
+    named = len(frame.columns) == fitted
+    kept = [c for c in range(1, fitted + 1) if c in frame.columns or (named and (by_place or c == fitted))]
     count = fitted + 1 + n_components if n_components < 0 else n_components
+    if count not in kept and len(kept) < fitted:  # name the counts that can be asked, out of range or not
+        raise ValueError(f"`n_components` must be one of the counts this model keeps, {kept}; got {n_components}.")
     if count > fitted:
         raise ValueError(f"`n_components` must be <= the number of components fitted ({fitted}); got {n_components}.")
     if count < 1:
         raise ValueError(f"`n_components` counts back at most {fitted} components from the last; got {n_components}.")
-    if count in frame.columns:
-        return count, count
-    named = len(frame.columns) == fitted
-    if named and (by_place or count == fitted):
-        return count, frame.columns[count - 1]
-    kept = [fitted] if named else list(frame.columns)
-    raise ValueError(f"`n_components` must be one of the counts this model keeps, {kept}; got {n_components}.")
+    return count, count if count in frame.columns else frame.columns[count - 1]
 
 
 def spe_plot(
@@ -879,7 +877,9 @@ def t2_plot(
         lambda: hotellings_t2_limit(
             conf_level=setdict["conf_level"],
             n_components=n_components,
-            n_rows=fitted_rows(model, model.hotellings_t2_.shape[0]),  # a weighted fit's, by weight (#1149)
+            # the rows the model was fitted to, as its own limit counts them; an adaptive model's T2 holds the
+            # rows it monitored since, none just after the fit; a weighted fit's rows count by weight (#1149)
+            n_rows=fitted_rows(model, model.n_samples_),
             judged_rows=judged_rows,
         ),
     )
