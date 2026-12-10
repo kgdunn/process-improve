@@ -186,7 +186,8 @@ def test_a_family_s_records_are_what_its_card_says(records):
     supersaturated = [r for r in records if r["family"] == "supersaturated"]
     assert len(supersaturated) >= 5
     for record in supersaturated:
-        assert record["n_runs"] <= record["n_factors"], record["id"]
+        if record["kind"] != "facts":  # a table of designs' sizes, such as Jones et al.'s (2020), has no one size
+            assert record["n_runs"] <= record["n_factors"], record["id"]
 
 
 def test_every_family_with_a_year_names_the_work_that_published_it():
