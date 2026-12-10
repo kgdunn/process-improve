@@ -319,15 +319,20 @@ before, which need not be made again:
     print(wider.n_runs, wider.n_runs - sum(wider.metadata["already_made"]))  # 13 6
 
 ``metadata["factors"]`` holds the factors of the design just made, with their moved ranges, so the
-next move, or the next factor, starts from it. Only the design just before is compared: a move
-back onto an earlier design repeats runs that ``already_made`` does not mark. When the new design
-has more center runs than the earlier one made, ``earlier_center_points`` says how many were made,
-and the rest are new runs:
+next move, or the next factor, starts from it. ``metadata["runs_made"]`` holds every run made once
+that design is run. Given to the next move as ``runs_made``, it marks a run of any earlier design,
+so a move back onto the first design finds all seven of its runs, where the design just before
+holds four. When the new design has more center runs than the earlier one made,
+``earlier_center_points`` says how many were made, and the rest are new runs:
 
 .. code-block:: python
 
     again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
     print(again.design_actual["T"].min(), again.design_actual["T"].max())  # 140.0 180.0
+    back = move_doehlert(
+        moved.metadata["factors"], onto={"T": 120, "P": 2}, n_center_points=1, runs_made=moved.metadata["runs_made"]
+    )
+    print(back.n_runs, sum(back.metadata["already_made"]))  # 7 7
     wider = add_doehlert_factor(
         again.metadata["factors"], Factor(name="t", low=10, high=30), n_center_points=3, earlier_center_points=1
     )
