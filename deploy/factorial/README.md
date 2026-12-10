@@ -102,10 +102,13 @@ Each page has a column: the app (Home), the concept map (Map), the design catalo
 (Catalog), the multivariate page, About, the list of what Factorial does (Features), Second
 opinion (Opinion), and any other page (Other). Readers are distinct networks and browsers in a
 day, and over a week or a month their average a day; Python counts the app's worker starting
-Python. The last two columns follow a reader through Second opinion: Codes counts the codes it
+Python. The next two columns follow a reader through Second opinion: Codes counts the codes it
 mailed, and Reviews the reviews it began. Opinion, Codes and Reviews, read left to right, say
 where readers leave; how each review ended is in the relay's journal ("See what the reviewer
-did", below). Under the table, a
+did", below). Rules counts the reviews that fixed rules wrote from a table of runs. Such a review
+is made in the reader's browser and reaches no relay, so its page asks for one small file
+(`/review/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
+Under the table, a
 line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
 
 Under the bars, the report says how long Python took to start, from opening the app to Python

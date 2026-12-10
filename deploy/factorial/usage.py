@@ -14,6 +14,8 @@ The log has one line per request, written with the reader's address cut to its n
     previews   the link card fetched by a chat or a social site, to show a link to the app
     codes      codes that Second opinion mailed: a reader gave an address to have a report reviewed
     reviews    reviews that Second opinion began: how each ended is in the relay's journal
+    rules      reviews that fixed rules wrote from a table of runs, in the reader's browser: no relay sees one,
+               so its page asks for one small file as the review ends
 
 Under the table it says how long Python took to start, from opening the app to Python ready, where the log
 can time it: when the browser downloaded the app's Python, on a reader's first visit and after a deploy. Each
@@ -86,9 +88,12 @@ PAGES = {
 #: A reader's way through Second opinion, after its page: the steps of its relay that the log holds, each by the
 #: column that counts the times it was answered. With the page's column they say where readers leave: the page
 #: opened, a code asked for, a review begun. The log holds no body, so no address and no report.
-STEPS = {"/api/review/code": "Codes", "/api/review/start": "Reviews"}
+#: A review that fixed rules write reaches no relay: as it ends, its page asks for BY_RULE past every cache, so the
+#: log holds one line for the review. The request holds nothing of the reader's table.
+BY_RULE = "/review/by-rule.txt"
+STEPS = {"/api/review/code": "Codes", "/api/review/start": "Reviews", BY_RULE: "Rules"}
 #: What the report counts each day, in the order of its columns and of the file that keeps them. Second opinion's
-#: three stand together, last, to be read left to right: its page, the codes, the reviews.
+#: four stand together, last: its page, the codes and the reviews, read left to right, then the reviews by rule.
 FUNNEL = ("Opinion", *STEPS.values())
 COLUMNS = (*(name for name in PAGES if name not in FUNNEL), "Readers", "Python", "Previews", *FUNNEL)
 #: Python is started by the app's worker, which reads runtime.json past every cache as it starts. The app's own
@@ -213,11 +218,13 @@ def page(path: str) -> str | None:
 
 
 def step(entry: dict) -> str | None:
-    """Name the column a request to Second opinion's relay is counted in, or None: a step it answered a reader."""
+    """Name the column a step of Second opinion is counted in, or None: a step that was answered a reader."""
     request = entry["request"]
-    answered = request.get("method") == "POST" and entry.get("status") == 200
+    path = urlsplit(request.get("uri", "")).path
+    asked = "GET" if path == BY_RULE else "POST"
+    answered = request.get("method") == asked and entry.get("status") == 200
     reader = not NOT_A_READER.search(header(request, "User-Agent"))
-    return STEPS.get(urlsplit(request.get("uri", "")).path) if answered and reader else None
+    return STEPS.get(path) if answered and reader else None
 
 
 def lines(paths: Iterable[Path]) -> Iterator[str]:
