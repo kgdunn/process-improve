@@ -135,7 +135,8 @@ class OptimizeResponsesInput(BaseModel):
             "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. "
             "'steepest_ascent' and 'steepest_descent' turn along a box region's linear constraints where the path "
             "meets them, and along the ends of a factor with hard_limits; the other ends are no limit. A constraint "
-            "that is not linear, or a count_nonzero rule, is left out of the path, with a warning that names it."
+            "that is not linear, a count_nonzero rule, and the gap below a factor's min_when_used are left out of "
+            "the path, with a warning that names them."
         ),
     )
     flat_tolerance: float = Field(

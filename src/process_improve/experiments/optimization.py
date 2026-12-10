@@ -923,9 +923,10 @@ def _steepest_path(
         negative step would walk the path the wrong way. If *base* names a factor the model
         lacks or gives a value that is not finite. Also if *region* has constraints on
         categorical factors, or a linear one that names a factor the model lacks or that the
-        base breaks (:func:`~process_improve.experiments.sequential.steepest_path`).
+        base breaks, or the limits stop the path at its base
+        (:func:`~process_improve.experiments.sequential.steepest_path`).
     """
-    from process_improve.experiments.sequential import NoSteepestDirectionError, steepest_path  # noqa: PLC0415
+    from process_improve.experiments.sequential import NoSteepestDirectionError, _path_from  # noqa: PLC0415
 
     if not (np.isfinite(step_size) and step_size > 0):
         msg = f"step_size must be a positive number of coded units; got {step_size}."
@@ -934,16 +935,14 @@ def _steepest_path(
         msg = f"n_steps must be at least 1; got {n_steps}."
         raise ValueError(msg)
     factor_names = model["factor_names"]
-    start = _coded_point(base, factor_names, "base")
+    start = _coded_point(base or {}, factor_names, "base")
     coding, constraints = _path_limits(region, factor_names, dict(factor_ranges or {}))
-    # steepest_path reads its base in the factors' own units: actual units where the coding gives them.
-    at = None if start is None else _coded_to_actual(dict(zip(factor_names, map(float, start), strict=True)), coding)
     path_model = {"coefficients": model["coefficients"], "factor_names": factor_names, "factor_coding": coding}
     goal = "minimize" if direction == "descent" else "maximize"
     try:
-        return steepest_path(path_model, step_size, n_steps, base=at, goal=goal, constraints=constraints)
+        return _path_from(path_model, start, step_size, n_steps, goal, constraints)  # type: ignore[arg-type]
     except NoSteepestDirectionError as flat:
-        return {"error": "All linear coefficients are zero - no steepest direction." if at is None else str(flat)}
+        return {"error": "All linear coefficients are zero - no steepest direction." if base is None else str(flat)}
 
 
 def _path_limits(
@@ -951,11 +950,13 @@ def _path_limits(
 ) -> tuple[dict[str, dict[str, float]], list[str] | None]:
     """Return the coding of a path of steepest ascent, and the limits it turns along, from a box region.
 
-    The limits are the region's constraints that are linear, in actual units, and the ends of
-    each of the model's factors with ``hard_limits``. The other ends are no limit: the path is
-    for leaving the box. A path is straight between its turns, so it cannot follow a limit that
-    is not linear, such as ``A * B <= 1000`` or a ``count_nonzero`` rule: that one is left out,
-    with a warning that names it. The region's factors code those that *coding* leaves out.
+    The limits are the region's linear inequalities, in actual units, and the ends of each of the
+    model's factors with ``hard_limits``; the other ends are no limit, as the path is for leaving
+    the box. A constraint joined with ``and`` is split into its clauses, a ``not`` written out and a
+    chain split into its comparisons, so each linear piece holds the path. A path is straight
+    between its turns, so it cannot follow a limit that is not linear, such as ``A * B <= 1000``,
+    a ``count_nonzero`` rule, or the gap below a factor's ``min_when_used``: these are left out,
+    with a warning that names them. The region's factors code those that *coding* leaves out.
 
     Raises
     ------
@@ -965,19 +966,23 @@ def _path_limits(
     """
     if region is None:
         return coding, None
-    from process_improve.experiments.sequential import _linear_by_its_syntax  # noqa: PLC0415
+    from process_improve.experiments._count_rules import is_count_rule  # noqa: PLC0415
+    from process_improve.experiments.sequential import _linear_pieces  # noqa: PLC0415
 
     _refuse_rules(region)
     numeric = [factor for factor in region.factors if factor.name in region.names]
     # A coded model's actual units are its coding's; the region's ends code a factor only where that is missing.
     coding = {**{f.name: {"low": float(f.low), "high": float(f.high)} for f in numeric}, **coding}  # type: ignore[arg-type]
-    texts = [constraint.expression for constraint in region.constraints]
-    linear = [
-        text
-        for text, form in zip(texts, region.linear_forms(), strict=True)
-        if form is not None and _linear_by_its_syntax(text)
+    written = [constraint.expression for constraint in region.constraints]
+    # The region's inequalities: an ``and`` split into its clauses, a ``not`` written out, a count rule's place held.
+    plain = [text for source, text in region._plain if not is_count_rule(written[source])]
+    linear, curved = _linear_pieces(numeric, plain)
+    gaps = [
+        f"{f.name} == 0 or {f.name} >= {f.min_when_used:g}"
+        for f in numeric
+        if f.min_when_used is not None and f.name in factor_names
     ]
-    if left_out := [text for text in texts if text not in linear]:
+    if left_out := [text for text in written if is_count_rule(text)] + curved + gaps:
         warnings.warn(
             f"A path of steepest ascent or descent turns along linear limits only; it leaves out {left_out}, "
             "which its steps may break.",
@@ -3277,11 +3282,12 @@ def optimize_responses(  # noqa: PLR0913
         region too: its limits decide ``inside_design_space``. A path of steepest
         ascent or descent turns along a box region's linear constraints, in actual units (Box
         and Draper, 2007, Section 6.5), and along the ends of a factor with ``hard_limits``;
-        the other ends of the box are no limit, as the path is for leaving it. A path is
-        straight between its turns, so a constraint that is not linear, or a ``count_nonzero``
-        rule, is left out, with a warning that names it. The region's factors code those that
-        *factor_ranges* and the models leave out. Other methods ignore the region, with a
-        warning.
+        the other ends of the box are no limit, as the path is for leaving it. A constraint
+        joined with ``and``, or a chain such as ``A <= B <= 0.8``, is followed piece by piece.
+        A path is straight between its turns, so a constraint that is not linear, a
+        ``count_nonzero`` rule, and the gap below a factor's ``min_when_used`` are left out,
+        with a warning that names them. The region's factors code those that *factor_ranges*
+        and the models leave out. Other methods ignore the region, with a warning.
 
         A Scheffé quadratic model (no intercept, no squares, a term for each
         component and for each pair) is the model of a blend, whose components
@@ -3388,7 +3394,9 @@ def optimize_responses(  # noqa: PLR0913
         A path of steepest ascent or descent also raises it for a *base* that names a
         factor the model lacks or gives a value that is not finite, or that goes with
         another method, and for a *region* with constraints on categorical factors, or
-        with a linear one that names a factor the model lacks or that the base breaks.
+        with a linear one that names a factor the model lacks or that the base breaks. It
+        raises it too where the limits stop the path at its base, so no direction within
+        them improves the model: a base at a corner of factors with ``hard_limits``, say.
 
     Examples
     --------
