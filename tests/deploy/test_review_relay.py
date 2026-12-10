@@ -787,6 +787,15 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
     assert f"404 {relay.GONE}" in capsys.readouterr().err, "a refusal is logged, as any is"
 
 
+def test_progress_of_a_review_that_has_ended_says_so_and_refuses_nothing(server, outbox, model, capsys):
+    """The page asks while the turn that ends its review is answered: one question may come after the end."""
+    session = passes(server, outbox, model) and next(iter(server.told))
+    capsys.readouterr()
+    ended = {"ok": True, "progress": None, "answered": None, "ended": True}
+    assert ask(server, "/progress", {"session": session}) == (200, ended)
+    assert "404" not in capsys.readouterr().err, "nothing for the log to call a fault"
+
+
 def test_progress_names_the_part_that_a_revise_changes():
     session = relay.Session([], [], frozenset(), {}, "pdf", 0, 0.0, parts=("title", "findings"))
     session.writing = relay.BLANK | {"writing": "revise"}
@@ -879,7 +888,9 @@ def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outb
     assert ask(server, "/progress", {"session": reply["session"]})[0] == 200
     clock.now += 2
     server.drop_idle()
-    assert ask(server, "/progress", {"session": reply["session"]})[0] == 404, "it waited too long, asked or not"
+    said = ask(server, "/progress", {"session": reply["session"]})[1]
+    assert said["ended"] is True, "it waited too long, asked or not"
+    assert reply["session"] not in server.sessions
 
 
 def test_a_step_the_relay_does_not_have_is_told_which_it_has(server):

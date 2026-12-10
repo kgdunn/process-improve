@@ -1111,12 +1111,16 @@ class Server(http.server.ThreadingHTTPServer):
 
         ``answered`` names the results of the last turn that has its answer, or None before the first. A page
         that still waits for that turn's answer knows from it that the answer was lost on its way, and gives the
-        turn again, which is then answered at once.
+        turn again, which is then answered at once. Of a review that has ended it says ``ended``: the page asks
+        this while the turn that ends its review is answered, so one question may come after the end, and it is
+        no fault. Any turn is then told how the review ended.
         """
         (token,) = fields(data, "session")
         with self.lock:
             session = self.sessions.get(token) if isinstance(token, str) else None
             told = self.told.get(token) if isinstance(token, str) else None
+        if session is None and told is not None:
+            return {"progress": None, "answered": None, "ended": True}
         if session is None:
             raise RefusedError(404, GONE)
         writing = session.writing

@@ -439,7 +439,9 @@ A connection can also end with no sign of it, as on a tablet that comes back fro
 answer is ready, and the page waits for it until its time limit of 330 seconds. So `progress`, which the page
 asks every 2 seconds while it waits, also says which turn has its answer (`answered`: the ids of that turn's
 results). A page that hears this twice for the turn it waits on gives the request up and gives the turn again,
-which is answered at once as above. An older relay says no `answered`, and its page waits as before.
+which is answered at once as above. An older relay says no `answered`, and its page waits as before. A
+question that reaches the relay just after the review ended is answered `ended`, and is no refusal: the page
+asks while the turn that ends its review is answered.
 
 The reader can stop a review ("Stop", beside the time waited): the page gives `stop` the status 499.
 The relay then leaves the answer the model is writing, within 5 seconds, so nothing more is generated: the
