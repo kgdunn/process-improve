@@ -1924,6 +1924,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
                 term: [{"effect_size": float(es), "power": term_power_at(float(es), index)} for es in effect_sizes]
                 for term, index in whole.items()
             }
+    result["power_sigma_known"] = ctx.sigma_known  # which test the powers are of: the normal, or the t
     if ctx.blending_terms:
         result["note"] = _BLENDING_NOTE
     if not ctx.is_scheffe:
@@ -2150,7 +2151,13 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
             }
         )
     result: dict[str, Any] = {
-        "screening_power": {"effect_sizes": sizes, "sigma": float(sigma), "alpha": ctx.alpha, "hypotheses": hypotheses}
+        "screening_power": {
+            "effect_sizes": sizes,
+            "sigma": float(sigma),
+            "sigma_known": ctx.sigma_known,
+            "alpha": ctx.alpha,
+            "hypotheses": hypotheses,
+        }
     }
     if all(h["status"] != "estimable" for h in hypotheses):  # a resolution III fraction: every test aliased
         result["note"] = (
@@ -3324,6 +3331,9 @@ def evaluate_design(  # noqa: PLR0913
         ``"power"``, ``"replicates_for_power"`` and ``"screening_power"`` then reads the normal,
         not the t: its error has infinite degrees of freedom, and a saturated design has a power
         too. A term of several columns is still tested whole on the residual, as the ANOVA tests it.
+        The result records it, so a stored result says which test its powers are of:
+        ``"power_sigma_known"`` beside ``"power"``, and ``"sigma_known"`` in ``"screening_power"``
+        and ``"replicates_for_power"``.
     target_power : float
         The power ``"replicates_for_power"`` asks each test to reach (default 0.8), above
         *alpha* and below 1.

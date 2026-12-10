@@ -273,6 +273,9 @@ class DesignComparison:
     region : DesignRegion or None
         The region I and G were taken over, as it was given; ``None`` for the cube
         :math:`[-1, 1]^k`.
+    sigma_known : bool
+        Whether the power is that of tests given the noise from past records (the normal), or of
+        tests against the design's own residual (the t).
     """
 
     model: str
@@ -285,6 +288,7 @@ class DesignComparison:
     correlations: Mapping[str, pd.DataFrame]
     g_points: str
     region: DesignRegion | None = None
+    sigma_known: bool = False
     _inverses: Mapping[str, np.ndarray] = dataclasses.field(default_factory=dict, repr=False)
     _model: _Model | None = dataclasses.field(default=None, repr=False)
 
@@ -462,6 +466,7 @@ class DesignComparison:
                 "g_points": self.g_points,
                 "book": BOOK_URL,
                 "region": None if self.region is None else self.region.to_dict(),
+                "sigma_known": self.sigma_known,
             }
         )
 
@@ -1045,16 +1050,20 @@ def _curved_limit(g: _Inequality, k: int) -> dict[str, Any]:
     return {"type": "ineq", "fun": value, "jac": slope}
 
 
-def _power(c: np.ndarray, df_residual: int, model: _Model, effect_size: float, alpha: float) -> dict[str, float | None]:
-    """Power for the least precisely estimated term of each type the model has."""
+def _power(c: np.ndarray, error_df: float, model: _Model, effect_size: float, alpha: float) -> dict[str, float | None]:
+    """Power for the least precisely estimated term of each type the model has.
+
+    ``error_df`` is the degrees of freedom of the error each test reads: the residual's, or
+    infinite when the noise is known.
+    """
     kinds = np.array(model.kinds)
     power: dict[str, float | None] = {}
     for kind, key in _POWER:
         chosen = c[kinds == kind]
-        if chosen.size == 0 or df_residual <= 0:
+        if chosen.size == 0 or error_df <= 0:
             power[key] = None
         else:
-            power[key] = float(_coefficient_power(effect_size, float(chosen.max()), df_residual, alpha))
+            power[key] = float(_coefficient_power(effect_size, float(chosen.max()), error_df, alpha))
     return power
 
 
@@ -1080,8 +1089,13 @@ def _score(
     effect_size: float,
     alpha: float,
     groups: dict[str, tuple[np.ndarray, float]] | None = None,
+    *,
+    sigma_known: bool = False,
 ) -> tuple[dict[str, Any], list[str], np.ndarray | None]:
-    """Score one design on every measure, with the notes that qualify the numbers and its M^-1 (None if singular)."""
+    """Score one design on every measure, with the notes that qualify the numbers and its M^-1 (None if singular).
+
+    With ``sigma_known`` each test reads the noise as known, so it needs no residual degrees of freedom.
+    """
     matrix = _expand(x, model.exponents)
     n, p = matrix.shape
     rank = int(np.linalg.matrix_rank(matrix))
@@ -1096,9 +1110,12 @@ def _score(
         return values, notes, None
     criteria, inverse = _criteria(matrix, model, groups)
     values.update(criteria)
-    values.update(_power(np.diag(inverse), n - p, model, effect_size, alpha))
-    if n == p:
-        notes.append("No degrees of freedom are left to estimate the error, so there is no test and no power.")
+    values.update(_power(np.diag(inverse), math.inf if sigma_known else n - p, model, effect_size, alpha))
+    if n == p and not sigma_known:
+        notes.append(
+            "No degrees of freedom are left to estimate the error, so there is no test and no power; "
+            "with sigma_known, the tests read the noise from past records and need none."
+        )
     outside = _outside(x, model.region)
     if outside:
         notes.append(outside)
@@ -1199,6 +1216,7 @@ def compare_designs(
     effect_size: float = 1.0,
     significance_level: float = 0.05,
     region: DesignRegion | Mapping[str, Any] | None = None,
+    sigma_known: bool = False,
 ) -> DesignComparison:
     r"""Score designs for one fixed model on the nine measures of design quality.
 
@@ -1289,6 +1307,11 @@ def compare_designs(
         form) over the designs' factors, whose coded units the designs are in. A factor
         it does not name is free over its whole range. ``None``, the default, is the
         cube :math:`[-1, 1]^k`.
+    sigma_known : bool, default False
+        Whether the analysis will be given the noise standard deviation from past records, as
+        ``analyze_experiment(sigma=...)`` is: each test of the power then reads the normal, not
+        the t, and needs no residual degrees of freedom, so a saturated design has a power too.
+        As ``evaluate_design(..., sigma_known=True)`` takes it.
 
     Returns
     -------
@@ -1308,8 +1331,8 @@ def compare_designs(
         that name a categorical level (compare over each ``region.given(...)`` instead),
         names a factor the designs do not have, or leaves no setting to run.
     TypeError
-        If a single design is passed instead of a collection of them, or ``region`` is
-        neither a :class:`DesignRegion` nor its dict form.
+        If a single design is passed instead of a collection of them, ``region`` is
+        neither a :class:`DesignRegion` nor its dict form, or ``sigma_known`` is not a bool.
 
     Examples
     --------
@@ -1325,6 +1348,8 @@ def compare_designs(
     0.395
     """
     _check_settings(model, effect_size, significance_level)
+    if not isinstance(sigma_known, bool | np.bool_):
+        raise TypeError(f"sigma_known must be True or False; got sigma_known={sigma_known!r}.")
     labelled = _labelled(designs)
     if not labelled:
         raise ValueError("Give at least one design to compare.")
@@ -1346,7 +1371,9 @@ def compare_designs(
         sized = _unique(f"{label} [n={len(x)}]", labels)
         labels.append(sized)
         groups, whole_plot_note = _whole_plots(design)
-        design_values, design_notes, inverse = _score(x, scored, effect_size, significance_level, groups)
+        design_values, design_notes, inverse = _score(
+            x, scored, effect_size, significance_level, groups, sigma_known=bool(sigma_known)
+        )
         if inverse is not None:
             inverses[sized] = inverse
         if whole_plot_note:
@@ -1368,6 +1395,7 @@ def compare_designs(
         correlations=MappingProxyType(correlations),
         g_points=scored.g_points,
         region=given,
+        sigma_known=bool(sigma_known),
         _inverses=MappingProxyType(inverses),
         _model=scored,
     )

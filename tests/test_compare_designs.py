@@ -589,6 +589,7 @@ def test_without_a_region_the_comparison_is_what_it_was(case):
     result = comparison.to_dict()
     region = result.pop("region")
     assert region is None
+    assert result.pop("sigma_known") is False, "added after the fixture was recorded, as region was"
     if not case["correlations"]:
         result.pop("correlations")
     else:  # recorded when a correlation was given without its sign: its size is what must not have changed
