@@ -13,6 +13,7 @@ import contextlib
 import itertools
 import json
 import math
+import operator
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -1099,19 +1100,15 @@ def _mixed_projection_columns(
     # A run with itself agrees on every column: (s_c - 1)^t to each power sum.
     weighted_self = np.column_stack([(levels - 1) ** t for t in range(1, 5)])
 
-    def symmetric(p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray) -> list[np.ndarray]:
-        """Return ``6 e3`` and ``24 e4`` from the power sums (Newton's identities)."""
-        return [p1**3 - 3 * p1 * p2 + 2 * p3, p1**4 - 6 * p1**2 * p2 + 3 * p2**2 + 8 * p1 * p3 - 6 * p4]
-
     def keys(sets: list[tuple[int, ...]]) -> np.ndarray:
         """Return ``6 N^2 A3`` and ``24 N^2 A4`` of each set of columns, exact (whole numbers below 2**53)."""
         chosen = np.zeros((len(sets), array.shape[1]))
         np.put_along_axis(chosen, np.array(sets), 1.0, axis=1)
         n_chosen = np.array([len(columns) for columns in sets])[:, None]
-        pairs = symmetric(
+        pairs = _symmetric(
             *(np.rint(chosen @ w).astype(np.int64) + n_chosen * (-1) ** t for t, w in enumerate(weighted, 1))
         )
-        itself = symmetric(*(np.rint(chosen @ weighted_self).astype(np.int64).T))
+        itself = _symmetric(*(np.rint(chosen @ weighted_self).astype(np.int64).T))
         return np.column_stack(
             [2 * pair.sum(axis=1) + len(array) * own for pair, own in zip(pairs, itself, strict=True)]
         )
@@ -1141,6 +1138,72 @@ def _mixed_projection_columns(
         ]
         chosen = min((_exchanged_mixed(start, groups, levels, keys) for start in starts), key=lambda found: found[1])[0]
     return {s: sorted(c for c in chosen if levels[c] == s) for s in order}
+
+
+def _symmetric(p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray) -> list[np.ndarray]:
+    """Return ``6 e3`` and ``24 e4`` from the power sums ``p1`` to ``p4`` (Newton's identities)."""
+    return [p1**3 - 3 * p1 * p2 + 2 * p3, p1**4 - 6 * p1**2 * p2 + 3 * p2**2 + 8 * p1 * p3 - 6 * p4]
+
+
+def _aliasing_key(array: np.ndarray, placed: list[tuple[int, int]], needed: list[int]) -> tuple[int, int]:
+    """Return ``6 N^2 A3`` and ``24 N^2 A4`` of the factors as ``placed``: the key of :func:`_mixed_projection_columns`.
+
+    Each factor's level is ``(level // place) % n`` of its column, and the sums run over every ordered pair of runs,
+    a run with itself included, of the ``e3`` and ``e4`` of the ``y_c`` defined there.
+    """
+    levels = np.column_stack([(array[:, c] // place) % needed[i] for i, (c, place) in enumerate(placed)])
+    y = np.where(levels[:, None, :] == levels[None, :, :], np.array(needed) - 1, -1).astype(np.int64)
+    e3, e4 = _symmetric(*((y**t).sum(axis=2) for t in range(1, 5)))
+    return int(e3.sum()), int(e4.sum())
+
+
+def _prime_power_digits(n_levels: int) -> list[tuple[int, int]]:
+    """Return the digits of a column of ``n_levels`` levels, ``(levels, place)``: one per prime power of its count.
+
+    The largest goes first, at place 1, as :func:`_assign_columns` puts the larger of two factors sharing a column:
+    6 levels are a 3-level digit at place 1 and a 2-level digit at place 3. A prime power is one digit, itself.
+    """
+    parts, rest, p = [], n_levels, 2
+    while rest > 1:
+        power = 1
+        while rest % p == 0:
+            rest //= p
+            power *= p
+        if power > 1:
+            parts.append(power)
+        p += 1
+    places = itertools.accumulate(sorted(parts, reverse=True), operator.mul, initial=1)
+    return list(zip(sorted(parts, reverse=True), places, strict=False))
+
+
+def _least_aliased_digits(
+    array: np.ndarray, needed: list[int], placed: list[tuple[int, int]] | None
+) -> list[tuple[int, int]] | None:
+    """Return ``placed``, or the least aliased columns with columns of several prime powers taken as their digits.
+
+    A column whose level count is not a prime power is its prime-power digits (:func:`_prime_power_digits`), each
+    balanced against every other column and the other digits, as Taguchi's L18 is ``L18(6^1 3^6)`` with its
+    6-level column as a 2-level and a 3-level column. For each set of such columns so split, the factors take the
+    least aliased columns of :func:`_least_aliased_columns`, the digits among them, and the result wins when its
+    ``A3``, then ``A4``, is less than that of ``placed``: one two-level and three three-level factors in the L18
+    then alias their main effects with a third as much of the two-factor interactions.
+    """
+    best, best_key = placed, None if placed is None else _aliasing_key(array, placed, needed)
+    split = [c for c in range(array.shape[1]) if len(_prime_power_digits(int(array[:, c].max()) + 1)) > 1]
+    for size in range(1, len(split) + 1):
+        for columns in itertools.combinations(split, size):
+            kept = [c for c in range(array.shape[1]) if c not in columns]
+            digits = [(c, n, place) for c in columns for n, place in _prime_power_digits(int(array[:, c].max()) + 1)]
+            view = np.column_stack([array[:, kept], *((array[:, c] // place) % n for c, n, place in digits)])
+            origin = [(c, 1) for c in kept] + [(c, place) for c, _, place in digits]
+            found = _least_aliased_columns(view, _column_levels(view), needed)
+            if found is None:
+                continue
+            candidate = [origin[column] for column, _ in found]
+            key = _aliasing_key(array, candidate, needed)
+            if best_key is None or key < best_key:
+                best, best_key = candidate, key
+    return best
 
 
 def _greedy_mixed(
@@ -1263,11 +1326,14 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
         array = stored_array(name)
         free = _column_levels(array)
         # The least aliased columns of the factors' level counts; else a column to each factor in order;
-        # only when that fails, a column shared by two factors.
-        placed = (
+        # only when that fails, a column shared by two factors. The 6-level column of the L18 split into its
+        # digits takes their place when it aliases less.
+        placed = _least_aliased_digits(
+            array,
+            needed,
             _least_aliased_columns(array, free, needed)
             or _assign_columns(free, needed, order, share=False)
-            or _assign_columns(free, needed, order, share=True)
+            or _assign_columns(free, needed, order, share=True),
         )
         if placed is None:
             continue

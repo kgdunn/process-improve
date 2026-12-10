@@ -1139,6 +1139,21 @@ class TestTaguchiArrayAndColumns:
         result = generate_design(factors, design_type="taguchi", orthogonal_array="L18")
         assert result.metadata["columns"] == [0, 1, 2, 3, 4, 5, 6, 0]
 
+    def test_a_two_level_factor_in_a_six_level_column_takes_the_least_aliased_columns(self) -> None:
+        """L18: the six-level column's two-level digit, and the three-level columns least aliased with it (#1594).
+
+        The least is over every choice from the split view: the two digits of the six-level column, then the
+        three-level columns. Taken in order, the columns alias a main effect with a two-factor interaction more.
+        """
+        result = generate_design(self._mixed({2: 1, 3: 3}), design_type="taguchi", orthogonal_array="L18")
+        stored = orthogonal_array("L18(6^1 3^6)")
+        view = np.column_stack([stored[:, 0] // 3, stored[:, 0] % 3, stored[:, 1:]])
+        least = min(_word_length_pattern(view[:, [0, *c]]) for c in itertools.combinations(range(1, 8), 3))
+        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float))
+        assert chosen == least == (0.5, 1.5)
+        assert _word_length_pattern(view[:, [0, 2, 3, 4]])[0] == 1.833333333  # in order
+        assert result.metadata["columns"] == [0, 1, 4, 5]
+
     @pytest.mark.parametrize(
         ("design_type", "array", "message"),
         [
