@@ -918,7 +918,10 @@ Also:
     is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
     make before any result is read; another adds them to the run sheet as runs of the study.
     The limits on the settings are kept. When the model expects less than 1% more, it says
-    to confirm the best settings instead.
+    to confirm the best settings instead. A window typed in Learn for another response holds
+    the runs inside it: each response held has a model of its own, the gain at a run is weighed
+    by the chance that every one is inside its window there, and each run shows that chance.
+    While no run so far is inside the windows, the runs go where they are likeliest to be met.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.

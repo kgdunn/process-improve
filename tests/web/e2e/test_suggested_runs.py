@@ -6,7 +6,10 @@ the runs where it expects the most to gain, each with why; another adds them to 
 
 from __future__ import annotations
 
-from tests.web.e2e._page import calls, reveal, settled
+from tests.web.e2e._page import calls, last_reply, reveal, settled
+from tests.web.e2e.test_specification import studied, window
+
+__all__ = ["studied"]  # a fixture: a study of three responses, in Learn at the section of the windows
 
 PART = "#next-out .next__suggested"
 
@@ -51,3 +54,22 @@ def test_a_target_is_a_goal_runs_are_suggested_for_once_it_is_typed(page):
     page.wait_for_selector(f"{PART} tbody tr")
     sent = calls(page, "api_suggest_runs")[-1]["payload"]["spec"]["response_info"]
     assert (sent["goal"], sent["target"]) == ("target", 60)
+
+
+def test_a_window_typed_in_learn_holds_its_response_and_each_run_says_how_surely(studied):
+    page = studied
+    window(page, "Cost", "high", "62")
+    reveal(page, "#next")
+    page.click("#suggest-runs")
+    page.wait_for_selector(f"{PART} tbody tr")
+    assert calls(page, "api_suggest_runs")[-1]["payload"]["windows"] == {"Cost": [None, 62]}
+    assert last_reply(page, "api_suggest_runs")["result"]["held"] == ["Cost"]
+    heads = [head.strip() for head in page.locator(f"{PART} thead th").all_text_contents()]
+    assert heads[-2:] == ["Inside the windows", "Why here"]
+    chances = page.locator(f"{PART} tbody tr td:nth-last-child(2)").all_text_contents()
+    assert chances, "a chance for each run"
+    assert all(chance.endswith("%") and 0 <= int(chance[:-1]) <= 100 for chance in chances)
+    assert "The runs hold Cost inside the windows typed in Learn" in page.text_content(PART)
+    page.click("#add-suggested")
+    settled(page)
+    assert calls(page, "api_add_runs")[-1]["payload"]["windows"] == {"Cost": [None, 62]}

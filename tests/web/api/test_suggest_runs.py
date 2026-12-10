@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web._support import FACTORS, held_of
+from tests.web._support import FACTORS, coded, held_of, run_sheet
 
 
 def suggested(api, held: dict, simulated: dict, **more: object) -> dict:
@@ -101,3 +101,83 @@ def test_a_run_rounding_would_take_past_a_limit_keeps_its_setting_unrounded(
     settings = found["runs"][0]["settings"]
     assert settings["T"] + 25 * settings["P"] <= 260 + 1e-6
     assert settings["T"] != 10 * 200, "the setting the model chose, not the rounded one"
+
+
+# --------------------------------------------------------------------------- the windows typed in Learn
+#: A yield to make as large as it can be, and a cost the windows typed in Learn hold.
+TWO = [
+    {"name": "Yield", "label": "Yield", "units": "%", "goal": "maximize"},
+    {"name": "Cost", "label": "Cost", "units": "$/kg", "goal": "minimize"},
+]
+
+#: Known surfaces over the coded T and P: the yield peaks inside the ranges, where the cost is above 22.
+SURFACES = {
+    "Yield": lambda t, p: 60 + 4 * t + 2 * p - 3 * t**2 - 2 * p**2,
+    "Cost": lambda t, p: 20 + 3 * t + 1 * p + 0.5 * t**2,
+}
+
+
+@pytest.fixture
+def two(api) -> dict:
+    """Return a face-centered CCD in T and P with both responses' results, as the page sends them."""
+    made = held_of(api.ok("api_make_design", {"design_type": "ccd", "factors": FACTORS[:2], "responses": TWO}))
+    x = coded(run_sheet(made), made["spec"]["factors"])
+    values = {n: surface(x["T"], x["P"]).tolist() for n, surface in SURFACES.items()}
+    return {**made, "responses": values["Yield"], "more_responses": {"Cost": values["Cost"]}}
+
+
+def cost_at(settings: dict) -> float:
+    """Return the cost the known surface gives at a run's settings."""
+    t, p = ((settings[f["name"]] - (f["low"] + f["high"]) / 2) / ((f["high"] - f["low"]) / 2) for f in FACTORS[:2])
+    return SURFACES["Cost"](t, p)
+
+
+def test_a_window_on_another_response_holds_the_runs_inside_it(api, two):
+    free = api.ok("api_suggest_runs", {**two, "n_runs": 2})
+    found = api.ok("api_suggest_runs", {**two, "n_runs": 2, "windows": {"Cost": [None, 22]}})
+    assert free["held"] == []
+    assert all(run["within_windows"] is None for run in free["runs"])
+    assert cost_at(free["runs"][0]["settings"]) > 22, "the yield's best is past the window"
+    assert found["held"] == ["Cost"]
+    assert cost_at(found["runs"][0]["settings"]) <= 22
+    assert all(0 <= run["within_windows"] <= 1 for run in found["runs"])
+    assert found["best"] is not None
+    assert found["runs"][0]["expected_improvement"] > 0
+
+
+def test_a_window_on_the_response_improved_is_not_held(api, two):
+    free = api.ok("api_suggest_runs", {**two, "n_runs": 1})
+    assert api.ok("api_suggest_runs", {**two, "n_runs": 1, "windows": {"Yield": [50, None]}}) == free
+
+
+def test_with_no_run_inside_the_windows_the_runs_go_where_they_are_likeliest_met(api, two):
+    found = api.ok("api_suggest_runs", {**two, "n_runs": 2, "windows": {"Cost": [None, 10]}})
+    assert found["best"] is None
+    assert found["improvement_ratio"] is None
+    assert found["stop"] is None
+    for run in found["runs"]:
+        assert run["expected_improvement"] is None
+        assert run["why"] == "the windows are likeliest to be met there"
+
+
+def test_the_runs_added_with_the_windows_are_the_runs_shown(api, two):
+    windows = {"Cost": [None, 22]}
+    found = api.ok("api_suggest_runs", {**two, "n_runs": 2, "windows": windows})
+    grown = api.ok("api_add_runs", {**two, "kind": "suggested", "n_runs": 2, "windows": windows})
+    added = [dict(zip(grown["columns"], row, strict=True)) for row in grown["rows"][-2:]]
+    assert sorted((run["T"], run["P"]) for run in added) == sorted(
+        (run["settings"]["T"], run["settings"]["P"]) for run in found["runs"]
+    )
+    assert any("inside their windows" in note for note in grown["facts"]["notes"])
+
+
+def test_a_run_without_a_result_for_a_held_response_is_left_out(api, two):
+    costs = [*two["more_responses"]["Cost"][:4], *([None] * (len(two["responses"]) - 4))]
+    request = {**two, "more_responses": {"Cost": costs}, "windows": {"Cost": [None, 22]}}
+    assert "needs at least 5 runs with a result here; this study has 4" in api.error("api_suggest_runs", request)
+    assert api.ok("api_suggest_runs", {**request, "windows": {}})["held"] == [], "with no window, the cost is not read"
+
+
+def test_a_window_that_runs_backwards_is_refused(api, two):
+    request = {**two, "windows": {"Cost": [25, 20]}}
+    assert "must run from a lower value to a higher one" in api.error("api_suggest_runs", request)

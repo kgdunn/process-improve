@@ -12707,10 +12707,17 @@ def suggest_runs(request: dict) -> dict:
     (``suggest_next_runs``). The limits on the settings are kept. The draws are seeded by the study's seed and the
     number of its results, so the same results suggest the same runs, as ``add_runs`` then adds them.
 
+    ``windows`` are the windows typed in Learn, as :func:`_windows_sent` reads them: the responses other than the one
+    improved are held inside theirs, each with a model of its own, and the expected gain at a run is weighed by the
+    chance that every one is inside its window there (``suggest_next_runs``'s ``response_limits``). A run with a
+    result missing for one of them is left out.
+
     The reply holds ``runs``, each its ``settings`` in the factors' own units, to three significant figures of its
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
-    its ``std_error``, the ``expected_improvement`` and ``why``, in words; the ``best`` so far; the
-    ``improvement_ratio``; and ``stop``, a sentence when the model expects little more to gain, else None.
+    its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
+    held), and ``why``, in words; the ``best`` so far, None while no run is inside the windows; the
+    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; and ``stop``, a
+    sentence when the model expects little more to gain, else None.
     """
     whole = _checked_spec(request.get("spec") or {})
     spec = _for_response(whole, request.get("response"))
@@ -12729,8 +12736,11 @@ def suggest_runs(request: dict) -> dict:
         raise ValueError(f"Ask for 1 to {MAX_SUGGESTED} runs.")
     runs = _runs_frame(request, whole)
     response, names = spec["response"], [f["name"] for f in spec["factors"]]
-    runs = runs.loc[~_failed(runs)].assign(**{response: pd.to_numeric(runs[response], errors="coerce")})
-    done = runs.loc[runs[response].notna(), [*names, response]].astype(float).reset_index(drop=True)
+    windows = request.get("windows")
+    held = {n: ends for n, ends in (_windows_sent(windows, whole, {}) if windows else {}).items() if n != response}
+    measured = [response, *held]
+    runs = runs.loc[~_failed(runs)].assign(**{n: pd.to_numeric(runs[n], errors="coerce") for n in measured})
+    done = runs.loc[runs[measured].notna().all(axis=1), [*names, *measured]].astype(float).reset_index(drop=True)
     if len(done) < (fewest := len(names) + 3):
         raise ValueError(
             f"A model of every run needs at least {fewest} runs with a result here; this study has {len(done)}."
@@ -12745,8 +12755,10 @@ def suggest_runs(request: dict) -> dict:
         target=target,
         region=_spec_region(spec),
         n_runs=asked,
+        response_limits=held or None,
         random_state=int(seed) + len(done),
     )
+    none_inside = math.isnan(found.best)  # no run so far is inside the windows
 
     def loss(value: float) -> float:
         """How far a result is from the goal: the less, the better."""
@@ -12759,13 +12771,19 @@ def suggest_runs(request: dict) -> dict:
             settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
         predicted = float(run["predicted"])
         nearer = loss(predicted) < loss(found.best)
+        gain = float(run["expected_improvement"])
         suggested.append(
             {
                 "settings": settings,
                 "predicted": predicted,
                 "std_error": float(run["std_error"]),
-                "expected_improvement": float(run["expected_improvement"]),
-                "why": "it looks better than the best so far" if nearer else "little is known there",
+                "expected_improvement": None if math.isnan(gain) else gain,
+                "within_windows": float(run["within_limits"]) if held else None,
+                "why": "the windows are likeliest to be met there"
+                if math.isnan(gain)
+                else "it looks better than the best so far"
+                if nearer
+                else "little is known there",
             }
         )
     stop = (
@@ -12773,7 +12791,13 @@ def suggest_runs(request: dict) -> dict:
         if found.improvement_ratio < LITTLE_TO_GAIN
         else None
     )
-    return {"runs": suggested, "best": found.best, "improvement_ratio": found.improvement_ratio, "stop": stop}
+    return {
+        "runs": suggested,
+        "best": None if none_inside else found.best,
+        "improvement_ratio": None if none_inside else found.improvement_ratio,
+        "held": list(held),
+        "stop": stop,
+    }
 
 
 def _plant_setting(factor: dict, value: float) -> float:
@@ -12819,7 +12843,9 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
 
 def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str, Any]:
     """Make the runs :func:`suggest_runs` suggests, as :func:`_extension` makes an extension's, for the run sheet."""
-    suggested = suggest_runs(request)["runs"]
+    found = suggest_runs(request)
+    suggested = found["runs"]
+    inside = ", with the other responses inside their windows" if found["held"] else ""
     kinds = ["numeric"] * len(spec["factors"])
     new = _coded(pd.DataFrame([run["settings"] for run in suggested]), spec["factors"]).to_numpy(dtype=float)
     before = _coded(design, spec["factors"]).to_numpy(dtype=float)
@@ -12828,7 +12854,7 @@ def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str
         "new": new,
         "label": f"Add these {len(new)} runs",
         "why": "Where a model of every run expects the most to gain.",
-        "said": "Runs {first} to {last} are where a model of every run expected the most to gain.",
+        "said": f"Runs {{first}} to {{last}} are where a model of every run expected the most to gain{inside}.",
         "model": _largest_model(np.vstack([before, new]), kinds),
         "blocked": False,
     }

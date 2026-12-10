@@ -730,7 +730,7 @@ const state = {
   curve: { fit: null, problem: null, target: null }, // the curves' fit from api_functional, why there is none, a target
   scenarios: [], // the settings the reader kept from the what-if panel, each {name, settings}: the study's what_if
   next: null, // the next step, {design, key, offers, notes, recommendation, waiting}: what api_next_runs returned for it
-  suggested: null, // the runs a model of every run suggested, {design, n, result}: what api_suggest_runs returned
+  suggested: null, // the runs a model of every run suggested, {design, n, windows, result}: what api_suggest_runs returned
   widened: false, // the study was started with its ranges widened, nothing having stood out in the study before
   settings: {}, // the study's own settings, as the study keeps them (campaign.js studySettings): its color map
   buildsOn: [], // the study this one was started from, as the study keeps it (its builds_on): the round before
@@ -8992,13 +8992,14 @@ function suggestedPart(design) {
     const n = Number(count.value);
     setStatus("Fitting a model of every run...", "busy");
     const asking = statusTicket;
-    const reply = await call("api_suggest_runs", { ...analysisRequest(), n_runs: n });
+    const windows = sentWindows(); // the other responses are held inside the windows typed in [Learn]
+    const reply = await call("api_suggest_runs", { ...analysisRequest(), n_runs: n, windows });
     if (dropped(state.design !== design, asking)) return;
     if (!reply.ok) {
       setStatus(reply.error, "error");
       return;
     }
-    state.suggested = { design, n, result: reply.result };
+    state.suggested = { design, n, windows, result: reply.result };
     setStatus("Runs suggested: see [Next].");
     renderNext();
   };
@@ -9009,20 +9010,24 @@ function suggestedPart(design) {
   if (!found) return [part];
   const factors = design.spec.factors;
   const info = design.spec.response_info ?? {};
+  const held = found.held ?? [];
   const rows = found.runs.map((run, i) => [
     i + 1,
     ...factors.map((f) => stepSetting(f, run.settings[f.name])),
     withUnit(Number(run.predicted.toPrecision(4)), info.units ?? ""),
+    ...(held.length ? [`${Math.round(100 * run.within_windows)}%`] : []),
     run.why,
   ]);
   const add = el("button", "button", found.runs.length === 1 ? "Add this run" : `Add these ${found.runs.length} runs`);
   add.type = "button";
   add.id = "add-suggested";
-  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n });
+  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n, windows: state.suggested.windows });
   const go = el("p", "actions", "");
   go.append(add);
   part.append(
-    table(["Run", ...factors.map((f) => f.name), "The model predicts", "Why here"], rows),
+    table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows"] : []), "Why here"], rows),
+    ...(held.length ? [said("hint", `The runs hold ${held.join(", ")} inside the windows typed in [Learn]; the chance a run is inside every one is shown.`)] : []),
+    ...(found.best === null ? [said("hint", "No run so far is inside the windows, so the runs go where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
     go,
   );
