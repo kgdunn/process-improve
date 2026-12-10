@@ -948,6 +948,29 @@ blends. Its design is the ``{q, 3}`` simplex lattice, every blend in thirds, plu
 overall centroid for four or more components. A budget below that size gives a D-optimal
 subset instead.
 
+Two classical mixture designs are made whole, whatever the model needs. The
+simplex-centroid design (``design_type="simplex_centroid"``, Scheffé 1963) takes every
+blend of ``r`` components in equal proportions: ``2^q - 1`` blends, which estimate every
+term up to the product of all ``q`` components. Under lower bounds it is built in
+L-pseudocomponents. The extreme-vertices design of McLean and Anderson (1966,
+``design_type="extreme_vertices"``) is for a region that bounds or constraints cut: its
+vertices, the centroid of each facet (a face of dimension ``q - 2``, on which one bound or
+constraint holds with equality), taken as the average of the vertices on it, and the
+overall centroid.
+For the flare of Box and Draper (2007, Section 17.4) that is eight vertices, six facet
+centroids and the centroid:
+
+.. code-block:: python
+
+   flare = [
+       Factor(name="magnesium", type="mixture", low=0.40, high=0.60),
+       Factor(name="sodium_nitrate", type="mixture", low=0.10, high=0.50),
+       Factor(name="strontium_nitrate", type="mixture", low=0.10, high=0.50),
+       Factor(name="binder", type="mixture", low=0.03, high=0.08),
+   ]
+   flares = generate_design(flare, design_type="extreme_vertices")
+   print(flares.n_runs, flares.metadata["n_vertices"], flares.metadata["n_facets"])  # 15 8 6
+
 Analyze the runs with a Scheffé model. It has no intercept, because the proportions
 sum to one:
 
