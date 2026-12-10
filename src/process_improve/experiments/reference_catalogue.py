@@ -3668,7 +3668,11 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
 
 
 def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
-    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`)."""
+    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`).
+
+    ``"rows"`` and ``"columns"`` (0-based) pick part of it, as a source prints the correlations of the
+    main effects alone, the matrix's first rows and columns, without the interactions that follow them.
+    """
     if check.get("design"):
         source = json.dumps({"design": check["design"]}, sort_keys=True)
     else:
@@ -3676,7 +3680,10 @@ def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
         settings = _with_groups(settings, experiment, check)
         source = json.dumps({"columns": list(settings.columns), "runs": settings.to_dict("list")}, sort_keys=True)
     asked = json.dumps({k: check.get(k) for k in ("model", "metric", "options")}, sort_keys=True)
-    return np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    found = np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    if "rows" in check:
+        found = found[check["rows"]]
+    return found[..., check["columns"]] if "columns" in check else found
 
 
 def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
