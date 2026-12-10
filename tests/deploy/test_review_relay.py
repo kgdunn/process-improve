@@ -11,6 +11,7 @@ it, stop a review and a day at their limits, and write nothing of a document to 
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import json
 import random
@@ -195,7 +196,7 @@ def until(done, seconds: float = 5.0) -> bool:
 def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
     said = {"open": True, "set_up": True, "trial": False, "characters": 200_000, "kinds": list(relay.KINDS)}
-    assert (status, reply) == (200, {"ok": True} | said | {"counts": None})
+    assert (status, reply) == (200, {"ok": True} | said | {"counts": None, "week": 0})
 
 
 # --------------------------------------------------------------------------- the counts the page draws
@@ -251,6 +252,32 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     assert ["generate_design", 2] in counted["tools"]
 
 
+def test_the_page_is_given_how_many_reviews_passed_in_the_week_before_today(server, clock):
+    assert relay.WEEK_DAYS == 7
+    today = relay.day(clock.now)
+    on = [(dt.date.fromisoformat(today) - dt.timedelta(days=back)).isoformat() for back in range(9)]
+    lines = [
+        *reviewed("today", on[0]),
+        *reviewed("yesterday", on[1]),
+        *reviewed("stopped", on[1], ended="stopped"),
+        *reviewed("a week back", on[7]),
+        *reviewed("eight days back", on[8]),
+        '{"review": "cut", "ended": "pas',
+    ]
+    server.journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]
+    assert reply["week"] == 2, "yesterday's and the one of a week back: not today's, not one that did not pass"
+    assert reply["counts"] is None, "one number tells no review apart, so it is given before the counts are"
+    assert relay.week([], today) == 0
+
+    with server.journal.open("a", encoding="utf-8") as journal:
+        journal.write("\n".join(reviewed("later", on[0])) + "\n")
+    clock.now += 24 * 3600
+    assert ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]["week"] == 3, (
+        "a day on, today's two count and the one of a week back has left"
+    )
+
+
 def test_fewer_reviews_than_can_hide_one_are_not_counted(server):
     assert relay.COUNTED_FROM == 5
     server.journal.write_text("\n".join(EARLIER[: -len(reviewed("e", "2026-10-17"))]) + "\n", encoding="utf-8")
@@ -266,7 +293,7 @@ def test_reviews_with_no_tool_call_among_them_are_not_counted(server):
 def test_a_journal_that_cannot_be_counted_leaves_the_form_open(server, capsys):
     server.journal.write_text('{"ended": "passed"}\n', encoding="utf-8")  # an end with no review, day or cost
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
-    assert (status, reply["open"], reply["counts"]) == (200, True, None)
+    assert (status, reply["open"], reply["counts"], reply["week"]) == (200, True, None, 0)
     assert "the journal could not be counted (KeyError)" in capsys.readouterr().err
 
 

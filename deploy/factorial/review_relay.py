@@ -47,7 +47,8 @@ What it keeps (in ``STATE_DIRECTORY``, which systemd gives it):
   serve: the tool, how the call ended, its time and sizes; a review's turns, tokens, cost, how it ended, and its
   findings, claims and checks counted by the fixed words of the review's structure. No address, no network, no
   time of day, and no word or number of a document. ``GET`` gives the page its counts (``counts``): how many
-  reviews, and their tool calls by tool and by how they ended, through the day before.
+  reviews, and their tool calls by tool and by how they ended, through the day before. And one number more
+  (``week``): how many reviews passed in the seven days before today.
 - ``cases/``: a folder for each review whose reader let it be kept (``keep``, a box on the form that the reader
   can untick). It holds the report's text, each tool call as the browser recorded it, the review if one passed,
   and the review's line of the journal: the files of a stored example of ``process_improve.review``, so its
@@ -86,6 +87,7 @@ It needs one package beyond the standard library, the model's own SDK, which ``s
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import email.utils
 import hashlib
 import hmac
@@ -148,6 +150,8 @@ CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
 #: The fewest reviews the page is given the counts of: one review could be told apart among fewer.
 COUNTED_FROM = 5
+#: How many days before today the page's number of reviews made goes back over (``week``).
+WEEK_DAYS = 7
 # The statuses of a claim whose number the tools computed again: every status but "not_checked".
 RECOMPUTED = ("reproduced", "differs")
 # The borders, in milliseconds, of the ten bins the page sorts a call's time into: under the first, between two
@@ -740,6 +744,24 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     }
 
 
+def week(journal: Iterable[str], before: str) -> int:
+    """Return how many reviews passed their check in the ``WEEK_DAYS`` days before a day.
+
+    A day late, as ``counts`` is. It is one number, which tells nothing of any review, so the page is given it
+    from the first review on.
+    """
+    first = (dt.date.fromisoformat(before) - dt.timedelta(days=WEEK_DAYS)).isoformat()
+    passed = 0
+    for line in journal:
+        try:
+            each = json.loads(line)
+        except ValueError:  # a line cut short when the relay was stopped
+            continue
+        if each.get("ended") == "passed" and first <= each["day"] < before:
+            passed += 1
+    return passed
+
+
 def compact(value: object) -> str:
     """Return a value as JSON with no space and no escape of a letter, which is how a browser writes and counts it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -786,7 +808,9 @@ class Relay(http.server.BaseHTTPRequestHandler):
         else:
             server = self.server
             said = {"open": server.open(), "set_up": server.budget > 0, "trial": bool(server.only)}
-            self.reply(200, None, sent=said | {"characters": CHARACTERS, "kinds": KINDS, "counts": server.counted()})
+            counts, made = server.counted()
+            said |= {"characters": CHARACTERS, "kinds": KINDS, "counts": counts, "week": made}
+            self.reply(200, None, sent=said)
 
     def do_POST(self) -> None:
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
@@ -907,7 +931,8 @@ class Server(http.server.ThreadingHTTPServer):
         # be lost on its way, and the browser then gives the turn again. Of a review that ended it holds how it
         # ended, in fixed words, and nothing else.
         self.told: dict[str, tuple[frozenset[str], dict[str, Any], float]] = {}
-        self.counts: tuple[str, dict[str, Any] | None] = ("", None)  # the day the journal was counted, and its counts
+        # The day the journal was counted, its counts, and how many reviews passed in the week before that day.
+        self.counts: tuple[str, dict[str, Any] | None, int] = ("", None, 0)
 
     # ----- the steps
     def open(self) -> bool:
@@ -1386,19 +1411,19 @@ class Server(http.server.ThreadingHTTPServer):
             self.held += sum(len(words.encode()) for words in holds.values())
         return True
 
-    def counted(self) -> dict[str, Any] | None:
-        """Return the journal's counts through yesterday (``counts``), read once a day."""
+    def counted(self) -> tuple[dict[str, Any] | None, int]:
+        """Return the journal's counts through yesterday (``counts``) and its ``week``, read once a day."""
         today = day(self.clock())
         with self.lock:  # the journal is written under this lock: no line is read half written
             if self.counts[0] != today:
                 # shortcut: the whole journal is read once a day, upgrade when it is past some 100 MB
                 try:
                     lines = self.journal.read_text(encoding="utf-8").splitlines() if self.journal.is_file() else []
-                    self.counts = (today, counts(lines, today))
+                    self.counts = (today, counts(lines, today), week(lines, today))
                 except (OSError, KeyError, TypeError) as error:  # the form must open whatever the journal holds
                     log(f"the journal could not be counted ({type(error).__name__})")
-                    self.counts = (today, None)
-            return self.counts[1]
+                    self.counts = (today, None, 0)
+            return self.counts[1:]
 
     def drop_idle(self) -> None:
         """End each review whose browser has been silent too long."""
