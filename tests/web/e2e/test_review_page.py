@@ -915,7 +915,22 @@ def counted(desk: SimpleNamespace) -> None:
             end["claims"] = {"effect/reproduced/-": 3, "power/differs/source_error": 1, "other/not_checked/no_data": 1}
         lines += [*steps, end]
     desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    desk.relay.counts = ("", None)
+    desk.relay.counts = ("", None, 0)
+
+
+def test_the_reviews_made_in_the_past_week_are_one_line_between_the_lists_and_the_form(page, desk, stored) -> None:
+    assert page.is_hidden("#week"), "no review passed in the week before today"
+    yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 24 * 3600))
+    ends = [{"review": f"w{n}", "ended": "passed", "day": yesterday, "dollars": 0.4012} for n in range(3)]
+    desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in ends), encoding="utf-8")
+    desk.relay.counts = ("", None, 0)
+    page.reload()
+    page.wait_for_selector("#week:not([hidden])")
+    assert page.inner_text("#week") == "3 reviews made in the past week"
+    assert page.inner_text("#week strong") == "3", "the number stands out, and the line reads as one sentence"
+    top = [page.locator(part).bounding_box()["y"] for part in ("#happens-title", "#week", "#own")]
+    assert top == sorted(top), "under the two lists and over the form"
+    assert page.is_hidden("#sofar"), "three reviews are too few for the counts, and not for one number"
 
 
 def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_opens_its_code(
@@ -1010,6 +1025,18 @@ def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
     assert page.evaluate(ROWS) == []
     assert desk.model.requests == [], "no model reads a report whose address is not confirmed"
+
+
+def test_an_address_that_has_had_its_review_is_told_so_when_it_asks_for_the_code(page, desk) -> None:
+    ledger = desk.relay.ledger
+    ledger.counts["reviews"][ledger.box(READER)] = 1  # it has had its review of today
+    page.fill("#email", READER)
+    page.click("#send-code")
+    page.wait_for_selector("#code-said.todo")
+    assert "429" in page.errors.pop(), "the browser's own line for a refusal"
+    assert page.inner_text("#code-said") == "That address has had its review for today: try again tomorrow (UTC)."
+    assert desk.mail.emails == [], "said before a code is mailed, not after it is typed in"
+    assert page.is_enabled("#send-code"), "another address can ask for its code"
 
 
 def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, example) -> None:

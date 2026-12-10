@@ -1416,7 +1416,10 @@ What a careful reader, or an organization, asks before using a tool.
     that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer skill, and the page names what is kept so that you can ask for it to be
-    deleted. At the top of the page, "What the reviewer skill has done so far" gives four numbers: the
+    deleted. An address that has had its review of the day is told so when it asks for its code, under the
+    address, and is mailed no code. Between the two lists and the form, one line says how many reviews were made in the past
+    week: the reviews that passed their check in the seven days before today. It appears from the first
+    review on. Under it, "What the reviewer skill has done so far" gives four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
     milliseconds, and how many of the reports' numbers the tools recomputed. Under the form, three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
