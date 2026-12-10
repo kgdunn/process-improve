@@ -288,6 +288,43 @@ def test_over_http_a_request_without_the_key_is_refused() -> None:
             assert len(answer["result"]["tools"]) == len(get_tool_specs())
 
 
+@pytest.mark.integration
+def test_a_large_request_without_the_key_is_answered_401_not_reset() -> None:
+    """The server reads a refused request's body before it answers, or closing the connection would reset it.
+
+    A reset reaches the caller in place of the 401: on Windows even for a small request, on Linux most often
+    from a request of a few megabytes, as these are.
+    """
+    with _served(_KEY) as url:
+        for _ in range(3):
+            status, answer = _asked(url, "tools/list", {"pad": "x" * 5_000_000})
+            assert (status, answer) == (HTTPStatus.UNAUTHORIZED, {"www-authenticate": "Bearer"})
+
+
+@pytest.mark.parametrize(
+    ("messages", "read"),
+    [
+        ([{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.request", "body": b"c"}], 2),
+        ([{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.disconnect"}], 2),
+        ([{"type": "http.request", "body": b"x" * 9, "more_body": True}] * 5, 2),
+    ],
+    ids=["to the end of the body", "until the caller leaves", "no further than the limit"],
+)
+def test_a_refused_body_is_read_to_its_end_or_to_the_limit(
+    monkeypatch: pytest.MonkeyPatch, messages: list[dict], read: int
+) -> None:
+    monkeypatch.setattr(mcp_server, "_REFUSED_BODY_LIMIT", 10)
+    given = iter(messages)
+    asked: list[dict] = []
+
+    async def receive() -> dict:
+        asked.append(next(given))
+        return asked[-1]
+
+    asyncio.run(mcp_server._discarded(receive))
+    assert len(asked) == read
+
+
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Record what ``serve_http`` hands to uvicorn, in place of serving; leave safe mode as it was found."""

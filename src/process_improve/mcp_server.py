@@ -210,6 +210,28 @@ def create_server() -> MCPServer:
     )
 
 
+#: The most of a refused request's body the server reads before it answers 401.
+_REFUSED_BODY_LIMIT = 16 * 2**20
+
+
+async def _discarded(receive: Receive) -> None:
+    """Read and drop a request's body, up to :data:`_REFUSED_BODY_LIMIT` bytes.
+
+    A server that closes a connection with part of the request still unread resets it, and the
+    caller then sees the reset in place of the answer: on Windows even for a small request, and
+    everywhere for one of a megabyte or more. A body past the limit is left, and its caller sees
+    the reset, so that a caller without the key cannot make the server read without end.
+    """
+    read = 0
+    while read <= _REFUSED_BODY_LIMIT:
+        message = await receive()
+        if message["type"] != "http.request":  # the caller left
+            return
+        read += len(message.get("body", b""))
+        if not message.get("more_body", False):
+            return
+
+
 class _KeyRequired:
     """Answer 401 to a request that does not carry the server's key.
 
@@ -234,6 +256,7 @@ class _KeyRequired:
         if scope["type"] == "http" and not self._carried(scope):
             from starlette.responses import Response  # noqa: PLC0415 - the web stack loads with the HTTP transport only
 
+            await _discarded(receive)
             await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
             return
         await self.app(scope, receive, send)
