@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 import pandas as pd
 from patsy import PatsyError
-from scipy import linalg, optimize, special, stats
+from scipy import optimize, special, stats
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
@@ -391,7 +391,9 @@ def _is_blend_model(
 _NO_CANONICAL_FORM_OF_A_BLEND = (
     "The model is a Scheffe model of a blend: its components sum to 1, so the canonical forms, which are written "
     "for factors that move one at a time, do not describe it. 'stationary_point' gives the stationary blend, "
-    "its kind and the eigenvalues in the free directions of the simplex."
+    "its kind and the eigenvalues in the free directions of the simplex. Give restrictions that hold the "
+    "components' total, such as ['x1 + x2 + x3 == 1'] with the components' names, for the canonical form in the "
+    "directions that keep it."
 )
 
 
@@ -406,28 +408,30 @@ def _blend_for_method(
 
     The stationary point of a blend is found on the simplex. A path of steepest ascent and a
     ridge analysis step off it, so they refuse a blend, unless the ridge's *restrictions* hold
-    the components' total, as Box and Draper (2007, Section 19.4) trace it.
+    the components' total, as Box and Draper (2007, Section 19.4) trace it. A canonical analysis
+    under such restrictions works in the directions that keep them (Section 20.4).
 
     Raises
     ------
     ValueError
         If the model is a Scheffe model and *method* is ``"steepest_ascent"``,
-        ``"steepest_descent"`` or ``"ridge_analysis"``, or the model cannot be read as a blend
-        of all its factors (:func:`_is_blend_model`).
+        ``"steepest_descent"`` or ``"ridge_analysis"``, or *restrictions* do not hold the
+        components' total, or the model cannot be read as a blend of all its factors
+        (:func:`_is_blend_model`).
     """
     if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
         return False
-    if method == "ridge_analysis" and restrictions is not None and _keeps_the_total(restrictions[0]):
+    if restrictions is not None and _keeps_the_total(restrictions[0]):
         return False
-    if method not in {"stationary_point", "canonical_analysis"}:
+    if method not in {"stationary_point", "canonical_analysis"} or restrictions is not None:
         msg = (
             f"The model is a Scheffe model of a blend, whose components sum to 1; {method!r} moves each factor "
             "on its own and would leave the simplex. Use method='stationary_point' for the stationary blend, or "
             "method='desirability' with the mixture region to optimize"
             + (
-                ", or give the ridge restrictions that hold the components' total, such as "
-                f"{' + '.join(factor_names)} == 1."
-                if method == "ridge_analysis"
+                f", or give the {'ridge ' if method == 'ridge_analysis' else ''}restrictions that hold the "
+                f"components' total, such as {' + '.join(factor_names)} == 1."
+                if restrictions is not None or method == "ridge_analysis"
                 else "."
             )
         )
@@ -457,28 +461,37 @@ def _keeps_the_total(rows: np.ndarray) -> bool:
     return bool(np.linalg.norm(left) <= _ON_RESTRICTION * np.sqrt(len(ones)))
 
 
-def _on_the_simplex(b0: float, b: np.ndarray, B: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-    """Write a blend's surface ``b0 + b'x + x'Bx`` in the ``q - 1`` free directions of the simplex.
+class _Frame(NamedTuple):
+    """Coordinates ``v`` on the settings that keep linear restrictions: ``x = origin + basis.T @ v``.
 
-    With ``x = c + Z t``, where ``c`` is the centroid and the columns of ``Z`` are an
-    orthonormal basis of the directions whose components sum to zero, the surface is
-    ``b0* + b*'t + t'B*t`` with ``B* = Z'BZ``, ``b* = Z'(b + 2Bc)`` and
-    ``b0* = b0 + b'c + c'Bc``. A step ``t`` is as long as the change in the blend it makes,
-    and the eigenvalues of ``B*`` do not depend on the basis chosen.
-
-    Returns
-    -------
-    tuple
-        ``b0*``, ``b*``, ``B*`` and ``Z``.
+    The rows of the basis ``T`` are orthonormal directions that keep the restrictions, so a step in ``v``
+    is as long as the change in ``x`` it makes, and the eigenvalues of ``T B T'`` do not depend on the
+    basis chosen. With no restrictions the origin is the design center and the basis the identity, so
+    ``v`` is ``x``. For a blend the restriction holds the components' total at 1, and the origin is the
+    centroid.
     """
-    centroid = np.full(len(b), 1.0 / len(b))
-    basis = linalg.null_space(np.ones((1, len(b))))
-    return (
-        float(b0 + b @ centroid + centroid @ B @ centroid),
-        basis.T @ (b + 2.0 * B @ centroid),
-        basis.T @ B @ basis,
-        basis,
-    )
+
+    origin: np.ndarray
+    basis: np.ndarray
+
+    @classmethod
+    def of(cls, restrictions: tuple[np.ndarray, np.ndarray] | None, k: int) -> _Frame:
+        """Return the frame of the restrictions ``rows @ x = values``, about their point nearest the design center.
+
+        That point lies in the span of the rows, so ``v = T x`` there and everywhere on the restrictions.
+        """
+        if restrictions is None:
+            return cls(np.zeros(k), np.eye(k))
+        return cls(_restricted_focus(*restrictions, None), restriction_basis(restrictions[0]))
+
+    def surface(self, b0: float, b: np.ndarray, B: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+        """Write ``b0 + b'x + x'Bx`` in ``v``: its value at the origin, its slope ``T(b + 2B origin)``, ``T B T'``."""
+        origin, basis = self.origin, self.basis
+        return float(b0 + b @ origin + origin @ B @ origin), basis @ (b + 2.0 * B @ origin), basis @ B @ basis.T
+
+    def place(self, v: np.ndarray) -> np.ndarray:
+        """Return the settings ``x`` at the coordinates ``v``."""
+        return self.origin + self.basis.T @ v
 
 
 # ---------------------------------------------------------------------------
@@ -588,12 +601,13 @@ def _find_stationary_point(
     search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None = None,
     flat_tolerance: float = _FLAT_EIGENVALUE_TOL,
     blend: DesignRegion | bool = False,
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Find the stationary point of a second-order response surface model.
 
     Solves ``2*B*x_s + b = 0`` for ``x_s``. For a Scheffe model of a *blend* it is solved in
-    the free directions of the simplex (:func:`_on_the_simplex`), so the stationary point
-    is a blend: its components sum to 1.
+    the free directions of the simplex, so the stationary point is a blend: its components
+    sum to 1. Under *restrictions* it is solved in the directions that keep them (:class:`_Frame`).
 
     Parameters
     ----------
@@ -621,6 +635,10 @@ def _find_stationary_point(
         ``eigenvalues`` are the ``q - 1`` of ``B`` in the free directions of the simplex,
         a ridge's point is the one nearest the centroid, and ``constraint`` says that the
         components sum to 1. *search_bounds* and *factor_ranges* are not used.
+    restrictions : tuple[numpy.ndarray, numpy.ndarray] or None
+        The rows and right-hand sides of linear restrictions ``rows @ x = values`` that the
+        point keeps. The ``eigenvalues`` are then those of ``T B T'``, and a ridge's point is
+        the one nearest the design center. Not with *blend*.
 
     Returns
     -------
@@ -640,26 +658,31 @@ def _find_stationary_point(
         surface may be a ridge.
 
         Returns a dict with an ``error`` key instead when the model has no
-        quadratic or interaction terms, or when there is no stationary point
+        quadratic or interaction terms (or, under restrictions, no curvature in
+        the directions they leave), or when there is no stationary point
         (a rising ridge, or a saddle that drifts along a flat direction); the
         latter also carries ``classification`` and ``eigenvalues``.
     """
-    b0, b, B = _extract_b_and_B(coefficients, factor_names)
+    if blend is not False:  # the simplex: the directions that hold the components' total at 1
+        restrictions = (np.ones((1, len(factor_names))), np.ones(1))
+    frame = _Frame.of(restrictions, len(factor_names))
+    b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
     # Check that B has quadratic terms (not purely first-order)
     if np.allclose(B, 0):
-        return {"error": "Model has no quadratic or interaction terms - cannot find stationary point."}
+        return {
+            "error": "Model has no quadratic or interaction terms - cannot find stationary point."
+            if restrictions is None
+            else _NO_CURVATURE_ON_RESTRICTIONS
+        }
     _refuse_unused_factors(coefficients, factor_names)
-    basis = None
-    if blend is not False:
-        b0, b, B, basis = _on_the_simplex(b0, b, B)
 
     eigenvalues, eigenvectors = _eigen_by_size(B)
     shape = _surface_shape(b, eigenvalues, eigenvectors, flat_tolerance)
     if shape.drifts:
         follow = (
             "method='desirability' with the region"
-            if basis is not None
+            if blend is not False
             else "'ridge_analysis' or steepest ascent/descent"
         )
         return {
@@ -675,43 +698,54 @@ def _find_stationary_point(
     # component, so any step there is equally stationary; take none, which gives
     # the stationary point nearest the center.
     curved = ~shape.flat
-    x_s = eigenvectors[:, curved] @ (-0.5 * (eigenvectors[:, curved].T @ b) / eigenvalues[curved])
-
-    # Predicted response at stationary point
-    y_s = float(b0 + b @ x_s + x_s @ B @ x_s)
-
-    # Is the stationary point inside the region the experiment covered? The
-    # default region is the factorial cube; a central composite design reaches
-    # further, so its axial distance can be supplied via search_bounds. A blend
-    # is inside its mixture region, or inside the simplex: no component negative.
-    if basis is not None:
-        x_s = 1.0 / len(factor_names) + basis @ x_s
-        if blend is True:
-            inside_design_space = bool(np.all(x_s >= -_SIMPLEX_EDGE))
-        else:
-            columns = [factor_names.index(name) for name in blend.names]  # type: ignore[union-attr]
-            inside_design_space = bool(blend.feasible(x_s[None, columns])[0])  # type: ignore[union-attr]
-    else:
-        region = _resolve_search_bounds(search_bounds, factor_names)
-        inside_design_space = bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
+    v_s = eigenvectors[:, curved] @ (-0.5 * (eigenvectors[:, curved].T @ b) / eigenvalues[curved])
+    x_s = frame.place(v_s)
 
     result: dict[str, Any] = {
         "stationary_point_coded": {n: float(x_s[i]) for i, n in enumerate(factor_names)},
-        "predicted_response": y_s,
+        "predicted_response": float(b0 + b @ v_s + v_s @ B @ v_s),
         "classification": shape.classification,
         "eigenvalues": [float(e) for e in eigenvalues],
-        "inside_design_space": inside_design_space,
+        "inside_design_space": _inside_design_space(x_s, factor_names, search_bounds, blend),
     }
     if shape.ridge_of is not None:
         result["ridge_of"] = shape.ridge_of
     if note := _nearly_flat_note(eigenvalues, shape):
         result["classification_note"] = note
-    if basis is not None:
+    if blend is not False:
         result["constraint"] = _SUM_TO_ONE  # the point is in proportions already: no other units to give
     elif factor_ranges:
         result["stationary_point_actual"] = _coded_to_actual(result["stationary_point_coded"], factor_ranges)
 
     return result
+
+
+def _inside_design_space(
+    x_s: np.ndarray,
+    factor_names: list[str],
+    search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None,
+    blend: DesignRegion | bool,
+) -> bool:
+    """Return whether a stationary point is inside the region the experiment covered.
+
+    The default region is the factorial cube; a central composite design reaches further, so its axial
+    distance can be supplied via *search_bounds*. A blend is inside its mixture region, or inside the
+    simplex: no component negative.
+    """
+    if blend is True:
+        return bool(np.all(x_s >= -_SIMPLEX_EDGE))
+    if not isinstance(blend, bool):
+        columns = [factor_names.index(name) for name in blend.names]
+        return bool(blend.feasible(x_s[None, columns])[0])
+    region = _resolve_search_bounds(search_bounds, factor_names)
+    return bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
+
+
+#: What a second-order analysis under restrictions says when the surface has no curvature in the directions left.
+_NO_CURVATURE_ON_RESTRICTIONS = (
+    "The model has no curvature in the directions the restrictions leave, so it has no stationary point or "
+    "canonical form there."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -723,6 +757,7 @@ def _canonical_analysis(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
     flat_tolerance: float = _FLAT_EIGENVALUE_TOL,
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Canonical analysis of a second-order response surface model.
 
@@ -730,6 +765,13 @@ def _canonical_analysis(
     the shape and orientation of the response surface, largest eigenvalue in
     size first. An eigenvalue at most ``flat_tolerance`` of the largest in size
     is read as zero.
+
+    Under *restrictions*, the rows and right-hand sides of linear restrictions
+    ``rows @ x = values``, the surface is reduced in the directions that keep them
+    (Box and Draper 2007, Section 20.4): with ``T`` from :func:`restriction_basis` and
+    ``v = T x``, it is y = d0 + d'v + v'(T B T')v, and the eigenvalues and eigenvectors are
+    those of ``T B T'``. The forms below are then about the restrictions' point nearest the
+    design center, where ``v`` is 0, in place of the design center.
 
     Returns
     -------
@@ -740,7 +782,8 @@ def _canonical_analysis(
         each canonical axis concave, convex, or flat (a zero eigenvalue). A
         ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``, and
         ``classification_note`` says when an eigenvalue is small next to the
-        largest though not flat.
+        largest though not flat. Under restrictions the ``eigenvectors`` are those of
+        ``T B T'``, in the coordinates ``v``; ``canonical_axes`` gives each axis in the factors.
 
         ``ridge_form`` is the surface in the ridge form of Box and Draper (2007,
         Eq. 11.1.2), the form a ridge is read in: y = y0 + theta * X_k + sum of lambda_i X_i^2,
@@ -777,16 +820,36 @@ def _canonical_analysis(
         When the surface has a stationary point x_s, ``canonical_axes`` gives
         each canonical variable W_i = v_i'(x - x_s) as its ``constant``,
         -v_i'x_s, and ``coefficients``: Box and Draper's B canonical form is
-        y = y_s + sum of lambda_i W_i^2.
+        y = y_s + sum of lambda_i W_i^2. Under restrictions v_i is the axis in the
+        factors, the i-th column of ``T'M`` with ``M`` the ``eigenvectors``, so W = M'T(x - x_s)
+        (Eq. 20.4.19); for the mixture restriction alone its coefficients sum to zero. Each
+        axis then also gives ``zero_crossings``: for each factor, the coded point where the
+        axis, the line through x_s along v_i, meets that factor's zero (an edge of a mixture),
+        ``None`` where it runs parallel to it.
+
+        Under restrictions, ``restricted_form`` is the surface in ``v = T x``: its ``basis``,
+        the rows of ``T`` by factor name, as ``ridge_analysis`` gives them; its ``origin``, the
+        restrictions' point nearest the design center, where ``v`` is 0, and the
+        ``origin_response`` d0 there; the ``linear`` slope d = T(b + 2B origin) along each
+        row of ``T``; and the ``stationary_point`` v_s = T x_s, ``None`` without one.
+
+        Returns a dict with an ``error`` key instead when the model has no quadratic or
+        interaction terms, or, under restrictions, no curvature in the directions they leave.
     """
-    b0, b, B = _extract_b_and_B(coefficients, factor_names)
+    frame = _Frame.of(restrictions, len(factor_names))
+    b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
     if np.allclose(B, 0):
-        return {"error": "Model has no quadratic or interaction terms - canonical analysis not applicable."}
+        return {
+            "error": "Model has no quadratic or interaction terms - canonical analysis not applicable."
+            if restrictions is None
+            else _NO_CURVATURE_ON_RESTRICTIONS
+        }
     _refuse_unused_factors(coefficients, factor_names)
 
     eigenvalues, eigenvectors = _eigen_by_size(B)
     shape = _surface_shape(b, eigenvalues, eigenvectors, flat_tolerance)
+    axes = frame.basis.T @ eigenvectors  # each canonical axis's direction in the factors
 
     desc_parts = []
     for i, (ev, is_flat) in enumerate(zip(eigenvalues, shape.flat, strict=True)):
@@ -799,30 +862,56 @@ def _canonical_analysis(
         "classification": shape.classification,
         "canonical_form_description": desc_parts,
         "factor_names": factor_names,
-        "ridge_form": _ridge_form((b0, b, B), eigenvalues, eigenvectors, factor_names, shape.flat),
+        "ridge_form": _ridge_form((b0, b, B), (eigenvalues, eigenvectors), frame, factor_names, shape.flat),
         "rotated_form": _rotated_form(b, eigenvalues, eigenvectors, shape.flat),
         # An axis has no direction along it, so its angle to a factor's axis lies in [0, 90] degrees.
         "axis_angles": [
             dict(zip(factor_names, map(float, np.degrees(np.arccos(np.clip(np.abs(v), 0.0, 1.0)))), strict=True))
-            for v in eigenvectors.T
+            for v in axes.T
         ],
         "determinant": float(np.prod(eigenvalues)),
     }
+    v_s = None
     if not shape.drifts:  # a stationary point exists: the B canonical form's axes are centered on it
         curved = ~shape.flat
-        x_s = eigenvectors[:, curved] @ (-0.5 * (eigenvectors[:, curved].T @ b) / eigenvalues[curved])
-        result["canonical_axes"] = [
-            {
-                "constant": float(-eigenvectors[:, i] @ x_s),
-                "coefficients": dict(zip(factor_names, map(float, eigenvectors[:, i]), strict=True)),
-            }
-            for i in range(len(eigenvalues))
-        ]
+        v_s = eigenvectors[:, curved] @ (-0.5 * (eigenvectors[:, curved].T @ b) / eigenvalues[curved])
+        result["canonical_axes"] = _canonical_axes(axes, frame.place(v_s), factor_names, restrictions is not None)
     if shape.ridge_of is not None:
         result["ridge_of"] = shape.ridge_of
     if note := _nearly_flat_note(eigenvalues, shape):
         result["classification_note"] = note
+    if restrictions is not None:
+        result["restricted_form"] = {
+            "basis": [dict(zip(factor_names, map(float, row), strict=True)) for row in frame.basis],
+            "origin": dict(zip(factor_names, map(float, frame.origin), strict=True)),
+            "origin_response": b0,
+            "linear": [float(d) for d in b],
+            "stationary_point": None if v_s is None else [float(v) for v in v_s],
+        }
     return result
+
+
+def _canonical_axes(axes: np.ndarray, x_s: np.ndarray, factor_names: list[str], crossings: bool) -> list[dict]:
+    """Return each canonical variable W_i = v_i'(x - x_s), with *axes* the v_i as columns; with *crossings*, its edges.
+
+    The axis, the line x_s + t v_i, meets a factor's zero at t = -x_s[j] / v_ij; it runs parallel to it when
+    v_ij is rounding.
+    """
+    found = []
+    for axis in axes.T:
+        entry: dict[str, Any] = {
+            "constant": float(-axis @ x_s),
+            "coefficients": dict(zip(factor_names, map(float, axis), strict=True)),
+        }
+        if crossings:
+            entry["zero_crossings"] = {
+                name: None
+                if abs(axis[j]) <= _SAME_DIRECTION
+                else dict(zip(factor_names, map(float, x_s - x_s[j] / axis[j] * axis), strict=True))
+                for j, name in enumerate(factor_names)
+            }
+        found.append(entry)
+    return found
 
 
 def _rotated_form(b: np.ndarray, eigenvalues: np.ndarray, eigenvectors: np.ndarray, flat: np.ndarray) -> dict[str, Any]:
@@ -841,8 +930,8 @@ def _rotated_form(b: np.ndarray, eigenvalues: np.ndarray, eigenvectors: np.ndarr
 
 def _ridge_form(
     surface: tuple[float, np.ndarray, np.ndarray],
-    eigenvalues: np.ndarray,
-    eigenvectors: np.ndarray,
+    eigen: tuple[np.ndarray, np.ndarray],
+    frame: _Frame,
     factor_names: list[str],
     flat: np.ndarray,
 ) -> dict[str, Any]:
@@ -851,15 +940,17 @@ def _ridge_form(
     The origin x0 = -1/2 sum over the other curved axes of (v_i'b / lambda_i) v_i is the point nearest
     the center where the gradient has no component along them, so the form keeps one linear term, along
     the ridge. An axis whose eigenvalue is *flat* has no such point and is left out, as the last axis
-    is (#965). *surface* is the fitted quadratic's intercept, linear vector b and matrix B.
+    is (#965). *surface* is the fitted quadratic's intercept, linear vector b and matrix B, written in
+    the *frame*'s coordinates, and *eigen* the eigenvalues of B and its eigenvectors as columns.
     """
     b0, b, B = surface
+    eigenvalues, eigenvectors = eigen
     others = ~flat
     others[-1] = False
     origin = eigenvectors[:, others] @ (-0.5 * (eigenvectors[:, others].T @ b) / eigenvalues[others])
     return {
         "ridge_axis": len(eigenvalues) - 1,
-        "origin": dict(zip(factor_names, map(float, origin), strict=True)),
+        "origin": dict(zip(factor_names, map(float, frame.place(origin)), strict=True)),
         "origin_response": float(b0 + b @ origin + origin @ B @ origin),
         "linear": float(eigenvectors[:, -1] @ b),
         "offsets": [float(-eigenvectors[:, i] @ origin) for i in range(len(eigenvalues))],
@@ -2141,7 +2232,6 @@ def _ridge_analysis(
         raise ValueError(msg)
 
     at = at or _RidgeAt()
-    b0, b, B = _extract_b_and_B(coefficients, factor_names)
     if at.restrictions is None:
         basis = np.eye(len(factor_names))
         focus = np.zeros(len(factor_names)) if at.focus is None else at.focus
@@ -2149,8 +2239,8 @@ def _ridge_analysis(
         basis = restriction_basis(at.restrictions[0])
         focus = _restricted_focus(*at.restrictions, at.focus)
     # The surface written about the focus, then in the directions the restrictions leave: x = focus + basis.T @ w.
-    b0, b = b0 + b @ focus + focus @ B @ focus, basis @ (b + 2.0 * B @ focus)
-    B = basis @ B @ basis.T
+    frame = _Frame(focus, basis)
+    b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
     if np.allclose(B, 0):
         return {
             "error": (
@@ -2167,11 +2257,10 @@ def _ridge_analysis(
     path: list[dict[str, Any]] = []
     grid = at.radii if chosen else np.linspace(0.0, max_radius, n_radii + 1)
     for radius, w, mu in _ridge_points(b, B, (eigenvalues, eigenvectors), direction, grid, at.multipliers):
-        z = basis.T @ w
         entry: dict[str, Any] = {
             "radius": radius,
             "mu": mu,
-            "coded": {n: float(focus[i] + z[i]) for i, n in enumerate(factor_names)},
+            "coded": dict(zip(factor_names, map(float, frame.place(w)), strict=True)),
             "predicted_response": float(b0 + b @ w + w @ B @ w),
         }
         path.append(entry)
@@ -2274,7 +2363,10 @@ def _restriction_rows(restrictions: Sequence[str], factor_names: list[str]) -> t
         rows.append(row)
         values.append(value)
     if np.linalg.matrix_rank(np.array(rows)) == len(factor_names):
-        msg = f"The restrictions {list(restrictions)} fix every factor, so no direction is left for a ridge."
+        msg = (
+            f"The restrictions {list(restrictions)} fix every factor, so no direction is left for a ridge or a "
+            "canonical analysis."
+        )
         raise ValueError(msg)
     return np.array(rows), np.array(values)
 
@@ -2981,10 +3073,12 @@ def _check_ridge_options(
     focus: Mapping[str, float] | None,
     restrictions: Sequence[str] | None = None,
 ) -> None:
-    """Refuse ridge radii, multipliers, a focus or restrictions for a method that traces no ridge."""
-    given = (radii, multipliers, focus, restrictions)
-    if method != "ridge_analysis" and any(option is not None for option in given):
-        msg = f"radii, multipliers, focus and restrictions go with method='ridge_analysis'; got method={method!r}."
+    """Refuse ridge radii, multipliers or a focus for a method that traces no ridge, and restrictions for one more."""
+    if method != "ridge_analysis" and any(option is not None for option in (radii, multipliers, focus)):
+        msg = f"radii, multipliers and focus go with method='ridge_analysis'; got method={method!r}."
+        raise ValueError(msg)
+    if method not in {"ridge_analysis", "canonical_analysis"} and restrictions is not None:
+        msg = f"restrictions go with method='ridge_analysis' or 'canonical_analysis'; got method={method!r}."
         raise ValueError(msg)
 
 
@@ -3386,11 +3480,17 @@ def optimize_responses(  # noqa: PLR0913
         result["canonical_analysis"] = (
             {"error": _NO_CANONICAL_FORM_OF_A_BLEND}
             if blend is not False
-            else _canonical_analysis(coefficients, factor_names, flat_tolerance)
+            else _canonical_analysis(coefficients, factor_names, flat_tolerance, restriction_rows)
         )
-        # Also include the stationary point for context
+        # Also include the stationary point for context, on the restrictions when there are some
         result["stationary_point"] = _find_stationary_point(
-            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance, blend
+            coefficients,
+            factor_names,
+            factor_ranges,
+            _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
+            flat_tolerance,
+            blend,
+            restriction_rows,
         )
 
     elif method in ("steepest_ascent", "steepest_descent"):
