@@ -25,9 +25,9 @@
    "kind": "example",
    "where": {
     "section": "5. Example: Timing Study",
-    "pages": "327-328",
+    "pages": "327-328, S4",
     "tables": ["Table 2"],
-    "figures": []
+    "figures": ["Figure S3"]
    },
    "factors": [
     {
@@ -299,6 +299,612 @@
       "kind": "coefficient",
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "Intercept (combined model)",
+     "value": "13.105",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Intercept 13.105 1.0641 12.315 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "Intercept (combined model)",
+     "value": "1.0641",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Intercept 13.105 1.0641 12.315 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "Intercept (combined model)",
+     "value": "12.315",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Intercept 13.105 1.0641 12.315 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "Intercept (combined model)",
+     "value": "<.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Intercept 13.105 1.0641 12.315 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A (combined model)",
+     "value": "14.813",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A 14.813 0.4622 32.051 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A (combined model)",
+     "value": "0.4622",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A 14.813 0.4622 32.051 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A (combined model)",
+     "value": "32.051",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A 14.813 0.4622 32.051 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A (combined model)",
+     "value": "<.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A 14.813 0.4622 32.051 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B (combined model)",
+     "value": "6.4691",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B 6.4691 0.4622 13.997 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "B (combined model)",
+     "value": "0.4622",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B 6.4691 0.4622 13.997 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "B (combined model)",
+     "value": "13.997",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B 6.4691 0.4622 13.997 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "B (combined model)",
+     "value": "<.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B 6.4691 0.4622 13.997 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "C (combined model)",
+     "value": "3.219",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... C 3.219 0.4622 6.965 0.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "C (combined model)",
+     "value": "0.4622",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... C 3.219 0.4622 6.965 0.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "C (combined model)",
+     "value": "6.965",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... C 3.219 0.4622 6.965 0.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "C (combined model)",
+     "value": "0.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... C 3.219 0.4622 6.965 0.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "E (combined model)",
+     "value": "-2.423",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... E -2.423 0.4622 -5.242 0.0008*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "E"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "E (combined model)",
+     "value": "0.4622",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... E -2.423 0.4622 -5.242 0.0008*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "E"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "E (combined model)",
+     "value": "-5.242",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... E -2.423 0.4622 -5.242 0.0008*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "E"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "E (combined model)",
+     "value": "0.0008",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... E -2.423 0.4622 -5.242 0.0008*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "E"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*B (combined model)",
+     "value": "6.1682",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*B 6.1682 0.5124 12.038 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*B (combined model)",
+     "value": "0.5124",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*B 6.1682 0.5124 12.038 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*B (combined model)",
+     "value": "12.038",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*B 6.1682 0.5124 12.038 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*B (combined model)",
+     "value": "<.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*B 6.1682 0.5124 12.038 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*C (combined model)",
+     "value": "3.9251",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*C 3.9251 0.5124 7.6605 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*C (combined model)",
+     "value": "0.5124",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*C 3.9251 0.5124 7.6605 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*C (combined model)",
+     "value": "7.6605",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*C 3.9251 0.5124 7.6605 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*C (combined model)",
+     "value": "<.0001",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*C 3.9251 0.5124 7.6605 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B*C (combined model)",
+     "value": "-2.791",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B*C -2.791 0.5521 -5.054 0.0010*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "B*C (combined model)",
+     "value": "0.5521",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B*C -2.791 0.5521 -5.054 0.0010*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "B*C (combined model)",
+     "value": "-5.054",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B*C -2.791 0.5521 -5.054 0.0010*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "B*C (combined model)",
+     "value": "0.0010",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... B*C -2.791 0.5521 -5.054 0.0010*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*A (combined model)",
+     "value": "5.2954",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*A 5.2954 1.1875 4.4593 0.0021*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*A (combined model)",
+     "value": "1.1875",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*A 5.2954 1.1875 4.4593 0.0021*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*A (combined model)",
+     "value": "4.4593",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*A 5.2954 1.1875 4.4593 0.0021*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*A (combined model)",
+     "value": "0.0021",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... A*A 5.2954 1.1875 4.4593 0.0021*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "rmse",
+     "term": "combined model",
+     "value": "1.7293",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Statistic Value RMSE 1.7293 DF 8"
+     },
+     "check": {
+      "kind": "residual_std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "combined model",
+     "value": "8",
+     "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Combined Model Parameter Estimates ... Statistic Value RMSE 1.7293 DF 8"
+     },
+     "check": {
+      "kind": "residual_df",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)"
      }
     }
    ],
