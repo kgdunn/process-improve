@@ -293,6 +293,10 @@ HALTED = "the review was stopped while the model answered"
 QUIT = 499
 #: How long, in seconds, a ``stop`` waits for the model's answer to be left (``Session.halt``).
 HALT_SECONDS = 5
+#: The characters of an answer taken as one token, where the model gave no count: fewer than a token holds.
+CHARACTERS_A_TOKEN = 3
+#: How many times one answer of the model may give a whole review to be checked (``check`` or ``revise``).
+REVIEWS_A_TURN = 2
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 #: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
 ALERT_EMAIL = """\
@@ -556,7 +560,9 @@ class Session:
     day: str = ""  # the day its mailbox was counted one review for it
     parts: tuple[str, ...] = ()  # a review's parts, in the order its structure gives them
     writing: dict[str, Any] | None = None  # what the model is writing, while it is asked (``follow``)
-    halt: bool = False  # the browser stopped the review: the model's answer, if one is being written, is left
+    # The browser stopped the review: how it then ends, and the status the browser gave. An answer the model is
+    # writing is left, and whoever holds the review ends it on letting go (``Relay.release``).
+    halt: tuple[str, int] | None = None
     draft: dict[str, Any] | None = None  # the review as the browser last checked it, which ``revise`` corrects
     whole: dict[str, dict[str, Any]] = field(default_factory=dict)  # by pending call: the review it has checked
 
@@ -607,6 +613,9 @@ def faults(session: Session) -> dict[str, str | None]:
     and the last of them as the draft that the next ``revise`` corrects.
     """
     found = {block.id: fault(block) for block in session.pending}
+    reviews = [block.id for block in session.pending if found[block.id] is None and "tool" not in SHAPES[block.name]]
+    if len(reviews) > REVIEWS_A_TURN:  # each reaches the browser as the whole review: many would be many reviews
+        found |= dict.fromkeys(reviews, f"One answer gives `check` or `revise` at most {REVIEWS_A_TURN} times.")
     draft, whole = session.draft, {}
     for block in session.pending:  # in the order asked: a later ``revise`` corrects what an earlier one left
         if found[block.id] is None and "tool" not in SHAPES[block.name]:
@@ -748,7 +757,7 @@ def result(given: object) -> dict[str, Any]:
         "output": text(output, "result", RESULT_CHARACTERS),
         "error": error is True,
         "outcome": outcome if isinstance(outcome, str) and outcome in OUTCOMES else UNKNOWN,
-        "seconds": number(seconds, HOUR),
+        "seconds": number(seconds, HOUR) or 0.0,  # always a number: the counts and Postgres add it up
         "refused_parts": number(refused_parts, 1000),
         "passed": passed is True,
     }
@@ -1066,7 +1075,17 @@ class Server(http.server.ThreadingHTTPServer):
                     self.told[token] = (ids, said, self.clock())
             return said
         finally:
-            session.busy.release()
+            self.release(token, session)
+
+    def release(self, token: str, session: Session) -> None:
+        """Let go of a review. One the browser stopped meanwhile ends here, as that stop asked.
+
+        A ``stop`` waits ``HALT_SECONDS`` for the review and may give up first. The review then ends all the same
+        when the model's answer is left: it holds its place no longer, and a turn given again is told how it ended.
+        """
+        if session.halt:
+            self.end(token, session, session.halt[0], status=session.halt[1])
+        session.busy.release()
 
     def heard(self, token: object, ids: frozenset[str] | None) -> tuple[Session | None, dict[str, Any] | None]:
         """Return the review of that name, if it runs, and what a turn with the results ``ids`` is told again.
@@ -1098,10 +1117,11 @@ class Server(http.server.ThreadingHTTPServer):
             return said
         if session is None:
             raise RefusedError(404, GONE)
-        session.halt = True
+        how = "quit" if status == QUIT else "broke"
+        session.halt = (how, status)
         if not session.busy.acquire(timeout=HALT_SECONDS):  # never released: the review is over
             raise RefusedError(409, STILL)
-        return self.end(token, session, "quit" if status == QUIT else "broke", status=status)
+        return self.end(token, session, how, status=status)
 
     def progress(self, data: object, _: str) -> dict[str, Any]:
         """Say what the model is writing for a review now (``follow``), or None while it is not asked.
@@ -1232,13 +1252,21 @@ class Server(http.server.ThreadingHTTPServer):
                         break
                     with contextlib.suppress(Exception):  # what the page says of the wait never ends a review
                         follow(session, event)
-                message = stream.current_message_snapshot if left else stream.get_final_message()
+                message = None if left else stream.get_final_message()
+                with contextlib.suppress(AssertionError):  # the SDK has no snapshot before the answer's first event
+                    message = message or stream.current_message_snapshot
         except (anthropic.APIError, ValueError) as error:  # ValueError: a tool's input that is not JSON at all
             reason = "the language model did not answer: try again in a minute"
             raise RefusedError(502, reason, type(error).__name__) from error
         finally:
-            session.writing = None
-        tokens, dollars = cost(message.usage)
+            written, session.writing = (session.writing or BLANK)["characters"], None
+        tokens, dollars = cost(getattr(message, "usage", None))
+        if left:
+            # The model counts an answer's output when the answer ends. Of one that was left, the count is taken
+            # from what it had written, on the high side, so that a day's budget is not passed unseen.
+            more = max(written // CHARACTERS_A_TOKEN - tokens["output_tokens"], 0)
+            tokens["output_tokens"] += more
+            dollars += more * PRICE["output_tokens"] / 1e6
         self.ledger.spend(dollars)
         session.turns, session.seconds = session.turns + 1, session.seconds + time.monotonic() - began
         session.tokens, session.dollars = session.tokens + tokens, session.dollars + dollars
@@ -1273,8 +1301,12 @@ class Server(http.server.ThreadingHTTPServer):
         """
         with self.lock:
             ended = self.sessions.pop(token, None) is None
+            told = self.told.get(token)
         if ended:
-            return {"done": how, "said": ENDS[how]}
+            # It ended while this waited, and is left as it ended. A stop is told how it did end: a review that
+            # passed meanwhile is the reader's. A turn that passes late says so: the browser holds that review.
+            late = how != "passed" and told is not None and told[0] is None
+            return told[1] if late else {"done": how, "said": ENDS[how]}
         free = session.turns == 0 or how == "restarted"
         back = how != "passed" and self.ledger.give_back(session.box, session.day, free=free)
         said = {"done": how, "said": ENDS[how]} | ({"again": True} if back else {})
