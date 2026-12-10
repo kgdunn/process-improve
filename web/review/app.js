@@ -23,7 +23,7 @@
 
 import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
-import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
+import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
@@ -519,9 +519,17 @@ function drawBars(table, rows, name, link = () => null) {
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: four numbers at the top, and three charts of the calls. */
+/**
+ * Show what the relay has counted: the reviews made in the past week, from the first one on, and, once it gives its
+ * counts, four numbers at the top and three charts of the calls. A relay of before this line gives no `week`.
+ */
 function drawCounts() {
-  const counts = own.info?.counts;
+  const { counts, week } = own.info ?? {};
+  if (week > 0) {
+    const [number, counted] = weekSaid(week);
+    $("week").replaceChildren(Object.assign(document.createElement("strong"), { textContent: number }), ` ${counted}`);
+    $("week").hidden = false;
+  }
   if (!counts) return;
   const total = ([name, number]) => {
     const pair = document.createElement("div");
