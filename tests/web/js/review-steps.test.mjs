@@ -64,7 +64,7 @@ describe("the rows of the table", () => {
   });
 
   test("each state has a word, and each ending that is not Done says what it means", () => {
-    assert.deepEqual(Object.keys(STATES), ["waiting", "running", "ok", "refused", "invalid", "crashed"]);
+    assert.deepEqual(Object.keys(STATES), ["waiting", "running", "ok", "refused", "invalid", "crashed", "stopped"]);
     assert.deepEqual(Object.keys(ENDINGS), ["refused", "invalid", "crashed"]);
   });
 });
@@ -175,6 +175,14 @@ describe("the line under the table", () => {
       progress(rows, { known: true }),
       "2 steps ran on this device in 140 ms. Step 2 failed: the tool stopped on a fault of its own.",
     );
+  });
+
+  test("a review its reader stopped waits for no step", () => {
+    const stopped = first.map((each) => (each.state === "running" ? { ...each, state: "stopped" } : each));
+    assert.equal(progress(stopped, { known: false, quit: true }), "Step 1: evaluate_design was stopped.");
+    assert.equal(progress([], { known: false, quit: true }), "No step ran.");
+    const rows = ended(started([], CALLS[0], ABOUT, AT), { id: "T1", outcome: "ok", seconds: 0.04 });
+    assert.equal(progress(rows, { known: false, quit: true }), "1 step ran on this device in 40 ms.");
   });
 
   test("calls that were made before say when, and not that they ran here", () => {

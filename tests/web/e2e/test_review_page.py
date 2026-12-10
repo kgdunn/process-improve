@@ -19,6 +19,7 @@ import json
 import math
 import re
 import threading
+import time
 import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1060,6 +1061,86 @@ def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(p
 
 
 @pytest.mark.slow
+def test_a_turn_whose_answer_never_comes_is_given_up_once_the_relay_has_it_and_is_given_again(
+    page, desk, example
+) -> None:
+    held = []
+
+    def holds_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if held:
+            desk.forward(route)
+            return
+        held.append(route)  # never answered: a connection that died in silence says nothing, and ends nothing
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers)
+
+    page.context.route(re.compile(r"/api/review/turn$"), holds_the_first)
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    finished(page)  # within the test's own time, and not after the 330 seconds a turn may take
+    assert len(held) == 1
+    assert "asking again" not in page.inner_text("#status"), "no wait of the page's was used up"
+    assert len(desk.model.requests) == 5, "the model gave each of its answers once"
+    kept = journal(desk)
+    assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
+    assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("moment", ["the model answers", "a calculation runs"])
+def test_a_reader_stops_a_review_and_the_relay_ends_it_at_once(page, desk, example, moment) -> None:
+    writing = threading.Event()
+
+    def until_the_stop() -> None:
+        writing.set()
+        end = time.monotonic() + 30
+        while any(not each.halt for each in list(desk.relay.sessions.values())) and time.monotonic() < end:
+            time.sleep(0.01)
+
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(LOCKS)
+    assert page.is_hidden("#stop"), "nothing to stop before a review runs"
+    if moment == "the model answers":
+        desk.model.piece, desk.model.between = 40, until_the_stop
+        page.click("#review-it")
+        while not writing.is_set():  # not `writing.wait`: the page's requests pass through this thread
+            page.wait_for_timeout(20)
+    else:
+        page.evaluate(GATE, "T1")
+        page.click("#review-it")
+        page.wait_for_selector("#steps tr[data-id=T1][data-state=running]")
+    asked = len(desk.model.requests)
+    page.click("#stop")
+    page.wait_for_selector("#status[data-state=ok]")
+    assert page.inner_text("#status .status__text") == "You stopped the review."
+    assert page.is_hidden("#stop")
+    assert page.is_hidden("#status .status__clock"), "nothing is waited for"
+    lines = page.locator("#faults li")
+    assert lines.all_inner_texts() == ["You stopped the review.", "No review was made of this report.", GIVEN_BACK]
+    colors = lines.evaluate_all("(items) => items.map((item) => getComputedStyle(item).color)")
+    plain, ochre = ink(page, "--fg"), ink(page, "--warn")
+    assert colors == [plain, plain, ochre], "nothing failed, so nothing is red"
+    if moment == "a calculation runs":
+        row = page.locator("#steps tr[data-id=T1]")
+        assert (row.get_attribute("data-state"), row.locator(".steps__state").inner_text()) == ("stopped", "Stopped")
+        assert page.inner_text("#progress") == f"Step 1: {example['calls'][0]['tool']} was stopped."
+    else:
+        assert page.inner_text("#progress") == "No step ran.", "and none is waited for"
+    line = journal(desk)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("quit", 499, True)
+    assert not desk.relay.sessions, "the review's place is free at once"
+    assert len(desk.model.requests) == asked, "the model is asked nothing more"
+    assert page.evaluate("window.__locks") == ["screen", "let go"]
+    assert page.evaluate(HELD) is None
+    page.wait_for_selector("#own fieldset:enabled")  # another report can be sent
+    page.errors.clear()  # the browser's console counts a request that was given up, or refused, as an error
+
+
+@pytest.mark.slow
 def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, desk, example) -> None:
     desk.model.script += asks(desk, example)
     choose(page, example["document"])
@@ -1261,9 +1342,9 @@ def test_a_python_that_keeps_failing_stops_the_review_and_it_is_given_back(page,
     assert page.evaluate(HELD) is None
 
 
-#: Whether an element is on the screen, whole.
+#: Whether an element is on the screen, whole, to the pixel: a browser rounds where a scroll ends.
 ON_SCREEN = """(id) => { const { top, bottom } = document.getElementById(id).getBoundingClientRect();
-  return top >= 0 && bottom <= window.innerHeight; }"""
+  return top > -1 && bottom < window.innerHeight + 1; }"""
 
 
 @pytest.mark.slow

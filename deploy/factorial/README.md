@@ -421,6 +421,20 @@ with the same code, until that first turn; with another report, the second takes
 that is loaded again gives its last turn again, and so carries on: its tab keeps that turn, the report's text
 and the calls so far until the review ends.
 
+A connection can also end with no sign of it, as on a tablet that comes back from another app: the relay's
+answer is ready, and the page waits for it until its time limit of 330 seconds. So `progress`, which the page
+asks every 2 seconds while it waits, also says which turn has its answer (`answered`: the ids of that turn's
+results). A page that hears this twice for the turn it waits on gives the request up and gives the turn again,
+which is answered at once as above. An older relay says no `answered`, and its page waits as before.
+
+The reader can stop a review ("Stop", beside the time waited): the page gives `stop` the status 499.
+The relay then leaves the answer the model is writing, within 5 seconds, so nothing more is generated: the
+turn that waited for it is refused with HTTP 409. The answer that was left counts as a turn, with the tokens
+the model had reported by then: all that it read, and little of what it wrote, which the model's provider
+reports at an answer's end. So a review that was stopped while the model answered is given back twice a day
+at most, as any other, and not always, as one the model never answered. The review ends as `quit`, and
+its place among the eight is free at once. An older relay ends such a review as `broke`, with the status 499.
+
 The page and the relay do not arrive together: a merge sends the page, and `setup.sh` the relay. A change to
 both goes to the relay first. An older page works with this relay, as its first turn holds no result either;
 this page gives `start` 60 seconds, which an older relay, that asked the model in `start`, can exceed.
@@ -431,6 +445,7 @@ A review ends with no review in one of these ways, and the journal's line says w
 - `turns`, `calls`, `dollars`: the review reached a limit.
 - `broke`: the page got no answer that it could go on with, and said so. The line holds `status`, the HTTP
   status the page was last given (0 for none).
+- `quit`: the reader stopped the review. The line holds `status` 499.
 - `abandoned`: the browser never came back. The review is ended the next time the page asks whether reports
   are taken, 30 minutes after its last word.
 - `restarted`: the relay was stopped while the review ran. `systemctl restart factorial-review`, and so

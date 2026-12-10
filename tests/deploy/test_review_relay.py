@@ -778,9 +778,36 @@ def test_a_stop_leaves_the_answer_the_model_is_writing_and_ends_the_review(serve
     assert stop[1] == (200, {"ok": True, "done": "quit", "said": relay.ENDS["quit"], "again": True})
     line = journal(server)[-1]
     assert (line["ended"], line["status"], line["given_back"]) == ("quit", relay.QUIT, True)
-    assert line["turns"] == 1, "the answer that was left is not counted"
+    assert (line["turns"], line["tokens"]["input_tokens"]) == (2, 200), "the answer that was left cost what it read"
     assert not server.sessions, "its place is free"
     assert turn(server, session, [call]) == stop[1], "a turn that comes late is told how the review ended"
+
+
+def test_a_review_stopped_in_its_first_answer_is_counted_and_given_back_twice_a_day(server, outbox, model):
+    model.script += [says(use("spec", tool="evaluate_design"))] * 3
+    model.piece = 5
+    again = []
+    for _ in range(relay.GIVEN_BACK_PER_MAILBOX + 1):
+        sent = {"email": READER, "code": code_for(server, outbox), "document": {"kind": "pdf", "text": REPORT}}
+        session = ask(server, "/start", sent | {"keep": False})[1]["session"]
+        stop: list[Any] = []
+
+        def between(session: str = session, stop: list = stop) -> None:
+            if not stop:
+                quits = {"session": session, "status": relay.QUIT}
+                stop.append(threading.Thread(target=lambda: stop.append(ask(server, "/stop", quits))))
+                stop[0].start()
+                until(lambda: server.sessions[session].halt)
+
+        model.between = between
+        assert ask(server, "/turn", {"session": session, "results": {}})[0] == 409
+        stop[0].join(timeout=20)
+        again.append(stop[1][1].get("again"))
+    assert again == [True, True, None], "the model was asked each time: not free, as one it never answered is"
+    lines = journal(server)
+    assert [(line["ended"], line["turns"], line["tokens"]["input_tokens"]) for line in lines] == [("quit", 1, 100)] * 3
+    assert server.ledger.dollars == pytest.approx(sum(line["dollars"] for line in lines), abs=1e-3)
+    assert server.ledger.dollars > 0, "and the day's budget holds what each cost"
 
 
 def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outbox, model, clock):

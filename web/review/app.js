@@ -19,7 +19,7 @@
 
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
+import { MAX_FILE, QUIT, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, recorded, started, tokens } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +29,7 @@ const $ = (id) => document.getElementById(id);
  * which rows show their result (`view`): the ones the reader opened, the ones the reader closed, and `latest`, the
  * last call to end, which the page opens itself while the reader waits for the next.
  */
-const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null };
+const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
 
 /** No row shows its result: the table is another review's now. */
 const folded = () => ({ opened: new Set(), closed: new Set(), latest: null });
@@ -131,7 +131,7 @@ async function call(fn, payload = {}, afresh = true) {
   const reply = JSON.parse(text);
   if (reply.failed) {
     stopPython(reply.error);
-    if (afresh) return call(fn, payload, false);
+    if (afresh && !own.quit) return call(fn, payload, false); // not for a review its reader stopped
   }
   // a refusal of bootstrap.py's says what to change
   if (!reply.ok) throw Object.assign(new Error(reply.error), { failed: Boolean(reply.failed) });
@@ -252,7 +252,7 @@ function draw() {
   following(() => {
     drawRows();
     $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
+    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded, quit: state.quit });
   });
 }
 
@@ -356,16 +356,18 @@ function ready(made, source) {
 /**
  * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line, and then
  * `todo`, what the reader can do about it. A reader who watched the review being made has the reason on the screen.
+ * `chosen` says the reader ended the review: nothing failed, so nothing is said in red.
  */
-function showFaults(reason, todo = "") {
+function showFaults(reason, todo = "", chosen = false) {
   const follows = watched();
   settle();
-  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line }));
+  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { className: chosen ? "said" : "", textContent: line }));
   if (todo) lines.push(Object.assign(document.createElement("li"), { className: "todo", textContent: todo }));
   $("faults").replaceChildren(...lines);
   $("faults").hidden = false;
   $("review").hidden = true;
-  status("No review was drawn: the reason is under the table.", "error");
+  if (chosen) status("You stopped the review.", "ok");
+  else status("No review was drawn: the reason is under the table.", "error");
   if (follows) $("faults").scrollIntoView({ block: "nearest" });
 }
 
@@ -387,7 +389,7 @@ function listExamples() {
 
 /** Show an example as it was stored: nothing is computed, and nothing is read again. */
 function show(example) {
-  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started), view: folded() });
+  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started), view: folded(), quit: false });
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
@@ -425,7 +427,7 @@ function route() {
  */
 async function run(source) {
   $("run").disabled = true;
-  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null, view: folded() });
+  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null, view: folded(), quit: false });
   $("faults").hidden = true;
   $("review").hidden = true;
   $("shown").hidden = false;
@@ -453,7 +455,7 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0 };
+const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0, quit: false };
 
 /** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
 const FAILED_MOST = 3;
@@ -562,7 +564,7 @@ function showReport(text, written) {
 
 /** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
 function showOwn() {
-  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded() });
+  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
@@ -742,22 +744,31 @@ const back = () =>
 /** How often the page asks the relay what the model is writing, while it waits for the model's answer, in ms. */
 const PROGRESS_MS = 2000;
 
+/** How many times in a row the relay says a turn has its answer before the page gives up its wait for that answer. */
+const LOST_ASKS = 2;
+
 /**
  * While `waits()` says the page waits for the model's answer, ask the relay what the model is writing, and tell
- * `heard`. A page that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay
- * that has no such step, or whose review has ended, is asked no more. Returns what stops the asking.
+ * `heard` that, with whether the relay has answered `given()`, the turn the page waits on, and that turn. A page
+ * that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay that has no such
+ * step is asked no more. One that had it and now knows no such review has ended the review: the turn the page
+ * waits on is told how, so it counts as answered. Returns what stops the asking.
  */
-function listen(session, waits, heard) {
-  let on = true;
+function listen(session, waits, given, heard) {
+  let [on, known] = [true, false];
   (async () => {
     while (on) {
       await new Promise((go) => setTimeout(go, PROGRESS_MS));
       if (!on || !waits() || document.visibilityState !== "visible") continue;
+      const turn = given();
       try {
-        const { progress: said } = await ask("progress", { session });
-        if (on && waits()) heard(said);
+        const said = await ask("progress", { session });
+        known = true;
+        if (on && waits()) heard(said.progress, Boolean(turn) && same(Object.keys(turn.results), said.answered), turn);
       } catch (err) {
-        if (err.status === 404) return;
+        if (err.status !== 404) continue;
+        if (!known) return;
+        if (on && waits()) heard(null, true, turn);
       }
     }
   })();
@@ -795,7 +806,7 @@ const GIVEN_BACK = "This one does not count as your review of today: ask for a n
  */
 async function carry(first, body = null) {
   const fields = $("own").querySelector("fieldset");
-  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0 }); // the relay names the case it will keep
+  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0, quit: false }); // the relay names the case it will keep
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
@@ -812,33 +823,71 @@ async function carry(first, body = null) {
   };
   let asked = { given: null, at: Date.now() }; // the turn the page waits on: one that is given again keeps its time
   let waits = true; // the page waits for the model's answer: not while a call runs here, or a turn is to be given again
+  let drop = null; // gives up the request of the turn the page waits on
+  let ready = 0; // how many times in a row the relay said that turn has its answer, while the page still waits for it
+  $("stop").hidden = false; // before the status is brought to the screen: on a phone the button makes its line taller
   thinking(asked.at);
   $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
-  const deaf = listen(first.session, () => waits, (heard) => heard?.writing && thinking(asked.at, heard));
+  // A connection can die with no sign of it: the relay's answer is ready, and never comes. The relay says which
+  // turn it has answered, so the page gives that request up and gives the turn again, which is answered at once.
+  const hears = (heard, answered, given) => {
+    if (heard?.writing) thinking(asked.at, heard);
+    ready = answered && given === asked.given ? ready + 1 : 0;
+    if (ready >= LOST_ASKS) drop?.abort();
+  };
+  const deaf = listen(first.session, () => waits, () => asked.given, hears);
+  // The reader can stop the review: what the page waits on is given up, a calculation that runs is ended with
+  // Python, and nothing more is asked or answered for it.
+  const never = new Promise(() => {});
+  let quit = null;
+  const stopped = new Promise((_resolve, reject) => {
+    quit = reject;
+  });
+  $("stop").onclick = () => {
+    if (own.quit) return;
+    [own.quit, waits] = [true, false];
+    $("stop").hidden = true;
+    status("Stopping the review...");
+    drop?.abort();
+    state.rows = state.rows.map((each) => (each.state === "running" ? { ...each, state: "stopped" } : each)); // its calculation ends with Python
+    state.quit = true;
+    draw();
+    stopPython("the review was stopped");
+    quit(Object.assign(new Error("you stopped the review"), { status: QUIT }));
+  };
   try {
     const turn = (given) => {
       if (asked.given !== given) asked = { given, at: Date.now() };
       waits = true;
       thinking(asked.at);
-      return present(() => ask("turn", given), { left, back });
+      const send = () => {
+        if (own.quit) return never;
+        [drop, ready] = [new AbortController(), 0];
+        return ask("turn", given, fetch, drop.signal);
+      };
+      return present(send, { left, back });
     };
     const answer = (call) => {
       waits = false;
-      return answerHere(call);
+      return own.quit ? never : answerHere(call);
     };
     const waiting = (ms) => {
       waits = false;
       status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
     };
-    const end = await converse(first, answer, { turn, waiting, saved: remember, body }).finally(deaf);
+    const end = await Promise.race([converse(first, answer, { turn, waiting, saved: remember, body }), stopped]).finally(deaf);
     if (end.done === "passed" && own.review) await drawOwn();
     else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
   } catch (err) {
-    // The relay is told, so that it ends the review now and says whether the address has it back. One that has
-    // ended, or a relay that cannot be reached, answers nothing to act on.
-    const told = await ask("stop", { session: first.session, status: err.status ?? 0 }).catch(() => null);
-    showFaults(`The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`, told?.again ? GIVEN_BACK : "");
+    // The relay is told, so that it ends the review now and says whether the address has it back. It leaves an
+    // answer the model is writing, which can take it a few seconds: it then says the model still answers, and
+    // is asked again. One that has ended, or a relay that cannot be reached, answers nothing to act on.
+    waits = false;
+    const told = await patiently(() => ask("stop", { session: first.session, status: err.status ?? 0 }), { again: lost, waits: [2000, 5000], still: 3000 }).catch(() => null);
+    const why = own.quit ? "You stopped the review.\nNo review was made of this report." : `The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`;
+    showFaults(why, told?.again ? GIVEN_BACK : "", own.quit);
   }
+  $("stop").hidden = true;
   forget();
   tell("own-said", "");
   Object.assign(own, { running: false });

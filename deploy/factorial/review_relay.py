@@ -1151,10 +1151,16 @@ class Server(http.server.ThreadingHTTPServer):
             session.pending, answers = [], []
 
     def ask(self, session: Session, answers: list[Any]) -> Any:  # noqa: ANN401 - the SDK's message
-        """Ask the model for its next answer, and count what it cost. Nothing of a failed ask is kept."""
+        """Ask the model for its next answer, and count what it cost. Nothing of a failed ask is kept.
+
+        An answer that is left (``Session.halt``) is counted as a turn, with the tokens the model had reported
+        when it was left: all that it read, and little of what it wrote. So a review that was stopped while the
+        model answered was not free, and is given back no more often than any other (``end``).
+        """
         messages = [*session.messages, *([{"role": "user", "content": answers}] if answers else [])]
         began = time.monotonic()
         session.writing = dict(BLANK)
+        left = False
         try:
             with self.model.messages.stream(
                 model=MODEL,
@@ -1166,10 +1172,11 @@ class Server(http.server.ThreadingHTTPServer):
             ) as stream:
                 for event in stream:
                     if session.halt:  # nobody waits for this answer: leaving the stream ends it at the model
-                        raise RefusedError(409, HALTED)
+                        left = True
+                        break
                     with contextlib.suppress(Exception):  # what the page says of the wait never ends a review
                         follow(session, event)
-                message = stream.get_final_message()
+                message = stream.current_message_snapshot if left else stream.get_final_message()
         except (anthropic.APIError, ValueError) as error:  # ValueError: a tool's input that is not JSON at all
             reason = "the language model did not answer: try again in a minute"
             raise RefusedError(502, reason, type(error).__name__) from error
@@ -1177,9 +1184,11 @@ class Server(http.server.ThreadingHTTPServer):
             session.writing = None
         tokens, dollars = cost(message.usage)
         self.ledger.spend(dollars)
-        session.messages = [*messages, {"role": "assistant", "content": message.content}]  # whole: its thinking too
         session.turns, session.seconds = session.turns + 1, session.seconds + time.monotonic() - began
         session.tokens, session.dollars = session.tokens + tokens, session.dollars + dollars
+        if left:
+            raise RefusedError(409, HALTED)
+        session.messages = [*messages, {"role": "assistant", "content": message.content}]  # whole: its thinking too
         return message
 
     def record(self, session: Session, given: dict[str, dict[str, Any]]) -> None:

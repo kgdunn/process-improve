@@ -13,6 +13,7 @@ export const STATES = {
   refused: "Refused",
   invalid: "Not accepted",
   crashed: "Failed",
+  stopped: "Stopped", // by the reader, while it ran: it is no outcome of a call, and no call is recorded for it
 };
 
 /** How a call that did not end as "Done" ended, for the line under the table: what follows "Step 3". */
@@ -159,12 +160,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * The line under the table: how far the calls have got, and once all have ended, how long they took together.
- * `recorded` is the date of calls that were made before, when the review was: the line then says so.
+ * `recorded` is the date of calls that were made before, when the review was: the line then says so. `quit` says
+ * the reader stopped the review: no step is waited for.
  */
-export function progress(rows, { known, recorded = null }) {
+export function progress(rows, { known, recorded = null, quit = false }) {
   const done = rows.filter((each) => each.ms !== null);
   const running = rows.find((each) => each.state === "running");
   if (running) return `Step ${running.step}${known ? ` of ${rows.length}` : ""}: ${running.tool} is running.`;
+  const stopped = rows.find((each) => each.state === "stopped");
+  if (stopped) return `Step ${stopped.step}: ${stopped.tool} was stopped.`;
+  if (quit && !rows.length) return "No step ran.";
   if (!rows.length || done.length < rows.length) return known ? `${plural(rows.length, "step")} to run.` : "Waiting for the first step.";
   const total = done.reduce((sum, each) => sum + each.ms, 0);
   const apart = rows.filter((each) => each.state !== "ok");

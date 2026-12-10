@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -287,6 +287,54 @@ describe("a request that waited while the page was put away", () => {
     const { told, ...options } = page([false, true]);
     await assert.rejects(present(async () => { throw refused(409, "the model is still answering"); }, options), /still answering/);
     assert.deepEqual(told, []);
+  });
+});
+
+describe("a request whose answer is at the relay and never comes", () => {
+  /** A connection that died in silence: the request ends only when its signal does, as `fetch` ends one. */
+  const never = (_, { signal }) => new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+
+  test("the relay names the turn it answered by its results, in any order", () => {
+    assert.ok(same([], []), "the first turn holds no result");
+    assert.ok(same(["a", "b"], ["b", "a"]));
+    for (const answered of [null, undefined, [], ["a"], ["a", "b", "c"], ["a", "c"]]) assert.equal(same(["a", "b"], answered), false);
+    assert.equal(same([], null), false, "before any turn is answered, and from a relay that does not say");
+  });
+
+  test("the page gives the request up, and what is thrown says so", async () => {
+    const drop = new AbortController();
+    const asked = ask("turn", {}, never, drop.signal);
+    drop.abort();
+    await assert.rejects(asked, (err) => err.message === "the review service could not be reached" && err.dropped === true && unheard(err));
+    const gone = new AbortController();
+    gone.abort();
+    await assert.rejects(ask("turn", {}, never, gone.signal), (err) => err.dropped === true, "one given up before it was sent");
+  });
+
+  test("a request that failed by itself was not given up by the page", async () => {
+    const failing = async () => { throw new TypeError("Failed to fetch"); };
+    await assert.rejects(ask("turn", {}, failing, new AbortController().signal), (err) => err.dropped === false);
+    await assert.rejects(ask("turn", {}, failing), (err) => err.dropped === false);
+  });
+
+  test("it is then sent again at once, with the page on the screen, and that uses up no wait", async () => {
+    const told = [];
+    const options = { left: () => false, back: async () => told.push("back") };
+    let sent = 0;
+    const send = async () => {
+      if (++sent === 1) throw Object.assign(new Error("the review service could not be reached"), { dropped: true });
+      return "the answer";
+    };
+    const waited = [];
+    assert.equal(await patiently(() => present(send, options), { pause: async (ms) => waited.push(ms) }), "the answer");
+    assert.deepEqual([sent, waited, told], [2, [], ["back"]]);
+  });
+
+  test("a reader's own stop has a status that no answer of the relay's has", () => {
+    assert.equal(QUIT, 499);
   });
 });
 

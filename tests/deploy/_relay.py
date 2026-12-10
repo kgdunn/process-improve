@@ -11,9 +11,9 @@ review page (``tests/web/e2e/test_review_page.py``) and the trial script (``test
 
 from __future__ import annotations
 
+import contextlib
 import email
 import email.policy
-import contextlib
 import http.server
 import importlib.util
 import json

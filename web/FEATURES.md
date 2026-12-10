@@ -1351,6 +1351,12 @@ What a careful reader, or an organization, asks before using a tool.
     while a review runs, where the browser can. A phone or a tablet that shows another app
     freezes the page and closes its connection: the review goes on meanwhile, and when you come
     back the page asks for its answer at once, as often as you leave, and reports no failure. A
+    connection can also end with no sign of it: the answer is ready on the server and never
+    comes. The page hears that the answer is ready, and asks for it again within a few seconds.
+    "Stop", beside the time waited, ends a review while it runs: the calculation that
+    runs is ended, the language model is asked nothing more, and the page says "You stopped the
+    review", in plain ink, since nothing failed. A review you stopped is given back as any that
+    ended with no review. A
     page that is loaded again, or that a phone put
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
@@ -1379,7 +1385,7 @@ What a careful reader, or an organization, asks before using a tool.
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
-    when it failed. A tool that is called again does not repeat its line: its row says which step
+    when it failed, and grey when you stopped the review while it ran. A tool that is called again does not repeat its line: its row says which step
     it is like and what it changed ("As step 2, with other settings"), so no two rows read the
     same. "View result", under a row's status, opens the row: what the reviewer skill asked the
     tool to compute, beside what the tool computed, each laid out and colored as JSON, with the
