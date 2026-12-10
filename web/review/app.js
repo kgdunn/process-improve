@@ -1096,7 +1096,8 @@ async function carry(first, body = null) {
     status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
   };
   const cut = (err) => `The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`;
-  let [end, failed] = [null, null];
+  let end;
+  let failed = null;
   try {
     end = await Promise.race([converse(first, answer, { turn, waiting, saved: remember, body }), stopped]).finally(deaf);
   } catch (err) {
