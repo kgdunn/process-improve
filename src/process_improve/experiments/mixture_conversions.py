@@ -48,8 +48,6 @@ from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
 
 #: A kept amount this small, as a fraction of the total, is none: the blend of the kept components is undefined.
 _NO_AMOUNT = 1e-9
-#: A proportion this close to a multiple of 1/m is on the lattice of degree m: half the 1% a blend's sum may be off.
-_ON_LATTICE = BLEND_SUM_TOLERANCE / 2
 
 
 def ratios_to_proportions(
@@ -198,12 +196,16 @@ def project_mixture(
             median, as the check that each blend adds up to ``total`` allows.
         ``"lattices"``
             A DataFrame with the same index as ``"runs_per_amount"``, and the {q, m} simplex lattice
-            that the blends at each amount repeat: ``"components"`` (q, the components kept),
-            ``"degree"`` (m, the smallest for which each proportion is within 0.005 of a multiple
-            of 1/m) and ``"copies"`` (the times each of the lattice's blends is run). The runs at a
-            kept amount of zero are copies of {q, 0}, the one point with no amount. Where the
-            blends are not equal copies of every blend of one lattice, as for a simplex centroid,
-            the degree and the copies are missing (``pd.NA``).
+            that the blends at each amount repeat: ``"n_components"`` (q, the number of components
+            kept), ``"degree"`` (m) and ``"copies"`` (the times each of the lattice's blends is
+            run). The degree is the smallest whose every blend is run, equally often, with each
+            kept component's amount within 1% of the total of its amount at the lattice's point,
+            as the check that each blend adds up to ``total`` allows; it stops where the lattice's
+            points at that amount are no longer 2% of the total apart. Runs whose kept amount is within 1% of
+            the total of zero are copies of {q, 0}, the one point with no amount. Where the blends
+            are not equal copies of every blend of one lattice, as for a simplex centroid, the
+            degree and the copies are missing (``pd.NA``); with one component kept, every blend is
+            the same at any degree, so the degree is missing and the copies are the runs.
 
     Raises
     ------
@@ -231,10 +233,10 @@ def project_mixture(
     The runs at each amount are the {2, 2}, {2, 1} and {2, 0} lattices of the two kept components.
 
     >>> projected["lattices"].reset_index()
-       total  components  degree  copies
-    0    1.0           2       2       1
-    1    0.5           2       1       1
-    2    0.0           2       0       1
+       total  n_components  degree  copies
+    0    1.0             2       2       1
+    1    0.5             2       1       1
+    2    0.0             2       0       1
     """
     if not isinstance(design, pd.DataFrame):
         raise TypeError(f"design must be a DataFrame, not {type(design).__name__}.")
@@ -263,9 +265,11 @@ def project_mixture(
     blends = total * amounts.div(kept_total.where(kept_total > _NO_AMOUNT * total), axis=0)
     groups = _runs_at_each_amount(kept_total.to_numpy(), BLEND_SUM_TOLERANCE * total)
     index = pd.Index([float(np.median(kept_total.to_numpy()[group])) for group in groups], name="total")
-    proportions = blends.to_numpy() / total
+    proportions, fractions = blends.to_numpy() / total, kept_total.to_numpy() / total
     lattices = pd.DataFrame(
-        [_lattice(proportions[group]) for group in groups], index=index, columns=["components", "degree", "copies"]
+        [_lattice(proportions[group], fractions[group]) for group in groups],
+        index=index,
+        columns=["n_components", "degree", "copies"],
     ).astype("Int64")
     return {
         "amounts": amounts.assign(total=kept_total),
@@ -287,24 +291,33 @@ def _runs_at_each_amount(amounts: np.ndarray, tolerance: float) -> list[np.ndarr
     return [np.array(group) for group in groups]
 
 
-def _lattice(proportions: np.ndarray) -> tuple[int, int | None, int | None]:
-    """Return the components, degree and copies of the simplex lattice that these blends repeat.
+def _lattice(proportions: np.ndarray, amounts: np.ndarray) -> tuple[int, int | None, int | None]:
+    """Return the number of components, the degree and the copies of the simplex lattice that these blends repeat.
 
-    The degree and copies are None where the blends are not equal copies of every blend of one lattice.
+    ``proportions`` holds each run's blend of the kept components, adding up to 1; ``amounts`` each run's kept
+    amount as a fraction of the total. The degree and copies are None where the blends are not equal copies of
+    every blend of one lattice.
     """
     n_runs, n_components = proportions.shape
-    missing = np.isnan(proportions).any(axis=1)
-    if missing.all():
+    no_amount = amounts <= BLEND_SUM_TOLERANCE
+    if no_amount.all():
         return n_components, 0, n_runs
-    if missing.any():
+    if no_amount.any():
         return n_components, None, None
-    # A {q, m} lattice with q >= 2 has at least m + 1 blends, so its degree is below the number of runs.
-    for degree in range(1, max(2, n_runs)):
+    if n_components == 1:
+        return 1, None, n_runs
+    # Within 1% of the total in amounts, as the blend sum's check allows. At degree m the lattice's points are
+    # (smallest amount) / m apart, and points closer than twice the tolerance cannot be told apart.
+    for degree in range(1, int(amounts.min() / (2 * BLEND_SUM_TOLERANCE)) + 1):
+        n_points = math.comb(n_components + degree - 1, degree)
+        if n_points > n_runs:
+            break
         parts = np.round(proportions * degree)
-        if np.abs(proportions - parts / degree).max() > _ON_LATTICE or (parts.sum(axis=1) != degree).any():
+        off = np.abs(proportions - parts / degree) * amounts[:, None]
+        if n_runs % n_points or off.max() > BLEND_SUM_TOLERANCE or (parts.sum(axis=1) != degree).any():
             continue
         _, counts = np.unique(parts, axis=0, return_counts=True)
-        if len(counts) == math.comb(n_components + degree - 1, degree) and (counts == counts[0]).all():
+        if len(counts) == n_points and (counts == counts[0]).all():
             return n_components, degree, int(counts[0])
     return n_components, None, None
 
