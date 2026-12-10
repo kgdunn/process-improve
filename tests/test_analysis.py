@@ -403,6 +403,26 @@ class TestAnova:
         assert "A" in sources
         assert "B" in sources
 
+    def test_a_term_tested_two_ways_is_noted(self) -> None:
+        """In an unbalanced table the ANOVA row and the t-test of a main effect differ, and a note says why."""
+        df = pd.DataFrame(_full_factorial(3), columns=list("ABC"))
+        df["y"] = 10 + 3 * df["A"] - 2 * df["B"] + 1.5 * df["A"] * df["B"] + np.random.default_rng(3).normal(0, 1, 8)
+        df = pd.concat([df, df.iloc[[0, 3, 5]] + [0, 0, 0, 0.4]], ignore_index=True)
+        result = analyze_experiment(
+            df, response_column="y", model="interactions", analysis_type=["anova", "coefficients"]
+        )
+        anova = {row["source"]: row["p_value"] for row in result["anova_table"]}
+        t_test = {row["term"]: row["p_value"] for row in result["coefficients"]}
+        assert anova["A"] != pytest.approx(t_test["A"], rel=1e-6)
+        assert f"A ({anova['A']:.2g} and {t_test['A']:.2g})" in result["anova_note"]
+        assert "adjusted for the terms that do not contain it" in result["anova_note"]
+        assert "A:B (" not in result["anova_note"]  # no term contains A:B, so its two tests are one
+
+    def test_an_orthogonal_design_has_no_such_note(self) -> None:
+        """With every run replicated alike the two tests of a term agree, and nothing is noted."""
+        result = analyze_experiment(_two_factor_replicated(), response_column="y", analysis_type="anova")
+        assert "anova_note" not in result
+
 
 #: Davies (1956), Example 5-5: the strength of synthetic yarn in four 3 x 3 Graeco-Latin squares. Each
 #: run is "time day twist-draw strength"; the three times and three days of a square occur in it only.
@@ -624,6 +644,39 @@ class TestResidualDiagnostics:
         external = internal * np.sqrt((n - p - 1) / (n - p - internal**2))
         assert diag["studentized_residuals"] == pytest.approx(internal.tolist())
         assert diag["externally_studentized_residuals"] == pytest.approx(external.tolist())
+
+    def test_a_run_left_out_keeps_the_labels_of_the_others(self) -> None:
+        """With a missing response, each per-run list follows ``run_labels``, so the runs after it do not move."""
+        df = _two_factor_replicated()
+        df.index = [f"run {i}" for i in range(len(df))]
+        df.loc["run 2", "y"] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diag = analyze_experiment(
+                df, response_column="y", model="main_effects", analysis_type="residual_diagnostics"
+            )["residual_diagnostics"]
+        kept = [label for label in df.index if label != "run 2"]
+        assert diag["run_labels"] == kept
+        assert len(diag["residuals"]) == len(diag["cooks_distance"]) == len(kept)
+
+    def test_the_tool_labels_the_runs_by_their_row(self) -> None:
+        """Through the tool, a run's label is its row in the list of runs, from 0."""
+        from process_improve.tool_spec import execute_tool_call
+
+        rows = _two_factor_replicated().to_dict(orient="records")
+        rows[2]["y"] = None
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            out = execute_tool_call(
+                "analyze_experiment",
+                {
+                    "design_matrix": rows,
+                    "response_column": "y",
+                    "model": "main_effects",
+                    "analysis_type": ["residual_diagnostics"],
+                },
+            )
+        assert out["residual_diagnostics"]["run_labels"] == [i for i in range(len(rows)) if i != 2]
 
 
 def _standard_order_runs(response: str) -> pd.DataFrame:

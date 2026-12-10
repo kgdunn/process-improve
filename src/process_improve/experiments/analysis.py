@@ -1312,7 +1312,10 @@ def analyze_experiment(  # noqa: PLR0913
 
         The ANOVA uses Type II sums of squares (reported as ``anova_type``). Each row has
         ``percent_of_total``, its sum of squares as a percent of the total that ``r_squared``
-        uses; with correlated terms the rows need not add to 100. The ANOVA
+        uses; with correlated terms the rows need not add to 100. In a design that is not
+        orthogonal, a term of one degree of freedom can have another p-value in the t-test of its
+        coefficient, which adjusts it for every other term; ``anova_note`` then names the term and
+        both p-values. The ANOVA
         and significance test each term at the center of the design: they are computed
         with the numeric factors coded to -1/+1, so they do not depend on the factors'
         units. On the factors as given, a main effect alongside its interaction or square
@@ -1387,7 +1390,9 @@ def analyze_experiment(  # noqa: PLR0913
 
         ``"residual_diagnostics"`` tests the residuals for normality (Shapiro-Wilk),
         independence (Durbin-Watson) and constant variance (Breusch-Pagan), and gives each
-        run's leverage, Cook's distance and studentized residuals. Its ``durbin_watson`` is
+        run's leverage, Cook's distance and studentized residuals, with ``run_labels``, each
+        run's label in the data (its row number in a list of runs, from 0), so that a run left
+        out for a missing value does not move the others. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order; a ``note`` says when the autocorrelation

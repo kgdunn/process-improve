@@ -120,6 +120,11 @@ def _run_residual_diagnostics(
     standard error, when a ``note`` also says so. Without a usable run order the four are
     ``None``; a ``note`` says so only when a run order was given and could not be used.
 
+    The lists of one entry per run (``residuals``, ``leverage``, ``cooks_distance`` and the
+    rest) are in the order of ``run_labels``, each run's label in the data: its row number
+    in a list of runs, counted from 0. A run left out for a missing value has no entry, and
+    the others keep their labels.
+
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are
     ``None``, and a ``note`` says why.
@@ -139,6 +144,8 @@ def _run_residual_diagnostics(
     """
     residuals = ols_result.resid.values
     fitted = ols_result.fittedvalues.values
+    # The data's own row labels, so that a run left out (a missing response) does not shift the runs after it.
+    labels = ols_result.resid.index.tolist()
     if ols_result.df_resid <= 0:
         return {
             "residual_diagnostics": {
@@ -152,6 +159,7 @@ def _run_residual_diagnostics(
                 "leverage": [float(h) for h in ols_result.get_influence().hat_matrix_diag],
                 "residuals": [float(r) for r in residuals],
                 "fitted_values": [float(f) for f in fitted],
+                "run_labels": labels,
                 "note": (
                     "Saturated model - no residual degrees of freedom, so the residuals are rounding noise "
                     "and the residual tests are not run. Fit fewer terms, or use analysis_type='lenth_method'."
@@ -209,6 +217,7 @@ def _run_residual_diagnostics(
             "leverage": [float(h) for h in leverage],
             "residuals": [float(r) for r in residuals],
             "fitted_values": [float(f) for f in fitted],
+            "run_labels": labels,
             **({"note": note} if note else {}),
         }
     }

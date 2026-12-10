@@ -23,7 +23,10 @@ class AnalyzeExperimentInput(BaseModel):
         description=(
             "List of dicts, one per run. Must contain factor columns and "
             "optionally the response column. A RunOrder column, the order the runs were made in, is not a factor; "
-            "residual_diagnostics checks the residuals for serial dependence in that order. Example: "
+            "residual_diagnostics checks the residuals for serial dependence in that order. A Block column of two or "
+            "more blocks enters a named model as a fixed effect, one 'Block' row of the ANOVA table, and enters a "
+            "formula where the formula names Block; a mixture model, or a formula that does not name it, leaves the "
+            "blocks out with a warning. Example: "
             "[{'A': -1, 'B': -1, 'y': 28}, {'A': 1, 'B': -1, 'y': 36}, ...]"
         ),
     )
