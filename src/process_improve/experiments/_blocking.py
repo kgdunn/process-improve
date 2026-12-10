@@ -10,10 +10,12 @@ Two methods, chosen by the design:
   (the block contrasts) are then confounded with blocks, together with their aliases
   in a fraction. The words are chosen so that no block contrast is a main effect or
   aliased with one, then so that as few as possible are two-factor interactions, then
-  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). In a
-  fraction the words of one alias class split the runs alike, so one word of each class
-  is scored. Where the classes are too many to score every set of them and those scored
-  hold no such set, any set that leaves the main effects clear is taken
+  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). With 4
+  blocks or more, every set of blocks is scored once, as a subspace of the design's
+  columns (:func:`_best_set_of_blocks`), while they number up to a million. With 2 blocks,
+  and past that, sets of words are scored, one word of each alias class, as the words of
+  a class split the runs alike. Where those are too many to score every set and the sets
+  scored hold no split, any set that leaves the main effects clear is taken
   (:func:`block_tails`), so a design is refused only when it has none.
 - **Portions** (central composite designs). The axial runs are a block of their own
   and the cube runs fill the others, split by confounding as above, each portion with
@@ -55,6 +57,7 @@ from __future__ import annotations
 import itertools
 import re
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -64,6 +67,11 @@ from process_improve.experiments._words import joined
 
 #: Largest number of block-generator sets the confounding search scores exhaustively.
 _MAX_GENERATOR_SETS = 200_000
+#: Largest number of block contrasts (sets of blocks times the contrasts of each) for which every set of blocks
+#: is scored; past it, the sets of the longest words are. 2**26 takes about 2 s.
+_MAX_BLOCK_CONTRASTS = 2**26
+#: Block contrasts held in memory at once while sets of blocks are scored: about 32 MB of each array.
+_CONTRASTS_AT_ONCE = 2**22
 #: Random starts and passes of the block exchange.
 _EXCHANGE_STARTS = 4
 _EXCHANGE_PASSES = 30
@@ -224,22 +232,38 @@ def confounding_blocks(
     if generators is not None:
         return _blocking_from_words(design, _given_generators(generators, names, b, subgroup), names, subgroup)
 
-    clear = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
-    clear.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
-    # The words of one alias class are one column of the fraction, so they split it into the same blocks:
-    # keep the first of each class, the longest word by the sort, and score each set of blocks once.
-    classes: dict[int, int] = {}
-    for m in clear:
-        classes.setdefault(min(m ^ d for d in subgroup), m)
-    clear = list(classes.values())
+    n_base = k - (len(subgroup).bit_length() - 1)
+    if b > 1 and _sets_of_blocks(n_base, b) << b <= _MAX_BLOCK_CONTRASTS:
+        # Every set of blocks is scored, so None says there is none, as block_tails then finds too.
+        best, clear = _best_set_of_blocks(k, b, subgroup), []
+    else:
+        clear = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
+        clear.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
+        # The words of one alias class are one column of the fraction, so they split it into the same blocks:
+        # keep the first of each class, the longest word by the sort, and score each set of blocks once.
+        classes: dict[int, int] = {}
+        for m in clear:
+            classes.setdefault(min(m ^ d for d in subgroup), m)
+        clear = list(classes.values())
+        best = _best_scored_words(clear, b, shortest_alias)
+    # The scored words are not every word when there are many: with no set among them, look for any split.
+    words = _any_clear_words(clear, len(corners), k, n_blocks, subgroup) if best is None else best
+    return _blocking_from_words(design, words, names, subgroup)
+
+
+def _best_scored_words(clear: list[int], b: int, shortest_alias: Callable[[int], int]) -> list[int] | None:
+    """Return the best ``b`` words of ``clear`` (one per alias class, longest first), or None when no set is clear.
+
+    Every set of words is scored while they number at most :data:`_MAX_GENERATOR_SETS`; past that, only the sets
+    of the first words, so None does not then say that no set is clear.
+    """
     pool = clear
     while len(pool) > b and _n_choose(len(pool), b) > _MAX_GENERATOR_SETS:
         pool = pool[: max(b, int(len(pool) * 0.8))]
-
     best, best_key = None, None
     for candidate in itertools.combinations(pool, b):
         contrasts = _span(list(candidate))[1:]
-        if len(contrasts) != n_blocks - 1:
+        if len(contrasts) != 2**b - 1:
             continue  # the words were not independent
         lengths = sorted(shortest_alias(c) for c in contrasts)
         if lengths[0] < 2:
@@ -247,9 +271,83 @@ def confounding_blocks(
         key = (lengths.count(2), [-length for length in lengths])
         if best_key is None or key < best_key:
             best, best_key = candidate, key
-    # The scored words are not every word when there are many: with no set among them, look for any split.
-    words = _any_clear_words(clear, len(corners), k, n_blocks, subgroup) if best is None else list(best)
-    return _blocking_from_words(design, words, names, subgroup)
+    return None if best is None else list(best)
+
+
+def _sets_of_blocks(n_base: int, b: int) -> int:
+    """Return how many sets of ``2**b`` blocks a regular design of ``2**n_base`` runs has, main effects clear or not.
+
+    Each set's block contrasts are a ``b``-dimensional subspace of the design's columns over GF(2), so they number
+    the Gaussian binomial coefficient: the product over ``i < b`` of ``(2**(n_base - i) - 1) / (2**(i + 1) - 1)``,
+    whose partial products are whole.
+    """
+    if b > n_base:
+        return 0
+    count = 1
+    for i in range(b):
+        count = count * (2 ** (n_base - i) - 1) // (2 ** (i + 1) - 1)
+    return count
+
+
+def _best_set_of_blocks(k: int, b: int, subgroup: list[int]) -> list[int] | None:
+    """Score every set of ``2**b`` blocks of a regular design, and return words that define the best, or None.
+
+    The block contrasts of a set are a ``b``-dimensional subspace of the design's columns, met once each as the
+    rows of a matrix in reduced row echelon form over a basis of the columns. Every subspace is scored, so the
+    best is found where there are too many sets of words to score: ``b`` words of ``c`` alias classes make
+    ``C(c, b)`` sets, and each set of blocks comes from many of them. The best leaves every main effect clear,
+    then confounds as few words of each length as it can, shortest first (Sun, Wu and Chen 1997), the first
+    met on a tie. None says that every set confounds a main effect.
+
+    Each word returned is the longest of its alias class, as the scored words are elsewhere.
+    """
+    relation = set(subgroup)
+    basis: list[int] = []  # factors outside the span of the defining relation and of the factors before them
+    for i in range(k):
+        if 1 << i not in relation:
+            basis.append(1 << i)
+            relation |= {word ^ 1 << i for word in relation}
+    n_base = len(basis)
+    columns = [0] * 2**n_base  # one word of each column, the column written over the basis
+    for v in range(1, 2**n_base):
+        columns[v] = columns[v & (v - 1)] ^ basis[(v & -v).bit_length() - 1]
+    shortest = np.array([min((word ^ d).bit_count() for d in subgroup) for word in columns])
+    best, best_counts = None, None
+    for pivots in itertools.combinations(range(n_base), b):
+        free = [(row, j) for row, pivot in enumerate(pivots) for j in range(pivot + 1, n_base) if j not in pivots]
+        # In slices, so the arrays stay small; a later slice must be strictly better, so a tie keeps the first.
+        for start in range(0, 2 ** len(free), max(1, _CONTRASTS_AT_ONCE >> b)):
+            entries = np.arange(start, min(start + max(1, _CONTRASTS_AT_ONCE >> b), 2 ** len(free)))
+            entries = entries[:, None] >> np.arange(len(free)) & 1
+            rows = np.tile(np.array([1 << pivot for pivot in pivots]), (len(entries), 1))
+            for t, (row, j) in enumerate(free):
+                rows[:, row] |= entries[:, t] << j
+            contrasts = np.zeros((len(rows), 1), dtype=rows.dtype)
+            for row in rows.T:
+                contrasts = np.hstack([contrasts, contrasts ^ row[:, None]])
+            lengths = shortest[contrasts[:, 1:]]
+            counts = np.stack([(lengths == n).sum(axis=1) for n in range(1, k + 1)], axis=1)  # main effects first
+            first = np.lexsort(counts.T[::-1])[0]  # rows in order: the fewest main effects, then 2fis, ...
+            if counts[first, 0] == 0 and (best_counts is None or tuple(counts[first]) < best_counts):
+                best, best_counts = rows[first], tuple(counts[first])
+    if best is None:
+        return None
+    return _generators(best, columns, shortest, subgroup)
+
+
+def _generators(rows: np.ndarray, columns: list[int], shortest: np.ndarray, subgroup: list[int]) -> list[int]:
+    """Return ``len(rows)`` independent words that span the block contrasts ``rows`` span, the longest first.
+
+    Any basis of the contrasts gives the same blocks, so the words are chosen as the scored words are elsewhere: the
+    longest shortest alias first, then the longest word, then the smallest mask. Each is the longest of its class.
+    """
+    span = _span([int(v) for v in rows])[1:]
+    word = {v: min((columns[v] ^ d for d in subgroup), key=lambda w: (-w.bit_count(), w)) for v in span}
+    picked: list[int] = []
+    for v in sorted(span, key=lambda v: (-shortest[v], -word[v].bit_count(), word[v])):
+        if len(picked) < len(rows) and v not in _span(picked):
+            picked.append(v)
+    return [word[v] for v in picked]
 
 
 def _blocking_from_words(design: np.ndarray, words: list[int], names: list[str], subgroup: list[int]) -> Blocking:
