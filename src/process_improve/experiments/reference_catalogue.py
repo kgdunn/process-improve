@@ -103,7 +103,7 @@ from process_improve.experiments.multistratum import multistratum_anova
 from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimal_measures import optimal_measure
-from process_improve.experiments.optimization import optimize_responses
+from process_improve.experiments.optimization import optimize_responses, restriction_basis
 from process_improve.experiments.projections import evaluate_projections
 from process_improve.experiments.pseudocomponents import u_simplex_check
 from process_improve.experiments.random_effects import expected_mean_squares
@@ -2418,6 +2418,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "optimize_responses": optimize_responses,
     "process_terms": process_terms,
     "region_moments": region_moments,
+    "restriction_basis": lambda rows: restriction_basis(rows).tolist(),  # rows, read by index
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
     "chi2_value": chi2_value,
