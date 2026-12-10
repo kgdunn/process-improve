@@ -89,7 +89,7 @@ from scipy.optimize import minimize
 from scipy.special import log_ndtr, ndtri
 from threadpoolctl import threadpool_limits
 
-from process_improve.experiments.designs_nonlinear import _climbed, _is_number, _parameter_values
+from process_improve.experiments.designs_nonlinear import _is_number, _parameter_values
 
 #: The Boltzmann constant in electronvolts per kelvin: 1.380649e-23 J/K over 1.602176634e-19 J/eV, both exact.
 BOLTZMANN_EV = 8.617333262e-5
@@ -155,6 +155,9 @@ _MAX_ADDITIONS = 200
 _SAME_SETTING = 1e-3
 #: A move of one unit, or a change of the settings, must lower the loss by this much.
 _GAIN = 1e-10
+#: The most units the rounding moves. In a flat valley of the loss, a plan of 100,000 units moved one unit at a
+#: time for 3,400 moves, which lowered the loss by 1.5e-6 in all.
+_MAX_MOVES = 20
 #: The gain is climbed from this many of the best candidate settings.
 _N_PEAKS = 4
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
@@ -593,10 +596,30 @@ def _elements(censoring: np.ndarray, distribution: str) -> np.ndarray:
     )
 
 
+def _element_slopes(censoring: np.ndarray, distribution: str) -> np.ndarray:
+    """Return the derivative of :func:`_elements` in the standardised censoring time; 0 outside the table."""
+    standard = LIFE_DISTRIBUTIONS[distribution]
+    zeta = np.clip(censoring, _LOWEST, _HIGHEST)
+    survivor = np.exp(2.0 * standard.log_density(zeta) - standard.log_survival(zeta))
+    hazard = np.exp(standard.log_density(zeta) - standard.log_survival(zeta))
+    powers = np.stack([np.ones_like(zeta), zeta, zeta * zeta], axis=-1)
+    slopes = (
+        _failure_integrals(distribution)(zeta, 1)
+        + (survivor * (2.0 * standard.score(zeta) + hazard))[..., None] * powers
+        + survivor[..., None] * np.stack([np.zeros_like(zeta), np.ones_like(zeta), 2.0 * zeta], axis=-1)
+    )
+    return np.where(((censoring > _LOWEST) & (censoring < _HIGHEST))[..., None], slopes, 0.0)
+
+
+def _information(units: tuple[np.ndarray, np.ndarray], fractions: np.ndarray) -> np.ndarray:
+    """Return the information of the fractions of the units, one matrix for each set of planning values."""
+    rows, elements = units
+    return np.einsum("nap,nqab,nbr->qpr", rows, fractions[:, None, None, None] * elements, rows)
+
+
 def _precision(test: _LifeTest, settings: np.ndarray, fractions: np.ndarray) -> _Precision | None:
     """Return the precision of the fractions of the units at the settings, or None if a coefficient is lost."""
-    rows, elements = test.units(settings)
-    return _precision_of(np.einsum("nap,nqab,nbr->qpr", rows, fractions[:, None, None, None] * elements, rows), test)
+    return _precision_of(_information(test.units(settings), fractions), test)
 
 
 def _precision_of(information: np.ndarray, test: _LifeTest) -> _Precision | None:
@@ -624,6 +647,64 @@ def _gains(units: tuple[np.ndarray, np.ndarray], weights: np.ndarray) -> np.ndar
     # the sums costs 20 times the product at one setting.
     combined = np.tensordot(elements, weights, axes=(1, 0))
     return np.einsum("nap,nabpr,nbr->n", rows, combined, rows) / elements.shape[1]
+
+
+def _gain_slopes(
+    test: _LifeTest, settings: np.ndarray, units: tuple[np.ndarray, np.ndarray], weights: np.ndarray
+) -> np.ndarray:
+    """Return the derivative of the gain of a unit at each setting (:func:`_gains`) in each coded stress.
+
+    A stress moves the gain through the row of the location, which holds minus the stress, and through the
+    standardised censoring time, which moves by the stress's coefficient over sigma.
+    """
+    rows, elements = units
+    sigma = test.values[:, -1]
+    slopes = (_element_slopes(test.censoring(settings), test.distribution) / sigma[:, None] ** 2)[..., [[0, 1], [1, 2]]]
+    weighted = np.einsum("qpr,nbr->nqbp", weights, rows)
+    by_rows = -2.0 * np.einsum("nqb,nqbj->nj", elements[:, :, 0, :], weighted[..., 1:-1])
+    by_time = np.einsum("nap,nqbp,nqab,qj->nj", rows, weighted, slopes, test.values[:, 1:-1] / sigma[:, None])
+    return (by_rows + by_time) / elements.shape[1] * (test.high - test.low)
+
+
+def _plan_value(
+    test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion: str
+) -> tuple[float, np.ndarray, np.ndarray]:
+    """Return minus the loss of a plan, and its derivatives in the coded settings and in the fractions."""
+    settings = test.settings(coded)
+    units = test.units(settings)
+    precision = _precision_of(_information(units, fractions), test)
+    if precision is None:
+        return -math.inf, np.zeros_like(coded), np.zeros_like(fractions)
+    weights = precision.gain_weights(criterion)[0]
+    gains = _gains(units, weights)
+    return -precision.loss(criterion), fractions[:, None] * _gain_slopes(test, settings, units, weights), gains
+
+
+def _climbed(function: Callable[[np.ndarray], tuple[float, np.ndarray]], start: np.ndarray) -> tuple[float, np.ndarray]:
+    """Raise ``function``, which also gives its derivative, from ``start`` inside the unit cube; return its top."""
+    begun = function(start)[0]
+    if not math.isfinite(begun):
+        return -math.inf, start
+
+    def lowered(flat: np.ndarray) -> tuple[float, np.ndarray]:
+        value, slope = function(flat.reshape(start.shape))
+        # A plan that loses a coefficient counts as a very poor one, so that the line search steps back from it.
+        # So does one whose information is so poorly conditioned that its slopes overflow.
+        if value > -_SINGULAR and np.isfinite(slope).all():
+            return -value, -slope.ravel()
+        return _SINGULAR, np.zeros(start.size)
+
+    result = minimize(
+        lowered,
+        start.ravel(),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=[(0.0, 1.0)] * start.size,
+        options={"ftol": 1e-15, "gtol": 1e-10, "maxiter": 500},
+    )
+    if -float(result.fun) <= begun:  # a climb that found nothing better keeps its start
+        return begun, start
+    return -float(result.fun), result.x.reshape(start.shape)
 
 
 def _candidates(n_stresses: int) -> np.ndarray:
@@ -701,10 +782,14 @@ def _polished(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Move the settings and the fractions together to a lower loss, and join the settings that meet."""
 
-    def negative_loss(flat: np.ndarray) -> float:
+    def negative_loss(flat: np.ndarray) -> tuple[float, np.ndarray]:
         at, weights = flat[: coded.size].reshape(coded.shape), flat[coded.size :]
-        precision = _precision(test, test.settings(at), weights / weights.sum()) if weights.sum() > 0 else None
-        return -math.inf if precision is None else -precision.loss(criterion)
+        total = weights.sum()
+        if not total > 0:
+            return -math.inf, np.zeros_like(flat)
+        value, by_setting, gains = _plan_value(test, at, weights / total, criterion)
+        # The fractions are the weights over their total, so a weight moves every fraction.
+        return value, np.concatenate([by_setting.ravel(), (gains - gains @ weights / total) / total])
 
     flat = _climbed(negative_loss, np.concatenate([coded.ravel(), fractions / fractions.max()]))[1]
     return _joined(flat[: coded.size].reshape(coded.shape), flat[coded.size :] / flat[coded.size :].sum())
@@ -745,8 +830,10 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
     precision = _estimable(test, test.settings(coded), fractions)
     weights, _ = precision.gain_weights(criterion, estimable=0.0)
 
-    def gain(at: np.ndarray) -> float:
-        return float(_gains(test.units(test.settings(np.atleast_2d(at))), weights)[0])
+    def gain(at: np.ndarray) -> tuple[float, np.ndarray]:
+        settings = test.settings(np.atleast_2d(at))
+        units = test.units(settings)
+        return float(_gains(units, weights)[0]), _gain_slopes(test, settings, units, weights)[0]
 
     candidates = _candidates(len(test.stresses))
     on_lattice = _gains(test.units(test.settings(candidates)), weights)
@@ -763,8 +850,8 @@ def _whole_units(
     """Return the settings and the whole number of units at each, from the best fractions.
 
     Each setting starts with one unit and the rest are divided by largest remainders. Then one unit at a time
-    moves between two settings, and the settings move, while that lowers the loss. Settings that have moved to
-    the same place are joined.
+    moves between two settings, and the settings move, while that lowers the loss, for at most ``_MAX_MOVES``
+    moves. Settings that have moved to the same place are joined.
     """
     order = np.argsort(-fractions)[:n_units]
     coded, fractions = coded[order], fractions[order] / fractions[order].sum()
@@ -772,14 +859,14 @@ def _whole_units(
     counts = 1 + np.floor(fractions * spare).astype(int)
     counts[np.argsort(counts - 1 - fractions * spare)[: n_units - counts.sum()]] += 1
 
+    def negative_loss(at: np.ndarray, units: np.ndarray) -> tuple[float, np.ndarray]:
+        value, by_setting, _ = _plan_value(test, at, units / n_units, criterion)
+        return value, by_setting
+
     def loss(at: np.ndarray, units: np.ndarray) -> float:
-        precision = _precision(test, test.settings(at), units / n_units)
-        return math.inf if precision is None else precision.loss(criterion)
+        return -negative_loss(at, units)[0]
 
-    def negative_loss(at: np.ndarray, units: np.ndarray) -> float:
-        return -loss(at, units)
-
-    while True:
+    for _ in range(_MAX_MOVES):
         coded = _climbed(functools.partial(negative_loss, units=counts.copy()), coded)[1]
         moves: list[tuple[float, int, int]] = []
         for giver, taker in itertools.permutations(range(len(counts)), 2):
@@ -790,10 +877,11 @@ def _whole_units(
                 moves.append((loss(coded, trial), giver, taker))
         after, giver, taker = min(moves, default=(math.inf, 0, 0))
         if not after < loss(coded, counts) - _GAIN:
-            settings, fractions = _joined(coded, counts / n_units)
-            return settings, np.rint(fractions * n_units).astype(int)
+            break
         counts[giver] -= 1
         counts[taker] += 1
+    settings, fractions = _joined(coded, counts / n_units)
+    return settings, np.rint(fractions * n_units).astype(int)
 
 
 def _plan(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> pd.DataFrame:
