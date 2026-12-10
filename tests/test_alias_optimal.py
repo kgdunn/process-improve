@@ -525,7 +525,8 @@ def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it(ce
     assert metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize(("n_blocks", "seed"), [(None, 0), pytest.param(2, 1, marks=pytest.mark.slow)])
+@pytest.mark.slow
+@pytest.mark.parametrize(("n_blocks", "seed"), [(None, 0), (2, 1)])
 def test_six_factors_in_24_runs_take_the_folded_twelve_run_design(n_blocks, seed):
     """The 12-run Plackett-Burman design and its mirror image: no main effect aliased with an interaction (#1653).
 
@@ -538,6 +539,14 @@ def test_six_factors_in_24_runs_take_the_folded_twelve_run_design(n_blocks, seed
     if n_blocks:
         x, blocks = settings(found, "ABCDEF"), found.design["Block"].to_numpy()
         assert sorted(map(tuple, x[blocks == 1])) == sorted(map(tuple, -x[blocks == 2]))
+
+
+@pytest.mark.slow
+def test_a_raised_design_more_efficient_than_the_floors_sets_the_floor():
+    """Seven factors in 12 runs and 3 blocks: a raised design 0.8% more efficient was reported as 1.008 (#1824)."""
+    found = build("ABCDEFG", 12, n_blocks=3, min_d_efficiency=1.0, random_state=3)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(found.metadata["alias_sum_of_squares_of_d_optimal"])
 
 
 # ---------------------------------------------------------------------------

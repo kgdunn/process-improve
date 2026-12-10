@@ -405,6 +405,7 @@ def _search(
 
     climbed = list(_climbed_starts(primary, budget, fixed[0], rng, criterion))
     climbed += _orthogonal_starts(primary, budget)  # beside fixed runs too, it can be the most efficient start
+    climbed = list({np.sort(rows).tobytes(): rows for rows in climbed}.values())  # in few runs the two can be one
     climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
     # an exchange scores the candidates of one block only: a blocked pool holds one copy per block
     n_points = len(primary) if blocks is None else len(primary) // len(np.unique(blocks.segment))
@@ -431,16 +432,16 @@ def _search(
                 for rows, (log_det, _) in zip(starts, measured, strict=True)
                 if log_det >= lowered
             ]
+        # the designs the looser floors reached under the floor asked for, each once
+        below = {np.sort(rows).tobytes(): rows for rows, log_det, _ in found[len(starts) :] if log_det < floor}
+        raised = (_raised(rows, candidates, floor, neighbours, fixed, blocks) for rows in below.values())
+        found += [_least_aliased(up, candidates, floor, neighbours, fixed, blocks) for up in raised if up is not None]
         most_efficient = max(found, key=lambda design: design[1])
         if most_efficient[1] <= d_optimal[0] + _TOL:
             break
         # an exchange came upon a more efficient design than the D-optimal search had: set the floor from it
         d_optimal = most_efficient[1:]
     allowed = [design for design in found if design[1] >= floor]
-    # the designs the looser floors reached under the floor asked for, each once
-    below = {np.sort(rows).tobytes(): rows for rows, log_det, _ in found[len(starts) :] if log_det < floor}
-    raised = (_raised(rows, candidates, floor, neighbours, fixed, blocks) for rows in below.values())
-    allowed += [_least_aliased(up, candidates, floor, neighbours, fixed, blocks) for up in raised if up is not None]
     rows, log_det, total = min(allowed, key=lambda design: (round(design[2] / _TOL), -design[1]))
     return rows, {
         "alias_sum_of_squares": max(total, 0.0),
