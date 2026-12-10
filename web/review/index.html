@@ -256,7 +256,9 @@
       <p class="hint" id="no-study" hidden></p>
       <p class="hint">The Python code makes each call again with the open-source package and checks every number in
         the review. The calls are the record of what ran: each tool, its input, its output and its time.</p>
-      <iframe id="report" class="review__frame" title="The review" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <p class="hint" id="tags-hint">In the review, a tag such as <code>T1</code> or <code>aliasing</code> names a
+        calculation, a table or a check. Press a tag to go to what it names.</p>
+      <iframe id="report" class="review__frame" title="The review" aria-describedby="tags-hint" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
     </div>
   </section>
 

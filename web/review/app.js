@@ -297,13 +297,24 @@ const watching = [];
  * drawn, the frame is as tall as the review, so the page scrolls and the frame does not, and it follows the page's
  * color mode. The framed page is told that it never scrolls: on a phone a frame that could scroll holds a swipe
  * that was meant for the page.
+ *
+ * A tag in the review ("T1", "aliasing") is a link to a place in it, written "#T1". A frame filled from srcdoc
+ * reads a link against this page's address, so that link meant this page, at "#T1": following it loaded this page
+ * into the frame, which the site lets no frame show, and the frame went blank. Written against the frame's own
+ * address (FRAMED), the link goes to its place with no script: the browser scrolls this page to it, and the place
+ * is ringed (PLACED) so that a reader sees where the tag led.
  */
+const FRAMED = "about:srcdoc";
+const PLACED = ":target { outline: 3px solid var(--accent); outline-offset: 4px; } [id] { scroll-margin-top: 16px; }";
+
 function frameReview(html) {
   const frame = $("report");
   for (const watcher of watching.splice(0)) watcher.disconnect();
   const review = new DOMParser().parseFromString(html, "text/html");
   for (const dead of review.querySelectorAll("script, #copy, #copied")) dead.remove();
   for (const link of review.querySelectorAll('a[href^="https:"]')) link.setAttribute("target", "_blank");
+  for (const link of review.querySelectorAll('a[href^="#"]')) link.setAttribute("href", FRAMED + link.getAttribute("href"));
+  review.head.append(Object.assign(review.createElement("style"), { textContent: PLACED }));
   review.documentElement.style.overflow = "hidden";
   frame.addEventListener(
     "load",

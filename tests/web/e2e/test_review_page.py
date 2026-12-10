@@ -266,6 +266,45 @@ def test_on_a_phone_a_swipe_on_the_review_moves_the_page(page, example) -> None:
     assert page.frame_locator("#report").locator("table").count() == len(example["review"]["reading"]["datasets"])
 
 
+#: Bring a tag of the framed review that names a calculation to the middle of the window; return what it names and
+#: where it is in the window, for a press on it.
+TAG = """() => {
+  const frame = document.getElementById('report');
+  const tag = frame.contentDocument.querySelector("a.chip[href*='#T']");
+  const at = () => {
+    const [outer, inner] = [frame.getBoundingClientRect(), tag.getBoundingClientRect()];
+    return { x: outer.left + inner.left + inner.width / 2, y: outer.top + inner.top + inner.height / 2 };
+  };
+  scrollTo({ top: at().y + scrollY - innerHeight / 2, behavior: 'instant' });
+  return { names: tag.getAttribute('href').split('#')[1], ...at() };
+}"""
+
+#: How far under the top of the window a place in the framed review is.
+PLACE = """(id) => { const frame = document.getElementById('report');
+  return frame.getBoundingClientRect().top + frame.contentDocument.getElementById(id).getBoundingClientRect().top; }"""
+
+
+def test_a_tag_in_the_review_goes_to_what_it_names_and_the_review_stays_in_its_frame(page, example) -> None:
+    shown(page)
+    assert "Press a tag to go to what it names." in page.inner_text("#tags-hint")
+    tag = page.evaluate(TAG)
+    assert tag["names"] in [call["id"] for call in example["calls"]], "the tag names a calculation"
+    assert not 0 <= page.evaluate(PLACE, tag["names"]) < page.viewport_size["height"], "which is out of sight"
+
+    # Followed as "#T1", the tag loaded this page into the frame, which the site lets no frame show: the frame went
+    # blank. No script runs in the frame, so the link itself has to stay in the review.
+    page.mouse.click(tag["x"], tag["y"])
+    page.wait_for_function(f"(() => {{ const top = ({PLACE})('{tag['names']}'); return top > -2 && top < 60; }})()")
+    frame = "document.getElementById('report')"
+    assert page.evaluate(f"{frame}.contentWindow.location.href") == f"about:srcdoc#{tag['names']}"
+    assert page.evaluate(f"{frame}.contentDocument.querySelector('h1').innerText") == example["review"]["title"]
+    assert page.evaluate(f"{frame}.contentDocument.querySelector(':target').id") == tag["names"], "the place is ringed"
+    ringed = f"getComputedStyle({frame}.contentDocument.querySelector(':target')).outlineStyle"
+    assert page.evaluate(ringed) == "solid"
+    links = f"Array.from({frame}.contentDocument.querySelectorAll('a.chip'), (each) => each.getAttribute('href'))"
+    assert all(href.startswith("about:srcdoc#") for href in page.evaluate(links)), "every tag stays in the review"
+
+
 def test_a_row_of_the_calculations_is_shaded_by_how_its_call_stands(page) -> None:
     """Green once it is done, ochre while it runs, red when it failed; a call that waits or was refused has none."""
     page.emulate_media(reduced_motion="reduce")  # a shade then does not fade in: it is read as soon as it is set
