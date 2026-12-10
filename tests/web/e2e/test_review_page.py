@@ -1051,13 +1051,13 @@ def test_a_document_with_no_experiment_runs_no_tool_and_the_page_says_so(page, d
     choose(page, f"# Shifts of next week\n\n{shifts}", "Shifts.md")
     signed_in(page, desk)
     page.click("#review-it")
-    page.wait_for_function("document.getElementById('status').textContent.includes('The review is ready')")
+    finished(page)
 
     assert page.inner_text("#status").endswith("The review is ready: No designed experiment to review.")
     assert page.text_content("#verdict") == "No designed experiment to review"
     assert page.text_content("#progress") == "No tool was run: the review needed no calculation. Read the review."
     assert page.evaluate(ROWS) == [], "no row was added"
-    assert page.frame_locator("#report").locator(".eyebrow").inner_text().lower() == "review of a document"
+    assert '<p class="eyebrow">Review of a document</p>' in page.get_attribute("#report", "srcdoc")
     assert page.is_hidden("#open-study"), "there are no runs to open in Factorial"
     steps = [(line["name"], line["outcome"]) for line in journal(desk) if "step" in line]
     assert steps == [("check", "passed")]
