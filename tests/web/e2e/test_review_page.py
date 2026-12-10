@@ -1027,6 +1027,18 @@ def test_a_wrong_code_is_said_as_a_step_to_take_and_the_form_stays_on(page, desk
     assert desk.model.requests == [], "no model reads a report whose address is not confirmed"
 
 
+def test_an_address_that_has_had_its_review_is_told_so_when_it_asks_for_the_code(page, desk) -> None:
+    ledger = desk.relay.ledger
+    ledger.counts["reviews"][ledger.box(READER)] = 1  # it has had its review of today
+    page.fill("#email", READER)
+    page.click("#send-code")
+    page.wait_for_selector("#code-said.todo")
+    assert "429" in page.errors.pop(), "the browser's own line for a refusal"
+    assert page.inner_text("#code-said") == "That address has had its review for today: try again tomorrow (UTC)."
+    assert desk.mail.emails == [], "said before a code is mailed, not after it is typed in"
+    assert page.is_enabled("#send-code"), "another address can ask for its code"
+
+
 def test_the_form_asks_for_what_is_missing_before_it_sends_anything(page, desk, example) -> None:
     page.click("#review-it")
     assert page.inner_text("#own-said") == "Choose your report first."

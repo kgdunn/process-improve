@@ -172,8 +172,9 @@ MAILBOXES = 10_000
 CODES_PER_NETWORK = 6
 NETWORKS = 10_000
 HOUR = 3600
-#: What a mailbox is told it has had, of each thing a day counts for it.
+#: What a mailbox is told it has had, of each thing a day counts for it, and the sentence that says so.
 HAD = {"codes": "its codes", "reviews": "its review"}
+HAD_ALL = "that address has had {} for today: try again tomorrow (UTC)"
 #: A code: its digits, how long it is good for, and how many wrong tries end it.
 DIGITS = 6
 CODE_SECONDS = 600
@@ -495,7 +496,7 @@ class Ledger:
             self.today()
             table = self.counts[what]
             if table.get(box, 0) >= most:
-                return f"that address has had {HAD[what]} for today: try again tomorrow (UTC)"
+                return HAD_ALL.format(HAD[what])
             if box not in table and len(table) >= MAILBOXES:
                 return "too many addresses asked today: try again tomorrow (UTC)"
             if self.emails + emails > EMAILS_PER_DAY:
@@ -504,6 +505,12 @@ class Ledger:
             self.emails += emails
             self.save()
             return None
+
+    def had(self, what: str, box: str, most: int) -> str | None:
+        """Return what a mailbox is told that has had its codes or its review of today, or None; it counts nothing."""
+        with self.lock:
+            self.today()
+            return HAD_ALL.format(HAD[what]) if self.counts[what].get(box, 0) >= most else None
 
     def mail(self) -> bool:
         """Count one email that is not a code, and say whether the day had room for it."""
@@ -955,7 +962,12 @@ class Server(http.server.ThreadingHTTPServer):
         return fits and self.brief.is_file()
 
     def code(self, data: object, where: str) -> dict[str, Any]:
-        """Email an address its code. It says nothing of whether the address had a review."""
+        """Email an address its code, unless it has had its review of today: it is then told so, and mailed nothing.
+
+        So a reader learns it on asking for the code, and not after typing one in. It also tells anyone who asks
+        whether an address had its review today, which is why it is said only after the network's asks of the hour
+        are counted: one network learns it of ``CODES_PER_NETWORK`` addresses an hour at most.
+        """
         (to,) = fields(data, "email")
         to = address(to)
         most = self.most(to)
@@ -969,7 +981,8 @@ class Server(http.server.ThreadingHTTPServer):
                 raise RefusedError(429, f"a network gets at most {CODES_PER_NETWORK} codes an hour: try again later")
             self.asked[where] = [*recent, now]
         box = self.ledger.box(to)
-        refused = self.ledger.count("codes", box, most["codes"], emails=1)
+        refused = self.ledger.had("reviews", box, most["reviews"])
+        refused = refused or self.ledger.count("codes", box, most["codes"], emails=1)
         if refused:
             raise RefusedError(429, refused)
         made = f"{secrets.randbelow(10**DIGITS):0{DIGITS}d}"

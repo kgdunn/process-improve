@@ -148,9 +148,12 @@ def start(server, outbox, to: str = READER, report: str = REPORT, **changes: obj
     """Sign an address in, send its report, and give the first turn, which holds no result, as the page does.
 
     Return the status and JSON of the first turn, with what ``start`` answered: the session, and the case's name.
-    A start that is refused is returned as it was.
+    A code or a start that is refused is returned as it was.
     """
-    sent = {"email": to, "code": code_for(server, outbox, to), "document": {"kind": "pdf", "text": report}}
+    status, refused = ask(server, "/code", {"email": to}, {"X-Real-IP": "203.0.113.7"})
+    if status != 200:
+        return status, refused
+    sent = {"email": to, "code": outbox.code(), "document": {"kind": "pdf", "text": report}}
     status, began = ask(server, "/start", sent | {"keep": False} | changes)
     if status != 200:
         return status, began
@@ -544,6 +547,23 @@ def test_a_mailbox_gets_one_review_a_day_and_the_count_outlives_a_restart(server
         again.shutdown()
 
 
+def test_an_address_that_has_had_its_review_is_told_so_when_it_asks_for_a_code(server, outbox, model, clock):
+    had = "that address has had its review for today: try again tomorrow (UTC)"
+    assert passes(server, outbox, model)[1]["done"] == "passed"
+    box, mailed = server.ledger.box(READER), len(outbox.emails)
+    status, reply = ask(server, "/code", {"email": "Reader+again@example.com"}, {"X-Real-IP": "203.0.113.7"})
+    assert (status, reply) == (429, {"ok": False, "error": had}), "told before a code is mailed, not after it is typed"
+    assert len(outbox.emails) == mailed, "no code is mailed"
+    assert server.ledger.counts["codes"] == {box: 1}, "and none is counted"
+    assert len(server.asked[relay.network("203.0.113.7")]) == 2, "the ask counts for its network, six an hour at most"
+
+    server.codes[box] = ("123456", clock.now + relay.CODE_SECONDS, relay.TRIES)  # a code it still held
+    sent = {"email": READER, "code": "123456", "document": {"kind": "pdf", "text": REPORT}, "keep": False}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (429, had), "a review is still refused at its start"
+    assert ask(server, "/code", {"email": "other@example.com"})[0] == 200, "another address has its code"
+
+
 def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox, model):
     model.script += [says(stop="end_turn")] * 3
     box = server.ledger.box(READER)
@@ -553,7 +573,7 @@ def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox,
     assert (server.ledger.counts["reviews"], server.ledger.counts["given_back"]) == ({box: 1}, {box: 2})
     kept = json.loads(server.ledger.file.read_text(encoding="utf-8"))
     assert kept["given_back"] == {box: 2}, "kept on disk: a restart hands out no more"
-    assert ask(server, "/code", {"email": READER})[0] == 429, "and a mailbox has three codes a day to start with"
+    assert ask(server, "/code", {"email": READER})[0] == 429, "its review is had, and so are its three codes"
 
 
 def test_a_review_the_model_never_answered_is_given_back_whatever_the_day_gave(server, outbox, model):

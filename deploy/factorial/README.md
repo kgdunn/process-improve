@@ -390,7 +390,9 @@ What it takes, and where it stops:
 - The text of a report, at most 200,000 characters. The browser takes it out of the file (Word, PDF, Excel
   or plain text, at most 10 MB) and shows it to the reader first. The file itself stays in the browser, and
   so do its pictures: a scanned report has no text to send, and the page says so.
-- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
+- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries. An address
+  that has had its review is told so when it asks for a code, and is mailed none. So anyone who asks learns
+  whether an address had its review that day; the ask counts for its network, six an hour at most.
 - To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
 - A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
 - All reviews of a day (UTC) stop at `REVIEW_DAILY_DOLLARS`. A running review holds back what it may still
