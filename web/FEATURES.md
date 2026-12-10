@@ -1464,6 +1464,7 @@ takes for it and what the app takes:
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `main_effects_plan` | 1 to 231 factors | Not in the app yet. [Request it](https://factori.al/?request=main_effects_plan). |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |
+| `go_ssd` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=go_ssd). |
 | `latin_hypercube` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=latin_hypercube). |
 | `maximin_lhs` | 1 factor or more | 2 to 8 factors |
 | `uniform` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=uniform). |
