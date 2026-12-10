@@ -667,7 +667,9 @@ those changes.
   and asks no language model; one button runs an example's calculations again in the browser. The page also gives
   the commands that run the reviewer on a computer of your own. Each finished row opens what the model asked
   the tool to compute and what the tool computed, as colored JSON; while the model writes, the status says what it
-  is writing; and a review goes on when its reader leaves the page for another app and comes back.
+  is writing; and a review goes on when its reader leaves the page for another app and comes back. A running
+  review can be stopped; each row says why its calculation is made; a review the checker refuses is corrected by
+  its parts; and a Word, PDF or Excel report is shown with its headings, lists and tables.
 - **A reviewer of documents about designed experiments** (`process_improve.review`, and the `doe-reviewer` skill
   that points Claude at it). An assistant reads a plan, a set of results or a finished analysis, checks the design
   and the analysis with the library's tools, and returns a report with a fixed structure: 13 design questions, each
@@ -711,6 +713,7 @@ those changes.
   intervals, predictions and confirmation test use the weighted fit, and the analyses that work from the runs
   unweighted refuse weights (#801 F3). A new point with a value in the weights column is predicted as a run of
   that weight. The `analyze_experiment` tool takes `weights` too.
+- **Alias-optimal designs can run in blocks** (#1653). `generate_design(..., design_type="alias_optimal", n_blocks=...)` was refused; it now chooses the runs with the block effects in the model, exchanging a run within its block or trading the blocks of two runs. `metadata["alias_sum_of_squares"]` and `metadata["d_efficiency_relative_to_d_optimal"]` are for the model's terms adjusted for the blocks, so a left-out term aliased with the blocks counts for nothing. With `fixed_runs`, those runs are the first block. With `n_replicates` above 1, the design is split into blocks after it is chosen, and the two measures are those of one replicate without blocks. `alias_measures` takes `n_counted`, the rows of the alias matrix that count.
 - `generate_design(..., design_type="alias_optimal", fixed_runs=...)` keeps runs already made, as the design's first
   rows, and chooses the others to alias the left-out terms least. The D-efficiency floor is a fraction of the D-optimal
   design that holds the same fixed runs. Before, `fixed_runs` was refused for this design type.
@@ -720,6 +723,10 @@ those changes.
   star block measures (Box and Draper, Section 13.8). A contrast far from zero, against its standard error, says that
   a second-order model misses part of the surface, a lack of fit that the usual lack-of-fit test cannot see when the
   blocks carry the center runs.
+- `move_doehlert` and `add_doehlert_factor` record the factors of the design they return in
+  `metadata["factors"]`, with the moved ranges, so a second move or an added factor starts from the
+  design just made. `add_doehlert_factor(..., earlier_center_points=)` says how many center runs the
+  earlier design made; the new design's center runs beyond those are new runs (#1373).
 - `choice_mixed_logit` takes `interactions` and `opt_out`, as `choice_analysis` does, and `correlated=True` fits a full covariance of the part-worths over the respondents, so the fit no longer depends on which level of a categorical attribute is listed last. It returns that covariance as `spread_covariance`.
 - **`orthogonal_mixture_blocks(..., common_run="search")` searches for the common run** (#973 M7). Box and Draper take the centroid as the run common to both blocks. For four components a pure component gives a |X'X| about 10% larger (1.35895e-6 against 1.23976e-6), with the levels searched again to (0, 0, 0.27639, 0.72361). Without `levels`, it takes the best of the centroid and the pure components as the common run, with the levels searched for each. With `levels` given, it searches for the common run alone. The default is unchanged.
 - A design whose mixture components are grouped into major components (a crossed mixture-of-mixtures
@@ -746,6 +753,17 @@ those changes.
   that holds one keeps its settings for all its runs. A candidate set and blocks are still refused with two
   kinds of plot.
 - Factorial: a study's procedure (how each run is made) goes into its workbook, on a sheet of its own beside the run sheet, and is read back when the workbook is uploaded (#1544).
+- **A review of a table of runs by fixed rules, with no language model** (`process_improve.review.rules`, and
+  "Your runs" on [Second opinion](https://factori.al/review/)). The rules ask the tools the same questions of every
+  table: balance, aliasing, degrees of freedom, power, whether the order of the runs follows a factor, curvature,
+  lack of fit, the residuals, and a run far out of line, which is fitted again without that run. The review is
+  written from the answers, says that fixed rules wrote it, and passes the same checker as a review an assistant
+  writes; the checks that need a reader are marked as not checked. A report on the same runs is optional: each
+  effect and coefficient it prints, in a table or a sentence, is compared with what the tools compute.
+  `python -m process_improve.review rules TABLE REVIEW TRACE [DOCUMENT]` runs it from a shell. On the page, a
+  reader pastes the table or chooses a .csv or .xlsx file and corrects what the page guessed each column to be;
+  every calculation runs in the browser, and the table is sent nowhere. The site counts that a review was made
+  (the "Rules" column of `factorial-usage`), from one request that holds nothing of the table.
 
 ### Changed
 
@@ -834,6 +852,14 @@ those changes.
   them, have equally good sets of blocks, and another may now be chosen: their blocks and block generators
   change (a 2^4 in 4 blocks is now blocked on ABD and ACD, not ABC and ABD). How many words of each length
   they confound does not change, or falls.
+- `move_doehlert` refuses a move that takes a factor used only from some amount up (`min_when_used`) off
+  zero, as such a factor's range starts at 0; it used to return a design with that factor's range moved (#1373).
+- `design_type="main_effects_plan"` searches faster where a factor uses its levels equally often: thirty
+  3-level factors in 99 runs take 19 s, against 32 s, and one 3-level and five 2-level factors in 12 runs 1.3 s,
+  against 1.55 s. `least_chi_square` no longer adds one unit at a time: a million runs took 5.8 s before and now
+  take under a millisecond. A design whose run count is a multiple of every level count is the same for the same
+  `random_state`; another can differ run for run, as rounding breaks a tie between two equally good interchanges
+  differently, and in each of the 456 designs compared the total chi-square was the same.
 - A `"maximin"` space-filling design on the plain factor box, and the runs `add_runs_space_filling` adds
   there with `method="maximin"`, are no longer held to the points of the sample they are chosen from: a
   bounded continuous search follows the exchanges and keeps the result when it raises the smallest
