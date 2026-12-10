@@ -210,18 +210,30 @@ def create_server() -> MCPServer:
     )
 
 
-#: The most of a refused request's body the server reads before it answers 401.
-_REFUSED_BODY_LIMIT = 16 * 2**20
+#: The most of a refused request's body the server reads before it answers 401: the MCP SDK's own limit
+#: for a request it serves (``mcp.server.transport_security``), so reading more would help no caller.
+_REFUSED_BODY_LIMIT = 4 * 2**20
 
 
-async def _discarded(receive: Receive) -> None:
-    """Read and drop a request's body, up to :data:`_REFUSED_BODY_LIMIT` bytes.
+async def _discarded(scope: Scope, receive: Receive) -> None:
+    """Read and drop a refused request's body, up to :data:`_REFUSED_BODY_LIMIT` bytes and one message more.
 
     A server that closes a connection with part of the request still unread resets it, and the
-    caller then sees the reset in place of the answer: on Windows even for a small request, and
-    everywhere for one of a megabyte or more. A body past the limit is left, and its caller sees
-    the reset, so that a caller without the key cannot make the server read without end.
+    caller can then see the reset in place of the answer: on Windows even for a small request, on
+    Linux most often for one of a few megabytes. A caller that sends ``Expect: 100-continue`` holds
+    its body until the server's first read asks for it, so the server does not read: the 401 goes at
+    once and no body is sent. The 401 closes the connection, so a body past the limit is not read on
+    and a caller without the key cannot make the server read without end.
+
+    Parameters
+    ----------
+    scope : Scope
+        The request's ASGI scope.
+    receive : Receive
+        The request's ASGI receive channel.
     """
+    if dict(scope["headers"]).get(b"expect", b"").lower() == b"100-continue":
+        return
     read = 0
     while read <= _REFUSED_BODY_LIMIT:
         message = await receive()
@@ -256,8 +268,9 @@ class _KeyRequired:
         if scope["type"] == "http" and not self._carried(scope):
             from starlette.responses import Response  # noqa: PLC0415 - the web stack loads with the HTTP transport only
 
-            await _discarded(receive)
-            await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
+            await _discarded(scope, receive)
+            refused = Response(status_code=401, headers={"WWW-Authenticate": "Bearer", "Connection": "close"})
+            await refused(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
