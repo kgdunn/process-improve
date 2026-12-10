@@ -471,7 +471,8 @@ def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a
         "Do the conclusions follow?",
     ]
     assert happens.locator("li").all_inner_texts() == [
-        "The reviewer skill of process-improve, run by a language model, reads the report.",
+        "The reviewer skill of process-improve reads the report.",
+        "A language model runs the skill, not a person.",
         "Open-source tools do every calculation.",
         "You can watch each one run.",
         "The tools and the check run in your web browser.",
