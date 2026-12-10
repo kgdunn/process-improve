@@ -1186,10 +1186,13 @@ def _least_aliased_digits(
     6-level column as a 2-level and a 3-level column. For each set of such columns so split, the factors take the
     least aliased columns of :func:`_least_aliased_columns`, the digits among them, and the result wins when its
     ``A3``, then ``A4``, is less than that of ``placed``: one two-level and three three-level factors in the L18
-    then alias their main effects with a third as much of the two-factor interactions.
+    then alias their main effects with about a quarter as much of the two-factor interactions (``A4`` rises, as
+    ``A3`` comes first).
     """
-    best, best_key = placed, None if placed is None else _aliasing_key(array, placed, needed)
     split = [c for c in range(array.shape[1]) if len(_prime_power_digits(int(array[:, c].max()) + 1)) > 1]
+    if not split:  # every column is of a prime power, as in all but the L18
+        return placed
+    best, best_key = placed, None if placed is None else _aliasing_key(array, placed, needed)
     for size in range(1, len(split) + 1):
         for columns in itertools.combinations(split, size):
             kept = [c for c in range(array.shape[1]) if c not in columns]
@@ -1295,8 +1298,12 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
     column carries a 3-level factor), in order; the other columns are left unused. When that
     leaves a factor without a column, a column whose level count is a product of two factors'
     counts carries both, as a digit each of its level: the 6-level column of ``L18(6^1 3^6)`` is the 2-level and 3-level
-    columns of Taguchi's L18 for one 2-level and seven 3-level factors. The chosen columns are
-    checked to be balanced in every pair (strength 2) before use. No center points are added.
+    columns of Taguchi's L18 for one 2-level and seven 3-level factors. Whichever columns these give,
+    the least aliased columns with the 6-level column split into its 2-level and 3-level digits take
+    their place when they alias less (:func:`_least_aliased_digits`): one 2-level and three 3-level
+    factors in the L18 then take the 6-level column's 2-level digit and columns 1, 4 and 5, not
+    columns 0 to 3. The chosen columns are checked to be balanced in every pair (strength 2) before
+    use. No center points are added.
 
     Parameters
     ----------
@@ -1326,8 +1333,8 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
         array = stored_array(name)
         free = _column_levels(array)
         # The least aliased columns of the factors' level counts; else a column to each factor in order;
-        # only when that fails, a column shared by two factors. The 6-level column of the L18 split into its
-        # digits takes their place when it aliases less.
+        # only when that fails, a column shared by two factors. Then the columns least aliased with the
+        # L18's 6-level column split into its 2-level and 3-level digits replace these if they alias less.
         placed = _least_aliased_digits(
             array,
             needed,

@@ -1139,20 +1139,33 @@ class TestTaguchiArrayAndColumns:
         result = generate_design(factors, design_type="taguchi", orthogonal_array="L18")
         assert result.metadata["columns"] == [0, 1, 2, 3, 4, 5, 6, 0]
 
-    def test_a_two_level_factor_in_a_six_level_column_takes_the_least_aliased_columns(self) -> None:
-        """L18: the six-level column's two-level digit, and the three-level columns least aliased with it (#1594).
+    @pytest.mark.parametrize(
+        ("n_three", "columns"),
+        [(2, None), (3, [0, 1, 4, 5]), (4, [0, 1, 4, 5, 0]), (5, None)],
+    )
+    def test_a_two_level_factor_in_a_six_level_column_takes_the_least_aliased_columns(
+        self, n_three: int, columns: list[int] | None
+    ) -> None:
+        """L18: the six-level column split into its digits, and the least aliased columns of that view (#1594).
 
-        The least is over every choice from the split view: the two digits of the six-level column, then the
-        three-level columns. Taken in order, the columns alias a main effect with a two-factor interaction more.
+        The least is over either two-level digit of the six-level column (``l % 2`` or ``l // 3``), each with every
+        choice of the three-level columns and the column's three-level digit, ``l % 3``.
         """
-        result = generate_design(self._mixed({2: 1, 3: 3}), design_type="taguchi", orthogonal_array="L18")
+        result = generate_design(self._mixed({2: 1, 3: n_three}), design_type="taguchi", orthogonal_array="L18")
         stored = orthogonal_array("L18(6^1 3^6)")
-        view = np.column_stack([stored[:, 0] // 3, stored[:, 0] % 3, stored[:, 1:]])
-        least = min(_word_length_pattern(view[:, [0, *c]]) for c in itertools.combinations(range(1, 8), 3))
+        three = np.column_stack([stored[:, 0] % 3, stored[:, 1:]])
+        least = min(
+            _word_length_pattern(np.column_stack([two, three[:, list(c)]]))
+            for two in (stored[:, 0] % 2, stored[:, 0] // 3)
+            for c in itertools.combinations(range(7), n_three)
+        )
         chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float))
-        assert chosen == least == (0.5, 1.5)
-        assert _word_length_pattern(view[:, [0, 2, 3, 4]])[0] == 1.833333333  # in order
-        assert result.metadata["columns"] == [0, 1, 4, 5]
+        assert chosen == least
+        in_order = np.column_stack([stored[:, 0] % 2, stored[:, 1 : n_three + 1]])
+        assert chosen <= _word_length_pattern(in_order)
+        if n_three == 3:  # in order, a main effect is aliased with an interaction more than three times as much
+            assert (chosen, _word_length_pattern(in_order)[0]) == ((0.5, 1.5), 1.833333333)
+        assert columns is None or result.metadata["columns"] == columns
 
     @pytest.mark.parametrize(
         ("design_type", "array", "message"),
