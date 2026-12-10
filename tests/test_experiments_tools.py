@@ -690,6 +690,64 @@ class TestOptimizeResponses:
         assert path["legs"][0]["end"]["actual"] == pytest.approx({"T": 130.0, "D": 42.0})
         assert all(3 * step["actual"]["T"] + 5 * step["actual"]["D"] <= 600 + 1e-9 for step in path["steps"])
 
+    @staticmethod
+    def _path_call(**extra: object) -> dict:
+        """Climb 2T + D in a region whose center, 3*125 + 5*40 = 575, breaks 3*T + 5*D <= 560."""
+        return execute_tool_call(
+            "optimize_responses",
+            {
+                "fitted_models": [
+                    {
+                        "factor_names": ["T", "D"],
+                        "coefficients": [{"term": "T", "coefficient": 2.0}, {"term": "D", "coefficient": 1.0}],
+                        "response_name": "y",
+                    }
+                ],
+                "method": "steepest_ascent",
+                "n_steps": 4,
+                "region": {
+                    "factors": [{"name": "T", "low": 100, "high": 150}, {"name": "D", "low": 20, "high": 60}],
+                    "constraints": ["3*T + 5*D <= 560"],
+                },
+                **extra,
+            },
+        )
+
+    def test_steepest_ascent_starts_at_the_base_when_the_center_breaks_a_limit(self) -> None:
+        """#798: the path from the center is refused; from a base inside the limit it runs, and meets it."""
+        assert self._path_call()["error"].startswith("The base of the path breaks the limit '3*T + 5*D <= 560'")
+        assert self._path_call(base={"T": 0.5})["error"].startswith("The base of the path breaks the limit")
+        path = self._path_call(base={"T": -0.5})["steepest_path"]
+        assert path["steps"][0]["actual"] == pytest.approx({"T": 112.5, "D": 40.0})
+        assert path["legs"][0]["meets"] == ["3*T + 5*D <= 560"]
+        assert all(3 * step["actual"]["T"] + 5 * step["actual"]["D"] <= 560 + 1e-9 for step in path["steps"])
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"base": {"X": 0.5}},
+            {"base": {"T": float("nan")}},
+            {"base": {"T": float("inf")}},
+            {"base": {"T": -0.5}, "method": "stationary_point"},
+        ],
+        ids=["a factor the model lacks", "nan", "infinite", "another method"],
+    )
+    def test_a_base_the_path_cannot_start_from_is_refused_by_the_schema(self, extra: dict) -> None:
+        with pytest.raises(ToolInputInvalidError):
+            self._path_call(**extra)
+
+    def test_a_base_for_a_model_without_factor_names_leaves_the_refusal_to_the_model(self) -> None:
+        """The schema cannot check a base against names the model lacks; optimize_responses says they are missing."""
+        result = execute_tool_call(
+            "optimize_responses",
+            {
+                "fitted_models": [{"coefficients": [{"term": "T", "coefficient": 2.0}], "response_name": "y"}],
+                "method": "steepest_ascent",
+                "base": {"T": 0.5},
+            },
+        )
+        assert "factor_names" in result["error"]
+
     def test_stationary_point_quadratic(self) -> None:
         """Stationary-point optimization on a small quadratic model."""
         result = execute_tool_call(
