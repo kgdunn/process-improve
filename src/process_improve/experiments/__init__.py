@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
     from process_improve.experiments.functional import FunctionalFit, analyze_functional_experiment
     from process_improve.experiments.gaussian_process import GaussianProcessFit, fit_gaussian_process
+    from process_improve.experiments.go_ssd import GoSsdResult, analyze_go_ssd
     from process_improve.experiments.incomplete_blocks import balanced_incomplete_block_design, bibd_analysis
     from process_improve.experiments.knowledge import doe_knowledge
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
@@ -183,6 +184,7 @@ _WHERE = {
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
+    "go_ssd": ("analyze_go_ssd", "GoSsdResult"),
     "incomplete_blocks": ("balanced_incomplete_block_design", "bibd_analysis"),
     "knowledge": ("doe_knowledge",),
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
@@ -297,6 +299,7 @@ __all__ = [
     "Factor",
     "FunctionalFit",
     "GaussianProcessFit",
+    "GoSsdResult",
     "Model",
     "MomentAberrationResult",
     "NoSteepestDirectionError",
@@ -319,6 +322,7 @@ __all__ = [
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
+    "analyze_go_ssd",
     "analyze_life_test",
     "analyze_omars",
     "augment_design",

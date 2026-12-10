@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.linalg import hadamard
 
-from process_improve.experiments import Factor, generate_design
+from process_improve.experiments import Factor, analyze_go_ssd, generate_design
 from process_improve.experiments.designs_supersaturated import dispatch_go_ssd, go_ssd_size
 
 #: The H and T of Jones et al. (2020), p. 404: X = H (x) T is their Table 1, a 12 x 16 GO-SSD.
@@ -142,3 +144,140 @@ def test_generate_design_makes_it_and_refuses_n_groups_elsewhere():
         generate_design(_factors(12), design_type="plackett_burman", n_groups=4)
     with pytest.raises(ValueError, match="22 runs for 12 factors in 4 groups"):
         generate_design(_factors(12), design_type="go_ssd", budget=22, n_groups=4)
+
+
+# --- The two-stage analysis (Section 4.1) -----------------------------------------------------------------------------
+
+#: The effects of Jones et al. (2020), Table 8, on Table 1's columns in Table 5's factor order: A, B, E, I, J.
+PAPER_EFFECTS = {"X1": 0.642, "X2": 0.346, "X5": 1.238, "X9": 0.687, "X10": 0.348}
+
+
+def _table_1(effects: dict[str, float], noise: float, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
+    """Return the 12-run GO-SSD of Table 1 and a response with these effects plus normal noise."""
+    design, _ = dispatch_go_ssd(_factors(12))
+    frame = pd.DataFrame(design, columns=[f"X{i + 1}" for i in range(12)])
+    beta = np.array([effects.get(name, 0.0) for name in frame.columns])
+    return frame, 3.0 + design @ beta + np.random.default_rng(seed).normal(scale=noise, size=12)
+
+
+def test_error_and_group_tests_are_the_projections_of_equations_3_and_4():
+    """s_e^2 is the response's projection on the fake factors' columns, over their rank less one; F_i is SS_i / 3."""
+    frame, y = _table_1(PAPER_EFFECTS, noise=0.3, seed=3)
+    full = np.kron(PAPER_H, PAPER_T).astype(float)
+
+    def projected_sum_sq(columns: np.ndarray) -> float:
+        fitted = columns @ np.linalg.lstsq(columns, y, rcond=None)[0]
+        return float(fitted @ fitted)
+
+    error_mean_sq = (projected_sum_sq(full[:, :4]) - 12 * y.mean() ** 2) / 2
+    result = analyze_go_ssd(frame, y)
+    assert result.initial_error_df == 2
+    assert result.initial_rmse == pytest.approx(np.sqrt(error_mean_sq))
+    for g, test in enumerate(result.group_tests, start=1):
+        assert test["df"] == 3
+        assert test["sum_sq"] == pytest.approx(projected_sum_sq(full[:, 4 * g : 4 * g + 4]))
+        assert test["f_value"] == pytest.approx(test["sum_sq"] / 3 / error_mean_sq)
+
+
+def test_the_effects_of_section_6_are_found_in_every_group_with_six_error_df():
+    """Every group active; the combined model leaves 12 - 6 = 6 df, and SE(A) / SE(E) = sqrt(9/8), as in Table 8.
+
+    Table 8 prints 0.071 and 0.067: A shares group 2 with B (correlation 1/3); E is alone in group 3.
+    """
+    frame, y = _table_1(PAPER_EFFECTS, noise=0.1, seed=1)
+    result = analyze_go_ssd(frame, y, groups=dispatch_go_ssd(_factors(12))[1]["factor_groups"])
+    assert result.success
+    assert result.active_groups == ["group 2", "group 3", "group 4"]
+    assert result.active_main_effects == ["X1", "X2", "X5", "X9", "X10"]
+    assert result.unresolved_groups == []
+    assert result.updated_error_df == 6
+    terms = {row["term"]: row for row in result.coefficients}
+    assert list(terms) == ["Intercept", "X1", "X2", "X5", "X9", "X10"]
+    assert terms["X1"]["std_error"] / terms["X5"]["std_error"] == pytest.approx(np.sqrt(9 / 8))
+    assert terms["X5"]["std_error"] == pytest.approx(result.updated_rmse / np.sqrt(12))
+    for name, effect in PAPER_EFFECTS.items():
+        assert terms[name]["coefficient"] == pytest.approx(effect, abs=0.1)
+
+
+def test_no_active_group_pools_every_group_into_the_error():
+    frame, y = _table_1({}, noise=1.0, seed=2)
+    result = analyze_go_ssd(frame, y)
+    assert result.success
+    assert result.active_groups == []
+    assert result.active_main_effects == []
+    assert [entry["source"] for entry in result.details["pooled"]] == ["group 3", "group 4", "group 2"]
+    assert result.updated_error_df == 2 + 3 * 3
+    assert [row["term"] for row in result.coefficients] == ["Intercept"]
+    assert result.coefficients[0]["coefficient"] == pytest.approx(y.mean())
+
+
+def test_three_active_factors_in_a_group_of_rank_three_leave_it_unresolved():
+    """X1 + X4 = X2 + X3 in group 2, so no two of its factors fit 2 X1 + 1.5 X2 - X3: follow-up runs are needed."""
+    frame, y = _table_1({"X1": 2.0, "X2": 1.5, "X3": -1.0}, noise=0.1, seed=1)
+    result = analyze_go_ssd(frame, y)
+    assert result.active_groups == ["group 2"]
+    assert result.unresolved_groups == ["group 2"]
+    steps = result.details["selection"]["group 2"]
+    assert [step["size"] for step in steps] == [1, 2]
+    assert all(step["p_value"] < 0.05 for step in steps)
+    assert len(result.active_main_effects) == 2, "the best model of w - 1 = 2 factors is kept"
+    assert result.updated_error_df == 2 + 3 + 3, "the unresolved group's residual is not pooled"
+
+
+def test_a_group_with_as_many_factors_as_its_rank_resolves_them_all():
+    """Seven factors in 12 runs: group 2 holds three factors of rank 3, so all three can be active."""
+    design, meta = dispatch_go_ssd(_factors(7), budget=12)
+    frame = pd.DataFrame(design, columns=[f"X{i + 1}" for i in range(7)])
+    y = design @ np.array([1.0, -0.8, 0.6, 0, 0, 0.7, 0]) + np.random.default_rng(1).normal(scale=0.1, size=12)
+    result = analyze_go_ssd(frame, y)
+    assert list(result.groups.values()) == meta["factor_groups"], "the groups are found from the design"
+    assert result.initial_error_df == meta["error_df"] == 4
+    assert result.active_main_effects == ["X1", "X2", "X3", "X6"]
+    assert result.unresolved_groups == []
+    assert result.updated_error_df == 4 + 2 + 1
+
+
+def test_the_analysis_says_why_it_cannot_estimate_the_error():
+    frame, _ = _table_1({}, noise=0, seed=0)
+    exact = analyze_go_ssd(frame, frame.to_numpy() @ np.arange(12.0))
+    assert not exact.success
+    assert "fit the response exactly" in exact.details["reason"]
+    saturated = pd.DataFrame(hadamard(8)[:, 1:], columns=[f"X{i}" for i in range(1, 8)])
+    none_left = analyze_go_ssd(saturated, np.arange(8.0))
+    assert not none_left.success
+    assert "no degrees of freedom for error" in none_left.details["reason"]
+    assert none_left.coefficients == []
+
+
+def test_groups_that_are_not_orthogonal_are_warned_about():
+    frame, y = _table_1(PAPER_EFFECTS, noise=0.1, seed=1)
+    mixed = [["X1", "X5", "X6", "X7"], ["X2", "X3", "X4", "X8"], [f"X{i}" for i in range(9, 13)]]
+    with pytest.warns(RuntimeWarning, match="not orthogonal"):
+        result = analyze_go_ssd(frame, y, groups=mixed)
+    assert result.details["design_structure"] == {"groups_orthogonal": False}
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"alpha": 0}, "alpha must lie strictly between 0 and 1"),
+        ({"alpha": 1.0}, "alpha must lie strictly between 0 and 1"),
+        ({"response": np.arange(11.0)}, "12 rows but response has 11 values"),
+        ({"response": np.r_[np.nan, np.arange(11.0)]}, "missing or infinite"),
+        ({"groups": [["X1"], [f"X{i}" for i in range(2, 12)]]}, "each factor of design_matrix once"),
+        ({"groups": [["X1", "X1"], [f"X{i}" for i in range(2, 13)]]}, "each factor of design_matrix once"),
+        ({"groups": [[], [f"X{i}" for i in range(1, 13)]]}, "non-empty groups"),
+    ],
+)
+def test_inputs_that_cannot_be_analysed_are_refused(change: dict, message: str):
+    frame, y = _table_1({}, noise=1.0, seed=0)
+    arguments = {"response": y, **change}
+    with pytest.raises(ValueError, match=message):
+        analyze_go_ssd(frame, **arguments)
+
+
+def test_a_factor_at_other_than_two_levels_is_refused():
+    frame, y = _table_1({}, noise=1.0, seed=0)
+    frame.loc[0, "X3"] = 0
+    with pytest.raises(ValueError, match=r"two levels; these have another number: \{'X3': 3\}"):
+        analyze_go_ssd(frame, y)
