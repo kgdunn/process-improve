@@ -63,8 +63,12 @@ a changed data file or document affects the code that names it. A change to
 everything. The analysis is static and cannot see every import-time side
 effect, so CI uses it only where a full run backs it up: on a pull request, the
 `test` and `test-free-threaded` rows run the affected tests, and the `coverage`
-job runs the whole suite. A push to `main` and the nightly run test everything
-on every row. Each job is split into duration-balanced shards: two for each
+job runs the whole suite. A pull request that changes only files under `web/`,
+`tests/web/`, `docs/` or `changelog.d/` cannot change what the library does on
+another Python or platform: its affected tests run once, in the ubuntu rows of
+the newest Python, and the other `test` rows, `test-free-threaded` and
+`coverage` skip their steps (`.github/actions/reaches-library`). A push to
+`main` and the nightly run test everything on every row. Each job is split into duration-balanced shards: two for each
 `test` and `test-free-threaded` row, four for the `coverage` job. The 3.12 `test` row
 runs under `python -O` (`PYTHONOPTIMIZE=1`), to catch validation that an
 `assert` would lose:
@@ -205,14 +209,15 @@ The no-install app in `web/` runs the package in the reader's browser, through
 file of the app changes. `web/bootstrap.py` counts towards coverage, so the patch gate
 applies to it.
 
-CI's `web-app-webkit` job runs the browser tests of the forms, the run sheet and the layout
-again in WebKit, Safari's engine, and `CI passed` needs it: a fault only Safari shows (a press
+CI's `web-app-webkit` job runs the browser tests of the forms, the run sheet, the layout and
+the review page again in WebKit, Safari's engine, and `CI passed` needs it: a fault only Safari shows (a press
 it sends nowhere when the page changes under it) is then caught before it ships. To run a
 test there yourself, install it once with
 `uv run --with playwright==1.64.1 playwright install --with-deps webkit` and set
 `PI_BROWSER=webkit`. A test that opens a tab, writes to the clipboard or draws a finger's
 gesture stays out of that job's list: Playwright's WebKit refuses the first two and emulates
-the third differently. A new test file of a form or of the layout joins the list in
+the third differently. Where a file holds one such test, the job leaves that test out by name
+(`--deselect`), as it does for the review page's. A new test file of a form or of the layout joins the list in
 `.github/workflows/run-tests.yml` once it passes there.
 
 Three slower tiers run only when asked for, since they need a browser, Pyodide, or both.
@@ -385,6 +390,8 @@ The page is read on a phone first, so each screen carries one idea that a reader
   line the class `todo`, or the status line the state `"todo"`, which says it in ochre beside the ochre
   diamond, and give its box `aria-invalid`, which has an ochre edge. Keep red (the class `error`) for what
   went wrong: an analysis that could not run, Python that could not start, a report that did not go.
+  The rows of the review page's calculations are shaded the same way, and green once done: there ochre
+  says a calculation is running.
   `tests/web/page/test_red_is_for_failures.py` counts each line that sets red, so a new one fails until its
   author has chosen.
 

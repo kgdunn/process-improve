@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.designs import generate_design
     from process_improve.experiments.designs_constrained import rename_factors
+    from process_improve.experiments.designs_cost_aware import cost_aware_design
     from process_improve.experiments.designs_doehlert import add_doehlert_factor, move_doehlert
     from process_improve.experiments.designs_factorial import full_factorial
     from process_improve.experiments.designs_life_test import accelerated_life_test_plan, evaluate_life_test_plan
@@ -112,6 +113,7 @@ if TYPE_CHECKING:
         NoSteepestDirectionError,
         locate_on_path,
         next_design,
+        steepest_ascent_cone,
         steepest_path,
     )
     from process_improve.experiments.simulate import simulate_design_performance
@@ -126,6 +128,7 @@ if TYPE_CHECKING:
         supplement,
     )
     from process_improve.experiments.surface_checks import (
+        curvature_contrast,
         fit_canonical_form,
         pooled_pure_error,
         stationary_point_region,
@@ -151,6 +154,7 @@ _WHERE = {
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
+    "designs_cost_aware": ("cost_aware_design",),
     "designs_factorial": ("full_factorial",),
     "designs_life_test": ("accelerated_life_test_plan", "evaluate_life_test_plan"),
     "designs_nonlinear": ("fit_nonlinear", "nonlinear_design"),
@@ -208,12 +212,24 @@ _WHERE = {
     "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
-    "sequential": ("locate_on_path", "next_design", "NoSteepestDirectionError", "steepest_path"),
+    "sequential": (
+        "locate_on_path",
+        "next_design",
+        "NoSteepestDirectionError",
+        "steepest_ascent_cone",
+        "steepest_path",
+    ),
     "simulate": ("simulate_design_performance",),
     "simulations": ("grocery", "manufacture", "popcorn"),
     "strategy": ("recommend_strategy",),
     "structures": ("c", "Column", "expand_grid", "Expt", "gather", "supplement"),
-    "surface_checks": ("fit_canonical_form", "pooled_pure_error", "stationary_point_region", "third_order_contrasts"),
+    "surface_checks": (
+        "curvature_contrast",
+        "fit_canonical_form",
+        "pooled_pure_error",
+        "stationary_point_region",
+        "third_order_contrasts",
+    ),
     "three_level_components": ("interaction_components",),
     "trade_off": ("get_trade_off_table_entry", "trade_off_table", "TradeOffTableEntry"),
     "true_process": ("TrueProcess",),
@@ -308,9 +324,11 @@ __all__ = [
     "compare_models",
     "compare_to_values",
     "constraint_through_cuts",
+    "cost_aware_design",
     "cost_aware_run_order",
     "covering_array",
     "cross_arrays",
+    "curvature_contrast",
     "defining_relation",
     "definitive_screening_runs",
     "doe_knowledge",
@@ -379,6 +397,7 @@ __all__ = [
     "simulate_design_performance",
     "split_split_plot_design",
     "stationary_point_region",
+    "steepest_ascent_cone",
     "steepest_path",
     "strip_plot_design",
     "suggest_next_runs",

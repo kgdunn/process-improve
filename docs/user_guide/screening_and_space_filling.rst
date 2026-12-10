@@ -5,7 +5,8 @@ Two families sit at opposite ends of the run budget. A supersaturated design scr
 more factors than it has runs; a space-filling design spends its runs on covering the
 region evenly, with no model in mind. Between them, a main-effects plan
 gives each main effect of factors with different numbers of levels its own estimate,
-in as few runs as that takes.
+in as few runs as that takes, and a mixture screening design finds the few components
+of a blend that matter.
 
 Supersaturated designs: more factors than runs
 ----------------------------------------------
@@ -157,6 +158,51 @@ columns of any design, and the bound for any set of level counts.
   factors in 256. Two-level factors in one run fewer than a multiple of 4 take a Hadamard
   design less one run, which reaches the bound.
 
+Screening the components of a mixture
+-------------------------------------
+
+The components of a blend cannot be screened with a two-level design, as their
+proportions sum to 1. ``design_type="mixture_screening"`` gives the simplex screening
+design of Snee and Marquardt (1976): for ``q`` components, the ``q`` pure blends, the
+``q`` axial check blends midway between the centroid and each pure blend, the overall
+centroid, and the ``q`` end-effect blends, each leaving one component out. That is
+``3q + 1`` runs, enough to fit the linear Scheffé model with ``2q + 1`` degrees of
+freedom to spare.
+
+A component's effect is read along its Cox direction, the line through the centroid on
+which the other components keep equal proportions. It is the change in the fitted
+response from the blend that leaves the component out to the pure component (under lower
+bounds, over the part of that line inside the region, which ``effect_range`` gives), and
+``analysis_type="effects"`` gives it with its standard error:
+
+.. code-block:: python
+
+   import numpy as np
+   import pandas as pd
+
+   from process_improve.experiments import analyze_experiment
+
+   names = ["resin", "filler", "pigment", "solvent", "binder", "additive"]
+   blend = [Factor(name=name, type="mixture") for name in names]
+   screen = generate_design(blend, design_type="mixture_screening", random_state=1)
+   print(screen.n_runs)  # 19
+
+   runs = screen.design_actual[names]
+   hardness = runs.to_numpy() @ [12, 8, 8, 8, 4, 8] + np.random.default_rng(2).normal(0, 0.5, len(runs))
+   found = analyze_experiment(
+       runs, pd.Series(hardness, name="hardness"), model="scheffe_linear", analysis_type="effects"
+   )
+   print({name: round(effect, 1) for name, effect in found["effects"].items()})
+   # {'resin': 5.0, 'filler': 0.3, 'pigment': -0.6, 'solvent': 0.5, 'binder': -5.3, 'additive': 0.0}
+   print(round(found["effect_std_errors"]["resin"], 2))  # 0.45
+
+The resin and the binder stand out; their true effects are 4.8 and -4.8. With lower
+bounds on the components the region is a smaller simplex, and the design is built in
+L-pseudocomponents. An upper bound that cuts that simplex, a ``min_when_used`` or
+constraints are refused, with the reason: ``design_type="mixture"`` builds a design
+inside such a region. From four components on, the screening design cannot estimate
+every blending term of a pair.
+
 Space-filling designs: no model assumed
 ---------------------------------------
 
@@ -196,8 +242,8 @@ sets the number of runs; the default is ``10 * k``.
      - 0.40
      - 0.0039
    * - ``maximin``
-     - 1.00
-     - 0.1025
+     - 1.07
+     - 0.0790
    * - ``audze_eglais``
      - 1.00
      - 0.1636
@@ -210,7 +256,7 @@ sets the number of runs; the default is ``10 * k``.
 
 The two columns measure different things. A maximin design keeps runs as far apart as
 possible, which pushes them to the faces and corners of the region; in 8 or more factors
-every run of a ``"maximin"`` design sits on the levels -1, 0 and +1, so runs coincide
+most runs of a ``"maximin"`` design sit on the levels -1, 0 and +1, so runs coincide
 when projected onto a few factors. A uniform design matches the fraction of runs in
 every sub-box to that sub-box's volume. The discrepancy column is Hickernell's squared
 centered L2 discrepancy, ``CD^2``, the value ``scipy.stats.qmc.discrepancy`` returns and
@@ -224,7 +270,7 @@ design of least potential energy: the sum over the pairs of runs of
 1977). ``"maximin"`` looks only at the closest pair, so many arrangements tie and the runs
 away from that pair are placed loosely. The energy counts every pair, so each run is
 placed against all the others: nine runs in two factors are the 3 by 3 grid, and the
-twenty runs in the table have an energy of 60.9 against 69.4 for the maximin design. Like
+twenty runs in the table have an energy of 60.9 against 71.1 for the maximin design. Like
 ``"maximin"`` it puts runs on the faces and corners. ``metadata["potential_energy"]``
 reports the energy.
 
@@ -342,7 +388,7 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
    * - ``latin_hypercube``
      - 0.131
    * - ``maximin``
-     - 0.198
+     - 0.186
    * - ``maximum_entropy``
      - 0.269
    * - ``audze_eglais``
@@ -374,8 +420,9 @@ Mitchell and Wynn, 1989). The average is the square of the ``std_error`` that
   their correlation matrix is under ``1e-5``), and the message says to give a larger
   ``theta``. Ten runs in one factor at the default are refused for the same reason. A
   ``theta`` at which no two runs are correlated is refused too.
-* **The plain box only.** A constrained region and mixture components are refused: the
-  average over the box has a closed form, which the search relies on.
+* **The plain box only.** A constrained region, mixture components and a factor with a
+  ``min_when_used`` are refused: the average over the box has a closed form, which the
+  search relies on.
 
 The search moves the runs by a bounded continuous method, with the exact criterion and its
 gradient, from up to 8 Latin hypercubes, fewer for a large design. In the tests every seed
@@ -401,15 +448,16 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
   a mixture, through a map that keeps uniform points uniform) and skip its infeasible
   points.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
-  boundary points, by a farthest-point build followed by exchanges.
+  boundary points, by a farthest-point build followed by exchanges. On the plain box a
+  bounded continuous search then moves them off the sample's points.
 * ``"audze_eglais"`` chooses them from the same sample, by exchanges that lower the
   energy. Six blends of three components are the pure components and the 50:50 blends.
 * ``"maximum_entropy"`` chooses them from the same sample, by exchanges that raise the
   determinant. For a mixture, ``theta`` is per proportion squared.
 
-The Latin hypercube types refuse a constrained or mixture region: their guarantee is
-about each factor's range, which a constraint cuts into pieces of unequal length.
-``"imse"`` refuses one too.
+The Latin hypercube types refuse a constrained or mixture region, and a factor with a
+``min_when_used``: their guarantee is about each factor's range, which a constraint or a
+gap cuts into pieces of unequal length. ``"imse"`` refuses them too.
 
 Categorical factors, or many runs: clustered MaxPro
 ---------------------------------------------------

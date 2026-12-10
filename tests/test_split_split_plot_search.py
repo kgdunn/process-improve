@@ -371,10 +371,54 @@ def test_the_replicate_of_a_strip_plot_design_has_new_rows_and_columns():
     assert set(design.iloc[12:]["Column"]) == {5, 6, 7, 8}
 
 
-@pytest.mark.parametrize("budget", [7, 8, 10, 11, 13])
-def test_a_budget_that_is_not_a_grid_is_refused(budget):
-    with pytest.raises(ValueError, match=rf"budget={budget} is not such a product; the smallest is 9"):
+@pytest.mark.parametrize(
+    ("budget", "nearest"),
+    [
+        (7, "the smallest that fits is 9"),
+        (8, "the smallest that fits is 9"),
+        (10, "the nearest are 9 and 12"),
+        (11, "the nearest are 9 and 12"),
+        (13, "the nearest are 12 and 15"),
+    ],
+)
+def test_a_budget_that_is_not_a_grid_is_refused(budget, nearest):
+    with pytest.raises(ValueError, match=rf"budget={budget} is not such a product; {nearest}\."):
         nested(budget, crossed=True)
+
+
+def test_a_grid_too_small_for_the_model_is_not_named():
+    """Interactions of four factors have 11 coefficients, so the grid of 9 below 11 runs is not offered."""
+    with pytest.raises(ValueError, match=r"budget=11 is not such a product; the smallest that fits is 12\."):
+        nested(11, crossed=True, model_type="interactions")
+
+
+def test_the_warning_names_the_runs_of_the_grid(caplog):
+    """The model needs 11 runs, more than 2k + 1 = 9; the grid then takes 12, and the warning says 12."""
+    with caplog.at_level("WARNING", logger="process_improve.experiments.designs_optimal"):
+        result = nested(None, crossed=True, model_type="interactions")
+    assert len(result.design) == 12
+    assert "which has 11 coefficients; raising the budget to 12." in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("factors", "model_type", "grid"),
+    [(FOUR[:3], "main_effects", (3, 3)), (FOUR, "interactions", (3, 4)), (FOUR, "main_effects", (3, 3))],
+    ids=["7 runs by default", "11 runs by default", "9 runs by default"],
+)
+def test_without_a_budget_a_strip_plot_design_rounds_up_to_a_grid(factors, model_type, grid):
+    """The default budget is raised to the next rows times columns, not refused (#1571)."""
+    result = nested(None, crossed=True, factors=factors, model_type=model_type)
+    assert (result.metadata["n_rows"], result.metadata["n_columns"]) == grid
+    assert len(result.design) == grid[0] * grid[1]
+
+
+def test_without_a_budget_a_strip_plot_design_after_fixed_runs_rounds_up_to_a_grid():
+    """One fixed run of three factors needs 7 runs by default; the grid holds 9, and the run comes first."""
+    names = [f.name for f in FOUR[:3]]
+    first = nested(9, crossed=True, factors=FOUR[:3]).design[names].iloc[:1]
+    result = nested(None, crossed=True, factors=FOUR[:3], fixed_runs=first)
+    assert len(result.design) == 9
+    assert result.design[names].iloc[0].tolist() == first.iloc[0].tolist()
 
 
 # --------------------------------------------------------------------------- what generate_design refuses
@@ -404,14 +448,10 @@ def test_requests_that_two_kinds_of_plot_cannot_meet_are_refused(arguments, mess
         nested(**arguments)
 
 
-def test_fixed_runs_candidates_and_constraints_are_refused():
+def test_candidates_are_refused():
     runs = pd.DataFrame({"oven": [1.0], "mix": [1.0], "time": [1.0], "speed": [1.0]})
-    with pytest.raises(ValueError, match="A split-split-plot design does not take fixed_runs yet"):
-        nested(fixed_runs=runs)
     with pytest.raises(ValueError, match="A strip-plot design does not take candidates yet"):
         nested(candidates=pd.concat([runs, -runs]), crossed=True)
-    with pytest.raises(ValueError, match="A split-split-plot design does not take constraints yet"):
-        nested(constraints=["oven + mix <= 1"])
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")

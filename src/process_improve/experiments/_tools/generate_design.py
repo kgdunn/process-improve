@@ -48,6 +48,7 @@ class GenerateDesignInput(BaseModel):
             "k_optimal",
             "alias_optimal",
             "mixture",
+            "mixture_screening",
             "taguchi",
             "main_effects_plan",
             "supersaturated",
@@ -184,7 +185,7 @@ class GenerateDesignInput(BaseModel):
             "With hard_to_change, names of a second set of factors that are set for a group of runs, for a design "
             "with two kinds of plot. With crossed=false, a split-split-plot design: these factors are set once for "
             "each whole plot, and the hard_to_change factors once for each subplot inside it. D-, I- or A-optimal "
-            "design types only; constraints, fixed_runs, candidates and blocks raise an error."
+            "design types only; candidates and blocks raise an error."
         ),
     )
     crossed: bool = Field(

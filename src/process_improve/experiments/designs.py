@@ -302,19 +302,26 @@ def _dispatch_alias_optimal(
     **kwargs: Any,  # noqa: ANN401
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_alias import AliasOptions, alias_optimal_design  # noqa: PLC0415
-    from process_improve.experiments.designs_optimal import _floor_budget_at_model_size  # noqa: PLC0415
+    from process_improve.experiments.designs_optimal import (  # noqa: PLC0415
+        _floor_budget_at_model_size,
+        _OptimalRequest,
+        _prepare_prior_runs,
+        _settled_budget,
+    )
 
     if (kwargs.get("n_blocks") or 1) > 1:
         raise ValueError("design_type='alias_optimal' does not build blocks yet.")
     model_type = kwargs.get("model_type", "main_effects")
-    budget = kwargs.get("budget")
-    if budget is None:
-        budget = _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
+    budget, fixed_runs = kwargs.get("budget"), kwargs.get("fixed_runs")
+    if budget is None:  # the default leaves room past the fixed runs, as for design_type='d_optimal'
+        request = _OptimalRequest(factors, None, None, kwargs.get("constraints"), model_type, fixed_runs, None)
+        budget = _settled_budget(request) or _floor_budget_at_model_size(factors, 2 * len(factors) + 1, model_type)
     options = AliasOptions(
         model_type=model_type,
         alias_terms=kwargs.get("alias_terms"),
         min_d_efficiency=kwargs.get("min_d_efficiency", 0.9),
         candidates=kwargs.get("candidates"),
+        fixed_runs=None if fixed_runs is None else _prepare_prior_runs(fixed_runs, factors, budget),
     )
     return alias_optimal_design(factors, budget, kwargs.get("constraints"), options, kwargs.get("random_state"))
 
@@ -358,6 +365,21 @@ def _dispatch_mixture(
         model_type=kwargs.get("model_type", "interactions"),
         random_state=kwargs.get("random_state"),
     )
+
+
+def _dispatch_mixture_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import mixture_screening_design  # noqa: PLC0415
+
+    model_type = kwargs.get("model_type", "interactions")
+    if model_type.startswith("scheffe_") and model_type != "scheffe_linear":
+        raise ValueError(
+            f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
+            "blends than it has. Use design_type='mixture' for that model."
+        )
+    return mixture_screening_design(factors, kwargs.get("constraints"))
 
 
 def _dispatch_taguchi(
@@ -508,7 +530,7 @@ def _refuse_mixture_in_box_family(factors: list[Factor], design_type: str) -> No
 
     if not any(f.type == FactorType.mixture for f in factors):
         return
-    allowed = {"mixture", *_OPTIMAL_FAMILIES, *ANY_REGION}
+    allowed = {"mixture", "mixture_screening", *_OPTIMAL_FAMILIES, *ANY_REGION}
     if design_type not in allowed:
         raise ValueError(
             f"design_type={design_type!r} places runs in a box of factor settings, so it cannot give mixture "
@@ -546,6 +568,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "k_optimal": functools.partial(_dispatch_optimal_family, "k_optimal"),
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
+    "mixture_screening": _dispatch_mixture_screening,
     "taguchi": _dispatch_taguchi,
     "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
@@ -733,7 +756,16 @@ _OWN_CENTER_RUNS = frozenset({"dsd", "omars", "omars_ilp"})
 
 #: Design types whose run count the design structure fixes, so a budget cannot change it.
 _FIXED_SIZE = frozenset(
-    {"full_factorial", "fractional_factorial", "plackett_burman", "box_behnken", "doehlert", "ccd", "taguchi"}
+    {
+        "full_factorial",
+        "fractional_factorial",
+        "plackett_burman",
+        "box_behnken",
+        "doehlert",
+        "ccd",
+        "taguchi",
+        "mixture_screening",
+    }
 )
 
 
@@ -826,7 +858,11 @@ def _refuse_unused_arguments(
     """Raise when an argument is given to a design type that would silently ignore it."""
     takes_centers = _ADDS_CENTER_POINTS | _BUILDS_CENTER_POINTS | _OWN_CENTER_RUNS
     if n_center_points and design_type not in takes_centers:
-        hint = " Seed a center run with fixed_runs instead." if design_type in _OPTIMAL_FAMILIES else ""
+        hint = (
+            " Seed a center run with fixed_runs instead."
+            if design_type in {*_OPTIMAL_FAMILIES, "alias_optimal"}
+            else ""
+        )
         raise ValueError(
             f"design_type={design_type!r} does not add center points, so n_center_points={n_center_points} "
             f"cannot be honored; leave it unset or 0.{hint}"
@@ -1166,6 +1202,7 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
+        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
         ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
         orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
@@ -1334,7 +1371,7 @@ def generate_design(  # noqa: PLR0913
     fixed_runs : pandas.DataFrame or None
         Runs to hold fixed while the optimizer fills the rest (design augmentation), for the
         optimal families only (``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``,
-        ``"g_optimal"``, ``"k_optimal"``). One row per
+        ``"g_optimal"``, ``"k_optimal"``) and ``"alias_optimal"``. One row per
         fixed run, one column per factor, in the same coding as the returned design: continuous
         factors in coded ``[-1, 1]`` units, categorical factors as level labels, and mixture
         components as proportions that sum to 1 (blends already made, to which an optimal
@@ -1409,12 +1446,12 @@ def generate_design(  # noqa: PLR0913
         larger model type, or the terms by name, an interaction as ``"A:B"`` and a square as
         ``"A^2"``. ``None`` is the next larger model type. The design minimizes ``tr(A'A)``
         for the alias matrix ``A``, which ``metadata["alias_sum_of_squares"]`` reports.
-        ``candidates`` and ``constraints`` are honored; blocks, ``fixed_runs`` and
+        ``candidates``, ``constraints`` and ``fixed_runs`` are honored; blocks and
         ``hard_to_change`` are refused.
     min_d_efficiency : float
         For ``design_type="alias_optimal"``, the least D-efficiency the design may have, as
-        a fraction of the D-optimal design's for the same model, runs and candidates
-        (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
+        a fraction of the D-optimal design's for the same model, runs, candidates and
+        ``fixed_runs`` (default 0.9). ``metadata["d_efficiency_relative_to_d_optimal"]`` reports the
         fraction reached.
     theta : mapping of str to float, or None
         For ``design_type="maximum_entropy"`` and ``"imse"``, the correlation parameter of each
@@ -1435,13 +1472,19 @@ def generate_design(  # noqa: PLR0913
         ``hard_to_change`` factors once for each subplot inside it, and the other factors for
         each run. The design has ``WholePlot`` and ``SubPlot`` columns. Each of the two
         variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
-        and ``constraints``, ``fixed_runs``, ``candidates`` and blocks are refused.
+        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs, so they
+        fill the first subplots (or the first row) in order. A whole plot or subplot that holds
+        one keeps its settings for all its runs; in a strip-plot design, so do its row and its
+        column. The layout is chosen by rule from ``budget``, so fixed runs whose plots do not
+        fall together in it are refused: to add runs to a design with two kinds of plot, call
+        :func:`~process_improve.experiments.designs_split_plot.split_split_plot_design` or
+        :func:`~process_improve.experiments.designs_split_plot.strip_plot_design` with a layout that fits.
     crossed : bool
         ``True``, with ``hard_to_change`` and ``very_hard_to_change``, gives a strip-plot
         (two-way split-plot) design: the ``very_hard_to_change`` factors are set once for each
         row, the ``hard_to_change`` factors once for each column, and every row meets every
-        column in one run, so ``budget`` is the rows times the columns. The design has ``Row``
-        and ``Column`` columns.
+        column in one run, so ``budget`` is the rows times the columns; without ``budget``, the
+        default is raised to the next such product. The design has ``Row`` and ``Column`` columns.
 
     Returns
     -------
@@ -1634,7 +1677,7 @@ def generate_design(  # noqa: PLR0913
         alpha=meta.pop("alpha_value", None),
         metadata=meta,
         # Mixture designs return proportions (actual units), not coded
-        is_actual=design_type == "mixture" or all_mixture,
+        is_actual=design_type in {"mixture", "mixture_screening"} or all_mixture,
         n_leading_fixed=int(meta.get("n_fixed_runs", 0)),
         randomize=not split_plot,
         block_generators=block_generators,
@@ -1704,7 +1747,7 @@ def _refuse_optimal_only_arguments(
 
     ``candidates``, ``fixed_runs`` and the arguments in ``plots`` (``hard_to_change``,
     ``very_hard_to_change`` and ``crossed``) are those arguments; an
-    alias-optimal design takes ``candidates`` too. ``one_types_arguments`` are the
+    alias-optimal design takes ``candidates`` and ``fixed_runs`` too. ``one_types_arguments`` are the
     potential terms, for the D-optimal design alone, the alias terms, for the
     alias-optimal one, and ``theta``, for the maximum entropy one. Only the optimal
     families build split-plot structure; any other design type would drop
@@ -1728,10 +1771,10 @@ def _refuse_optimal_only_arguments(
             f"candidates is only supported for the optimal design families ({families}); "
             f"got design_type={design_type!r}."
         )
-    if fixed_runs is not None and design_type not in _OPTIMAL_FAMILIES:
+    if fixed_runs is not None and design_type not in {*_OPTIMAL_FAMILIES, "alias_optimal"}:
         raise ValueError(
-            f"fixed_runs (design augmentation) is only supported for the optimal design families ({families}); "
-            f"got design_type={design_type!r}."
+            f"fixed_runs (design augmentation) is only supported for the optimal design families ({families}) "
+            f"and 'alias_optimal'; got design_type={design_type!r}."
         )
 
 

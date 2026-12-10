@@ -53,14 +53,21 @@ from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import without_count_rules
 from process_improve.experiments.designs_constrained import (
     ConstrainedOptions,
+    budget_beside_fixed_runs,
     criterion_metadata,
     fedorov_exchange,
     make_criterion,
+    selection_counts,
 )
 from process_improve.experiments.designs_mixture_constrained import (
+    _NO_USABLE_BLEND,
     _TOL,
+    _fixed_blends,
+    _fixed_run_metadata,
+    _refuse_budget_short_of_fixed_blends,
     _traces,
     _unique_rows,
+    _user_blends,
     candidate_blends,
     mixture_inequalities,
     mixture_sets,
@@ -239,7 +246,14 @@ def mixture_of_mixtures_design(
     options : ConstrainedOptions or None
         ``model_type``, a crossed model (see :func:`crossed_scheffe_model`), and
         ``criterion``: ``"d_optimal"`` (default), ``"i_optimal"``, ``"a_optimal"``,
-        ``"e_optimal"``, ``"g_optimal"`` or ``"k_optimal"``.
+        ``"e_optimal"``, ``"g_optimal"`` or ``"k_optimal"``. ``candidates``: the blends
+        the runs are chosen from, a column per component, in place of the region's; those
+        that break a constraint, hold a component between 0 and its ``min_when_used``, or
+        use a number of components a ``count_nonzero`` limit does not allow are left out.
+        ``fixed_runs``: blends already made, a column per component, kept as given (a
+        warning counts those outside the region); the budget counts them, and the design
+        chooses the other runs beside them. A blend of five decimals or fewer meets a limit
+        and sums to 1 to its rounding, and such a candidate is moved onto the limit.
     random_state : int, numpy.random.Generator or None
         Seed for the exchange's random starts and the region sample.
 
@@ -255,8 +269,9 @@ def mixture_of_mixtures_design(
     ------
     ValueError
         If a component has no group, the model does not name one Scheffé model per
-        group, a group's total varies over the region, the region is empty, or the
-        candidate blends cannot support the model.
+        group, a group's total varies over the region, the region is empty, the
+        candidate blends cannot support the model, a candidate or fixed run is not a
+        blend, or the budget leaves no run to choose beside the fixed ones.
     """
     opts = options if options is not None else ConstrainedOptions(model_type="scheffe_quadratic * scheffe_quadratic")
     constraints = list(constraints or [])
@@ -272,34 +287,47 @@ def mixture_of_mixtures_design(
         )
     totals = group_totals(factors, blends)
     _refuse_totals_that_vary(totals, model)
-    points = _crossed_blends(factors, constraints, blends, rng)
+    limits = mixture_inequalities(factors, without_count_rules(constraints))
+    sets = mixture_sets(factors, constraints)
+    labels: list = []
+    if opts.candidates is None:
+        points = _crossed_blends(factors, constraints, blends, rng)
+    else:
+        points, labels = _user_blends(factors, opts.candidates, *limits)
+        usable = ~_traces(factors, points) & (True if sets is None else sets.allows(points))
+        points, labels = points[usable], [label for label, keep in zip(labels, usable, strict=True) if keep]
+        if not len(points):
+            raise ValueError(_NO_USABLE_BLEND)
+    fixed = _fixed_blends(factors, opts.fixed_runs)
     names = [f.name for f in factors]
 
     def model_rows(rows: np.ndarray) -> np.ndarray:
         return model.matrix({name: rows[:, j] for j, name in enumerate(names)})
 
     f_pool = model_rows(points)
-    if np.linalg.matrix_rank(f_pool) < p:
+    f_fixed = model_rows(fixed) if len(fixed) else np.empty((0, p))
+    if np.linalg.matrix_rank(np.vstack([f_fixed, f_pool])) < p:
         raise ValueError(
             f"The region ({len(points)} candidate blends) cannot support the {model.name!r} model with {p} terms. "
             "Use a simpler model or loosen the constraints."
         )
     if budget is not None:
         refuse_budget_below_model(budget, p, repr(model.name))
-    budget = p + _EXTRA_RUNS if budget is None else budget
+    budget = budget_beside_fixed_runs(f_fixed, p, _EXTRA_RUNS) if budget is None else budget
+    _refuse_budget_short_of_fixed_blends(f_fixed, budget)
 
     def region_rows() -> np.ndarray:
         from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
 
         region = DesignRegion(factors, constraints)
-        if region.gaps or region.counts:
+        if opts.candidates is not None or region.gaps or region.counts:  # the caller's blends stand for the region
             # shortcut: the candidate blends stand for a region made of pieces, which no sampler here draws
             # from; upgrade with such a sampler.
             return f_pool
         return model_rows(region.sample(_N_REGION_SAMPLES, rng))
 
     criterion = make_criterion(opts.criterion, p, region_rows, f_pool)
-    rows, value = fedorov_exchange(f_pool, budget, np.empty((0, p)), rng, criterion)
+    rows, value = fedorov_exchange(f_pool, budget - len(fixed), f_fixed, rng, criterion)
     meta = {
         "backend": "candidate_exchange",
         "method": f"{opts.criterion}_mixture_of_mixtures",
@@ -313,5 +341,12 @@ def mixture_of_mixtures_design(
         "constraints": [c.expression for c in constraints],
         "constraints_enforced": True,
         **criterion_metadata(criterion, value),
+        **_fixed_run_metadata(fixed, factors, limits, sets),
     }
-    return points[rows], meta
+    if opts.candidates is not None:
+        meta.update(
+            candidate_source="user",
+            n_candidates_supplied=len(opts.candidates),
+            selected_candidates=selection_counts(labels, rows),
+        )
+    return np.vstack([fixed, points[rows]]), meta

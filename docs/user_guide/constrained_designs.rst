@@ -715,9 +715,10 @@ given.
 When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
 region only. Candidates with a middle setting let a run use it: four factors in nine runs
 chosen from three levels have no aliasing of the interactions at 94.9% of the D-optimal
-design's efficiency. Constraints, a candidate set and categorical factors work as for a
-D-optimal design; blocks, ``fixed_runs``, ``hard_to_change`` and mixture components are
-refused.
+design's efficiency. Constraints, a candidate set, categorical factors and ``fixed_runs``
+work as for a D-optimal design: the fixed runs come first, and the floor is set from the
+D-optimal design that holds them too. Blocks, ``hard_to_change`` and mixture components
+are refused.
 
 The search exchanges one run at a time from many starts. It is checked against every
 possible design on small cases, and it is a heuristic on large ones: for ten factors or
@@ -1108,7 +1109,11 @@ A crossed model needs every group's total fixed. Its terms are products of fract
 the whole formulation, so it predicts zero for a blend that leaves a group out. Where a
 total varies, ``generate_design`` refuses the crossed model and names the totals that
 vary; a Scheffé model in all the components (``model_type="scheffe_quadratic"``) fits
-that region. A crossed-model design does not take ``fixed_runs`` or ``candidates`` yet.
+that region.
+
+``fixed_runs`` and ``candidates`` work as for one mixture: the blends already made are
+kept as given and counted in the budget, and the other runs are chosen from the
+candidates that meet the constraints, each group's total among them.
 
 Mixture components with process factors
 ---------------------------------------

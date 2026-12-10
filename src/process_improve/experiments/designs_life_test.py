@@ -269,8 +269,8 @@ def accelerated_life_test_plan(
             f"n_units must be a whole number of at least {test.n_coefficients}, the number of coefficients of the "
             f"model. Got {n_units!r}."
         )
-    # One BLAS thread: the matrices are a few coefficients square, and starting the thread pool for each of the
-    # search's thousands of small solves made a plan of 3 stresses 4 times slower. The plan is the same.
+    # The search does thousands of products of small matrices: BLAS threads waiting for each cost more than they
+    # save, and under load a search of three stresses took five times as long.
     with threadpool_limits(limits=1, user_api="blas"):
         coded, fractions = _best_fractions(test, criterion)
         limit = _limit(test, coded, fractions, criterion)
@@ -643,7 +643,10 @@ def _precision_of(information: np.ndarray, test: _LifeTest) -> _Precision | None
 def _gains(units: tuple[np.ndarray, np.ndarray], weights: np.ndarray) -> np.ndarray:
     """Return the gain of a unit at each setting: the mean trace of ``weights`` with its information."""
     rows, elements = units
-    return np.einsum("nap,qpr,nbr,nqab->n", rows, weights, rows, elements, optimize=True) / elements.shape[1]
+    # The sum over the planning values first, as one matrix product: einsum's own search for the best order of
+    # the sums costs 20 times the product at one setting.
+    combined = np.tensordot(elements, weights, axes=(1, 0))
+    return np.einsum("nap,nabpr,nbr->n", rows, combined, rows) / elements.shape[1]
 
 
 def _gain_slopes(
@@ -731,7 +734,9 @@ def _reweighted(test: _LifeTest, units: tuple[np.ndarray, np.ndarray], start: np
         method="SLSQP",
         bounds=[(0.0, 1.0)] * len(start),
         constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": np.ones_like}],
-        options={"ftol": 1e-12 * max(abs(_loss_and_slope(start, test, units, criterion)[0]), 1.0), "maxiter": 500},
+        # SLSQP stops only once the fractions add up to 1 within ftol, and the rounding of a sum of 27 fractions
+        # can pass 1e-15: so a tighter ftol ran most searches of three stresses to maxiter.
+        options={"ftol": 1e-12, "maxiter": 500},
     )
     fractions = np.clip(result.x, 0.0, None) / np.clip(result.x, 0.0, None).sum()
     improved = (

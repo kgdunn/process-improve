@@ -36,7 +36,7 @@ Eleven methods, in two groups:
     before the constraints act.
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
-    smallest distance between runs.
+    smallest distance between runs; on the plain box a bounded continuous search follows.
   - ``"audze_eglais"``: the runs repel each other like charges, and the design
     has the least potential energy, the sum over pairs of runs of ``1 / distance^2``
     (Audze and Eglais 1977). Every pair counts, not only the closest one as in
@@ -242,6 +242,15 @@ def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.rando
     return points[:n]
 
 
+def _on_plain_box(region: DesignRegion) -> bool:
+    """Return True for the factor box with no constraint and no ``min_when_used``, where a search may go anywhere.
+
+    A factor with a ``min_when_used`` is 0 or at least its minimum, so a run moved freely
+    along its axis can land between the two.
+    """
+    return region.kind == "box" and not region.is_constrained and not region.gaps
+
+
 def smallest_distance(new: np.ndarray, fixed: np.ndarray) -> float:
     """Return the smallest distance from a run of ``new`` to any other run, of ``new`` or of ``fixed``.
 
@@ -260,8 +269,9 @@ def _maximin_in_region(
     Farthest-point build: start from a random point, or with runs ``fixed`` from the pool
     point farthest from them, then repeatedly add the pool point farthest from the runs so
     far. Then exchange: replace a run by a pool point whenever that raises the smallest
-    distance from a chosen run to any other run (:func:`smallest_distance`). The ``fixed``
-    runs stay as they are.
+    distance from a chosen run to any other run (:func:`smallest_distance`). On the plain
+    box a bounded continuous search follows (:func:`_maximin_box_search`), so the runs are
+    not held to the sample's points. The ``fixed`` runs stay as they are.
     """
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
@@ -290,7 +300,78 @@ def _maximin_in_region(
                 rows[i], improved = candidate, True
         if not improved:
             break
-    return pool[rows]
+    if not _on_plain_box(region):
+        # shortcut: in a constrained or mixture region, or with a factor's min_when_used, the runs stay on the
+        # sample's points; add a constrained continuous search if the sample's spacing is seen to limit the
+        # smallest distance.
+        return pool[rows]
+    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
+    from threadpoolctl import threadpool_limits  # noqa: PLC0415
+
+    # One BLAS thread, as for the other searches: on these small matrices the pool's threads contend with
+    # the optimiser, and the search was 10 to 40 times slower with them. The runs are the same either way.
+    with threadpool_limits(limits=1, user_api="blas"):
+        return _maximin_box_search(pool[rows], fixed, rng)
+
+
+#: Exponents of Morris and Mitchell's criterion, raised in turn so that it approaches the smallest distance.
+_MAXIMIN_EXPONENTS = (20.0, 60.0, 200.0)
+#: Searches that start from the exchanged runs moved at random, beside the one from the runs as exchanged: as
+#: many as this much work (new runs, times all runs, times factors: the size of one gradient) allows.
+_MAXIMIN_SEARCH_WORK = 200_000
+_MAXIMIN_MOST_JITTERS = 8
+
+
+def _log_phi_and_gradient(
+    flat: np.ndarray, n: int, k: int, exponent: float, fixed: np.ndarray
+) -> tuple[float, np.ndarray]:
+    """Return the log of Morris and Mitchell's criterion for ``n`` new runs in ``k`` factors, and its gradient.
+
+    ``phi = (sum d^-exponent)^(1/exponent)`` over the pairs of runs that hold a new one,
+    ``d`` the pair's distance; it tends to one over the smallest distance as the exponent
+    grows. The log is taken with ``logsumexp``, so a large exponent does not overflow.
+    """
+    new = flat.reshape(n, k)
+    difference = new[:, None, :] - np.vstack([new, fixed])[None, :, :]
+    squared = np.maximum((difference**2).sum(axis=2), _POTENTIAL_FLOOR)
+    pairs = np.ones(squared.shape, dtype=bool)
+    pairs[:, :n] = np.triu(pairs[:, :n], 1)  # each pair of new runs once
+    log_distance = 0.5 * np.log(squared[pairs])
+    total = logsumexp(-exponent * log_distance)
+    weight = np.zeros(squared.shape)
+    weight[pairs] = np.exp(-exponent * log_distance - total)
+    weight[:, :n] = weight[:, :n] + weight[:, :n].T  # a pair of new runs moves both of them
+    gradient = (-(weight / squared)[:, :, None] * difference).sum(axis=1)
+    return float(total / exponent), gradient.ravel()
+
+
+def _maximin_box_search(new: np.ndarray, fixed: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Return the runs ``new`` moved off the sample's points, when that raises the smallest distance.
+
+    Each search minimizes Morris and Mitchell's criterion (L-BFGS-B, the runs kept in the
+    box) with its exponent raised in turn. One starts from the runs as exchanged, the others
+    from those runs moved at random by about a tenth of the smallest distance, as many as
+    :data:`_MAXIMIN_SEARCH_WORK` allows. The ``fixed`` runs stay as they are. The runs of
+    largest smallest distance are returned.
+    """
+    best, best_distance = new, smallest_distance(new, fixed)  # finite: two runs or more, fixed runs counted
+    work = new.size * (len(new) + len(fixed))
+    jitters = min(_MAXIMIN_MOST_JITTERS, max(_MAXIMIN_SEARCH_WORK // work - 1, 0))
+    moved = [np.clip(new + rng.normal(0.0, 0.1 * best_distance, new.shape), -1.0, 1.0) for _ in range(jitters)]
+    for runs in [new, *moved]:
+        for exponent in _MAXIMIN_EXPONENTS:
+            result = minimize(
+                _log_phi_and_gradient,
+                runs.ravel(),
+                args=(*new.shape, exponent, fixed),
+                jac=True,
+                method="L-BFGS-B",
+                bounds=[(-1.0, 1.0)] * new.size,
+            )
+            runs = np.clip(result.x.reshape(new.shape), -1.0, 1.0)  # noqa: PLW2901
+            if (distance := smallest_distance(runs, fixed)) > best_distance:
+                best, best_distance = runs, distance
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +419,7 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
-    on_box = region.kind == "box" and not region.is_constrained
+    on_box = _on_plain_box(region)
 
     def repulsion(rows: np.ndarray | list[int]) -> np.ndarray:
         """Return each sample point's energy against each of the sample points ``rows``."""
@@ -631,7 +712,7 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
     from threadpoolctl import threadpool_limits  # noqa: PLC0415
 
-    on_box = region.kind == "box" and not region.is_constrained
+    on_box = _on_plain_box(region)
 
     greedy = _RunsInASample(pool, theta, n)
     greedy.put_in(0, pool[rng.integers(len(pool))])
@@ -987,7 +1068,7 @@ def _maxpro_beside(region: DesignRegion, n: int, rng: np.random.Generator, fixed
     as the greedy build's first run is the center beside a factorial.
     """
     pool = region.sample(max(2000, 50 * n), rng)
-    on_box = region.kind == "box" and not region.is_constrained
+    on_box = _on_plain_box(region)
 
     def log_terms(points: np.ndarray) -> np.ndarray:
         """Return, for each pool point and each of ``points``, the log of their pair's term in the sum."""
@@ -1277,7 +1358,7 @@ def _points_of(
     if theta is not None:  # the methods of WITH_THETA
         return (_least_imse(n, k, rng, theta) if method == "imse" else _maximum_entropy(region, n, rng, theta)), None
     if method == "maxpro":
-        on_box = region.kind == "box" and not region.is_constrained
+        on_box = _on_plain_box(region)
         return (2.0 * _maxpro_box(n, k, rng) - 1.0 if on_box else _maxpro_in_region(region, n, rng)), None
     if method == "clustered_maxpro":
         return _clustered_maxpro(region, n, rng)
@@ -1385,8 +1466,8 @@ def space_filling_design(
         For an unknown method, a categorical factor (but for
         ``"clustered_maxpro"``, which refuses categorical factors alone and more
         than 1000 runs), fewer than 2 runs or a fractional run count, a box-only method
-        asked for a constrained or mixture region, or a ``"sobol"`` / ``"halton"``
-        request in a region too thin to fill from the first ``2**22`` points of the
+        asked for a constrained or mixture region or a factor with a ``min_when_used``, or a
+        ``"sobol"`` / ``"halton"`` request in a region too thin to fill from the first ``2**22`` points of the
         sequence. For ``theta`` with a method not in :data:`WITH_THETA`, with names that are
         not the factors' or a value that is not positive, and for a ``theta`` at which the
         runs are too strongly correlated for the method's criterion to be computed, or no
@@ -1397,7 +1478,7 @@ def space_filling_design(
     Notes
     -----
     On the plain box ``"maximin"`` pushes the runs to the faces and corners, as the
-    maximin criterion does: in 8 or more factors every run sits on the 3-level grid
+    maximin criterion does: in 8 or more factors most runs sit on the 3-level grid
     ``{-1, 0, 1}``, so many runs coincide when projected onto a few factors. When the
     projections matter (a surrogate in which only some factors are active), use
     ``"maximin_lhs"``, whose runs take ``n`` distinct values in every factor.
@@ -1409,10 +1490,10 @@ def space_filling_design(
     rng = check_random_state(random_state)
     region = DesignRegion(factors, constraints)
     on_box = region.kind == "box" and not region.is_constrained and len(region.names) == len(factors)
-    if method in BOX_ONLY and not on_box:
+    if method in BOX_ONLY and not (on_box and _on_plain_box(region)):
         raise ValueError(
-            f"{method!r} works on the plain factor box only; for a constrained or mixture region use "
-            "'maximin', 'sobol' or 'halton'."
+            f"{method!r} works on the plain factor box only; for a constrained or mixture region, or a factor "
+            f"with a min_when_used, use one of {', '.join(repr(name) for name in ANY_REGION)}."
         )
     n = _run_count(n_runs, 10 * len(factors))
     points, n_levels = _points_of(method, region, n, rng, theta_of_points)

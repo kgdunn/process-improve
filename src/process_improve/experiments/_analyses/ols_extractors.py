@@ -79,7 +79,7 @@ def _term_columns(ols_result: RegressionResultsWrapper) -> dict[str, tuple[froze
     data = ols_result.model.data
     # The formula's patsy DesignInfo: statsmodels 0.15 holds it as model_spec, 0.14 (Pyodide's) as design_info.
     info = getattr(data, "model_spec", None) or data.design_info
-    exog = np.asarray(ols_result.model.exog, dtype=float)
+    exog = np.asarray(ols_result.model.wexog, dtype=float)  # whitened: each run's row times the root of its weight
     position = {str(name): k for k, name in enumerate(ols_result.model.exog_names)}
     terms = {}
     for term in info.terms:
@@ -104,8 +104,8 @@ def _type_ii_by_rank(ols_result: RegressionResultsWrapper, blocks: tuple[str, ..
         The table, laid out as ``anova_lm``'s with a ``Residual`` row, and one sentence for each
         term that cannot be tested on all its columns.
     """
-    y = np.asarray(ols_result.model.endog, dtype=float)
-    rss, rank = _least_squares(np.asarray(ols_result.model.exog, dtype=float), y)
+    y = np.asarray(ols_result.model.wendog, dtype=float)  # whitened, as the columns are; ordinary fits are unchanged
+    rss, rank = _least_squares(np.asarray(ols_result.model.wexog, dtype=float), y)
     df_resid = len(y) - rank
     mse = rss / df_resid
     terms = _term_columns(ols_result)
@@ -255,13 +255,19 @@ def _standardised(ols_result: RegressionResultsWrapper) -> np.ndarray:
     The coefficient times the standard deviation of its column of the model matrix, over the
     standard deviation of the response: unitless, so terms in different units compare. The
     intercept's column does not vary, so its standardized coefficient is zero. Not a number when
-    the response does not vary.
+    the response does not vary. In a weighted fit each run counts by its weight in the standard
+    deviations, as a run that averages n readings counts as n of them.
     """
     columns = np.asarray(ols_result.model.exog, dtype=float)
     response = np.asarray(ols_result.model.endog, dtype=float)
     if len(response) < 2 or np.ptp(response) == 0:  # a spread needs two values that differ
         return np.full(columns.shape[1], np.nan)
-    return np.asarray(ols_result.params, dtype=float) * columns.std(axis=0, ddof=1) / response.std(ddof=1)
+    weights = np.asarray(ols_result.model.weights, dtype=float)  # ones for ordinary least squares
+
+    def spread(values: np.ndarray) -> np.ndarray:  # the denominator cancels in the ratio, so need not be n - 1
+        return np.sqrt(weights @ (values - np.average(values, axis=0, weights=weights)) ** 2)
+
+    return np.asarray(ols_result.params, dtype=float) * spread(columns) / spread(response)
 
 
 def _run_coefficients(ols_result: RegressionResultsWrapper, alpha: float = 0.05) -> dict[str, Any]:

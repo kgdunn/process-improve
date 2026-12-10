@@ -47,7 +47,7 @@ def behind(
     lines = []
     if (latest := pyodide()) != runtime["pyodide"]:
         lines.append(f"Pyodide: {runtime['pyodide']} is pinned, and {latest} is the latest release.")
-    for requirement in runtime["micropip"]:
+    for requirement in [*runtime["micropip"], *runtime["reading"]]:
         name, pinned = requirement.split("==")
         if (latest := pypi(name)) != pinned:
             lines.append(f"{name}: {pinned} is pinned, and {latest} is the latest release on PyPI.")

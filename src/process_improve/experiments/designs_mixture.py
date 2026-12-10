@@ -231,3 +231,79 @@ def _simplex_centroid(k: int, max_components: int | None = None) -> np.ndarray:
             points.append(point)
 
     return np.array(points)
+
+
+#: The fewest components a screening design is for; with two, each end-effect blend is a pure blend.
+_SCREENING_MIN_COMPONENTS = 3
+
+
+def mixture_screening_design(
+    factors: list[Factor], constraints: list[Constraint] | None = None
+) -> tuple[np.ndarray, dict]:
+    """Screen the components of a mixture: Snee and Marquardt's (1976) simplex screening design.
+
+    With ``q`` components the design has ``3q + 1`` blends: the ``q`` pure blends, the ``q`` axial
+    check blends midway between the centroid and each pure blend (``(q + 1) / 2q`` of one component
+    and ``1 / 2q`` of each other), the overall centroid, and the ``q`` end-effect blends, each leaving
+    one component out and giving the others ``1 / (q - 1)``. Four of the blends lie on each component's
+    Cox direction through the centroid (the line on which the other components keep equal proportions):
+    its end effect, the centroid, its axial check blend and its pure blend. The linear Scheffé model then
+    has ``2q + 1`` degrees of freedom to spare, which show curvature along the directions, and
+    ``analysis_type="effects"`` reports each component's effect over its whole range, from left out to
+    pure, with its standard error. (Under lower bounds the effect is taken along the Cox direction in
+    the proportions, over the part of it inside the region, which ``effect_range`` gives.)
+
+    Lower bounds on the components make the region a smaller simplex, and the design is built in
+    L-pseudocomponents: a blend ``z`` becomes ``low + (1 - sum(low)) z``. An upper bound that cuts
+    that simplex, a ``min_when_used`` or *constraints* make another region, which this design does
+    not cover; a constrained mixture design (``design_type="mixture"``) does.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Three or more mixture components.
+    constraints : list[Constraint] or None
+        Must be empty: linear constraints are refused, with the reason.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The blends, in proportions, in the order above, and metadata (``method``, ``model_type``).
+
+    References
+    ----------
+    Snee, R. D. and Marquardt, D. W. (1976), "Screening concepts and designs for experiments with
+    mixtures", Technometrics 18(1), 19-29.
+    """
+    q = len(factors)
+    if any(f.type != FactorType.mixture for f in factors):
+        raise ValueError("A mixture screening design needs every factor to be a mixture component (type='mixture').")
+    if q < _SCREENING_MIN_COMPONENTS:
+        raise ValueError(
+            f"A mixture screening design is for 3 components or more; got {q}. With 2 components each end-effect "
+            "blend is a pure blend: use design_type='mixture'."
+        )
+    low = np.array([f.low or 0.0 for f in factors])
+    span = 1.0 - low.sum()
+    if span <= 1e-9:  # lower bounds that use up the whole blend leave one blend only
+        raise ValueError(
+            f"The lower bounds of the components sum to {low.sum():g}, which leaves no room to vary the blend: "
+            "a mixture screening design needs them to sum to less than 1."
+        )
+    cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
+    if constraints or cut or any(f.min_when_used is not None for f in factors):
+        reason = "constraints" if constraints else f"the upper bounds of {cut}" if cut else "min_when_used"
+        raise ValueError(
+            f"A mixture screening design covers the simplex, or the smaller simplex that lower bounds leave; "
+            f"{reason} make another region. Use design_type='mixture', which builds a design inside it."
+        )
+    eye = np.eye(q)
+    blends = np.vstack(
+        [
+            eye,
+            (eye * q + 1.0) / (2.0 * q),
+            np.full((1, q), 1.0 / q),
+            (1.0 - eye) / (q - 1.0),
+        ]
+    )
+    return low + span * blends, {"method": "simplex_screening", "model_type": "scheffe_linear"}

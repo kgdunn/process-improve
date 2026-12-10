@@ -12,7 +12,7 @@ from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _regis
 from process_improve.tool_spec import clean, tool_spec
 
 #: The most stresses a plan takes, as many as the plan itself does. Of 40 random plans of four stresses made four at
-#: a time on four cores, the slowest took 2.5 s.
+#: a time on four cores, the slowest took 1.3 s.
 MAX_TOOL_STRESSES = 4
 
 #: The most units the fit takes from a tool call.

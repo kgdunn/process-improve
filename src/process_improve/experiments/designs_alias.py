@@ -33,8 +33,11 @@ from process_improve.experiments.designs_constrained import (
     _check_candidates_support_model,
     _check_factors_and_model,
     _climbed_starts,
+    _fixed_rows,
+    _fixed_run_metadata,
     extra_term_names,
     grown_model_type,
+    refuse_budget_short_of_fixed_runs,
     region_with_rules,
     selection_counts,
     split_extra_columns,
@@ -71,12 +74,17 @@ class AliasOptions:
         ``(det(X1'X1) / det of the D-optimal design) ** (1 / p)`` for ``p`` coefficients.
     candidates : pandas.DataFrame or None
         The settings the runs are chosen from, in place of the generated grid.
+    fixed_runs : pandas.DataFrame or None
+        Runs already made, in the coding of the returned design, kept as the design's first
+        rows. They count towards the budget, the search never exchanges them, and the D-optimal
+        design the floor is set from holds them too.
     """
 
     model_type: str = "main_effects"
     alias_terms: str | Sequence[str] | None = None
     min_d_efficiency: float = 0.9
     candidates: pd.DataFrame | None = None
+    fixed_runs: pd.DataFrame | None = None
 
 
 def alias_measures(primary: np.ndarray, alias: np.ndarray) -> tuple[float, float]:
@@ -155,11 +163,19 @@ def _neighbours(settings: np.ndarray) -> list[np.ndarray]:
     return np.split(found[:, 1], np.searchsorted(found[:, 0], np.arange(1, len(settings))))
 
 
+def _with_fixed(
+    fixed: tuple[np.ndarray, np.ndarray], candidates: tuple[np.ndarray, np.ndarray], rows: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the primary and alias rows of the fixed runs, then of the candidates at ``rows``."""
+    return np.vstack([fixed[0], candidates[0][rows]]), np.vstack([fixed[1], candidates[1][rows]])
+
+
 def _least_aliased(
     rows: np.ndarray,
     candidates: tuple[np.ndarray, np.ndarray],
     floor: float,
     neighbours: list[np.ndarray] | None = None,
+    fixed: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, float, float]:
     """Exchange runs for candidates while ``tr(A'A)`` falls, never taking ``log det(X1'X1)`` under ``floor``.
 
@@ -169,6 +185,7 @@ def _least_aliased(
 
     Between replacements with the same ``tr(A'A)`` the one with the larger determinant is
     taken, so the design returned is the most efficient of the least aliased ones it reaches.
+    The ``fixed`` runs' primary and alias rows are in every design measured and never exchanged.
 
     Returns
     -------
@@ -176,14 +193,16 @@ def _least_aliased(
         The candidate indices of the runs, ``log det(X1'X1)`` and ``tr(A'A)``.
     """
     c1, c2 = candidates
+    fixed = fixed if fixed is not None else (c1[:0], c2[:0])
     rows = rows.copy()
-    log_det, total = alias_measures(c1[rows], c2[rows])
+    log_det, total = alias_measures(*_with_fixed(fixed, candidates, rows))
     improved = True
     while improved:
         improved = False
         for run in range(len(rows)):
             pool = np.arange(len(c1)) if neighbours is None else np.r_[rows[run], neighbours[rows[run]]]
-            log_dets, sums = _swap_measures((c1[rows], c2[rows]), run, (c1[pool], c2[pool]), floor)
+            design = _with_fixed(fixed, candidates, rows)
+            log_dets, sums = _swap_measures(design, len(fixed[0]) + run, (c1[pool], c2[pool]), floor)
             least = sums.min()
             best = int(np.argmax(np.where(sums <= least + _TOL, log_dets, -np.inf)))
             if least < total - _TOL or (least <= total + _TOL and log_dets[best] > log_det + _TOL):
@@ -228,8 +247,9 @@ def _search(
     min_d_efficiency: float,
     rng: np.random.Generator,
     grid: np.ndarray | None = None,
+    fixed: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Return the least aliased design found, and its measures beside the D-optimal design's.
+    """Return the least aliased ``budget`` runs found, and their measures beside the D-optimal design's.
 
     The starts are locally D-optimal designs, the best of which is the D-optimal design the
     floor is set from, and as many random designs, which reach the least aliased designs
@@ -245,19 +265,27 @@ def _search(
     coordinate exchanges: a run moves along one factor at a time, and the work saved buys
     more starts (#1653). Short of that the row exchange is kept: near the switch the
     coordinate exchange saves no time and reaches more aliased designs.
+
+    The ``fixed`` runs (primary and alias rows) are in every design, the D-optimal one included,
+    beside the ``budget`` runs chosen.
     """
     primary, alias = candidates
+    fixed = fixed if fixed is not None else (primary[:0], alias[:0])
     n_coefficients = primary.shape[1]
-    climbed = list(_climbed_starts(primary, budget, primary[:0], rng, Criterion.d()))
-    climbed += _orthogonal_start(primary, budget)
-    climbed.sort(key=lambda rows: -alias_measures(primary[rows], alias[rows])[0])
+
+    def measured_with_fixed(rows: np.ndarray) -> tuple[float, float]:
+        return alias_measures(*_with_fixed(fixed, candidates, rows))
+
+    climbed = list(_climbed_starts(primary, budget, fixed[0], rng, Criterion.d()))
+    climbed += _orthogonal_start(primary, budget)  # beside fixed runs too, it can be the most efficient start
+    climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
     work = budget * primary.size * alias.shape[1]
     neighbours = _neighbours(grid) if grid is not None and work * _MIN_STARTS > _START_WORK else None
     if neighbours is not None:
         work = work * (1 + np.mean([len(near) for near in neighbours])) // len(primary)
     n_starts = int(np.clip(_START_WORK // work, _MIN_STARTS, _MAX_STARTS))
     starts = climbed[:n_starts] + list(rng.integers(len(primary), size=(n_starts, budget)))
-    measured = [alias_measures(primary[rows], alias[rows]) for rows in starts]
+    measured = [measured_with_fixed(rows) for rows in starts]
     d_optimal = measured[0]
     while True:
         floor = d_optimal[0] + n_coefficients * np.log(min_d_efficiency) - _TOL
@@ -265,7 +293,7 @@ def _search(
         for looser in _LOOSER_FLOORS:
             lowered = floor + n_coefficients * np.log(looser)
             found += [
-                _least_aliased(rows, candidates, lowered, neighbours)
+                _least_aliased(rows, candidates, lowered, neighbours, fixed)
                 for rows, (log_det, _) in zip(starts, measured, strict=True)
                 if log_det >= lowered
             ]
@@ -298,11 +326,12 @@ def alias_optimal_design(
     factors : list[Factor]
         Continuous and categorical factors.
     budget : int
-        The number of runs, at least the number of the model's coefficients.
+        The number of runs, the fixed runs among them, at least the number of the model's
+        coefficients.
     constraints : list[Constraint] or None
         Constraints every run satisfies.
     options : AliasOptions or None
-        The model, the alias terms, the D-efficiency floor and any candidate set.
+        The model, the alias terms, the D-efficiency floor, any candidate set and any fixed runs.
     random_state : int, numpy.random.Generator or None
         Seeds the search's starts.
 
@@ -350,13 +379,23 @@ def alias_optimal_design(
     f_cand, inestimable = _candidate_rows(region, coded, cats, grown)
     f_cand, extra = split_extra_columns(region, f_cand, (opts.model_type, grown), alias_terms, "alias_terms")
     primary, alias = f_cand[:, ~extra], f_cand[:, extra]
-    _check_candidates_support_model(counts, primary[:0], primary, opts.model_type)
+    # built after split_extra_columns, which keeps on the region the columns that f_cand has
+    f_fixed = _fixed_rows(region, opts.fixed_runs, grown, f_cand.shape[1])
+    fixed = (f_fixed[:, ~extra], f_fixed[:, extra])
+    _check_candidates_support_model(counts, fixed[0], primary, opts.model_type)
     refuse_budget_below_model(budget, primary.shape[1], opts.model_type)
+    if len(f_fixed) >= budget:
+        raise ValueError(
+            f"fixed_runs has {len(f_fixed)} runs but budget is {budget}; budget must exceed the number of fixed "
+            "runs so at least one run is chosen."
+        )
+    refuse_budget_short_of_fixed_runs(fixed[0], primary.shape[1], budget)
 
     # a constraint removes points of the grid, which can leave a run no neighbour to move to
     on_grid = labels is None and not constraints
     on_grid = on_grid and not (counts["grid_sampled"] or counts["n_boundary_points"] or counts["n_vertex_points"])
-    rows, measures = _search((primary, alias), budget, float(floor), rng, np.c_[coded, cats] if on_grid else None)
+    grid = np.c_[coded, cats] if on_grid else None
+    rows, measures = _search((primary, alias), budget - len(f_fixed), float(floor), rng, grid, fixed)
     meta = {
         "backend": "candidate_exchange",
         "optimality_criterion": "alias_optimal",
@@ -371,7 +410,9 @@ def alias_optimal_design(
         meta["constraints_enforced"] = True
     if inestimable:
         meta["inestimable_columns"] = inestimable
+    if opts.fixed_runs is not None:
+        meta.update(_fixed_run_metadata(region, opts.fixed_runs))
     if labels is not None:
         meta["candidate_source"] = "user"
         meta["selected_candidates"] = selection_counts(labels, rows)
-    return _assemble_design(region, factors, coded[rows], cats[rows], None), meta
+    return _assemble_design(region, factors, coded[rows], cats[rows], opts.fixed_runs), meta

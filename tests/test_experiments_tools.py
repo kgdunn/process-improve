@@ -270,7 +270,64 @@ class TestEvaluateDesign:
         assert "standard_error" not in per_sigma
         assert at_sigma["standard_error"] == pytest.approx(2 * 8**-0.5)
 
-    def test_d_efficiency_of_simple_factorial(self) -> None:
+    def test_the_blocks_enter_the_model_as_the_note_says(self) -> None:
+        """#1679: the note asked for a formula with '+ Block', and the tool took only the named models."""
+        rows = [
+            {"A": a, "B": b, "C": c, "Block": 1 if a * b * c == 1 else 2}
+            for c, b, a in itertools.product((-1, 1), repeat=3)
+        ]
+        asked = {"design_matrix": rows, "model": "main_effects", "metric": "degrees_of_freedom"}
+        unblocked = execute_tool_call("evaluate_design", asked)
+        note = unblocked["notes"]["blocks"]
+        assert note.endswith("Give the model as 'A + B + C + Block' to include them as a categorical factor.")
+        blocked = execute_tool_call("evaluate_design", asked | {"model": "A + B + C + Block"})
+        assert (unblocked["degrees_of_freedom"]["residual"], blocked["degrees_of_freedom"]["residual"]) == (4, 3)
+        assert "notes" not in blocked
+
+    @pytest.mark.parametrize(
+        ("model", "refusal"),
+        [
+            ("interaction", "neither a named model (main_effects, interactions, quadratic"),
+            ("A + " * 600 + "B", "too many terms or parentheses in a row"),  # patsy's evaluator recursed
+            ("(" * 250 + "A" + ")" * 250, "too many terms or parentheses in a row"),  # patsy's tokenizer asserted
+            ("A + B + I(A ** 0.5)", "missing values"),  # undefined at A = -1: the runs were dropped unsaid
+            ("(A + B + C + Block) ** 2 + " + " + ".join(["A"] * 2000), "max_formula_chars"),
+            ("A * B * C * Block * " + " * ".join(f"I(A ** {k})" for k in range(2, 10)), "max_formula_terms"),
+        ],
+    )
+    def test_a_formula_the_server_will_not_build_is_refused(self, model: str, refusal: str) -> None:
+        """A formula is refused for an unknown name, its length, its terms, its depth and a run it is not defined at."""
+        rows = [
+            {"A": a, "B": b, "C": c, "Block": 1 if a * b * c == 1 else 2}
+            for c, b, a in itertools.product((-1, 1), repeat=3)
+        ]
+        result = execute_tool_call("evaluate_design", {"design_matrix": rows, "model": model})
+        assert refusal in result["error"]
+
+    def test_an_empty_model_is_refused(self) -> None:
+        rows = [{"A": a, "B": b} for a in (-1, 1) for b in (-1, 1)]
+        with pytest.raises(ToolInputInvalidError, match="model"):
+            execute_tool_call("evaluate_design", {"design_matrix": rows, "model": ""})
+
+    def test_a_model_of_components_in_groups_is_held_to_the_term_cap(self) -> None:
+        """A mixture-process model's name counted as one term; 4 + 4 factors made 300 columns past the cap of 100."""
+        names = ["x0", "x1", "x2", "x3"]
+        rng = np.random.default_rng(0)
+        blends = rng.dirichlet(np.ones(4), size=30)
+        rows = [
+            dict(zip(names, blend, strict=True)) | {f"P{j}": float(rng.choice([-1, 1])) for j in range(4)}
+            for blend in blends
+        ]
+        region = {
+            "kind": "mixture_process",
+            "factors": [{"name": n, "type": "mixture", "low": 0, "high": 1} for n in names]
+            + [{"name": f"P{j}", "low": -1, "high": 1} for j in range(4)],
+        }
+        asked = {"design_matrix": rows, "region": region, "metric": "degrees_of_freedom"}
+        result = execute_tool_call("evaluate_design", asked | {"model": "scheffe_cubic * quadratic"})
+        assert "settings.max_formula_terms=100" in result["error"]
+        assert "error" not in execute_tool_call("evaluate_design", asked | {"model": "scheffe_linear * main_effects"})
+
         """Evaluate D-efficiency on a 2^2 factorial via the tool wrapper."""
         result = execute_tool_call(
             "evaluate_design",
@@ -608,6 +665,31 @@ def test_negative_seed_is_rejected_by_the_schema(tool: str, args: dict) -> None:
 
 
 class TestOptimizeResponses:
+    def test_steepest_ascent_turns_along_the_region_s_constraint(self) -> None:
+        """#798: the tool passes the design's region to the path, which stops crossing its limit."""
+        result = execute_tool_call(
+            "optimize_responses",
+            {
+                "fitted_models": [
+                    {
+                        "factor_names": ["T", "D"],
+                        "coefficients": [{"term": "T", "coefficient": 2.0}, {"term": "D", "coefficient": 1.0}],
+                        "response_name": "y",
+                    }
+                ],
+                "method": "steepest_ascent",
+                "n_steps": 4,
+                "region": {
+                    "factors": [{"name": "T", "low": 100, "high": 150}, {"name": "D", "low": 20, "high": 60}],
+                    "constraints": ["3*T + 5*D <= 600"],
+                },
+            },
+        )
+        path = result["steepest_path"]
+        assert path["legs"][0]["meets"] == ["3*T + 5*D <= 600"]
+        assert path["legs"][0]["end"]["actual"] == pytest.approx({"T": 130.0, "D": 42.0})
+        assert all(3 * step["actual"]["T"] + 5 * step["actual"]["D"] <= 600 + 1e-9 for step in path["steps"])
+
     def test_stationary_point_quadratic(self) -> None:
         """Stationary-point optimization on a small quadratic model."""
         result = execute_tool_call(

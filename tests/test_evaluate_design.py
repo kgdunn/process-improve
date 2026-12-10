@@ -630,6 +630,15 @@ class TestDefiningRelationFromTheRuns:
         assert found["resolution"] == 4
         assert found["minimum_aberration"]["wordlength_pattern"] == [0, 1]
 
+    @pytest.mark.parametrize(
+        ("levels", "said"), [(["x"], "'Op' has 1 level:"), (["x", "y", "z"], "'Op' has 3 levels:")]
+    )
+    def test_a_label_factor_not_at_two_levels_is_named(self, levels: list[str], said: str) -> None:
+        """A label of one level was said to have more than two, and the note did not say which (#1679)."""
+        runs = self._runs(D="ABC").assign(Op=lambda frame: [levels[i % len(levels)] for i in range(len(frame))])
+        found = evaluate_design(runs, model="main_effects", metric="defining_relation")
+        assert found["notes"]["defining_relation"] == f"The factor {said} not a two-level fraction."
+
 
 # ---------------------------------------------------------------------------
 # Clear effects

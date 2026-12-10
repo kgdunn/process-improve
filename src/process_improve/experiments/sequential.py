@@ -18,13 +18,17 @@ from __future__ import annotations
 import ast
 import math
 import numbers
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+import pandas as pd
+from scipy import stats
 from scipy.linalg import null_space
 from scipy.optimize import nnls
 
+from process_improve._linalg import is_singular
 from process_improve.experiments.designs import generate_design
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.optimization import (
@@ -32,6 +36,7 @@ from process_improve.experiments.optimization import (
     _coded_to_actual,
     _parsed_terms,
     _ranges_from_coding,
+    _scatter_of,
 )
 from process_improve.experiments.region import DesignRegion, _exact_affine
 
@@ -61,7 +66,8 @@ class NoSteepestDirectionError(ValueError):
     """The fitted model is flat at the base of the path, so no direction improves it fastest.
 
     Raised by :func:`steepest_path` when the gradient of the model at the base is zero: at the
-    design center, when every first-order coefficient is zero.
+    design center, when every first-order coefficient is zero. Raised by :func:`steepest_ascent_cone`
+    when the slopes of the factors it is over are all zero.
     """
 
 
@@ -394,6 +400,268 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
     coded = dict(zip(names, map(float, nearest), strict=True))
     point = {"coded": coded, "actual": _coded_to_actual(coded, ranges)} if ranges else {"coded": coded}
     return {"distance": distance, "nearest": point, "leg": index, "theta": theta, "step": length / path["step_size"]}
+
+
+def steepest_ascent_cone(
+    model: dict[str, Any],
+    factors: Sequence[str] | None = None,
+    *,
+    goal: str = "maximize",
+    significance_level: float = 0.05,
+    directions: pd.DataFrame | Sequence[Mapping[str, float]] | Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return the confidence cone for the direction of steepest ascent (or descent) of a first-order fit (#789 B3).
+
+    The fitted slopes ``b`` estimate the true slopes ``beta`` with error, so the direction they point in is
+    uncertain too. The cone holds every direction ``delta`` that the data do not reject, at the level
+    ``significance_level``, as the direction of ``beta``: the F test of ``beta = lambda * delta`` for some
+    ``lambda >= 0`` (Box and Draper, 2007, Section 6.4). With ``V`` the covariance of the slopes, ``delta``
+    is in the cone when
+
+    ``b' V^-1 b - (b' V^-1 delta)^2 / (delta' V^-1 delta) <= (k - 1) F(k - 1, nu)``,
+
+    with ``b' V^-1 delta > 0``, and ``nu`` the residual degrees of freedom. A narrow cone says the path of
+    steepest ascent is well determined; a wide one, that a step along it may not improve the response, and
+    that more runs, or a design with wider ranges, would settle the direction first.
+
+    The cone is round, with the half-angle ``theta`` of ``sin^2 theta = (k - 1) F / (b' V^-1 b)``, in the
+    scale where the slopes are uncorrelated and of unit variance. For a two-level factorial or a
+    Plackett-Burman design, whose slopes are uncorrelated and of equal variance ``s_b^2``, that is the coded
+    scale itself, ``sin^2 theta = (k - 1) s_b^2 F / sum(b_i^2)`` as Box and Draper give it, and
+    ``circular`` is True. Otherwise the angle, ``t_value`` and ``fraction_of_directions`` are those of
+    that scale, and the ``directions`` table tests directions in the coefficients' own units.
+
+    The test takes ``lambda >= 0``: the cone is about the gradient, not its opposite. It then holds the
+    true direction with probability ``1 - significance_level`` when the gradient is large against its
+    standard errors, and less as the gradient shrinks: at the 5% level, with the error known, about 0.90
+    for two factors and 0.92 for three when the true gradient is zero. Box and Draper's cone is the same.
+
+    Parameters
+    ----------
+    model : dict
+        A fit of :func:`~process_improve.experiments.analysis.analyze_experiment` with
+        ``analysis_type`` holding ``"coefficients"``: its ``coefficients``, ``factor_names``,
+        ``unscaled_covariance`` and ``model_summary`` (``mse_residual`` and ``df_residual``, or
+        ``prior_sigma`` for an error known beforehand). The slopes are its first-order
+        coefficients, the gradient at the center of the design, in the coefficients' units
+        (coded, by default). Written out by hand, ``unscaled_covariance`` is in the order of
+        ``coefficients``. A split-plot design has two errors, which a least-squares fit merges into
+        one: its cone is then not the design's.
+    factors : list of str or None
+        The factors whose directions the cone is over, at least two; by default all of the model's.
+        Box and Draper first draw the cone for three of five factors.
+    goal : {"maximize", "minimize"}
+        ``"maximize"`` gives the cone about the steepest ascent, ``"minimize"`` about the descent.
+    significance_level : float
+        The level of the test, 0.05 by default: a 95% confidence cone, with the limit above.
+    directions : DataFrame, dict, list of dict, or None
+        Directions to test, one row each (a dict of numbers is one direction), with a column per
+        factor in ``factors``, in the coefficients' units. Only a direction counts, not its length:
+        the step (1, 2) is the same direction as (0.5, 1).
+
+    Returns
+    -------
+    dict
+        - ``goal`` and ``factors``.
+        - ``gradient``: each factor's slope, as fitted.
+        - ``direction_vector``: the unit vector the cone is about: the gradient, or its negative to
+          minimize.
+        - ``circular``: whether the slopes are uncorrelated and of equal variance, so that the cone
+          is round in the coefficients' own units.
+        - ``df_residual``: the degrees of freedom of the error, ``inf`` for a known error.
+        - ``f_critical``: the upper ``significance_level`` point of F on ``k - 1`` and
+          ``df_residual`` degrees of freedom (of chi-square over ``k - 1`` for a known error).
+        - ``sin_squared``: ``sin^2 theta``; 1 or more when the cone holds every direction.
+        - ``angle_degrees``: the half-angle ``theta``; None when the cone holds every direction,
+          as it does when the gradient is short against its errors: ``b' V^-1 b <= (k - 1) F``.
+        - ``t_value``: ``(k - 1)^(1/2) cot theta``, the point of Student's t on ``k - 1`` degrees of
+          freedom whose upper tail is ``fraction_of_directions``; None as ``angle_degrees``.
+        - ``fraction_of_directions``: the fraction of all directions inside the cone (the
+          fractional solid angle), in the scale of the angle; 1.0 when it holds every direction.
+        - ``directions``: with ``directions``, the table of them, with each one's ``f_statistic``,
+          its ``p_value`` and ``in_cone``.
+
+    Raises
+    ------
+    NoSteepestDirectionError
+        If every slope of ``factors`` is zero.
+    ValueError
+        If the model lacks its coefficients, their covariance or the error's degrees of freedom; a
+        factor of ``factors`` is not the model's, or has no first-order term; fewer than two factors
+        are named; ``goal`` or ``significance_level`` is not one the cone can take; a slope or the
+        error is not finite, or the error is zero; the design cannot tell the slopes apart (their
+        covariance is singular); the coefficients are in actual units and a term of higher order
+        holds a factor of the cone, so that its first-order coefficient is no slope at the center; or
+        a direction is missing a factor, not finite, or zero.
+
+    Examples
+    --------
+    Box and Draper's (2007, Section 6.4) cone over three slopes, each with a standard error of 0.97
+    on 10 degrees of freedom: about 14% of all directions are still possible.
+
+    >>> from process_improve.experiments import steepest_ascent_cone
+    >>> model = {
+    ...     "coefficients": [
+    ...         {"term": "Intercept", "coefficient": 57.175},
+    ...         {"term": "x1", "coefficient": -3.35},
+    ...         {"term": "x2", "coefficient": -2.1625},
+    ...         {"term": "x3", "coefficient": 0.275},
+    ...     ],
+    ...     "factor_names": ["x1", "x2", "x3"],
+    ...     "unscaled_covariance": [[1 / 16, 0, 0, 0], [0, 1 / 16, 0, 0], [0, 0, 1 / 16, 0], [0, 0, 0, 1 / 16]],
+    ...     "model_summary": {"mse_residual": 15.0785, "df_residual": 10},
+    ... }
+    >>> cone = steepest_ascent_cone(model)
+    >>> round(cone["angle_degrees"], 1), round(cone["fraction_of_directions"], 3)
+    (44.1, 0.141)
+    """
+    if goal not in _DIRECTIONS:
+        raise ValueError(f"goal must be 'maximize' or 'minimize'; got {goal!r}.")
+    if not (isinstance(significance_level, numbers.Real) and 0 < significance_level < 1):
+        raise ValueError(f"significance_level must be between 0 and 1; got {significance_level!r}.")
+    names, slopes, covariance, df = _slopes_and_scatter(model, factors)
+    way = slopes if goal == "maximize" else -slopes
+    k = len(names)
+    critical = (
+        float(stats.chi2.ppf(1 - significance_level, k - 1)) / (k - 1)
+        if math.isinf(df)
+        else float(stats.f.ppf(1 - significance_level, k - 1, df))
+    )
+    inverse = np.linalg.inv(covariance)  # well conditioned: _slopes_and_scatter refuses it otherwise
+    size = float(way @ inverse @ way)  # the squared length of the gradient, in its standard errors
+    sin_squared = (k - 1) * critical / size if size > 0 else math.inf
+    every = sin_squared >= 1
+    t_value = None if every else math.sqrt((k - 1) * (1 - sin_squared) / sin_squared)
+    mean_variance = float(np.trace(covariance)) / k
+    result: dict[str, Any] = {
+        "goal": goal,
+        "factors": names,
+        "gradient": dict(zip(names, map(float, slopes), strict=True)),
+        "direction_vector": dict(zip(names, map(float, way / np.linalg.norm(way)), strict=True)),
+        "circular": bool(np.allclose(covariance / mean_variance, np.eye(k), rtol=0, atol=1e-9)),
+        "df_residual": df,
+        "f_critical": critical,
+        "sin_squared": sin_squared,
+        "angle_degrees": None if every else math.degrees(math.asin(math.sqrt(sin_squared))),
+        "t_value": t_value,
+        "fraction_of_directions": 1.0 if t_value is None else float(stats.t.sf(t_value, k - 1)),
+    }
+    if directions is not None:
+        one = isinstance(directions, Mapping) and not any(np.ndim(value) for value in directions.values())
+        table = pd.DataFrame([directions] if one else directions)
+        result["directions"] = _tested_directions(table, names, way, inverse, (size, critical, df))
+    return result
+
+
+def _slopes_and_scatter(
+    model: dict[str, Any], factors: Sequence[str] | None
+) -> tuple[list[str], np.ndarray, np.ndarray, float]:
+    """Return the cone's factors, their first-order slopes, the slopes' covariance and the error's degrees of freedom.
+
+    The covariance is the residual mean square (or the known sigma squared) times the unscaled covariance.
+    """
+    missing = [key for key in ("coefficients", "factor_names") if key not in model]
+    if missing:
+        raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
+    every = list(model["factor_names"])
+    names = every if factors is None else list(factors)
+    unknown = [name for name in names if name not in every]
+    if unknown:
+        raise ValueError(f"factors names {unknown}, which the model does not hold; its factors are {every}.")
+    if len(names) < 2 or len(set(names)) < len(names):  # a cone is over two directions or more
+        raise ValueError(
+            f"The cone needs two factors or more, each named once; got {names}. With one factor the direction is "
+            "the sign of its slope, which the slope's t test judges."
+        )
+    coefficients = model["coefficients"]
+    rows = {str(row["term"]): index for index, row in enumerate(coefficients)}
+    no_slope = [name for name in names if name not in rows]
+    if no_slope:
+        raise ValueError(
+            f"The model has no first-order term for {no_slope}; the cone is over the slopes at the center."
+        )
+    if model.get("coding") == "actual":
+        _check_slopes_at_the_center(rows, names, model.get("factor_coding") or {})
+    index = [rows[name] for name in names]
+    slopes = np.array([float(coefficients[i]["coefficient"]) for i in index])
+    if not np.isfinite(slopes).all():
+        raise ValueError(f"The slopes of {names} are {slopes.tolist()}: each needs to be a finite number.")
+    if not np.any(slopes):
+        raise NoSteepestDirectionError(f"Every slope of {names} is zero, so no direction improves the fit fastest.")
+    scatter = _scatter_of(model)
+    unscaled = np.asarray(scatter.get("unscaled_covariance", []), dtype=float)
+    if unscaled.shape != (len(coefficients), len(coefficients)):
+        raise ValueError(
+            "The model has no unscaled_covariance of its coefficients: fit it with analyze_experiment(..., "
+            "analysis_type=['coefficients'])."
+        )
+    variance, df = _error_variance(scatter)
+    block = unscaled[np.ix_(index, index)]
+    spread = np.sqrt(np.abs(np.diag(block)))
+    # Judged as correlations, so that factors in units far apart are not called singular for it.
+    if not (np.isfinite(spread).all() and np.all(spread > 0)) or is_singular(block / np.outer(spread, spread)):
+        raise ValueError(
+            f"The design cannot estimate the slopes of {names} apart from each other: their covariance is "
+            "singular. Add runs that vary them separately, or leave the factors it confounds out of factors."
+        )
+    return names, slopes, variance * block, df
+
+
+def _check_slopes_at_the_center(terms: Iterable[str], names: list[str], coding: Mapping[str, Any]) -> None:
+    """Refuse a fit in actual units whose first-order coefficients are not the slopes at the design's center.
+
+    In actual units a first-order coefficient is the slope where every factor is 0. That is the center when
+    the runs were coded already (``coding`` is then empty); otherwise a term of higher order that holds a
+    factor of the cone, and a factor whose center is not 0, moves the slope away from it.
+    """
+    off = {factor for factor, ends in coding.items() if float(ends["low"]) + float(ends["high"]) != 0}
+    bent = [
+        term
+        for term in terms
+        if term not in names and (held := set(re.findall(r"[A-Za-z_]\w*", term))) & set(names) and held & off
+    ]
+    if bent:
+        raise ValueError(
+            f"The coefficients are in actual units, where {sorted(off)} are not 0 at the center of the design, and "
+            f"{bent} hold factors of the cone: the first-order coefficients are not the slopes at the center. Fit "
+            "it with analyze_experiment(..., coding='coded')."
+        )
+
+
+def _error_variance(scatter: Mapping[str, Any]) -> tuple[float, float]:
+    """Return the error's variance and its degrees of freedom: ``prior_sigma`` squared on ``inf``, else the fit's."""
+    if "prior_sigma" in scatter:
+        variance, df = float(scatter["prior_sigma"]) ** 2, math.inf
+    elif "mse_residual" in scatter and float(scatter.get("df_residual", 0)) > 0:
+        variance, df = float(scatter["mse_residual"]), float(scatter["df_residual"])
+    else:
+        raise ValueError(
+            "The model has no estimate of the error: it needs mse_residual with df_residual above 0, or a "
+            "prior_sigma (analyze_experiment's sigma) for a saturated fit."
+        )
+    if not (math.isfinite(variance) and variance > 0):
+        raise ValueError(f"The model's error variance is {variance}; the cone needs a finite one above 0.")
+    return variance, df
+
+
+def _tested_directions(
+    table: pd.DataFrame, names: list[str], way: np.ndarray, inverse: np.ndarray, cone: tuple[float, float, float]
+) -> pd.DataFrame:
+    """Return the directions, each with the F statistic of the gradient along it, its p-value and ``in_cone``."""
+    size, critical, df = cone
+    missing = [name for name in names if name not in table.columns]
+    if missing:
+        raise ValueError(f"directions has no column for {missing}; it needs one for each of {names}.")
+    steps = table[names].to_numpy(dtype=float)
+    lengths = np.einsum("ij,jk,ik->i", steps, inverse, steps)
+    if not np.isfinite(steps).all() or np.any(lengths <= 0):
+        raise ValueError("Each direction needs a finite value for every factor, not all of them zero.")
+    k = len(names)
+    # The gradient fits a direction away from it best with lambda = 0, so such a direction meets the whole gradient.
+    along = np.maximum(steps @ inverse @ way, 0.0)
+    statistic = np.maximum(size - along**2 / lengths, 0.0) / (k - 1)
+    p_value = stats.chi2.sf(statistic * (k - 1), k - 1) if math.isinf(df) else stats.f.sf(statistic, k - 1, df)
+    return table.assign(f_statistic=statistic, p_value=p_value, in_cone=statistic <= critical)
 
 
 def _limits(

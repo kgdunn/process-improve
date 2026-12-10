@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Second opinion: Factorial</title>
+  <meta name="description" content="A second opinion on a report of a designed experiment: its design, its power and every number it prints, checked with open-source tools, with the Python code that reproduces the review.">
+  <link rel="canonical" href="https://factori.al/review/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+  <script>
+    /* The color mode chosen in the app (index.html), put on the page before it is drawn. */
+    try {
+      const mode = localStorage.getItem("factorial-mode");
+      if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+    } catch {
+      /* storage refused: the system's mode */
+    }
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="process-improve">
+  <meta property="og:title" content="Second opinion: Factorial">
+  <meta property="og:description" content="A second opinion on a designed experiment, checked number by number with open-source tools that run in your browser.">
+  <meta property="og:url" content="https://factori.al/review/">
+  <meta property="og:image" content="https://factori.al/og-card.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="review.css">
+</head>
+<body>
+<main class="review">
+  <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
+  <h1>Second opinion</h1>
+  <p class="review__lede">Send in a report of a designed experiment and get a second opinion on it.</p>
+  <!-- What a review checks, and what happens when one is asked for: two lists, each under its title, side by
+       side, and one under the other on a narrow screen (review.css). -->
+  <div class="review__points">
+    <div>
+      <p id="checks-title">What it checks</p>
+      <ul aria-labelledby="checks-title">
+        <li>Is the design sound?</li>
+        <li>Could it detect what matters?</li>
+        <li>Does every number reproduce?</li>
+        <li>Do the conclusions follow?</li>
+      </ul>
+    </div>
+    <div>
+      <p id="happens-title">What happens</p>
+      <ul aria-labelledby="happens-title">
+        <li>The <a href="#yourself">reviewer skill</a> of process-improve reads the report.</li>
+        <li>A language model runs the skill, not a person.</li>
+        <li>Open-source tools do every calculation.</li>
+        <li>You can watch each one run.</li>
+        <li>The tools and the check run in your web browser.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- The four numbers of what the review service has counted (counts.js), at the top of the page: on show once it
+       has reviewed enough reports that no one of them can be told apart. The charts of the same counts are under
+       the form (#counts). Its title is no heading, as the titles of the two lists over it are none: the page's
+       first heading is the form's. -->
+  <section class="review__sofar" id="sofar" aria-labelledby="sofar-title" hidden>
+    <p id="sofar-title">What the reviewer skill has done so far</p>
+    <dl class="review__totals" id="counts-totals"></dl>
+    <p class="hint"><a href="#counts">Charts of its tool calls</a> are further down.</p>
+  </section>
+
+  <!-- Without JavaScript nothing here can run, so the page says what to do; what needs no script stays on show:
+       how a report is sent in, and how to run the reviewer on a computer of your own (review.css). -->
+  <noscript>
+    <p class="banner noscript">The review needs JavaScript: the examples are opened by it, and it starts the Python
+      that runs their calculations in your browser. Turn JavaScript on for this site in your browser's settings,
+      then reload the page.</p>
+  </noscript>
+
+  <div class="review__ways">
+    <section class="review__own" aria-labelledby="own-title">
+      <h2 id="own-title">Your report</h2>
+      <p>A plan, a set of results or a finished analysis, as a <strong>Word document</strong>, a
+        <strong>PDF</strong> or an <strong>Excel workbook</strong>.</p>
+      <p class="review__closed" id="own-closed"><strong>Not open yet.</strong> The service that reads a report is
+        not running. Until it is, the examples show what a review holds, and the reviewer skill already runs on
+        a computer of your own.</p>
+      <!-- Off until the review service says it takes reports (own.js's door): the fieldset turns every control
+           off, and the note over it says why. -->
+      <form id="own" class="review__form" novalidate>
+        <fieldset disabled aria-describedby="own-closed">
+          <legend class="visually-hidden">Send in your report</legend>
+          <ol class="review__how">
+            <li>
+              <label for="file">Your report</label>
+              <input type="file" id="file" name="file" accept=".docx,.pdf,.xlsx,.txt,.md,.csv" aria-describedby="file-hint file-said">
+              <span class="hint" id="file-hint">Its text is taken out on your device, and the file itself goes
+                nowhere. The text goes to our server and to Anthropic, which runs the language model that reads
+                it. We keep a copy only if the box below is ticked. Every calculation then runs on your device, in a
+                table you can watch.</span>
+              <span class="hint review__said" id="file-said" role="status"></span>
+            </li>
+            <li>
+              <label for="email">Your email address</label>
+              <input type="email" id="email" name="email" autocomplete="email" aria-describedby="email-hint code-said">
+              <span class="hint" id="email-hint">A code goes to this address, to confirm it is yours. An address
+                has one review a day.</span>
+              <button type="button" id="send-code">Send me the code</button>
+              <span class="hint review__said" id="code-said" role="status"></span>
+            </li>
+            <li>
+              <label for="code">The code from the email</label>
+              <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="own-said">
+            </li>
+          </ol>
+          <!-- Ticked unless the reader unticks it: the relay then keeps the review as a case (its "keep"). -->
+          <p class="review__keep">
+            <label for="keep"><input type="checkbox" id="keep" name="keep" checked aria-describedby="keep-hint">
+              You may keep my upload to improve this tool</label>
+            <span class="hint" id="keep-hint">We then keep your report's text, every calculation and the review, to
+              test and improve the reviewer skill. Your email address is not kept with them. Untick the box and we
+              keep no copy.</span>
+          </p>
+          <button type="submit" class="primary" id="review-it">Review my report</button>
+          <span class="hint review__said" id="own-said" role="status"></span>
+        </fieldset>
+      </form>
+    </section>
+
+    <div class="review__side">
+      <section class="review__aside" id="examples-section" aria-labelledby="examples-title">
+        <h2 id="examples-title">Or open an example</h2>
+        <p class="hint">Three made-up reports with faults put there on purpose, and the review of each. The reviews
+          are stored: opening one reads nothing again.</p>
+        <ul id="examples" class="review__examples"></ul>
+      </section>
+      <section class="review__aside" aria-labelledby="own-computer-title">
+        <h2 id="own-computer-title">Or run it yourself</h2>
+        <p class="hint">The reviewer skill is open source. <a href="#yourself">Run it on your own computer</a>, with the
+          assistant you choose.</p>
+      </section>
+    </div>
+  </div>
+
+  <section class="review__part" id="shown" aria-labelledby="shown-title" hidden>
+    <h2 id="shown-title" tabindex="-1"></h2>
+    <p class="hint" id="shown-kind"></p>
+    <p class="hint" id="kept" role="status" hidden></p>
+
+    <h3><span class="review__number">1</span> The report</h3>
+    <details class="review__document">
+      <summary>Read the report</summary>
+      <pre id="document" tabindex="0"></pre>
+      <div id="document-read" class="review__read" tabindex="0" hidden></div>
+    </details>
+
+    <h3 id="steps-title"><span class="review__number">2</span> The calculations</h3>
+    <p class="hint">Each row is one of the <span id="tools-count">many</span> tools of the process-improve package.</p>
+    <!-- The roles are written out: on a narrow screen review.css draws each row as a card, and a table drawn as
+         anything else is read out as a table only when its roles say so. -->
+    <table id="steps" class="steps" role="table" aria-labelledby="steps-title" aria-busy="false">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Step</th>
+          <th role="columnheader" scope="col">Tool</th>
+          <th role="columnheader" scope="col">What it does</th>
+          <th role="columnheader" scope="col">Started</th>
+          <th role="columnheader" scope="col" class="steps__took">Took, ms</th>
+          <th role="columnheader" scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup"></tbody>
+    </table>
+    <p class="review__progress" id="progress" role="status" aria-live="polite"></p>
+    <p class="review__again" id="again">
+      <button type="button" id="run">Run them again on this device</button>
+      <span class="hint">It starts Python in your browser, which takes about a minute the first time. Nothing is
+        sent to a server, and no language model is asked.</span>
+    </p>
+    <!-- The words are the status a screen reader reads out; how much the model has written, and the time of a
+         wait, stand beside them, and it reads neither out as they change (app.js). -->
+    <div id="status" class="status" data-state="busy" hidden>
+      <span class="status__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="14.68" cy="42" r="7"/><circle cx="32" cy="52" r="7"/><circle cx="49.32" cy="42" r="7"/><circle cx="49.32" cy="22" r="7"/><circle cx="32" cy="12" r="7"/><circle cx="14.68" cy="22" r="7"/><circle cx="32" cy="32" r="7"/></svg></span>
+      <span class="status__text" role="status" aria-live="polite">Starting Python in your browser...</span>
+      <span class="status__count" hidden></span>
+      <span class="status__clock" role="timer" aria-label="Time waited" hidden></span>
+    </div>
+
+    <h3 id="report-title" tabindex="-1"><span class="review__number">3</span> The review</h3>
+    <ul class="review__faults" id="faults" hidden></ul>
+    <div id="review">
+      <p class="review__verdict" id="verdict"></p>
+      <p class="review__actions">
+        <a class="button primary" id="open-study" target="_blank" rel="noopener" hidden></a>
+        <button type="button" id="copy-script">Copy the Python code</button>
+        <a class="button" id="save-report" download="review.html">Download the review</a>
+        <a class="button" id="save-calls" download="calls.jsonl">Download the calls</a>
+        <span class="hint" id="copied" role="status"></span>
+      </p>
+      <p class="hint" id="no-study" hidden></p>
+      <p class="hint">The Python code makes each call again with the open-source package and checks every number in
+        the review. The calls are the record of what ran: each tool, its input, its output and its time.</p>
+      <iframe id="report" class="review__frame" title="The review" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+    </div>
+  </section>
+
+  <!-- The charts of what the review service has counted (counts.js), on show with the four numbers at the top
+       (#sofar). Each chart is a table, so every bar has its name and its numbers in text. -->
+  <section class="review__part" id="counts" aria-labelledby="counts-title" hidden>
+    <h2 id="counts-title">The reviewer skill's tool calls so far</h2>
+    <div class="review__charts">
+      <table class="bars" id="counts-tools">
+        <caption>The tools it called</caption>
+        <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <table class="bars" id="counts-endings">
+        <caption>How the calls ended</caption>
+        <thead><tr><th scope="col">Ending</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <table class="bars bars--close" id="counts-times">
+        <caption>How long a call took</caption>
+        <thead><tr><th scope="col">Milliseconds</th><th scope="col">Calls</th><th scope="col" class="bars__running">Running total</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint">Statistics are recorded from <time id="counts-since"></time>, only on our server. No
+        report is saved with them.</p>
+    </div>
+  </section>
+
+  <!-- Folded away, as most readers send a report in: the link beside the form opens it (app.js). -->
+  <section class="review__part review__yourself" id="yourself" aria-labelledby="yourself-title">
+    <details id="yourself-more">
+    <summary><h2 id="yourself-title">Run it on your own computer</h2></summary>
+    <p>The <a href="https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review">reviewer skill</a>
+      is part of process-improve, an open-source package. Would you rather run the review on your
+      own computer? You need Python 3.11 or later, and an assistant that can run commands there.</p>
+    <ol class="review__steps">
+      <li>Install the package.
+        <pre><code>pip install process-improve</code></pre></li>
+      <li>Give your assistant this instruction, with the name of your file at its end.
+        <pre><code>Run "python -m process_improve.review instructions" and follow what it prints, to review <span id="yourself-file">&lt;name of your file&gt;</span></code></pre></li>
+      <li>Open <code>report.html</code>, the file your assistant writes. It holds the review, and the Python code
+        that reproduces the review.</li>
+    </ol>
+    <h3>In Claude Code</h3>
+    <p>The <code>doe-reviewer</code> skill gives that instruction for you. Add it once, then ask for a review of
+      your file.</p>
+    <pre><code>/plugin marketplace add kgdunn/process-improve
+/plugin install doe-reviewer@process-improve</code></pre>
+    <h3>With another assistant</h3>
+    <p>The instruction in step 2 works with any assistant that can run commands on your computer. The coding
+      assistants of OpenAI, Google, Cursor and GitHub can. Only Claude Code has been tested.</p>
+    </details>
+  </section>
+</main>
+<script type="module" src="../site.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+{
+ "design_matrix": [
+  {
+   "Temperature": 140,
+   "Pressure": 2,
+   "Dwell": 0.5,
+   "Strength": 16.3
+  },
+  {
+   "Temperature": 160,
+   "Pressure": 2,
+   "Dwell": 0.5,
+   "Strength": 19.6
+  },
+  {
+   "Temperature": 140,
+   "Pressure": 4,
+   "Dwell": 0.5,
+   "Strength": 16.5
+  },
+  {
+   "Temperature": 160,
+   "Pressure": 4,
+   "Dwell": 0.5,
+   "Strength": 19.4
+  },
+  {
+   "Temperature": 140,
+   "Pressure": 2,
+   "Dwell": 1.5,
+   "Strength": 17.3
+  },
+  {
+   "Temperature": 160,
+   "Pressure": 2,
+   "Dwell": 1.5,
+   "Strength": 25.9
+  },
+  {
+   "Temperature": 140,
+   "Pressure": 4,
+   "Dwell": 1.5,
+   "Strength": 17.8
+  },
+  {
+   "Temperature": 160,
+   "Pressure": 4,
+   "Dwell": 1.5,
+   "Strength": 27.0
+  },
+  {
+   "Temperature": 150,
+   "Pressure": 3,
+   "Dwell": 1.0,
+   "Strength": 21.4
+  },
+  {
+   "Temperature": 150,
+   "Pressure": 3,
+   "Dwell": 1.0,
+   "Strength": 21.4
+  },
+  {
+   "Temperature": 150,
+   "Pressure": 3,
+   "Dwell": 1.0,
+   "Strength": 21.8
+  },
+  {
+   "Temperature": 150,
+   "Pressure": 3,
+   "Dwell": 1.0,
+   "Strength": 21.7
+  }
+ ],
+ "response_column": "Strength",
+ "model": "Strength ~ Temperature * Dwell",
+ "analysis_type": [
+  "anova",
+  "residual_diagnostics"
+ ]
+}

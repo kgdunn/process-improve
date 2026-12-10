@@ -75,6 +75,35 @@ An assistant on your machine
 For Claude, the ``doe-designer`` skill in the repository's ``skills/`` folder adds the method on top
 of the tools: which design to reach for, and what to do with the answer.
 
+Have an assistant review a report
+---------------------------------
+
+``process_improve.review`` is a second opinion on a document about a designed experiment: a plan, a
+set of results or a finished analysis. An assistant reads the document and judges it; the tools
+compute every number, and each call is recorded. The review has a fixed structure, a checker refuses
+one that holds a number no tool call gave, and the page drawn from it ends with the Python code that
+reproduces it and a link that opens its runs in `Factorial <https://factori.al/>`_.
+
+The instructions for the assistant ship with the library, so they match the version installed. No
+MCP server is needed: the assistant runs commands.
+
+.. code-block:: bash
+
+   pip install process-improve
+   python -m process_improve.review instructions   # how to make a review: the assistant reads this
+   python -m process_improve.review                # every command
+
+Ask the assistant to run the first command and to follow what it prints for your document. In Claude
+Code the ``doe-reviewer`` skill does that for you:
+
+.. code-block:: text
+
+   /plugin marketplace add kgdunn/process-improve
+   /plugin install doe-reviewer@process-improve
+
+This route is tested with Claude Code. Other assistants that can run a command can follow the same
+instructions; they are not tested.
+
 An assistant somewhere else
 ---------------------------
 

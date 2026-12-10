@@ -1,0 +1,36 @@
+{
+ "design_matrix": [
+  {
+   "A": -1
+  },
+  {
+   "A": 1
+  },
+  {
+   "A": -1
+  },
+  {
+   "A": 1
+  },
+  {
+   "A": -1
+  },
+  {
+   "A": 1
+  },
+  {
+   "A": -1
+  },
+  {
+   "A": 1
+  }
+ ],
+ "model": "main_effects",
+ "metric": [
+  "power",
+  "degrees_of_freedom"
+ ],
+ "effect_size": 0.15,
+ "sigma": 0.25,
+ "alpha": 0.05
+}

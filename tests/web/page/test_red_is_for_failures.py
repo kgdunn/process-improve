@@ -27,6 +27,8 @@ RED_LINES = {
     "mva/worker.js": 1,
     "python-boot.js": 2,
     "reproduced.js": 1,
+    "review/app.js": 5,
+    "review/worker.js": 1,
     "worker.js": 1,
 }
 
