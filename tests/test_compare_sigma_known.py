@@ -119,3 +119,23 @@ def test_the_power_outputs_say_which_test_they_used(sigma_known: bool) -> None:
     assert found["power_sigma_known"] is sigma_known
     assert found["screening_power"]["sigma_known"] is sigma_known
     assert found["replicates_for_power"]["sigma_known"] is sigma_known
+
+
+def test_the_power_curve_refuses_fewer_runs_than_terms_even_with_sigma_known() -> None:
+    """A known sigma replaces the residual, but no fit has more terms than runs."""
+    with pytest.raises(ValueError, match="6 terms for 4 runs"):
+        create_plot(
+            "power_curve", analysis_results={"model_summary": {"n_obs": 4, "n_terms": 6}}, sigma_known=True
+        ).to_spec()
+
+
+@pytest.mark.parametrize(
+    ("design", "note"),
+    [(_half(), "saturated"), (_cube(3).iloc[[0, 1, 2]], "rank-deficient")],
+    ids=["saturated", "rank-deficient"],
+)
+def test_a_power_not_computed_still_says_which_test_was_asked(design: pd.DataFrame, note: str) -> None:
+    found = evaluate_design(design, model="main_effects", metric="power", effect_size=0.5, sigma_known=np.False_)
+    assert found["power"] is None
+    assert note in found["notes"]["power"]
+    assert found["power_sigma_known"] is False, "a bool, as JSON writes it, whatever bool was given"

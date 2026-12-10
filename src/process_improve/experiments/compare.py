@@ -257,7 +257,8 @@ class DesignComparison:
         For each design label, each measure's value by its :attr:`Measure.key`. A
         measure the design cannot provide is ``None``: every measure after the
         feasibility rows when the design cannot fit the model, power when no degrees
-        of freedom are left, and power for a term type the model does not have.
+        of freedom are left and sigma is not known, and power for a term type the
+        model does not have.
     notes : Mapping[str, tuple[str, ...]]
         For each design label, sentences that qualify its numbers.
     correlations : Mapping[str, pandas.DataFrame]
@@ -821,7 +822,7 @@ def _whole_plots(design: object) -> tuple[dict[str, tuple[np.ndarray, float]] | 
     note = (
         f"Its runs share {' and '.join(counts)}, with {variances} times the run "
         f"variance, as the design records {'it' if len(groups) == 1 else 'them'}: the measures use X'V^-1 X, and "
-        "the power keeps the run-level residual degrees of freedom."
+        "the power keeps the run-level residual degrees of freedom unless sigma_known reads the noise as known."
     )
     return groups, note
 
@@ -1244,7 +1245,8 @@ def compare_designs(
     * max :math:`|r|`, the largest absolute correlation between two second-order
       terms (the squares and two-factor interactions, in the model or not);
     * the power of the test of the least precisely estimated main effect, interaction
-      and quadratic in the model: a non-central :math:`F(1, N - p)` with
+      and quadratic in the model: a non-central :math:`F(1, N - p)` (a non-central
+      :math:`\chi^2_1` with ``sigma_known``) with
       non-centrality :math:`\lambda = (|\beta|/\sigma)^2 / c`, where :math:`c` is
       the term's diagonal entry of :math:`\mathbf{M}^{-1}`.
 
@@ -1276,7 +1278,8 @@ def compare_designs(
     :math:`\mathbf{V} = \mathbf{I} + \eta \mathbf{Z}\mathbf{Z}^T` and :math:`\mathbf{Z}` the
     indicators of the ``WholePlot`` column, as :func:`evaluate_design` does with
     ``random_effects``: :math:`A/p`, :math:`I` and :math:`G` are then in units of the run
-    variance, and the power keeps the run-level :math:`N - p`. The design's note says so.
+    variance, and the power keeps the run-level :math:`N - p` (none with ``sigma_known``).
+    The design's note says so.
 
     A :class:`DesignResult` with two kinds of plot records a ratio for each, and
     :math:`\mathbf{V}` has a term for each: ``WholePlot`` and ``SubPlot`` for a

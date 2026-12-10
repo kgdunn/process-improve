@@ -341,7 +341,7 @@ class PowerCurvePlot(BasePlot):
         n_runs = design_info["n_runs"]
         n_terms = design_info["n_terms"]
         df2 = n_runs - n_terms
-        if df2 <= 0 and not self.sigma_known:
+        if df2 < 0 or (df2 == 0 and not self.sigma_known):  # fewer runs than terms cannot be fitted at all
             raise ValueError(
                 f"The model has {n_terms} terms for {n_runs} runs, which leaves no residual degrees of freedom to "
                 "test an effect against; use a model with fewer terms or a design with more runs, or sigma_known=True "
