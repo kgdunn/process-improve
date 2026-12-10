@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.experiments.optimization import pareto_weight_count
 from process_improve.tool_spec import clean, tool_spec
@@ -17,6 +18,9 @@ _MOST_PARETO_WEIGHTS = 202
 
 #: A coded (low, high) pair, as JSON: exactly two numbers.
 _Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
+
+#: The most linear restrictions a call takes: each is parsed, and more than the factors fix them all anyway.
+_MOST_RESTRICTIONS = 50
 
 
 class OptimizeResponsesInput(BaseModel):
@@ -154,6 +158,19 @@ class OptimizeResponsesInput(BaseModel):
             "Try another seed to check that the optimum does not depend on where the search began."
         ),
     )
+    restrictions: list[Annotated[str, Field(min_length=1, max_length=MAX_EXPRESSION_LENGTH)]] | None = Field(
+        None,
+        min_length=1,
+        max_length=_MOST_RESTRICTIONS,
+        description=(
+            "For 'ridge_analysis' and 'canonical_analysis': linear equalities in the coded settings, such as "
+            "['x1 + x2 + x3 == 1'] for the components of a mixture, or 'x3 == 0.08' for one held at a bound. "
+            "The ridge is traced, or the surface reduced to canonical form, in the directions that keep them "
+            "(Box and Draper 2007, Chapters 19 and 20): the eigenvalues and eigenvectors are then those of T B T', "
+            "and the canonical analysis gives each axis's equation in the factors and where it meets each factor's "
+            "zero. A Scheffe mixture model takes them when they hold the components' total."
+        ),
+    )
     n_alternatives: int = Field(
         0,
         ge=0,
@@ -199,7 +216,8 @@ def _as_bounds(
         "multi-response optimization), 'steepest_ascent' / 'steepest_descent' (move along the gradient "
         "of a first-order model), 'stationary_point' (locate the optimum of a second-order model; for a "
         "Scheffe mixture model, the stationary blend on the simplex, its components summing to 1), "
-        "'canonical_analysis' (eigenvalue decomposition to classify the response surface shape), "
+        "'canonical_analysis' (eigenvalue decomposition to classify the response surface shape, also subject "
+        "to linear 'restrictions' such as a mixture's total), "
         "'ridge_analysis' (trace the best point on spheres of increasing radius from the center, which is "
         "what to use when the stationary point falls outside the region the experiment covered, or is a "
         "saddle), and 'pareto_front' (the set of non-dominated compromises across two or more responses, "
@@ -261,6 +279,10 @@ def _as_bounds(
         -> ``optimize_responses(fitted_models=[model], method="steepest_ascent",
                 region=<metadata["region"] returned by generate_design>)``
 
+    # "The canonical axes of my three-component blend, in the plane where the proportions sum to 1"
+        -> ``optimize_responses(fitted_models=[scheffe_model], method="canonical_analysis",
+                restrictions=["x1 + x2 + x3 == 1"])``
+
     # "Show me the trade-off between yield and cost, not a single weighted answer"
         -> ``optimize_responses(fitted_models=[model1, model2],
                 goals=[{"response": "yield", "goal": "maximize"},
@@ -291,6 +313,7 @@ def optimize_responses_tool(spec: OptimizeResponsesInput) -> dict[str, Any]:
             random_state=spec.random_state,
             n_alternatives=spec.n_alternatives,
             flat_tolerance=spec.flat_tolerance,
+            restrictions=spec.restrictions,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

@@ -3331,7 +3331,8 @@ def optimize_responses(  # noqa: PLR0913
         total, with ``constraint`` saying so; without a region, the blend is
         inside when no component is negative. ``"canonical_analysis"`` gives
         that stationary point and no canonical forms, which are written for
-        factors that move one at a time.
+        factors that move one at a time, unless *restrictions* hold the
+        components' total.
 
         The desirability result also carries ``proven_optimal``: whether no
         setting of the region scores higher than the one reported, to one
@@ -3397,6 +3398,16 @@ def optimize_responses(  # noqa: PLR0913
         warning if it is more than rounding away, and is their point nearest the
         design center when not given.
 
+        For ``method="canonical_analysis"``: the same equalities, which the surface
+        is reduced subject to (Box and Draper 2007, Section 20.4). With ``T`` from
+        :func:`restriction_basis` and ``v = T x``, the ``eigenvalues`` and
+        ``eigenvectors`` are those of ``T B T'``, ``restricted_form`` gives the
+        surface in ``v``, and each of ``canonical_axes`` gives W = M'T(x - x_s) in
+        the factors and where the axis meets each factor's zero. The stationary
+        point is the one on the restrictions, and a Scheffé model of a blend takes
+        restrictions that hold its components' total, such as
+        ``["x1 + x2 + x3 == 1"]``.
+
     Returns
     -------
     dict[str, Any]
@@ -3412,8 +3423,10 @@ def optimize_responses(  # noqa: PLR0913
         ``"ridge_analysis"`` gets a Scheffé model of a blend (they would leave the
         simplex; a ridge whose *restrictions* hold the components' total does not), if
         *restrictions* are not equalities linear in the factors, cannot all hold at once,
-        fix every factor, or go with another method, if a model of that form cannot be read as a blend of all its
-        factors, if ``"stationary_point"`` or ``"canonical_analysis"``
+        fix every factor, go with a method other than ``"ridge_analysis"`` and
+        ``"canonical_analysis"``, or do not hold the components' total of a blend, if a
+        model of that form cannot be read as a blend of all its factors, if
+        ``"stationary_point"`` or ``"canonical_analysis"``
         gets a factor name that no model term uses, if a single-response method
         (``"stationary_point"``, ``"canonical_analysis"``, ``"steepest_ascent"``,
         ``"steepest_descent"``, ``"ridge_analysis"``) gets more than one model, if
