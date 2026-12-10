@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Jones and Nachtsheim (2017) give a method of analysis for definitive screening designs that uses their structure: the main effects are tested first, against an error estimated from fake factors or centre runs, and the second-order terms are then selected from the part of the response the main effects leave. experiments: the timing study of Section 5, a 17-run design in six factors (Table 2), with the effects the method finds active, the prediction equation and each stage of the analysis (Figure S3 of the supplementary material); and the full 3^3 factorial its times are taken from (Table S1), with its fitted equation. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."],
+ "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Jones and Nachtsheim (2017) give a method of analysis for definitive screening designs that uses their structure: the main effects are tested first, against an error estimated from fake factors or centre runs, and the second-order terms are then selected from the part of the response the main effects leave. experiments: the timing study of Section 5, a 17-run design in six factors (Table 2), with the effects the method finds active, the prediction equation and each stage of the analysis (Figure S3 of the supplementary material); and the full 3^3 factorial its times are taken from (Table S1), with its fitted equation and that equation's predictions at every factor low and every factor high. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."],
  "source": {
   "key": "jones-nachtsheim-2017",
   "authors": ["Bradley Jones", "Christopher J. Nachtsheim"],
@@ -1847,10 +1847,54 @@
       "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
       "term": "I(A ** 2)"
      }
+    },
+    {
+     "what": "prediction",
+     "term": "every factor low",
+     "value": "2.4",
+     "analysis": "the prediction of least squares on the 27 printed runs, with the seven effects of the equation, at A, B and C all -1",
+     "where": {
+      "page": 327,
+      "source_kind": "prose",
+      "quote": "2.4 s"
+     },
+     "check": {
+      "kind": "prediction",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "point": {
+       "A": -1,
+       "B": -1,
+       "C": -1
+      },
+      "disagreement": "The source works the prediction from the equation's coefficients, rounded to one decimal: 11.9 - 14.2 - 5.7 - 4.3 + 6.2 + 4.6 - 2.5 + 6.4 = 2.4. The unrounded coefficients give 2.347.",
+      "cause": "source_rounding"
+     }
+    },
+    {
+     "what": "prediction",
+     "term": "every factor high",
+     "value": "50.8",
+     "analysis": "the prediction of least squares on the 27 printed runs, with the seven effects of the equation, at A, B and C all +1",
+     "where": {
+      "page": 327,
+      "source_kind": "prose",
+      "quote": "50.8 s"
+     },
+     "check": {
+      "kind": "prediction",
+      "model": "A + B + C + A:B + A:C + B:C + I(A ** 2)",
+      "point": {
+       "A": 1,
+       "B": 1,
+       "C": 1
+      },
+      "disagreement": "The source works the prediction from the equation's coefficients, rounded to one decimal: 11.9 + 14.2 + 5.7 + 4.3 + 6.2 + 4.6 - 2.5 + 6.4 = 50.8. The unrounded coefficients give 50.66.",
+      "cause": "source_rounding"
+     }
     }
    ],
-   "notes": "The equation is the full quadratic model of A, B and C less the squares of B and C. The 17 runs of Table 2 take their settings of A, B and C, and their times, from these runs: Table 2's runs 9 and 13 are both run 25 here, and its runs 10 and 14 both run 3. The quotation of the equation is the catalogue's transcription of p. 327, made when the article was read."
+   "notes": "The equation is the full quadratic model of A, B and C less the squares of B and C. The 17 runs of Table 2 take their settings of A, B and C, and their times, from these runs: Table 2's runs 9 and 13 are both run 25 here, and its runs 10 and 14 both run 3. The quotations of the equation and of its two predictions are the catalogue's transcription of p. 327, made when the article was read. For the predictions it holds the values and the points they are worked at, every factor low and every factor high, not the sentence that prints them: each quotation is its value only."
   }
  ],
- "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The predictions of 2.4 s and 50.8 s of the 27-run factorial's equation (p. 327), at every factor low and every factor high: the article was not at hand when Table S1 was added, so the sentence that prints them is not quoted. Worked from the printed coefficients they are 2.4 and 50.8; the least-squares coefficients, unrounded, give 2.35 and 50.66.", "Figures S1 and S2 of the supplementary material (pp. S1-S2), the power of the method for eight and ten factors with two fake factors, and the prose that reads them: random simulations, plotted as conditional effects, not reproducible from the paper."]
+ "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "Figures S1 and S2 of the supplementary material (pp. S1-S2), the power of the method for eight and ten factors with two fake factors, and the prose that reads them: random simulations, plotted as conditional effects, not reproducible from the paper."]
 }
