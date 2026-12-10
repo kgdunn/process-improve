@@ -1526,7 +1526,11 @@ def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printe
     # A number of the same analysis, by a path into its result: the pooled error Figure S3's stage 1 prints.
     assert _omars_analysis(entry, {"options": heredity, "key": "updated_rmse"}) == pytest.approx(2.0208, abs=5e-5)
     assert _omars_analysis(entry, {"options": heredity, "key": "updated_error_df"}) == 4
-    assert _omars_analysis(entry, {"options": heredity, "key": "main_effect_p_values.E"}) == pytest.approx(0.038224)
+    # Its main-effect p-values are on the 2 degrees of freedom before pooling, not Figure S3's 4 (cause "method").
+    p_values = {"A": 0.001083, "B": 0.005637, "C": 0.022199, "E": 0.038224}
+    for term, p_value in p_values.items():
+        reported = _omars_analysis(entry, {"options": heredity, "key": f"main_effect_p_values.{term}"})
+        assert reported == pytest.approx(p_value), term
 
 
 def test_the_timing_study_takes_its_runs_from_the_full_factorial():
