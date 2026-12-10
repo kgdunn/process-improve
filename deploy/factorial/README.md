@@ -379,6 +379,9 @@ opens its form when the answer says so:
   when the model never answered or the relay was stopped, and twice a day otherwise
   (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it starts three reviews a day at most
   that the model answers.
+- An address in `REVIEW_TRUSTED` has 20 reviews and 20 codes a day while the form is open to everyone: for a
+  reader you want more reports from. The day's budget holds for it too, and so does the limit of six codes an
+  hour for one network. During a trial, an address that `REVIEW_ONLY` does not list is still refused.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -506,6 +509,7 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
 sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com, REVIEW_DAILY_DOLLARS=5, REVIEW_ALERT_EMAIL=you@example.com
+                                       # and, once it is open: REVIEW_TRUSTED=first@example.com,second@example.com
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```

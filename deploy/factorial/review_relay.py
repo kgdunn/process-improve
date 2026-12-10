@@ -77,8 +77,10 @@ them, and no address of a reader.
 
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
 ``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS``,
-``REVIEW_ONLY`` and ``REVIEW_ALERT_EMAIL`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is a trial: the only
-addresses a report is taken from, each with ``TRIAL_PER_MAILBOX`` reviews a day. The SMTP password and the model's
+``REVIEW_ONLY``, ``REVIEW_TRUSTED`` and ``REVIEW_ALERT_EMAIL`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is
+a trial: the only addresses a report is taken from, each with ``TRIAL_PER_MAILBOX`` reviews a day.
+``REVIEW_TRUSTED`` lists addresses that have as many while a report is taken from any address. The SMTP password
+and the model's
 key are the credentials ``smtp-password`` and ``model-key`` (``LoadCredential=`` in ``factorial-review.service``).
 It needs one package beyond the standard library, the model's own SDK, which ``setup.sh`` installs in
 ``/opt/factorial-review``.
@@ -163,7 +165,8 @@ PER_MAILBOX = 1
 #: How many times a day a mailbox has back a review that the model began, and that ended with none that passed.
 GIVEN_BACK_PER_MAILBOX = 2
 CODES_PER_MAILBOX = 3
-TRIAL_PER_MAILBOX = 20  # codes, and reviews, for an address a trial lists (REVIEW_ONLY)
+# codes, and reviews, for an address a trial lists (REVIEW_ONLY) or the maintainer trusts (REVIEW_TRUSTED)
+TRIAL_PER_MAILBOX = 20
 EMAILS_PER_DAY = 300
 MAILBOXES = 10_000
 CODES_PER_NETWORK = 6
@@ -912,11 +915,13 @@ class Server(http.server.ThreadingHTTPServer):
         only: Iterable[str] = (),
         clock: Callable[[], float] = time.time,
         alert: str = "",
+        trusted: Iterable[str] = (),
     ) -> None:
         super().__init__(where, Relay)
         self.mail, self.model, self.budget = mail, model, budget
         self.alert = alert  # the address that is mailed each review that ended; "" for none
         self.only = frozenset(map(mailbox, only))  # a trial: the only mailboxes that reviews are taken from
+        self.trusted = frozenset(map(mailbox, trusted))  # mailboxes with a trial's reviews a day, trial or not
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
         self.journal = folder / "reviews.jsonl"
@@ -1177,11 +1182,12 @@ class Server(http.server.ThreadingHTTPServer):
     # ----- their parts
     def most(self, to: str) -> dict[str, int]:
         """Return how many codes and reviews an address may have in a day; refuse one that a trial does not list."""
-        if not self.only:
-            return {"codes": CODES_PER_MAILBOX, "reviews": PER_MAILBOX}
-        if mailbox(to) not in self.only:
+        box = mailbox(to)
+        if self.only and box not in self.only:
             raise RefusedError(403, TRIAL)
-        return {"codes": TRIAL_PER_MAILBOX, "reviews": TRIAL_PER_MAILBOX}
+        if box in self.only or box in self.trusted:
+            return {"codes": TRIAL_PER_MAILBOX, "reviews": TRIAL_PER_MAILBOX}
+        return {"codes": CODES_PER_MAILBOX, "reviews": PER_MAILBOX}
 
     def enter(self, box: str, code: object) -> tuple[str, float, int]:
         """Take a mailbox's code out, if ``code`` is the one it was sent; a wrong one costs it a try."""
@@ -1488,10 +1494,11 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,2})?", budget):
         msg = "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"
         raise ValueError(msg)
-    only = environ.get("REVIEW_ONLY", "").replace(",", " ").split()
-    if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in only):
-        msg = "REVIEW_ONLY is not a list of email addresses with commas between them"
-        raise ValueError(msg)
+    listed = {name: environ.get(name, "").replace(",", " ").split() for name in ("REVIEW_ONLY", "REVIEW_TRUSTED")}
+    for name, addresses in listed.items():
+        if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in addresses):
+            msg = f"{name} is not a list of email addresses with commas between them"
+            raise ValueError(msg)
     alert = environ.get("REVIEW_ALERT_EMAIL", "")
     if alert and not (len(alert) <= EMAIL_MAX and EMAIL.fullmatch(alert)):
         msg = "REVIEW_ALERT_EMAIL is not one email address"
@@ -1511,7 +1518,8 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
         "budget": float(budget),
         "brief": Path(environ.get("REVIEW_BRIEF") or BRIEF),
         "origin": environ.get("REVIEW_ORIGIN") or ORIGIN,
-        "only": only,
+        "only": listed["REVIEW_ONLY"],
+        "trusted": listed["REVIEW_TRUSTED"],
         "alert": alert,
     }
 

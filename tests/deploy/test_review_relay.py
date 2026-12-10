@@ -107,11 +107,9 @@ def brief(tmp_path) -> Path:
     return path
 
 
-def serving(
-    model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = (), alert: str = ""
-) -> Any:  # noqa: ANN401
-    """Start the relay on a free local port, keeping its counts in ``folder``."""
-    given = {"brief": brief, "clock": clock, "only": only, "alert": alert}
+def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0, **given: Any) -> Any:  # noqa: ANN401
+    """Start the relay on a free local port, keeping its counts in ``folder``; ``given`` are its other settings."""
+    given |= {"brief": brief, "clock": clock}
     running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, **given)
     threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return running
@@ -333,6 +331,33 @@ def test_a_trial_takes_reports_from_the_addresses_it_lists_and_no_other(outbox, 
         running.ledger.counts["reviews"][running.ledger.box(listed)] = relay.TRIAL_PER_MAILBOX
         status, reply = start(running, outbox, listed)
         assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trusted_address_has_a_trials_reviews_a_day_while_any_other_has_one(outbox, model, clock, brief, tmp_path):
+    trusted = "Maker+hard.case@Example.org"
+    with serving(model, clock, tmp_path, brief, trusted=("maker@example.org",)) as running:
+        said = ask(running, "", b"", method="GET")[1]
+        assert (said["open"], said["trial"]) == (True, False), "the form stays open to everyone"
+
+        for _ in range(3):
+            status, reply = passes(running, outbox, model, trusted)
+            assert (status, reply["done"]) == (200, "passed")
+        running.ledger.counts["reviews"][running.ledger.box(trusted)] = relay.TRIAL_PER_MAILBOX
+        status, reply = start(running, outbox, trusted)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+
+        assert passes(running, outbox, model, READER)[0] == 200
+        status, reply = start(running, outbox, READER)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trial_refuses_a_trusted_address_that_it_does_not_list(outbox, model, clock, brief, tmp_path):
+    with serving(model, clock, tmp_path, brief, only=("maker@example.org",), trusted=(READER,)) as running:
+        status, reply = ask(running, "/code", {"email": READER})
+        assert (status, reply) == (403, {"ok": False, "error": relay.TRIAL})
+        assert not outbox.emails
         running.shutdown()
 
 
@@ -1551,6 +1576,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
     assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
+    assert given["trusted"] == [], "every address has one review a day, until some are trusted with more"
     assert given["alert"] == "", "nobody is mailed a review that ended, until an address is given"
     assert relay.settings(environ | {"REVIEW_ALERT_EMAIL": MAINTAINER})["alert"] == MAINTAINER
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
@@ -1558,6 +1584,8 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
     trial = relay.settings(environ | {"REVIEW_ONLY": "maker@example.org, second@example.org"})
     assert trial["only"] == ["maker@example.org", "second@example.org"]
+    more = relay.settings(environ | {"REVIEW_TRUSTED": "maker@example.org,second@example.org"})
+    assert (more["only"], more["trusted"]) == ([], ["maker@example.org", "second@example.org"])
 
 
 @pytest.mark.parametrize(
@@ -1568,6 +1596,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
         ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
         ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
         ({"REVIEW_ONLY": "maker@example.org; nobody"}, "REVIEW_ONLY is not a list of email addresses"),
+        ({"REVIEW_TRUSTED": "maker@example.org nobody"}, "REVIEW_TRUSTED is not a list of email addresses"),
         ({"REVIEW_ALERT_EMAIL": "maker@example.org, nobody"}, "REVIEW_ALERT_EMAIL is not one email address"),
         ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
         ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
@@ -1708,6 +1737,7 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
     assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
+    assert environ["REVIEW_TRUSTED"] == "", "no address has more than its one review a day"
     assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
