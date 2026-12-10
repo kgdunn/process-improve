@@ -6,12 +6,14 @@ import itertools
 import json
 import warnings
 from types import SimpleNamespace
+from typing import get_args
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from process_improve.experiments import Factor, TrueProcess, generate_design, next_step, omars, recommend_next_step
+from process_improve.experiments._tools.recommend_next_step import Action
 from process_improve.experiments.next_step import (
     _CURVATURE,
     ACTIONS,
@@ -356,6 +358,127 @@ class TestLackOfFit:
     ) -> None:
         monkeypatch.setattr(next_step, "_quadratic_runs", lambda *_args: pytest.fail("no runs were to be asked for"))
         assert next_step._lack_of_fit_step(self._context(significant, judged)) is None
+
+
+def _not_quadratic(runs: pd.DataFrame, seed: int) -> np.ndarray:
+    """Return a response with cubic terms in A and B, which no quadratic in them fits, and noise of 0.5."""
+    a, b = runs["A"].to_numpy(dtype=float), runs["B"].to_numpy(dtype=float)
+    noise = np.random.default_rng(seed).normal(0, 0.5, len(a))
+    return 50 + 3 * a - 8 * a**2 + 6 * a**2 * b - 5 * b**2 + 6 * a * b**2 + noise
+
+
+class TestNoPolynomialFits:
+    """A lack of fit that the full quadratic model leaves: runs where a Gaussian process expects the most to gain."""
+
+    @staticmethod
+    def _face_centred() -> pd.DataFrame:
+        factors = _factors("AB")
+        return (
+            generate_design(factors, design_type="ccd", alpha="face_centered", n_center_points=5)
+            .design_actual[["A", "B"]]
+            .astype(float)
+        )
+
+    def test_runs_by_expected_improvement_when_the_full_quadratic_misses(self) -> None:
+        runs = self._face_centred()
+        step = recommend_next_step(_factors("AB"), runs.assign(y=_not_quadratic(runs, 0)), "y", ranges_can_move=False)
+        assert step["action"] == "add_runs_by_expected_improvement"
+        assert step["action"] in ACTIONS
+        assert step["n_runs"] == 3
+        assert step["evidence"]["lack_of_fit"]["p_value"] < 0.001
+        assert {"I(A ** 2)", "I(B ** 2)"} <= set(step["model"]["terms"])
+        assert "no polynomial model describes the response" in step["reasons"][0]
+        assert "Gaussian process" in step["reasons"][1]
+        made = pd.DataFrame(step["runs"])
+        assert list(made.columns) == ["A", "B"]
+        assert made.abs().to_numpy().max() <= 1
+        assert [a["action"] for a in step["alternatives"]] == ["confirm"]
+
+    def test_little_more_to_gain_stops_at_the_best_run(self) -> None:
+        """The cubic of the face-centred design is best at a corner already run: nothing much is left to find."""
+        runs = self._face_centred()
+        a, b = runs["A"], runs["B"]
+        y = 50 + 10 * a + 8 * b - 6 * a**2 + 8 * a**2 * b + 8 * a * b**2
+        y += np.random.default_rng(1).normal(0, 0.5, len(runs))
+        step = recommend_next_step(_factors("AB"), runs.assign(y=y), "y", ranges_can_move=False)
+        assert step["action"] == "stop"
+        assert step["n_runs"] == 0
+        assert "no polynomial model describes the response" in step["reasons"][0]
+        assert step["reasons"][1].startswith("A Gaussian process of every run expects at most 0.1921 more, 0.28%")
+        assert "the run at A = 1, B = 1" in step["reasons"][1]
+        assert step["after"].startswith("Use the settings of the best run so far: A = 1, B = 1.")
+
+    def test_a_constant_added_to_the_response_changes_nothing(self) -> None:
+        """How much is left to gain is judged against the range of the results, which no offset moves."""
+        runs = self._face_centred()
+        y = _not_quadratic(runs, 0)
+        actions = {
+            recommend_next_step(_factors("AB"), runs.assign(y=y + offset), "y", ranges_can_move=False)["action"]
+            for offset in (-1000.0, 0.0, 1000.0)
+        }
+        assert actions == {"add_runs_by_expected_improvement"}
+
+    def test_a_target_with_another_goal_is_not_aimed_at(self) -> None:
+        runs = self._face_centred()
+        step = recommend_next_step(
+            _factors("AB"), runs.assign(y=_not_quadratic(runs, 0)), "y", ranges_can_move=False, target=1e6
+        )
+        assert step["action"] == "add_runs_by_expected_improvement"
+        assert "improve on the best so far" in step["reasons"][1]
+
+    def test_a_quadratic_truth_is_not_handed_to_the_gaussian_process(self) -> None:
+        """A first-order model the user chose misses a quadratic's repeats; the full quadratic does not."""
+        runs = self._face_centred()
+        truth = TrueProcess({"Intercept": 50, "A": 3, "B": 2, "I(A ** 2)": -8, "I(B ** 2)": -5}, sigma=0.5)
+        y = truth.simulate(runs, random_state=0)
+        step = recommend_next_step(_factors("AB"), runs.assign(y=y), "y", ranges_can_move=False, model_terms=["A", "B"])
+        assert step["action"] != "add_runs_by_expected_improvement"
+
+    def test_the_results_of_earlier_blocks_are_shifted_to_the_latest(self) -> None:
+        """A first round 20 units high would otherwise hold the best so far."""
+        runs = self._face_centred()
+        both = pd.concat([runs.assign(Round=1), runs.assign(Round=2)], ignore_index=True)
+        y = _not_quadratic(both, 0) + 20.0 * (both["Round"] == 1)
+        step = recommend_next_step(_factors("AB"), both.assign(y=y), "y", ranges_can_move=False, block="Round")
+        assert step["action"] == "add_runs_by_expected_improvement"
+        best = float(step["reasons"][1].split("best so far (")[1].split(")")[0])
+        assert best < y[both["Round"] == 2].max() + 1
+
+    def test_a_categorical_factor_is_set_at_one_of_its_levels(self) -> None:
+        """Nine runs at the old level and four at the new: the runs proposed name a level, never a coded value."""
+        runs = self._face_centred()
+        factors = [*_factors("AB"), Factor(name="C", type="categorical", levels=["old", "new"])]
+        both = pd.concat([runs.assign(C="old"), runs.iloc[:4].assign(C="new")], ignore_index=True)
+        y = _not_quadratic(both, 0) - 2.0 * (both["C"] == "new")
+        step = recommend_next_step(factors, both.assign(y=y), "y", ranges_can_move=False)
+        assert step["action"] == "add_runs_by_expected_improvement"
+        assert {r["C"] for r in step["runs"]} == {"old", "new"}
+
+    def test_a_process_that_cannot_be_modelled_falls_back_to_the_optimum(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise ValueError("Every input must vary over the runs; ['C'] do not.")
+
+        monkeypatch.setattr(next_step, "suggest_next_runs", refuse)
+        runs = self._face_centred()
+        step = recommend_next_step(_factors("AB"), runs.assign(y=_not_quadratic(runs, 0)), "y", ranges_can_move=False)
+        assert step["action"] == "confirm"
+        assert step["reasons"][-1] == (
+            "A Gaussian process of every run was not used: Every input must vary over the runs; ['C'] do not."
+        )
+
+    def test_a_model_that_fits_proposes_nothing(self) -> None:
+        assert next_step._expected_improvement_step(SimpleNamespace(lack_of_fit={"significant": False})) == (None, "")
+
+    def test_categorical_factors_alone_have_no_quadratic_to_miss(self) -> None:
+        study = SimpleNamespace(names=["Supplier"], numeric=[False])
+        ctx = SimpleNamespace(study=study, model=SimpleNamespace(judged={}), active_factors={0})
+        assert next_step._quadratic_misses(ctx) is False
+
+    def test_a_budget_too_small_for_the_runs_stops(self) -> None:
+        runs = self._face_centred()
+        y = _not_quadratic(runs, 0)
+        step = recommend_next_step(_factors("AB"), runs.assign(y=y), "y", ranges_can_move=False, budget=2)
+        assert step["action"] == "stop"
 
 
 class TestNothingStandsOut:
@@ -753,6 +876,7 @@ class TestInputs:
         ("change", "message"),
         [
             ({"goal": "target"}, "needs its target"),
+            ({"goal": "target", "target": float("nan")}, "must be a finite number"),
             ({"goal": "best"}, "goal must be"),
             ({"n_confirmation_runs": 0}, "at least 1"),
             ({"history": ["fold"]}, "not actions"),
@@ -815,6 +939,20 @@ class TestThroughTheTool:
             },
         )
         assert "no response column" in result["error"]
+
+    def test_the_tool_takes_every_action_and_no_other(self, dsd_study: tuple) -> None:
+        assert get_args(Action) == ACTIONS
+        factors, runs = dsd_study
+        result = execute_tool_call(
+            "recommend_next_step",
+            {
+                "factors": [{"name": f.name, "low": f.low, "high": f.high} for f in factors],
+                "runs": runs.to_dict(orient="records"),
+                "response_column": "y",
+                "history": ["add_runs_by_expected_improvement"],
+            },
+        )
+        assert "error" not in result
 
 
 def _follow(truth: TrueProcess, factors: list[Factor], runs: pd.DataFrame, *, seed: int, moves: bool) -> tuple:

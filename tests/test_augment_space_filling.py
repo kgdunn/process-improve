@@ -260,7 +260,7 @@ def test_existing_runs_beyond_the_box_stay_and_the_new_ones_lie_inside():
 
 
 def test_blends_beside_a_simplex_lattice_are_its_centroid_and_axial_check_blends():
-    """Those four blends are sqrt(1/6) from their nearest run; the search chooses among sampled blends."""
+    """Those four blends are sqrt(1/6) from their nearest run; the search reaches them to within 3%."""
     lattice = pd.DataFrame(np.vstack([np.eye(3), (1 - np.eye(3)) / 2]), columns=list("XYZ"))
     new, result = added(lattice, 4)
     assert new.sum(axis=1) == pytest.approx(1.0)

@@ -1981,7 +1981,8 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
     term tested (every square of a two-level design with center runs; an interaction of a
     resolution IV fraction). Neither has a power; the averages are over the other tests, and a
     hypothesis none of whose tests remains is reported as ``"aliased"`` or ``"not estimable"``,
-    as Table 7 marks them. Only numeric factors can be studied this way.
+    as Table 7 marks them; when no hypothesis has a power (a resolution III fraction), a note says
+    so and points to the ``power`` metric. Only numeric factors can be studied this way.
     """
     if ctx.blending_terms or any(not pd.api.types.is_numeric_dtype(ctx.design_df[f]) for f in ctx.factor_names):
         return {
@@ -2030,9 +2031,17 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
                 "min_power": None if found is None else found.min(axis=0).tolist(),
             }
         )
-    return {
+    result: dict[str, Any] = {
         "screening_power": {"effect_sizes": sizes, "sigma": float(sigma), "alpha": ctx.alpha, "hypotheses": hypotheses}
     }
+    if all(h["status"] != "estimable" for h in hypotheses):  # a resolution III fraction: every test aliased
+        result["note"] = (
+            "No test of the screening power study has a power: in each, the term tested cannot be told apart from a "
+            "second-order term outside its model, or the model cannot be fitted (a main effect of a resolution III "
+            "fraction is aliased with two-factor interactions). For the power of the coefficients of the model to "
+            "be fitted, use the power metric."
+        )
+    return result
 
 
 #: Smallest alias weight treated as a real bias rather than rounding noise.
