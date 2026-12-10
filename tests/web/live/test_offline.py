@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tests.web._browser import Console, serve
+from tests.web._browser import Console, close, serve
 from tests.web._support import FACTORS
 from tests.web.e2e._page import candidates_done, generate, practise, reveal, run_sheet, set_factors, settled
 from tests.web.live.conftest import HARNESS
@@ -125,7 +125,7 @@ def test_the_page_opens_and_works_without_a_network_once_its_copy_is_kept(chromi
         page.evaluate(THE_WHEEL_AGAIN)
         assert page.evaluate(COPIES) == [], "a file asked for after the copy was removed brings no copy back"
     finally:
-        context.close()
+        close(context)
 
 
 def test_the_copy_is_whole_whatever_the_visit_had_installed_before_it_was_asked_for(chromium, app_url):
@@ -153,7 +153,7 @@ def test_the_copy_is_whole_whatever_the_visit_had_installed_before_it_was_asked_
         a_study_with_its_charts_and_its_workbook(page)
         assert not console.unexpected(), console.unexpected()
     finally:
-        context.close()
+        close(context)
 
 
 def test_a_build_made_without_the_worker_retires_it_in_a_browser_that_has_it(chromium, web_app, tmp_path):
@@ -203,4 +203,4 @@ def test_a_build_made_without_the_worker_retires_it_in_a_browser_that_has_it(chr
             page.evaluate(THE_WHEEL_AGAIN)  # through the worker, which serves this page until it is closed
             assert page.evaluate(COPIES) == [], "and a file asked for afterwards brings no copy back"
         finally:
-            context.close()
+            close(context)

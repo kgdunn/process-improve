@@ -12,6 +12,7 @@
     python -m process_improve.review code REVIEW TRACE                     # the Python code that reproduces it
     python -m process_improve.review link REVIEW TRACE [REPOSITORY]        # the link that opens its runs in Factorial
     python -m process_improve.review stats FOLDER [--json]                 # what a set of reviews says of the tools
+    python -m process_improve.review rules TABLE REVIEW TRACE [DOCUMENT]   # a review by fixed rules: no language model
 
 ``TRACE`` is a file of tool calls, one per line, which ``call`` appends to. ``INPUT`` is a tool's input: a
 JSON file, or JSON itself. Each command's module says the rest.
@@ -22,9 +23,16 @@ from __future__ import annotations
 import json
 import sys
 
-from . import calls, instructions, link, render, reproduce, schema, stats
+from . import calls, instructions, link, render, reproduce, rules, schema, stats
 
-COMMANDS = {"check": schema.main, "page": render.main, "code": reproduce.main, "link": link.main, "stats": stats.main}
+COMMANDS = {
+    "check": schema.main,
+    "page": render.main,
+    "code": reproduce.main,
+    "link": link.main,
+    "stats": stats.main,
+    "rules": rules.main,
+}
 
 
 def main(argv: list[str]) -> int:

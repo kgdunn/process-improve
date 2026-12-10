@@ -3457,12 +3457,29 @@ def analyze(request: dict) -> dict:
     return _analysis(runs, spec, request.get("model") or spec.get("analysis_model") or spec["model"])
 
 
-def _runs_lacking(pending: list[int], aside: Collection[int]) -> str:
-    """Say which runs a fit lacks, by their run order: those still to do, and those the reader set aside."""
+def _runs_lacking(pending: list[int], aside: Collection[int], failed: Collection[int] = ()) -> str:
+    """Say which runs a fit lacks, by their run order: those still to do, those set aside, and those that failed."""
     waiting = [run for run in pending if run not in aside]
     held = [run for run in pending if run in aside]
-    still = f" Still to run: {', '.join(map(str, waiting))}." if waiting else ""
-    return f"{still} Set aside: {', '.join(map(str, held))}." if held else still
+    lacking = [("Still to run", waiting), ("Set aside", held), ("Failed", list(failed))]
+    return "".join(f" {words}: {', '.join(map(str, runs))}." for words, runs in lacking if runs)
+
+
+def _without_result(runs: pd.DataFrame, done: pd.Series, failed: Collection[int]) -> tuple[list[int], list[int]]:
+    """Return the run orders of the runs without a result: those still to do, then those that failed.
+
+    ``failed`` holds the run orders of the runs that failed. Such a run has no result and will have
+    none, so it is named apart from a run still to do.
+    """
+    if RUN_ORDER not in runs:
+        return [], []
+    order = runs.loc[~done, RUN_ORDER].astype(int).tolist()
+    return [run for run in order if run not in failed], [run for run in order if run in failed]
+
+
+def _failed_orders(runs: pd.DataFrame) -> set[int]:
+    """Return the run orders of the runs that failed, read before :func:`_design_runs` drops the column marking them."""
+    return set(runs.loc[_failed(runs), RUN_ORDER].astype(int)) if RUN_ORDER in runs else set()
 
 
 def _analysis(
@@ -3483,9 +3500,9 @@ def _analysis(
     run orders the reader set aside from this fit: they come without a result, as runs still
     to do, and a refusal for too few runs names them apart.
     """
-    runs = _design_runs(runs)
+    runs, failed = _design_runs(runs), _failed_orders(runs)  # the failed runs are read before the column goes
     if _mixture(spec):
-        return _mixture_analysis(runs, spec, model, truth, aside)
+        return _mixture_analysis(runs, spec, model, truth, aside, failed)
     response = spec["response"]
     factors = spec["factors"]
     names = [f["name"] for f in factors]
@@ -3500,16 +3517,16 @@ def _analysis(
 
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
 
     coded = _design_frame(runs, spec, columns)[done].reset_index(drop=True)
     n_terms = _n_coefficients(model, spec)
-    if pending and done.sum() < n_terms:
+    if (pending or failed) and done.sum() < n_terms:
         complete = int(done.sum())
         raise ValueError(
             f"The {name} model has {n_terms} coefficients, so it needs at least {n_terms} "
             f"completed runs, and {complete} {'is' if complete == 1 else 'are'} complete."
-            f"{_runs_lacking(pending, aside)}"
+            f"{_runs_lacking(pending, aside, failed)}"
         )
 
     y_done = y[done].reset_index(drop=True).rename(response)
@@ -3570,6 +3587,7 @@ def _analysis(
         "formula": fit["formula"],  # what was fitted: the model, less what the design cannot estimate
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": out["model_summary"],
         "coefficients": coefficients,
         "anova": anova,
@@ -4600,7 +4618,12 @@ MIXTURE_NOTES = [
 
 
 def _mixture_analysis(
-    runs: pd.DataFrame, spec: dict, model: object, truth: list[dict] | None = None, aside: Collection[int] = ()
+    runs: pd.DataFrame,
+    spec: dict,
+    model: object,
+    truth: list[dict] | None = None,
+    aside: Collection[int] = (),
+    failed: Collection[int] = (),
 ) -> dict:
     """Fit a Scheffé model to a mixture's completed runs, in their proportions, which are not coded.
 
@@ -4611,7 +4634,7 @@ def _mixture_analysis(
     coefficients the runs can estimate.
     """
     if _with_process(spec):
-        return _blend_process_analysis(runs, spec, model, truth, aside)
+        return _blend_process_analysis(runs, spec, model, truth, aside, failed)
     response = spec["response"]
     names = [f["name"] for f in spec["factors"]]
     model = _mixture_model(model)
@@ -4620,14 +4643,14 @@ def _mixture_analysis(
         raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
     n_terms = _mixture_terms(len(names), model)
-    if pending and done.sum() < n_terms:
+    if (pending or failed) and done.sum() < n_terms:
         complete = int(done.sum())
         raise ValueError(
             f"The {_model_name(model)} model has {n_terms} coefficients, so it needs at least {n_terms} "
             f"completed runs, and {complete} {'is' if complete == 1 else 'are'} complete."
-            f"{_runs_lacking(pending, aside)}"
+            f"{_runs_lacking(pending, aside, failed)}"
         )
     blends = runs.loc[done, names].astype(float).reset_index(drop=True)
     out = _mixture_fit(blends, y[done].reset_index(drop=True).rename(response), model)
@@ -4657,6 +4680,7 @@ def _mixture_analysis(
         "formula": model,  # the model's name is what the library fits: a Scheffé model of every component
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": out["model_summary"],
         "coefficients": coefficients,
         "anova": anova,
@@ -4728,7 +4752,12 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
 
 
 def _blend_process_analysis(
-    runs: pd.DataFrame, spec: dict, model: str, truth: list[dict] | None = None, aside: Collection[int] = ()
+    runs: pd.DataFrame,
+    spec: dict,
+    model: str,
+    truth: list[dict] | None = None,
+    aside: Collection[int] = (),
+    failed: Collection[int] = (),
 ) -> dict:
     """Fit the model of a mixture with process variables to the completed runs.
 
@@ -4746,7 +4775,7 @@ def _blend_process_analysis(
         raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, model)
     n_terms = fitted.n_parameters
@@ -4754,7 +4783,7 @@ def _blend_process_analysis(
         complete = int(done.sum())
         raise ValueError(
             f"This model has {n_terms} coefficients, so it needs at least {n_terms} completed runs, and {complete} "
-            f"{'is' if complete == 1 else 'are'} complete.{_runs_lacking(pending, aside)}"
+            f"{'is' if complete == 1 else 'are'} complete.{_runs_lacking(pending, aside, failed)}"
         )
     frame = _blend_process_frame(runs.loc[done], spec).reset_index(drop=True)
     with _listening() as heard:
@@ -4793,6 +4822,7 @@ def _blend_process_analysis(
         "formula": fitted.formula_rhs(),
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": summary,
         "coefficients": coefficients,
         "anova": [{**a, "source": _pretty(a["source"])} for a in out.get("anova_table", [])],
@@ -12424,13 +12454,14 @@ def next_runs(request: dict) -> dict:
     A mixture is offered nothing: its runs are blends, which these extensions do not make.
     """
     spec, _, design = _study_runs(request)
+    nothing = {"offers": [], "recommendation": None, "waiting": None, "failed_limit": None}
     if _mixture(spec):
-        return {"offers": [], "notes": [MIXTURE_EXTENSIONS], "recommendation": None, "waiting": None}
+        return nothing | {"notes": [MIXTURE_EXTENSIONS]}
     if (spec.get("options") or {}).get("hard_to_change"):
-        return {"offers": [], "notes": [WHOLE_PLOT_EXTENSIONS], "recommendation": None, "waiting": None}
+        return nothing | {"notes": [WHOLE_PLOT_EXTENSIONS]}
     recommendation, waiting = _recommended(request, spec)
     offers, notes = [], []
-    for kind in EXTENSIONS:
+    for kind in EXTENSIONS if design is not None else ():
         made = _extension(spec, design, kind)
         if made is None:
             continue
@@ -12442,7 +12473,69 @@ def next_runs(request: dict) -> dict:
         runs = [{f["name"]: _setting(f, row[j]) for j, f in enumerate(spec["factors"])} for row in made["new"]]
         reasons = _run_reasons(kind, made["new"], spec["factors"])
         offers.append(shown | {"runs": len(runs), "added": runs, "reasons": reasons})
-    return {"offers": offers, "notes": notes, "recommendation": recommendation, "waiting": waiting}
+    reply = {"offers": offers, "notes": notes, "recommendation": recommendation, "waiting": waiting}
+    return reply | {"failed_limit": _failed_limit(request, spec)}
+
+
+def _failed_limit(request: dict, spec: dict) -> dict[str, Any] | None:
+    """Propose the straight limit that rules out the runs that failed and keeps the runs that gave a result.
+
+    A run fails where the process cannot be run there: the product chars, a pressure trips. The
+    runs that gave a result are settings that can be run, so the cut between the two in the
+    numeric factors (see :func:`~process_improve.experiments.separating_constraint`) is the limit
+    the failures suggest. ``runs`` holds the run order of the runs that failed. The proposal is
+    the limit's ``expression``, the fraction of the ranges it ``removed``, and ``constraints``,
+    the study's limits with it added as the study stores them; or ``problem``, why none is
+    proposed. None when no run failed, none gave a result, the limits already rule out every run
+    that failed, or the study has no numeric factor.
+    """
+    runs = _runs_frame(request, spec)
+    runs = runs[~(_confirming(runs) | _on_path(runs))].reset_index(drop=True)
+    failed = _failed(runs)
+    measured = [r["name"] for r in _responses(spec) if r["name"] in runs.columns]
+    # A run set aside was made: the page holds its result back from the fit, not from the runs that can be run.
+    aside = runs[RUN_ORDER].isin(request.get("set_aside") or []) if RUN_ORDER in runs else False
+    done = (runs[measured].notna().any(axis=1) | aside) & ~failed
+    factors = _factors(spec)
+    numeric = [f for f in factors if f.type != "categorical"]
+    if not failed.any() or not done.any() or not numeric:
+        return None
+    # A run the study's limits rule out already needs no new one, as once the reader adds the one proposed.
+    failed[failed] = _within_limits(spec, _coded(runs[failed], spec["factors"]).to_numpy(dtype=float))
+    if not failed.any():
+        return None
+    order = runs.loc[failed, RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else []
+    limits = spec.get("constraints") or []
+    if len(limits) >= MAX_CONSTRAINTS:
+        return {"runs": order, "problem": f"A study can have at most {MAX_CONSTRAINTS} limits on its settings."}
+    actual = runs[[f.name for f in numeric]].to_numpy(dtype=float)
+    used = actual[(failed | done).to_numpy()]
+    # A run past the ranges (a star run, a run that left the plan) is cut on ranges that reach it.
+    reach = [
+        f.model_copy(update={"low": min(f.low, low), "high": max(f.high, high)})
+        for f, low, high in zip(numeric, used.min(axis=0), used.max(axis=0), strict=True)
+    ]
+    try:
+        constraint = separating_constraint(reach, actual[failed.to_numpy()], actual[done.to_numpy()])
+    except NotSeparableError:
+        return {
+            "runs": order,
+            "problem": (
+                "No straight limit rules out the runs that failed and keeps the runs that gave a result: a run that "
+                "failed lies between runs that did not, or at their settings. Type a limit in [Plan]."
+            ),
+        }
+    except ValueError:  # a run that failed with a setting left blank, say
+        return {"runs": order, "problem": "No limit can be written for these runs here. Type a limit in [Plan]."}
+    named = f"Run {order[0]}" if len(order) == 1 else f"Runs {', '.join(map(str, order))}" if order else "Runs"
+    note = f"{named} failed"[:NOTE_LENGTH]
+    added = [*limits, {"expression": constraint.expression, "note": note}]
+    return {
+        "runs": order,
+        "expression": constraint.expression,
+        "removed": 1.0 - DesignRegion(numeric, [constraint.expression]).volume_fraction(),
+        "constraints": _checked_constraints(added, factors),
+    }
 
 
 #: The option marking a study started with its ranges widened because nothing stood out in the study before it:
@@ -12453,7 +12546,14 @@ WIDENED = "widened"
 RESULTS_FIRST = "Once every run has its result, the results say what to run next."
 
 #: The steps whose runs Learn adds to the run sheet, as ``add_runs`` adds the runs of an extension.
-ADDED_STEPS = ("add_center_points", "replicate", "de_alias", "augment_to_rsm", "add_runs_for_model")
+ADDED_STEPS = (
+    "add_center_points",
+    "replicate",
+    "de_alias",
+    "augment_to_rsm",
+    "add_runs_for_model",
+    "add_runs_by_expected_improvement",
+)
 
 #: The kind ``add_runs`` takes for the runs the results call for: :func:`_recommended`'s step, made again from the
 #: same request, which gives the same runs.
@@ -12926,7 +13026,7 @@ def add_runs(request: dict) -> dict:
     }
 
 
-def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any]:
+def _made_for(request: dict, spec: dict, design: pd.DataFrame | None, kind: str) -> dict[str, Any]:
     """Make the runs ``add_runs`` adds of one kind, or refuse, saying why the study cannot take them."""
     if _mixture(spec):
         raise ValueError("A mixture's runs are blends, and the runs [Learn] adds to a design are not.")
@@ -12934,6 +13034,8 @@ def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dic
         raise ValueError(
             "This design sets a factor once for each group of runs, and the runs [Learn] adds are made one by one."
         )
+    if design is None and kind != OWN:  # a run of the reader's own is not chosen from the runs
+        raise ValueError("Every run of the design failed, so no runs can be chosen from them.")
     if kind == RECOMMENDED:
         made = _recommended_runs(request, spec, design)
         if made is None:
@@ -12962,18 +13064,26 @@ EXTENSION_REFUSALS = {
     ),
     "center": "center runs take a two-level design of numeric factors, in no blocks, with no run at the center yet.",
     "optimal": (
-        "runs for the model the study aims to learn take numeric factors, no limits on the settings, and a model the "
-        "design cannot fit yet."
+        "runs for the model the study aims to learn take numeric factors, a model the design cannot fit yet, and "
+        "room enough inside your limits on the settings to fit it."
     ),
     "replicate": "the model leaves enough runs to estimate the noise already.",
 }
 
 
-def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
-    """Return the study's checked specification, its whole run sheet, and the runs of its design."""
+def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame | None]:
+    """Return the study's checked specification, its whole run sheet, and the runs of its design that did not fail.
+
+    A run that failed was not made, so the runs added to the study are chosen without it. The design's runs are
+    None when every one of them failed.
+    """
     spec = _checked_spec(request.get("spec") or {})
     runs = _runs_frame({"columns": request.get("columns"), "rows": request.get("rows")}, spec)
-    return spec, runs, _design_runs(runs)
+    failed = _failed(runs)
+    made = runs[~failed]
+    if failed.any() and (made.empty or (_confirming(made) | _on_path(made)).all()):
+        return spec, runs, None
+    return spec, runs, _design_runs(made)
 
 
 def _last(sheet: pd.DataFrame, column: str) -> int:
@@ -12995,9 +13105,14 @@ def _runnable(spec: dict, new: np.ndarray) -> bool:
     """Say whether runs, coded, meet every limit on the settings and stay in each factor's possible range."""
     if spec.get("possible") and len(new) and _impossible(spec, _actual_runs(spec, new)):
         return False
+    return bool(_within_limits(spec, new).all())
+
+
+def _within_limits(spec: dict, new: np.ndarray) -> np.ndarray:
+    """Say which runs, coded, meet every limit on the settings: all of them in a study without limits."""
     region = _spec_region(spec)
     if region is None or not len(new):
-        return True
+        return np.ones(len(new), dtype=bool)
     names = [f["name"] for f in spec["factors"]]
     labels = {}  # each run's level of the categorical factors, for a limit that holds at some of them
     for f in spec["factors"]:
@@ -13005,7 +13120,7 @@ def _runnable(spec: dict, new: np.ndarray) -> bool:
             levels = _levels_of(f)
             codes = new[:, names.index(f["name"])]
             labels[f["name"]] = [str(levels[round((c + 1) / 2 * (len(levels) - 1))]) for c in codes]
-    return bool(_feasible(region, new[:, [names.index(name) for name in region.names]], labels).all())
+    return np.asarray(_feasible(region, new[:, [names.index(name) for name in region.names]], labels), dtype=bool)
 
 
 def _actual_runs(spec: dict, coded: np.ndarray) -> pd.DataFrame:
@@ -13045,6 +13160,24 @@ def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None
             matrix = np.column_stack([model_matrix(coded, kinds, model), indicators])
             fits[model] = int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
     return next((m for m in reversed(MODELS) if fits.get(m)), MODELS[0])
+
+
+def _optimal_runs(frame: pd.DataFrame, formula: str, n_new: int, region: DesignRegion | None) -> dict[str, Any] | None:
+    """Add ``n_new`` D-optimal runs to ``frame`` for ``formula``; None where the limits leave too little room."""
+    try:
+        with _listening():  # the exchange's own notes are about its budget, which the page sets
+            return augment_design(
+                frame,
+                "add_runs_optimal",
+                target_model=formula,
+                n_additional_runs=n_new,
+                factor_names=list(frame.columns),
+                region=region,
+            )
+    except ValueError:
+        if region is None:
+            raise
+        return None
 
 
 def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | None:  # noqa: C901, PLR0911
@@ -13118,22 +13251,19 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature.",
         }
     elif kind == "optimal":
-        if not numeric or spec.get("constraints"):  # the exchange takes every factor as numeric, and knows no limits
+        if not numeric:  # the exchange takes every factor as numeric
             return None
         # A study of more than MAX_INTERACTION_FACTORS factors aims at the main effects, whatever its spec says.
         aim = (spec.get("aim") or spec["model"]) if len(names) <= MAX_INTERACTION_FACTORS else MODELS[0]
         target = aim if aim in MODEL_WORDS else spec["model"] if spec["model"] in MODEL_WORDS else MODELS[0]
         n_terms, rank = _model_rank(coded, kinds, target)
-        if rank == n_terms:
+        # Where the axial runs fit a quadratic model, they keep the runs on a few levels.
+        if rank == n_terms or (target == "quadratic" and _extension(spec, design, "axial") is not None):
             return None
-        if target == "quadratic" and _extension(spec, design, "axial") is not None:
-            return None  # the axial runs fit it, and keep the runs on a few levels
         formula = _comparison_formula(target, names, []) if target == MAIN_QUADRATIC else target
-        n_new = n_terms - rank + SPARE_RUNS
-        with _listening():  # the exchange's own notes are about its budget, which the page sets
-            result = augment_design(
-                frame, "add_runs_optimal", target_model=formula, n_additional_runs=n_new, factor_names=names
-            )
+        result = _optimal_runs(frame, formula, n_terms - rank + SPARE_RUNS, _spec_region(spec))
+        if result is None:
+            return None
         n_new = len(result["new_runs"])
         out |= {
             "label": f"Add {n_new} runs for the {MODEL_WORDS[target]} model",

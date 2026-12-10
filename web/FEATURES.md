@@ -304,7 +304,14 @@ Also:
     own. The app remembers whether you left it open.
 - **A run that failed.** Tick "This run failed" on the card. The run stays on the run sheet,
   marked, with no result. The fit goes without it, and the next step does not wait for it.
-  - *Details:* The count of runs goes without it too. Untick it to make the run again.
+  Learn names it apart from the runs still to make, and proposes a limit on the settings that
+  rules out the runs that failed and keeps every run that gave a result. "Add this limit" adds
+  it to your limits in Plan, with a note of the runs that failed. The runs Learn then adds keep
+  to it.
+  - *Details:* The count of runs goes without it too. Untick it to make the run again. The
+    limit is a straight line in the numeric factors. Where none separates the two groups (a
+    run that failed lies between runs that did not), Learn says so, and you type a limit in
+    Plan. The limit goes on the run sheet too, so the plan does not show as out of date.
 - **A run that left the plan.** Press a setting on the run sheet and type the setting the run
   was really made at. The model is fitted on it, and the sheet says which runs left the plan.
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level
@@ -834,6 +841,10 @@ Also:
     targets and the specification limits typed in Learn, so they come back with the workbook.
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
+- **Get a second opinion.** A link beside the run sheet's downloads opens
+  [Second opinion](review/) in a new tab with the study's runs and the results they have.
+  - *Details:* Fixed rules review the runs there, on your device: no language model, and
+    nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
   analysis.
   - *Details:* An .ipynb file: "Python notebook", the third button of Report, at Learn's foot.
@@ -901,7 +912,8 @@ Also:
   confirmation runs, or a new study with its ranges moved towards better results.
   [Show me](https://factori.al/?example=worked&show=next)
   - *Details:* Runs added to the design are a fold-over, axial runs, center runs, runs chosen
-    for the model, or every run again. The new study's ranges move along the steepest ascent.
+    for the model, runs where a model of every run expects the most to gain (when no quadratic
+    fits the results), or every run again. The new study's ranges move along the steepest ascent.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One
@@ -1333,13 +1345,32 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
-  design, its power, every number it prints and each conclusion. Send in a report of your own,
-  open one of three stored examples, or run the reviewer skill on your own computer. The
-  reviewer is a skill of process-improve that a language model runs, and the page says so.
-  - *Details:* The page opens on the form that sends in a report of your own: a Word document,
+- **[Second opinion](review/).** A second opinion on a designed experiment: its
+  design, its power, every number it prints and each conclusion. Paste the table of its runs,
+  send in a report of your own, open one of three stored examples, or run the reviewer skill
+  on your own computer. A table of runs is reviewed by fixed rules on your device, with no
+  language model, no email address and no cost. A report is read by the reviewer, a skill of
+  process-improve that a language model runs, and the page says so.
+  - *Details:* The page opens on "Your runs". Paste the table of an experiment's runs from a
+    spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
+    into a study, and guesses what each column is: a factor, a result, the block, or not used.
+    You correct the guesses, and say whether the rows are in the order the runs were made.
+    Fixed rules then ask the tools the same questions of every table: balance, aliasing,
+    degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
+    of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    Each calculation is a row of the table that says why it is made. A report on the same runs
+    is optional: each effect and coefficient it prints, in a table or a sentence, is compared
+    with what the tools compute. The review says that fixed rules wrote it, leaves the checks
+    that need a reader marked as not checked, and is checked and drawn as any other, with the
+    Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
+    review ends, the page asks the site for one small file, so that the site can count the
+    review: the request holds nothing of the table.
+    "Get a second opinion", beside a study's run sheet in Factorial, opens the page with that
+    study's runs already read.
+    Under it is the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
-    it to you, a report written in Markdown with its headings, lists and tables drawn; only that
+    it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
+    document, a PDF page by page, a workbook sheet by sheet. Only that
     text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
@@ -1351,12 +1382,21 @@ What a careful reader, or an organization, asks before using a tool.
     while a review runs, where the browser can. A phone or a tablet that shows another app
     freezes the page and closes its connection: the review goes on meanwhile, and when you come
     back the page asks for its answer at once, as often as you leave, and reports no failure. A
+    connection can also end with no sign of it: the answer is ready on the server and never
+    comes. The page hears that the answer is ready, and asks for it again within a few seconds.
+    "Stop", beside the time waited, ends a review while it runs: the calculation that
+    runs is ended, the language model is asked nothing more, and the page says "You stopped the
+    review", in plain ink, since nothing failed. A review you stopped is given back as any that
+    ended with no review. A review that was finished at the moment you stopped it is drawn all the
+    same. A
     page that is loaded again, or that a phone put
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
-    review stops when it keeps failing. The review is drawn when it passes its
-    check, with its verdict, a button that opens the runs in Factorial, the Python code that
+    review stops when it keeps failing. A tool that draws a chart installs what it draws with
+    the first time it is called, and the status line says so. A review that its check refuses is
+    corrected part by part, not written again whole, and the status line names the part. The
+    review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
@@ -1378,8 +1418,10 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    In a review of your own report, each row also says why the reviewer skill makes that
+    calculation, in one sentence of its own: what in your report it checks.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
-    when it failed. A tool that is called again does not repeat its line: its row says which step
+    when it failed, and grey when you stopped the review while it ran. A tool that is called again does not repeat its line: its row says which step
     it is like and what it changed ("As step 2, with other settings"), so no two rows read the
     same. "View result", under a row's status, opens the row: what the reviewer skill asked the
     tool to compute, beside what the tool computed, each laid out and colored as JSON, with the

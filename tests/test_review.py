@@ -83,7 +83,42 @@ def test_a_number_no_tool_gave_is_refused(review: dict, calls: list) -> None:
     """A computed value must be in the output of the call it names."""
     claim = next(c for c in review["claims"] if c["recomputed"])
     claim["recomputed"]["value"] = 123.456
+    assert any("123.456 is not in the output of T2 at" in p for p in problems(review, calls))
+    del claim["recomputed"]["key"]
     assert any("123.456 is not in the output" in p for p in problems(review, calls))
+
+
+def test_a_number_at_several_places_needs_its_key(review: dict, calls: list) -> None:
+    """The effect of temperature, 6.0, is also the model's degrees of freedom: the key says which the review means."""
+    claim = next(c for c in review["claims"] if c["id"] == "C1")
+    assert claim["recomputed"]["key"] == ["effects", "Temperature"]
+    del claim["recomputed"]["key"]
+    places = '["model_summary", "df_model"], ["effects", "Temperature"]'
+    assert problems(review, calls) == [f"claim C1: 6.0 is at 2 places in the output of T2 ({places}): give its key"]
+    claim["recomputed"]["key"] = ["effects", "Pressure"]
+    assert problems(review, calls) == [
+        'claim C1: 6.0 is not in the output of T2 at ["effects", "Pressure"], which holds 0.4'
+    ]
+    for nowhere in (["effects", "Humidity"], ["effects", 0], ["anova_table", 99]):
+        claim["recomputed"]["key"] = nowhere
+        assert problems(review, calls) == [f"claim C1: nothing is at {json.dumps(nowhere)} in the output of T2"]
+
+
+@pytest.mark.parametrize("part", [4.0, True])
+def test_a_list_position_is_a_whole_number(review: dict, part: object) -> None:
+    """A position written 4.0 or true would index the list in the checker and stop the script."""
+    next(c for c in review["claims"] if c["recomputed"])["recomputed"]["key"] = ["anova_table", part, "p_value"]
+    with pytest.raises(schema.ValidationError):
+        schema.Review.model_validate(review)
+
+
+@pytest.mark.parametrize("held", [True, False, float("inf")])
+def test_a_key_at_a_flag_or_an_infinity_holds_no_number(held: object) -> None:
+    """With a key or without, a number never matches a true, a false or an infinity in the output."""
+    value = float("inf") if held == float("inf") else float(held)
+    item = schema.Computed(value=value, call="T1", key=["x"])
+    assert schema._value_problem(item, {"x": held}) is not None
+    assert schema._value_problem(item.model_copy(update={"key": None}), {"x": held}) is not None
 
 
 def test_a_call_that_was_never_made_is_refused(review: dict, calls: list) -> None:
@@ -202,7 +237,7 @@ def test_a_quotation_must_be_in_the_document(review: dict, calls: list) -> None:
 def test_a_number_that_is_not_a_number_reaches_no_script(review: dict, calls: list) -> None:
     """A NaN is in no call's output: the checker refuses it and the script holds no check of it."""
     review["claims"][0]["recomputed"]["value"] = float("nan")
-    assert any("is not in the output" in p for p in problems(review, calls))
+    assert any("nan is not in the output" in p for p in problems(review, calls))
     assert "nan" not in reproduce.script(review, calls).split("# every number")[1]
 
 
@@ -345,7 +380,9 @@ def test_the_stored_examples_name_their_refused_parts() -> None:
 def test_the_script_reproduces_every_number(review: dict, calls: list, tmp_path: Path) -> None:
     """The script makes each call again and finds every computed number in what the call returns."""
     script = tmp_path / "reproduce_review.py"
-    script.write_text(reproduce.script(review, calls), encoding="utf-8")
+    written = reproduce.script(review, calls)
+    script.write_text(written, encoding="utf-8")
+    assert "check('claim C1: Effect of temperature', T2['effects']['Temperature'], 6.0," in written
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-X", "utf8", str(script)], capture_output=True, encoding="utf-8", check=True, timeout=300
     )
@@ -378,6 +415,17 @@ def test_text_from_a_document_adds_no_code_to_the_script(review: dict, calls: li
     assigned = {ast.unparse(n.targets[0]): n.value for n in tree.body if isinstance(n, ast.Assign)}
     assert ast.literal_eval(assigned["TITLE"]) == HOSTILE
     assert ast.literal_eval(assigned["T9"].args[0]) == HOSTILE
+
+
+def test_a_hostile_key_is_an_index_and_nothing_else() -> None:
+    """A key comes from the review: in the script each of its parts is a literal that indexes the call's output."""
+    where = reproduce.find({"value": 1.0, "key": [HOSTILE, 0]}, {HOSTILE: [1.0]})
+    tree = ast.parse(f"T1{where}", mode="eval").body
+    parts = []
+    while isinstance(tree, ast.Subscript):
+        parts.insert(0, ast.literal_eval(tree.slice))
+        tree = tree.value
+    assert (ast.unparse(tree), parts) == ("T1", [HOSTILE, 0])
 
 
 def test_a_crashed_call_is_left_out_of_the_script(review: dict, calls: list) -> None:

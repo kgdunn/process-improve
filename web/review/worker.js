@@ -6,9 +6,10 @@
 // reviewer's own Python is in the wheel (process_improve.review); bootstrap.py, beside this file, holds the api_*
 // entry points, which are all the page calls.
 //
-// Two things come later, since a reader who opens an example needs neither. What a report is read with (openpyxl
-// for a workbook, pypdf for a PDF) is installed when a call first lacks it. The designed-experiments page's own
-// Python is loaded when the first review asks for the study its link opens.
+// Three things come later, since a reader who opens an example needs none of them. What a report is read with
+// (openpyxl for a workbook, pypdf for a PDF) and what a tool draws a chart with (plotly) are installed when a call
+// first lacks them. The designed-experiments page's own Python is loaded when the first review asks for the study
+// its link opens, or when a reader's table of runs is read, which that Python does for both pages.
 
 import { answer, loadGlue, onDemand, oneLine, provider, startPython } from "../python-boot.js";
 
@@ -24,8 +25,9 @@ async function boot() {
   glue.api_tools("{}"); // fills the registry here, so that "Ready" means the page's first question is answered at once
   const version = pyodide.runPython("from importlib.metadata import version; version('process-improve')");
   say(`Ready: process-improve ${version}, running in this browser`, "ok");
-  const reading = { pypdf: { what: "pypdf", purpose: "PDF files", pins: runtime.reading }, openpyxl: onDemand(runtime, manifest).openpyxl };
-  return { pyodide, manifest, glue, provide: provider(pyodide, glue, reading, say) };
+  const { openpyxl, plotly } = onDemand(runtime, manifest);
+  const later = { pypdf: { what: "pypdf", purpose: "PDF files", pins: runtime.reading }, openpyxl, plotly };
+  return { pyodide, manifest, glue, provide: provider(pyodide, glue, later, say) };
 }
 
 const ready = boot().catch((err) => {
@@ -36,9 +38,9 @@ const ready = boot().catch((err) => {
 ready.catch(() => {});
 
 /**
- * Hand the review's Python the designed-experiments page's own, which makes a study of a review's runs: the build's
- * archive of it, or the file as a plain preview of web/ serves it. It is loaded once; a load that failed is tried
- * again by the next review that asks.
+ * Hand the review's Python the designed-experiments page's own, which makes a study of a review's runs and reads a
+ * reader's table: the build's archive of it, or the file as a plain preview of web/ serves it. It is loaded once; a
+ * load that failed is tried again by the next call that asks.
  */
 let designs = null;
 function withDesigns({ pyodide, manifest, glue }) {
@@ -54,6 +56,9 @@ function withDesigns({ pyodide, manifest, glue }) {
 
 const ENTRY_POINT = /^api_[a-z_]+$/;
 
+/** The entry points that ask the designed-experiments page's own Python: it makes a study, and it reads a table. */
+const WITH_DESIGNS = new Set(["api_study", "api_table"]);
+
 self.onmessage = async ({ data: { id, fn, payload } }) => {
   try {
     const refused = new Error(`${JSON.stringify(fn)} is not one of the page's entry points.`);
@@ -61,7 +66,7 @@ self.onmessage = async ({ data: { id, fn, payload } }) => {
     const python = await ready;
     const entry = python.glue[fn];
     if (typeof entry !== "function") throw refused;
-    if (fn === "api_study") await withDesigns(python);
+    if (WITH_DESIGNS.has(fn)) await withDesigns(python);
     self.postMessage({ id, reply: await answer(entry, payload ?? "{}", python.provide) });
   } catch (err) {
     // `failed` tells the page that Python itself did not answer: a refusal of bootstrap.py's has none.

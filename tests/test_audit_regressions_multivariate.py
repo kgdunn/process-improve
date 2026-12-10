@@ -195,8 +195,7 @@ class TestSelectNComponentsScales:
             n_folds=4,
             random_state=0,
             n_repeats=1,
-            ekf_max_iter=50,
-            ekf_tol=1e-6,
+            ekf_stop=(50, 1e-6),
             scale_inside_folds=True,
         )
         expected_q2 = 1.0 - result.press.to_numpy() / ekf.null_model_ss
@@ -497,8 +496,7 @@ class TestStatisticalCorrectnessTriage:
             n_folds=5,
             random_state=0,
             n_repeats=1,
-            ekf_max_iter=50,
-            ekf_tol=1e-6,
+            ekf_stop=(50, 1e-6),
             scale_inside_folds=True,
         )
         press, per_fold = result_ekf.press, result_ekf.per_fold_press
@@ -517,7 +515,7 @@ class TestStatisticalCorrectnessTriage:
         rng = np.random.default_rng(0)
         X = rng.normal(size=(20, 4))
         result_ekf = _pca_ekf_press(
-            X, 3, n_folds=5, random_state=42, n_repeats=1, ekf_max_iter=50, ekf_tol=1e-6, scale_inside_folds=True
+            X, 3, n_folds=5, random_state=42, n_repeats=1, ekf_stop=(50, 1e-6), scale_inside_folds=True
         )
         press, per_fold = result_ekf.press, result_ekf.per_fold_press
         assert not np.isnan(per_fold).any()
