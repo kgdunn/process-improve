@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from scipy.linalg import hadamard
 
-from process_improve.experiments import Factor, analyze_go_ssd, designs_supersaturated, generate_design
+from process_improve.experiments import Factor, analyze_go_ssd, designs_supersaturated, generate_design, go_ssd
 from process_improve.experiments.designs_supersaturated import dispatch_go_ssd, go_ssd_size
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
@@ -326,6 +326,7 @@ def test_groups_that_are_not_orthogonal_are_warned_about():
         ({"alpha": 1.0}, "alpha must lie strictly between 0 and 1"),
         ({"response": np.arange(11.0)}, "12 rows but response has 11 values"),
         ({"response": np.r_[np.nan, np.arange(11.0)]}, "missing or infinite"),
+        ({"response": ["a"] * 12}, r"^The response must be numbers\.$"),
         ({"groups": [["X1"], [f"X{i}" for i in range(2, 12)]]}, "each factor of design_matrix once"),
         ({"groups": [["X1", "X1"], [f"X{i}" for i in range(2, 13)]]}, "each factor of design_matrix once"),
         ({"groups": [[], [f"X{i}" for i in range(1, 13)]]}, "non-empty groups"),
@@ -336,6 +337,40 @@ def test_inputs_that_cannot_be_analysed_are_refused(change: dict, message: str):
     arguments = {"response": y, **change}
     with pytest.raises(ValueError, match=message):
         analyze_go_ssd(frame, **arguments)
+
+
+def test_repeated_and_text_factors_are_refused_by_name():
+    """Section 6 runs No/Yes and D/A factors: which level is +1 is the analyst's to say, not the alphabet's."""
+    frame, y = _table_1({}, noise=1.0, seed=0)
+    with pytest.raises(ValueError, match=r"design_matrix; \['X1'\] appear more than once\.$"):
+        analyze_go_ssd(frame[["X1", "X1", *frame.columns[1:]]], y)
+    text = frame.assign(X2=np.where(frame["X2"] > 0, "Yes", "No"), X5=np.where(frame["X5"] > 0, "A", "D"))
+    with pytest.raises(ValueError, match=r"must be numbers; \['X2', 'X5'\] hold text\. Code each as -1 and \+1"):
+        analyze_go_ssd(text, y)
+
+
+def test_a_large_group_is_searched_in_full_up_to_its_fit_cap_then_forward():
+    """A group of 20 factors in 30 runs: sizes 1 to 3 take 1,350 fits, size 4 would pass 5,000; the search is quick."""
+    design, meta = dispatch_go_ssd(_factors(20), budget=30)
+    assert meta["factor_groups"] == [[f"X{i}" for i in range(1, 21)]]
+    frame = pd.DataFrame(design, columns=[f"X{i}" for i in range(1, 21)])
+    beta = np.zeros(20)
+    beta[[0, 3, 6, 9, 12, 15]] = [4, -3.5, 3, -2.5, 2, 1.5]
+    y = 5 + design @ beta + np.random.default_rng(2).normal(scale=0.2, size=30)
+    result = analyze_go_ssd(frame, y)
+    steps = result.details["selection"]["group 2"]
+    assert [step["exhaustive"] for step in steps] == [True, True, True, False, False, False]
+    assert result.active_main_effects == ["X1", "X4", "X7", "X10", "X13", "X16"]
+
+
+def test_a_forward_step_adds_the_column_that_lowers_the_residual_most():
+    """The one-solve step agrees with fitting each extension of the subset in turn."""
+    rng = np.random.default_rng(5)
+    columns, target = rng.normal(size=(15, 9)), rng.normal(size=15)
+    for previous in [(), (4,), (1, 7)]:
+        step = go_ssd._best_subset(columns, target, len(previous) + 1, previous, exhaustive=False)
+        extensions = [tuple(sorted((*previous, j))) for j in range(9) if j not in previous]
+        assert step == min(extensions, key=lambda subset: go_ssd._residual_sum_sq(columns[:, list(subset)], target))
 
 
 def test_a_factor_at_other_than_two_levels_is_refused():
@@ -363,6 +398,30 @@ def test_the_tool_analyses_the_runs_generate_design_gives():
     assert execute_tool_call("analyze_go_ssd", unknown) == {
         "error": "factor_names ['Q'] are not columns of design_matrix."
     }
+    repeated = {"design_matrix": rows, "response_column": "y", "factor_names": ["X1", "X1", "X2", "X3"]}
+    assert execute_tool_call("analyze_go_ssd", repeated) == {
+        "error": "Each factor is one column of design_matrix; ['X1'] appear more than once."
+    }
+    text = [{**row, "X2": "Yes" if row["X2"] > 0 else "No"} for row in rows]
+    assert (
+        "['X2'] hold text"
+        in execute_tool_call("analyze_go_ssd", {"design_matrix": text, "response_column": "y"})["error"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"factor_names": []}, "at least 1 item"),
+        ({"design_matrix": [{"X1": 1, "y": 1.0}] * 501}, "at most 500 items"),
+        ({"design_matrix": [{f"X{i}": 1 for i in range(1001)}] * 3}, "at most 1000 items"),
+    ],
+)
+def test_the_tool_refuses_what_its_contract_does_not_allow(change: dict, message: str):
+    """No factor names is not every column; the runs and the columns of a run are bounded."""
+    arguments = {"design_matrix": [{"X1": 1, "y": 1.0}] * 3, "response_column": "y", **change}
+    with pytest.raises(ToolInputInvalidError, match=message):
+        execute_tool_call("analyze_go_ssd", arguments)
 
 
 def test_the_documented_example_finds_its_two_active_factors():

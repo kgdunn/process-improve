@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
+from typing import Annotated, Any
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,9 +21,10 @@ class AnalyzeGoSsdInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    design_matrix: list[dict[str, Any]] = Field(
+    design_matrix: list[Annotated[dict[str, Any], Field(max_length=1000)]] = Field(
         ...,
         min_length=3,
+        max_length=500,
         description=(
             "One dict per run with the factor settings, coded or in actual units (each factor is coded from its "
             "own lowest and highest value), and the response. Example: [{'X1': -1, 'X2': 1, ..., 'y': 12.1}, ...]."
@@ -32,7 +33,8 @@ class AnalyzeGoSsdInput(BaseModel):
     response_column: str = Field(..., description="Name of the response column in design_matrix.")
     factor_names: list[str] | None = Field(
         None,
-        description="The factor columns. Default: every column except the response, RunOrder and Block.",
+        min_length=1,
+        description="The factor columns, each once. Default: every column except the response, RunOrder and Block.",
     )
     groups: list[list[str]] | None = Field(
         None,
@@ -74,7 +76,9 @@ def analyze_go_ssd_tool(spec: AnalyzeGoSsdInput) -> dict[str, Any]:
         df = pd.DataFrame(spec.design_matrix)
         if spec.response_column not in df.columns:
             raise ValueError(f"response_column {spec.response_column!r} is not a column of design_matrix.")
-        names = spec.factor_names or [c for c in df.columns if c != spec.response_column and c not in _NOT_FACTORS]
+        names = spec.factor_names
+        if names is None:
+            names = [c for c in df.columns if c != spec.response_column and c not in _NOT_FACTORS]
         missing = [name for name in names if name not in df.columns]
         if missing:
             raise ValueError(f"factor_names {missing} are not columns of design_matrix.")

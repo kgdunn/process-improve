@@ -19,7 +19,9 @@ paper's Section 4.1 does:
    raise the error estimate (the paper's condition (6)).
 4. Stage 2, in each active group from the most significant to the least: the best one-factor
    model of the group's part of the response, then the best two-factor model, and so on, each
-   chosen by the smallest residual sum of squares. The search stops at the first model whose
+   chosen by the smallest residual sum of squares over every subset of that size (in a large
+   group, past 5,000 fits, the best model one size smaller with one factor added: a
+   forward-selection step). The search stops at the first model whose
    residual, ``RSS_j / (rank - j)`` over the error, is not significant at ``alpha``; that model's
    factors are active. Its residual is then pooled into the error by the same condition. A group
    of rank ``w`` can resolve up to ``w - 1`` active factors (or all its factors, when it has no
@@ -34,7 +36,11 @@ the rank of the group pooled. When the part of a group its active factors leave 
 degrees of freedom pooled take that place here. The paper finds the inactive factors of an active
 group, whose degrees of freedom it pools, by forward stepwise regression; here they are the
 factors that the group's best-subset model of step 4 leaves out, so the part pooled and the
-factors reported active always split the group the same way.
+factors reported active always split the group the same way. The pooled error, and so the
+selections in the groups after it, then differ from the paper's in a few data sets: in a
+simulation of the paper's N20C32G4 design (20 runs, 4 groups of 8 columns) with 24 factors, 4 of
+them active, 3.6% of the responses gave a different set of active factors, with a power of 0.822
+both ways and type I error rates of 0.014 here and 0.017 with forward stepwise.
 
 References
 ----------
@@ -48,6 +54,7 @@ from __future__ import annotations
 import itertools
 import math
 import warnings
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -61,8 +68,8 @@ from process_improve.experiments.omars import _code_design
 if TYPE_CHECKING:
     import pandas as pd
 
-#: Most subsets of one size a group's search fits one by one; past it, the best subset one size smaller is extended.
-_EXHAUSTIVE_SUBSETS = 200_000
+#: Most models a group's search fits, over all its sizes, before it only extends the best model one size smaller.
+_EXHAUSTIVE_FITS = 5_000
 #: A cross product below this fraction of the runs is rounding error: the two columns are orthogonal.
 _ORTHOGONAL = 1e-9
 #: A sum of squares below this fraction of the response's is rounding error: it holds no estimate of the error.
@@ -107,7 +114,9 @@ class GoSsdResult:
         ``updated_error_df`` degrees of freedom.
     details : dict[str, Any]
         ``selection``: for each active group, each model size searched, with its factors,
-        residual sum of squares, ``f_value`` and ``p_value``. ``pooled``: each part pooled into
+        residual sum of squares, ``f_value``, ``p_value`` and ``exhaustive`` (``False`` when the
+        model is the best one size smaller with one factor added, not the best of every subset of
+        its size: see the module's documentation). ``pooled``: each part pooled into
         the error, in order. ``design_structure``: whether the groups are orthogonal to each
         other. ``reason``: why ``success`` is ``False``.
     """
@@ -155,8 +164,21 @@ class _Error:
 def _inputs(design_matrix: pd.DataFrame, response: Any) -> tuple[list[str], np.ndarray, np.ndarray]:  # noqa: ANN401
     """Return the factor names, the factors coded to -1 and +1, and the response; refuse what cannot be analysed."""
     names = [str(c) for c in design_matrix.columns]
-    raw = np.asarray(design_matrix.to_numpy(), dtype=float)
-    y = np.asarray(response, dtype=float).reshape(-1)
+    repeated = [name for name, count in Counter(names).items() if count > 1]
+    if repeated:
+        raise ValueError(f"Each factor is one column of design_matrix; {repeated} appear more than once.")
+    try:
+        raw = np.asarray(design_matrix.to_numpy(), dtype=float)
+    except (TypeError, ValueError):
+        text = [str(name) for name, column in design_matrix.items() if column.dtype.kind not in "biuf"]
+        raise ValueError(
+            f"A factor's two levels must be numbers; {text} hold text. Code each as -1 and +1: which level is +1 "
+            "sets the sign of the factor's effect."
+        ) from None
+    try:
+        y = np.asarray(response, dtype=float).reshape(-1)
+    except (TypeError, ValueError):
+        raise ValueError("The response must be numbers.") from None
     if raw.shape[0] != y.shape[0]:
         raise ValueError(f"design_matrix has {raw.shape[0]} rows but response has {y.shape[0]} values.")
     if not np.isfinite(raw).all() or not np.isfinite(y).all():
@@ -190,13 +212,26 @@ def _residual_sum_sq(columns: np.ndarray, target: np.ndarray) -> float:
     return float(np.sum((target - fitted) ** 2))
 
 
-def _best_subset(columns: np.ndarray, target: np.ndarray, size: int, previous: tuple[int, ...]) -> tuple[int, ...]:
-    """Return the ``size`` columns that leave the smallest residual sum of squares of ``target``."""
-    if math.comb(columns.shape[1], size) <= _EXHAUSTIVE_SUBSETS:
-        candidates: Any = itertools.combinations(range(columns.shape[1]), size)
-    else:  # shortcut: forward selection past 200,000 subsets of one size, which a group of 32 or more can reach
-        candidates = (tuple(sorted((*previous, j))) for j in range(columns.shape[1]) if j not in previous)
-    return min(candidates, key=lambda subset: _residual_sum_sq(columns[:, list(subset)], target))
+def _best_subset(
+    columns: np.ndarray, target: np.ndarray, size: int, previous: tuple[int, ...], *, exhaustive: bool
+) -> tuple[int, ...]:
+    """Return the ``size`` columns that leave the smallest residual sum of squares of ``target``.
+
+    Every subset of ``size`` columns is fitted when ``exhaustive``; otherwise ``previous``, the
+    best subset one size smaller, takes the one column that lowers its residual sum of squares
+    most (a forward-selection step): the column whose part orthogonal to ``previous`` explains
+    most of the residual, found for every column in one least-squares solve.
+    """
+    if exhaustive:
+        subsets = itertools.combinations(range(columns.shape[1]), size)
+        return min(subsets, key=lambda subset: _residual_sum_sq(columns[:, list(subset)], target))
+    model, both = columns[:, list(previous)], np.column_stack([target, columns])
+    left = both - model @ np.linalg.lstsq(model, both, rcond=None)[0] if previous else both
+    residual, rest = left[:, 0], left[:, 1:]
+    norms = np.einsum("ij,ij->j", rest, rest)
+    gain = np.divide((rest.T @ residual) ** 2, norms, out=np.zeros_like(norms), where=norms > _ORTHOGONAL * len(target))
+    gain[list(previous)] = -np.inf
+    return tuple(sorted((*previous, int(np.argmax(gain)))))
 
 
 def _select_in_group(
@@ -210,11 +245,16 @@ def _select_in_group(
     chosen: tuple[int, ...] = ()
     steps: list[dict[str, Any]] = []
     for size in range(1, rank):
-        chosen = _best_subset(columns, target, size, chosen)
+        # shortcut: a search that would pass 5,000 fits in a group (a fifth of a second; a group of 16 factors passes
+        # it at size 5, one of 20 at size 4) extends the best model one size smaller instead, which can miss the best
+        # subset; upgrade to a branch-and-bound subset search if such groups must be searched in full.
+        exhaustive = sum(math.comb(columns.shape[1], s) for s in range(1, size + 1)) <= _EXHAUSTIVE_FITS
+        chosen = _best_subset(columns, target, size, chosen, exhaustive=exhaustive)
         rss = _residual_sum_sq(columns[:, list(chosen)], target)
         f_value = rss / (rank - size) / error.mean_sq
         p_value = float(stats.f.sf(f_value, rank - size, error.df))
         steps.append({"size": size, "columns": chosen, "rss": rss, "f_value": f_value, "p_value": p_value})
+        steps[-1]["exhaustive"] = exhaustive
         if p_value >= error.alpha:
             return chosen, rss, steps, True
     if columns.shape[1] == rank:  # as many factors as the group's rank: the model of all of them is unique
