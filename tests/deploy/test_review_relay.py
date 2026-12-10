@@ -1206,7 +1206,7 @@ def test_a_silent_review_is_dropped_when_the_page_asks_whether_reviews_are_taken
     assert [line["ended"] for line in journal(server) if "ended" in line] == ["abandoned"], "it ended once"
 
 
-def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review(
+def test_the_maintainer_is_mailed_the_line_of_each_review_that_ended_and_what_the_day_has_come_to(
     outbox, model, clock, brief, tmp_path, capsys
 ):
     call, check = use("call", tool="evaluate_design", input={"runs": 8}), use("check", review=REVIEW)
@@ -1217,9 +1217,11 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         assert until(lambda: len(outbox.emails) == 2), "the code, and then the alert"
         alert, line = outbox.emails[1], journal(server)[-1]
         assert outbox.sent_to[1] == [MAINTAINER]
-        assert alert["Subject"] == f"Second opinion: review {reply['case']} ended as stopped"
+        assert alert["Subject"] == "Second opinion: review 1 of today ended as stopped"
         words = alert.get_content()
+        assert f"Review    {reply['case']}" in words
         assert "stopped: The reviewer stopped before its review passed the checker." in words
+        assert f"Today     review 1 of the day (UTC); {server.ledger.dollars:.2f} of 5.00 dollars spent" in words
         assert f"Report    pdf, {len(REPORT)} characters" in words
         assert f"Dollars   {line['dollars']}" in words
         assert "Kept      yes, as the case of that name" in words
@@ -1230,10 +1232,14 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
 
         passed = start(server, outbox, "second@example.com")[1]["session"]
         assert turn(server, passed, [check], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
-        assert not until(lambda: len(outbox.emails) > 3, seconds=0.2), "a review that passed mails nobody"
+        assert until(lambda: len(outbox.emails) == 4), "a review that passed is mailed too: every review is counted"
+        assert outbox.sent_to[3] == [MAINTAINER]
+        assert outbox.emails[3]["Subject"] == "Second opinion: review 2 of today ended as passed"
+        assert "passed: The review passed its checker." in outbox.emails[3].get_content()
+        assert "second@example.com" not in outbox.emails[3].get_content(), "it names no reader"
 
         server.tell(line | {"kept": False, "given_back": False, "status": 524})
-        words = outbox.emails[3].get_content()
+        words = outbox.emails[4].get_content()
         assert "Kept      no" in words
         assert "Status    524 (the HTTP status" in words
         assert "Again     no" in words
@@ -1244,7 +1250,9 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         outbox.fail = OSError("no route")
         server.tell(line)
         assert "the maintainer was not told of a review (OSError)" in capsys.readouterr().err
-        assert len(outbox.emails) == 4, "the two codes, and the two alerts that went"
+        assert len(outbox.emails) == 5, "the two codes, and the three emails to the maintainer that went"
+        server.journal.write_text("not a line of the journal\n", encoding="utf-8")
+        assert server.ended_on(line["day"]) == 0, "a journal that cannot be read counts nothing, and stops no email"
         server.shutdown()
 
 
@@ -1516,7 +1524,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
     assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
-    assert given["alert"] == "", "nobody is mailed a review that ended with no review, until an address is given"
+    assert given["alert"] == "", "nobody is mailed a review that ended, until an address is given"
     assert relay.settings(environ | {"REVIEW_ALERT_EMAIL": MAINTAINER})["alert"] == MAINTAINER
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
     other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
@@ -1673,7 +1681,7 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
     assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
-    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended with no review"
+    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
     filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}

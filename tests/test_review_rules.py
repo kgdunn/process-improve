@@ -290,6 +290,27 @@ def test_settings_that_fall_as_the_runs_go_on_are_cited_with_the_sign_the_tool_g
 
 
 @pytest.mark.slow
+def test_a_fit_that_uses_every_run_is_not_told_that_it_fits_well_or_that_its_residuals_raise_no_doubt() -> None:
+    exact = reviewed({"columns": columns(A="factor", B="factor", y="response"), "rows": CORNERS})
+    assert {exact[check]["status"] for check in ("model", "residuals")} == {"cannot_tell"}
+    assert exact["model"]["reason"] == (
+        "y: the model uses every run, so it fits the results exactly. Nothing is left to show whether it lacks a term."
+    )
+    assert exact["residuals"]["reason"].endswith("Every residual is zero, and says nothing of the noise.")
+
+
+@pytest.mark.slow
+def test_a_full_factorial_is_called_one_with_centre_runs_or_without() -> None:
+    plain = {"columns": columns(A="factor", B="factor", y="response"), "rows": CORNERS * 2}
+    for table in (plain, CENTRED):
+        aliasing = reviewed(table)["aliasing"]
+        assert (aliasing["status"], aliasing["reason"]) == (
+            "ok",
+            "The runs are a full two-level factorial: no effect is aliased with another.",
+        )
+
+
+@pytest.mark.slow
 def test_runs_that_are_no_regular_fraction_and_cannot_fit_the_interactions_are_left_to_a_reader() -> None:
     first = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]  # Plackett and Burman's twelve runs, in five of their columns
     twelve = [[first[(column - row) % 11] for column in range(5)] for row in range(11)] + [[-1] * 5]

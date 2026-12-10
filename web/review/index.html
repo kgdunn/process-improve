@@ -31,8 +31,7 @@
 <main class="review">
   <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
   <h1>Second opinion</h1>
-  <p class="review__lede">Paste the runs of a designed experiment, or send in a report of one, and get a second
-    opinion on it.</p>
+  <p class="review__lede">Send in a report of a designed experiment, and get a second opinion on it.</p>
   <!-- What a review checks, and what happens when one is asked for: two lists, each under its title, side by
        side, and one under the other on a narrow screen (review.css). -->
   <div class="review__points">
@@ -53,7 +52,7 @@
         <li>Open-source tools do every calculation.</li>
         <li>You can watch each one run.</li>
         <li>The tools and the check run in your web browser.</li>
-        <li>A table of runs needs no language model: fixed rules review it.</li>
+        <li data-runs hidden>A table of runs needs no language model: fixed rules review it.</li>
       </ul>
     </div>
   </div>
@@ -76,11 +75,18 @@
       then reload the page.</p>
   </noscript>
 
+  <!-- The page asks for a report, and for nothing else. The form for a table of runs is off the page for now: what
+       is marked data-runs is on show only when the page is opened at "#runs", as "Get a second opinion" in Factorial
+       opens it with a study's runs (app.js's withRuns). There the two forms are one choice, and a reader needs one
+       of them: the line over them says so, and each form begins with which of the two it is and where what it is
+       given goes. -->
+  <p class="review__choose" id="choose" data-runs hidden>Use one of these two forms. You do not need both: each gives a review.</p>
   <div class="review__ways">
     <div class="review__main">
-    <!-- A table of runs is reviewed by fixed rules, on the device: the form needs no relay, so it is always on.
-         Its second and third steps wait until the table is read (app.js). -->
-    <section class="review__runs" aria-labelledby="runs-title">
+    <!-- A table of runs is reviewed by fixed rules, on the device: the form needs no relay, so it is on whenever
+         it is on show. Its second and third steps wait until the table is read (app.js). -->
+    <section class="review__runs" aria-labelledby="runs-title" data-runs hidden>
+      <p class="review__way" id="runs-way">Either: stays on your device</p>
       <h2 id="runs-title">Your runs</h2>
       <p>The table of an experiment's runs, <strong>pasted</strong> from a spreadsheet, or in a
         <strong>.csv</strong> or <strong>.xlsx</strong> file. Fixed rules review it: no language model, no email
@@ -124,6 +130,7 @@
     </section>
 
     <section class="review__own" aria-labelledby="own-title">
+      <p class="review__way" id="own-way" data-runs hidden>Or: sent to a language model</p>
       <h2 id="own-title">Your report</h2>
       <p>A plan, a set of results or a finished analysis, as a <strong>Word document</strong>, a
         <strong>PDF</strong> or an <strong>Excel workbook</strong>.</p>
@@ -249,7 +256,9 @@
       <p class="hint" id="no-study" hidden></p>
       <p class="hint">The Python code makes each call again with the open-source package and checks every number in
         the review. The calls are the record of what ran: each tool, its input, its output and its time.</p>
-      <iframe id="report" class="review__frame" title="The review" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <p class="hint" id="tags-hint">In the review, a tag such as <code>T1</code> or <code>aliasing</code> names a
+        calculation, a table or a check. Press a tag to go to what it names.</p>
+      <iframe id="report" class="review__frame" title="The review" aria-describedby="tags-hint" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
     </div>
   </section>
 
