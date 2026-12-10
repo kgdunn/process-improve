@@ -73,6 +73,16 @@ main.review { max-width: 1040px; }
   padding: 3px 16px 3px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap;
 }
 .review__read th:last-child, .review__read td:last-child { padding-right: 0; }
+/* A report read from a Word document, a PDF or a workbook, drawn by what each of its lines is (blockOf in app.js).
+   A cell of its tables may hold a sentence, so it wraps. A page of a PDF keeps its lines as they were set, in the
+   box of the report and not in one of its own. The label of a page or a sheet parts it from the one before. */
+.review__read--file th, .review__read--file td { white-space: normal; vertical-align: top; }
+.review__read pre { max-height: none; margin: 4px 0 10px; padding: 0; border: 0; background: none; overflow: visible; }
+.review__mark {
+  margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted);
+  font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.review__mark:first-child { margin-top: 8px; padding-top: 0; border-top: 0; }
 .review__document summary { cursor: pointer; color: var(--accent); }
 .review__again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .review__again .hint { flex: 1 1 24rem; }

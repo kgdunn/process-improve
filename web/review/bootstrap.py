@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
     from types import ModuleType
 
+    Lines = Iterator[tuple[str, str]]  # a report's lines, each with what it is (``PARAGRAPH`` and the others)
+
 #: The only link a report takes: a study packed after the ``#`` of the app's own address.
 STUDY_LINK = "https://factori.al/#c="
 
@@ -233,26 +235,59 @@ _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _TEXT = {f"{_WORD}t", f"{_MATH}t"}
 _BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n"}
 _SPACES = re.compile(r" {3,}")
+_HEADING = re.compile(r"heading ([1-6])")
+#: What a line of a report is, in one character. A reader of a file gives it with each line, and the page draws
+#: the report by it (``shaped`` in ``web/review/own.js``); the text that is reviewed holds no sign of it. A heading
+#: is its level, 1 to 6. The others: a paragraph, an item of a list, a row of a table (a bar between its cells), a
+#: row of a sheet (a tab between its cells), a mark of where a page or a sheet starts, a line of a page as it was
+#: set, and a blank line.
+PARAGRAPH, ITEM, ROW, CELLS, MARK, SET, BLANK = "p", "i", "r", "c", "m", "s", " "
 
 
-def _blocks(node: ET.Element) -> Iterator[str]:
+def _levels(archive: zipfile.ZipFile) -> dict[str, str]:
+    """Return the level of each heading style of a Word document, by the style's id.
+
+    A style's id follows the language Word was set to, and its name does not: it is "heading 1" in every one.
+    """
+    try:
+        holds = archive.getinfo("word/styles.xml")
+    except KeyError:
+        return {}
+    if holds.file_size > MAX_UNPACKED:
+        return {}
+    levels = {}
+    for style in ET.fromstring(archive.read(holds)).iter(f"{_WORD}style"):  # noqa: S314 - as the document itself
+        name = style.find(f"{_WORD}name")
+        said = "" if name is None else name.get(f"{_WORD}val", "").lower()
+        if level := "1" if said == "title" else (_HEADING.fullmatch(said) or [None, None])[1]:
+            levels[style.get(f"{_WORD}styleId")] = level
+    return levels
+
+
+def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
     """Yield a Word document's paragraphs in order, and each row of a table as one line, a bar between its cells."""
     for part in node:
         if part.tag == f"{_WORD}p":
-            yield "".join(each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
+            style = part.find(f"{_WORD}pPr/{_WORD}pStyle")
+            heading = None if style is None else levels.get(style.get(f"{_WORD}val"))
+            listed = part.find(f"{_WORD}pPr/{_WORD}numPr") is not None
+            text = (each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
+            yield heading or (ITEM if listed else PARAGRAPH), "".join(text)
         elif part.tag == f"{_WORD}tr":
-            yield " | ".join(" ".join(_blocks(cell)).strip() for cell in part.findall(f"{_WORD}tc"))
+            cells = (" ".join(text for _, text in _blocks(cell, levels)) for cell in part.findall(f"{_WORD}tc"))
+            yield ROW, " | ".join(cell.strip() for cell in cells)
         else:
-            yield from _blocks(part)
+            yield from _blocks(part, levels)
 
 
-def _docx(raw: bytes) -> Iterator[str]:
+def _docx(raw: bytes) -> Lines:
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         holds = archive.getinfo("word/document.xml")
         if holds.file_size > MAX_UNPACKED:
             raise _RefusedError(f"The document unpacks to more than {MAX_UNPACKED // 2**20} MB, which is not read.")
         body = ET.fromstring(archive.read(holds))  # noqa: S314 - the reader's own file, in their own tab
-    yield from _blocks(body)
+        levels = _levels(archive)
+    yield from _blocks(body, levels)
 
 
 def _cell(value: object) -> str:
@@ -262,17 +297,17 @@ def _cell(value: object) -> str:
     return f"{value:.10g}" if isinstance(value, float) else str(value)
 
 
-def _xlsx(raw: bytes) -> Iterator[str]:
+def _xlsx(raw: bytes) -> Lines:
     openpyxl = importlib.import_module("openpyxl")
     book = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)  # a formula's last value
     for sheet in book.worksheets:
-        yield f"[sheet {sheet.title}]"
+        yield MARK, f"[sheet {sheet.title}]"
         for row in sheet.iter_rows(values_only=True):
             if line := "\t".join(map(_cell, row)).rstrip("\t"):
-                yield line
+                yield CELLS, line
 
 
-def _pdf(raw: bytes) -> Iterator[str]:
+def _pdf(raw: bytes) -> Lines:
     pypdf = importlib.import_module("pypdf")
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # it warns of each line of text set at an angle, page by page
     reader = pypdf.PdfReader(io.BytesIO(raw))
@@ -284,41 +319,43 @@ def _pdf(raw: bytes) -> Iterator[str]:
         if not opened:
             raise _RefusedError("The PDF is locked with a password. Save a copy without one, and choose that.")
     for number, page in enumerate(reader.pages, start=1):
-        yield f"[page {number}]"
-        yield page.extract_text(extraction_mode="layout") or ""  # a table's columns stay in their rows
+        yield MARK, f"[page {number}]"
+        yield SET, page.extract_text(extraction_mode="layout") or ""  # a table's columns stay in their rows
 
 
-def _plain(raw: bytes) -> Iterator[str]:
+def _plain(raw: bytes) -> Lines:
     try:
-        yield from raw.decode("utf-8-sig").splitlines()
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:  # a file saved by a spreadsheet before UTF-8 was its default
-        yield from raw.decode("cp1252", errors="replace").splitlines()
+        text = raw.decode("cp1252", errors="replace")
+    yield PARAGRAPH, text
 
 
-READERS: dict[str, Callable[[bytes], Iterator[str]]] = {"docx": _docx, "pdf": _pdf, "xlsx": _xlsx, "text": _plain}
+READERS: dict[str, Callable[[bytes], Lines]] = {"docx": _docx, "pdf": _pdf, "xlsx": _xlsx, "text": _plain}
 
 
-def _tidy(parts: Iterable[str]) -> Iterator[str]:
+def _tidy(parts: Iterable[tuple[str, str]]) -> Lines:
     """Yield a report's lines without the padding its layout leaves: a run of spaces as two, a blank line once."""
     blank = True  # so that no report starts with one
-    for part in parts:
+    for kind, part in parts:
         for line in part.splitlines() or [""]:
             tidy = _SPACES.sub("  ", line).strip(" ")
             if tidy or not blank:
-                yield tidy
+                yield (kind if tidy else BLANK), tidy
             blank = not tidy
 
 
-def _within(lines: Iterable[str], most: int) -> str:
-    """Join a report's lines, and stop at one that holds more than a review reads."""
-    kept, size = [], 0
-    for line in lines:
+def _within(lines: Iterable[tuple[str, str]], most: int) -> tuple[str, str]:
+    """Join a report's lines, and what each is, and stop at a line that holds more than a review reads."""
+    kinds, kept, size = [], [], 0
+    for kind, line in lines:
         size += len(line) + 1
         if size > most:
             reason = f"The report holds more than {most:,} characters, the most a review reads."
             raise _RefusedError(f"{reason} Choose a file with only the pages about the experiment.")
+        kinds.append(kind)
         kept.append(line)
-    return "\n".join(kept)
+    return "\n".join(kept), "".join(kinds)
 
 
 def _read(request: dict) -> dict:
@@ -334,17 +371,19 @@ def _read(request: dict) -> dict:
     if len(raw) > MAX_FILE:
         raise ValueError(f"A report is a file of at most {MAX_FILE // 2**20} MB.")
     try:
-        text = _within(_tidy(READERS[kind](raw)), most)
+        read, shape = _within(_tidy(READERS[kind](raw)), most)
     except (ModuleNotFoundError, _RefusedError):  # the worker installs what reads it; or the reader is told why
         raise
     except Exception as error:  # a file nobody vetted can stop its reader in any way
         reason = f"{type(error).__name__}: {error}"[:200]
         raise ValueError(f"The file could not be read as {WHAT[kind]} ({reason}).") from error
-    text = text.encode("utf-8", errors="replace").decode("utf-8").replace("\x00", "").strip()
+    text = read.encode("utf-8", errors="replace").decode("utf-8").replace("\x00", "").strip()
     if len("".join(text.split())) < FEWEST:
         reason = "A scanned report is a picture of its words, which a review cannot read."
         raise ValueError(f"Almost no text was found in the file. {reason}")
-    return {"kind": kind, "text": text, "characters": len(text)}
+    # The text lost the white space at its two ends, and with it any line that held nothing else: so did the shape.
+    first = read[: len(read) - len(read.lstrip())].count("\n")
+    return {"kind": kind, "text": text, "characters": len(text), "shape": shape[first:][: text.count("\n") + 1]}
 
 
 # ---------------------------------------------------------------------------

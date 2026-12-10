@@ -199,11 +199,13 @@ WORD_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </w:document>"""
 
 
-def word_document(xml: str = WORD_XML.format(words=WORDS * 3)) -> bytes:
-    """Return a Word document that holds ``xml`` as its text: a zip, with the one file a reader takes from it."""
+def word_document(xml: str = WORD_XML.format(words=WORDS * 3), styles: str = "") -> bytes:
+    """Return a Word document that holds ``xml`` as its text: a zip, with the files a reader takes from it."""
     held = io.BytesIO()
     with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", xml)
+        if styles:
+            archive.writestr("word/styles.xml", styles)
     return held.getvalue()
 
 
@@ -258,11 +260,54 @@ def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(gl
     assert lines[3] == "Run\tStrength", "a tab, and a paragraph inside a content control"
     assert lines[4:6] == ["Temperature | Strength", "150 | 21.4"], "a table's row is one line"
     assert lines[6] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
+    assert report["shape"] == "pppprrp", "one character for each line: a paragraph, or a row of the table"
+
+
+def styled_word_document(styles: bool = True) -> bytes:
+    """Return a Word document with a title, a heading, a list and a table, in styles named as German Word names them."""
+    space = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    styled = '<w:style w:styleId="{id}"><w:name w:val="{name}"/></w:style>'
+    names = {"Titel": "Title", "berschrift2": "heading 2", "Listenabsatz": "List Paragraph"}
+    named = "".join(styled.format(id=key, name=name) for key, name in names.items())
+
+    def paragraph(text: str, style: str = "", more: str = "") -> str:
+        of = f'<w:pStyle w:val="{style}"/>' if style else ""
+        return f"<w:p><w:pPr>{of}{more}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+    listed = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+    row = "<w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr>"
+    body = [
+        paragraph("\t"),  # a line of white space alone: the text loses it, and so does the shape
+        paragraph("Seal strength", "Titel"),
+        paragraph(WORDS * 3),
+        paragraph(""),
+        paragraph("The runs", "berschrift2"),
+        paragraph("Eight runs", "Listenabsatz", listed),
+        paragraph("y = b0 + b1*x1 + b2*x2", "Listenabsatz", listed),
+        f"<w:tbl>{row.format(paragraph('Run'), paragraph('Strength'))}",
+        f"{row.format(paragraph('1'), paragraph('21.4'))}</w:tbl>",
+        paragraph("A heading of a style the file does not hold", "Heading9"),
+    ]
+    xml = f"<w:document {space}><w:body>{''.join(body)}</w:body></w:document>"
+    return word_document(xml, f"<w:styles {space}>{named}</w:styles>" if styles else "")
+
+
+def test_a_word_document_s_lines_are_told_apart_for_the_page_and_its_text_is_not_changed(glue: ModuleType) -> None:
+    """Headings by the style's name, which no language of Word changes, items of a list, and rows of a table."""
+    report = read(glue, "report.docx", styled_word_document())
+    assert report["ok"], report.get("error")
+    lines = report["text"].split("\n")
+    assert lines[:2] == ["Seal strength", (WORDS * 3).strip()], "the text is what it was"
+    listed = ["Eight runs", "y = b0 + b1*x1 + b2*x2"]
+    assert lines[2:] == ["", "The runs", *listed, "Run | Strength", "1 | 21.4", lines[-1]]
+    assert report["shape"] == "1p 2iirrp", "one character for each line"
+    assert read(glue, "report.docx", styled_word_document(styles=False))["shape"] == "pp piirrp", "no heading"
 
 
 def test_a_workbook_is_read_sheet_by_sheet_with_its_cells_in_their_columns(glue: ModuleType) -> None:
     report = read(glue, "runs.xlsx", workbook())
     assert report["ok"], report.get("error")
+    assert report["shape"] == "mcccmc", "a mark where a sheet starts, and its rows"
     lines = report["text"].splitlines()
     assert lines[:4] == ["[sheet Runs]", "Run\tTemperature\tStrength", "1\t150\t0.3", "2\t\t21.4"], (
         "a number without its noise, an empty cell in its place, and no empty row"
@@ -279,7 +324,7 @@ def test_a_pdf_is_read_page_by_page(glue: ModuleType) -> None:
     lines = report["text"].splitlines()
     assert lines[0] == "[page 1]"
     assert lines[1:] == [f"{words} {line}" for line in range(6)]
-    assert report["kind"] == "pdf"
+    assert (report["kind"], report["shape"]) == ("pdf", "mssssss"), "a mark where a page starts, and its lines as set"
 
 
 @pytest.mark.parametrize("name", ["notes.txt", "report.md", "runs.csv"])

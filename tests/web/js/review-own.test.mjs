@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -476,5 +476,39 @@ describe("the study a review's link opens", () => {
     const study = studyOf(made());
     study.responses = [1, 2];
     await assert.rejects(linkTo(study));
+  });
+});
+
+describe("a report read from a file, in the blocks the page draws", () => {
+  test("lines of one kind that follow each other make one list, one table or one page", () => {
+    const text = ["Seal strength", "It was measured.", "", "The runs", "Eight runs", "Two factors", "Run | N", "1 | 21.4", "End."].join("\n");
+    assert.deepEqual(shaped(text, "1p 2iirrp"), [
+      { kind: "1", lines: ["Seal strength"] },
+      { kind: "p", lines: ["It was measured."] },
+      { kind: "2", lines: ["The runs"] },
+      { kind: "i", lines: ["Eight runs", "Two factors"] },
+      { kind: "r", lines: ["Run | N", "1 | 21.4"] },
+      { kind: "p", lines: ["End."] },
+    ]);
+  });
+
+  test("a blank line ends a block, and a paragraph or a heading is never joined to the one before", () => {
+    assert.deepEqual(shaped("a\nb\n\nc\nd", "ii ii").map(({ lines }) => lines), [["a", "b"], ["c", "d"]]);
+    assert.deepEqual(shaped("a\nb\nc\nd", "pp11").map(({ lines }) => lines), [["a"], ["b"], ["c"], ["d"]]);
+  });
+
+  test("the pages of a PDF and the sheets of a workbook, each under its mark", () => {
+    assert.deepEqual(shaped("[page 1]\nRun  N\n1  21.4\n[page 2]\nEnd", "mssms"), [
+      { kind: "m", lines: ["[page 1]"] },
+      { kind: "s", lines: ["Run  N", "1  21.4"] },
+      { kind: "m", lines: ["[page 2]"] },
+      { kind: "s", lines: ["End"] },
+    ]);
+    assert.deepEqual(shaped("[sheet Runs]\nRun\tN\n1\t21.4", "mcc")[1], { kind: "c", lines: ["Run\tN", "1\t21.4"] });
+  });
+
+  test("a line the shape says nothing of is a paragraph", () => {
+    assert.deepEqual(shaped("a\nb", "1"), [{ kind: "1", lines: ["a"] }, { kind: "p", lines: ["b"] }]);
+    assert.deepEqual(shaped("a", ""), [{ kind: "p", lines: ["a"] }]);
   });
 });

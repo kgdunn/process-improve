@@ -19,7 +19,7 @@
 
 import { markdown } from "../features.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, QUIT, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
+import { MAX_FILE, QUIT, ask, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 
 const $ = (id) => document.getElementById(id);
@@ -456,7 +456,7 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0, quit: false };
+const own = { info: null, name: "", kind: "", text: "", shape: "", review: null, running: false, kept: false, failed: 0, quit: false };
 
 /** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
 const FAILED_MOST = 3;
@@ -538,16 +538,61 @@ const base64 = (file) =>
     reader.readAsDataURL(file);
   });
 
+/** A new element that holds `text` as text, so that no word of a report is read as HTML. */
+const worded = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+
+/** A table of a report: its first row is its head, unless it is its only row. It scrolls sideways where it is too wide. */
+function tableOf(rows) {
+  const row = (cells, tag) => {
+    const made = document.createElement("tr");
+    made.append(...cells.map((cell) => worded(tag, cell)));
+    return made;
+  };
+  const [head, body, table, scroll] = ["thead", "tbody", "table", "div"].map((tag) => document.createElement(tag));
+  const headed = rows.length > 1 ? 1 : 0;
+  head.append(...rows.slice(0, headed).map((cells) => row(cells, "th")));
+  body.append(...rows.slice(headed).map((cells) => row(cells, "td")));
+  table.append(head, body);
+  scroll.append(table);
+  return scroll;
+}
+
+/**
+ * One block of a report that was read from a file (`shaped`), as the page's element: a heading under the page's
+ * own, a list, a table, the label of a page or a sheet, the lines of a page as they were set, or a paragraph.
+ */
+function blockOf({ kind, lines }) {
+  if (/[1-6]/.test(kind)) return worded(`h${Math.min(Number(kind) + 3, 6)}`, lines[0]); // under "The report", an h3
+  if (kind === "i") {
+    const list = document.createElement("ul");
+    list.append(...lines.map((line) => worded("li", line)));
+    return list;
+  }
+  if (kind === "r") return tableOf(lines.map((line) => line.split(" | ")));
+  if (kind === "c") return tableOf(lines.map((line) => line.split("\t")));
+  if (kind === "s") return worded("pre", lines.join("\n"));
+  if (kind === "m") return worded("p", lines[0].replace(/^\[(.)(.*)\]$/, (_, first, rest) => first.toUpperCase() + rest), "review__mark");
+  return worded("p", lines[0]);
+}
+
 /**
  * Put a report's text on show. One `written` in Markdown is drawn as its reader would see it: headings, paragraphs,
  * lists and tables, by the reader of Markdown the user guide is drawn with (features.js), which escapes every
  * character. A report is a file of anyone's, so what is drawn of it keeps no attribute: no id for this page's code
- * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. Any
- * other report is shown as its text was read, which a PDF's columns need.
+ * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. One
+ * read from a Word document, a PDF or a workbook comes with its `shape`, what each line of the text is, and is
+ * drawn by it: the same words in the same order, as headings, lists, tables and pages. Any other report is shown
+ * as its text was read.
  */
-function showReport(text, written) {
+function showReport(text, written, shape = "") {
   const [plain, read] = [$("document"), $("document-read")];
   plain.textContent = text;
+  read.classList.toggle("review__read--file", Boolean(shape && !written));
+  if (shape && !written) {
+    read.replaceChildren(...shaped(text, shape).map(blockOf));
+    [plain.hidden, read.hidden] = [true, false];
+    return;
+  }
   const drawn = written ? new DOMParser().parseFromString(markdown(text), "text/html").body : null;
   for (const each of drawn?.querySelectorAll("*") ?? []) {
     for (const { name } of [...each.attributes]) each.removeAttribute(name);
@@ -570,7 +615,7 @@ function showOwn() {
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = own.name;
   $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
-  showReport(own.text, /\.md$/i.test(own.name));
+  showReport(own.text, /\.md$/i.test(own.name), own.kind === "text" ? "" : own.shape);
   $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
@@ -584,14 +629,14 @@ function showOwn() {
 async function chosen() {
   const file = $("file").files[0];
   $("yourself-file").textContent = file?.name ?? "<name of your file>"; // the instruction to run it yourself names this file
-  Object.assign(own, { name: "", kind: "", text: "" });
+  Object.assign(own, { name: "", kind: "", text: "", shape: "" });
   if (!file) return tell("file-said", "");
   if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
   tell("file-said", `Reading ${file.name}. Python starts first, which takes about a minute the first time.`);
   try {
     const read = await call("api_read", { name: file.name, data: await base64(file), most: own.info.characters });
     if ($("file").files[0] !== file) return; // another file was chosen meanwhile: its own reading says the rest
-    Object.assign(own, { name: file.name, kind: read.kind, text: read.text });
+    Object.assign(own, { name: file.name, kind: read.kind, text: read.text, shape: read.shape ?? "" });
     tell("file-said", `${read.characters.toLocaleString("en")} characters were read. They are under "The report", below: read there what is sent.`);
     showOwn();
   } catch (err) {
@@ -674,7 +719,7 @@ const RUNNING = "second-opinion-running";
 /** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
 function remember(body) {
   const why = Object.fromEntries(state.rows.filter((row) => row.why).map((row) => [row.id, row.why]));
-  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, why, review: own.review, body };
+  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, shape: own.shape, calls: state.calls, why, review: own.review, body };
   try {
     sessionStorage.setItem(RUNNING, JSON.stringify(held));
   } catch {
@@ -766,7 +811,8 @@ function listen(session, waits, given, heard) {
       try {
         const said = await ask("progress", { session });
         known = true;
-        if (on && waits()) heard(said.progress, Boolean(turn) && same(Object.keys(turn.results), said.answered), turn);
+        // `ended`: the review is over at the relay, so the turn this page waits on has its answer, as after a 404
+        if (on && waits()) heard(said.progress, said.ended === true || (Boolean(turn) && same(Object.keys(turn.results), said.answered)), turn);
       } catch (err) {
         if (err.status !== 404) continue;
         if (!known) return;
@@ -931,7 +977,7 @@ async function resume() {
   const held = remembered();
   if (!held || own.running) return;
   await alone(held.session, async () => {
-    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
+    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, shape: held.shape ?? "", review: held.review });
     showOwn();
     const rows = recorded(held.calls, state.about).map((row) => ({ ...row, why: reason(held.why?.[row.id]) }));
     Object.assign(state, { calls: held.calls, rows });

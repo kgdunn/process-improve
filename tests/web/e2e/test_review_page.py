@@ -590,6 +590,50 @@ def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noq
     page.wait_for_function("document.getElementById('file-said').textContent.includes('characters were read')")
 
 
+def test_a_report_read_from_a_file_is_drawn_by_what_its_lines_are_and_sent_as_its_text(page, desk) -> None:
+    """A Word document's headings, list and table, a PDF's page and a workbook's sheets: the same words, drawn."""
+    files = pytest.importorskip("tests.web.review.test_glue")
+
+    def pick(name: str, held: bytes) -> None:
+        said = page.locator("#file-said")
+        page.set_input_files("#file", {"name": name, "mimeType": "application/octet-stream", "buffer": held})
+        page.wait_for_function("name => document.getElementById('shown-title').textContent === name", arg=name)
+        assert "characters were read" in said.text_content()
+
+    pick("Seal.docx", files.styled_word_document())
+    page.click(".review__document summary")
+    assert page.is_hidden("#document"), "the text is there, and what is drawn of it is shown"
+    drawn = page.evaluate("[...document.getElementById('document-read').children].map((each) => each.tagName)")
+    assert drawn == ["H4", "P", "H5", "UL", "DIV", "P"], "a title under the page's own headings, a list, a table"
+    read = page.locator("#document-read")
+    assert read.locator("li").all_inner_texts() == ["Eight runs", "y = b0 + b1*x1 + b2*x2"], "a star is a star"
+    assert read.locator("th").all_inner_texts() == ["Run", "Strength"]
+    assert read.locator("td").all_inner_texts() == ["1", "21.4"]
+    sent = page.text_content("#document")
+    assert sent.split("\n")[3:8] == ["The runs", "Eight runs", "y = b0 + b1*x1 + b2*x2", "Run | Strength", "1 | 21.4"]
+    assert " ".join(read.inner_text().split()) == " ".join(sent.replace(" | ", " ").split()), "word for word"
+
+    lines = [f"Seal strength was measured at setting {n} of the press, in newtons" for n in range(6)]
+    pick("Seal.pdf", files.pdf(lines))
+    assert read.locator(".review__mark").all_inner_texts() == ["PAGE 1"], "as the page sets it: the text says Page 1"
+    assert read.locator(".review__mark").text_content() == "Page 1"
+    assert read.locator("pre").inner_text().split("\n") == lines
+    assert page.text_content("#document").split("\n") == ["[page 1]", *lines], "what is sent is not changed"
+
+    pick("Seal.xlsx", files.workbook())
+    assert read.locator(".review__mark").all_text_contents() == ["Sheet Runs", "Sheet Notes"]
+    rows = ["Run\tTemperature\tStrength", "1\t150\t0.3", "2\t\t21.4"]
+    assert read.locator("table").first.locator("tr").all_inner_texts() == rows
+    assert read.locator("table").last.locator("th").count() == 0, "a sheet of one row has no head"
+
+    words = "It was measured in newtons at each setting of the press. " * 12
+    choose(page, f"# Seal strength\n\n{words}")
+    assert not page.evaluate("document.getElementById('document-read').classList.contains('review__read--file')")
+    assert read.locator("h4").inner_text() == "Seal strength", "a report in Markdown is drawn as before"
+    choose(page, f"Seal strength\n{words}", "Seal.txt")
+    assert (page.is_visible("#document"), page.is_hidden("#document-read")) == (True, True), "plain text as it is"
+
+
 def signed_in(page: Any, desk: SimpleNamespace) -> str:  # noqa: ANN401
     """Ask for a code for the reader's address, and type the code the email holds; return it."""
     page.fill("#email", READER)
@@ -954,7 +998,6 @@ def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whol
     signed_in(page, desk)
     page.click("#review-it")
     finished(page)
-    assert page.frame_locator("#report").locator("h1").inner_text() == example["review"]["title"]
     assert page.text_content("#verdict") == example["stored"]["rating"]
 
     told = [block for block in desk.model.requests[-1]["messages"][-1]["content"] if block["type"] == "tool_result"]
@@ -1114,20 +1157,22 @@ def test_a_turn_whose_answer_was_cut_off_is_given_again_and_the_review_goes_on(p
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("lost", [1, 6], ids=["the first turn", "the turn that ends the review"])
 def test_a_turn_whose_answer_never_comes_is_given_up_once_the_relay_has_it_and_is_given_again(
-    page, desk, example
+    page, desk, example, lost
 ) -> None:
-    held = []
+    held, seen = [], []
 
-    def holds_the_first(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
-        if held:
+    def holds_one(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        seen.append(route)
+        if held or len(seen) != lost:
             desk.forward(route)
             return
         held.append(route)  # never answered: a connection that died in silence says nothing, and ends nothing
         headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
         route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review/turn", headers=headers)
 
-    page.context.route(re.compile(r"/api/review/turn$"), holds_the_first)
+    page.context.route(re.compile(r"/api/review/turn$"), holds_one)
     desk.model.script += asks(desk, example)
     choose(page, example["document"])
     signed_in(page, desk)

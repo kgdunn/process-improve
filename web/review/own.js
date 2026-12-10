@@ -159,6 +159,28 @@ export const PARTS = {
   not_checked: "what it did not check",
 };
 
+/** The kinds of line that make one block with the lines of that kind after them: a list, a table, a page as set. */
+const JOINED = new Set(["i", "r", "c", "s"]);
+
+/**
+ * A report that was read from a file, in the blocks the page draws. `shape` holds one character for each line of
+ * `text`, which says what the line is (bootstrap.py's PARAGRAPH and the others): a heading by its level, a
+ * paragraph, an item of a list, a row of a table, a mark of where a page or a sheet starts, a line of a page as it
+ * was set. Returns [{kind, lines}]: a blank line makes no block, and ends the one before it. A line the shape
+ * says nothing of is a paragraph.
+ */
+export function shaped(text, shape) {
+  const blocks = [];
+  let before = " ";
+  text.split("\n").forEach((line, at) => {
+    const kind = shape[at] ?? "p";
+    if (kind === before && JOINED.has(kind)) blocks.at(-1).lines.push(line);
+    else if (kind !== " ") blocks.push({ kind, lines: [line] });
+    before = kind;
+  });
+  return blocks;
+}
+
 /**
  * What the status says while the model writes its answer, from what the relay's "progress" gave: `words`, which
  * change only when the model starts something else, so a screen reader reads out a handful of them, and `count`,

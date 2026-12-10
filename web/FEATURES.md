@@ -1339,7 +1339,8 @@ What a careful reader, or an organization, asks before using a tool.
   reviewer is a skill of process-improve that a language model runs, and the page says so.
   - *Details:* The page opens on the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
-    it to you, a report written in Markdown with its headings, lists and tables drawn; only that
+    it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
+    document, a PDF page by page, a workbook sheet by sheet. Only that
     text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
