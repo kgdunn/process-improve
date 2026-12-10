@@ -1351,14 +1351,18 @@ What a careful reader, or an organization, asks before using a tool.
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](review/).** A second opinion on a designed experiment: its
-  design, its power, every number it prints and each conclusion. Paste the table of its runs,
-  send in a report of your own, open one of three stored examples, or run the reviewer skill
-  on your own computer. A table of runs is reviewed by fixed rules on your device, with no
-  language model, no email address and no cost. A report is read by the reviewer, a skill of
-  process-improve that a language model runs, and the page says so.
-  - *Details:* A line over the two forms says to use one of them: you do not need both. Each
-    form begins with which of the two it is: "Either: stays on your device" over "Your runs",
-    and "Or: sent to a language model" over "Your report". The page opens on "Your runs". Paste the table of an experiment's runs from a
+  design, its power, every number it prints and each conclusion. Send in a report of your
+  own, open one of three stored examples, or run the reviewer skill on your own computer. A
+  report is read by the reviewer, a skill of process-improve that a language model runs, and
+  the page says so. A table of runs is reviewed by fixed rules on your device, with no
+  language model, no email address and no cost: for now its form is on the page only when
+  "Get a second opinion", beside a study's run sheet in Factorial, opens the page.
+  - *Details:* The page opens on one form, "Your report", and asks for nothing else. The form
+    for a table of runs, "Your runs", is off the page for now: it is on show only when
+    Factorial opens the page for a study's runs. There a line over the two forms says to use
+    one of them: you do not need both. Each form begins with which of the two it is: "Either:
+    stays on your device" over "Your runs", and "Or: sent to a language model" over "Your
+    report". In "Your runs", paste the table of an experiment's runs from a
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
     into a study, and guesses what each column is: a factor, a result, the block, or not used.
     You correct the guesses, and say whether the rows are in the order the runs were made.
@@ -1374,7 +1378,7 @@ What a careful reader, or an organization, asks before using a tool.
     review: the request holds nothing of the table.
     "Get a second opinion", beside a study's run sheet in Factorial, opens the page with that
     study's runs already read.
-    Under it is the form that sends in a report of your own: a Word document,
+    "Your report" is the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
     it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
     document, a PDF page by page, a workbook sheet by sheet. Only that
@@ -1442,6 +1446,8 @@ What a careful reader, or an organization, asks before using a tool.
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
     a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
+    A tag in the review, such as T1 or aliasing, names a calculation, a table or a check: press it
+    and the page goes to what it names, which is ringed. A line above the review says so.
     The last part, folded away until you open it or follow a link to it, gives the commands
     that run the reviewer skill on your own computer with the assistant you choose. "Reviewer
     skill", where the page first says it, is such a link, and in that part it opens the skill's
