@@ -813,6 +813,60 @@ class TestSteepestPath:
         with pytest.raises(ValueError, match=message):
             optimize_responses([_linear_2f_model()], **{"method": "steepest_ascent", **options})
 
+    @staticmethod
+    def _coded_path(*constraints: str) -> dict:
+        """Climb 30 + 4A + 3B, A and B from -1 to +1, in a region of these constraints."""
+        region = DesignRegion([Factor(name="A", low=-1, high=1), Factor(name="B", low=-1, high=1)], list(constraints))
+        return optimize_responses([_linear_2f_model()], method="steepest_ascent", n_steps=6, region=region)[
+            "steepest_path"
+        ]
+
+    @pytest.mark.parametrize("written", [["A <= B <= 0.8"], ["(A <= B) and (B <= 0.8)"], ["B >= A and not (B > 0.8)"]])
+    def test_a_chain_or_an_and_of_linear_limits_is_followed_piece_by_piece(self, written: list[str]) -> None:
+        """The region reads these as no linear form; the path left them out and stepped past both limits."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            path = self._coded_path(*written)
+        assert path["steps"] == self._coded_path("A <= B", "B <= 0.8")["steps"]
+        assert all(s["coded"]["A"] <= s["coded"]["B"] + 1e-9 <= 0.8 + 2e-9 for s in path["steps"])
+        assert path["end"]["coded"] == pytest.approx({"A": 0.8, "B": 0.8})
+
+    def test_an_and_with_a_curved_clause_leaves_out_that_clause_only(self) -> None:
+        with pytest.warns(UserWarning, match=re.escape("leaves out ['A * B <= 0.5']")):
+            path = self._coded_path("A <= B and A * B <= 0.5")
+        assert path["legs"][0]["limits"][0]["limit"] == "A <= B"
+
+    def test_a_factor_s_min_when_used_is_named_among_the_limits_left_out(self) -> None:
+        """A is 0 or at least 40; the path down A steps to 25, inside the gap, so the warning names it."""
+        model = {"factor_names": FACTOR_NAMES_2F, "coefficients": [{"term": "A", "coefficient": -4.0}]}
+        region = DesignRegion([Factor(name="A", low=0, high=100, min_when_used=40), Factor(name="B", low=0, high=10)])
+        with pytest.warns(UserWarning, match=re.escape("leaves out ['A == 0 or A >= 40']")):
+            path = optimize_responses([model], method="steepest_ascent", n_steps=2, region=region)["steepest_path"]
+        assert [step["actual"]["A"] for step in path["steps"]] == pytest.approx([50.0, 25.0, 0.0])
+
+    def test_a_base_where_the_limits_stop_the_path_is_refused(self) -> None:
+        """At the corner of two factors with hard_limits no direction within them climbs 30 + 4A + 3B."""
+        region = DesignRegion(
+            [
+                Factor(name=name, low=how["low"], high=how["high"], hard_limits=True)
+                for name, how in FACTOR_RANGES_2F.items()
+            ]
+        )
+        with pytest.raises(ValueError, match="The base is where the limits stop the path"):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region, base={"A": 1.0, "B": 1.0})
+
+    @pytest.mark.parametrize(
+        ("ends", "actual"), [((5.0, 5.0), 5.0), ((1e12, 1e12 + 1), 1e12 + 0.65)], ids=["no width", "far from 0"]
+    )
+    def test_the_base_is_taken_as_coded(self, ends: tuple[float, float], actual: float) -> None:
+        """A coding of equal ends divided by zero on the way to actual units and back; one far from 0 lost digits."""
+        ranges = {"A": {"low": ends[0], "high": ends[1]}}
+        path = optimize_responses(
+            [_linear_2f_model()], method="steepest_ascent", n_steps=1, factor_ranges=ranges, base={"A": 0.3}
+        )["steepest_path"]
+        assert path["steps"][0]["coded"] == {"A": 0.3, "B": 0.0}
+        assert path["steps"][0]["actual"]["A"] == pytest.approx(actual, abs=1e-3)
+
 
 # ---------------------------------------------------------------------------
 # Desirability functions
