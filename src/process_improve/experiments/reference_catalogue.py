@@ -1704,12 +1704,16 @@ def _same_runs(experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
     number of runs, when the text is one, must be the number compared. ``check["round"]`` rounds
     both matrices to that many decimals first, for an axial distance printed as 1.414.
     ``check["runs"]`` keeps the printed runs at these 1-based positions, as one supplier's runs of a design.
+    ``check["scale"]`` multiplies each of the library's columns by its number, for a design a source
+    codes otherwise: the hexagon of a Doehlert design printed in the shell's own units, its second
+    column at +/-0.866, where the library stretches every column to +/-1.
     """
     if "array" in check:
         library, alpha = _array_runs(check), None
     else:
         made = _made(json.dumps(check["design"], sort_keys=True))
         library, alpha = made.design[made.factor_names].to_numpy(dtype=float), made.alpha
+    library = library * np.asarray(check.get("scale", 1.0), dtype=float)
     columns = check.get("columns") or [f["name"] for f in experiment["factors"]]
     positions = check.get("runs")
     if experiment["runs"].get("coded", True):
