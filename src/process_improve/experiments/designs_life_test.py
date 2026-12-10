@@ -87,8 +87,8 @@ import pandas as pd
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import minimize
 from scipy.special import log_ndtr, ndtri
-from threadpoolctl import threadpool_limits
 
+from process_improve._linalg import one_blas_thread
 from process_improve.experiments.designs_nonlinear import _is_number, _parameter_values
 
 #: The Boltzmann constant in electronvolts per kelvin: 1.380649e-23 J/K over 1.602176634e-19 J/eV, both exact.
@@ -271,7 +271,7 @@ def accelerated_life_test_plan(
         )
     # The search does thousands of products of small matrices: BLAS threads waiting for each cost more than they
     # save, and under load a search of three stresses took five times as long.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         coded, fractions = _best_fractions(test, criterion)
         limit = _limit(test, coded, fractions, criterion)
         coded, counts = _whole_units(test, coded, fractions, int(n_units), criterion)

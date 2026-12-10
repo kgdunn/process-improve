@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from process_improve.experiments.designs_mixture_constrained import SCHEFFE_DEGREE, scheffe_model
+from process_improve.experiments.designs_mixture_constrained import SCHEFFE_DEGREE, scheffe_matrix, scheffe_model
 from process_improve.experiments.factor import FactorType
 
 if TYPE_CHECKING:
@@ -233,6 +233,201 @@ def _simplex_centroid(k: int, max_components: int | None = None) -> np.ndarray:
     return np.array(points)
 
 
+def _simplex_of_lower_bounds(
+    factors: list[Factor], constraints: list[Constraint] | None, design: str
+) -> tuple[np.ndarray, float]:
+    """Return the lower bounds and ``1 - sum(low)``, the simplex a design built in L-pseudocomponents fills.
+
+    A blend ``z`` of that simplex is ``low + (1 - sum(low)) z`` in the proportions.
+
+    Raises
+    ------
+    ValueError
+        If a factor is not a mixture component, the lower bounds leave no room to vary the blend, or an
+        upper bound, a ``min_when_used`` or *constraints* make a region that is not that simplex.
+    """
+    if any(f.type != FactorType.mixture for f in factors):
+        raise ValueError(f"{design} needs every factor to be a mixture component (type='mixture').")
+    low = np.array([f.low or 0.0 for f in factors])
+    span = 1.0 - low.sum()
+    if span <= 1e-9:  # lower bounds that use up the whole blend leave one blend only
+        raise ValueError(
+            f"The lower bounds of the components sum to {low.sum():g}, which leaves no room to vary the blend: "
+            f"{design[0].lower()}{design[1:]} needs them to sum to less than 1."
+        )
+    cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
+    if constraints or cut or any(f.min_when_used is not None for f in factors):
+        reason = "constraints" if constraints else f"the upper bounds of {cut}" if cut else "min_when_used"
+        raise ValueError(
+            f"{design} covers the simplex, or the smaller simplex that lower bounds leave; "
+            f"{reason} make another region. Use design_type='mixture', which builds a design inside it."
+        )
+    return low, float(span)
+
+
+def refuse_model_the_blends_cannot_fit(blends: np.ndarray, model_type: str, design: str) -> str:
+    """Return the Scheffé model for ``model_type``, after checking that ``blends`` can estimate it.
+
+    Raises
+    ------
+    ValueError
+        If the blends' model matrix has a rank below the model's number of terms.
+    """
+    model = scheffe_model(model_type)
+    columns = scheffe_matrix(blends, model)
+    if (rank := np.linalg.matrix_rank(columns)) < columns.shape[1]:
+        raise ValueError(
+            f"The model matrix of the {len(blends)} blends has rank {rank}, fewer than the {columns.shape[1]} terms "
+            f"of the {model} model, so {design[0].lower()}{design[1:]} cannot estimate them all. "
+            "Use a smaller model, or design_type='mixture', which sizes the design to the model."
+        )
+    return model
+
+
+def simplex_centroid_design(
+    factors: list[Factor], constraints: list[Constraint] | None = None, model_type: str = "interactions"
+) -> tuple[np.ndarray, dict]:
+    """Scheffé's (1963) simplex-centroid design: every blend of ``r`` components in equal proportions.
+
+    With ``q`` components the design has ``2^q - 1`` blends: for each ``r`` from 1 to ``q`` and each
+    set of ``r`` components, the blend with ``1 / r`` of each of them (Box and Draper 2007, Section
+    16.6). It estimates every term of the Scheffé canonical polynomial, the ``x_i``, ``x_i x_j``,
+    ``x_i x_j x_k``, up to the product of all ``q`` components, so it fits any Scheffé model up to the
+    special cubic; ``design_type="mixture"`` keeps only the blends of at most three components that a
+    special cubic model needs, plus the centroid. Lower bounds on the components make the region a
+    smaller simplex, and the design is built in L-pseudocomponents, as for
+    :func:`mixture_screening_design`.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Two or more mixture components; the design has ``2^q - 1`` blends, so ``q`` is held to
+        ``settings.max_factors_combinatorial``.
+    constraints : list[Constraint] or None
+        Must be empty: linear constraints are refused, with the reason.
+    model_type : str
+        The Scheffé model the design is checked against; a full cubic model needs the blends in
+        thirds that this design does not have, and is refused.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The blends, in proportions, the pure blends first and the overall centroid last, and
+        metadata (``method``, ``model_type``).
+
+    References
+    ----------
+    Scheffé, H. (1963), "The simplex-centroid design for experiments with mixtures", Journal of the
+    Royal Statistical Society B 25(2), 235-263.
+    """
+    from process_improve.config import settings  # noqa: PLC0415
+
+    if len(factors) < 2:
+        raise ValueError("A simplex-centroid design needs at least 2 components.")
+    if len(factors) > settings.max_factors_combinatorial:
+        raise ValueError(
+            f"A simplex-centroid design of {len(factors)} components has 2^{len(factors)} - 1 = "
+            f"{2 ** len(factors) - 1:,} blends; it takes at most {settings.max_factors_combinatorial} components "
+            "(settings.max_factors_combinatorial). Use design_type='mixture', which sizes the design to the model."
+        )
+    low, span = _simplex_of_lower_bounds(factors, constraints, "A simplex-centroid design")
+    blends = low + span * _simplex_centroid(len(factors))
+    model = refuse_model_the_blends_cannot_fit(blends, model_type, "A simplex-centroid design")
+    return blends, {"method": "simplex_centroid", "model_type": model}
+
+
+def extreme_vertices_design(
+    factors: list[Factor], constraints: list[Constraint] | None = None, model_type: str = "interactions"
+) -> tuple[np.ndarray, dict]:
+    """McLean and Anderson's (1966) extreme-vertices design: the vertices, the facet centroids and the centroid.
+
+    The component bounds and *constraints* cut the simplex to a polytope. The design takes every
+    vertex of it, the centroid of each facet (a face of dimension ``q - 2``, on which one bound or
+    constraint holds with equality), as the average of the vertices on that facet, and the overall
+    centroid, the average of all the vertices (Box and Draper 2007, Section 17.4). ``design_type="mixture"``
+    without a budget takes the edge midpoints in place of the facet centroids, the blends a
+    quadratic Scheffé model's ``x_i x_j`` terms need.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        Mixture components; ``low`` and ``high`` are the component bounds as proportions.
+    constraints : list[Constraint] or None
+        Linear inequalities in the proportions, e.g. ``"x1 + x2 <= 0.7"``. A ``count_nonzero``
+        limit, like a ``min_when_used``, makes a region in pieces with no single set of vertices,
+        and is refused.
+    model_type : str
+        The Scheffé model the design is checked against.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The blends, in proportions, the vertices first, then the facet centroids, then the overall
+        centroid, and metadata (``method``, ``model_type``, ``n_vertices``, ``n_facets``).
+
+    Raises
+    ------
+    ValueError
+        If the region is empty or one blend, has too many vertices to list, is in pieces, or its blends cannot
+        estimate the model.
+
+    References
+    ----------
+    McLean, R. A. and Anderson, V. L. (1966), "Extreme vertices design of mixture experiments",
+    Technometrics 8(3), 447-454.
+    """
+    from process_improve.experiments._count_rules import count_rules, without_count_rules  # noqa: PLC0415
+    from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
+        TooManyVertices,
+        _face_rank,
+        _unique_rows,
+        extreme_vertices,
+        mixture_inequalities,
+    )
+
+    if any(f.type != FactorType.mixture for f in factors):
+        raise ValueError("An extreme-vertices design needs every factor to be a mixture component (type='mixture').")
+    if len(factors) < 2:
+        raise ValueError("An extreme-vertices design needs at least 2 components.")
+    if count_rules(constraints, factors) or any(f.min_when_used is not None for f in factors):
+        raise ValueError(
+            "A count_nonzero limit or a min_when_used makes a region in pieces, with no single set of vertices: "
+            "an extreme-vertices design is for one polytope. Use design_type='mixture', which builds a design "
+            "over the pieces."
+        )
+    a_mat, b_vec = mixture_inequalities(factors, without_count_rules(constraints))
+    try:
+        vertices = extreme_vertices(a_mat, b_vec)
+    except TooManyVertices as error:
+        raise ValueError(
+            f"{error} An extreme-vertices design takes every vertex: use design_type='mixture' with a budget."
+        ) from error
+    if len(vertices) == 0:
+        raise ValueError("No mixture satisfies all the constraints; check them for conflicts.")
+    if len(vertices) == 1:
+        raise ValueError(
+            f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
+            "to vary it: an extreme-vertices design needs a region of more than one blend."
+        )
+    q = len(factors)
+    active = np.abs(vertices @ a_mat.T - b_vec) <= 1e-9
+    # A facet's vertices share one bound beside sum(x) = 1, rank 2: a face of dimension q - 2.
+    on_a_facet = [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == 2]
+    facets = _unique_rows(np.array([vertices[on].mean(axis=0) for on in on_a_facet]).reshape(-1, q))
+    # With two components a facet is a single vertex: only the centroids that are not vertices are new blends.
+    facets = facets[~(np.abs(facets[:, None] - vertices[None]).max(axis=2) <= 1e-9).any(axis=1)]
+    blends = _unique_rows(np.vstack([vertices, facets, vertices.mean(axis=0, keepdims=True)]))
+    model = refuse_model_the_blends_cannot_fit(blends, model_type, "An extreme-vertices design")
+    return blends, {
+        "method": "extreme_vertices_facet_centroids",
+        "model_type": model,
+        "n_vertices": len(vertices),
+        "n_facets": len(facets),
+        "constraints": [c.expression for c in constraints or []],
+        "constraints_enforced": True,
+    }
+
+
 #: The fewest components a screening design is for; with two, each end-effect blend is a pure blend.
 _SCREENING_MIN_COMPONENTS = 3
 
@@ -276,27 +471,12 @@ def mixture_screening_design(
     mixtures", Technometrics 18(1), 19-29.
     """
     q = len(factors)
-    if any(f.type != FactorType.mixture for f in factors):
-        raise ValueError("A mixture screening design needs every factor to be a mixture component (type='mixture').")
-    if q < _SCREENING_MIN_COMPONENTS:
+    if q < _SCREENING_MIN_COMPONENTS and all(f.type == FactorType.mixture for f in factors):
         raise ValueError(
             f"A mixture screening design is for 3 components or more; got {q}. With 2 components each end-effect "
             "blend is a pure blend: use design_type='mixture'."
         )
-    low = np.array([f.low or 0.0 for f in factors])
-    span = 1.0 - low.sum()
-    if span <= 1e-9:  # lower bounds that use up the whole blend leave one blend only
-        raise ValueError(
-            f"The lower bounds of the components sum to {low.sum():g}, which leaves no room to vary the blend: "
-            "a mixture screening design needs them to sum to less than 1."
-        )
-    cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
-    if constraints or cut or any(f.min_when_used is not None for f in factors):
-        reason = "constraints" if constraints else f"the upper bounds of {cut}" if cut else "min_when_used"
-        raise ValueError(
-            f"A mixture screening design covers the simplex, or the smaller simplex that lower bounds leave; "
-            f"{reason} make another region. Use design_type='mixture', which builds a design inside it."
-        )
+    low, span = _simplex_of_lower_bounds(factors, constraints, "A mixture screening design")
     eye = np.eye(q)
     blends = np.vstack(
         [

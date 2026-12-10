@@ -89,12 +89,12 @@ def test_a_number_no_tool_gave_is_refused(review: dict, calls: list) -> None:
 
 
 def test_a_number_at_several_places_needs_its_key(review: dict, calls: list) -> None:
-    """The effect of temperature, 6.0, is also the model's degrees of freedom: the key says which the review means."""
+    """Temperature's effect, 6.0, is also the model's degrees of freedom and its number of effects: give the key."""
     claim = next(c for c in review["claims"] if c["id"] == "C1")
     assert claim["recomputed"]["key"] == ["effects", "Temperature"]
     del claim["recomputed"]["key"]
-    places = '["model_summary", "df_model"], ["effects", "Temperature"]'
-    assert problems(review, calls) == [f"claim C1: 6.0 is at 2 places in the output of T2 ({places}): give its key"]
+    places = '["model_summary", "df_model"], ["effects", "Temperature"], ["effect_limits", "n_effects"]'
+    assert problems(review, calls) == [f"claim C1: 6.0 is at 3 places in the output of T2 ({places}): give its key"]
     claim["recomputed"]["key"] = ["effects", "Pressure"]
     assert problems(review, calls) == [
         'claim C1: 6.0 is not in the output of T2 at ["effects", "Pressure"], which holds 0.4'

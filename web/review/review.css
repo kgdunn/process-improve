@@ -125,6 +125,9 @@ main.review { max-width: 1040px; }
 /* The counts: two Pareto charts, each drawn as a table. A row is one bar, with its name, its count and the running
    total in text, so nothing is read from the bar alone. One color: a bar's length is its count, its place its rank. */
 /* Four numbers over the charts: each number large, and what it counts under it in the quiet ink. */
+/* One line between the two lists and the form: the reviews made in the past week, the number large as the four are. */
+.review__week { margin: 24px 0 0; color: var(--muted); }
+.review__week strong { margin-right: 0.15em; color: var(--fg); font-size: 1.9rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 /* The four numbers stand at the top of the page, over the form: a panel with little room around them. */
 .review__sofar { margin: 24px 0 0; padding: 14px 20px; }
 .review__sofar p { margin: 0; }
