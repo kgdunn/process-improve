@@ -126,7 +126,9 @@ def test_blocks_that_leave_too_few_runs_for_the_quadratic_model_warn_and_say_the
         )
     assert design.metadata["blocking"]["model"] == "interactions"
     said = str(caught[0].message)
-    assert "chosen for the 'interactions' model instead" in said
+    assert f"the model's {k * (k + 3) // 2} terms besides the intercept" in said
+    assert "chosen for the 'interactions' model instead, as the design's metadata records" in said
+    assert "metadata[" not in said  # the browser app shows the message as it is
     assert f"n_center_points={centers}" in said
     # The center runs the warning gives are enough: the blocks are then chosen for the quadratic model, in silence.
     with warnings.catch_warnings():
@@ -137,8 +139,27 @@ def test_blocks_that_leave_too_few_runs_for_the_quadratic_model_warn_and_say_the
     assert enough.metadata["blocking"]["model"] == "quadratic"
 
 
-def test_blocks_that_the_exchange_cannot_fit_the_quadratic_model_into_warn_without_asking_for_center_runs(monkeypatch):
-    """A design with runs enough, whose blocks the exchange still chose for a smaller model, is told to use fewer."""
+def test_a_box_behnken_design_with_no_center_run_is_told_to_add_one_not_to_use_fewer_blocks():
+    """Without a center run the quadratic model cannot be fitted even in one block, so the blocks are not the cause."""
+    with pytest.warns(UserWarning, match="even in one block: without a center run") as caught:
+        design = generate_design(
+            factors_of(3), design_type="box_behnken", n_center_points=0, n_blocks=2, random_state=0
+        )
+    assert design.metadata["blocking"]["model"] == "interactions"
+    said = str(caught[0].message)
+    assert said.endswith("Add center runs (n_center_points=1).")
+    assert "fewer blocks" not in said
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        one = generate_design(factors_of(3), design_type="box_behnken", n_center_points=1, n_blocks=2, random_state=0)
+    assert one.metadata["blocking"]["model"] == "quadratic"
+
+
+def test_blocks_the_exchange_could_not_fit_the_quadratic_model_into_are_told_to_be_fewer(monkeypatch):
+    """Runs enough, a center run, and still a smaller model: no design of 2 to 4 factors that was tried does this.
+
+    The exchange is made to return the smaller model, to check what the warning would then say.
+    """
     chosen = designs_utils.exchange_blocks
     monkeypatch.setattr(
         designs_utils,
