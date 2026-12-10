@@ -28,6 +28,7 @@ from process_improve.experiments import (
     DesignRegion,
     Factor,
     analyze_experiment,
+    analyze_go_ssd,
     analyze_omars,
     augment_design,
     evaluate_design,
@@ -650,6 +651,12 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "OMARS: a design without the OMARS structure": (
         lambda: analyze_omars(_two_level("ABC", replicates=2).iloc[:-1], np.linspace(1.0, 2.0, 15)),
         r"does not have the OMARS structure",
+    ),
+    "GO-SSD: groups that are not orthogonal to each other": (
+        lambda: analyze_go_ssd(
+            _two_level("ABC", replicates=2).iloc[:-1], np.linspace(1.0, 2.0, 15), groups=[["A"], ["B", "C"]]
+        ),
+        r"The groups are not orthogonal to each other",
     ),
     # Designed experiments: optimizing the responses
     "Optimize: goals matched to models by position": (

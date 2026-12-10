@@ -9,6 +9,7 @@ from scipy.linalg import hadamard
 
 from process_improve.experiments import Factor, analyze_go_ssd, generate_design
 from process_improve.experiments.designs_supersaturated import dispatch_go_ssd, go_ssd_size
+from process_improve.tool_spec import execute_tool_call
 
 #: The H and T of Jones et al. (2020), p. 404: X = H (x) T is their Table 1, a 12 x 16 GO-SSD.
 PAPER_H = np.array([[1, 1, 1, 1], [1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]])
@@ -281,3 +282,23 @@ def test_a_factor_at_other_than_two_levels_is_refused():
     frame.loc[0, "X3"] = 0
     with pytest.raises(ValueError, match=r"two levels; these have another number: \{'X3': 3\}"):
         analyze_go_ssd(frame, y)
+
+
+def test_the_tool_analyses_the_runs_generate_design_gives():
+    design = generate_design(_factors(12), design_type="go_ssd")
+    runs = design.design.drop(columns="RunOrder")
+    noise = np.random.default_rng(4).normal(scale=0.1, size=12)
+    rows = runs.assign(y=3 + 1.2 * runs["X1"] - 0.9 * runs["X7"] + noise).to_dict("records")
+    result = execute_tool_call(
+        "analyze_go_ssd", {"design_matrix": rows, "response_column": "y", "groups": design.metadata["factor_groups"]}
+    )
+    assert result["success"]
+    assert result["factor_names"] == [f"X{i}" for i in range(1, 13)]
+    assert result["active_main_effects"] == ["X1", "X7"]
+    assert execute_tool_call("analyze_go_ssd", {"design_matrix": rows, "response_column": "z"}) == {
+        "error": "response_column 'z' is not a column of design_matrix."
+    }
+    unknown = {"design_matrix": rows, "response_column": "y", "factor_names": ["Q"]}
+    assert execute_tool_call("analyze_go_ssd", unknown) == {
+        "error": "factor_names ['Q'] are not columns of design_matrix."
+    }

@@ -98,6 +98,14 @@ def _dsd_runs() -> list[dict[str, Any]]:
     return runs.assign(y=truth.simulate(runs, random_state=5)).to_dict("records")
 
 
+def _go_ssd_runs() -> list[dict[str, Any]]:
+    """Return the 12-run GO-SSD of twelve factors, coded, and a response in which X1 and X5 are active."""
+    design = generate_design([Factor(name=f"X{i}", low=-1, high=1) for i in range(1, 13)], design_type="go_ssd")
+    runs = design.design.drop(columns="RunOrder")
+    truth = TrueProcess({"Intercept": 3, "X1": 1.2, "X5": 0.7}, sigma=0.1)
+    return runs.assign(y=truth.simulate(runs, random_state=5)).to_dict("records")
+
+
 def _session(*, fitted: bool) -> dict[str, Any]:
     """Return a multivariate session on ``_TABLE``, holding one PCA model ``M1`` when ``fitted``."""
     session = execute_tool_call("mva_open", {"source": {"csv": _TABLE.to_csv(), "name": "plant.csv"}})["session"]
@@ -196,6 +204,7 @@ SAMPLE_INPUTS: dict[str, dict[str, Any] | Callable[[], dict[str, Any]]] = {
     "trade_off_table": {"runs": [8, 16], "factors": [4, 5]},
     "search_design_catalog": {"families": ["box_behnken"], "max_factors": 3, "limit": 2},
     "analyze_omars": lambda: {"design_matrix": _dsd_runs(), "response_column": "y"},
+    "analyze_go_ssd": lambda: {"design_matrix": _go_ssd_runs(), "response_column": "y"},
     "recommend_next_step": {"factors": _FACTORS, "runs": _ONE_AT_A_TIME, "response_column": "y"},
     "write_run_sheet": {"runs": [{"A": r["A"], "B": r["B"]} for r in _FACTORIAL], "factors": _FACTORS},
     "read_run_sheet": {
