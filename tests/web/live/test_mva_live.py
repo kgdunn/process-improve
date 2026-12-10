@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.web._browser import BOOT_TIMEOUT, Console
+from tests.web._browser import BOOT_TIMEOUT, Console, close
 from tests.web.live.conftest import new_context
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ def mva(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Iterator
         timeout=BOOT_TIMEOUT,
     )
     yield page, console
-    context.close()
+    close(context)
 
 
 def test_the_built_page_fits_excludes_explains_and_cross_validates_under_pyodide(mva) -> None:

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.web._browser import BOOT_TIMEOUT, Console
+from tests.web._browser import BOOT_TIMEOUT, Console, close
 from tests.web.e2e.test_review_page import NOT_SET_UP, RELAY, ROWS, asks, choose, pasted, roles, signed_in, unpacked
 from tests.web.live.conftest import new_context
 from tests.web.review.test_glue import pdf
@@ -49,7 +49,7 @@ def review(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Itera
     page.goto(f"{app_url}review/index.html")
     page.wait_for_selector("#examples li")
     yield page, console
-    context.close()
+    close(context)
 
 
 def test_the_built_page_shows_a_stored_review_then_makes_it_again_under_pyodide(review) -> None:
@@ -163,7 +163,7 @@ def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
         assert page.text_content("#verdict") == example["stored"]["rating"]
         assert unpacked(page.get_attribute("#open-study", "href")) == unpacked(example["link"])
         assert "numbers reproduced" in page.evaluate("window.__review.state.report.script")
-    context.close()
+    close(context)
     assert console.unexpected() == []
 
 

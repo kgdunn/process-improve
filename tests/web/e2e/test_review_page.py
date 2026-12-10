@@ -19,6 +19,7 @@ import base64
 import json
 import math
 import re
+import socket
 import threading
 import time
 import zlib
@@ -27,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tests.web._browser import close
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
@@ -140,7 +142,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
     opened.goto(f"{site}review/index.html")
     opened.wait_for_selector("#examples li")
     yield opened
-    context.close()
+    close(context)
     assert errors == [], errors
 
 
@@ -321,6 +323,26 @@ def test_an_example_opens_from_its_address(page, site, stored) -> None:
     assert page.text_content("#open-study") == f"Open the {plan['said']} in Factorial"
 
 
+def test_a_request_its_route_is_still_fetching_when_a_test_ends_fails_no_test_after_it(chromium, site) -> None:
+    waiting: list[Any] = []
+
+    def held(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        waiting.append(route)
+        route.fulfill(response=route.fetch(url=f"http://127.0.0.1:{silent.getsockname()[1]}/"))
+
+    with socket.create_server(("127.0.0.1", 0)) as silent:  # it takes the request and never answers
+        context = chromium.new_context()
+        context.route(RELAY, held)
+        opened = context.new_page()
+        opened.goto(f"{site}review/index.html")
+        while not waiting:
+            opened.wait_for_timeout(20)
+        close(context)
+        after = chromium.new_context()  # Playwright raises what a route left behind from the calls that follow
+        after.new_page().goto(f"{site}review/index.html")
+        after.close()
+
+
 def test_examples_that_cannot_be_read_say_so_where_they_would_be(chromium, site) -> None:
     context = chromium.new_context()
     context.route(re.compile(r"/review/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
@@ -329,7 +351,7 @@ def test_examples_that_cannot_be_read_say_so_where_they_would_be(chromium, site)
     opened.wait_for_selector("#examples li")
     assert opened.inner_text("#examples") == "The examples could not be read (HTTP 503)."
     assert opened.locator("#own-title").is_visible(), "the rest of the page is there"
-    context.close()
+    close(context)
 
 
 @pytest.mark.slow
