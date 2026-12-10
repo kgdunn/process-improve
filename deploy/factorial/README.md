@@ -484,13 +484,16 @@ A page that comes back to a review the relay has ended is told how it ended, for
 restart the relay knows none of the reviews it ended, so the page of one says that it stopped, and not
 that the address has it back.
 
-**To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
+**To hear of each review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
-review that did not pass its checker: the review's name, how it ended, its turns, its calls, its cost,
-whether its case is kept, and whether its address has the review back. The email
+review that ended, passed or not: the review's name, how it ended, its turns, its calls, its cost,
+whether its case is kept, and whether its address has the review back. The subject says which review of the
+day it is and how it ended, and the email says what the day has cost of its budget: a day with more reviews
+than you expect shows in your inbox as it happens, and emptying `REVIEW_DAILY_DOLLARS` or filling `REVIEW_ONLY`
+stops it. The email
 holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
 to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
-alerts count in the relay's emails of the day.
+emails count in the relay's emails of the day.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.

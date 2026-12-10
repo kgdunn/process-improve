@@ -207,6 +207,17 @@ def test_the_page_opens_on_runs_and_a_report_of_your_own_with_the_examples_at_th
     assert page.asked == []
 
 
+def test_the_two_forms_are_one_choice_and_each_begins_with_where_what_it_is_given_goes(page, stored) -> None:
+    choose, forms = page.locator("#choose"), page.locator(".review__ways").bounding_box()
+    assert choose.text_content() == "Use one of these two forms. You do not need both: each gives a review."
+    line = choose.bounding_box()
+    assert line["y"] + line["height"] <= forms["y"], "the line that says to use one is over both forms"
+    for form, way in (("runs", "Either: stays on your device"), ("own", "Or: sent to a language model")):
+        first = page.locator(f".review__{form} > *").first
+        assert first.text_content() == way, "a form begins with which of the two it is"
+        assert first.bounding_box()["y"] < page.locator(f"#{form}-title").bounding_box()["y"], "over the form's title"
+
+
 #: What of the framed review could hold a swipe on a phone: whether the framed page can scroll, each part that is wider
 #: than the frame outside a table of runs, and each box that scrolls sideways.
 HOLDS = """() => {
@@ -1036,6 +1047,31 @@ def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whol
     assert [(line["name"], line["outcome"]) for line in steps[-2:]] == [("check", "failed"), ("revise", "passed")]
     assert steps[-1]["asked"] < steps[-2]["asked"] / 5, "it wrote one part, not the review again"
     assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+
+
+@pytest.mark.slow
+def test_a_document_with_no_experiment_runs_no_tool_and_the_page_says_so(page, desk, example) -> None:
+    """A schedule has no plan to hold: the review calls no tool, and the page waits for no step once it is drawn."""
+    review = json.loads(json.dumps(example["review"])) | {"claims": [], "conclusions": [], "next_steps": []}
+    review["findings"] = [review["findings"][0] | {"severity": "limits_conclusion", "evidence": ["design_as_stated"]}]
+    review["reading"].update(state="plan_only", factors=[], responses=[], design_stated=None, datasets=[])
+    for check in review["checks"]:
+        check.update(status="not_applicable", reason="The document describes no experiment.", evidence=[])
+    desk.model.script += [desk.says(desk.use("check", review=review))]
+    shifts = "Line 2 fills product A on the early shift and product B on the late shift.\n\n" * 8
+    choose(page, f"# Shifts of next week\n\n{shifts}", "Shifts.md")
+    signed_in(page, desk)
+    page.click("#review-it")
+    finished(page)
+
+    assert page.inner_text("#status").endswith("The review is ready: No designed experiment to review.")
+    assert page.text_content("#verdict") == "No designed experiment to review"
+    assert page.text_content("#progress") == "No tool was run: the review needed no calculation. Read the review."
+    assert page.evaluate(ROWS) == [], "no row was added"
+    assert '<p class="eyebrow">Review of a document</p>' in page.get_attribute("#report", "srcdoc")
+    assert page.is_hidden("#open-study"), "there are no runs to open in Factorial"
+    steps = [(line["name"], line["outcome"]) for line in journal(desk) if "step" in line]
+    assert steps == [("check", "passed")]
 
 
 @pytest.mark.slow

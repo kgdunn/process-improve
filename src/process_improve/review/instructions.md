@@ -63,6 +63,11 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
 10. Answer all 13 checks, in the fixed order. Use `not_applicable` or
     `cannot_tell` when that is the truth.
 
+A document with no designed experiment in it (a schedule, a letter, a report
+with no factors and no runs) gets a short review: say what the document is in
+the summary, call no tool, give no number, and answer every check
+`not_applicable`. Its headline is then "No designed experiment to review".
+
 Write in plain words and short sentences.
 
 ## Calling the tools

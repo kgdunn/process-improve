@@ -1351,7 +1351,9 @@ What a careful reader, or an organization, asks before using a tool.
   on your own computer. A table of runs is reviewed by fixed rules on your device, with no
   language model, no email address and no cost. A report is read by the reviewer, a skill of
   process-improve that a language model runs, and the page says so.
-  - *Details:* The page opens on "Your runs". Paste the table of an experiment's runs from a
+  - *Details:* A line over the two forms says to use one of them: you do not need both. Each
+    form begins with which of the two it is: "Either: stays on your device" over "Your runs",
+    and "Or: sent to a language model" over "Your report". The page opens on "Your runs". Paste the table of an experiment's runs from a
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
     into a study, and guesses what each column is: a factor, a result, the block, or not used.
     You correct the guesses, and say whether the rows are in the order the runs were made.
@@ -1397,7 +1399,9 @@ What a careful reader, or an organization, asks before using a tool.
     the first time it is called, and the status line says so. A review that its check refuses is
     corrected part by part, not written again whole, and the status line names the part. The
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
-    reproduces every number, and the record of the calls to keep. An address has one review a
+    reproduces every number, and the record of the calls to keep. A document with no designed
+    experiment in it, a production schedule for one, gets a short review headed "No designed
+    experiment to review": no tool is run, and the table of calculations says so. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
