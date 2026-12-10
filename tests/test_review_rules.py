@@ -1,0 +1,279 @@
+"""A review written by fixed rules: no language model reads anything, and the checker takes it as any other.
+
+The three stored examples are the test: their printed tables, with the roles a reader would name, give the calls
+the rules ask for, and the review they write. What a rule finds is compared with what the stored review, which a
+language model wrote, found in the same table.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from process_improve.review import rules, schema
+
+EXAMPLES = Path(__file__).parents[1] / "skills" / "doe-reviewer" / "examples"
+#: The column of each example's table that names its blocks, as a reader would say in the form.
+BLOCKS = {"moulded-cover": "Day"}
+
+
+def table_of(example: str) -> dict[str, Any]:
+    """Return an example's printed table as the form leaves it: each column with the role a reader gives it."""
+    stored = json.loads((EXAMPLES / example / "review.json").read_text(encoding="utf-8"))
+    data, reading = stored["reading"]["datasets"][0], stored["reading"]
+    roles = dict.fromkeys((f["name"] for f in reading["factors"]), "factor")
+    roles |= dict.fromkeys((r["name"] for r in reading["responses"]), "response")
+    roles |= {BLOCKS[example]: "block"} if example in BLOCKS else {}
+    columns = [{"name": name, "role": roles.get(name, "ignore")} for name in data["columns"]]
+    return {"title": stored["title"], "columns": columns, "rows": data["rows"], "in_run_order": True}
+
+
+def made(example: str, document: str = "") -> tuple[dict[str, Any], dict[str, dict[str, Any]], str]:
+    """Return the review the rules write of an example, the records of its calls by id, and the text it quotes."""
+    table = table_of(example)
+    review, records = rules.by_rule(table, document)
+    whole = f"{rules.text_of(table)}\n\n{document}" if document else rules.text_of(table)
+    return review, {record["id"]: record for record in records}, whole
+
+
+def answer(review: dict[str, Any], check: str) -> dict[str, Any]:
+    return next(each for each in review["checks"] if each["id"] == check)
+
+
+@pytest.fixture(scope="module")
+def seal() -> tuple[dict[str, Any], dict[str, dict[str, Any]], str]:
+    return made("seal-strength", (EXAMPLES / "seal-strength" / "report.md").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def cover() -> tuple[dict[str, Any], dict[str, dict[str, Any]], str]:
+    return made("moulded-cover")
+
+
+# --------------------------------------------------------------------------- the checker takes it
+@pytest.mark.slow
+@pytest.mark.parametrize("example", ["seal-strength", "milk-powder", "moulded-cover"])
+def test_the_checker_takes_a_review_written_by_rules_as_any_other(example: str) -> None:
+    review, trace, document = made(example)
+    passed, said = schema.checked(review, trace, document)
+    assert passed, said
+    assert review["summary"].startswith("Written by fixed rules"), "nobody takes it for a language model's review"
+    assert all(record["outcome"] == "ok" for record in trace.values())
+
+
+@pytest.mark.slow
+def test_a_document_s_numbers_are_checked_and_the_review_still_passes(seal: tuple) -> None:
+    review, trace, document = seal
+    passed, said = schema.checked(review, trace, document)
+    assert passed, said
+
+
+# --------------------------------------------------------------------------- what the rules find
+@pytest.mark.slow
+def test_a_table_in_standard_order_is_found_with_its_centre_runs_listed_last(seal: tuple) -> None:
+    """The stored review found this by reading. The rule finds it in the numbers: the slowest factor."""
+    found = answer(seal[0], "randomization")
+    assert found["status"] == "problem"
+    assert "Dwell" in found["reason"]
+    assert found["evidence"][0] == {"value": 0.87, "call": "T2", "data": "D1"}
+
+
+@pytest.mark.slow
+def test_a_curved_response_is_one_finding_and_its_residuals_judge_no_run(seal: tuple) -> None:
+    review = seal[0]
+    assert (answer(review, "curvature")["status"], answer(review, "model")["status"]) == ("problem", "problem")
+    titles = [finding["title"] for finding in review["findings"]]
+    assert "The response is curved" in titles
+    assert "The model does not fit" not in titles, "one cause, one finding"
+    assert answer(review, "outliers")["status"] == "cannot_tell", "a model that does not fit says nothing of one run"
+
+
+@pytest.mark.slow
+def test_a_misprinted_effect_is_found_in_the_document_s_table_of_effects(seal: tuple) -> None:
+    review = seal[0]
+    effects = {claim["quantity"]: claim for claim in review["claims"] if claim["kind"] == "effect"}
+    printed = effects["Effect of Temperature on Strength"]
+    assert (printed["status"], printed["cause"], printed["recomputed"]["value"]) == ("differs", "unexplained", 6.0)
+    assert printed["stated"]["text"] == "Temperature | 6.60"
+    rest = [claim["status"] for name, claim in effects.items() if "Temperature on" not in name]
+    assert rest == ["reproduced"] * 3, "Pressure, Dwell, and Temperature x Dwell"
+    last = review["findings"][-1]
+    assert (last["severity"], last["evidence"]) == ("presentation", [printed["id"]])
+    assert answer(review, "data_as_analyzed")["status"] == "concern"
+
+
+@pytest.mark.slow
+def test_a_run_far_out_of_line_is_fitted_again_without_it(cover: tuple) -> None:
+    """The rules ask for a fourth call that the first three did not hold: what a reviewer would ask next."""
+    review, trace, _ = cover
+    assert list(trace) == ["T1", "T2", "T3", "T4"]
+    assert len(trace["T4"]["input"]["design_matrix"]) == len(trace["T3"]["input"]["design_matrix"]) - 1
+    found = answer(review, "outliers")
+    assert found["status"] == "problem"
+    assert "Row 7 of the table is out of line" in found["reason"]
+    assert "Without row 7 the largest effect, of Holding pressure, is -0.36; with it, -0.29." in found["reason"]
+    assert {each["call"] for each in found["evidence"]} == {"T3", "T4"}
+
+
+@pytest.mark.slow
+def test_a_setting_run_once_too_often_is_named_and_a_fixed_order_in_each_block_is_found(cover: tuple) -> None:
+    review = cover[0]
+    complete = answer(review, "runs_complete")
+    assert complete["status"] == "concern"
+    assert "60, 500, 20 (1 time); 60, 700, 20 (3 times)" in complete["reason"]
+    assert answer(review, "blocking")["status"] == "ok"
+    order = answer(review, "randomization")
+    assert (order["status"], order["evidence"][0]["value"]) == ("problem", 0.87), "the order inside each day"
+
+
+@pytest.mark.slow
+def test_a_plan_is_reviewed_with_no_fit_and_its_aliases_are_in_the_table_s_words() -> None:
+    review, trace, _ = made("milk-powder")
+    assert [record["tool"] for record in trace.values()] == ["evaluate_design", "evaluate_design"]
+    assert review["reading"]["state"] == "plan_only"
+    aliased = answer(review, "aliasing")
+    assert aliased["status"] == "problem"
+    assert "resolution III" in aliased["reason"]
+    assert "Inlet air temperature = Feed rate x Feed solids" in aliased["reason"], "headings, not the tools' names"
+    assert answer(review, "outliers")["status"] == "not_applicable"
+
+
+# --------------------------------------------------------------------------- the table
+def small(**change: Any) -> dict[str, Any]:  # noqa: ANN401 - a part of the table
+    """Return a table of four runs in two factors, with what a test changes in it."""
+    columns = [{"name": "Temp (C)", "role": "factor"}, {"name": "2nd factor", "role": "factor"}]
+    columns += [{"name": "Yield %", "role": "response"}]
+    rows = [[10, "a", 1.0], [20, "a", 2.0], [10, "b", 3.0], [20, "b", 5.0]]
+    return {"columns": columns, "rows": rows} | change
+
+
+def test_a_heading_is_kept_for_the_reader_and_given_a_name_a_formula_can_hold() -> None:
+    runs = rules.read(small())
+    assert runs.names == ["Temp_C", "x_2nd_factor"]
+    assert [runs.heading(name) for name in runs.names] == ["Temp (C)", "2nd factor"]
+    assert runs.responses[0]["name"] == "Yield"
+    assert runs.headed("Temp_C:x_2nd_factor") == "Temp (C) x 2nd factor"
+    assert not runs.ordered, "nobody said the rows are in run order"
+
+
+def test_two_headings_that_would_share_a_name_and_the_tools_own_names_are_told_apart() -> None:
+    columns = [{"name": name, "role": "factor"} for name in ("A b", "A-b", "Block", "RunOrder")]
+    runs = rules.read({"columns": columns, "rows": [[1, 1, 1, 1], [2, 2, 2, 2], [3, 1, 2, 1]]})
+    assert runs.names == ["A_b", "A_b_2", "Block_2", "RunOrder_2"]
+
+
+def test_a_row_with_no_setting_is_left_out_and_the_runs_keep_their_rows_of_the_table() -> None:
+    rows = [[10, "a", 1.0], [None, "a", 2.0], [20, "a", 2.0], [10, "b", ""], [20, "b", 5.0]]
+    runs = rules.read(small(rows=rows))
+    assert (runs.left_out, runs.numbers) == (1, [1, 3, 4, 5])
+    assert [run["Yield"] for run in runs.rows] == [1.0, 2.0, None, 5.0], "a response that was not measured"
+
+
+@pytest.mark.parametrize(
+    ("table", "error"),
+    [
+        ({"columns": "no", "rows": []}, TypeError),
+        (small(rows=[[1, 2]]), ValueError),
+        (small(columns=[{"name": "y", "role": "response"}], rows=[[1], [2], [3]]), ValueError),
+        (small(rows=[[10, "a", 1.0], [20, "a", 2.0]]), ValueError),
+        (small(rows=[[10, "a", 1.0]] * 4), ValueError),
+    ],
+    ids=["no columns", "a ragged row", "no factor", "two runs", "no factor that changes"],
+)
+def test_a_table_that_is_none_is_refused_in_words(table: dict[str, Any], error: type[Exception]) -> None:
+    with pytest.raises(error, match="table"):
+        rules.read(table)
+
+
+def test_the_richest_model_the_settings_can_fit_is_chosen() -> None:
+    corners = [[a, b] for a in (-1, 1) for b in (-1, 1)]
+    columns = [{"name": "A", "role": "factor"}, {"name": "B", "role": "factor"}]
+    assert rules.model_for(rules.read({"columns": columns, "rows": corners})) == "interactions"
+    assert rules.model_for(rules.read({"columns": columns, "rows": corners[:3]})) == "main_effects"
+    grid = [[a, b] for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    assert rules.model_for(rules.read({"columns": columns, "rows": grid})) == "quadratic"
+
+
+# --------------------------------------------------------------------------- the calls
+def test_the_first_calls_are_asked_with_a_reason_and_the_second_only_once_the_first_are_made() -> None:
+    table = table_of("moulded-cover")
+    runs = rules.read(table)
+    first = rules.plan(runs)
+    assert [(call["id"], call["tool"]) for call in first] == [
+        ("T1", "evaluate_design"),
+        ("T2", "evaluate_design"),
+        ("T3", "analyze_experiment"),
+    ]
+    assert all(call["why"].endswith(".") and set(call) == {"id", "tool", "input", "why"} for call in first)
+    assert first[2]["why"].startswith("The fit of Shrinkage:"), "the heading of the table, as the reader wrote it"
+    far = {"residual_diagnostics": {"externally_studentized_residuals": [0.1] * 6 + [9.0] + [0.2] * 9}}
+    again = rules.plan(runs, {"T3": {"outcome": "ok", "output": far}})
+    assert [call["id"] for call in again] == ["T1", "T2", "T3", "T4"]
+    assert "without row 7 of the table" in again[3]["why"]
+    near = {"residual_diagnostics": {"externally_studentized_residuals": [2.9] * 16}}
+    assert len(rules.plan(runs, {"T3": {"outcome": "ok", "output": near}})) == len(first), "no run is far enough out"
+    assert len(rules.plan(runs, {"T3": {"outcome": "error", "output": None}})) == len(first), "a call that failed"
+
+
+# --------------------------------------------------------------------------- a document's tables
+def test_a_table_of_a_document_is_read_from_markdown_from_a_word_file_and_from_a_sheet() -> None:
+    document = "| Term | Effect |\n|---|---:|\n| A | 1.5 |\n\nTerm | Effect\nA | 1.5\nB | 2\n\nx\ty\n1\t2"
+    tables = rules._tables(document)
+    assert [header for header, _ in tables] == [["Term", "Effect"], ["Term", "Effect"], ["x", "y"]]
+    assert tables[0][1] == [("A | 1.5", ["A", "1.5"])], "a row as the review quotes it, and its cells"
+    assert [cells for _, cells in tables[1][1]] == [["A", "1.5"], ["B", "2"]]
+    assert rules._tables("One line | with a bar\n\nNo table.") == []
+
+
+def fitted(document: str) -> list[dict[str, Any]]:
+    """Return the claims the rules make of a document about one fit: effects of 3 and -1, and their coefficients."""
+    runs = rules.read(
+        small(columns=[{"name": n, "role": r} for n, r in (("A", "factor"), ("B", "factor"), ("y", "response"))])
+    )
+    rows = [{"term": "A", "coefficient": 1.5, "std_error": 0.25}, {"term": "B", "coefficient": -0.5, "std_error": 0.25}]
+    fit = {"effects": {"A": 3.0, "B": -1.0}, "coefficients": rows, "model_summary": {"r_squared": 0.9}}
+    return rules.claims(document, {"y": ("T3", fit)}, runs)
+
+
+def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> None:
+    claims = fitted("Term | Effect\nA | 1.5\nB | -1.0\nC | 7\nA | n/a")
+    assert [(c["id"], c["status"], c.get("cause")) for c in claims] == [
+        ("C1", "differs", "method"),
+        ("C2", "reproduced", None),
+    ]
+    assert claims[0]["note"].startswith("The document prints half the effect")
+    assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "data": "D1"}
+
+
+def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_is() -> None:
+    claims = fitted("The R-squared is 0.90. We made 3 runs a day. The effect of A is 3.0, in 0.9 hours.")
+    assert [(c["quantity"], c["recomputed"]["value"]) for c in claims] == [
+        ("r squared of y", 0.9),
+        ("Effect of A on y", 3.0),
+    ]
+    assert all(c["status"] == "reproduced" for c in claims)
+
+
+# --------------------------------------------------------------------------- the command
+@pytest.mark.slow
+def test_the_command_writes_a_review_and_a_trace_that_check_passes(tmp_path: Path) -> None:
+    table, review, trace = (tmp_path / name for name in ("table.json", "review.json", "trace.jsonl"))
+    table.write_text(json.dumps(table_of("milk-powder")), encoding="utf-8")
+    run = [sys.executable, "-m", "process_improve.review"]
+    wrote = subprocess.run(  # noqa: S603 - this interpreter, and files of the test's own
+        [*run, "rules", str(table), str(review), str(trace)], capture_output=True, text=True, check=False
+    )
+    assert wrote.returncode == 0, wrote.stderr
+    assert "2 calls" in wrote.stdout
+    document = tmp_path / "table.txt"
+    document.write_text(rules.text_of(table_of("milk-powder")), encoding="utf-8")
+    checked = subprocess.run(  # noqa: S603
+        [*run, "check", str(review), str(trace), str(document)], capture_output=True, text=True, check=False
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert checked.stdout.startswith("OK")
