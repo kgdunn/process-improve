@@ -13,6 +13,7 @@ export const STATES = {
   refused: "Refused",
   invalid: "Not accepted",
   crashed: "Failed",
+  stopped: "Stopped", // by the reader, while it ran: it is no outcome of a call, and no call is recorded for it
 };
 
 /** How a call that did not end as "Done" ended, for the line under the table: what follows "Step 3". */
@@ -74,7 +75,19 @@ function again(input = {}, before) {
 function row(call, step, about, rows) {
   const before = [...rows].reverse().find((each) => each.tool === call.tool);
   const said = before ? again(call.input, before) : { about: about[call.tool] ?? "", settings: settings(call.input) };
-  return { step, id: call.id, tool: call.tool, input: call.input, ...said, state: "waiting", started: null, ms: null };
+  return { step, id: call.id, tool: call.tool, input: call.input, ...said, why: reason(call.why), state: "waiting", started: null, ms: null };
+}
+
+/** The most characters of a call's reason that a row shows. */
+export const WHY_MOST = 240;
+
+/**
+ * Why a call is made, as the reviewer skill says it of a reader's own report: one line, cut where it is too long
+ * for a row. A stored call has none.
+ */
+export function reason(why) {
+  const line = typeof why === "string" ? why.replace(/\s+/g, " ").trim() : "";
+  return line.length > WHY_MOST ? `${line.slice(0, WHY_MOST - 1).trimEnd()}…` : line;
 }
 
 /** The rows of calls known before the first runs: all of them, waiting. */
@@ -159,12 +172,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * The line under the table: how far the calls have got, and once all have ended, how long they took together.
- * `recorded` is the date of calls that were made before, when the review was: the line then says so.
+ * `recorded` is the date of calls that were made before, when the review was: the line then says so. `quit` says
+ * the reader stopped the review: no step is waited for.
  */
-export function progress(rows, { known, recorded = null }) {
+export function progress(rows, { known, recorded = null, quit = false }) {
   const done = rows.filter((each) => each.ms !== null);
   const running = rows.find((each) => each.state === "running");
   if (running) return `Step ${running.step}${known ? ` of ${rows.length}` : ""}: ${running.tool} is running.`;
+  const stopped = rows.find((each) => each.state === "stopped");
+  if (stopped) return `Step ${stopped.step}: ${stopped.tool} was stopped.`;
+  if (quit && !rows.length) return "No step ran.";
   if (!rows.length || done.length < rows.length) return known ? `${plural(rows.length, "step")} to run.` : "Waiting for the first step.";
   const total = done.reduce((sum, each) => sum + each.ms, 0);
   const apart = rows.filter((each) => each.state !== "ok");
