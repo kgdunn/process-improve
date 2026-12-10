@@ -58,6 +58,7 @@ import {
   defaultResolution,
   escape,
   factorType,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -545,9 +546,20 @@ describe("words and numbers", () => {
       "Residual degrees of freedom = 5",
     ]);
     assert.equal(fitStatistics(all, 13, [14, 15])[1], "Still to run: 14, 15");
+    assert.deepEqual(fitStatistics(all, 12, [14], [3, 9]).slice(1, 3), ["Still to run: 14", "Failed: 3, 9"]);
     assert.match(fitStatistics({ ...all, r_squared_pred: null }, 15)[3], /^Predicted R² cannot be computed/);
     const saturated = fitStatistics({ r_squared: 1, df_residual: 0 }, 4);
     assert.deepEqual([saturated[1], saturated.at(-1)], ["R² = 1.000", "Residual degrees of freedom = 0"]);
+  });
+
+  test("the runs that failed, and the limit they suggest or why there is none", () => {
+    const proposed = { runs: [4, 5], expression: "A + B <= 1", removed: 0.125, constraints: [] };
+    assert.equal(
+      failedLimitWords(proposed),
+      "Runs 4 and 5 failed. The limit A + B <= 1 rules out their settings and keeps every run that gave a result. " +
+        "It rules out 12% of your ranges.",
+    );
+    assert.equal(failedLimitWords({ runs: [7], problem: "No straight limit." }), "Run 7 failed. No straight limit.");
   });
 
   test("text placed in HTML is escaped", () => {

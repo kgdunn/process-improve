@@ -304,7 +304,14 @@ Also:
     own. The app remembers whether you left it open.
 - **A run that failed.** Tick "This run failed" on the card. The run stays on the run sheet,
   marked, with no result. The fit goes without it, and the next step does not wait for it.
-  - *Details:* The count of runs goes without it too. Untick it to make the run again.
+  Learn names it apart from the runs still to make, and proposes a limit on the settings that
+  rules out the runs that failed and keeps every run that gave a result. "Add this limit" adds
+  it to your limits in Plan, with a note of the runs that failed. The runs Learn then adds keep
+  to it.
+  - *Details:* The count of runs goes without it too. Untick it to make the run again. The
+    limit is a straight line in the numeric factors. Where none separates the two groups (a
+    run that failed lies between runs that did not), Learn says so, and you type a limit in
+    Plan. The limit goes on the run sheet too, so the plan does not show as out of date.
 - **A run that left the plan.** Press a setting on the run sheet and type the setting the run
   was really made at. The model is fitted on it, and the sheet says which runs left the plan.
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level

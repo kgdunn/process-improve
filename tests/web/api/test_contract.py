@@ -90,6 +90,7 @@ READS: dict[str, list[str]] = {
         "equation: str",
         "n_completed: int",
         "pending_runs: list",
+        "failed_runs: list",
         "notes: list",
         "summary.r_squared: number?",
         "summary.r_squared_adj: number?",
@@ -847,6 +848,12 @@ READS: dict[str, list[str]] = {
     "next runs waiting": [
         "waiting: str",
     ],
+    "next runs after runs failed": [
+        "failed_limit.runs[]: int",
+        "failed_limit.expression: str",
+        "failed_limit.removed: number",
+        "failed_limit.constraints[].expression: str",
+    ],
     "runs suggested": [
         "runs[].settings.T: number",
         "runs[].settings.P: number",
@@ -1076,6 +1083,7 @@ ENTRY_POINTS = {
     "next runs called for": "api_next_runs",
     "next runs confirmed at": "api_next_runs",
     "next runs waiting": "api_next_runs",
+    "next runs after runs failed": "api_next_runs",
     "runs suggested": "api_suggest_runs",
     "runs added": "api_add_runs",
     "limits": "api_limits",
@@ -1448,6 +1456,7 @@ def reply(api, worked_example: dict[str, Any]) -> Callable[[str], dict]:
         "next runs called for": lambda: analysed,
         "next runs confirmed at": lambda: aimed_at(api, worked_example, 60),
         "next runs waiting": lambda: {**analysed, "responses": [None, *analysed["responses"][1:]]},
+        "next runs after runs failed": lambda: failed_at_highest(analysed, "T"),
         "runs suggested": lambda: {**analysed, "n_runs": 2},
         "limits": lambda: {"factors": FACTORS, "constraints": LIMITS},
         "limits with a problem": lambda: {"factors": FACTORS, "constraints": [{"expression": "T + Z <= 3"}]},
@@ -1487,6 +1496,16 @@ def reply(api, worked_example: dict[str, Any]) -> Callable[[str], dict]:
         "upload of curves": lambda: api.ok("api_workbook", curved(held)),
     }
     return functools.cache(lambda kind: api.ok(ENTRY_POINTS[kind], requests[kind]()))
+
+
+def failed_at_highest(analysed: dict, name: str) -> dict:
+    """Return the study with its runs at the highest setting of ``name`` marked failed, as best.js withFailed does."""
+    at = analysed["columns"].index(name)
+    high = max(row[at] for row in analysed["rows"])
+    failed = [row[at] == high for row in analysed["rows"]]
+    rows = [[*row, "failed" if out else None] for row, out in zip(analysed["rows"], failed, strict=True)]
+    responses = [None if out else y for y, out in zip(analysed["responses"], failed, strict=True)]
+    return {**analysed, "columns": [*analysed["columns"], "Confirmation run"], "rows": rows, "responses": responses}
 
 
 @pytest.mark.parametrize("kind", READS)
