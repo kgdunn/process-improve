@@ -408,30 +408,47 @@ def _blend_for_method(
 
     The stationary point of a blend is found on the simplex. A path of steepest ascent and a
     ridge analysis step off it, so they refuse a blend, unless the ridge's *restrictions* hold
-    the components' total, as Box and Draper (2007, Section 19.4) trace it. A canonical analysis
-    under such restrictions works in the directions that keep them (Section 20.4).
+    the components' total, as Box and Draper (2007, Section 19.4) trace it; the ridge is then
+    traced in the factors. A canonical analysis under such restrictions works in the directions
+    that keep them (Section 20.4), and its stationary blend is judged against the mixture region.
 
     Raises
     ------
     ValueError
         If the model is a Scheffe model and *method* is ``"steepest_ascent"``,
-        ``"steepest_descent"`` or ``"ridge_analysis"``, or *restrictions* do not hold the
-        components' total, or the model cannot be read as a blend of all its factors
+        ``"steepest_descent"`` or ``"ridge_analysis"`` without restrictions, if *restrictions*
+        do not hold the components' total, or hold it at 0 or less, or at other than 1 with a
+        mixture region, or if the model cannot be read as a blend of all its factors
         (:func:`_is_blend_model`).
     """
     if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
         return False
-    if restrictions is not None and _keeps_the_total(restrictions[0]):
+    total = None if restrictions is None else _held_total(*restrictions)
+    if total is not None and (total <= 0 or (region is not None and abs(total - 1.0) > _ON_RESTRICTION)):
+        msg = f"The restrictions hold the components' total at {total:g}, but " + (
+            "the components of a blend take a positive total."
+            if total <= 0
+            else "a mixture region's proportions sum to 1."
+        )
+        raise ValueError(msg)
+    if restrictions is not None and total is None:
+        msg = (
+            f"The model is a Scheffe model of a blend, and the restrictions do not hold the components' total, so "
+            f"{method!r} would leave the simplex. Give restrictions that hold it, such as "
+            f"{' + '.join(factor_names)} == 1, or use method='desirability' with the mixture region to optimize."
+        )
+        raise ValueError(msg)
+    if method == "ridge_analysis" and total is not None:
         return False
-    if method not in {"stationary_point", "canonical_analysis"} or restrictions is not None:
+    if method not in {"stationary_point", "canonical_analysis"}:
         msg = (
             f"The model is a Scheffe model of a blend, whose components sum to 1; {method!r} moves each factor "
             "on its own and would leave the simplex. Use method='stationary_point' for the stationary blend, or "
             "method='desirability' with the mixture region to optimize"
             + (
-                f", or give the {'ridge ' if method == 'ridge_analysis' else ''}restrictions that hold the "
-                f"components' total, such as {' + '.join(factor_names)} == 1."
-                if restrictions is not None or method == "ridge_analysis"
+                f", or give the ridge restrictions that hold the components' total, such as "
+                f"{' + '.join(factor_names)} == 1."
+                if method == "ridge_analysis"
                 else "."
             )
         )
@@ -449,16 +466,17 @@ def _blend_bounds(
     """
     if restrictions is None or not _is_blend_model(coefficients, factor_names, None, "ridge_analysis"):
         return None
-    rows, values = restrictions
-    total = float(np.linalg.lstsq(rows.T, np.ones(rows.shape[1]), rcond=None)[0] @ values)
-    return (0.0, total) if total > 0 else None
+    total = _held_total(*restrictions)
+    return None if total is None else (0.0, total)
 
 
-def _keeps_the_total(rows: np.ndarray) -> bool:
-    """Return whether restrictions with these rows hold the sum of the settings, which a row of ones would."""
+def _held_total(rows: np.ndarray, values: np.ndarray) -> float | None:
+    """Return the sum of the settings that restrictions ``rows @ x = values`` hold, or None if they do not hold it."""
     ones = np.ones(rows.shape[1])
-    left = ones - rows.T @ np.linalg.lstsq(rows.T, ones, rcond=None)[0]
-    return bool(np.linalg.norm(left) <= _ON_RESTRICTION * np.sqrt(len(ones)))
+    weights = np.linalg.lstsq(rows.T, ones, rcond=None)[0]
+    if np.linalg.norm(ones - rows.T @ weights) > _ON_RESTRICTION * np.sqrt(len(ones)):
+        return None
+    return float(weights @ values)
 
 
 class _Frame(NamedTuple):
@@ -563,16 +581,18 @@ def _eigen_by_size(B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return eigenvalues[order], eigenvectors[:, order]
 
 
-def _refuse_unused_factors(coefficients: list[dict[str, Any]], factor_names: list[str]) -> None:
+def _refuse_unused_factors(coefficients: list[dict[str, Any]], factor_names: list[str], basis: np.ndarray) -> None:
     """Refuse a factor name that no model term uses: it would add a zero eigenvalue to *B* (#796 item 4).
 
     A row and column of zeros in *B* reads as a direction along which the surface is
     flat, so a maximum would be called a stationary ridge. Such a name is not a factor
-    of the model: a block column, or a copy of a factor in other units.
+    of the model: a block column, or a copy of a factor in other units. Restrictions
+    whose directions, the rows of *basis*, all move a used factor leave no such direction:
+    one that fixes the unused factor, for instance.
     """
     used = {part for parts, _ in _parsed_terms(coefficients, factor_names) for part in parts}
     unused = [name for name in factor_names if name not in used]
-    if unused:
+    if unused and np.linalg.matrix_rank(basis[:, [name in used for name in factor_names]]) < len(basis):
         msg = (
             f"No term of the model uses {unused}, so the second-order analysis would read each as a direction "
             "along which the surface is flat, and could call a maximum or minimum a ridge. Leave them out of "
@@ -638,7 +658,8 @@ def _find_stationary_point(
     restrictions : tuple[numpy.ndarray, numpy.ndarray] or None
         The rows and right-hand sides of linear restrictions ``rows @ x = values`` that the
         point keeps. The ``eigenvalues`` are then those of ``T B T'``, and a ridge's point is
-        the one nearest the design center. Not with *blend*.
+        the one nearest the design center. With *blend* they hold the components' total, in
+        place of the simplex, and there is no ``constraint``.
 
     Returns
     -------
@@ -663,25 +684,26 @@ def _find_stationary_point(
         (a rising ridge, or a saddle that drifts along a flat direction); the
         latter also carries ``classification`` and ``eigenvalues``.
     """
-    if blend is not False:  # the simplex: the directions that hold the components' total at 1
-        restrictions = (np.ones((1, len(factor_names))), np.ones(1))
-    frame = _Frame.of(restrictions, len(factor_names))
+    simplex = (np.ones((1, len(factor_names))), np.ones(1))  # the directions that hold the components' total at 1
+    frame = _Frame.of(simplex if blend is not False and restrictions is None else restrictions, len(factor_names))
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
     # Check that B has quadratic terms (not purely first-order)
     if np.allclose(B, 0):
         return {
             "error": "Model has no quadratic or interaction terms - cannot find stationary point."
-            if restrictions is None
+            if restrictions is None and blend is False
             else _NO_CURVATURE_ON_RESTRICTIONS
         }
-    _refuse_unused_factors(coefficients, factor_names)
+    _refuse_unused_factors(coefficients, factor_names, frame.basis)
 
     eigenvalues, eigenvectors = _eigen_by_size(B)
     shape = _surface_shape(b, eigenvalues, eigenvectors, flat_tolerance)
     if shape.drifts:
         follow = (
-            "method='desirability' with the region"
+            "'ridge_analysis' with the same restrictions"
+            if restrictions is not None
+            else "method='desirability' with the region"
             if blend is not False
             else "'ridge_analysis' or steepest ascent/descent"
         )
@@ -712,9 +734,9 @@ def _find_stationary_point(
         result["ridge_of"] = shape.ridge_of
     if note := _nearly_flat_note(eigenvalues, shape):
         result["classification_note"] = note
-    if blend is not False:
+    if blend is not False and restrictions is None:
         result["constraint"] = _SUM_TO_ONE  # the point is in proportions already: no other units to give
-    elif factor_ranges:
+    elif blend is False and factor_ranges:
         result["stationary_point_actual"] = _coded_to_actual(result["stationary_point_coded"], factor_ranges)
 
     return result
@@ -845,7 +867,7 @@ def _canonical_analysis(
             if restrictions is None
             else _NO_CURVATURE_ON_RESTRICTIONS
         }
-    _refuse_unused_factors(coefficients, factor_names)
+    _refuse_unused_factors(coefficients, factor_names, frame.basis)
 
     eigenvalues, eigenvectors = _eigen_by_size(B)
     shape = _surface_shape(b, eigenvalues, eigenvectors, flat_tolerance)
@@ -3406,7 +3428,9 @@ def optimize_responses(  # noqa: PLR0913
         the factors and where the axis meets each factor's zero. The stationary
         point is the one on the restrictions, and a Scheffé model of a blend takes
         restrictions that hold its components' total, such as
-        ``["x1 + x2 + x3 == 1"]``.
+        ``["x1 + x2 + x3 == 1"]``: its stationary blend is then judged against the
+        mixture *region*, if one is given, or else inside when no component is
+        negative.
 
     Returns
     -------
@@ -3424,10 +3448,12 @@ def optimize_responses(  # noqa: PLR0913
         simplex; a ridge whose *restrictions* hold the components' total does not), if
         *restrictions* are not equalities linear in the factors, cannot all hold at once,
         fix every factor, go with a method other than ``"ridge_analysis"`` and
-        ``"canonical_analysis"``, or do not hold the components' total of a blend, if a
+        ``"canonical_analysis"``, or, for a blend, do not hold the components' total or
+        hold it at 0 or less, or at other than 1 with a mixture *region*, if a
         model of that form cannot be read as a blend of all its factors, if
         ``"stationary_point"`` or ``"canonical_analysis"``
-        gets a factor name that no model term uses, if a single-response method
+        gets a factor name that no model term uses (unless no direction the restrictions leave moves
+        such factors alone), if a single-response method
         (``"stationary_point"``, ``"canonical_analysis"``, ``"steepest_ascent"``,
         ``"steepest_descent"``, ``"ridge_analysis"``) gets more than one model, if
         a method that needs goals is called without them, or if a model's
@@ -3492,18 +3518,12 @@ def optimize_responses(  # noqa: PLR0913
     elif method == "canonical_analysis":
         result["canonical_analysis"] = (
             {"error": _NO_CANONICAL_FORM_OF_A_BLEND}
-            if blend is not False
+            if blend is not False and restriction_rows is None
             else _canonical_analysis(coefficients, factor_names, flat_tolerance, restriction_rows)
         )
         # Also include the stationary point for context, on the restrictions when there are some
         result["stationary_point"] = _find_stationary_point(
-            coefficients,
-            factor_names,
-            factor_ranges,
-            _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
-            flat_tolerance,
-            blend,
-            restriction_rows,
+            coefficients, factor_names, factor_ranges, search_bounds, flat_tolerance, blend, restriction_rows
         )
 
     elif method in ("steepest_ascent", "steepest_descent"):

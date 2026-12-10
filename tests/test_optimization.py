@@ -2001,7 +2001,7 @@ class TestCanonicalAnalysisUnderRestrictions:
         assert list(point["stationary_point_coded"].values()) == pytest.approx(
             [0.335, -1.872, 9.084, -3.783, -2.763], abs=5e-4
         )
-        assert not point["inside_design_space"]  # the blend's bounds, 0 to 1, without search_bounds
+        assert not point["inside_design_space"]  # three components are negative
 
     @pytest.mark.parametrize(("model", "total"), [(_bures(), 1.0), (_cake(), 1.0), (_bures(), 0.9)])
     def test_under_the_mixture_row_the_w_coefficients_sum_to_zero_and_the_b_form_is_exact(
@@ -2088,6 +2088,7 @@ class TestCanonicalAnalysisUnderRestrictions:
         assert "canonical_axes" not in rising["canonical_analysis"]
         assert rising["canonical_analysis"]["restricted_form"]["stationary_point"] is None
         assert "No stationary point" in rising["stationary_point"]["error"]
+        assert "'ridge_analysis' with the same restrictions" in rising["stationary_point"]["error"]  # not steepest
 
     def test_no_curvature_in_the_directions_left_is_reported(self) -> None:
         """A B has no curvature once A is held: there is nothing to reduce."""
@@ -2101,12 +2102,45 @@ class TestCanonicalAnalysisUnderRestrictions:
             (["x1 == 0.2", "x2 == 0.3", "x3 == 0.5"], "fix every factor"),
             (["x1 + x2 + x3 == 1", "x1 + x2 + x3 == 0.9"], "cannot all hold at once"),
             (["x1 + x2 + x3 <= 1"], "must be one equality"),
-            (["x3 == 0.2"], "restrictions that hold the components' total"),
+            (["x3 == 0.2"], "the restrictions do not hold the components' total"),
+            (["x1 + x2 == 0.6"], "the restrictions do not hold the components' total"),
+            (["x1 + x2 + x3 == 0"], "at 0, but the components of a blend take a positive total"),
+            (["x1 + x2 + x3 == -1"], "at -1, but the components of a blend take a positive total"),
         ],
     )
-    def test_bad_restrictions_are_refused(self, restrictions: list[str], match: str) -> None:
+    @pytest.mark.parametrize("method", ["canonical_analysis", "ridge_analysis"])
+    def test_bad_restrictions_are_refused(self, restrictions: list[str], match: str, method: str) -> None:
         with pytest.raises(ValueError, match=match):
-            self._restricted(_bures(), restrictions)
+            optimize_responses([_bures()], method=method, restrictions=restrictions)
+
+    def test_the_mixture_region_still_decides_inside_under_restrictions(self) -> None:
+        """x1 at most 0.3: the stationary blend (0.484, 0.016, 0.499) is outside, with or without the restriction."""
+        bounds = {"x1": (0.0, 0.3), "x2": (0.0, 1.0), "x3": (0.0, 1.0)}
+        region = DesignRegion([Factor(name=n, type="mixture", low=lo, high=hi) for n, (lo, hi) in bounds.items()])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the region is used, so no warning that it is ignored
+            free = optimize_responses([_bures()], method="canonical_analysis", region=region)
+            held = self._restricted(_bures(), ["x1 + x2 + x3 == 1"], region=region)
+        assert free["stationary_point"]["inside_design_space"] is False
+        assert held["stationary_point"]["inside_design_space"] is False
+        assert held["stationary_point"]["stationary_point_coded"] == pytest.approx(
+            free["stationary_point"]["stationary_point_coded"]
+        )
+        assert held["canonical_analysis"]["eigenvalues"] == pytest.approx([-0.2550, -0.0632], abs=5e-5)
+        with pytest.raises(ValueError, match=r"at 0\.9, but a mixture region's proportions sum to 1"):
+            self._restricted(_bures(), ["x1 + x2 + x3 == 0.9"], region=region)
+
+    def test_a_factor_no_term_uses_is_taken_when_no_direction_left_moves_it_alone(self) -> None:
+        """C fixed, or tied to A, leaves no flat direction along C alone; left free, it is refused."""
+        model = _three_factor(Intercept=1.0, A=1.0, B=-1.0, A_B=0.5, **{"I(A ** 2)": -2.0, "I(B ** 2)": -1.0})
+        fixed = self._restricted(model, ["C == 0.5"])
+        assert fixed["canonical_analysis"]["classification"] == "maximum"
+        assert fixed["stationary_point"]["stationary_point_coded"]["C"] == pytest.approx(0.5)
+        tied = self._restricted(model, ["A + C == 1"])
+        assert tied["canonical_analysis"]["classification"] == "maximum"
+        for restrictions in (None, ["A + B == 0"]):
+            with pytest.raises(ValueError, match=r"No term of the model uses \['C'\]"):
+                optimize_responses([model], method="canonical_analysis", restrictions=restrictions)
 
     def test_a_blend_without_restrictions_is_told_to_give_them(self) -> None:
         found = optimize_responses([_bures()], method="canonical_analysis")["canonical_analysis"]
@@ -2122,7 +2156,7 @@ class TestCanonicalAnalysisUnderRestrictions:
         found = optimize_responses_tool(OptimizeResponsesInput.model_validate(asked))
         assert found["canonical_analysis"]["eigenvalues"] == pytest.approx([-0.2550, -0.0632], abs=5e-5)
         refused = optimize_responses_tool(OptimizeResponsesInput.model_validate({**asked, "restrictions": ["x3 == 1"]}))
-        assert "restrictions that hold the components' total" in refused["error"]
+        assert "the restrictions do not hold the components' total" in refused["error"]
         for bad in (["x1 + x2 + x3 == 1"] * 51, ["x1 == " + "1" * 600], []):
             with pytest.raises(ValueError, match="restrictions"):
                 OptimizeResponsesInput.model_validate({**asked, "restrictions": bad})
