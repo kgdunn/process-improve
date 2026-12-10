@@ -1251,6 +1251,56 @@ to ones the other terms already span, so the model could not be estimated.
 mixture-process model in ``L - 1`` columns, and the recorded formula needs no change.
 ``optimize_responses`` does not take categorical factors.
 
+The total amount of a mixture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Where the response depends on the total amount of the blend as well as on its proportions
+(a dose of a drug mixture, an application rate of a fertilizer), the amount is a process
+factor. Box and Draper's (2007, section 18.3) mixture-amount models are the crossed models,
+with the amount ``A`` as the one process factor:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Mixture-amount model
+     - ``model_type``
+     - Terms
+     - Terms for 3 components
+   * - First order in the blend, first order in ``A``
+     - ``"scheffe_linear * main_effects"``
+     - ``2q``
+     - 6
+   * - First order in the blend, quadratic in ``A``
+     - ``"scheffe_linear * quadratic"``
+     - ``3q``
+     - 9
+   * - Quadratic in the blend, first order in ``A``
+     - ``"scheffe_quadratic * main_effects"``
+     - ``q(q + 1)``
+     - 12
+   * - Quadratic in both, the "double quadratic" model
+     - ``"scheffe_quadratic * quadratic"``
+     - ``3q(q + 1)/2``
+     - 18
+
+Each Scheffé coefficient becomes a polynomial in the amount, so a blend's effect can change
+with the dose. The design crosses blends with amounts:
+
+.. code-block:: python
+
+   hormones = [Factor(name=name, type="mixture", low=0, high=1) for name in ("h1", "h2", "h3")]
+   dose = Factor(name="amount", low=0.75, high=3.0)
+   doses = generate_design([*hormones, dose], model_type="scheffe_quadratic * quadratic", budget=30, random_state=1)
+   print(doses.metadata["n_parameters"])  # 18
+   print(sorted(doses.design_actual["amount"].round(3).unique().tolist()))  # [0.75, 1.875, 3.0]
+
+The 30 runs place the six blends of the ``{3, 2}`` lattice at three amounts. A model in
+the amounts of the components themselves, ``a_i = A x_i``, is a polynomial in factors that
+do not sum to a constant, so it is fitted with the ``a_i`` as ordinary continuous factors. A
+design in the ``a_i`` keeps the total amount in its range by two constraints,
+``a1 + a2 + a3 >= 0.75`` and ``a1 + a2 + a3 <= 3.0``; without them the runs fill a box, and its
+corners have totals of 0 and 9.
+
 Split-plot designs (``hard_to_change``), fixed runs, candidate sets, blocks, and
 constraints that join components and process factors are not yet available for
 mixture-process designs, and ``generate_design`` refuses them.
