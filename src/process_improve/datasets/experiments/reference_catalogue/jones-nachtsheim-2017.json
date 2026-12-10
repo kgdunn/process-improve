@@ -303,6 +303,642 @@
     },
     {
      "what": "coefficient",
+     "term": "A (stage 1)",
+     "value": "14.813",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... A 14.813 0.5401 27.427 <.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "A"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A (stage 1)",
+     "value": "0.5401",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... A 14.813 0.5401 27.427 <.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "A"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A (stage 1)",
+     "value": "27.427",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... A 14.813 0.5401 27.427 <.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "A"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A (stage 1)",
+     "value": "<.0001",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... A 14.813 0.5401 27.427 <.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "A"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B (stage 1)",
+     "value": "6.4691",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... B 6.4691 0.5401 11.978 0.0003*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "B"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "B (stage 1)",
+     "value": "0.5401",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... B 6.4691 0.5401 11.978 0.0003*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "B"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "B (stage 1)",
+     "value": "11.978",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... B 6.4691 0.5401 11.978 0.0003*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "B"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "B (stage 1)",
+     "value": "0.0003",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... B 6.4691 0.5401 11.978 0.0003*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "C (stage 1)",
+     "value": "3.219",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... C 3.219 0.5401 5.9601 0.0040*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "C (stage 1)",
+     "value": "0.5401",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... C 3.219 0.5401 5.9601 0.0040*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "C (stage 1)",
+     "value": "5.9601",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... C 3.219 0.5401 5.9601 0.0040*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "C (stage 1)",
+     "value": "0.0040",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... C 3.219 0.5401 5.9601 0.0040*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "E (stage 1)",
+     "value": "-2.423",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... E -2.423 0.5401 -4.486 0.0109*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "E"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "E (stage 1)",
+     "value": "0.5401",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... E -2.423 0.5401 -4.486 0.0109*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "E"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "E (stage 1)",
+     "value": "-4.486",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... E -2.423 0.5401 -4.486 0.0109*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "E"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "E (stage 1)",
+     "value": "0.0109",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... E -2.423 0.5401 -4.486 0.0109*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E",
+      "term": "E"
+     }
+    },
+    {
+     "what": "rmse",
+     "term": "stage 1",
+     "value": "2.0208",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... Statistic Value RMSE 2.0208 DF 4"
+     },
+     "check": {
+      "kind": "residual_std_error",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "stage 1",
+     "value": "4",
+     "analysis": "stage 1, the active main effects against the error they leave: least squares of A, B, C and E beside eight second-order terms, the four the method finds and A:D, A:E, A:F and B:E, which together span every even function of the runs; the residual is then what A, B, C and E leave of the odd part of the response, the two fake factors' and the pooled D's and F's 4 degrees of freedom, and any second-order terms that span the even functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 1 - Main Effect Estimates ... Statistic Value RMSE 2.0208 DF 4"
+     },
+     "check": {
+      "kind": "residual_df",
+      "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2) + A:D + A:E + A:F + B:E"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "Intercept (stage 2)",
+     "value": "13.105",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Intercept 13.105 0.8475 15.462 0.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "Intercept (stage 2)",
+     "value": "0.8475",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Intercept 13.105 0.8475 15.462 0.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "Intercept (stage 2)",
+     "value": "15.462",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Intercept 13.105 0.8475 15.462 0.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "Intercept (stage 2)",
+     "value": "0.0001",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Intercept 13.105 0.8475 15.462 0.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "Intercept"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*B (stage 2)",
+     "value": "6.1682",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*B 6.1682 0.4081 15.114 0.0001*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*B (stage 2)",
+     "value": "0.4081",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*B 6.1682 0.4081 15.114 0.0001*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*B (stage 2)",
+     "value": "15.114",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*B 6.1682 0.4081 15.114 0.0001*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*B (stage 2)",
+     "value": "0.0001",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*B 6.1682 0.4081 15.114 0.0001*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:B"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*C (stage 2)",
+     "value": "3.9251",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*C 3.9251 0.4081 9.6178 0.0007*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*C (stage 2)",
+     "value": "0.4081",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*C 3.9251 0.4081 9.6178 0.0007*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*C (stage 2)",
+     "value": "9.6178",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*C 3.9251 0.4081 9.6178 0.0007*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*C (stage 2)",
+     "value": "0.0007",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*C 3.9251 0.4081 9.6178 0.0007*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "A:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B*C (stage 2)",
+     "value": "-2.791",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... B*C -2.791 0.4398 -6.346 0.0032*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "B*C (stage 2)",
+     "value": "0.4398",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... B*C -2.791 0.4398 -6.346 0.0032*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "B*C (stage 2)",
+     "value": "-6.346",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... B*C -2.791 0.4398 -6.346 0.0032*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "B*C (stage 2)",
+     "value": "0.0032",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... B*C -2.791 0.4398 -6.346 0.0032*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "B:C"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A*A (stage 2)",
+     "value": "5.2954",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*A 5.2954 0.9458 5.5986 0.0050*"
+     },
+     "check": {
+      "kind": "coefficient",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A*A (stage 2)",
+     "value": "0.9458",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*A 5.2954 0.9458 5.5986 0.0050*"
+     },
+     "check": {
+      "kind": "std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "t_value",
+     "term": "A*A (stage 2)",
+     "value": "5.5986",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*A 5.2954 0.9458 5.5986 0.0050*"
+     },
+     "check": {
+      "kind": "t_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A*A (stage 2)",
+     "value": "0.0050",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... A*A 5.2954 0.9458 5.5986 0.0050*"
+     },
+     "check": {
+      "kind": "p_value",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)",
+      "term": "I(A ** 2)"
+     }
+    },
+    {
+     "what": "rmse",
+     "term": "stage 2",
+     "value": "1.3773",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Statistic Value RMSE 1.3773 DF 4"
+     },
+     "check": {
+      "kind": "residual_std_error",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)"
+     }
+    },
+    {
+     "what": "residual_df",
+     "term": "stage 2",
+     "value": "4",
+     "analysis": "stage 2, the second-order terms found against the error they leave: least squares of the intercept and the four terms beside the six main effects and the three-factor interactions A:B:C and A:B:D, which together span every odd function of the runs; the residual is then what the five terms leave of the even part of the response, its 9 dimensions less 5, 4 degrees of freedom, and any terms that span the odd functions give the same numbers",
+     "where": {
+      "page": "S4",
+      "source_kind": "output",
+      "quote": "Stage 2 - Even Order Effect Estimates ... Statistic Value RMSE 1.3773 DF 4"
+     },
+     "check": {
+      "kind": "residual_df",
+      "model": "A + B + C + D + E + F + A:B:C + A:B:D + A:B + A:C + B:C + I(A ** 2)"
+     }
+    },
+    {
+     "what": "coefficient",
      "term": "Intercept (combined model)",
      "value": "13.105",
      "analysis": "the combined model: least squares on the 17 printed runs with the nine terms of the two stages, whose residual has 17 - 9 = 8 degrees of freedom",
@@ -908,8 +1544,8 @@
      }
     }
    ],
-   "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine coefficients of the printed equation follow from the printed runs; Figure S3 of the supplementary material prints all nine as the library finds them, so the other three are misprints."
+   "notes": "The settings of A, B and C and the times are 17 of the 27 runs of a 3^3 factorial (Table S1 of the supplementary material); D, E and F are columns of the design with no effect on the time. The library's analysis of an OMARS design, with strong heredity and its default levels (0.05 for the main effects, 0.20 for the second-order terms), is the paper's procedure: it starts from two degrees of freedom for error, pools the inactive D and F into four, and finds the eight effects the paper lists; it finds the same eight without the heredity assumption. Six of the nine coefficients of the printed equation follow from the printed runs; Figure S3 of the supplementary material prints all nine as the library finds them, so the other three are misprints. Figure S3 prints each stage of the authors' analysis: stage 1 tests the active main effects against what they leave of the odd part of the response (the fold-over differences: the two fake factors and the pooled D and F), stage 2 tests the second-order terms found against what they leave of the even part, and the combined model fits both by least squares. Each is checked by least squares in its own part of the response."
   }
  ],
- "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The 27-run factorial of the timing study, its fitted equation (11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2) and its predictions of 2.4 s and 50.8 s (p. 327): the data are Table S1 of the supplementary material, which was not read. The two predictions are the equation at every factor low and at every factor high.", "Figure S3 of the supplementary material, the result of each phase of the model selection for Table 2: not read."]
+ "not_captured": ["Table 1 (p. 321), the percentages of singular models and of confounded pairs of models for six and eight factors with zero or two fake factors: counts over every model with a given number of second-order terms, which no check of the catalogue reads. The four that the prose of pp. 321-322 quotes for six factors were counted with the library's designs and agree: 5 of 1330 models with three second-order terms are singular (0.3759%), 4.67% with five and 24.01% with six in 13 runs, and none with four in 17 runs.", "Section 3, the steps of the method (pp. 322-323): the library's analysis of an OMARS design implements them; the timing study checks it. The rule for a design with no fake factor and no centre run (Section 3.2) is not reproduced as written: the paper prints no example of it.", "Section 4 and Figures 1 to 5 (pp. 323-327): the simulation study of power and Type I error rates for 6, 8 and 10 factors, against forward stepwise selection, the elastic net and hierNet: random simulations, not reproducible from the paper.", "The 27-run factorial of the timing study, its fitted equation (11.9 + 14.2A + 5.7B + 4.3C + 6.2AB + 4.6AC - 2.5BC + 6.4A2) and its predictions of 2.4 s and 50.8 s (p. 327): the data are Table S1 of the supplementary material, which was not read. The two predictions are the equation at every factor low and at every factor high."]
 }
