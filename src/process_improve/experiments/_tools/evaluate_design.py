@@ -111,7 +111,8 @@ class EvaluateDesignInput(BaseModel):
     sigma: float | None = Field(
         None,
         description=(
-            "Estimated noise standard deviation. Null: power and screening_power read effect_size in units of "
+            "Estimated noise standard deviation. Null: power, replicates_for_power and screening_power read "
+            "effect_size in units of "
             "sigma (sigma = 1), and estimation_efficiency gives the standard errors per unit sigma only."
         ),
     )
@@ -119,15 +120,16 @@ class EvaluateDesignInput(BaseModel):
         False,
         description=(
             "True when the analysis will be given sigma (analyze_experiment's sigma) rather than estimate it "
-            "from the runs: the tests of power, replicates_for_power and screening_power then read the normal, "
-            "not the t, and a saturated design has a power too. Default false."
+            "from the runs: the test of each coefficient in power, replicates_for_power and screening_power "
+            "then reads the normal, not the t, and a saturated design has a power too; a term of several "
+            "columns is still tested whole on the residual. Default false."
         ),
     )
     target_power: float = Field(
         0.8,
         gt=0,
         lt=1,
-        description="The power replicates_for_power asks each test to reach (default 0.8).",
+        description="The power replicates_for_power asks each test to reach (default 0.8), above alpha.",
     )
     region: dict[str, Any] | Literal["cuboidal", "spherical"] | None = Field(
         None,

@@ -337,12 +337,14 @@ is also tested whole, by the F test that all its columns are zero, each at
 
 The tests estimate sigma from the runs, on the residual degrees of freedom. When the
 analysis will be given sigma instead, from past records (``analyze_experiment``'s
-``sigma``), pass ``sigma_known=True``: the tests then read the normal distribution, not the
-t, and a saturated design has a power too.
+``sigma``), pass ``sigma_known=True``: the test of each coefficient then reads the normal
+distribution, not the t, and a saturated design has a power too. A term of several columns is
+still tested whole on the residual, as the ANOVA tests it.
 
 ``replicates_for_power`` turns the question round: how many copies of the design does each
-test need for its power at ``effect_size`` to reach ``target_power`` (0.8 by default)? Each
-copy adds its information and its runs to the error degrees of freedom. A half-sigma
+test need for its power at ``effect_size`` to reach ``target_power`` (0.8 by default)? A copy
+is every run of the design, its center runs too, run in blocks and whole plots of its own: it
+adds its information, and its runs less its blocks to the residual degrees of freedom. A half-sigma
 coefficient in a :math:`2^3` design needs five copies, 40 runs, or four with sigma known:
 
 .. code-block:: python
@@ -359,8 +361,8 @@ coefficient in a :math:`2^3` design needs five copies, 40 runs, or four with sig
    )
    print(known["replicates_for_power"]["coefficients"]["A"]["runs"])  # 32
 
-A term of several columns, such as a categorical factor, is also counted whole, under
-``terms``.
+A term of several columns, such as a categorical factor of three or more levels, is also
+counted whole, under ``terms``.
 
 ``screening_power`` asks instead how likely a screening design is to find one active term of
 each kind, in the model an analyst would fit to find it: Jones and Nachtsheim's (2011) six
