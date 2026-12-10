@@ -21,7 +21,8 @@ In short
   to Anthropic, which runs the model. The calculations still run in the browser. The server keeps
   a copy of the text, with its calculations and its review and with no address, only if the form's
   box "You may keep my upload to improve this tool" is ticked, as it is until the user unticks
-  it. Nothing else on the site calls an AI service.
+  it. A table of runs given to the same page ("Your runs") is reviewed by fixed rules in the
+  browser, and is sent nowhere. Nothing else on the site calls an AI service.
 - **The page can reach four hosts and no other**, by its Content-Security-Policy: ``factori.al``,
   ``cdn.jsdelivr.net``, ``pypi.org`` and ``files.pythonhosted.org``. It sets no cookie and loads no
   tracking script.
