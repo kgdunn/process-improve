@@ -335,6 +335,33 @@ A term with several columns, such as a categorical factor of three or more level
 is also tested whole, by the F test that all its columns are zero, each at
 ``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term.
 
+The tests estimate sigma from the runs, on the residual degrees of freedom. When the
+analysis will be given sigma instead, from past records (``analyze_experiment``'s
+``sigma``), pass ``sigma_known=True``: the tests then read the normal distribution, not the
+t, and a saturated design has a power too.
+
+``replicates_for_power`` turns the question round: how many copies of the design does each
+test need for its power at ``effect_size`` to reach ``target_power`` (0.8 by default)? Each
+copy adds its information and its runs to the error degrees of freedom. A half-sigma
+coefficient in a :math:`2^3` design needs five copies, 40 runs, or four with sigma known:
+
+.. code-block:: python
+
+   import itertools
+
+   import pandas as pd
+
+   cube = pd.DataFrame(list(itertools.product((-1, 1), repeat=3)), columns=["A", "B", "C"])
+   copies = evaluate_design(cube, model="main_effects", metric="replicates_for_power", effect_size=0.5)
+   print(copies["replicates_for_power"]["coefficients"]["A"]["runs"])  # 40
+   known = evaluate_design(
+       cube, model="main_effects", metric="replicates_for_power", effect_size=0.5, sigma_known=True
+   )
+   print(known["replicates_for_power"]["coefficients"]["A"]["runs"])  # 32
+
+A term of several columns, such as a categorical factor, is also counted whole, under
+``terms``.
+
 ``screening_power`` asks instead how likely a screening design is to find one active term of
 each kind, in the model an analyst would fit to find it: Jones and Nachtsheim's (2011) six
 hypotheses, a linear effect, a quadratic effect or an interaction, each tested alone among the

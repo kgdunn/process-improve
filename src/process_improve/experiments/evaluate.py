@@ -23,6 +23,7 @@ import contextlib
 import functools
 import itertools
 import logging
+import math
 import operator
 import re
 import warnings
@@ -120,6 +121,8 @@ class _EvalRequest:
     alias_terms: str = "interactions"  # the terms outside the model the alias matrix is worked against
     max_alias_order: int = 3  # the most factors in an interaction an alias chain lists
     block_labels: np.ndarray | None = None  # each run's fixed block, when the design has two or more
+    sigma_known: bool = False  # the analysis will be given sigma: its tests read the normal, not the t
+    target_power: float = 0.8  # the power replicates_for_power asks each test to reach
 
 
 @dataclass
@@ -162,6 +165,12 @@ class _EvalContext:
     kept_columns: np.ndarray | None = None
     lost_columns: list[str] | None = None
     block_labels: np.ndarray | None = None  # each run's fixed block, when the design has two or more
+    sigma_known: bool = False  # the analysis will be given sigma: its tests read the normal, not the t
+    target_power: float = 0.8  # the power replicates_for_power asks each test to reach
+
+    def error_df(self, df_resid: int) -> float:
+        """Return the degrees of freedom of a test's error: infinite when sigma is known, else *df_resid*."""
+        return math.inf if self.sigma_known else df_resid
 
     def information(self, X: np.ndarray) -> np.ndarray:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
@@ -202,7 +211,7 @@ CATEGORICAL_CODINGS = ("effect", "treatment", "orthogonal")
 
 #: The metrics that describe a fitted model's coefficients, so they keep the coding the model is fitted
 #: in (effect coding) when ``categorical_coding`` is left to its default; the others describe the design.
-_FITTED_CODING_METRICS = frozenset({"power", "vif"})
+_FITTED_CODING_METRICS = frozenset({"power", "replicates_for_power", "vif"})
 
 #: The models named in place of a formula.
 _NAMED_MODELS = ("main_effects", "interactions", "quadratic", *SCHEFFE_MODELS)
@@ -543,6 +552,8 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         kept_columns=kept,
         lost_columns=lost,
         block_labels=req.block_labels,
+        sigma_known=req.sigma_known,
+        target_power=req.target_power,
     )
 
 
@@ -1799,30 +1810,43 @@ def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, float]:
     return {"scaled_condition_number": float(np.linalg.cond(_unit_length_columns(ctx.X)[0]))}
 
 
+def _test_power(ncp: float | np.ndarray, dfn: int, dfd: float | np.ndarray, alpha: float) -> float | np.ndarray:
+    """Power of an F test on *dfn* and *dfd* degrees of freedom at noncentrality *ncp*, at level *alpha*.
+
+    An infinite *dfd* is the test of a known sigma: ``dfn`` times the F statistic is then a
+    chi-square on *dfn* degrees of freedom (a z test squared, for one column).
+    """
+    if np.all(np.isinf(dfd)):
+        return 1.0 - stats.ncx2.cdf(stats.chi2.ppf(1.0 - alpha, dfn), dfn, ncp)
+    return 1.0 - stats.ncf.cdf(stats.f.ppf(1.0 - alpha, dfn, dfd), dfn, dfd, ncp)
+
+
 def _coefficient_power(
-    coefficient_over_sigma: float | np.ndarray, c_jj: float, df_resid: int, alpha: float
+    coefficient_over_sigma: float | np.ndarray, c_jj: float, df_resid: float, alpha: float
 ) -> float | np.ndarray:
     """Power of the 1-df F-test of one coefficient, ``beta_j = 0``, at level *alpha*.
 
     The noncentrality is ``(beta_j / sigma)**2 / c_jj``, with ``c_jj`` the coefficient's
-    diagonal element of ``(X'X)^-1``; *df_resid* is the residual degrees of freedom.
+    diagonal element of ``(X'X)^-1``; *df_resid* is the error degrees of freedom (infinite when
+    sigma is known).
     """
-    f_crit = stats.f.ppf(1.0 - alpha, dfn=1, dfd=df_resid)
-    ncp = np.asarray(coefficient_over_sigma, dtype=float) ** 2 / c_jj
-    return 1.0 - stats.ncf.cdf(f_crit, dfn=1, dfd=df_resid, nc=ncp)
+    return _test_power(np.asarray(coefficient_over_sigma, dtype=float) ** 2 / c_jj, 1, df_resid, alpha)
 
 
-def _term_power(coefficient_over_sigma: float, c_block: np.ndarray, df_resid: int, alpha: float) -> float:
+def _term_ncp(coefficient_over_sigma: float, c_block: np.ndarray) -> float:
+    """Noncentrality ``b' c_block^-1 b`` of a term whose ``r`` columns each have *coefficient_over_sigma*."""
+    b = np.full(c_block.shape[0], coefficient_over_sigma)
+    return float(b @ np.linalg.solve(c_block, b))
+
+
+def _term_power(coefficient_over_sigma: float, c_block: np.ndarray, df_resid: float, alpha: float) -> float:
     """Power of the F test that every column of a term is zero, at level *alpha*.
 
     Each of the term's ``r`` columns has the coefficient *coefficient_over_sigma* (in units of
-    sigma), and ``c_block`` is the term's block of ``(X'X)^-1``: the noncentrality is
-    ``b' c_block^-1 b``, and the test has ``r`` and *df_resid* degrees of freedom.
+    sigma), and ``c_block`` is the term's block of ``(X'X)^-1``: the test has ``r`` and
+    *df_resid* degrees of freedom (infinite when sigma is known).
     """
-    b = np.full(c_block.shape[0], coefficient_over_sigma)
-    ncp = float(b @ np.linalg.solve(c_block, b))
-    f_crit = stats.f.ppf(1.0 - alpha, dfn=len(b), dfd=df_resid)
-    return float(1.0 - stats.ncf.cdf(f_crit, dfn=len(b), dfd=df_resid, nc=ncp))
+    return float(_test_power(_term_ncp(coefficient_over_sigma, c_block), c_block.shape[0], df_resid, alpha))
 
 
 def _multi_column_terms(ctx: _EvalContext) -> dict[str, list[int]]:
@@ -1855,18 +1879,17 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
         return {"power": None, "note": "Design is rank-deficient for the specified model."}
 
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
-    df_resid = ctx.N - ctx.p
+    df_resid = ctx.error_df(ctx.N - ctx.p)
 
     if df_resid <= 0:
-        return {"power": None, "note": "No residual degrees of freedom (saturated model)."}
+        return {
+            "power": None,
+            "note": "No residual degrees of freedom (saturated model); with sigma_known the tests need none.",
+        }
 
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
     diag_inv = np.diag(ctx.XtX_inv)
-    terms = [
-        (i, name)
-        for i, name in enumerate(ctx.column_names)
-        if not _is_intercept_col(name) and name not in ctx.blending_terms
-    ]
+    terms = _tested_columns(ctx)
 
     def power_at(coefficient: float, i: int) -> float:
         return float(_coefficient_power(coefficient / sigma, diag_inv[i], df_resid, ctx.alpha))
@@ -1898,12 +1921,88 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
                 for term, index in whole.items()
             }
     if ctx.blending_terms:
-        result["note"] = (
-            "The linear blending terms are not tested against zero, so they have no power here; the "
-            "mixture analysis tests them jointly for equality."
-        )
+        result["note"] = _BLENDING_NOTE
     if not ctx.is_scheffe:
         result.update(_power_alias_exposure(ctx, [name for _, name in terms]))
+    return result
+
+
+#: The most copies of a design ``replicates_for_power`` looks through.
+_MAX_REPLICATES = 1000
+
+_BLENDING_NOTE = (
+    "The linear blending terms are not tested against zero, so they have no power here; the "
+    "mixture analysis tests them jointly for equality."
+)
+
+
+def _tested_columns(ctx: _EvalContext) -> list[tuple[int, str]]:
+    """Each model column whose coefficient is tested against zero, by index: not the intercept nor a blending term."""
+    return [
+        (i, name)
+        for i, name in enumerate(ctx.column_names)
+        if not _is_intercept_col(name) and name not in ctx.blending_terms
+    ]
+
+
+def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
+    """Find the copies of the design each test needs for its power to reach ``target_power``.
+
+    The design run ``m`` times over has ``m`` times the information of one copy, so a test's
+    noncentrality is ``m`` times its noncentrality in one copy, and its error has ``m N - p``
+    degrees of freedom (infinite when ``sigma_known``). Each tested coefficient, and each term of
+    several columns tested whole, gets the least ``m`` at which the power of its test, at a
+    coefficient of ``effect_size``, reaches ``target_power``, with the ``m N`` runs that makes and
+    the power reached. A test that needs more than :data:`_MAX_REPLICATES` copies gets None.
+    """
+    if ctx.effect_size is None:
+        return {
+            "replicates_for_power": None,
+            "note": "replicates_for_power needs effect_size: the coefficient each test is to find.",
+        }
+    if ctx.is_singular:
+        return {"replicates_for_power": None, "note": "Design is rank-deficient for the specified model."}
+    assert ctx.XtX_inv is not None  # guaranteed by not is_singular
+    sigma = ctx.sigma if ctx.sigma is not None else 1.0
+    copies = np.arange(1, _MAX_REPLICATES + 1)
+    # shortcut: a block column in the model is counted once, though each copy would bring blocks of its own;
+    # count (m - 1)(b - 1) more columns if a blocked design's copies are asked for.
+    df = np.full(copies.shape, math.inf) if ctx.sigma_known else (copies * ctx.N - ctx.p).astype(float)
+    testable = df > 0
+
+    def least(ncp: float, dfn: int) -> dict[str, Any]:
+        power = np.where(testable, _test_power(copies * ncp, dfn, np.where(testable, df, 1.0), ctx.alpha), 0.0)
+        reached = np.flatnonzero(power >= ctx.target_power)
+        if not reached.size:
+            return {"replicates": None, "runs": None, "power": None}
+        m = int(copies[reached[0]])
+        return {"replicates": m, "runs": m * ctx.N, "power": float(power[reached[0]])}
+
+    coefficient = ctx.effect_size / sigma
+    found: dict[str, Any] = {
+        "target_power": ctx.target_power,
+        "effect_size": ctx.effect_size,
+        "sigma": float(sigma),
+        "sigma_known": ctx.sigma_known,
+        "coefficients": {name: least(coefficient**2 / ctx.XtX_inv[i, i], 1) for i, name in _tested_columns(ctx)},
+    }
+    whole = _multi_column_terms(ctx)
+    if whole:
+        found["terms"] = {
+            term: least(_term_ncp(coefficient, ctx.XtX_inv[np.ix_(index, index)]), len(index))
+            for term, index in whole.items()
+        }
+    result: dict[str, Any] = {"replicates_for_power": found}
+    out_of_reach = [
+        name for part in ("coefficients", "terms") for name, m in found.get(part, {}).items() if m["replicates"] is None
+    ]
+    notes = [_BLENDING_NOTE] if ctx.blending_terms else []
+    if out_of_reach:
+        notes.append(
+            f"{', '.join(out_of_reach)}: no power of {ctx.target_power} in {_MAX_REPLICATES} copies of the design."
+        )
+    if notes:
+        result["note"] = " ".join(notes)
     return result
 
 
@@ -2002,7 +2101,7 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
         for matrix, tested, held in every_test[number]:
             n_tests += len(tested)
             scaled, lengths = _unit_length_columns(matrix)
-            df_resid = matrix.shape[0] - matrix.shape[1]
+            df_resid = ctx.error_df(matrix.shape[0] - matrix.shape[1])
             if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0:
                 n_not_estimable += len(tested)
                 continue
@@ -2784,6 +2883,7 @@ _METRIC_REGISTRY: dict[str, Callable[[_EvalContext], Any]] = {
     "condition_number": _compute_condition_number,
     "scaled_condition_number": _compute_scaled_condition_number,
     "power": _compute_power,
+    "replicates_for_power": _compute_replicates_for_power,
     "screening_power": _compute_screening_power,
     "degrees_of_freedom": _compute_degrees_of_freedom,
     "alias_structure": _compute_alias_structure,
@@ -2999,6 +3099,8 @@ def evaluate_design(  # noqa: PLR0913
     random_effects: Mapping[str, float] | None = None,
     alias_terms: str = "interactions",
     max_alias_order: int = 3,
+    sigma_known: bool = False,
+    target_power: float = 0.8,
 ) -> dict[str, Any]:
     """Compute quality metrics for an experimental design.
 
@@ -3048,7 +3150,9 @@ def evaluate_design(  # noqa: PLR0913
         sigma, and at *sigma* when it is given, and how much longer its confidence interval
         is than in an ideal design of as many runs), ``"vif"``, ``"condition_number"``,
         ``"scaled_condition_number"`` (with each column of the model matrix scaled to
-        unit length, so the factors' units do not count), ``"power"``, ``"screening_power"`` (the
+        unit length, so the factors' units do not count), ``"power"``, ``"replicates_for_power"``
+        (the copies of the design each test needs for its power at *effect_size* to reach
+        *target_power*, and the runs they make), ``"screening_power"`` (the
         average power of each kind of test of a screening study, Jones and Nachtsheim's Table 7;
         it ignores *model*), ``"degrees_of_freedom"``, ``"alias_structure"``,
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
@@ -3176,6 +3280,13 @@ def evaluate_design(  # noqa: PLR0913
         set with no member of that order or lower is left out. The words are written as the
         factor names call for: side by side when every name is one character (``BD``), else
         joined with ``:`` (``Flow:Time``), the form a model formula uses.
+    sigma_known : bool
+        Whether the analysis will be given sigma, as :func:`analyze_experiment`'s *sigma* is,
+        rather than estimate it from the runs (default False). The tests of ``"power"``,
+        ``"replicates_for_power"`` and ``"screening_power"`` then read the normal, not the t:
+        their error has infinite degrees of freedom, and a saturated design has a power too.
+    target_power : float
+        The power ``"replicates_for_power"`` asks each test to reach (default 0.8).
 
     Returns
     -------
@@ -3194,7 +3305,7 @@ def evaluate_design(  # noqa: PLR0913
     Raises
     ------
     ValueError
-        If *alpha* is not in (0, 1), *sigma* is not positive, *n_samples* is
+        If *alpha* or *target_power* is not in (0, 1), *sigma* is not positive, *n_samples* is
         below 1, a factor setting is missing, *categorical_coding* is unknown, or
         *random_effects* names a column the design lacks or has a negative ratio.
 
@@ -3230,6 +3341,8 @@ def evaluate_design(  # noqa: PLR0913
     block_labels = _fixed_block_labels(design_df)
     design_df, factor_names, blocks_left_out = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
+    if not 0.0 < target_power < 1.0:
+        raise ValueError(f"target_power must lie strictly between 0 and 1; got target_power={target_power!r}.")
     _check_options(max_alias_order, integration=integration, max_search=max_search, alias_terms=alias_terms)
     metrics = _resolve_metrics(metric)
     logger.debug("evaluate_design: model=%r, metrics=%s", model, metrics)
@@ -3267,6 +3380,8 @@ def evaluate_design(  # noqa: PLR0913
         alias_terms=alias_terms,
         max_alias_order=int(max_alias_order),
         block_labels=block_labels,
+        sigma_known=sigma_known,
+        target_power=target_power,
     )
     ctx = _build_context(request)
     # By default the coefficients of the fitted model (power, VIF) keep the coding the model is fitted in.

@@ -88,7 +88,9 @@ class EvaluateDesignInput(BaseModel):
             "correlation, column_correlation (the correlation between every pair of columns: the model's terms "
             "and the terms alias_terms names outside it; what a colour map of correlations draws), "
             "estimate_correlation (correlations between estimated second-order effects, by kind "
-            "of pair), power, screening_power (average power of each kind of screening test; ignores the model), "
+            "of pair), power, replicates_for_power (the copies of the design, and the runs, each test needs for "
+            "its power at effect_size to reach target_power), "
+            "screening_power (average power of each kind of screening test; ignores the model), "
             "degrees_of_freedom, alias_structure, alias_matrix, "
             "confounding, resolution, defining_relation, clear_effects, "
             "minimum_aberration, moment_aberration. A matrix of more terms a side than the server's formula-term "
@@ -112,6 +114,20 @@ class EvaluateDesignInput(BaseModel):
             "Estimated noise standard deviation. Null: power and screening_power read effect_size in units of "
             "sigma (sigma = 1), and estimation_efficiency gives the standard errors per unit sigma only."
         ),
+    )
+    sigma_known: bool = Field(
+        False,
+        description=(
+            "True when the analysis will be given sigma (analyze_experiment's sigma) rather than estimate it "
+            "from the runs: the tests of power, replicates_for_power and screening_power then read the normal, "
+            "not the t, and a saturated design has a power too. Default false."
+        ),
+    )
+    target_power: float = Field(
+        0.8,
+        gt=0,
+        lt=1,
+        description="The power replicates_for_power asks each test to reach (default 0.8).",
     )
     region: dict[str, Any] | Literal["cuboidal", "spherical"] | None = Field(
         None,
@@ -208,6 +224,10 @@ class EvaluateDesignInput(BaseModel):
     # "What is the power to detect an effect of size 2 with noise SD of 1?"
         -> ``evaluate_design(design_matrix=[...],
                 metric="power", effect_size=2.0, sigma=1.0)``
+
+    # "How many runs give 90% power for an effect of 2 when the noise SD of 1 is known from past runs?"
+        -> ``evaluate_design(design_matrix=[...], metric="replicates_for_power",
+                effect_size=2.0, sigma=1.0, sigma_known=True, target_power=0.9)``
     """,
     category="experiments",
 )
@@ -241,6 +261,8 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             random_effects=spec.random_effects,
             alias_terms=spec.alias_terms,
             max_alias_order=spec.max_alias_order,
+            sigma_known=spec.sigma_known,
+            target_power=spec.target_power,
         )
         return clean(_without_large_matrices(result))
     except _TOOL_EXPECTED_EXCEPTIONS as e:
