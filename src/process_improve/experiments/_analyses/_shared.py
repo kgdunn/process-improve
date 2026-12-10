@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -40,19 +41,28 @@ def _run_weights(ols_result: RegressionResultsWrapper) -> np.ndarray:
     return np.asarray(ols_result.model.weights, dtype=float)
 
 
+#: A leverage this close to 1 is 1 but for rounding. A leverage that is only near 1 (0.999) is kept:
+#: the t distribution holds for it exactly.
+_LEVERAGE_OF_ONE = 1e-10
+
+
 def _press(ols_result: RegressionResultsWrapper) -> float:
     """Return the prediction sum of squares: each run's residual when the fit leaves it out, squared and summed.
 
     A weighted fit's residuals are weighted, each by the square root of its run's weight, which is
     ordinary least squares on the whitened runs (statsmodels gives the influence of that fit only).
+    Not a number when a run has a leverage of 1: the fit without it cannot predict it.
     """
     fit = ols_result
     if fit_weights(ols_result) is not None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the rank warning was already given for the fit
             fit = sm.OLS(ols_result.model.wendog, ols_result.model.wexog).fit()
-    with np.errstate(divide="ignore", invalid="ignore"):  # a run the fit reproduces has a leverage of 1
-        return float(np.sum(fit.get_influence().resid_press ** 2))
+    influence = fit.get_influence()
+    # Such a run's left-out residual is 0 over 0, which rounding can turn into any number.
+    if (1 - influence.hat_matrix_diag < _LEVERAGE_OF_ONE).any():
+        return float("nan")
+    return float(np.sum(influence.resid_press**2))
 
 
 def _weighted_mean(ols_result: RegressionResultsWrapper) -> float:
@@ -60,13 +70,33 @@ def _weighted_mean(ols_result: RegressionResultsWrapper) -> float:
     return float(np.average(np.asarray(ols_result.model.endog, dtype=float), weights=_run_weights(ols_result)))
 
 
-def _compute_pred_r_squared(ols_result: RegressionResultsWrapper) -> float:
-    """Predicted R² from PRESS residuals, over the total sum of squares about the mean; weighted, if the fit is."""
+def _press_and_deviation(ols_result: RegressionResultsWrapper) -> dict[str, float | None]:
+    """Return PRESS, the predicted R² from it and the residual standard deviation (#1679).
+
+    The predicted R² is over the total sum of squares about the mean; weighted, if the fit is.
+    """
+    press = _press(ols_result)
     y = np.asarray(ols_result.model.endog, dtype=float)
     ss_total = float(np.sum(_run_weights(ols_result) * (y - _weighted_mean(ols_result)) ** 2))
-    if ss_total == 0:
-        return 0.0
-    return 1.0 - _press(ols_result) / ss_total
+    return {
+        "r_squared_pred": 1.0 - press / ss_total if ss_total != 0 else 0.0,
+        "std_dev_residual": float(np.sqrt(ols_result.mse_resid)) if ols_result.df_resid > 0 else None,
+        "press": press if np.isfinite(press) else None,
+    }
+
+
+def with_percent_of_total(rows: list[dict[str, Any]], ols_result: RegressionResultsWrapper) -> list[dict[str, Any]]:
+    """Add to each ANOVA row its sum of squares as a percent of the total, as reports print it (#1679).
+
+    The total is on the basis of ``r_squared``: about the mean, or about zero for a model whose terms do
+    not span a constant. Sequential (type I) rows and the residual add to 100; adjusted rows need not.
+    """
+    total = float(ols_result.ess) + float(ols_result.ssr)
+
+    def percent(sum_sq: float | None) -> float | None:
+        return 100.0 * sum_sq / total if total > 0 and sum_sq is not None and np.isfinite(sum_sq) else None
+
+    return [{**row, "percent_of_total": percent(row["sum_sq"])} for row in rows]
 
 
 def _sums_of_squares(ols_result: RegressionResultsWrapper) -> dict[str, float | None]:
@@ -133,8 +163,9 @@ def _no_intercept_note(ols_result: RegressionResultsWrapper) -> str | None:
         return None
     return (
         "The model has no intercept term, so its rows do not add up to a model sum of squares: each is adjusted for "
-        "the other terms. model_summary gives the model's sum of squares about zero, ss_model_uncorrected, beside "
-        "ss_total_uncorrected, and on the basis of r_squared, ss_model."
+        "the other terms, and a row's percent_of_total can be above 100. model_summary gives the model's sum of "
+        "squares about zero, ss_model_uncorrected, beside ss_total_uncorrected, and on the basis of r_squared, "
+        "ss_model."
     )
 
 

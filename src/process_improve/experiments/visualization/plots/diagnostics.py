@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy import stats
 
+from process_improve.experiments._analyses._shared import _LEVERAGE_OF_ONE
 from process_improve.experiments._analyses.diagnostics import run_order_positions
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
@@ -83,10 +84,6 @@ def _studentized(plot: BasePlot) -> tuple[np.ndarray, dict[str, float]] | None:
 
 
 _NOT_STUDENTIZED = "needs a fit with two or more residual degrees of freedom"
-
-#: A leverage this close to 1 is 1 but for rounding. A leverage that is only near 1 (0.999) is kept:
-#: the t distribution holds for it exactly.
-_LEVERAGE_OF_ONE = 1e-10
 
 
 def _studentized_chart(

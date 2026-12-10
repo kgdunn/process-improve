@@ -35,8 +35,8 @@ from process_improve._warnings import user_stacklevel
 # keep working unchanged.
 from process_improve.experiments._analyses._shared import (
     _compute_adequate_precision,
-    _compute_pred_r_squared,
     _no_intercept_note,
+    _press_and_deviation,
     _sums_of_squares,
     _without_blocks,
     average_fitted_variance,
@@ -987,7 +987,7 @@ def _effects(fit: _Fit, *, lenth: bool) -> dict[str, Any]:
     if lenth:  # Lenth's method estimates the error from the effects themselves
         result = _run_lenth_method(coded, fit.alpha, blocks=fit.blocks)
     else:
-        result = _run_effects(with_prior_sigma(coded, fit.sigma), blocks=fit.blocks)
+        result = _run_effects(with_prior_sigma(coded, fit.sigma), blocks=fit.blocks, alpha=fit.alpha)
     if coding:
         result["effects_coding"] = coding
     return result
@@ -1310,7 +1310,9 @@ def analyze_experiment(  # noqa: PLR0913
         ``"lenth_method"``, ``"confidence_intervals"``, ``"prediction"``,
         ``"confirmation_test"``, ``"split_plot"``, ``"glm"``.
 
-        The ANOVA uses Type II sums of squares (reported as ``anova_type``). The ANOVA
+        The ANOVA uses Type II sums of squares (reported as ``anova_type``). Each row has
+        ``percent_of_total``, its sum of squares as a percent of the total that ``r_squared``
+        uses; with correlated terms the rows need not add to 100. The ANOVA
         and significance test each term at the center of the design: they are computed
         with the numeric factors coded to -1/+1, so they do not depend on the factors'
         units. On the factors as given, a main effect alongside its interaction or square
@@ -1330,7 +1332,10 @@ def analyze_experiment(  # noqa: PLR0913
         from its first level to its second (sorted); the mapping is reported under
         ``effects_coding``. An effect is the change in response from the lowest to the
         highest value of its model column: twice the coefficient for a main effect or
-        interaction, the coefficient itself for a square such as ``I(A**2)``. A model with
+        interaction, the coefficient itself for a square such as ``I(A**2)``. With residual
+        degrees of freedom or a ``sigma``, the effects have ``effect_std_errors``, and
+        ``effect_limits``: the individual and Bonferroni limits at ``significance_level`` for a chart
+        of effects, and the degrees of freedom they use. A model with
         an ``I()`` term that is not a product of whole powers of the factors has no coded
         scale, so its effects and Lenth's method raise ``ValueError`` unless its numeric
         factors are already coded. Lenth's method takes the effects as separate estimates
@@ -1626,7 +1631,12 @@ def analyze_experiment(  # noqa: PLR0913
           not: the units are too unequal, and the fit is unreliable.
         - ``df_model`` - model degrees of freedom.
         - ``df_residual`` - residual degrees of freedom.
-        - ``mse_residual`` - mean squared error of the residuals.
+        - ``mse_residual`` - mean squared error of the residuals; ``std_dev_residual`` - its
+          square root, the residual standard deviation (``None`` with no residual degrees of
+          freedom).
+        - ``press`` - the prediction sum of squares: each run's residual when the fit leaves
+          it out, squared and summed, from which ``r_squared_pred`` is computed (``None`` when
+          a run has a leverage of 1).
         - ``prior_sigma`` - the ``sigma`` given, when one is: the standard errors,
           ``adequate_precision`` and ``average_fitted_variance`` use it, not the square root of
           ``mse_residual``.
@@ -2081,6 +2091,7 @@ def _model_summary(
     """Fit statistics of the fitted model."""
     with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no residual degrees of freedom
         r_squared_adj = float(ols_result.rsquared_adj)
+    press = _press_and_deviation(ols_result)
     return {
         # Report the formula under the caller's response name, not the fitted alias.
         "formula": f"{reported_response} ~{formula.split('~', 1)[1]}",
@@ -2088,12 +2099,13 @@ def _model_summary(
         **transform_info,
         "r_squared": float(ols_result.rsquared),
         "r_squared_adj": r_squared_adj,
-        "r_squared_pred": _compute_pred_r_squared(ols_result),
+        "r_squared_pred": press.pop("r_squared_pred"),
         "adequate_precision": _compute_adequate_precision(ols_result),
         "n_obs": int(ols_result.nobs),
         "df_model": int(ols_result.df_model),
         "df_residual": int(ols_result.df_resid),
         "mse_residual": float(ols_result.mse_resid),
+        **press,
         **_sums_of_squares(ols_result),
         **_fit_criteria(ols_result),
     }
