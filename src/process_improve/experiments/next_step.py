@@ -34,7 +34,13 @@ The decision is deterministic and follows the evidence in this order:
    and runs are chosen for the full quadratic model in all of them.
 7. The best settings sit at an **edge of a range** and the goal improves past it by more than
    twice the noise: when the ranges may move, run the path of steepest ascent beyond it.
-8. Otherwise, **confirm** at the predicted optimum.
+8. A **lack of fit that remains** in the full quadratic model in every factor with some
+   evidence of an effect, though the runs fit it: no polynomial this function fits describes
+   the response. The next runs are where a Gaussian process of every run expects the most
+   improvement on the best so far, inside the ranges
+   (:func:`~process_improve.experiments.suggest_next_runs`). Once it expects less than 1% of
+   the range of the results more, the study **stops** at the run it rates best.
+9. Otherwise, **confirm** at the predicted optimum.
 
 How the terms are judged matters as much as the rules. Each term is tested in the largest
 standard model the runs estimate with two degrees of freedom for error (one column per chain of
@@ -78,6 +84,7 @@ from process_improve.experiments._analyses.lenth import independent_null
 from process_improve.experiments._analyses.model_selection import _proposed_terms
 from process_improve.experiments._analyses.prediction import _mean_tests
 from process_improve.experiments.augment import augment_design
+from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
 from process_improve.experiments.factor import Factor, FactorType
 from process_improve.experiments.optimization import _extract_b_and_B
 from process_improve.experiments.true_process import _canonical
@@ -92,6 +99,7 @@ ACTIONS = (
     "de_alias",
     "augment_to_rsm",
     "add_runs_for_model",
+    "add_runs_by_expected_improvement",
     "move_region",
     "investigate",
 )
@@ -1811,10 +1819,13 @@ def _decide(ctx: _Context) -> _Step:
         return _add_center_points(ctx) or _replicate(ctx)
     if not ctx.model.signal:
         return _nothing_stands_out(ctx)
-    step = _de_alias(ctx) or _curvature_step(ctx) or _lack_of_fit_step(ctx)
+    step = _de_alias(ctx) or _curvature_step(ctx) or _lack_of_fit_step(ctx) or _move_region(ctx)
     if step is not None:
         return step
-    step = _move_region(ctx) or _confirm(ctx)
+    step, not_used = _expected_improvement_step(ctx)
+    if step is not None:
+        return step
+    step = _confirm(ctx)
     if ctx.lack_of_fit.get("significant"):
         step.reasons.append(
             f"The lack-of-fit test is significant (p = {_g(ctx.lack_of_fit['p_value'])}), though the runs fit the full "
@@ -1822,6 +1833,8 @@ def _decide(ctx: _Context) -> _Step:
             "region, or the repeats agree more closely than the noise usually allows. Runs at the optimum test it "
             "where it matters; look for an outlying run if they miss."
         )
+        if not_used:
+            step.reasons.append(not_used)
     if _blocks_hold_the_centre_runs(ctx.study, ctx.design):
         step.reasons.append(
             "The center runs share no block with a corner run, so they differ from the corners by the shift between "
@@ -1867,6 +1880,136 @@ def _lack_of_fit_step(ctx: _Context) -> _Step | None:
         *step.reasons,
     ]
     return step
+
+
+#: Runs proposed where a Gaussian process of every run expects the most improvement, made before any result is read.
+_EXPECTED_IMPROVEMENT_RUNS = 3
+
+#: Below this expected improvement, as a fraction of the range of the results, a Gaussian process expects little
+#: more to gain. The range, not the best result as Jones, Schonlau and Welch (1998) take it, so that a constant added
+#: to the response changes nothing.
+_LITTLE_TO_GAIN = 0.01
+
+
+def _quadratic_misses(ctx: _Context) -> bool:
+    """Say whether the full quadratic model in every factor with some evidence of an effect misses the repeats.
+
+    The model the decision read can miss them because it left terms out (``model_terms`` given,
+    or a square judged inactive); the full quadratic then still describes the response, and no
+    other kind of model is called for. A study of categorical factors alone has no quadratic.
+    """
+    study = ctx.study
+    evidence = {
+        f for t, p in ctx.model.judged.items() if t != _CURVATURE and p < _SOME_EVIDENCE for f in _term_factors(t)
+    }
+    chosen = [j for j, name in enumerate(study.names) if j in ctx.active_factors or name in evidence]
+    if not any(study.numeric[j] for j in chosen):
+        return False
+    terms = _rhs_terms([study.names[j] for j in chosen], [study.numeric[j] for j in chosen], "quadratic")
+    fit = _ols(study.data, terms)
+    test = _run_lack_of_fit(fit, study.data, "y", _repeats(study), ctx.alpha)["lack_of_fit"]
+    return bool(test.get("significant"))
+
+
+def _best_so_far(study: _Study, model: _Model) -> pd.DataFrame:
+    """Return every run in the factors' own units, its result as it would have been in the latest block."""
+    coded = study.data[study.names].to_numpy(dtype=float)
+    runs = pd.DataFrame([study.actual(row) for row in coded])
+    y = study.data["y"].to_numpy(dtype=float)
+    # Block j's contrast is 1 in block j and -1 in the latest, so a run's shift from the latest block is its
+    # contrasts plus 1, times their coefficients.
+    for column in _nuisance(study.data):
+        y = y - float(model.fit.params[column]) * (study.data[column].to_numpy(dtype=float) + 1)
+    return runs.assign(**{study.response: y})
+
+
+def _expected_improvement_step(ctx: _Context) -> tuple[_Step | None, str]:
+    """Return runs where a Gaussian process of every run expects the most improvement, when no quadratic fits.
+
+    Reached when the full quadratic model in every factor with some evidence of an effect misses
+    the repeats (:func:`_quadratic_misses`), though the runs fit it: no polynomial this function
+    fits describes the response, which is the case
+    :func:`~process_improve.experiments.suggest_next_runs` is for. Once it expects less than
+    :data:`_LITTLE_TO_GAIN` of the range of the results, the study stops at the run it rates best,
+    since the polynomial's optimum is no better guide. Returns no step when the quadratic fits or
+    the Gaussian process cannot be used; the text then says why, for the step that follows.
+    """
+    if not ctx.lack_of_fit.get("significant") or not _quadratic_misses(ctx):
+        return None, ""
+    study = ctx.study
+    names = [f.name for f in study.factors]
+    runs = _best_so_far(study, ctx.model)
+    target = ctx.target if ctx.goal == "target" else None
+    try:
+        found = suggest_next_runs(
+            study.factors,
+            runs,
+            study.response,
+            goal=ctx.goal,
+            target=target,
+            n_runs=_EXPECTED_IMPROVEMENT_RUNS,
+            random_state=ctx.seed,
+        )
+    except ValueError as error:  # a factor that never varied, say: the polynomial route goes on
+        return None, f"A Gaussian process of every run was not used: {error}"
+    gain = float(found.runs["expected_improvement"].iloc[0])
+    spread = float(np.ptp(runs[study.response].to_numpy(dtype=float)))
+    misses = (
+        f"The model does not fit the repeats (lack of fit p = {_g(ctx.lack_of_fit['p_value'])}), and neither does "
+        "the full quadratic model in every factor with some evidence of an effect: no polynomial model describes "
+        "the response over these ranges."
+    )
+    if gain < _LITTLE_TO_GAIN * spread:
+        return _best_run_step(ctx, found, runs[names], gain, spread, misses), ""
+    best = (
+        f"come closer to the target than the best so far ({_g(found.best)}) by {_g(gain)}"
+        if target is not None
+        else f"improve on the best so far ({_g(found.best)}) by {_g(gain)}"
+    )
+    new = _code(study.factors, found.runs.assign(**{study.response: 0.0}), study.response)[study.names]
+    return (
+        _Step(
+            "add_runs_by_expected_improvement",
+            f"Add {len(new)} runs where a Gaussian process of every run expects the most improvement.",
+            [
+                misses,
+                (
+                    f"A Gaussian process, which takes no shape for the response, expects the first run to {best}, "
+                    f"{100 * gain / spread:.2g}% of the range of the results. Each run goes where the response "
+                    "looks best or where little is known, inside the ranges."
+                ),
+            ],
+            new.to_numpy(dtype=float),
+            "Append the runs to the others and call recommend_next_step again: while no polynomial fits, each round "
+            "adds runs this way, until the Gaussian process expects less than 1% of the range of the results more "
+            "and the study stops at the best run. suggest_next_runs proposes such runs directly.",
+        ),
+        "",
+    )
+
+
+def _best_run_step(
+    ctx: _Context, found: SuggestedRuns, made: pd.DataFrame, gain: float, spread: float, misses: str
+) -> _Step:
+    """Stop at the run a Gaussian process rates best, once it expects little more to gain."""
+    predicted = found.fit.predict(made)["predicted"].to_numpy(dtype=float)
+    distance = {"maximize": -predicted, "minimize": predicted}.get(ctx.goal, np.abs(predicted - (ctx.target or 0.0)))
+    i = int(np.argmin(distance))
+    settings = ", ".join(f"{name} = {_g(v) if isinstance(v, float) else v}" for name, v in made.iloc[i].items())
+    return _Step(
+        "stop",
+        "Stop: no polynomial fits the response, and a Gaussian process of every run expects little more to gain.",
+        [
+            misses,
+            (
+                f"A Gaussian process of every run expects at most {_g(gain)} more, {100 * gain / spread:.2g}% of the "
+                f"range of the results. It rates best the run at {settings}, where it predicts {_g(predicted[i])}."
+            ),
+        ],
+        np.zeros((0, ctx.k)),
+        f"Use the settings of the best run so far: {settings}. Run them a few more times in production to see the "
+        "process hold there.",
+    )
 
 
 def _interaction_runs(ctx: _Context) -> _Step | None:
@@ -2098,8 +2241,11 @@ def _check_choices(factors: list[Factor], runs: pd.DataFrame, choices: _Choices,
     _check_factors(factors)
     if choices.goal not in ("maximize", "minimize", "target"):
         raise ValueError(f"goal must be 'maximize', 'minimize' or 'target', not {choices.goal!r}.")
-    if choices.goal == "target" and choices.target is None:
-        raise ValueError("A target goal needs its target.")
+    if choices.goal == "target":
+        if choices.target is None:
+            raise ValueError("A target goal needs its target.")
+        if not math.isfinite(choices.target):
+            raise ValueError(f"The target must be a finite number, not {choices.target!r}.")
     if choices.n_confirmation_runs < 1:
         raise ValueError(f"n_confirmation_runs must be at least 1, not {choices.n_confirmation_runs}.")
     unknown = sorted(set(choices.history) - set(ACTIONS))

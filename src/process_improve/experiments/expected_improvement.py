@@ -156,9 +156,10 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     Raises
     ------
     ValueError
-        If no factor is given, the goal is not one of :data:`GOALS` or a target goal has no
-        finite ``target`` (or another goal has one), a factor or the
-        response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
+        If no factor is given, a factor takes the name of an output column (``predicted``,
+        ``std_error``, ``expected_improvement`` or ``within_limits``), the goal is not one of
+        :data:`GOALS` or a target goal has no finite ``target`` (or another goal has one), a factor
+        or the response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
         a mapping, names the response, a factor, an output column or no column of ``runs``, names a
         column with a missing value or one value throughout, or gives a limit that is not a pair of
         numbers with the low below the high, or a model cannot be fitted (see
@@ -261,6 +262,10 @@ def _check(
         raise ValueError(msg)
     if (goal == "target") != (target is not None) or (target is not None and not np.isfinite(target)):
         msg = f"goal={goal!r} with target={target!r}: give a finite target with goal='target', and none otherwise."
+        raise ValueError(msg)
+    taken = [f.name for f in factors if f.name in _OUTPUTS]
+    if taken:
+        msg = f"A factor may not be named {taken[0]!r}: the proposed runs give that column to the model's output."
         raise ValueError(msg)
     missing = [name for name in [*(f.name for f in factors), response] if name not in runs.columns]
     if missing:
