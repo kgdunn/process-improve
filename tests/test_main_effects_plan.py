@@ -13,6 +13,7 @@ proves that by listing every candidate column.
 from __future__ import annotations
 
 import itertools
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -27,6 +28,7 @@ from process_improve.experiments.designs_main_effects import (
     _interchanged,
     _j2_excess,
     _least_cost,
+    _least_sum,
     least_chi_square,
     least_runs,
     main_effects_plan,
@@ -196,6 +198,22 @@ def test_the_least_chi_square_is_that_of_counts_as_equal_as_can_be(n):
     assert least_chi_square(n, n_levels) == pytest.approx(by_pairs, abs=1e-12)
 
 
+@pytest.mark.parametrize("sizes", [[1], [4], [3, 3], [2, 5], [1, 2, 7], [6, 6, 6, 1], [5, 4, 3, 2, 1, 9, 7]])
+def test_the_least_sum_is_that_of_adding_one_unit_at_a_time(sizes):
+    """The units are added where each adds least, from none: the sum the library finds from its start near the end."""
+    for at in [*range(40), 97, 1000, 4321]:
+        counts = [0] * len(sizes)
+        for _ in range(at):
+            v = min(range(len(sizes)), key=lambda v: Fraction(2 * counts[v] + 1, sizes[v]))
+            counts[v] += 1
+        assert _least_sum(at, np.array(sizes)) == sum(Fraction(x * x, s) for x, s in zip(counts, sizes, strict=True))
+
+
+def test_the_least_chi_square_of_a_million_runs_is_found_at_once():
+    """Two columns of 2 and 3 levels in a million runs: the value found when the units were added one at a time."""
+    assert least_chi_square(10**6, [2, 3]) == pytest.approx(6.000006000006e-06, rel=1e-12)
+
+
 def test_no_two_columns_of_six_runs_go_under_the_least_chi_square():
     """Every pair of a balanced 3-level and a balanced 2-level column, and of two 2-level columns, in 6 runs."""
     threes = set(itertools.permutations([0, 0, 1, 1, 2, 2]))
@@ -213,12 +231,15 @@ def test_the_agreement_of_a_column():
 
 
 @pytest.mark.parametrize(
-    ("n", "others", "count"), [(12, [3, 2, 2], 2), (10, [3, 4, 2], 3), (11, [2, 3], 4)], ids=["balanced", "10", "11"]
+    ("n", "others", "count"),
+    [(12, [3, 2, 2], 2), (12, [5, 2], 3), (10, [3, 4, 2], 3), (11, [2, 3], 4)],
+    ids=["balanced", "balanced beside unequal", "10", "11"],
 )
 def test_an_interchange_lowers_the_cost_and_none_is_left(n, others, count):
     """The cost from its definition; no interchange of two runs lowers it at the end; J2 falls with it.
 
-    In 10 and 11 runs the columns use their levels unequally, so the weights differ from level to level.
+    In 10 and 11 runs the columns use their levels unequally, so the weights differ from level to level. A
+    column that uses its levels equally takes a shorter sum, here beside a column that does not.
     """
     rng = np.random.default_rng(3)
     levels = random_balanced(n, others, rng)
