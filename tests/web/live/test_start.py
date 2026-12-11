@@ -1,4 +1,10 @@
-"""What the page starts without: statsmodels and scikit-learn, which a model is fitted with.
+"""How the page starts: what it tells the site of the start, and what it starts without.
+
+The site times a start from its log, which holds no line for what the browser has kept, nor for Pyodide, which
+another site sends. So the page's worker asks the site for one small file as the start reaches each of two steps
+(``deploy/factorial/usage.py`` reads the two lines). Only the page's own worker, under Pyodide, asks.
+
+What the page starts without is statsmodels and scikit-learn, which a model is fitted with.
 
 Python is ready as soon as a design can be made. The worker then fetches the two in the background, and a fit
 that comes sooner waits for that same install. Here statsmodels cannot be had at first, which shows what no
@@ -11,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-from tests.web._browser import Console
+from tests.web._browser import BOOT_TIMEOUT, Console
 from tests.web._support import FACTORS
 from tests.web.e2e._page import (
     candidates_done,
@@ -38,6 +44,28 @@ AT_REST = """() => {
   else window.__calmSince ??= performance.now();
   return calm && performance.now() - window.__calmSince > 1000;
 }"""
+
+
+#: What the report times a start by, of all the app's worker asks the site for: its reading of runtime.json, the
+#: small file at each of its two steps, and the wheel a browser that has not kept it downloads between them.
+TIMED_BY = re.compile(r"runtime\.json|start\.txt.*|wheels/\w+/process_improve-[^/]+\.whl")
+
+
+def test_a_start_tells_the_site_the_two_steps_it_reached_and_nothing_else(own_context, app_url):
+    """The report reads these lines by their order, their address and the Referer that names the app's worker."""
+    asked = []
+    own_context.on("request", asked.append)
+    page = own_context.new_page()
+    with own_context.expect_event("request", lambda request: "start.txt?ready" in request.url, timeout=BOOT_TIMEOUT):
+        page.goto(app_url)
+    started(page)
+    worker = f"{app_url}worker.js"
+    from_the_worker = [r for r in asked if r.url.startswith(app_url) and r.header_value("referer") == worker]
+    seen = [name for r in from_the_worker if TIMED_BY.fullmatch(name := r.url.removeprefix(app_url))]
+    wheel = next(name for name in seen if name.endswith(".whl"))
+    assert seen == ["runtime.json", "start.txt?installing", wheel, "start.txt?ready"]
+    marks = [r for r in from_the_worker if "start.txt" in r.url]
+    assert [(r.method, r.post_data, r.response().status) for r in marks] == [("GET", None, 200)] * 2
 
 
 def test_the_page_is_ready_and_designs_without_what_a_model_is_fitted_with_and_a_fit_fetches_it(own_context, app_url):
