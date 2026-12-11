@@ -113,7 +113,8 @@ studied: what stops the optimizer there is the range of the design, not a limit 
    * - ``"target"``, ``"in_range"``
      - ``low`` and ``high``.
 
-So the sweet spot is where the composite desirability is above zero.
+So the sweet spot is where the composite desirability is above zero, for goals of the default,
+linear shape. A goal of :ref:`smooth shape <smooth-desirability>` is above zero everywhere.
 
 The desirability contour plot: how good, and how fast it falls
 --------------------------------------------------------------
@@ -126,6 +127,91 @@ The desirability contour plot: how good, and how fast it falls
 The same slice, with the composite desirability as filled contours: 0 outside the sweet spot, and
 its highest value at the best settings, where the plot computes what the optimizer reported. Contours
 close together near the diamond mean that a small change in a setting costs much.
+
+.. _smooth-desirability:
+
+A smooth desirability: when no setting meets every limit
+--------------------------------------------------------
+
+A goal scores its response on one of two curves, named by its ``shape``:
+
+- ``"linear"``, the default, is the ramp of Derringer and Suich (1980). It is 0 at or beyond a limit
+  and 1 at the target, or at the limit the response is to reach.
+- ``"smooth"`` is the curve of Harrington (1965). It has no corner, and it comes close to 0 without
+  reaching it, so a response that misses a limit lowers the composite desirability and does not set
+  it to 0.
+
+The two read ``low`` and ``high`` differently. On a smooth curve they are specification limits, at
+which the response is at the edge of acceptable:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 39 39
+
+   * - Goal
+     - Linear
+     - Smooth
+   * - ``"maximize"``
+     - 0 at ``low``, 1 at ``high``
+     - 0.37 at ``low``, 0.99 at ``high``
+   * - ``"minimize"``
+     - 1 at ``low``, 0 at ``high``
+     - 0.99 at ``low``, 0.37 at ``high``
+   * - ``"target"``
+     - 0 at ``low`` and ``high``, 1 at ``target``
+     - 0.37 at ``low`` and ``high``, 1 at ``target``
+
+The 0.37 is ``exp(-1)``, the value of Harrington's curves at a specification limit. A smooth goal
+takes no ``weight``; these keys shape it instead:
+
+- ``desirability_at_low`` and ``desirability_at_high``, for ``"maximize"`` and ``"minimize"``:
+  the desirability at each limit, strictly between 0 and 1, in place of 0.37 and 0.99. The curve is
+  ``exp(-exp(-(b0 + b1 * y)))``, with the two constants set by those two points.
+- ``exponent``, for ``"target"`` (default 2): the curve is ``exp(-abs(z) ** exponent)``, where ``z``
+  is the distance from the target as a fraction of the distance from the target to the limit on that
+  side. A larger exponent keeps the desirability near 1 over more of the range.
+
+The difference shows where the limits cannot all be met. Suppose the strength must be at least 52.5
+and the cost at most 16. No setting of this region gives both, so with linear ramps the composite
+desirability is 0 at every setting. The optimizer then warns that it reports the setting closest to
+the limits, and the result does not say how close that is.
+
+.. code-block:: python
+
+   import warnings
+
+   goals = [
+       {"response": "strength", "goal": "maximize", "low": 52.5, "high": 56.0},
+       {"response": "cost", "goal": "minimize", "low": 14.0, "high": 16.0},
+   ]
+   fitted = [
+       {"response_name": name, "factor_names": factors, "coefficients": fit["coefficients"]}
+       for name, fit in fits.items()
+   ]
+   with warnings.catch_warnings():
+       warnings.simplefilter("ignore", UserWarning)  # "No setting ... the composite desirability is 0"
+       nowhere = optimize_responses(fitted, goals=goals)["desirability"]
+   print(f"{nowhere['composite_desirability']:.2f}")                              # 0.00
+
+   smooth = optimize_responses(
+       fitted, goals=[goal | {"shape": "smooth"} for goal in goals]
+   )["desirability"]
+   print({name: round(value, 1) for name, value in smooth["predicted_responses"].items()})
+   # {'strength': 51.9, 'cost': 16.0}
+   print({name: round(value, 2) for name, value in smooth["individual_desirability"].items()})
+   # {'strength': 0.12, 'cost': 0.34}
+   print(f"{smooth['composite_desirability']:.2f}")                               # 0.20
+
+The smooth goals give the compromise a score: the cost is at its limit (0.34 is close to the 0.37 of
+a limit), and the strength is 0.6 below its limit, which costs more. With the default values at the
+limits, a composite desirability below 0.37 says that at least one limit is missed.
+
+Two things to know about a smooth goal:
+
+- Its best setting is searched for from starting points, so ``proven_optimal`` is False unless the
+  composite desirability reaches 1.
+- The overlay plot still shades where every response is within ``low`` and ``high``. The
+  desirability contour plot is above 0 outside that shading.
 
 Another slice
 -------------
