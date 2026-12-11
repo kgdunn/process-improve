@@ -239,6 +239,10 @@
     {
      "value": 1.0,
      "call": "T1",
+     "key": [
+      "vif",
+      "Temperature"
+     ],
      "data": "D1"
     }
    ]
@@ -263,6 +267,10 @@
     {
      "value": 0.24,
      "call": "T3",
+     "key": [
+      "residual_diagnostics",
+      "durbin_watson"
+     ],
      "data": "D1"
     }
    ]
@@ -275,6 +283,10 @@
     {
      "value": 3.0,
      "call": "T1",
+     "key": [
+      "degrees_of_freedom",
+      "pure_error"
+     ],
      "data": "D1"
     }
    ]
@@ -287,11 +299,19 @@
     {
      "value": -1.6,
      "call": "T4",
+     "key": [
+      "curvature_test",
+      "difference"
+     ],
      "data": "D1"
     },
     {
      "value": 0.0011,
      "call": "T4",
+     "key": [
+      "curvature_test",
+      "p_value"
+     ],
      "data": "D1"
     }
    ]
@@ -304,6 +324,10 @@
     {
      "value": 0.9998,
      "call": "T1",
+     "key": [
+      "power",
+      "Temperature"
+     ],
      "data": "D1"
     }
    ]
@@ -322,6 +346,11 @@
     {
      "value": 0.018,
      "call": "T2",
+     "key": [
+      "anova_table",
+      4,
+      "p_value"
+     ],
      "data": "D1"
     }
    ]
@@ -334,11 +363,20 @@
     {
      "value": 0.081,
      "call": "T3",
+     "key": [
+      "residual_diagnostics",
+      "shapiro_wilk",
+      "p_value"
+     ],
      "data": "D1"
     },
     {
      "value": 0.24,
      "call": "T3",
+     "key": [
+      "residual_diagnostics",
+      "durbin_watson"
+     ],
      "data": "D1"
     }
    ]
@@ -351,6 +389,11 @@
     {
      "value": -1.5,
      "call": "T3",
+     "key": [
+      "residual_diagnostics",
+      "studentized_residuals",
+      5
+     ],
      "data": "D1"
     }
    ]
@@ -368,6 +411,10 @@
    "recomputed": {
     "value": 6.0,
     "call": "T2",
+    "key": [
+     "effects",
+     "Temperature"
+    ],
     "data": "D1"
    },
    "status": "differs",
@@ -385,6 +432,10 @@
    "recomputed": {
     "value": 0.4,
     "call": "T2",
+    "key": [
+     "effects",
+     "Pressure"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -402,6 +453,10 @@
    "recomputed": {
     "value": 4.05,
     "call": "T2",
+    "key": [
+     "effects",
+     "Dwell"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -419,6 +474,10 @@
    "recomputed": {
     "value": 2.9,
     "call": "T2",
+    "key": [
+     "effects",
+     "Temperature:Dwell"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -436,6 +495,10 @@
    "recomputed": {
     "value": 0.945,
     "call": "T2",
+    "key": [
+     "model_summary",
+     "r_squared"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -453,6 +516,10 @@
    "recomputed": {
     "value": 21.6,
     "call": "T4",
+    "key": [
+     "curvature_test",
+     "center_point_mean"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -470,6 +537,10 @@
    "recomputed": {
     "value": 20.0,
     "call": "T4",
+    "key": [
+     "curvature_test",
+     "factorial_point_mean"
+    ],
     "data": "D1"
    },
    "status": "reproduced",

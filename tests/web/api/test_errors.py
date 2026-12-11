@@ -1582,6 +1582,21 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda ex: {**ex["held"], "responses": [*ex["simulated"]["responses"][:4], *[None] * 11]},
         "A model of every run needs at least 6 runs with a result here; this study has 4.",
     ),
+    "suggested runs: too few results for a response held in its window": (
+        "api_suggest_runs",
+        _balanced(costs=[20.0, 21.0, 22.0, 23.0, *[None] * 11], windows={"Cost": [None, 21]}),
+        "A model of every run needs at least 6 runs with a result for Yield and Cost; this study has 4.",
+    ),
+    "suggested runs: a window of one value": (
+        "api_suggest_runs",
+        _balanced(windows={"Cost": [21, 21]}),
+        "The window of Cost is one value: widen it in [Learn] to hold runs inside it.",
+    ),
+    "suggested runs: a response held in its window with one result in every run": (
+        "api_suggest_runs",
+        _balanced(costs=[20.0] * 15, windows={"Cost": [None, 21]}),
+        "The results of Cost are all the same, so no model can hold it inside a window.",
+    ),
     "given: no runs": (
         "api_make_design",
         _make(design_type="given", runs=[]),
@@ -1686,6 +1701,16 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_add_runs",
         lambda _: {**HALF_FRACTION, "kind": "foldover"},
         "The runs of a fold-over would fall outside your limits on the settings.",
+    ),
+    "add runs: every run failed": (
+        "api_add_runs",
+        lambda ex: {
+            **ex["held"],
+            "kind": "optimal",
+            "columns": [*ex["held"]["columns"], "Confirmation run"],
+            "rows": [[*row, "failed"] for row in ex["held"]["rows"]],
+        },
+        "Every run of the design failed, so no runs can be chosen from them.",
     ),
     "add runs: none called for": (
         "api_add_runs",

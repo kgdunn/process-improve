@@ -35,7 +35,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 #: The questions every review answers, in this order. One Check per id, always.
 CHECKS = {
@@ -117,10 +117,15 @@ class Stated(Part):
 
 
 class Computed(Part):
-    """A value a tool returned. ``call`` is the id of that call in the trace."""
+    """A value a tool returned. ``call`` is the id of that call in the trace.
+
+    ``key`` is where in that call's output the value is: the keys and list positions from the top, as
+    ``["effects", "Temperature"]``. A number the output holds at more than one place needs it.
+    """
 
     value: float | Name
     call: Id
+    key: list[Name | StrictInt] | None = Field(default=None, min_length=1, max_length=12)
     data: Id | None = None  # id of the Dataset it was computed from
 
 
@@ -252,6 +257,8 @@ RATINGS = {  # derived from the findings, never written by the reviewer
     ),
     None: ("The conclusions hold", "No conclusions to check yet; the design is sound"),
 }
+#: The headline when no check applies and no number is checked: the document holds no experiment to hold or not.
+NO_EXPERIMENT = "No designed experiment to review"
 STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
     "mean": statistics.fmean,
     "sum": math.fsum,
@@ -263,6 +270,8 @@ STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
 
 def rating(review: Review) -> str:
     """Return the one-line verdict: it is set by the most serious finding, and worded for what the document is."""
+    if not review.claims and all(check.status == "not_applicable" for check in review.checks):
+        return NO_EXPERIMENT
     worst = min((f.severity for f in review.findings), key=list(RATINGS).index, default=None)
     return RATINGS[worst][review.reading.state != "analysis_done"]
 
@@ -294,17 +303,6 @@ def _texts(node: object) -> list[str]:
     return [x for item in node for x in _texts(item)] if isinstance(node, list) else []
 
 
-def _numbers(node: object) -> list[float]:
-    """Return every number anywhere in a tool's output."""
-    if isinstance(node, bool):
-        return []
-    if isinstance(node, int | float):
-        return [float(node)]
-    if isinstance(node, dict):
-        node = list(node.values())
-    return [x for item in node for x in _numbers(item)] if isinstance(node, list) else []
-
-
 def anchor_problems(dataset: Dataset) -> list[str]:
     """Return each number the document prints that the table as read does not give: the table was misread."""
     problems = []
@@ -323,11 +321,49 @@ def anchor_problems(dataset: Dataset) -> list[str]:
     return problems
 
 
-def _given(value: float | str, output: object) -> bool:
-    """Return whether a call's output holds ``value``: a number as rounded, a text word for word."""
-    if isinstance(value, str):
-        return value in _texts(output)
-    return any(same(x, value) for x in _numbers(output))
+def places(value: float, output: object, key: tuple = ()) -> list[list]:
+    """Return the key of each number in a call's output that is ``value``, as rounded, in the order of the output."""
+    if isinstance(output, dict | list):
+        items = output.items() if isinstance(output, dict) else enumerate(output)
+        return [found for k, inner in items for found in places(value, inner, (*key, k))]
+    if isinstance(output, bool) or not isinstance(output, int | float):
+        return []
+    return [list(key)] if same(output, value) else []
+
+
+def _key_problem(item: Computed, output: object) -> str | None:
+    """Return why a call's output does not hold a computed value at its key, or None when it does."""
+    found = output
+    for k in item.key or []:
+        inner = found.get(k) if isinstance(found, dict) and isinstance(k, str) else None
+        if isinstance(found, list) and isinstance(k, int) and 0 <= k < len(found):
+            inner = found[k]
+        if inner is None:
+            return f"nothing is at {json.dumps(item.key)} in the output of {item.call}"
+        found = inner
+    # A number goes through `places`, as without a key, so a true, false or infinity never matches it.
+    if found == item.value if isinstance(item.value, str) else places(item.value, found) == [[]]:
+        return None
+    shown = f"{found:.6g}" if isinstance(found, float) else json.dumps(found)[:60]
+    value = json.dumps(item.value) if isinstance(item.value, str) else item.value
+    return f"{value} is not in the output of {item.call} at {json.dumps(item.key)}, which holds {shown}"
+
+
+def _value_problem(item: Computed, output: object) -> str | None:
+    """Return why a call's output does not give a computed value, or None when it does.
+
+    With a ``key``, the value must be there. Without one, a number must be at one place only: the value 1 can be
+    a variance inflation, a degree of freedom and a correlation of the same call, and the review means one of them.
+    """
+    if item.key is not None:
+        return _key_problem(item, output)
+    if isinstance(item.value, str):
+        return None if item.value in _texts(output) else f"{item.value} is not in the output of {item.call}"
+    at = places(item.value, output)
+    if len(at) > 1:
+        shown = ", ".join(json.dumps(k) for k in at[:4]) + (", ..." if len(at) > 4 else "")
+        return f"{item.value} is at {len(at)} places in the output of {item.call} ({shown}): give its key"
+    return None if at else f"{item.value} is not in the output of {item.call}"
 
 
 def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
@@ -339,8 +375,8 @@ def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     for where, item in computed:
         if item.call not in trace:
             problems.append(f"{where}: no tool call {item.call} in the trace")
-        elif not _given(item.value, trace[item.call]["output"]):
-            problems.append(f"{where}: {item.value} is not in the output of {item.call}")
+        elif problem := _value_problem(item, trace[item.call]["output"]):
+            problems.append(f"{where}: {problem}")
         if item.data and item.data not in datasets:
             problems.append(f"{where}: no dataset {item.data}")
     return problems

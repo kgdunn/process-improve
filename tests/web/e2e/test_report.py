@@ -122,7 +122,16 @@ def test_the_worked_example_s_report_holds_the_study_and_what_learn_makes_of_it(
     assert learn.locator("details.diagnostics[open] tbody tr").count() == 15, "each run, opened for paper"
     assert learn.locator(".equation").text_content() == page.text_content("#analysis .equation")
     coefficients = learn.locator("table").first.locator("thead th").all_text_contents()
-    assert coefficients == ["Term", "95% low", "Coefficient", "95% high", "Std. error", "p-value", "True value"]
+    assert coefficients == [
+        "Term",
+        "95% low",
+        "Coefficient",
+        "95% high",
+        "Std. error",
+        "p-value",
+        "Verdict",
+        "True value",
+    ]
     assert learn.locator("table").first.locator("tbody td.strong").count() == 10, (
         "each estimate stands out on paper too"
     )

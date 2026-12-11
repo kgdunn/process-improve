@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
@@ -31,6 +31,8 @@ MAX_TOOL_PARAMETER_VALUES = 256
 
 #: The most runs a tool call reads: the fixed runs of a design, or the runs of a fit.
 MAX_TOOL_RUNS = 500
+#: The most constraints between the factors a design tool call takes.
+MAX_TOOL_CONSTRAINTS = 10
 
 _MODEL = (
     "The mean of the response, an expression in the factors' and parameters' names with numbers, + - * / ** and "
@@ -107,6 +109,16 @@ class NonlinearDesignInput(BaseModel):
         ),
     )
     random_state: int = Field(42, ge=0, description="Seed of the search's starts and the run order.")
+    constraints: list[Annotated[str, Field(min_length=1, max_length=MAX_EXPRESSION_LENGTH)]] | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_TOOL_CONSTRAINTS,
+        description=(
+            f"At most {MAX_TOOL_CONSTRAINTS} inequalities between the factors, in their own units, that every "
+            "chosen run keeps to: ['temperature + 20 * time <= 400']. The model must be defined over the whole "
+            "of the factors' ranges all the same."
+        ),
+    )
 
     @model_validator(mode="after")
     def _one_prior(self) -> NonlinearDesignInput:
@@ -144,6 +156,8 @@ class NonlinearDesignInput(BaseModel):
                 parameter_priors={"v_max": 2.0, "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": 0.5}},
                 n_runs=6)``
 
+    # "Runs of a rate law in temperature and time, where temperature + 20 x time may not exceed 400"
+        -> ``nonlinear_design(..., constraints=["temperature + 20 * time <= 400"])``
     # "Add four runs to these, after fitting them"
         -> ``fit_nonlinear(...)``, then ``nonlinear_design(..., parameter_values=<its parameter_values>,
                 fixed_runs=<the runs>, n_runs=4)``
@@ -171,6 +185,7 @@ def nonlinear_design_tool(spec: NonlinearDesignInput) -> dict[str, Any]:
             response=spec.response,
             fixed_runs=None if spec.fixed_runs is None else pd.DataFrame(spec.fixed_runs, dtype=object),
             random_state=spec.random_state,
+            constraints=spec.constraints,
         )
         return clean(
             found

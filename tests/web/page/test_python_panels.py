@@ -2128,7 +2128,10 @@ def test_the_effects_view_s_code_draws_each_effect_over_its_range_and_the_change
     held = held_of(api.ok("api_make_design", demo["design"]))
     responses = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 1})["responses"]
     analysis = api.ok("api_analyze_runs", {**held, "responses": responses})
-    figure = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "effects", held["spec"], {"change": 2})
+    own_figure = ("ownFigureCode", ["effects", "A figure", held["spec"], {"change": 2}])
+    steps = (*steps_of(held, responses, analysis), own_figure)
+    ran = drawn_by(monkeypatch, panel(node, *steps))
+    figure = ran["figure"]
     bars = figure.data[0]
     span = lambda c: 1 if c["term"].startswith("I(") else 2  # noqa: E731 - a square from the center to an end
     shown = sorted(
@@ -2145,6 +2148,37 @@ def test_the_effects_view_s_code_draws_each_effect_over_its_range_and_the_change
     (band,) = figure.layout.shapes
     assert (band.x0, band.x1) == (-2, 2), "the change worth finding, either side of no change"
     assert figure.layout.xaxis.title.text == "Change in Yield [%] over the range"
+    said = {"matters": "Matters", "too_small": "Too small to matter", "cannot_tell": "Cannot tell yet"}
+    assert ran["verdicts"] == {c["term"]: said[c["verdict"]] for c in shown}, "each effect's verdict, as the page's"
+
+
+@pytest.mark.parametrize(
+    ("spec", "model"),
+    [
+        (
+            {
+                "design_type": "full_factorial",
+                "factors": [*FACTORS[:2], {"name": "S", "type": "categorical", "levels": ["a", "b", "c"], "units": ""}],
+                "n_blocks": 2,
+            },
+            "interactions",
+        ),
+        ({"design_type": "full_factorial", "factors": FACTORS[:2], "n_center_points": 0}, "interactions"),
+    ],
+    ids=["blocks and a factor of three levels, which have none", "a fit of every run, which leaves no interval"],
+)
+def test_the_effects_view_s_code_judges_the_effects_the_page_judges(api, node, monkeypatch, spec, model):
+    spec = {**spec, "response_info": {"smallest_change": 1.0}}
+    held = held_of(api.ok("api_make_design", spec))
+    responses = [float(v) for v in np.random.default_rng(7).normal(10, 1, len(held["rows"]))]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": responses, "model": model})
+    own_figure = ("ownFigureCode", ["effects", "A figure", held["spec"], {"change": 1}])
+    steps = (*steps_of(held, responses, analysis), own_figure)
+    ran = drawn_by(monkeypatch, panel(node, *steps))
+    unjudged = [c["term"] for c in analysis["coefficients"] if c["term"] != "Intercept" and not c["verdict"]]
+    assert unjudged, "terms the page gives no verdict"
+    said = {"matters": "Matters", "too_small": "Too small to matter", "cannot_tell": "Cannot tell yet"}
+    assert ran["verdicts"] == {c["term"]: said[c["verdict"]] for c in analysis["coefficients"] if c["verdict"]}
 
 
 @pytest.mark.slow
@@ -2658,3 +2692,35 @@ def test_the_target_settings_code_fits_a_factor_nested_in_another_as_the_page_do
     )
     assert 'X["S_I1"] = (runs["S"] == "a").astype(float)' in code
     assert_same_target_settings(run(code), found, held["spec"])
+
+
+@pytest.mark.slow
+def test_the_coefficients_figures_code_draws_the_split_plot_fit_the_page_shows(api, node, monkeypatch):
+    """With a factor that is hard to change, the page shows and judges the split-plot fit, so each figure's code does.
+
+    Temperature is set once for each whole plot, so its interval is wider than the ordinary fit's: against a change
+    of 5 it cannot tell yet, where the ordinary fit would say it matters.
+    """
+    plan = {"design_type": "d_optimal", "factors": FACTORS, "model_type": "interactions", "budget": 16}
+    held = held_of(api.ok("api_make_design", {**plan, "hard_to_change": [FACTORS[0]["name"]]}))
+    held["spec"] = {**held["spec"], "response_info": {**held["spec"].get("response_info", {}), "smallest_change": 5}}
+    simulation = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 3})
+    analysis = api.ok("api_analyze_runs", {**held, "responses": simulation["responses"], "model": "main_effects"})
+    assert "split_plot" in analysis, "the results are enough for two spreads"
+    page = {c["term"]: c for c in analysis["coefficients"] if c["term"] != "Intercept"}
+    assert page["T"]["verdict"] == "cannot_tell"
+    steps = steps_of(held, simulation["responses"], analysis)
+    ran = drawn_by(
+        monkeypatch, panel(node, *steps, ("ownFigureCode", ["effects", "A figure", held["spec"], {"change": 5}]))
+    )
+    ordinary = {c["term"]: c for c in ran["analysis"]["coefficients"]}
+    assert 2 * ordinary["T"]["ci_low"] > 5, "the ordinary fit would say Temperature matters"
+    assert ran["verdicts"]["T"] == "Cannot tell yet", "the split-plot fit, as the page judges it"
+    bars = ran["figure"].data[0]
+    drawn = dict(zip(bars.y, zip(bars.x, bars.error_x.array, strict=True), strict=True))
+    for term, c in page.items():
+        assert drawn[term] == pytest.approx((2 * c["coefficient"], 2 * (c["ci_high"] - c["coefficient"]))), term
+    for key in ("coefficients", "pareto"):
+        figure = own_figure(node, monkeypatch, steps, key, held["spec"])
+        reach = dict(zip(figure.data[0].y, figure.data[0].error_x.array, strict=True))
+        assert reach == pytest.approx({t: c["ci_high"] - c["coefficient"] for t, c in page.items()}), key

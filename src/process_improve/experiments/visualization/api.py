@@ -141,6 +141,9 @@ def visualize_doe(  # noqa: PLR0913
           effect, with Lenth's margins when the analysis has them. By default ``"t"`` when
           the fit has a standard error for every effect and the analysis holds no
           ``"lenth_method"``, else ``"effect"``.
+        - ``sigma_known`` (bool), for ``"power_curve"``: whether the analysis will be given
+          sigma from past records. Each test then reads the normal, not the t, and needs no
+          residual degrees of freedom, so a saturated design has a curve too.
 
     Returns
     -------
