@@ -1613,6 +1613,31 @@ def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, d
     assert page.locator("#steps .steps__view").all_inner_texts() == ["Hide result", *["View result"] * 3]
 
 
+@pytest.mark.slow
+def test_a_press_on_a_row_s_button_opens_its_result_though_the_next_call_ends_during_it(page, desk, example) -> None:
+    """A row that has not changed keeps its elements when the table is drawn again (#1686).
+
+    The rows were made anew each time a call started or ended, so a press that began on a button ended on another
+    and the browser sent no click: on a phone, and in WebKit's run of the test above.
+    """
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T3")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T3][data-state=running]")
+    page.evaluate("document.querySelector('#steps tr[data-id=T1]').dataset.kept = 'yes'")
+    page.hover("#steps tr[data-id=T1] .steps__view")
+    page.mouse.down()
+    page.evaluate("window.__release()")
+    page.wait_for_selector("#steps tr[data-id=T3][data-state=ok]")  # the table is drawn again under the press
+    assert page.get_attribute("#steps tr[data-id=T1]", "data-kept") == "yes", "the row that did not change is kept"
+    page.mouse.up()
+    finished(page)
+    opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
+    assert opened == ["result-T1"], "the press opened the first call's result"
+
+
 #: Let a test put the page away and bring it back, as a phone does when its reader opens another app.
 AWAY = """() => { let state = "visible";
   Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
