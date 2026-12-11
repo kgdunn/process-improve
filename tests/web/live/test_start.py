@@ -54,7 +54,7 @@ TIMED_BY = re.compile(r"runtime\.json|start\.txt.*|wheels/\w+/process_improve-[^
 def test_a_start_tells_the_site_the_two_steps_it_reached_and_nothing_else(own_context, app_url):
     """The report reads these lines by their order, their address and the Referer that names the app's worker."""
     asked = []
-    own_context.on("request", asked.append)
+    own_context.on("request", lambda request: asked.append(request))  # noqa: PLW0108 - Playwright cannot wrap a built-in method
     page = own_context.new_page()
     with own_context.expect_event("request", lambda request: "start.txt?ready" in request.url, timeout=BOOT_TIMEOUT):
         page.goto(app_url)
