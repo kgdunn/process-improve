@@ -109,27 +109,32 @@ did", below). Rules counts the reviews that fixed rules wrote from a table of ru
 is made in the reader's browser and reaches no relay, so its page asks for one small file
 (`/second-opinion/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
 Under the table, a
-line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
+line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted. Nor is a page the app
+fetches for the copy it keeps for use without a network: a page is counted when a browser opens it.
 
 Under the bars, the report says how long Python took to start, from opening the app to Python
 ready: the median, and the time 9 in 10 starts took no longer than. As Python starts, the app's
 worker asks factori.al for one small file (`/start.txt`), past every cache, at two steps:
 `?installing` once Pyodide and its packages are loaded, and `?ready` as it says Python is ready.
-Pyodide comes from jsDelivr, and a browser keeps the app's wheel for a year, so these two lines
-are all the log holds of a start that downloads nothing. A request holds nothing of the reader.
+Pyodide comes from jsDelivr, and a browser keeps the app's wheel for a year, so without these two
+lines the log holds the end of no start. A request holds nothing of the reader.
 
 The starts are timed apart by what the browser had to download:
 
 - **First visit**: Pyodide and the process-improve wheel.
-- **After a deploy**: the wheel alone, as the browser has Pyodide kept. A reader whose first
-  start in the log read follows a deploy is counted as a first visit.
-- **Returning**: nothing. The time left is the browser's own work: starting Python, and
-  unpacking and importing the packages.
+- **After a deploy**: the wheel alone, as the browser has Pyodide kept.
+- **Returning**: nothing but the few small files every start reads. The time left is the
+  browser's own work: starting Python, and unpacking and importing the packages.
 
-Then it splits each start in three, where the log holds the worker's requests that mark the
-seams: the page, from opening it to the worker reading `runtime.json`; Pyodide and its packages,
-from there to `?installing`; and process-improve, from there to `?ready`. Each part's median is
-given, so the parts need not add up to the median start.
+The log says whether a start downloaded the wheel. With the wheel, a reader who had opened the
+app before, in the log, is back after a deploy, and any other is on a first visit. A reader is a
+network and a browser, so these two kinds are approximate: a reader back from another network,
+or in a private window, is filed under the other.
+
+Then it splits each start in three, at the worker's requests: the page, from opening it to the
+worker reading `runtime.json`; Pyodide and its packages, from there to `?installing`; and
+process-improve, from there to `?ready`. Each part's median is given, so the parts need not add
+up to the median start.
 
 ```text
 From opening the app to Python ready:
@@ -138,10 +143,16 @@ From opening the app to Python ready:
   Returning       median 2.5 s, 9 in 10 within 3.0 s, of 2
 
 Where the time went, the median of each part (medians, so they need not add up to the one above):
-  Returning       page 1.5 s, Pyodide 6.0 s, process-improve 1.5 s, of 2
+  First visit     page 1.0 s, Pyodide 5.0 s, process-improve 2.0 s
+  After a deploy  page 1.0 s, Pyodide 3.0 s, process-improve 1.0 s
+  Returning       page 1.5 s, Pyodide 0.5 s, process-improve 0.5 s
 ```
 
-A build before 11 December 2026 asked for no such file: its starts are not timed.
+A start is timed where the log holds it whole: a reader's opening of the app, then each of the
+worker's three requests once, in that order, within 10 minutes. Two starts that overlap from one
+network and browser (two tabs, a class behind one address) cannot be told apart, and neither is
+timed; nor is Python started again on a page already open. A build before 11 December 2026 asked
+for no such file: its starts are not timed.
 
 Last, the report lists where readers came from: the site that linked here, as the browser names
 it. Many apps open a link in a browser of their own that names no site, so a link you post can

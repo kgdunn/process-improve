@@ -19,9 +19,10 @@ The log has one line per request, written with the reader's address cut to its n
 
 Under the table it says how long Python took to start, from opening the app to Python ready: on a reader's first
 visit, on their first after a deploy, and on any other, apart. As it starts Python, the app's worker asks for one
-small file at two steps, which is how the log holds a start that downloads nothing. Each start is split at the
-worker's requests: opening the page to the worker's start, Pyodide and its packages, and process-improve with the
-page's own Python.
+small file at two steps, which is how the log holds the end of a start, and of one that downloads nothing its
+middle. Each start is split at the worker's requests: opening the page to the worker's start, Pyodide and its
+packages, and process-improve with the page's own Python. A start is timed where the log holds it whole and alone:
+two that overlap from one network and browser cannot be told apart, and are left out.
 
 Then it lists where readers came from: the site that linked here, or the tag a link
 carried. A link posted somewhere can name the place, as ``https://factori.al/?ref=linkedin``,
@@ -52,6 +53,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import itertools
 import json
 import math
 import re
@@ -110,18 +112,25 @@ CARD = "/og-card.png"
 #: The small file the app's worker asks for as its start reaches a step, past every cache, and the two steps its
 #: query names: once Pyodide and its packages are loaded and process-improve is next, and as the worker says Python
 #: is ready (``mark`` in web/worker.js). Pyodide and its packages come from jsDelivr, which this log never sees, and
-#: a browser keeps the app's wheel for a year: without these two lines the log holds nothing of a start that
-#: downloads nothing, and of no start the time to unpack and import. A build before 11 December 2026 asked for no
-#: such file, and its starts are not timed.
+#: a browser keeps the app's wheel for a year: without these two lines the log holds no end of any start, and of
+#: one that downloads nothing no step after the worker's first. A build before 11 December 2026 asked for no such
+#: file, and its starts are not timed.
 START = "/start.txt"
 INSTALLING, READY = "installing", "ready"
+#: The three requests of the app's worker that a start is timed by, in the order a start makes them: its reading of
+#: PYTHON as it starts, then START at its two steps. With the opening of the app before them, they are the four
+#: moments a start's three parts lie between.
+STARTED = "started"
+MOMENTS = (STARTED, INSTALLING, READY)
 #: The process-improve wheel, in the build's folder named by digest. A browser downloads it once a build, and keeps
 #: it: a start that asks for it is a browser's first of that build.
 WHEEL = re.compile(r"/wheels/\w+/process_improve-[^/]+\.whl")
+DOWNLOADED = "downloaded"
 #: The three kinds of start the report times apart, by what the browser had to download: Pyodide and the wheel on a
 #: first visit, the wheel alone on the first visit after a deploy, and nothing on any other. A first visit is told
-#: from one after a deploy by the reader's earlier starts, so a reader whose first start in the log read follows a
-#: deploy is counted as a first visit.
+#: from one after a deploy by whether the reader had opened the app before, in the log read. A reader is a network
+#: and a browser, so the two are approximate: a reader back from another network, or in a private window, is filed
+#: under the other.
 KINDS = ("First visit", "After a deploy", "Returning")
 #: A start that took longer is a page left open while it waited for a network: not a time to start.
 LONGEST_START = 600
@@ -162,12 +171,10 @@ class Day:
     python: int = 0
     previews: int = 0
     steps: Counter[str] = field(default_factory=Counter)
-    #: Seconds from opening the app to Python ready, each start the log can time: a reader's first in the log read
-    #: ("First visit"), and any later one ("Returning"), whose browser has Pyodide kept already. Not in the kept file.
-    starts: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
-    #: The same starts in three parts, in seconds, where the log holds the two requests that split them: opening the
-    #: page to the worker's start, Pyodide and its packages, and process-improve with the page's own Python.
-    parts: dict[str, list[tuple[float, float, float]]] = field(default_factory=lambda: defaultdict(list))
+    #: Each start the log timed, by its kind (:data:`KINDS`), as its three parts in seconds: opening the page to the
+    #: worker's start, Pyodide and its packages, and process-improve with the page's own Python. They add up to the
+    #: time from opening the app to Python ready. Not in the kept file.
+    starts: dict[str, list[tuple[float, ...]]] = field(default_factory=lambda: defaultdict(list))
 
     def counts(self) -> dict[str, int]:
         """Return the day's counts, as the report's columns and the file that keeps them name them."""
@@ -177,48 +184,81 @@ class Day:
 
 
 @dataclass
+class Start:
+    """A reader's opening of the app, and what its worker has asked for since."""
+
+    opened: float
+    back: bool  # the reader had opened the app before
+    marks: dict[str, float] = field(default_factory=dict)  # when each request began, by what it marks
+
+    def timed(self) -> tuple[str, tuple[float, ...]] | None:
+        """Return the start's kind and its three parts in seconds, or None for a start the log does not hold whole:
+        a moment missing, the moments out of order, or a page left open longer than :data:`LONGEST_START`.
+        """
+        if not set(MOMENTS) <= self.marks.keys():
+            return None
+        moments = [self.opened, *(self.marks[name] for name in MOMENTS)]
+        if moments != sorted(moments) or moments[-1] - moments[0] > LONGEST_START:
+            return None
+        downloaded = "After a deploy" if self.back else "First visit"
+        kind = downloaded if DOWNLOADED in self.marks else "Returning"
+        return kind, tuple(later - earlier for earlier, later in itertools.pairwise(moments))
+
+
+@dataclass
 class Stopwatch:
-    """Time each start: from when a reader's last opening of the app began to when its worker asked for
-    :data:`START` as ready. A line's ``ts`` is when the response ended, and ``duration`` how long it took. On the way,
-    the worker's reading of :data:`PYTHON` and its asking for :data:`START` as installing mark where the start's
-    parts meet, and its asking for :data:`WHEEL` says what the browser had not kept.
+    """Time each start the log holds whole: a reader's opening of the app, then each of :data:`MOMENTS` once.
+
+    A line's ``ts`` is when the response ended, and ``duration`` how long it took: a moment is when the request
+    began. A reader is a network and a browser, so two starts that overlap (two tabs, a class behind one address)
+    look like one reader's: a request seen twice since the opening says so, and neither start is timed.
     """
 
-    opened: dict[tuple[str, str], float] = field(default_factory=dict)  # each reader's opening not yet timed
-    marks: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)  # since that opening
-    timed: set[tuple[str, str]] = field(default_factory=set)  # the readers with a start timed already
+    underway: dict[tuple[str, str], Start] = field(default_factory=dict)  # each reader's last opening of the app
+    known: set[tuple[str, str]] = field(default_factory=set)  # the readers who have opened the app
 
-    def see(self, asked: SplitResult, reader: tuple[str, str], entry: dict, day: Day) -> None:
-        """Note a reader's request: an opening of the app is remembered, the worker's requests mark the start's
-        parts, and its asking for :data:`START` as ready times it. The Referer tells the app's worker from the page
-        and from the workers of the other pages, which read some of the same files.
+    def see(self, asked: SplitResult, reader: tuple[str, str], entry: dict, day: Day | None) -> None:
+        """Note a reader's request, and add the start it ends to ``day``: None for a day before the period, whose
+        requests are read to know the reader by.
+
+        The Referer tells the app's worker from the page and from the workers of the other pages, which read some
+        of the same files.
         """
-        began = entry["ts"] - entry.get("duration", 0)
-        if page(asked.path) == "Home":
-            self.opened[reader], self.marks[reader] = began, {}
-        elif reader not in self.opened or urlsplit(header(entry["request"], "Referer")).path != WORKER:
+        request = entry["request"]
+        began = entry.get("ts", 0) - entry.get("duration", 0)
+        if page(asked.path) == "Home" and navigated(request):
+            self.underway[reader] = Start(began, back=reader in self.known)
+            self.known.add(reader)
             return
-        elif asked.path == PYTHON:
-            self.marks[reader].setdefault("worker", began)
-        elif WHEEL.fullmatch(asked.path):
-            self.marks[reader].setdefault("wheel", began)
-        elif asked.path == START and asked.query == INSTALLING:
-            self.marks[reader].setdefault(INSTALLING, began)
-        elif asked.path == START and asked.query == READY:
-            self.time(reader, began, day)
+        start, mark = self.underway.get(reader), moment(asked)
+        if not start or not mark or split(header(request, "Referer")).path != WORKER:
+            return
+        if mark in start.marks:  # a second worker has asked for the same: not one start, and neither is timed
+            del self.underway[reader]
+            return
+        start.marks[mark] = began
+        if mark == READY and day and (timed := start.timed()):
+            kind, parts = timed
+            day.starts[kind].append(parts)
 
-    def time(self, reader: tuple[str, str], ready: float, day: Day) -> None:
-        """Time the start that was ready at ``ready``, and its parts where both marks between them were seen."""
-        opened, marks = self.opened.pop(reader), self.marks.pop(reader)
-        if ready - opened > LONGEST_START:
-            return
-        downloaded = "After a deploy" if reader in self.timed else "First visit"
-        kind = downloaded if "wheel" in marks else "Returning"
-        self.timed.add(reader)
-        day.starts[kind].append(ready - opened)
-        if {"worker", INSTALLING} <= marks.keys():
-            worker, installing = marks["worker"], marks[INSTALLING]
-            day.parts[kind].append((worker - opened, installing - worker, ready - installing))
+
+def moment(asked: SplitResult) -> str | None:
+    """Name what a request of the app's worker marks in a start, or None for a request that marks nothing."""
+    if asked.path == PYTHON:
+        return STARTED
+    if WHEEL.fullmatch(asked.path):
+        return DOWNLOADED
+    return asked.query if asked.path == START and asked.query in {INSTALLING, READY} else None
+
+
+def split(address: str) -> SplitResult:
+    """Split an address into its parts. The log holds whatever a request sent: an address that cannot be split, as
+    one with a bracket that closes no host, has no parts, and stops no report.
+    """
+    try:
+        return urlsplit(address)
+    except ValueError:
+        return urlsplit("")
 
 
 def page(path: str) -> str | None:
@@ -234,7 +274,7 @@ def page(path: str) -> str | None:
 def step(entry: dict) -> str | None:
     """Name the column a step of Second opinion is counted in, or None: a step that was answered a reader."""
     request = entry["request"]
-    path = urlsplit(request.get("uri", "")).path
+    path = split(request.get("uri", "")).path
     asked = "GET" if path == BY_RULE else "POST"
     answered = request.get("method") == asked and entry.get("status") == 200
     reader = not NOT_A_READER.search(header(request, "User-Agent"))
@@ -264,12 +304,20 @@ def header(request: dict, name: str) -> str:
     return (request.get("headers", {}).get(name) or [""])[0]
 
 
+def navigated(request: dict) -> bool:
+    """Whether a browser asked for a page to show it. The app asks for its own pages again with ``fetch``, for the
+    copy it keeps for use without a network (web/offline.js): no reader opened those. A browser that does not say
+    how it asked, as Safari before 16.4, is taken to show the page.
+    """
+    return header(request, "Sec-Fetch-Mode") in {"", "navigate"}
+
+
 def came_from(query: str, referer: str) -> str | None:
     """Name where a page view came from: the tag its link carried, else the site that linked here, else None."""
     tag = parse_qs(query).get(REF, [""])[0].lower()
     if TAG.fullmatch(tag):
         return f"?{REF}={tag}"
-    host = urlsplit(referer).hostname
+    host = split(referer).hostname
     return host if host and host != SITE and not host.endswith(f".{SITE}") else None
 
 
@@ -278,9 +326,10 @@ def tally(entries: Iterable[dict], since: datetime) -> tuple[dict[str, Day], Cou
 
     A reader is a network and a browser. Where one came from is counted once its browser has asked for a page's
     stylesheet or scripts, at any time since ``since``: the page comes first in the log, so it is counted last.
+    A request before ``since`` is read for the stopwatch alone, which knows a reader by an earlier opening.
     """
     days: dict[str, Day] = defaultdict(Day)
-    came: list[tuple[tuple[str, str], str]] = []  # each page view that names a place: its reader, and the place
+    came: list[tuple[tuple[str, str], str | None]] = []  # each page view: its reader, and the place it names
     browsers: set[tuple[str, str]] = set()
     stopwatch = Stopwatch()
     for entry in entries:
@@ -288,27 +337,28 @@ def tally(entries: Iterable[dict], since: datetime) -> tuple[dict[str, Day], Cou
         request = entry["request"]
         if when >= since and (took := step(entry)):
             days[when.strftime("%Y-%m-%d")].steps[took] += 1
-        if when < since or request.get("method") != "GET" or entry.get("status") not in {200, 304}:
+        if request.get("method") != "GET" or entry.get("status") not in {200, 304}:
             continue
-        day = days[when.strftime("%Y-%m-%d")]
-        asked, agent = urlsplit(request.get("uri", "")), header(request, "User-Agent")
+        day = days[when.strftime("%Y-%m-%d")] if when >= since else None
+        asked, agent = split(request.get("uri", "")), header(request, "User-Agent")
         path, reader = asked.path, (request.get("client_ip") or request.get("remote_ip", ""), agent)
-        if path == CARD and PREVIEWER.search(agent):
+        if day and path == CARD and PREVIEWER.search(agent):
             day.previews += 1
             continue
         if NOT_A_READER.search(agent):
             continue
         stopwatch.see(asked, reader, entry, day)
-        if name := page(path):
+        if not day:
+            continue
+        if (name := page(path)) and navigated(request):
             day.pages[name] += 1
             day.readers.add(reader)
-            if source := came_from(asked.query, header(request, "Referer")):
-                came.append((reader, source))
-        elif path == PYTHON and urlsplit(header(request, "Referer")).path == WORKER:
+            came.append((reader, came_from(asked.query, header(request, "Referer"))))
+        elif path == PYTHON and split(header(request, "Referer")).path == WORKER:
             day.python += 1
         elif path.endswith(BROWSER_FILES):
             browsers.add(reader)
-    return days, Counter(source for reader, source in came if reader in browsers)
+    return days, Counter(source for reader, source in came if source and reader in browsers)
 
 
 def kept(path: Path) -> dict[str, dict[str, int]]:
@@ -412,13 +462,13 @@ def bars(values: list[float]) -> str:
     return "".join(BARS[0] if not v else BARS[max(1, round(v / top * (len(BARS) - 1)))] for v in values)
 
 
-def pooled(days: dict[str, Day], first: date, last: date, record: str) -> dict[str, list]:
-    """Pool a record of the days from ``first`` to ``last``, ``"starts"`` or ``"parts"``, by kind of start."""
-    out: dict[str, list] = defaultdict(list)
+def pooled(days: dict[str, Day], first: date, last: date) -> dict[str, list[tuple[float, ...]]]:
+    """Pool the starts of the days from ``first`` to ``last``, by kind of start."""
+    out: dict[str, list[tuple[float, ...]]] = defaultdict(list)
     for name, seen in days.items():
         if first.isoformat() <= name <= last.isoformat():
-            for kind, values in getattr(seen, record).items():
-                out[kind] += values
+            for kind, starts in seen.starts.items():
+                out[kind] += starts
     return out
 
 
@@ -427,24 +477,20 @@ def start_times(days: dict[str, Day], first: date, last: date) -> list[str]:
     longer than, for each kind of start apart; then the median of each of its parts. Nothing where the log timed no
     start.
     """
-    starts, parts = pooled(days, first, last, "starts"), pooled(days, first, last, "parts")
+    starts = pooled(days, first, last)
     if not starts:
         return []
     out = ["", "From opening the app to Python ready:"]
     for kind in KINDS:
-        if seconds := sorted(starts[kind]):
+        if seconds := sorted(sum(parts) for parts in starts[kind]):
             nine_in_ten = seconds[math.ceil(0.9 * len(seconds)) - 1]
             middle = statistics.median(seconds)
             out.append(f"  {kind:<15} median {middle:.1f} s, 9 in 10 within {nine_in_ten:.1f} s, of {len(seconds)}")
-    if parts:
-        out += ["", "Where the time went, the median of each part (medians, so they need not add up to the one above):"]
+    out += ["", "Where the time went, the median of each part (medians, so they need not add up to the one above):"]
     for kind in KINDS:
-        if each := parts[kind]:
+        if each := starts[kind]:
             page_s, pyodide_s, ours_s = (statistics.median(part) for part in zip(*each, strict=True))
-            out.append(
-                f"  {kind:<15} page {page_s:.1f} s, Pyodide {pyodide_s:.1f} s, process-improve {ours_s:.1f} s, "
-                f"of {len(each)}"
-            )
+            out.append(f"  {kind:<15} page {page_s:.1f} s, Pyodide {pyodide_s:.1f} s, process-improve {ours_s:.1f} s")
     return out
 
 

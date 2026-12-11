@@ -34,7 +34,8 @@ usage = load()
 
 def logged(uri: str, agent: str = BROWSER, *, when: str = "2026-10-12T10:00", **fields) -> dict:
     """Return one request as Caddy logs it, its address already masked to the network."""
-    headers = {"User-Agent": [agent], **({"Referer": [fields["referer"]]} if "referer" in fields else {})}
+    sent = {"Referer": fields.get("referer"), "Sec-Fetch-Mode": fields.get("mode")}  # None: the browser sent none
+    headers = {"User-Agent": [agent], **{name: [value] for name, value in sent.items() if value is not None}}
     ip = fields.get("ip", "203.0.113.0")
     request = {"remote_ip": ip, "client_ip": ip, "proto": "HTTP/2.0", "method": fields.get("method", "GET"),
                "host": "factori.al", "uri": uri, "headers": headers}  # fmt: skip
@@ -82,6 +83,33 @@ def test_a_view_of_the_app_is_its_page_loaded_in_a_browser():
         logged("/app.js"),
     )
     assert seen.pages == {"Home": 3}
+
+
+def test_a_page_the_app_fetches_for_the_copy_it_keeps_is_no_view_of_it():
+    """Once a browser, the app fetches its own pages for the copy it keeps for use without a network: the browser
+    says how it asked, and only a page it asked for to show is one a reader opened.
+    """
+    copied = ("/", "/features.html", "/technical-details-how-factorial-works.html", "/validation.html")
+    seen = day(
+        logged("/", mode="navigate"),
+        *(logged(uri, PHONE, mode="cors", referer=FROM_THE_PAGE) for uri in copied),
+        logged("/map/", ip="192.0.2.0"),  # a browser too old to say how it asked: taken to show the page
+    )
+    assert seen.pages == {"Home": 1, "Map": 1}
+    assert len(seen.readers) == 2, "the phone opened nothing"
+
+
+@pytest.mark.parametrize("address", ["//[x", "http://[x"])
+def test_an_address_that_cannot_be_split_stops_no_report(address):
+    """The log holds whatever a request sent, as the address asked for, as where it came from, and to the relay."""
+    seen = day(
+        logged(address),
+        *visit("/", referer=address),
+        logged("/runtime.json", referer=address),
+        logged(READY, referer=address),
+        logged(address, method="POST"),
+    )
+    assert seen.pages["Home"] == 1
 
 
 def test_each_page_of_the_site_is_counted_under_its_own_name():
@@ -195,65 +223,164 @@ def test_python_started_is_the_app_s_worker_reading_runtime_json():
     assert seen.python == 2
 
 
-def started(opened: str, ready: str, agent: str = BROWSER, *, wheel: bool = False, **fields) -> list[dict]:
-    """Return a start as the log holds it: the app's page, its response ended at ``opened`` after ``duration``
-    seconds, the wheel if the browser had to download it, and the worker's asking for the small file as ready at
-    ``ready``. Pyodide, from jsDelivr, is not in this log.
+def at(seconds: float, hour: int = 10) -> str:
+    """Name the moment ``seconds`` after an hour of 12 October 2026, as :func:`logged` reads it."""
+    return f"2026-10-12T{hour:02}:{int(seconds // 60):02}:{seconds % 60:06.3f}"
+
+
+def started(*moments: float, hour: int = 10, wheel: bool = False, **fields) -> list[dict]:
+    """Return a start as the log holds it, by the seconds after ``hour`` of its four moments: the app's page asked
+    for, then the three requests of its worker, which are runtime.json as it starts and the small file as
+    process-improve is next and as Python is ready. Two moments stand for the first and the last: the worker's
+    requests are then at those two. The wheel is asked for where the browser had to download it. Pyodide, from
+    jsDelivr, is not in this log.
     """
-    duration = fields.pop("duration", 0)
-    worker = {**fields, "referer": FROM_THE_WORKER, "duration": 0}
+    if len(moments) == 2:  # the first and the last
+        moments = (moments[0], moments[0], moments[1], moments[1])
+    opened, worker, installing, ready = moments
+    marks = {**fields, "referer": FROM_THE_WORKER, "duration": 0}
     return [
-        logged("/", agent, when=opened, duration=duration, **fields),
-        *([logged(WHEEL, agent, when=ready, **worker)] if wheel else []),
-        logged(READY, agent, when=ready, **worker),
+        logged("/", when=at(opened, hour), **{"duration": 0, **fields}),
+        logged("/runtime.json", when=at(worker, hour), **marks),
+        logged(INSTALLING, when=at(installing, hour), **marks),
+        *([logged(WHEEL, when=at(installing, hour), **marks)] if wheel else []),
+        logged(READY, when=at(ready, hour), **marks),
     ]
 
 
+def totals(seen) -> dict[str, list[float]]:
+    """Return the seconds from opening the app to Python ready of each start a day timed, by kind of start."""
+    return {kind: [round(sum(parts), 3) for parts in starts] for kind, starts in seen.starts.items()}
+
+
+def parts(seen) -> dict[str, list[tuple[float, ...]]]:
+    """Return the three parts of each start a day timed, in seconds, by kind of start."""
+    return {kind: [tuple(round(part, 3) for part in each) for each in starts] for kind, starts in seen.starts.items()}
+
+
 def test_a_start_is_timed_from_when_the_app_began_to_load_to_when_its_worker_said_python_was_ready():
-    # The page's line is written when its response ended, half a second after it began.
-    seen = day(*started("2026-10-12T10:00:00", "2026-10-12T10:00:07", duration=0.5))
-    assert seen.starts == {"Returning": [pytest.approx(7.5)]}, "a start that downloads nothing is timed"
+    # A line is written when its response ended: the page's half a second after it was asked for, at 10:00:00.5.
+    seen = day(*started(0.5, 8, duration=0.5))
+    assert totals(seen) == {"Returning": [8]}, "a start that downloads nothing is timed"
+
+
+def test_a_start_splits_into_the_page_pyodide_and_process_improve():
+    seen = day(
+        *started(0, 1, 7, 8),
+        logged("/runtime.json", when=at(2), referer=FROM_THE_PAGE),  # the page's own reading, for its copy: no mark
+    )
+    assert parts(seen) == {"Returning": [(1, 6, 1)]}
+
+
+def test_each_moment_of_a_start_is_when_its_request_began():
+    seen = day(
+        logged("/", when=at(0.5), duration=0.5),
+        logged("/runtime.json", when=at(1.2), referer=FROM_THE_WORKER, duration=0.2),
+        logged(INSTALLING, when=at(7.3), referer=FROM_THE_WORKER, duration=0.3),
+        logged(READY, when=at(8.4), referer=FROM_THE_WORKER, duration=0.4),
+    )
+    assert parts(seen) == {"Returning": [(1, 6, 1)]}
 
 
 def test_a_start_is_a_first_visit_one_after_a_deploy_or_returning_by_what_the_browser_downloaded():
+    """The wheel is downloaded once a build. With it, a reader who had opened the app before is back after a deploy,
+    and any other is on a first visit.
+    """
+    before = "2026-09-20T10:00"  # before the period the report covers, in the log all the same
     seen = day(
-        *started("2026-10-12T10:00:00", "2026-10-12T10:00:09", wheel=True),
-        *started("2026-10-12T10:00:30", "2026-10-12T10:00:42", PHONE, wheel=True),  # another reader's first
-        *started("2026-10-12T11:00:00", "2026-10-12T11:00:02"),  # all of it kept: nothing to download
-        *started("2026-10-12T15:00:00", "2026-10-12T15:00:05", wheel=True),  # a new build's wheel: Pyodide is kept
-        *started("2026-10-12T16:00:00", "2026-10-12T16:00:03", ip="192.0.2.0"),  # a reader from before the log read
+        logged("/", ip="198.51.100.0", when=before),  # an earlier build's start: no request of the worker's is timed
+        *started(0, 9, wheel=True),
+        *started(30, 42, wheel=True, agent=PHONE),  # another reader's first
+        *started(0, 2, hour=11),  # all of it kept: nothing to download
+        *started(0, 5, hour=15, wheel=True),  # a new build's wheel: Pyodide is kept
+        *started(0, 3, hour=16, ip="192.0.2.0"),  # a reader not seen before, whose browser has it all
+        *started(0, 6, hour=17, ip="198.51.100.0", wheel=True),  # known by an opening before the period
     )
-    assert seen.starts == {
-        "First visit": [pytest.approx(9), pytest.approx(12)],
-        "Returning": [pytest.approx(2), pytest.approx(3)],
-        "After a deploy": [pytest.approx(5)],
-    }
+    assert totals(seen) == {"First visit": [9, 12], "Returning": [2, 3], "After a deploy": [5, 6]}
 
 
 def test_a_start_is_not_timed_without_an_opening_before_it_or_long_after_it():
     seen = day(
-        logged(READY, when="2026-10-12T09:00", referer=FROM_THE_WORKER),  # no opening of the app before it
-        *started("2026-10-12T10:00", "2026-10-12T10:11"),  # the page was left open for 11 minutes
-        logged(READY, when="2026-10-12T10:12", referer=FROM_THE_WORKER),  # that opening was paired already
-        *started("2026-10-12T11:00", "2026-10-12T11:00:08", HEADLESS),  # the deploy's own check
-        logged("/map/", when="2026-10-12T12:00"),  # a page that is not the app starts no Python
-        logged(READY, when="2026-10-12T12:00:05", referer=FROM_THE_WORKER),
+        logged(READY, when=at(0, hour=9), referer=FROM_THE_WORKER),  # no opening of the app before it
+        *started(0, 601),  # the page was left open for more than 10 minutes
+        *started(0, 8, hour=11, agent=HEADLESS),  # the deploy's own check
+        logged("/map/", when=at(0, hour=12)),  # a page that is not the app starts no Python
+        *started(0, 5, hour=12)[1:],
     )
-    assert seen.starts == {}
+    assert totals(seen) == {}
 
 
-def test_a_start_is_timed_by_the_app_s_worker_alone():
-    """The page, another page's worker or a curious reader can ask for the same file: none of them ends a start."""
+def test_a_start_is_timed_once_and_python_started_again_is_not():
+    """An opening is timed by the first start after it. The reader can stop Python, which starts it again: that is
+    no time from opening the app.
+    """
     seen = day(
-        logged("/", when="2026-10-12T10:00:00", duration=0),
-        logged(READY, when="2026-10-12T10:00:01", referer=FROM_THE_PAGE),
-        logged(READY, when="2026-10-12T10:00:02", referer=FROM_THE_MVA_WORKER),
-        logged(READY, when="2026-10-12T10:00:03"),  # no Referer at all
-        logged("/start.txt", when="2026-10-12T10:00:04", referer=FROM_THE_WORKER),  # no step named
-        logged(READY, when="2026-10-12T10:00:05", referer=FROM_THE_WORKER, status=404),  # a site without the file
-        logged(READY, when="2026-10-12T10:00:06", referer=FROM_THE_WORKER, duration=0),
+        *started(0, 8),
+        logged("/", when=at(9), mode="cors", referer=FROM_THE_PAGE),  # the app, fetched for the copy it keeps
+        *started(120, 133)[1:],  # the worker, started again two minutes on
     )
-    assert seen.starts == {"Returning": [pytest.approx(6)]}
+    assert totals(seen) == {"Returning": [8]}
+
+
+@pytest.mark.parametrize("referer", [FROM_THE_PAGE, FROM_THE_MVA_WORKER, None])
+@pytest.mark.parametrize("uri", ["/runtime.json", INSTALLING, READY])
+def test_a_start_is_timed_by_the_app_s_worker_alone(uri, referer):
+    """The page, another page's worker or a curious reader can ask for the same files: none of them marks a start,
+    so a start with one of its worker's three requests from elsewhere is not whole.
+    """
+    start = [
+        logged("/", when=at(0)),
+        logged("/runtime.json", when=at(1), referer=FROM_THE_WORKER),
+        logged(INSTALLING, when=at(7), referer=FROM_THE_WORKER),
+        logged(READY, when=at(8), referer=FROM_THE_WORKER),
+    ]
+    assert totals(day(*start)) == {"Returning": [8]}
+    elsewhere = [{**entry, "request": {**entry["request"]}} for entry in start]
+    there = next(entry["request"] for entry in elsewhere if entry["request"]["uri"] == uri)
+    there["headers"] = {"User-Agent": [BROWSER], **({"Referer": [referer]} if referer else {})}
+    assert totals(day(*elsewhere)) == {}
+
+
+def test_a_request_that_names_no_step_or_was_not_answered_marks_nothing():
+    seen = day(
+        logged("/", when=at(0)),
+        logged("/runtime.json", when=at(1), referer=FROM_THE_WORKER),
+        logged(INSTALLING, when=at(2), referer=FROM_THE_WORKER, status=404),  # a site without the file
+        logged("/start.txt", when=at(3), referer=FROM_THE_WORKER),  # no step named
+        logged(f"{INSTALLING}&again", when=at(4), referer=FROM_THE_WORKER),  # not a step the worker names
+        logged(INSTALLING, when=at(5), referer=FROM_THE_WORKER, method="HEAD"),
+        logged(WHEEL, when=at(6), referer=FROM_THE_PAGE),  # the wheel, asked for by the page: no download of a start
+        logged(INSTALLING, when=at(7), referer=FROM_THE_WORKER),
+        logged(READY, when=at(8), referer=FROM_THE_WORKER),
+    )
+    assert parts(seen) == {"Returning": [(1, 6, 1)]}
+
+
+@pytest.mark.parametrize("missing", ["/runtime.json", INSTALLING])
+def test_a_start_the_log_does_not_hold_whole_is_not_timed(missing):
+    seen = day(*(entry for entry in started(0, 1, 7, 8) if entry["request"]["uri"] != missing))
+    assert totals(seen) == {}
+
+
+def test_a_start_whose_moments_are_out_of_order_is_not_timed():
+    seen = day(*started(5, 1, 7, 8))  # the worker's first request began before the page was asked for
+    assert totals(seen) == {}
+
+
+def test_two_starts_at_once_from_one_network_and_browser_are_not_timed():
+    """Two tabs, or a class behind one address, are one reader to the log: it cannot tell whose request is whose."""
+    one, other = started(0, 1, 7, 8), started(0.5, 1.5, 7.5, 8.5)
+    in_turn = sorted([*one, *other], key=lambda entry: entry["ts"])
+    assert totals(day(*in_turn)) == {}
+    assert totals(day(*one, *other)) == {"Returning": [8, 8]}, "one after the other, each is timed"
+
+
+def test_an_opening_again_starts_the_time_again():
+    seen = day(
+        *started(0, 1, 3, 20)[:3],  # the reader reloads the page before Python is ready
+        *started(4, 5, 7, 9),
+    )
+    assert parts(seen) == {"Returning": [(1, 2, 2)]}
 
 
 def test_a_start_of_a_build_that_asked_for_no_such_file_is_not_timed():
@@ -261,11 +388,12 @@ def test_a_start_of_a_build_that_asked_for_no_such_file_is_not_timed():
     browser that had not kept it asked: the log holds no end of such a start.
     """
     seen = day(
-        logged("/", when="2026-10-12T10:00:00"),
-        logged(WHEEL, when="2026-10-12T10:00:06", referer=FROM_THE_WORKER),
-        logged(ARCHIVE, when="2026-10-12T10:00:07", referer=FROM_THE_WORKER),
+        logged("/", when=at(0)),
+        logged("/runtime.json", when=at(1), referer=FROM_THE_WORKER),
+        logged(WHEEL, when=at(6), referer=FROM_THE_WORKER),
+        logged(ARCHIVE, when=at(7), referer=FROM_THE_WORKER),
     )
-    assert seen.starts == {}
+    assert totals(seen) == {}
 
 
 def test_the_app_s_worker_asks_for_the_file_and_names_the_steps_the_report_reads():
@@ -278,73 +406,35 @@ def test_the_app_s_worker_asks_for_the_file_and_names_the_steps_the_report_reads
     assert f'mark("{usage.READY}");' in worker
 
 
-def test_the_report_gives_the_median_start_and_the_time_9_in_10_took_no_longer_than():
+def test_the_report_gives_the_median_start_the_time_9_in_10_took_no_longer_than_and_the_median_of_each_part():
     first_visits = [8, 4, 6, 30, 10]  # seconds, a reader each; 9 in 10 of five is the fifth fastest, the slowest
     entries = [
         entry
         for n, seconds in enumerate(first_visits)
-        for entry in started("2026-10-11T10:00", f"2026-10-11T10:00:{seconds:02}", ip=f"198.51.100.{n}", wheel=True)
+        for entry in started(0, 1, seconds - 2, seconds, ip=f"198.51.100.{n}", wheel=True)
     ]
-    entries += started("2026-10-12T09:00", "2026-10-12T09:00:05", ip="198.51.100.0", wheel=True)  # a new build
-    entries += started("2026-10-12T10:00", "2026-10-12T10:00:02", ip="198.51.100.0")  # two with nothing to download
-    entries += started("2026-10-12T11:00", "2026-10-12T11:00:03", ip="198.51.100.1")
+    entries += started(0, 1, 4, 5, hour=11, ip="198.51.100.0", wheel=True)  # a new build
+    entries += started(0, 1, 1.5, 2, hour=12, ip="198.51.100.0")  # two with nothing to download
+    entries += started(0, 2, 2.5, 3, hour=13, ip="198.51.100.1")
     days, referrers = usage.tally(entries, SINCE)
     lines = usage.report(days, {}, referrers, date(2026, 10, 10), date(2026, 10, 12)).splitlines()
-    assert lines[-4:] == [
+    assert lines[-10:] == [
+        "",
         "From opening the app to Python ready:",
         "  First visit     median 8.0 s, 9 in 10 within 30.0 s, of 5",
         "  After a deploy  median 5.0 s, 9 in 10 within 5.0 s, of 1",
         "  Returning       median 2.5 s, 9 in 10 within 3.0 s, of 2",
-    ]
-    assert lines[-5] == "", "a blank line sets it apart"
-
-
-def started_in_parts(opened: str, worker: str, installing: str, ready: str, **fields) -> list[dict]:
-    """Return a start with the worker's requests that split it: runtime.json as it starts, then the small file as
-    process-improve is next.
-    """
-    marks = {**fields, "referer": FROM_THE_WORKER, "duration": 0}
-    return [
-        logged("/", when=opened, duration=0, **fields),
-        logged("/runtime.json", when=worker, **marks),
-        logged(INSTALLING, when=installing, **marks),
-        logged(READY, when=ready, **marks),
-    ]
-
-
-def test_a_start_splits_into_the_page_pyodide_and_process_improve():
-    seen = day(
-        *started_in_parts("2026-10-12T10:00:00", "2026-10-12T10:00:01", "2026-10-12T10:00:07", "2026-10-12T10:00:08"),
-        logged("/runtime.json", when="2026-10-12T10:00:02", referer=FROM_THE_PAGE),  # the page's own copy: no mark
-    )
-    assert seen.starts == {"Returning": [pytest.approx(8)]}
-    assert seen.parts == {"Returning": [(pytest.approx(1), pytest.approx(6), pytest.approx(1))]}
-
-
-def test_a_start_whose_worker_requests_are_missing_is_timed_but_not_split():
-    seen = day(
-        logged("/", when="2026-10-12T10:00:00", duration=0),
-        logged(INSTALLING, when="2026-10-12T10:00:07", referer=FROM_THE_WORKER),  # no runtime.json from the worker
-        logged(READY, when="2026-10-12T10:00:08", referer=FROM_THE_WORKER, duration=0),
-        *started_in_parts("2026-10-12T11:00:00", "2026-10-12T11:00:01", "2026-10-12T11:00:07", "2026-10-12T11:00:09"),
-    )
-    assert seen.starts == {"Returning": [pytest.approx(8), pytest.approx(9)]}
-    assert seen.parts == {"Returning": [(pytest.approx(1), pytest.approx(6), pytest.approx(2))]}, "the second only"
-
-
-def test_the_report_gives_the_median_of_each_part_of_a_start():
-    entries = [
-        *started_in_parts("2026-10-12T10:00:00", "2026-10-12T10:00:01", "2026-10-12T10:00:09", "2026-10-12T10:00:10"),
-        *started_in_parts(
-            "2026-10-12T10:00:00", "2026-10-12T10:00:02", "2026-10-12T10:00:06", "2026-10-12T10:00:08", ip="192.0.2.0"
-        ),
-    ]
-    days, referrers = usage.tally(entries, SINCE)
-    lines = usage.report(days, {}, referrers, date(2026, 10, 12), date(2026, 10, 12)).splitlines()
-    assert lines[-2:] == [
+        "",
         "Where the time went, the median of each part (medians, so they need not add up to the one above):",
-        "  Returning       page 1.5 s, Pyodide 6.0 s, process-improve 1.5 s, of 2",
+        "  First visit     page 1.0 s, Pyodide 5.0 s, process-improve 2.0 s",
+        "  After a deploy  page 1.0 s, Pyodide 3.0 s, process-improve 1.0 s",
+        "  Returning       page 1.5 s, Pyodide 0.5 s, process-improve 0.5 s",
     ]
+
+
+def test_the_report_says_nothing_of_starts_where_the_log_timed_none():
+    days, referrers = usage.tally([logged("/")], SINCE)
+    assert "Python ready" not in usage.report(days, {}, referrers, date(2026, 10, 12), date(2026, 10, 12))
 
 
 def test_a_link_card_fetched_by_a_chat_or_social_site_is_a_preview():
