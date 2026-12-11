@@ -482,6 +482,21 @@ def test_the_beam_search_finds_the_terms_the_exhaustive_search_finds(
     assert beam.final_p_value == exhaustive.final_p_value
 
 
+def test_the_exhaustive_search_counts_the_subsets_of_every_size_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Six candidates: 6, 15, 20 and 15 subsets of sizes 1 to 4, each within a cap of 30 but not their sum (#1819)."""
+    monkeypatch.setattr(omars, "_EXHAUSTIVE_SUBSETS", 30)
+    rng = np.random.default_rng(1)
+    candidate = rng.normal(size=(20, 6))
+    y = candidate @ np.array([3.0, -2.0, 1.5, 1.0, 0.0, 0.0]) + rng.normal(0, 0.1, 20)
+
+    active, _, exhaustive_to = omars._best_subset_search(
+        candidate, list("abcdef"), y.reshape(-1, 1), lambda *_: 0.0, full_so_rank=6, limit=4, alpha=0.05
+    )
+
+    assert exhaustive_to == 2, "6 + 15 subsets fit the cap; with the 20 of size 3, 41 do not"
+    assert active == ["a", "b", "c", "d"], "the beam still finds the four terms"
+
+
 def test_swapping_terms_recovers_the_pair_a_greedy_start_misses() -> None:
     """x3 lies between x1 and x2, so it explains y = x1 + x2 best alone; the best pair is x1 and x2."""
     rng = np.random.default_rng(0)
