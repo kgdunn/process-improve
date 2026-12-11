@@ -390,7 +390,7 @@ const FORM = `
     <div class="feedback__extras" data-part="extras">
       <label class="check"><input type="checkbox" id="feedback-screenshot" name="screenshot" checked> Include a
         screenshot of this tab</label>
-      <p class="hint">The screenshot shows what is on screen, including your study's data.</p>
+      <p class="hint" data-note="shows"></p>
       <p class="hint" data-note="shot" role="status" hidden></p>
       <div id="feedback-shot-frame" class="feedback__shot-frame">
         <img id="feedback-shot" class="feedback__shot" alt="The screenshot that goes with the report" hidden>
@@ -439,9 +439,9 @@ const NO_STUDY = "There is no run sheet yet, so there is no study to send.";
  * keys of CONTEXT), ``study()``, which resolves to the study's packed text, and ``hasStudy()``, whether there is one.
  * A page with stages lends ``writeSentence(node, text)``, which writes a sentence with each stage it names, "[Run]",
  * as a link to it: a press on one closes the dialog, so the stage is in sight. Without it the name is plain text.
- * Returns ``open(topic)``.
+ * ``shows`` is what of the reader's the page has on screen, which the screenshot's box names. Returns ``open(topic)``.
  */
-export function installFeedback({ context, study = null, hasStudy = () => false, writeSentence = null }) {
+export function installFeedback({ context, study = null, hasStudy = () => false, writeSentence = null, shows = "your study's data" }) {
   let dialog = null;
   let form = null;
   let about = {}; // the page's context, as it was when the dialog opened
@@ -555,6 +555,7 @@ export function installFeedback({ context, study = null, hasStudy = () => false,
     dialog.innerHTML = FORM;
     document.body.append(dialog);
     form = dialog.querySelector("form");
+    note("shows").textContent = `The screenshot shows what is on screen, including ${shows}.`;
     form.addEventListener("input", () => {
       say("");
       render();

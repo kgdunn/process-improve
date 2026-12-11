@@ -47,7 +47,7 @@ class TestToolSpecDecorator:
         """Verify the decorator attaches a _tool_spec dict to the function."""
 
         @tool_spec(
-            name="test_dummy_add",
+            name="_test_dummy_add",
             description="Add two numbers.",
             input_model=_AddInput,
         )
@@ -55,13 +55,13 @@ class TestToolSpecDecorator:
             return {"result": spec.a + spec.b}
 
         assert hasattr(_dummy, "_tool_spec")
-        assert _dummy._tool_spec["name"] == "test_dummy_add"
+        assert _dummy._tool_spec["name"] == "_test_dummy_add"
 
     def test_function_still_callable(self) -> None:
         """Verify the decorated function remains callable."""
 
         @tool_spec(
-            name="test_dummy_mul",
+            name="_test_dummy_mul",
             description="Multiply.",
             input_model=_AddInput,
         )
@@ -74,7 +74,7 @@ class TestToolSpecDecorator:
         """Verify examples text is appended to the description."""
 
         @tool_spec(
-            name="test_dummy_examples",
+            name="_test_dummy_examples",
             description="A tool.",
             input_model=_EmptyInput,
             examples="# example -> call()",
@@ -89,7 +89,7 @@ class TestToolSpecDecorator:
         """Verify description is unchanged when no examples are provided."""
 
         @tool_spec(
-            name="test_dummy_no_examples",
+            name="_test_dummy_no_examples",
             description="Plain description.",
             input_model=_EmptyInput,
         )
@@ -101,20 +101,20 @@ class TestToolSpecDecorator:
     def test_registered_in_registry(self) -> None:
         """Verify decorated tools are added to the global registry.
 
-        Registers its own tool: relying on ``test_dummy_add`` from the sibling
+        Registers its own tool: relying on ``_test_dummy_add`` from the sibling
         tests made this order-dependent, and under pytest-xdist's per-test
         distribution the sibling may run on a different worker process.
         """
 
         @tool_spec(
-            name="test_dummy_registry_probe",
+            name="_test_dummy_registry_probe",
             description="Registry probe.",
             input_model=_AddInput,
         )
         def _probe(spec: _AddInput) -> dict:
             return {"result": spec.a + spec.b}
 
-        assert "test_dummy_registry_probe" in _TOOL_REGISTRY
+        assert "_test_dummy_registry_probe" in _TOOL_REGISTRY
 
     def test_rejects_non_basemodel_input_model(self) -> None:
         """input_model must be a pydantic BaseModel subclass."""
@@ -205,7 +205,7 @@ class _WarnInput(BaseModel):
     as_dict: bool = True
 
 
-@tool_spec(name="test_dummy_warns", description="Warn, then return.", input_model=_WarnInput)
+@tool_spec(name="_test_dummy_warns", description="Warn, then return.", input_model=_WarnInput)
 def _warns(spec: _WarnInput) -> dict | int:
     warnings.warn(spec.message, RuntimeWarning, stacklevel=2)
     warnings.warn(spec.message, RuntimeWarning, stacklevel=2)  # the same warning twice is reported once
@@ -213,7 +213,7 @@ def _warns(spec: _WarnInput) -> dict | int:
     return {"ok": True} if spec.as_dict else 42
 
 
-@tool_spec(name="test_dummy_warns_numpy", description="Warn from inside numpy.", input_model=_EmptyInput)
+@tool_spec(name="_test_dummy_warns_numpy", description="Warn from inside numpy.", input_model=_EmptyInput)
 def _warns_numpy(spec: _EmptyInput) -> dict:
     warnings.warn_explicit("divide by zero encountered", RuntimeWarning, "/site-packages/numpy/linalg/_x.py", 1)
     # loky counts a Mac's cores with text=True and no encoding, which PYTHONWARNDEFAULTENCODING reports
@@ -237,11 +237,11 @@ class TestToolWarningsReachTheCaller:
     """A warning a tool raises is returned in its result, where a model calling the tool reads it."""
 
     def test_the_numerical_packages_own_warnings_and_encoding_warnings_are_left_out(self) -> None:
-        result = execute_tool_call("test_dummy_warns_numpy", {})
+        result = execute_tool_call("_test_dummy_warns_numpy", {})
         assert result["library_warnings"] == [{"category": "UserWarning", "message": "the library's own advice"}]
 
     def test_each_warning_is_returned_once_in_the_order_raised(self) -> None:
-        result = execute_tool_call("test_dummy_warns", {"message": "the design leaves no error df"})
+        result = execute_tool_call("_test_dummy_warns", {"message": "the design leaves no error df"})
         assert result["ok"] is True
         assert result["library_warnings"] == [
             {"category": "RuntimeWarning", "message": "the design leaves no error df"},
@@ -253,16 +253,16 @@ class TestToolWarningsReachTheCaller:
 
     def test_a_result_that_is_not_a_dict_raises_its_warnings_again(self) -> None:
         with pytest.warns(RuntimeWarning, match="not a dict"):
-            assert execute_tool_call("test_dummy_warns", {"message": "not a dict", "as_dict": False}) == 42
+            assert execute_tool_call("_test_dummy_warns", {"message": "not a dict", "as_dict": False}) == 42
 
     def test_the_warning_filters_are_restored_after_the_call(self) -> None:
         before = list(warnings.filters)
-        execute_tool_call("test_dummy_warns", {"message": "restore the filters"})
+        execute_tool_call("_test_dummy_warns", {"message": "restore the filters"})
         assert warnings.filters == before
 
     def test_calls_on_two_threads_each_get_only_their_own_warnings(self) -> None:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda m: execute_tool_call("test_dummy_warns", {"message": m}), ["one", "two"]))
+            results = list(pool.map(lambda m: execute_tool_call("_test_dummy_warns", {"message": m}), ["one", "two"]))
         for message, result in zip(["one", "two"], results, strict=True):
             assert result["library_warnings"][0]["message"] == message
             assert len(result["library_warnings"]) == 2

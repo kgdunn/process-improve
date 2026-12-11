@@ -14,7 +14,7 @@ from process_improve.tool_spec import clean, tool_spec
 _Extent = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # The options that only some plot types take. One is passed on only when given, as the others refuse it.
-_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays", "rank_by")
+_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays", "rank_by", "sigma_known")
 
 
 class VisualizeDoeInput(BaseModel):
@@ -123,6 +123,13 @@ class VisualizeDoeInput(BaseModel):
             "an individual and a simultaneous limit at confidence_level: it orders the terms by the evidence for "
             "them. 'effect' is the size of each effect, with Lenth's margins when the analysis has lenth_method. "
             "Without it: 't' when the fit has a standard error for every effect and no lenth_method, else 'effect'."
+        ),
+    )
+    sigma_known: bool | None = Field(
+        None,
+        description=(
+            "For power_curve: true when the analysis will be given sigma from past records. Each test then reads "
+            "the normal, not the t, and needs no residual degrees of freedom, so a saturated design has a curve too."
         ),
     )
     factor_labels: dict[str, str] | None = Field(
