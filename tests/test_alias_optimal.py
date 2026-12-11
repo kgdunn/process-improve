@@ -137,6 +137,27 @@ def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget,
         assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
 
 
+@pytest.mark.parametrize(("budget", "floor", "seed"), [(6, 0.6, 1), (8, 0.8, 3)])
+def test_a_design_reached_under_the_floor_is_raised_back_to_it(budget, floor, seed):
+    """These seeds stopped at 0.599 and 1.185 (#1653): the way to the least aliased design passed under the floor."""
+    candidates = grid("AB", (-1.0, 0.0, 1.0))
+    log_det, total = every_design(candidates.to_numpy(), budget, "main_effects", "quadratic")
+    least = total[log_det >= log_det.max() + 3 * np.log(floor) - 1e-9].min()
+    kwargs = {"alias_terms": "quadratic", "min_d_efficiency": floor, "candidates": candidates, "random_state": seed}
+    assert build("AB", budget, **kwargs).metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8)
+
+
+def test_a_floor_out_of_reach_raises_nothing():
+    """The exchanges stop where no single one raises ``log det(X1'X1)``, short of a floor no design meets."""
+    candidates = grid("AB", (-1.0, 0.0, 1.0)).to_numpy()
+    pool = (columns(candidates, "main_effects"), columns(candidates, "quadratic")[:, 3:])
+    rows, held = np.array([0, 0, 4, 4, 8, 8]), (pool[0][:0], pool[1][:0])  # on the diagonal: A and B confounded
+    assert designs_alias._raised(rows, pool, np.inf, None, held, None) is None
+    floor = every_design(candidates, 6, "main_effects", "quadratic")[0].max() + 3 * np.log(0.9)
+    raised = designs_alias._raised(rows, pool, floor, None, held, None)
+    assert alias_measures(pool[0][raised], pool[1][raised])[0] >= floor
+
+
 @pytest.mark.parametrize(
     ("names", "budget", "levels", "model", "larger", "fixed"),
     [
@@ -222,6 +243,7 @@ def every_blocked_design(
         ("AB", 6, (-1.0, 0.0, 1.0), "quadratic", 2, []),
         ("AB", 6, (-1.0, 0.0, 1.0), "quadratic", 3, []),
         ("AB", 7, (-1.0, 0.0, 1.0), "quadratic", 3, [(0.0, 0.0)]),
+        pytest.param("AB", 7, (-1.0, 0.0, 1.0), "quadratic", 2, [], marks=pytest.mark.slow),
     ],
 )
 def test_no_split_into_blocks_is_less_aliased_at_the_floor(names, budget, levels, larger, n_blocks, fixed):
@@ -242,6 +264,21 @@ def test_no_split_into_blocks_is_less_aliased_at_the_floor(names, budget, levels
         assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(efficiency), floor
         counts = found.design["Block"].value_counts().sort_index().tolist()
         assert counts == [len(held)] * (len(held) > 0) + sizes
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [1, 4])
+def test_eight_runs_in_three_blocks_reach_the_least_aliased_split(seed):
+    """Seeds 1 and 4 stopped at 0.980 (#1653). The optimum, 8/9, is from all 1.2 million splits, too many to list here.
+
+    Its blocks of three runs each hold one diagonal of the square, a corner twice; the block of two holds the center
+    twice.
+    """
+    candidates = grid("AB", (-1.0, 0.0, 1.0))
+    kwargs = {"alias_terms": "quadratic", "min_d_efficiency": 0.8, "candidates": candidates, "n_blocks": 3}
+    found = build("AB", 8, random_state=seed, **kwargs)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(8 / 9, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.8 - 1e-9
 
 
 def test_eight_runs_in_two_blocks_keep_the_main_effects_clear_of_the_blocks():
@@ -296,7 +333,8 @@ def test_a_lower_floor_never_gives_more_aliasing():
     totals = [
         build("ABCDE", 12, min_d_efficiency=floor).metadata["alias_sum_of_squares"] for floor in (1.0, 0.95, 0.9, 0.8)
     ]
-    assert totals == sorted(totals, reverse=True)
+    # Two floors can reach the same design, whose total then differs in the last digits from one platform to another.
+    assert all(later <= earlier + 1e-12 for earlier, later in itertools.pairwise(totals))
     assert totals[0] > totals[-1]
 
 
@@ -486,6 +524,30 @@ def test_the_floor_is_set_from_the_orthogonal_design_where_the_starts_miss_it(ce
     _, metadata = designs_alias.alias_optimal_design(factors, 16 + center_runs, None, options, random_state=0)
     assert metadata["log_det_information"] == pytest.approx(np.log(16 + center_runs) + 12 * np.log(16))
     assert metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1.0)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("n_blocks", "seed"), [(None, 0), (2, 1)])
+def test_six_factors_in_24_runs_take_the_folded_twelve_run_design(n_blocks, seed):
+    """The 12-run Plackett-Burman design and its mirror image: no main effect aliased with an interaction (#1653).
+
+    These seeds stopped at 0.111, and at 0.139 in two blocks. In two blocks the fold is the block, each block the
+    other's mirror image.
+    """
+    found = build("ABCDEF", 24, n_blocks=n_blocks, random_state=seed)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1)
+    if n_blocks:
+        x, blocks = settings(found, "ABCDEF"), found.design["Block"].to_numpy()
+        assert sorted(map(tuple, x[blocks == 1])) == sorted(map(tuple, -x[blocks == 2]))
+
+
+@pytest.mark.slow
+def test_a_raised_design_more_efficient_than_the_floors_sets_the_floor():
+    """Seven factors in 12 runs and 3 blocks: a raised design 0.8% more efficient was reported as 1.008 (#1824)."""
+    found = build("ABCDEFG", 12, n_blocks=3, min_d_efficiency=1.0, random_state=3)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1)
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(found.metadata["alias_sum_of_squares_of_d_optimal"])
 
 
 # ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { confidencePercent, heldWords, marked, pointed, significance, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, heldWords, marked, pointed, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -1422,6 +1422,11 @@ const FINDINGS = {
   also: (f) => `Also real: ${f.factors.map(alsoWords).join(", ")}.`,
   none: (_, { label }) => `No factor's effect on ${label} stands out from the noise.`,
   no_sign: (f) => `No sign of an effect in these runs: ${f.names.join(", ")}.`,
+  // The "?" of the table's Verdict column says how each verdict reads the interval, so a finding names the terms only.
+  verdict(f, { units }) {
+    const more = f.verdict === "cannot_tell" ? ` More runs would settle ${f.names.length === 1 ? "it" : "them"}.` : "";
+    return `${VERDICT_WORDS[f.verdict]}, against the ${amountIn(figures(f.worth), units)} change worth finding: ${f.names.join(", ")}.${more}`;
+  },
   tangled: (f) =>
     `${listNames(f.factors)} moved together with other factors in these runs, so the runs cannot judge ` +
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
@@ -1451,11 +1456,20 @@ export const findingWords = (findings, response) =>
 /**
  * The numbers behind a finding, as the table of coefficients has them: for each term it is about, its coefficient
  * with the 95% interval and the p-value when the fit could test it. ``fmt`` and ``pval`` write them as the table does.
+ * A verdict judges an effect in the response's units, so its numbers are the effect and its interval, as the
+ * coefficients' Effects view draws them.
  */
 export function findingNumbers(finding, coefficients, fmt, pval) {
-  return (finding.terms ?? [])
-    .map((term) => coefficients.find((c) => c.term === term))
-    .filter(Boolean)
+  const found = (finding.terms ?? []).map((term) => coefficients.find((c) => c.term === term)).filter(Boolean);
+  if (finding.kind === "verdict") {
+    return found
+      .map((c) => {
+        const span = termSpan(c.term);
+        return `${c.label}: effect ${fmt(span * c.coefficient)} (${confidencePercent()} interval ${fmt(span * c.ci_low)} to ${fmt(span * c.ci_high)})`;
+      })
+      .join("; ");
+  }
+  return found
     .map((c) => {
       const tested = c.std_error !== null && c.std_error !== undefined;
       const interval = tested ? ` (${confidencePercent()} interval ${fmt(c.ci_low)} to ${fmt(c.ci_high)})` : "";

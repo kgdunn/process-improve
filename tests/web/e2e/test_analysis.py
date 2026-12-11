@@ -134,8 +134,10 @@ def test_the_coefficients_are_saved_as_a_file_in_full_and_in_the_order_shown(pag
     assert name == f"coefficients-{first_paint['design']['spec']['response']}.csv"
     assert heads == coefficient_heads(page)
     assert [line[0] for line in lines] == [row[0] for row in coefficient_rows(page)], "in the order shown"
-    for term, low, estimate, high, error, p, true in lines:
+    said = {"matters": "Matters", "cannot_tell": "Cannot tell yet", "too_small": "Too small to matter", None: ""}
+    for term, low, estimate, high, error, p, verdict, true in lines:
         row = fitted[term]
+        assert verdict == said[row["verdict"]], term
         given = [float(low), float(estimate), float(high), float(error), float(p), float(true)]
         full = [row["ci_low"], row["coefficient"], row["ci_high"], row["std_error"], row["p_value"], row["true_value"]]
         assert given == pytest.approx(full, rel=1e-12, abs=0), term
@@ -156,7 +158,7 @@ def test_the_coefficients_are_saved_as_a_file_in_full_and_in_the_order_shown(pag
 def test_each_estimate_stands_beside_its_true_value(page, first_paint):
     analysis = first_paint["analysis"]
     assert page.text_content("#analysis .equation") == analysis["equation"]
-    assert coefficient_heads(page) == [*COEFFICIENT_HEADS, "True value"]
+    assert coefficient_heads(page) == [*COEFFICIENT_HEADS, "Verdict", "True value"]
     rows = coefficient_rows(page)
     assert sorted(row[0] for row in rows) == sorted(c["label"] for c in analysis["coefficients"])
     assert {row[0]: float(row[-1]) for row in rows} == {c["label"]: c["true_value"] for c in analysis["coefficients"]}

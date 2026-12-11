@@ -30,6 +30,12 @@
 <body>
 <main class="review">
   <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Back to Factorial</a></p>
+  <!-- Feedback (feedback.js): the app's own dialog, to the same relay; nothing leaves until the reader presses Send.
+       site.js puts it in the page's top line, before the color mode. -->
+  <div class="feedback-slot">
+    <button type="button" id="feedback" class="feedback-button" data-feedback="general">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4.5h16v11H10l-4.5 4v-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 8.5h8M8 11.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="feedback-button__long">Provide critical feedback please</span><span class="feedback-button__medium">Feedback appreciated</span><span class="feedback-button__short">Feedback</span></button>
+  </div>
   <h1>Second opinion</h1>
   <p class="review__lede">Send in a report of a designed experiment, and get a second opinion on it.</p>
   <!-- What a review checks, and what happens when one is asked for: two lists, each under its title, side by
@@ -263,6 +269,14 @@
       <p class="hint" id="tags-hint">In the review, a tag such as <code>T1</code> or <code>aliasing</code> names a
         calculation, a table or a check. Press a tag to go to what it names.</p>
       <iframe id="report" class="review__frame" title="The review" aria-describedby="tags-hint" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <!-- The review's ninth section, after the eight in its frame. It is the page's: no script runs in the frame, so
+           a button there could open nothing. This one opens the Feedback dialog on "A result" (feedback.js). -->
+      <section class="review__say" aria-labelledby="say-title">
+        <h4 id="say-title"><span>9</span> Tell us what you think of this review</h4>
+        <p class="hint">What it got right, what it got wrong and what it missed. Your words go to the maintainer of
+          Factorial, and only when you press Send.</p>
+        <p><button type="button" class="primary" id="say" data-feedback="algorithm">Give feedback on this review</button></p>
+      </section>
     </div>
   </section>
 

@@ -19,7 +19,8 @@ total. For the two ratios above,
 of the components kept, :math:`a_i = x_i`, whose total amount :math:`A = \sum a_i` now varies
 (Box and Draper 2007, Section 18.4). Leaving one component out of the {4, 3} simplex lattice gives
 the lattices {3, 3}, {3, 2}, {3, 1} and {3, 0} at :math:`A = 1, 2/3, 1/3` and 0.
-:func:`project_mixture` gives the amounts, the total amount and the blend of the kept components.
+:func:`project_mixture` gives the amounts, the total amount, the blend of the kept components, and
+the lattice that the blends at each amount repeat.
 
 Examples
 --------
@@ -193,6 +194,18 @@ def project_mixture(
             A Series of the number of runs at each total amount, from the largest amount. Amounts
             within 1% of the total of the largest in their group are one amount, given as their
             median, as the check that each blend adds up to ``total`` allows.
+        ``"lattices"``
+            A DataFrame with the same index as ``"runs_per_amount"``, and the {q, m} simplex lattice
+            that the blends at each amount repeat: ``"n_components"`` (q, the number of components
+            kept), ``"degree"`` (m) and ``"copies"`` (the times each of the lattice's blends is
+            run). The degree is the smallest whose every blend is run, equally often, with each
+            kept component's amount within 1% of the total of its amount at the lattice's point,
+            as the check that each blend adds up to ``total`` allows; it stops where the lattice's
+            points at that amount are no longer 2% of the total apart. Runs whose kept amount is within 1% of
+            the total of zero are copies of {q, 0}, the one point with no amount. Where the blends
+            are not equal copies of every blend of one lattice, as for a simplex centroid, the
+            degree and the copies are missing (``pd.NA``); with one component kept, every blend is
+            the same at any degree, so the degree is missing and the copies are the runs.
 
     Raises
     ------
@@ -213,8 +226,17 @@ def project_mixture(
     >>> lattice = pd.DataFrame(
     ...     [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]], columns=["a", "b", "c"]
     ... )
-    >>> project_mixture(lattice, drop=["c"])["runs_per_amount"].to_dict()
+    >>> projected = project_mixture(lattice, drop=["c"])
+    >>> projected["runs_per_amount"].to_dict()
     {1.0: 3, 0.5: 2, 0.0: 1}
+
+    The runs at each amount are the {2, 2}, {2, 1} and {2, 0} lattices of the two kept components.
+
+    >>> projected["lattices"].reset_index()
+       total  n_components  degree  copies
+    0    1.0             2       2       1
+    1    0.5             2       1       1
+    2    0.0             2       0       1
     """
     if not isinstance(design, pd.DataFrame):
         raise TypeError(f"design must be a DataFrame, not {type(design).__name__}.")
@@ -241,21 +263,63 @@ def project_mixture(
     amounts = design[kept].astype(float)
     kept_total = amounts.sum(axis=1)
     blends = total * amounts.div(kept_total.where(kept_total > _NO_AMOUNT * total), axis=0)
-    levels = _runs_per_amount(kept_total.to_numpy(), BLEND_SUM_TOLERANCE * total)
-    return {"amounts": amounts.assign(total=kept_total), "blends": blends, "runs_per_amount": levels}
+    groups = _runs_at_each_amount(kept_total.to_numpy(), BLEND_SUM_TOLERANCE * total)
+    index = pd.Index([float(np.median(kept_total.to_numpy()[group])) for group in groups], name="total")
+    proportions, fractions = blends.to_numpy() / total, kept_total.to_numpy() / total
+    lattices = pd.DataFrame(
+        [_lattice(proportions[group], fractions[group]) for group in groups],
+        index=index,
+        columns=["n_components", "degree", "copies"],
+    ).astype("Int64")
+    return {
+        "amounts": amounts.assign(total=kept_total),
+        "blends": blends,
+        "runs_per_amount": pd.Series([len(group) for group in groups], index=index, name="runs", dtype=int),
+        "lattices": lattices,
+    }
 
 
-def _runs_per_amount(amounts: np.ndarray, tolerance: float) -> pd.Series:
-    """Return the number of runs at each amount, from the largest, with amounts within ``tolerance`` as one."""
-    groups: list[list[float]] = []
-    for amount in np.sort(amounts)[::-1]:
+def _runs_at_each_amount(amounts: np.ndarray, tolerance: float) -> list[np.ndarray]:
+    """Return the rows at each amount, from the largest, with amounts within ``tolerance`` as one."""
+    groups: list[list[int]] = []
+    for row in np.argsort(-amounts, kind="stable"):
         # Measured from the largest amount of the group, so a run of close amounts does not chain into one.
-        if groups and groups[-1][0] - amount <= tolerance:
-            groups[-1].append(float(amount))
+        if groups and amounts[groups[-1][0]] - amounts[row] <= tolerance:
+            groups[-1].append(int(row))
         else:
-            groups.append([float(amount)])
-    index = pd.Index([float(np.median(group)) for group in groups], name="total")
-    return pd.Series([len(group) for group in groups], index=index, name="runs", dtype=int)
+            groups.append([int(row)])
+    return [np.array(group) for group in groups]
+
+
+def _lattice(proportions: np.ndarray, amounts: np.ndarray) -> tuple[int, int | None, int | None]:
+    """Return the number of components, the degree and the copies of the simplex lattice that these blends repeat.
+
+    ``proportions`` holds each run's blend of the kept components, adding up to 1; ``amounts`` each run's kept
+    amount as a fraction of the total. The degree and copies are None where the blends are not equal copies of
+    every blend of one lattice.
+    """
+    n_runs, n_components = proportions.shape
+    no_amount = amounts <= BLEND_SUM_TOLERANCE
+    if no_amount.all():
+        return n_components, 0, n_runs
+    if no_amount.any():
+        return n_components, None, None
+    if n_components == 1:
+        return 1, None, n_runs
+    # Within 1% of the total in amounts, as the blend sum's check allows. At degree m the lattice's points are
+    # (smallest amount) / m apart, and points closer than twice the tolerance cannot be told apart.
+    for degree in range(1, int(amounts.min() / (2 * BLEND_SUM_TOLERANCE)) + 1):
+        n_points = math.comb(n_components + degree - 1, degree)
+        if n_points > n_runs:
+            break
+        parts = np.round(proportions * degree)
+        off = np.abs(proportions - parts / degree) * amounts[:, None]
+        if n_runs % n_points or off.max() > BLEND_SUM_TOLERANCE or (parts.sum(axis=1) != degree).any():
+            continue
+        _, counts = np.unique(parts, axis=0, return_counts=True)
+        if len(counts) == n_points and (counts == counts[0]).all():
+            return n_components, degree, int(counts[0])
+    return n_components, None, None
 
 
 def _linked(definition: Mapping[str, tuple[str, str]]) -> tuple[list[str], list[str]]:

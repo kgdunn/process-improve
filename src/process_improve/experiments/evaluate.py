@@ -1879,7 +1879,11 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     term whole.
     """
     if ctx.is_singular:
-        return {"power": None, "note": "Design is rank-deficient for the specified model."}
+        return {
+            "power": None,
+            "note": "Design is rank-deficient for the specified model.",
+            "power_sigma_known": bool(ctx.sigma_known),
+        }
 
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
     residual_df = ctx.N - ctx.p
@@ -1889,6 +1893,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
         return {
             "power": None,
             "note": "No residual degrees of freedom (saturated model); with sigma_known the tests need none.",
+            "power_sigma_known": bool(ctx.sigma_known),
         }
 
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
@@ -1924,6 +1929,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
                 term: [{"effect_size": float(es), "power": term_power_at(float(es), index)} for es in effect_sizes]
                 for term, index in whole.items()
             }
+    result["power_sigma_known"] = bool(ctx.sigma_known)  # which test the powers are of: the normal, or the t
     if ctx.blending_terms:
         result["note"] = _BLENDING_NOTE
     if not ctx.is_scheffe:
@@ -2150,7 +2156,13 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
             }
         )
     result: dict[str, Any] = {
-        "screening_power": {"effect_sizes": sizes, "sigma": float(sigma), "alpha": ctx.alpha, "hypotheses": hypotheses}
+        "screening_power": {
+            "effect_sizes": sizes,
+            "sigma": float(sigma),
+            "sigma_known": bool(ctx.sigma_known),
+            "alpha": ctx.alpha,
+            "hypotheses": hypotheses,
+        }
     }
     if all(h["status"] != "estimable" for h in hypotheses):  # a resolution III fraction: every test aliased
         result["note"] = (
@@ -2978,7 +2990,7 @@ def _random_effect_groups(
     note = (
         "The metrics use the generalized least squares information X' V^-1 X, with V = I + sum_k eta_k Z_k Z_k' "
         f"over the random effects {described}: variances are in units of the run variance. The degrees of freedom "
-        "and the power keep the run-level residual degrees of freedom."
+        "and the power (unless sigma_known reads the noise as known) keep the run-level residual degrees of freedom."
     )
     kept = [f for f in factor_names if f not in groups]
     return design_df.drop(columns=list(groups)), kept, groups, note
@@ -3324,6 +3336,9 @@ def evaluate_design(  # noqa: PLR0913
         ``"power"``, ``"replicates_for_power"`` and ``"screening_power"`` then reads the normal,
         not the t: its error has infinite degrees of freedom, and a saturated design has a power
         too. A term of several columns is still tested whole on the residual, as the ANOVA tests it.
+        The result records it, so a stored result says which test its powers are of:
+        ``"power_sigma_known"`` beside ``"power"``, and ``"sigma_known"`` in ``"screening_power"``
+        and ``"replicates_for_power"``.
     target_power : float
         The power ``"replicates_for_power"`` asks each test to reach (default 0.8), above
         *alpha* and below 1.

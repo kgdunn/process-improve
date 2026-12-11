@@ -309,7 +309,9 @@ model writes them.</p><div class="pair two">
 package, then checks every computed number in this report against what the call returns.</p>
 <p><button class="button quiet" type="button" id="copy">Copy the Python code</button>
 <span class="hint" id="copied" role="status"></span></p>
-<p class="hint">It ends with: <code>{checked} of {checked} numbers reproduced</code>.</p></article></div>
+<p class="hint">Saved as <code>reproduce_review.py</code>, one command gets what it needs and runs it:
+<code>uv run reproduce_review.py</code>. It ends with: <code>{checked} of {checked} numbers reproduced</code>.</p>
+</article></div>
 <details><summary>Show the Python code</summary><pre id="script">{e(code)}</pre></details>{COPY}</section>"""
 
 

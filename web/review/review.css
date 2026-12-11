@@ -276,7 +276,25 @@ pre.json {
   border-radius: var(--corner); background: var(--panel); font-size: 1.15rem; font-weight: 600;
 }
 .review__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
-.review__frame { display: block; width: 100%; min-height: 20rem; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--bg); }
+.review__frame {
+  display: block; width: 100%; min-height: 20rem; margin-top: 16px; border: 1px solid var(--line); border-bottom: 0;
+  border-radius: var(--corner) var(--corner) 0 0; background: var(--bg);
+}
+/* The review's ninth section, the page's own, in one sheet with the frame over it and drawn as the frame draws a
+   section (report.css): its number in the accent, its title, a hint, and the button that opens Feedback. */
+.review__say {
+  margin: 0; padding: 0 20px 28px; border: 1px solid var(--line); border-top: 0;
+  border-radius: 0 0 var(--corner) var(--corner); background: var(--bg);
+}
+.review__say h4 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 1.3rem; font-weight: 600; }
+.review__say h4 span { color: var(--accent); font-variant-numeric: tabular-nums; }
+.review__say p { margin: 0 0 12px; }
+.review__say p:last-child { margin: 0; }
+/* A narrow frame draws its sections nearer its edge (report.css, on the frame's own width): so does this one. */
+#review { container-type: inline-size; }
+@container (max-width: 520px) {
+  .review__say { padding: 0 16px 28px; }
+}
 .review__faults { color: var(--error); }
 /* What the reader can do next is not a failure: ochre, with the diamond in place of the bullet. */
 .review__faults .todo { list-style: none; color: var(--warn); }
