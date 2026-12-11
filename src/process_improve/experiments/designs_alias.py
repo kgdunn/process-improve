@@ -19,7 +19,7 @@ import itertools
 import math
 from dataclasses import dataclass
 from numbers import Real
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -81,6 +81,9 @@ class AliasOptions:
         The least D-efficiency the design may have, as a fraction of the D-optimal
         design's for ``model_type`` in the same number of runs from the same candidates:
         ``(det(X1'X1) / det of the D-optimal design) ** (1 / p)`` for ``p`` coefficients.
+        On a grid too large to list, the D-optimal design is the most efficient the search
+        finds, from a sample of the grid, the orthogonal designs of two-level factors and the
+        points its runs move to: a heuristic, exact when an orthogonal design of that many runs exists.
     candidates : pandas.DataFrame or None
         The settings the runs are chosen from, in place of the generated grid.
     fixed_runs : pandas.DataFrame or None
@@ -208,14 +211,20 @@ def _neighbours(settings: np.ndarray) -> list[np.ndarray]:
     return np.split(found[:, 1], np.searchsorted(found[:, 0], np.arange(1, len(settings))))
 
 
+#: A grid too large to list holds room for this many times the points sampled, or for this many bytes of model rows,
+#: whichever is more. A coordinate exchange of 17 two-level factors in 26 runs makes about 55,000 points.
+_LATTICE_ROOM, _LATTICE_BYTES = 8, 2**29
+
+
 class _Lattice:
     """The points of a grid too large to list, added to the candidates as a coordinate exchange reaches them.
 
-    The candidates sampled from the grid come first. The first time a run at a point looks
-    for a move, the points that differ from it in one factor's setting are made, those the
-    region does not allow are dropped, and the rest are added after the candidates held, up
-    to twice the number sampled. A coordinate exchange scores a run's neighbours only, so it
-    needs no list of the whole grid (#1653).
+    The candidates sampled from the grid come first, then the points of the orthogonal designs
+    of ``budget`` runs, which a sample can miss (:func:`_orthogonal_columns`). The first time a
+    run at a point looks for a move, the points that differ from it in one factor's setting are
+    made, those the region does not allow are dropped, and the rest are added after the
+    candidates held. A coordinate exchange scores a run's neighbours only, so it needs no list
+    of the whole grid (#1653).
     """
 
     def __init__(
@@ -224,11 +233,13 @@ class _Lattice:
         model_type: str,
         points: tuple[np.ndarray, np.ndarray],
         rows: tuple[np.ndarray, np.ndarray],
+        budget: int,
     ) -> None:
         """Hold the sampled ``points`` (coded, categorical) and their model ``rows`` (all, which are alias terms)."""
         (coded, cats), (f_cand, self.extra) = points, rows
         self.region, self.model_type, self.n = region, model_type, len(coded)
-        capacity = 2 * self.n
+        # np.zeros pages in only the rows written, so the room held costs no memory until points are made
+        capacity = max(_LATTICE_ROOM * self.n, _LATTICE_BYTES // (8 * f_cand.shape[1]))
         self.coded, self.cats = _grown(coded, capacity), _grown(cats, capacity)
         self.rows = (_grown(f_cand[:, ~self.extra], capacity), _grown(f_cand[:, self.extra], capacity))
         settings = np.c_[coded, cats] + 0.0  # + 0.0: a -0.0 is the 0.0 level
@@ -236,16 +247,45 @@ class _Lattice:
         self.levels = [np.unique(column) for column in settings.T]
         self.index = {point.tobytes(): row for row, point in enumerate(settings)}
         self.found: dict[int, np.ndarray] = {}
+        if not cats.shape[1] and all(np.array_equal(levels, [-1.0, 1.0]) for levels in self.levels):
+            for columns in _orthogonal_columns(coded.shape[1], budget):
+                self.hold(columns)
 
     @property
-    def points(self) -> tuple[np.ndarray, np.ndarray]:
-        """The coded and the categorical settings of the candidates held, sampled and made."""
-        return self.coded[: self.n], self.cats[: self.n]
+    def held(self) -> tuple[np.ndarray, np.ndarray]:
+        """The primary and the alias rows of the candidates held."""
+        return self.rows[0][: self.n], self.rows[1][: self.n]
+
+    def reported(self, counts: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+        """Return the coded and the categorical settings of the candidates held, and ``counts`` with their number."""
+        return self.coded[: self.n], self.cats[: self.n], {**counts, "n_candidates": self.n}
 
     @property
     def n_moves(self) -> int:
         """How many neighbours a point has: the other levels of every factor."""
         return sum(len(levels) - 1 for levels in self.levels)
+
+    def hold(self, settings: np.ndarray) -> bool:
+        """Add the points of ``settings`` the region allows and the candidates lack, or none if they do not all fit.
+
+        Returns
+        -------
+        bool
+            False when the room is full and nothing was added.
+        """
+        new = settings[[each.tobytes() not in self.index for each in settings]]
+        k_cont = self.coded.shape[1]
+        new = new[self.region.slack(new[:, :k_cont], new[:, k_cont:].astype(int)) <= _FEASIBILITY_TOL]
+        if len(new) > len(self.coded) - self.n:
+            return False
+        if len(new):
+            f_new = model_matrix(self.region, new[:, :k_cont], new[:, k_cont:].astype(int), self.model_type)
+            added = slice(self.n, self.n + len(new))
+            self.coded[added], self.cats[added] = new[:, :k_cont], new[:, k_cont:]
+            self.rows[0][added], self.rows[1][added] = f_new[:, ~self.extra], f_new[:, self.extra]
+            self.index.update({each.tobytes(): self.n + at for at, each in enumerate(new)})
+            self.n += len(new)
+        return True
 
     def __getitem__(self, row: int) -> np.ndarray:
         """Return the candidates whose settings differ from those of candidate ``row`` in one factor only."""
@@ -258,21 +298,11 @@ class _Lattice:
         ]
         for move, (factor, level) in enumerate(moved):
             near[move, factor] = level
-        known = [self.index.get(each.tobytes(), -1) for each in near]
-        new = near[[at < 0 for at in known]]
-        k_cont = self.coded.shape[1]
-        new = new[self.region.slack(new[:, :k_cont], new[:, k_cont:].astype(int)) <= _FEASIBILITY_TOL]
-        new = new[: len(self.coded) - self.n]  # past twice the sample, a run moves among the points held
-        if len(new):
-            f_new = model_matrix(self.region, new[:, :k_cont], new[:, k_cont:].astype(int), self.model_type)
-            added = slice(self.n, self.n + len(new))
-            self.coded[added], self.cats[added] = new[:, :k_cont], new[:, k_cont:]
-            self.rows[0][added], self.rows[1][added] = f_new[:, ~self.extra], f_new[:, self.extra]
-            self.index.update({each.tobytes(): self.n + at for at, each in enumerate(new)})
-            self.n += len(new)
-        found = [self.index[each.tobytes()] for each in near if each.tobytes() in self.index]
-        self.found[row] = np.array(found, dtype=int)
-        return self.found[row]
+        held = self.hold(near)
+        found = np.array([self.index[each.tobytes()] for each in near if each.tobytes() in self.index], dtype=int)
+        if held:  # with the room full a run moves among the points held, and looks again on its next move
+            self.found[row] = found
+        return found
 
 
 def _grown(held: np.ndarray, capacity: int) -> np.ndarray:
@@ -289,6 +319,7 @@ def _exchange_grid(
     rows: tuple[np.ndarray, np.ndarray],
     sampled: bool,
     blocked: bool,
+    budget: int,
 ) -> np.ndarray | _Lattice | None:
     """Return the grid whose points are the candidates: listed, made as the exchanges reach them, or none.
 
@@ -297,7 +328,7 @@ def _exchange_grid(
     """
     if not sampled:
         return np.c_[points]
-    return None if blocked else _Lattice(region, model_type, points, rows)
+    return None if blocked else _Lattice(region, model_type, points, rows, budget)
 
 
 def _with_fixed(
@@ -491,34 +522,39 @@ _LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
 _N_POLISHED, _PAIR_WORK = 10, 30_000_000
 
 
+def _orthogonal_columns(n_columns: int, budget: int) -> list[np.ndarray]:
+    """Return ``n_columns`` columns of +1 and -1 of each orthogonal design of ``budget`` runs this module builds.
+
+    The first takes the columns of a Hadamard matrix. The second folds over a Hadamard matrix
+    of half the runs, its last column the fold: no main effect is aliased with a two-factor
+    interaction, which a Hadamard matrix of the full size need not give (six factors in 24 runs, #1653).
+    """
+    if not n_columns < budget <= _MOST_ORTHOGONAL_RUNS:
+        return []
+    targets = []
+    if (found := hadamard_matrix(budget)) is not None:
+        targets.append(found[0][:, 1 : n_columns + 1])
+    half = budget // 2
+    if budget % 2 == 0 and n_columns <= half and (found := hadamard_matrix(half)) is not None:
+        columns = found[0][:, 1:n_columns]
+        targets.append(np.c_[np.r_[columns, -columns], np.repeat([1.0, -1.0], half)])
+    return targets
+
+
 def _orthogonal_starts(primary: np.ndarray, budget: int) -> list[np.ndarray]:
     """Return the candidates' rows that make an orthogonal two-level design of ``budget`` runs, for each one they hold.
 
     Its X'X is ``budget`` times the identity, so no design is more D-efficient, and the locally
     D-optimal starts can miss it: the floor would then be set from a less efficient design (#1652).
-    A model matrix of +1 and -1 with one column of ones takes the columns of a Hadamard matrix.
-
-    The second design folds over a Hadamard matrix of half the runs, its last column the fold:
-    no main effect is aliased with a two-factor interaction, which a Hadamard matrix of the
-    full size need not give (six factors in 24 runs, #1653). With two blocks the fold is the block column.
+    A model matrix of +1 and -1 with one column of ones takes the columns of :func:`_orthogonal_columns`.
+    With two blocks the fold is the block column.
     """
     ones = np.all(primary == 1, axis=0)
-    if (
-        ones.sum() != 1
-        or not np.all(np.abs(primary) == 1)
-        or not primary.shape[1] - 1 < budget <= _MOST_ORTHOGONAL_RUNS
-    ):
+    if ones.sum() != 1 or not np.all(np.abs(primary) == 1):
         return []
-    targets = []
-    if (found := hadamard_matrix(budget)) is not None:
-        targets.append(found[0][:, 1 : primary.shape[1]])
-    half = budget // 2
-    if budget % 2 == 0 and primary.shape[1] - 1 <= half and (found := hadamard_matrix(half)) is not None:
-        columns = found[0][:, 1 : primary.shape[1] - 1]
-        targets.append(np.c_[np.r_[columns, -columns], np.repeat([1.0, -1.0], half)])
     index = {row.tobytes(): i for i, row in enumerate(primary.astype(float))}
     starts = []
-    for columns in targets:
+    for columns in _orthogonal_columns(primary.shape[1] - 1, budget):
         target = np.ones((budget, primary.shape[1]))
         target[:, ~ones] = columns
         rows = [index.get(row.tobytes()) for row in target]
@@ -586,7 +622,9 @@ def _moves(
     if grid is None or work * _MIN_STARTS <= _START_WORK:
         return None, candidates, work
     if isinstance(grid, _Lattice):
-        # its points are made as the exchanges reach them, in arrays that begin with the candidates sampled
+        if work <= _START_WORK:  # the row exchange over the sample reaches less aliased designs (nine factors, #1653)
+            return None, candidates, work
+        # its points are made as the exchanges reach them, in arrays that begin with the candidates held
         return grid, grid.rows, budget * (1 + grid.n_moves) * primary.shape[1] * alias.shape[1]
     neighbours = _neighbours(grid)
     work = int(work * (1 + np.mean([len(near) for near in neighbours])) // n_points)
@@ -624,8 +662,10 @@ def _search(
     coordinate exchanges: a run moves along one factor at a time, and the work saved buys
     more starts (#1653). Short of that the row exchange is kept: near the switch the
     coordinate exchange saves no time and reaches more aliased designs. On a grid too large
-    to list (``grid`` a :class:`_Lattice`), the coordinate exchange starts from the points
-    sampled and makes the points it moves to, so the runs are not held to the sample.
+    to list (``grid`` a :class:`_Lattice`), the coordinate exchange waits until one row
+    exchange over the sample would cost more than all the starts are allowed, as it reaches
+    more aliased designs (nine three-level factors in 47 runs); it then starts from the points
+    held and makes the points it moves to, so the runs are not held to the sample.
 
     The ``fixed`` runs (primary and alias rows) are in every design, the D-optimal one included,
     beside the ``budget`` runs chosen. With ``blocks`` every start deals its runs out to the
@@ -766,7 +806,10 @@ def alias_optimal_design(
     ``tr(A'A)`` differ by a few percent. On a grid too large for the row exchange it is a
     coordinate exchange, which moves a run along one factor at a time and so scores a run's
     neighbours at each exchange, not every point of the grid: fourteen two-level factors in
-    20 runs take seconds, not a minute, and about twice as long in two blocks.
+    20 runs take seconds, not a minute, and about twice as long in two blocks. A grid too
+    large to list (past 100,000 points) is sampled, and out of blocks the coordinate exchange
+    makes the other points as its runs reach them: 17 two-level factors in 24 runs take about
+    20 seconds.
     """
     rng = check_random_state(random_state)
     opts = options if options is not None else AliasOptions()
@@ -800,12 +843,21 @@ def alias_optimal_design(
 
     # a constraint removes points of the grid, which can leave a run no neighbour to move to
     on_grid = labels is None and not constraints and not (counts["n_boundary_points"] or counts["n_vertex_points"])
-    blocked = int(opts.n_blocks or 1) > 1
     grid = (
-        _exchange_grid(region, grown, (coded, cats), (f_cand, extra), counts["grid_sampled"], blocked)
+        _exchange_grid(
+            region,
+            grown,
+            (coded, cats),
+            (f_cand, extra),
+            counts["grid_sampled"],
+            int(opts.n_blocks or 1) > 1,
+            budget - len(f_fixed),
+        )
         if on_grid
         else None
     )
+    # the sample, then the points of the orthogonal designs
+    primary, alias = grid.held if isinstance(grid, _Lattice) else (primary, alias)
     n_points, blocks = len(primary), None
     if (n_blocks := int(opts.n_blocks or 1)) > 1:
         pool, alias, fixed, blocks = _in_blocks(
@@ -813,7 +865,7 @@ def alias_optimal_design(
         )
         coded, cats, primary = pool.coded, pool.cats, pool.rows
     rows, measures = _search((primary, alias), budget - len(f_fixed), float(floor), rng, grid, fixed, blocks)
-    coded, cats = grid.points if isinstance(grid, _Lattice) else (coded, cats)
+    coded, cats, counts = grid.reported(counts) if isinstance(grid, _Lattice) else (coded, cats, counts)
     meta = {
         "backend": "candidate_exchange",
         "optimality_criterion": "alias_optimal",

@@ -703,7 +703,7 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
 
 
 def test_the_points_of_a_grid_too_large_to_list_are_made_as_a_run_reaches_them():
-    """A sampled point's neighbours are its one-factor moves, made once with their model rows, to twice the sample."""
+    """A sampled point's neighbours are its one-factor moves, made once with their model rows."""
     from process_improve.experiments.designs_constrained import model_matrix, region_with_rules
 
     region = region_with_rules([*factors_named("ABC"), Factor(name="K", type="categorical", levels=list("xyz"))], [])
@@ -711,29 +711,63 @@ def test_the_points_of_a_grid_too_large_to_list_are_made_as_a_run_reaches_them()
     cats = np.arange(len(sample))[:, None] % 3
     f_rows = model_matrix(region, sample, cats, "interactions")
     extra = np.arange(f_rows.shape[1]) >= 6  # the terms past the intercept and the main effects are the alias terms
-    lattice = designs_alias._Lattice(region, "interactions", (sample, cats), (f_rows, extra))
+    lattice = designs_alias._Lattice(region, "interactions", (sample, cats), (f_rows, extra), 12)
     assert lattice.n_moves == 3 * 2 + 2
+    assert lattice.n == len(sample), "three levels and a categorical factor: no orthogonal design to hold"
 
     near = lattice[0]
-    coded, held = lattice.points
+    coded, held, counts = lattice.reported({"n_candidates": len(sample)})
     points = np.c_[coded, held]
+    assert counts == {"n_candidates": len(points)}
     assert len(near) == lattice.n_moves
     assert ((points[near] != points[0]).sum(axis=1) == 1).all()
     assert len(np.unique(points, axis=0)) == len(points) > len(sample)
     made = model_matrix(region, coded, held.astype(int), "interactions")
-    assert np.array_equal(lattice.rows[0][: len(points)], made[:, ~extra])
-    assert np.array_equal(lattice.rows[1][: len(points)], made[:, extra])
+    assert np.array_equal(lattice.held[0], made[:, ~extra])
+    assert np.array_equal(lattice.held[1], made[:, extra])
     assert lattice[0] is near  # made once
 
     for row in range(len(sample)):
-        lattice[row]
-    assert len(lattice.points[0]) == 2 * len(sample)  # past twice the sample, a run moves among the points held
+        assert len(lattice[row]) == lattice.n_moves, "every move of every point is made: none is cut"
+
+
+def test_a_full_lattice_adds_no_point_and_looks_again(monkeypatch):
+    """With no room left a run moves among the points held, its list not kept, so no factor's moves are cut."""
+    from process_improve.experiments.designs_constrained import model_matrix, region_with_rules
+
+    monkeypatch.setattr(designs_alias, "_LATTICE_ROOM", 1)
+    monkeypatch.setattr(designs_alias, "_LATTICE_BYTES", 0)
+    region = region_with_rules(factors_named("ABC"), [])
+    sample = np.array(list(itertools.product([-1.0, 1.0], repeat=3)))[[0, 1, 2, 7]]  # each level of each factor
+    f_rows = model_matrix(region, sample, np.zeros((4, 0), dtype=int), "interactions")
+    extra = np.arange(f_rows.shape[1]) >= 4
+    lattice = designs_alias._Lattice(region, "interactions", (sample, np.zeros((4, 0))), (f_rows, extra), 7)
+    assert lattice.n == 4, "the room is the sample"
+    assert set(lattice[0]) == {1, 2}, "points 1 and 2 differ from point 0 in one factor; the third move is not held"
+    assert 0 not in lattice.found
+
+
+def test_the_points_of_an_orthogonal_design_are_held_beside_the_sample():
+    """A two-level sample can miss every orthogonal design: their points are added, so the floor is set from one."""
+    from process_improve.experiments.designs_constrained import model_matrix, region_with_rules
+
+    region = region_with_rules(factors_named("ABCDEFG"), [])
+    sample = np.array(list(itertools.product([-1.0, 1.0], repeat=7)))[::9]
+    no_cats = np.zeros((len(sample), 0), dtype=int)
+    f_rows = model_matrix(region, sample, no_cats, "interactions")
+    extra = np.arange(f_rows.shape[1]) >= 8
+    assert designs_alias._orthogonal_starts(f_rows[:, ~extra], 8) == []
+    lattice = designs_alias._Lattice(region, "interactions", (sample, no_cats), (f_rows, extra), 8)
+    starts = designs_alias._orthogonal_starts(lattice.held[0], 8)
+    assert starts
+    x = lattice.held[0][starts[0]]
+    assert np.allclose(x.T @ x, 8 * np.eye(8))
 
 
 def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
     """A sampled grid's runs move along one factor at a time to points the sample did not hold (#1653).
 
-    The full grid of eight factors is cut to a sample of 100 points: the search must reach
+    The full grid of eight factors is cut to a sample of 100 points: the search must make
     points past the sample, and the design's measures are those of its runs. In blocks the
     row exchange keeps to the sample.
     """
@@ -754,7 +788,7 @@ def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
     names = "ABCDEFGH"
     found = build(names, 12)
     assert found.metadata["grid_sampled"]
-    assert found.metadata["n_candidates"] == 100
+    assert found.metadata["n_candidates"] > 100 + 12, "the sample, the orthogonal design's runs, and points made"
     assert pools
     assert all(isinstance(near, designs_alias._Lattice) for near in pools)
     x = settings(found, names)
@@ -772,14 +806,64 @@ def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
     assert blocked.metadata["grid_sampled"]
 
 
+def test_a_three_level_grid_too_large_to_list_keeps_the_row_exchange_until_one_start_is_too_much(monkeypatch):
+    """On three levels the coordinate exchange reaches more aliased designs, so it waits for a larger grid (#1653).
+
+    While the work of one row exchange over the sample fits the work allowed all the starts, the
+    row exchange is kept; past it the runs move one factor at a time to points of every level.
+    """
+    from process_improve.experiments import designs_constrained
+
+    monkeypatch.setattr(designs_constrained, "MAX_CANDIDATES", 60)
+    monkeypatch.setattr(designs_constrained, "_SAMPLED_CANDIDATES", 60)
+    monkeypatch.setattr(designs_alias, "_MIN_STARTS", 10)
+    pools: list = []
+    original = designs_alias._least_aliased
+
+    def recorded(rows, candidates, floor, neighbours=None, fixed=None, blocks=None):
+        pools.append(neighbours)
+        return original(rows, candidates, floor, neighbours, fixed, blocks)
+
+    monkeypatch.setattr(designs_alias, "_least_aliased", recorded)
+    worked: list = []
+    moves = designs_alias._moves
+
+    def counted(grid, candidates, budget, n_points):
+        worked.append(budget * n_points * candidates[0].shape[1] * candidates[1].shape[1])
+        return moves(grid, candidates, budget, n_points)
+
+    monkeypatch.setattr(designs_alias, "_moves", counted)
+    monkeypatch.setattr(designs_alias, "_START_WORK", 10)
+    for lattice in (True, False):
+        pools.clear()
+        found = build("ABCD", 14, model_type="interactions")
+        assert found.metadata["grid_sampled"]
+        assert pools
+        assert all(isinstance(near, designs_alias._Lattice) is lattice for near in pools)
+        x = settings(found, "ABCD")
+        assert set(np.unique(x)) == {-1.0, 0.0, 1.0}
+        _, total = measures(x, "interactions", "quadratic")
+        assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+        # the row exchange's work over the sample now fits all the starts, but not _MIN_STARTS of them
+        monkeypatch.setattr(designs_alias, "_START_WORK", worked[-1])
+
+
 @pytest.mark.slow
 def test_seventeen_two_level_factors_are_searched_past_the_sample():
-    """Past 2^16 corners the grid is sampled, and the coordinate exchange searches the whole grid (#1653)."""
+    """Past 2^16 corners the grid is sampled, and the coordinate exchange searches the whole grid (#1653).
+
+    The orthogonal design of 24 runs is held beside the sample, so the floor is a fraction of its
+    D-efficiency, which no design exceeds.
+    """
+    from process_improve.experiments import designs_constrained
+
     names = "ABCDEFGHJKLMNPQRS"
-    found = build(names, 24)
+    found = build(names, 24, min_d_efficiency=0.95)
     assert found.metadata["grid_sampled"]
     x = settings(found, names)
     assert set(np.unique(x)) == {-1.0, 1.0}
-    _, total = measures(x, "main_effects", "interactions")
+    sample = designs_constrained._lattice_points([2] * 17, 17, designs_constrained._SAMPLED_CANDIDATES) * 2.0 - 1.0
+    assert not {row.tobytes() for row in x} <= {row.tobytes() for row in sample}
+    log_det, total = measures(x, "main_effects", "interactions")
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
-    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+    assert np.exp((log_det - 18 * np.log(24)) / 18) >= 0.95 - 1e-9, "D-efficiency against the orthogonal design"
