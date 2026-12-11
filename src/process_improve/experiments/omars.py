@@ -154,7 +154,8 @@ _Q_HEREDITY = ("none", "strong")
 _I_HEREDITY = ("none", "weak", "strong")
 #: The column of a design that holds each run's block, as the rest of the package names it.
 _BLOCK = "Block"
-#: Most subsets the search fits one by one, over every size it searches so (a few seconds of least squares).
+#: Most subsets the exhaustive search fits, counted over all the sizes it searches that way (a few seconds of
+#: least squares); the beam then fits its own subsets at each larger size.
 #: A 10-factor design with no heredity has 55 candidates and C(55, 6) = 29 million subsets of six, which is
 #: hours; 20 candidates have about a million subsets of all sizes, though no size alone has more than 200,000.
 _EXHAUSTIVE_SUBSETS = 200_000
@@ -526,8 +527,9 @@ def _best_subset_search(
     is searched exhaustively while the subsets of it and of every smaller size
     number at most :data:`_EXHAUSTIVE_SUBSETS`. A larger size is searched by a
     beam: every one-term extension of the :data:`_BEAM` best subsets of the size
-    before, the best of which is then refined by :func:`_swap_terms`. Returns the active labels, the p-value of
-    the terminating F-test, and the largest size searched exhaustively.
+    before, the best of which is then refined by :func:`_swap_terms`. Returns
+    the active labels, the p-value of the terminating F-test, and the largest
+    size searched exhaustively.
     """
     n_runs, n_candidates = candidate.shape
     intercept = np.ones((n_runs, 1))
