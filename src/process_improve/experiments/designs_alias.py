@@ -379,10 +379,10 @@ _MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
 #: The search also runs with the floor lowered by these factors, keeping what still meets the floor asked for.
 _LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
 
-#: On a grid small enough that a pass of pair exchanges (pairs of runs x pairs of candidates x model terms x
-#: alias terms) stays under ``_PAIR_WORK``, this many of the least aliased designs found are also exchanged two
-#: runs at a time (#1653).
-_N_POLISHED, _PAIR_WORK = 10, 5_000_000
+#: On a grid small enough that the pair exchanges of that many designs stay under ``_PAIR_WORK`` (pairs of runs
+#: x pairs of candidates x the work of one factorization and solve, model terms squared x all terms), this many
+#: of the least aliased designs found are also exchanged two runs at a time (#1653).
+_N_POLISHED, _PAIR_WORK = 10, 30_000_000
 
 
 def _orthogonal_starts(primary: np.ndarray, budget: int) -> list[np.ndarray]:
@@ -499,10 +499,9 @@ def _search(
         below = {np.sort(rows).tobytes(): rows for rows, log_det, _ in found[len(starts) :] if log_det < floor}
         raised = (_raised(rows, candidates, floor, neighbours, fixed, blocks) for rows in below.values())
         found += [_least_aliased(up, candidates, floor, neighbours, fixed, blocks) for up in raised if up is not None]
-        if (
-            neighbours is None
-            and budget * (budget - 1) * n_points**2 * primary.shape[1] * alias.shape[1] <= 2 * _PAIR_WORK
-        ):
+        n_terms = primary.shape[1]
+        pair_work = budget * (budget - 1) // 2 * n_points**2 * n_terms**2 * (n_terms + alias.shape[1])
+        if neighbours is None and pair_work * _N_POLISHED <= _PAIR_WORK:
             least = sorted(
                 {np.sort(rows).tobytes(): (total, rows) for rows, log_det, total in found if log_det >= floor}.values(),
                 key=lambda pair: pair[0],
