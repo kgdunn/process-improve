@@ -248,13 +248,13 @@ def _constraint_params(spec: DOEProblemSpec) -> dict[str, Any]:
 def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
-    On the simplex, or the smaller simplex that lower bounds leave, Snee and Marquardt's screening design
-    (``design_type="mixture_screening"``, ``3q + 1`` blends) gives each component's effect over its whole range,
-    with a standard error and degrees of freedom to spare. Upper bounds that cut that simplex, a
-    ``min_when_used`` or constraints make another region: there a budget of ``max(q + 1, 6)`` blends gives a
-    D-optimal choice of blends for the linear Scheffe model.
+    From four components up, on the simplex or the smaller simplex that lower bounds leave, Snee and Marquardt's
+    screening design (``design_type="mixture_screening"``, ``3q + 1`` blends) gives each component's effect over
+    its whole range, with a standard error and degrees of freedom to spare. Upper bounds that cut that simplex, a
+    ``min_when_used`` or constraints make another region, which takes the blends of :func:`_linear_blends`; so do
+    three components, as their ten screening blends hold every blend of the optimization stage.
     """
-    if _is_simplex(spec):
+    if n >= 4 and _is_simplex(spec):
         design_type, params = "mixture_screening", {}
     else:
         design_type, params = "mixture", {**_linear_blends(n), **_constraint_params(spec)}
@@ -272,7 +272,11 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
 
 
 def _linear_blends(n: int) -> dict[str, Any]:
-    """Return the parameters of a D-optimal choice of ``max(n + 1, 6)`` blends for the linear Scheffe model."""
+    """Return the parameters of the blends for the linear Scheffe model.
+
+    In a region that bounds or constraints cut they are a D-optimal choice of ``max(n + 1, 6)`` blends; on the full
+    simplex, the ``n`` vertices and the centroid.
+    """
     return {"model_type": "scheffe_linear", "budget": max(n + 1, 6)}
 
 
@@ -844,8 +848,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     Screening drops its center points, then becomes a Plackett-Burman design. Optimization
     keeps two center points (one degree of freedom for pure error), then becomes a D-optimal
     quadratic design with three runs more than the model has coefficients, as does any
-    optimal design. A mixture screening design becomes a D-optimal choice of ``max(q + 1, 6)``
-    blends for the linear Scheffe model. Confirmation drops to three replicates.
+    optimal design. A mixture screening design becomes the blends of :func:`_linear_blends`.
+    Confirmation drops to three replicates.
     """
     design_type, params = stage.design_type, stage.design_params
     variants: list[tuple[str, dict[str, Any]]] = [(design_type, params)]
@@ -952,7 +956,8 @@ def _shrink_to_budget(
 ) -> tuple[list[ExperimentalStage], list[str]]:
     """Take stages to smaller designs, the one furthest over its fraction first, until they fit or none can shrink.
 
-    Returns the stages as reduced and a description of each change.
+    When one step makes the plan fit, the step taken is the one that keeps the most runs, so a large design is not
+    given up where a smaller cut elsewhere does. Returns the stages as reduced and a description of each change.
     """
     options = [_variant_runs(stage, spec) for stage in stages]
     level = [0] * len(stages)
@@ -960,12 +965,16 @@ def _shrink_to_budget(
     def runs(i: int) -> int:
         return options[i][level[i]][2]
 
-    while sum(runs(i) for i in range(len(stages))) > budget:
+    allocated = [budget_alloc.get(_STAGE_BUDGET_KEYS.get(s.stage_name, ""), 0) for s in stages]
+    while (total := sum(runs(i) for i in range(len(stages)))) > budget:
         shrinkable = [i for i in range(len(stages)) if level[i] + 1 < len(options[i])]
         if not shrinkable:
             break
-        share = [budget_alloc.get(_STAGE_BUDGET_KEYS.get(s.stage_name, ""), 0) for s in stages]
-        level[max(shrinkable, key=lambda i: runs(i) - share[i])] += 1
+        saved = {i: runs(i) - options[i][level[i] + 1][2] for i in shrinkable}
+        if last := [i for i in shrinkable if total - saved[i] <= budget]:
+            level[min(last, key=saved.__getitem__)] += 1
+            break
+        level[max(shrinkable, key=lambda i: runs(i) - allocated[i])] += 1
 
     fitted: list[ExperimentalStage] = []
     changes: list[str] = []

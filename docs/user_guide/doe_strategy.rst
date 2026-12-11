@@ -34,10 +34,10 @@ Most experimental programs follow a three-stage sequence:
 
 1. **Screening** - Identify the vital few factors from many candidates.
    Typical designs: Definitive Screening Design (DSD), Plackett-Burman, or
-   fractional factorial. Mixture components on the simplex, or on the smaller
-   simplex that lower bounds leave, get Snee and Marquardt's mixture screening
-   design (``"mixture_screening"``); in a region that upper bounds or
-   constraints cut, a D-optimal mixture design.
+   fractional factorial. Four or more mixture components on the simplex, or on
+   the smaller simplex that lower bounds leave, get Snee and Marquardt's mixture
+   screening design (``"mixture_screening"``); in a region that upper bounds, a
+   ``min_when_used`` or constraints cut, a D-optimal mixture design.
 2. **Optimization** - Fit a response surface model for the significant
    factors.  Typical designs: face-centered Central Composite Design (CCD),
    Box-Behnken, or D-optimal.

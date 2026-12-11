@@ -938,7 +938,7 @@ def test_mixture_stages_build_their_estimated_runs(q: int, bounds: tuple[float, 
     [
         ({}, None, "mixture_screening"),
         ({"low": 0.1, "high": 0.8}, None, "mixture_screening"),  # 0.8 does not cut the simplex of the lower bounds
-        ({"low": 0.05, "high": 0.8}, None, "mixture"),  # 0.8 cuts it: 0.05 + 0.85 is the most a component can take
+        ({"low": 0.05, "high": 0.8}, None, "mixture"),  # 0.8 cuts it: 0.05 + 0.8 is the most a component can take
         ({}, [Constraint(expression="M0 + M1 <= 0.6")], "mixture"),
     ],
 )
@@ -948,13 +948,24 @@ def test_mixture_components_are_screened_with_the_screening_design_on_a_simplex(
     """Snee and Marquardt's design gives each component's effect with its standard error; it covers a simplex only."""
     from process_improve.experiments import generate_design
 
-    factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(3)]
+    factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(4)]
     strategy = recommend_strategy(factors=factors, constraints=constraints)
     screening = next(s for s in strategy["stages"] if s["stage_name"] == "Screening")
     assert screening["design_type"] == design_type
     params = {"constraints": constraints, **screening["design_params"]}
     built = generate_design(factors, design_type=screening["design_type"], **params)
-    assert built.n_runs == screening["estimated_runs"] == (10 if design_type == "mixture_screening" else 6)
+    assert built.n_runs == screening["estimated_runs"] == (13 if design_type == "mixture_screening" else 6)
+
+
+def test_three_mixture_components_keep_the_linear_blends() -> None:
+    """Ten screening blends of three components hold all seven blends of the optimization stage: no new run."""
+    factors = [Factor(name=f"M{i}", type="mixture") for i in range(3)]
+    strategy = recommend_strategy(factors=factors, responses=_maximise())
+    assert [(s["design_type"], s["estimated_runs"]) for s in strategy["stages"]] == [
+        ("mixture", 4),
+        ("mixture", 7),
+        ("replicates_at_optimum", 3),
+    ]
 
 
 def test_a_tight_budget_screens_mixture_components_with_fewer_blends() -> None:
@@ -965,6 +976,16 @@ def test_a_tight_budget_screens_mixture_components_with_fewer_blends() -> None:
     assert (roomy["stages"][0]["design_type"], roomy["stages"][0]["estimated_runs"]) == ("mixture_screening", 19)
     assert (tight["stages"][0]["design_type"], tight["stages"][0]["estimated_runs"]) == ("mixture", 7)
     assert sum(s["estimated_runs"] for s in tight["stages"]) <= 20
+
+
+@pytest.mark.parametrize(("budget", "runs"), [(29, [13, 13, 3]), (20, [6, 13, 3])])
+def test_the_last_cut_to_a_budget_keeps_the_most_runs(budget: int, runs: list[int]) -> None:
+    """13 + 15 + 3 runs fit 29 when the optimization stage gives up two runs, not the screening design seven."""
+    factors = [Factor(name=f"M{i}", type="mixture", low=0.05) for i in range(4)]
+    strategy = recommend_strategy(factors=factors, responses=_maximise(), budget=budget)
+    assert [s["estimated_runs"] for s in strategy["stages"]] == runs
+    for stage in strategy["stages"][:2]:
+        assert _build(factors, stage).n_runs == stage["estimated_runs"]
 
 
 def test_domain_considerations_and_extra_stages_reach_the_output() -> None:
