@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from process_improve._random import check_random_state
+from process_improve.experiments._count_rules import count_rules
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_DEGREE, scheffe_matrix, scheffe_model
 from process_improve.experiments.factor import FactorType
 
@@ -255,14 +257,24 @@ def _simplex_of_lower_bounds(
             f"The lower bounds of the components sum to {low.sum():g}, which leaves no room to vary the blend: "
             f"{design[0].lower()}{design[1:]} needs them to sum to less than 1."
         )
-    cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
-    if constraints or cut or any(f.min_when_used is not None for f in factors):
-        reason = "constraints" if constraints else f"the upper bounds of {cut}" if cut else "min_when_used"
+    if reason := _cut_by(factors, constraints):
         raise ValueError(
             f"{design} covers the simplex, or the smaller simplex that lower bounds leave; "
             f"{reason} make another region. Use design_type='mixture', which builds a design inside it."
         )
     return low, float(span)
+
+
+def _cut_by(factors: list[Factor], constraints: list[Constraint] | None) -> str | None:
+    """Return what makes the region other than the simplex that the lower bounds leave; None when it is that simplex."""
+    low = np.array([f.low or 0.0 for f in factors])
+    span = 1.0 - low.sum()
+    cut = [f.name for f, least in zip(factors, low, strict=True) if f.high is not None and f.high < least + span - 1e-9]
+    if constraints:
+        return "constraints"
+    if cut:
+        return f"the upper bounds of {cut}"
+    return "min_when_used" if any(f.min_when_used is not None for f in factors) else None
 
 
 def refuse_model_the_blends_cannot_fit(blends: np.ndarray, model_type: str, design: str) -> str:
@@ -433,11 +445,14 @@ _SCREENING_MIN_COMPONENTS = 3
 
 
 def mixture_screening_design(
-    factors: list[Factor], constraints: list[Constraint] | None = None
+    factors: list[Factor],
+    constraints: list[Constraint] | None = None,
+    budget: int | None = None,
+    random_state: int | np.random.Generator | None = None,
 ) -> tuple[np.ndarray, dict]:
-    """Screen the components of a mixture: Snee and Marquardt's (1976) simplex screening design.
+    """Screen the components of a mixture: Snee and Marquardt's (1976) screening designs.
 
-    With ``q`` components the design has ``3q + 1`` blends: the ``q`` pure blends, the ``q`` axial
+    On the simplex, with ``q`` components, the design has ``3q + 1`` blends: the ``q`` pure blends, the ``q`` axial
     check blends midway between the centroid and each pure blend (``(q + 1) / 2q`` of one component
     and ``1 / 2q`` of each other), the overall centroid, and the ``q`` end-effect blends, each leaving
     one component out and giving the others ``1 / (q - 1)``. Four of the blends lie on each component's
@@ -445,25 +460,56 @@ def mixture_screening_design(
     its end effect, the centroid, its axial check blend and its pure blend. The linear Scheffé model then
     has ``2q + 1`` degrees of freedom to spare, which show curvature along the directions, and
     ``analysis_type="effects"`` reports each component's effect over its whole range, from left out to
-    pure, with its standard error. (Under lower bounds the effect is taken along the Cox direction in
-    the proportions, over the part of it inside the region, which ``effect_range`` gives.)
+    pure, with its standard error. (Under lower bounds the Cox direction in the proportions leaves the
+    region part of the way, and ``effect_range`` gives the span. ``effect_direction="piepel"`` reads the
+    effect along the Cox direction in the pseudocomponents, over the component's whole range.)
 
     Lower bounds on the components make the region a smaller simplex, and the design is built in
-    L-pseudocomponents: a blend ``z`` becomes ``low + (1 - sum(low)) z``. An upper bound that cuts
-    that simplex, a ``min_when_used`` or *constraints* make another region, which this design does
-    not cover; a constrained mixture design (``design_type="mixture"``) does.
+    L-pseudocomponents: a blend ``z`` becomes ``low + (1 - sum(low)) z``.
+
+    An upper bound that cuts that simplex, or *constraints*, make another region. One that is a simplex
+    itself, with as many vertices as components (upper bounds can leave an inverted one, and a constraint
+    can be a lower bound), takes the ``3q + 1`` blends in that simplex's own coordinates. A region with
+    more vertices than components is not a simplex. The design is then the paper's extreme-vertices
+    screening design (its section 5): the
+    distinct vertices of the region whose ``X'X`` has the largest determinant for the linear Scheffé
+    model, and their centroid, which checks for curvature. It has *budget* runs, and ``q + 10``
+    without one, the paper's rule of thumb; a region with fewer vertices gives them all. The centroid
+    is that of the design's vertices, so it is the reference blend the effects are read through. The
+    metadata carries the two statistics the paper judges such a design by, over the region's vertices,
+    where the prediction variance of a linear model is largest: ``max_prediction_variance`` in units of
+    the error variance (the paper looks for 1.0 or less) and ``g_efficiency`` in percent, ``100 q``
+    over the runs times that variance (50 or more).
 
     Parameters
     ----------
     factors : list[Factor]
         Three or more mixture components.
     constraints : list[Constraint] or None
-        Must be empty: linear constraints are refused, with the reason.
+        Linear inequalities in the proportions, e.g. ``"x1 + x2 <= 0.7"``. A ``count_nonzero`` limit,
+        like a ``min_when_used``, makes a region in pieces, and is refused.
+    budget : int or None
+        The runs of the design for a region that upper bounds or constraints cut: ``q + 2`` or more,
+        the centroid and one vertex more than the model has coefficients. None gives ``q + 10``. The
+        simplex design has ``3q + 1`` runs whatever the budget.
+    random_state : int, np.random.Generator or None
+        Seeds the starts of the search for the vertices of a cut region. The simplex design uses none.
 
     Returns
     -------
     tuple[np.ndarray, dict]
-        The blends, in proportions, in the order above, and metadata (``method``, ``model_type``).
+        The blends, in proportions, and metadata. The simplex design's blends are in the order above
+        (``method="simplex_screening"``). The blends for a cut region that is not a simplex are its
+        chosen vertices, then the centroid
+        (``method="extreme_vertices_screening"``, with ``n_vertices``, the vertices the region has,
+        ``vertices_sampled``, ``max_prediction_variance`` and ``g_efficiency``).
+
+    Raises
+    ------
+    ValueError
+        For fewer than three components, a factor that is not a mixture component, a region that is
+        empty, one blend or in pieces, a budget below ``q + 2`` for a cut region, or vertices that
+        cannot estimate the linear model.
 
     References
     ----------
@@ -476,14 +522,115 @@ def mixture_screening_design(
             f"A mixture screening design is for 3 components or more; got {q}. With 2 components each end-effect "
             "blend is a pure blend: use design_type='mixture'."
         )
+    in_pieces = any(f.min_when_used is not None for f in factors) or count_rules(constraints, factors)
+    if _cut_by(factors, constraints) and not in_pieces and all(f.type == FactorType.mixture for f in factors):
+        return _vertex_screening_design(factors, constraints, budget, check_random_state(random_state))
     low, span = _simplex_of_lower_bounds(factors, constraints, "A mixture screening design")
+    return low + span * _simplex_screening_blends(q), {"method": "simplex_screening", "model_type": "scheffe_linear"}
+
+
+def _simplex_screening_blends(q: int) -> np.ndarray:
+    """Return the ``3q + 1`` blends of the simplex screening design, in the coordinates of the simplex's vertices."""
     eye = np.eye(q)
-    blends = np.vstack(
-        [
-            eye,
-            (eye * q + 1.0) / (2.0 * q),
-            np.full((1, q), 1.0 / q),
-            (1.0 - eye) / (q - 1.0),
-        ]
+    return np.vstack([eye, (eye * q + 1.0) / (2.0 * q), np.full((1, q), 1.0 / q), (1.0 - eye) / (q - 1.0)])
+
+
+#: The runs beyond one per component of an extreme-vertices screening design: Snee and Marquardt's rule of thumb.
+_SCREENING_EXTRA_RUNS = 10
+#: Random starts of the exchange that chooses the vertices of a screening design: the fewest, the most, and the
+#: points times chosen points that all the starts together work through. The search has many local optima within
+#: about 1% of each other in the criterion, and more starts find the better ones.
+_SCREENING_STARTS = (10, 200)
+_SCREENING_WORK = 600_000
+
+
+def _vertex_screening_design(
+    factors: list[Factor], constraints: list[Constraint] | None, budget: int | None, rng: np.random.Generator
+) -> tuple[np.ndarray, dict]:
+    """Snee and Marquardt's extreme-vertices screening design: see :func:`mixture_screening_design`."""
+    from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
+        TooManyVertices,
+        extreme_vertices,
+        mixture_inequalities,
+        sampled_vertices,
     )
-    return low + span * blends, {"method": "simplex_screening", "model_type": "scheffe_linear"}
+
+    q = len(factors)
+    a_mat, b_vec = mixture_inequalities(factors, constraints)
+    try:
+        vertices, sampled = extreme_vertices(a_mat, b_vec), False
+    except TooManyVertices:  # too many to list: the vertices that linear programs reach
+        vertices, sampled = sampled_vertices(a_mat, b_vec), True
+    if len(vertices) == 0:
+        raise ValueError("No mixture satisfies all the constraints; check them for conflicts.")
+    if len(vertices) == 1:
+        raise ValueError(
+            f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
+            "to vary it: a mixture screening design needs a region of more than one blend."
+        )
+    refuse_model_the_blends_cannot_fit(vertices, "scheffe_linear", "A mixture screening design")
+    region = {"constraints": [c.expression for c in constraints or []], "constraints_enforced": True}
+    if len(vertices) == q:  # the region is a simplex itself: the simplex design, in its own coordinates
+        blends = _simplex_screening_blends(q) @ vertices
+        return blends, {"method": "simplex_screening", "model_type": "scheffe_linear", **region}
+    n_runs = q + _SCREENING_EXTRA_RUNS if budget is None else budget
+    if n_runs < q + 2:
+        raise ValueError(
+            f"A mixture screening design of a region that upper bounds or constraints cut needs {q + 2} runs or "
+            f"more for {q} components: the centroid, and one vertex more than the linear model has coefficients, "
+            f"which leaves a check of its fit; got budget={budget}."
+        )
+    chosen = vertices[_distinct_d_optimal(vertices, min(n_runs - 1, len(vertices)), rng)]
+    blends = np.vstack([chosen, chosen.mean(axis=0, keepdims=True)])
+    refuse_model_the_blends_cannot_fit(blends, "scheffe_linear", "A mixture screening design")
+    variance = float(np.einsum("ij,jk,ik->i", vertices, np.linalg.inv(blends.T @ blends), vertices).max())
+    return blends, {
+        "method": "extreme_vertices_screening",
+        "model_type": "scheffe_linear",
+        "n_vertices": len(vertices),
+        "vertices_sampled": sampled,
+        "max_prediction_variance": variance,
+        "g_efficiency": 100.0 * q / (len(blends) * variance),
+        **region,
+    }
+
+
+def _distinct_d_optimal(points: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Return the rows of the ``n`` distinct *points* whose ``X'X`` has the largest determinant, in order.
+
+    Fedorov's (1972) exchange over subsets that hold no point twice. At each step the swap of a chosen
+    point for one not chosen that raises the determinant most is made, until none raises it; the best
+    of 10 to 200 random starts is kept, fewer for a larger problem. A small ridge keeps a start whose ``X'X`` is
+    singular usable: the swaps that raise its rank are then the ones that gain most. A swap is kept only
+    when the determinant, worked out again, is larger, so the search ends however thin the region is.
+    """
+    if n == len(points):
+        return np.arange(n)
+    ridge = 1e-10 * np.eye(points.shape[1])
+
+    def information(rows: np.ndarray) -> np.ndarray:
+        gram = points[rows].T @ points[rows]
+        return gram + np.trace(gram) * ridge
+
+    best, best_value = np.empty(0, dtype=int), -np.inf
+    for _ in range(int(np.clip(_SCREENING_WORK // (len(points) * n), *_SCREENING_STARTS))):
+        rows = rng.choice(len(points), n, replace=False)
+        value = float(np.linalg.slogdet(information(rows))[1])
+        while True:
+            inverse = np.linalg.inv(information(rows))
+            leverage = np.einsum("ij,jk,ik->i", points, inverse, points)
+            shared = points[rows] @ inverse @ points.T
+            # The determinant grows by the factor 1 + gain when chosen point i gives way to point j.
+            gain = leverage - (leverage[rows, None] * leverage - shared**2) - leverage[rows, None]
+            gain[:, rows] = -np.inf
+            i, j = np.unravel_index(np.argmax(gain), gain.shape)
+            swapped = rows.copy()
+            swapped[i] = j
+            swapped_value = float(np.linalg.slogdet(information(swapped))[1])
+            # In a thin region the gain is rounding: only a determinant that did grow keeps the search going.
+            if not (gain[i, j] > 1e-9 and swapped_value > value):
+                break
+            rows, value = swapped, swapped_value
+        if value > best_value:
+            best, best_value = np.sort(rows), value
+    return best
