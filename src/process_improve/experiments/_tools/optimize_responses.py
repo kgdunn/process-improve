@@ -48,11 +48,17 @@ class OptimizeResponsesInput(BaseModel):
             "Per-response optimization goals. Each entry: response (str, matched against the model's "
             "response_name so the two lists need not be in the same order), "
             "goal ('maximize'|'minimize'|'target'|'in_range'), low, high, optional target, "
-            "weight, weight_high, importance. Required for 'desirability' method. "
+            "weight, weight_high, importance, shape. Required for 'desirability' method. "
             "'in_range' holds that response between low and high and leaves it out of the composite; "
             "at least one goal must be of another kind. "
             "'weight' shapes that response's own desirability ramp; 'importance' sets how much the "
-            "response counts relative to the others in the composite. They are different things."
+            "response counts relative to the others in the composite. They are different things. "
+            "shape ('linear', the default, or 'smooth') picks the curve: 'linear' is 0 at or beyond a limit; "
+            "'smooth' has no corner and never reaches 0, takes no weight, and reads low and high as "
+            "specification limits: a target scores 1 at the target and 0.37 at each limit (optional 'exponent', "
+            "default 2, flattens the top), and maximize or minimize score 0.37 at the limit to stay clear of "
+            "and 0.99 at the other (optional 'desirability_at_low' and 'desirability_at_high', each between "
+            "0 and 1, replace those two)."
         ),
     )
     method: Literal[

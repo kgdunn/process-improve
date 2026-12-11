@@ -712,8 +712,8 @@ a larger model type or the terms by name, and by default the next larger model (
 interactions beside a main-effects model, the squares beside an interactions model).
 ``metadata["alias_sum_of_squares"]`` is ``tr(A'A)``,
 ``metadata["d_efficiency_relative_to_d_optimal"]`` the efficiency reached, and
-``metadata["alias_sum_of_squares_of_d_optimal"]`` what the D-optimal design would have
-given.
+``metadata["alias_sum_of_squares_of_d_optimal"]`` the least ``tr(A'A)`` of the D-optimal designs
+found.
 
 When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
 region only. Candidates with a middle setting let a run use it: four factors in nine runs

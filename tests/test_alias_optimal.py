@@ -75,6 +75,21 @@ def build(names: str, budget: int, **kwargs):
     return generate_design(design_type="alias_optimal", budget=budget, **kwargs)
 
 
+@pytest.fixture(params=["exchanges", "every design"])
+def searched(request, monkeypatch):
+    """Search by the exchanges, or score every design: these grids are small enough for both (#1653)."""
+    if request.param == "exchanges":
+        monkeypatch.setattr(designs_alias, "_EVERY_DESIGN_WORK", 0)
+        yield
+        return
+    scored = []
+    every = designs_alias._every_design
+    monkeypatch.setattr(designs_alias, "_every_design", lambda *args: scored.append(every(*args)) or scored[-1])
+    yield
+    assert scored, "no design was searched"
+    assert all(found is not None for found in scored), "the grid is too large to score every design"
+
+
 # ---------------------------------------------------------------------------
 # The two measures, and the search for the optimum
 # ---------------------------------------------------------------------------
@@ -120,12 +135,12 @@ def test_evaluate_design_reports_the_same_aliasing():
     [
         ("ABC", 6, (-1.0, 1.0), "main_effects", "interactions"),
         ("ABCD", 6, (-1.0, 1.0), "main_effects", "interactions"),
-        pytest.param("ABCD", 7, (-1.0, 1.0), "main_effects", "interactions", marks=pytest.mark.slow),
         ("AB", 6, (-1.0, 0.0, 1.0), "main_effects", "quadratic"),
         ("AB", 7, (-1.0, 0.0, 1.0), "interactions", "quadratic"),
         ("ABC", 5, (-1.0, 0.0, 1.0), "main_effects", "interactions"),
     ],
 )
+@pytest.mark.usefixtures("searched")
 def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget, levels, model, larger):
     candidates = grid(names, levels)
     log_det, total = every_design(candidates.to_numpy(), budget, model, larger)
@@ -135,11 +150,33 @@ def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget,
         kwargs = {"model_type": model, "alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates}
         found = build(names, budget, **kwargs)
         assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+        # the least aliased of the D-optimal designs found: no D-optimal design is less aliased, nor the design
+        # returned when it is D-optimal itself
+        of_d_optimal = found.metadata["alias_sum_of_squares_of_d_optimal"]
+        assert of_d_optimal >= total[log_det >= log_det.max() - 1e-9].min() - 1e-8
+        if floor == 1.0:
+            assert of_d_optimal <= found.metadata["alias_sum_of_squares"] + 1e-8
+
+
+@pytest.mark.usefixtures("searched")
+def test_a_floor_near_zero_returns_a_design_that_can_estimate_the_model():
+    """A singular design can come out of ``slogdet`` with a sign of 1 and a log det near -35 (#1653).
+
+    A floor of 1e-6 let such a design through, and its meaningless ``tr(A'A)`` beat every design that can estimate
+    the model; the exchanges then never stopped.
+    """
+    candidates = grid("AB", (-1.0, 0.0, 1.0))
+    log_det, total = every_design(candidates.to_numpy(), 4, "interactions", "quadratic")
+    least = total[log_det >= log_det.max() + 4 * np.log(1e-6) - 1e-9].min()
+    found = build("AB", 4, model_type="interactions", min_d_efficiency=1e-6, candidates=candidates)
+    assert np.linalg.matrix_rank(columns(settings(found, "AB"), "interactions")) == 4
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8)
 
 
 @pytest.mark.parametrize(("budget", "floor", "seed"), [(6, 0.6, 1), (8, 0.8, 3)])
-def test_a_design_reached_under_the_floor_is_raised_back_to_it(budget, floor, seed):
+def test_a_design_reached_under_the_floor_is_raised_back_to_it(monkeypatch, budget, floor, seed):
     """These seeds stopped at 0.599 and 1.185 (#1653): the way to the least aliased design passed under the floor."""
+    monkeypatch.setattr(designs_alias, "_EVERY_DESIGN_WORK", 0)  # the grid is small enough to score every design
     candidates = grid("AB", (-1.0, 0.0, 1.0))
     log_det, total = every_design(candidates.to_numpy(), budget, "main_effects", "quadratic")
     least = total[log_det >= log_det.max() + 3 * np.log(floor) - 1e-9].min()
@@ -202,6 +239,7 @@ def test_the_grid_cut_by_a_constraint_reaches_the_least_aliased_design_at_every_
         ("AB", 6, (-1.0, 0.0, 1.0), "interactions", "quadratic", [(1.0, 1.0), (-1.0, 0.0)]),
     ],
 )
+@pytest.mark.usefixtures("searched")
 def test_fixed_runs_are_kept_and_no_design_that_keeps_them_is_less_aliased(names, budget, levels, model, larger, fixed):
     """The floor is set from the D-optimal design that holds the fixed runs, and each exchange scores them (#1653)."""
     candidates, held = grid(names, levels), np.array(fixed)
@@ -365,6 +403,29 @@ def test_every_exchange_is_scored_as_the_definitions_give(n_runs):
             assert totals[candidate] == pytest.approx(total, abs=1e-9)
 
 
+def test_on_a_small_grid_every_seed_finds_the_few_designs_with_no_aliasing():
+    """Three factors on three levels in five runs at a floor of 0.5: 7 seeds of 10 stopped at 0.47 (#1653).
+
+    Of the 169,911 designs, 6 meet the floor with ``tr(A'A) = 0``; the most efficient of them is
+    returned, and the D-optimal design's ``tr(A'A)`` is the least of those that tie for the most efficient.
+    """
+    candidates = grid("ABC", (-1.0, 0.0, 1.0))
+    log_det, total = every_design(candidates.to_numpy(), 5, "main_effects", "interactions")
+    allowed = (log_det >= log_det.max() + 4 * np.log(0.5) - 1e-9) & (total < 1e-9)
+    assert allowed.sum() == 6
+    for seed in range(1, 4):  # every design is scored, so the seed no longer matters
+        found = build("ABC", 5, min_d_efficiency=0.5, candidates=candidates, random_state=seed)
+        assert measures(settings(found, "ABC"), "main_effects", "interactions") == pytest.approx(
+            (log_det[allowed].max(), 0.0), abs=1e-9
+        )
+        assert found.metadata["alias_sum_of_squares"] == pytest.approx(0.0, abs=1e-12)
+        assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(
+            np.exp((log_det[allowed].max() - log_det.max()) / 4)
+        )
+        most = total[log_det >= log_det.max() - 1e-9].min()
+        assert found.metadata["alias_sum_of_squares_of_d_optimal"] == pytest.approx(most, abs=1e-9)
+
+
 def test_a_lower_floor_never_gives_more_aliasing():
     totals = [
         build("ABCDE", 12, min_d_efficiency=floor).metadata["alias_sum_of_squares"] for floor in (1.0, 0.95, 0.9, 0.8)
@@ -380,12 +441,15 @@ def test_a_lower_floor_never_gives_more_aliasing():
 
 
 def test_four_factors_in_eight_runs_give_the_resolution_four_half_fraction():
-    """Its main effects are clear of every two-factor interaction, and it is D-optimal."""
+    """Its main effects are clear of every two-factor interaction, and it is D-optimal.
+
+    So it is the least aliased of the D-optimal designs, though the D-optimal search can return one of resolution III.
+    """
     found = build("ABCD", 8)
     x = settings(found, "ABCD")
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
     assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
-    assert found.metadata["alias_sum_of_squares_of_d_optimal"] > 0.5
+    assert found.metadata["alias_sum_of_squares_of_d_optimal"] == pytest.approx(0, abs=1e-12)
     assert abs(x.prod(axis=1).sum()) == 8  # the defining relation I = ABCD, or I = -ABCD
     assert x.T @ x == pytest.approx(8 * np.eye(4), abs=1e-12)
 
@@ -628,6 +692,7 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
     assert blocked.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
 
     # a candidate of the user's, or a grid a rule has cut, may leave a run no neighbour: those keep the row exchange
+    monkeypatch.setattr(designs_alias, "_EVERY_DESIGN_WORK", 0)  # three factors in eight runs: 6,435 designs
     levels = [Factor(name=name, type="categorical", levels=["x", "y"]) for name in "KL"]
     rule = Constraint(expression="not (K == 'x' and L == 'x')")
     for kwargs in ({"candidates": grid("ABC")}, {"factors": [*factors_named("ABC"), *levels], "constraints": [rule]}):
