@@ -3209,8 +3209,9 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
 def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
     """Return a scored goal with the limits and the target it leaves out.
 
-    A limit left out is taken from the responses the model was fitted to (its ``response_range``): the
-    least and the greatest of them, so that the worst result is at one limit and the best at the other.
+    A limit left out is taken from the responses the model was fitted to (its ``response_min`` and
+    ``response_max``, held by the model or its summary), so that the worst result is at one limit and
+    the best at the other.
     With a target, the range is centered on the target and reaches the result farthest from it, so every
     result is inside it. A target left out is the midpoint of the limits.
     """
@@ -3222,15 +3223,16 @@ def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[st
     filled = dict(goal)
     if missing:
         where = f" for response {goal['response']!r}" if goal.get("response") is not None else ""
-        observed = model.get("response_range") or (model.get("model_summary") or {}).get("response_range")
-        if observed is None:
+        summary = model.get("model_summary") or {}
+        observed = [model.get(key, summary.get(key)) for key in ("response_min", "response_max")]
+        if None in observed:
             msg = (
                 f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and its model "
-                "holds no 'response_range' to take a limit from (the result of analyze_experiment holds one): "
-                "give the goal both 'low' and 'high'."
+                "holds no 'response_min' and 'response_max' to take a limit from (the result of "
+                "analyze_experiment holds them): give the goal both 'low' and 'high'."
             )
             raise ValueError(msg)
-        least, most = float(observed["low"]), float(observed["high"])
+        least, most = map(float, observed)
         if not least < most:
             msg = (
                 f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and the responses "
@@ -3387,8 +3389,9 @@ def optimize_responses(  # noqa: PLR0913
         - ``"high"`` (float) - upper acceptable bound. For the
           ``"desirability"`` method, a goal to maximize, minimize or reach a
           target may leave ``low`` or ``high`` out when its model holds the
-          range of its responses (``model_summary["response_range"]``, as the
-          result of ``analyze_experiment`` does): the limit is then the least
+          least and the greatest of its responses (``response_min`` and
+          ``response_max`` in ``model_summary``, as the result of
+          ``analyze_experiment`` does): the limit is then the least
           or the greatest response observed, so the worst result is at one
           limit and the best at the other. With a ``target`` given, the range
           is centered on the target and reaches the result farthest from it.

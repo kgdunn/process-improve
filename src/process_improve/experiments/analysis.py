@@ -1626,9 +1626,9 @@ def analyze_experiment(  # noqa: PLR0913
           With ``weights`` it is the average of the fitted values' own variances, which
           p s²/n no longer gives.
         - ``n_obs`` - number of observations used to fit.
-        - ``response_range`` - ``{"low", "high"}``: the least and the greatest response
-          the model was fitted to, on the scale it was fitted on. ``optimize_responses``
-          takes a goal's limits from it when the goal gives none.
+        - ``response_min``, ``response_max`` - the least and the greatest response the
+          model was fitted to, on the scale it was fitted on. ``optimize_responses``
+          takes a goal's limits from them when the goal gives none.
         - ``n_terms`` - number of columns in the model matrix.
         - ``model_rank`` - rank of the model matrix with the numeric
           factors coded to -1/+1, the number of terms the design can
@@ -2111,7 +2111,8 @@ def _model_summary(
         "r_squared_pred": press.pop("r_squared_pred"),
         "adequate_precision": _compute_adequate_precision(ols_result),
         "n_obs": int(ols_result.nobs),
-        "response_range": {"low": float(ols_result.model.endog.min()), "high": float(ols_result.model.endog.max())},
+        "response_min": float(ols_result.model.endog.min()),
+        "response_max": float(ols_result.model.endog.max()),
         "df_model": int(ols_result.df_model),
         "df_residual": int(ols_result.df_resid),
         "mse_residual": float(ols_result.mse_resid),

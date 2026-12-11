@@ -15,7 +15,7 @@ def _model(name: str, observed: tuple[float, float] | None = None, **coefficient
         "response_name": name,
         "factor_names": ["A", "B"],
         "coefficients": [{"term": term, "coefficient": value} for term, value in coefficients.items()],
-        **({"model_summary": {"response_range": {"low": observed[0], "high": observed[1]}}} if observed else {}),
+        **({"model_summary": {"response_min": observed[0], "response_max": observed[1]}} if observed else {}),
     }
 
 
@@ -35,7 +35,9 @@ class TestTheAnalysisResult:
 
     def test_the_summary_holds_the_range_of_the_responses(self) -> None:
         fitted = analyze_experiment(self.DATA, response_column="y", analysis_type=["coefficients"])
-        assert fitted["model_summary"]["response_range"] == {"low": 50.0, "high": 72.0}
+        summary = fitted["model_summary"]
+        assert (summary["response_min"], summary["response_max"]) == (50.0, 72.0)
+        assert summary == pytest.approx(summary), "every value of the summary is a number, or compares as one"
 
     def test_a_goal_with_no_limits_is_scored_over_that_range(self) -> None:
         fitted = analyze_experiment(
@@ -49,8 +51,8 @@ class TestTheAnalysisResult:
         fitted = analyze_experiment(
             self.DATA, response_column="y", model="main_effects", transform="log", analysis_type=["coefficients"]
         )
-        observed = fitted["model_summary"]["response_range"]
-        assert observed["low"] < observed["high"] < 5.0  # the logarithm of 72 is 4.28
+        summary = fitted["model_summary"]
+        assert summary["response_min"] < summary["response_max"] < 5.0  # the logarithm of 72 is 4.28
 
 
 class TestDefaultLimits:
@@ -69,7 +71,7 @@ class TestDefaultLimits:
         assert (found["low"], found["high"]) == (40.0, 90.0)
 
     def test_a_range_on_the_model_itself_is_read(self) -> None:
-        model = {**_model("y", None, Intercept=60.0, A=10.0), "response_range": {"low": 45.0, "high": 75.0}}
+        model = {**_model("y", None, Intercept=60.0, A=10.0), "response_min": 45.0, "response_max": 75.0}
         assert _limits(model, goal="minimize") == {"low": 45.0, "high": 75.0, "target": None}
 
     def test_the_goal_given_is_not_changed(self) -> None:
@@ -105,7 +107,7 @@ class TestDefaultTarget:
 class TestWhatIsRefused:
     def test_a_model_with_no_range_says_where_the_limit_would_come_from(self) -> None:
         model = _model("y", None, Intercept=60.0, A=10.0)
-        with pytest.raises(ValueError, match=r"gives no 'low' or 'high'.*holds no 'response_range'"):
+        with pytest.raises(ValueError, match=r"gives no 'low' or 'high'.*holds no 'response_min' and 'response_max'"):
             _limits(model, goal="maximize")
         with pytest.raises(ValueError, match=r"gives no 'high', and its model"):
             _limits(model, goal="maximize", low=1.0)
