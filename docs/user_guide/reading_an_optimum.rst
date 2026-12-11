@@ -208,8 +208,9 @@ limits, a composite desirability below 0.37 says that at least one limit is miss
 
 Two things to know about a smooth goal:
 
-- Its best setting is searched for from starting points, so ``proven_optimal`` is False unless the
-  composite desirability reaches 1.
+- Its best setting is proven where a linear goal's is: when every model and every constraint is a
+  straight line in the factors, ``proven_optimal`` is True. The exception is a ``"target"`` with an
+  ``exponent`` below 1, whose setting is searched for from starting points.
 - The overlay plot still shades where every response is within ``low`` and ``high``. The
   desirability contour plot is above 0 outside that shading.
 

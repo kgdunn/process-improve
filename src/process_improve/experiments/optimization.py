@@ -3357,8 +3357,9 @@ def optimize_responses(  # noqa: PLR0913
           ``exp(-1)``, about 0.37, at each limit; ``"maximize"`` and
           ``"minimize"`` score about 0.37 at the limit to stay clear of and
           0.99 at the other. A smooth goal takes no ``weight``, and not
-          ``"in_range"``. Its setting is searched for from starting points, so
-          ``proven_optimal`` is False unless the composite reaches 1.
+          ``"in_range"``. Its setting is proven as a linear goal's is (see
+          ``proven_optimal`` below), except that of a ``"target"`` with an
+          ``"exponent"`` below 1.
         - ``"exponent"`` (float, default 2) - for a smooth ``"target"`` goal:
           how flat the curve is about the target. A larger exponent keeps the
           desirability near 1 over more of the range and drops it faster at
@@ -3462,9 +3463,11 @@ def optimize_responses(  # noqa: PLR0913
         (``Factor(min_when_used=...)``, ``count_nonzero`` limits) that
         setting is the one reported, and it is proven. Elsewhere the setting
         reported is the search's, as before, and is proven when it reaches
-        the bound. With a curved model or constraint the optimum is searched
-        for from starting points, and ``proven_optimal`` is False unless the
-        composite desirability reaches 1.
+        the bound. A goal of smooth shape is proven the same way, from
+        tangents to the logarithm of its curve. With a curved model or
+        constraint, or a smooth target whose ``"exponent"`` is below 1, the
+        optimum is searched for from starting points, and ``proven_optimal``
+        is False unless the composite desirability reaches 1.
     random_state : int, Generator, or None
         Seed for the random starting points of the multistart search used by
         ``"desirability"`` and ``"pareto_front"``; the other methods are

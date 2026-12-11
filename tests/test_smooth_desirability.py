@@ -16,6 +16,7 @@ from process_improve.experiments._desirability import (
     desirability_smooth,
     desirability_smooth_target,
     individual_desirability,
+    overall_desirability,
 )
 from process_improve.experiments._exact_optimum import StraightRegion, exact_optimum
 from process_improve.experiments.visualization import visualize_doe
@@ -192,23 +193,149 @@ class TestOptimum:
         assert best["composite_desirability"] == pytest.approx(1.0, abs=1e-6)
         assert best["proven_optimal"]  # nothing scores above 1
 
-    def test_the_setting_is_searched_for_and_not_proven(self) -> None:
+    def test_the_setting_is_proven_as_a_linear_goals_is(self) -> None:
         model, goal = _straight("y", Intercept=5.0, A=2.0, B=-1.0), {"goal": "maximize", "low": 0.0, "high": 20.0}
         linear = optimize_responses([model], goals=[{"response": "y", **goal}])["desirability"]
         smooth = optimize_responses([model], goals=[{"response": "y", **goal, "shape": "smooth"}])["desirability"]
         assert linear["proven_optimal"]
-        assert not smooth["proven_optimal"]
+        assert smooth["proven_optimal"]
         assert smooth["optimal_coded"] == pytest.approx({"A": 1.0, "B": -1.0}, abs=1e-6)
 
-    def test_the_exact_search_leaves_a_smooth_goal_to_the_search_from_starting_points(self) -> None:
-        goal = {"response": "y", "goal": "maximize", "low": 0.0, "high": 1.0}
-        region, models = StraightRegion([(0.0, 1.0)]), [(np.array([1.0]), 0.0)]
+    def test_a_compromise_between_two_smooth_goals_is_proven(self) -> None:
+        models = [_straight("up", Intercept=0.5, A=0.5), _straight("down", Intercept=0.5, A=-0.5)]
+        goals = [{"response": name, "goal": "maximize", "low": 0.6, "high": 1.0, "shape": "smooth"} for name in "ud"]
+        goals[0]["response"], goals[1]["response"] = "up", "down"
+        best = optimize_responses(models, goals=goals)["desirability"]
+        assert best["composite_desirability"] < AT_SPECIFICATION_LIMIT  # both limits are missed
+        assert best["proven_optimal"]
 
-        def judge(x: np.ndarray) -> float:
-            return individual_desirability(float(x[0]), goal)
+    def test_a_curved_model_is_still_searched_for(self) -> None:
+        curved = _straight("y", Intercept=5.0, A=2.0, **{"A:B": 1.0})
+        goal = {"response": "y", "goal": "maximize", "low": 0.0, "high": 20.0, "shape": "smooth"}
+        assert not optimize_responses([curved], goals=[goal])["desirability"]["proven_optimal"]
 
-        assert exact_optimum(region, models, [goal], None, judge) is not None
-        assert exact_optimum(region, models, [{**goal, "shape": "smooth"}], None, judge) is None
+    def test_a_target_with_an_exponent_below_1_is_still_searched_for(self) -> None:
+        models = [_straight("y", Intercept=0.5, A=0.5), _straight("z", Intercept=0.5, A=-0.5)]
+        target = {"response": "y", "goal": "target", "low": 0.0, "target": 0.3, "high": 1.0, "shape": "smooth"}
+        other = {"response": "z", "goal": "maximize", "low": 0.0, "high": 1.0, "shape": "smooth"}
+        proven = optimize_responses(models, goals=[target, other])["desirability"]
+        searched = optimize_responses(models, goals=[{**target, "exponent": 0.5}, other])["desirability"]
+        assert proven["proven_optimal"]
+        assert not searched["proven_optimal"]
+
+
+def _judge(models: list, goals: list, importances: list[float] | None = None):
+    """Return the composite desirability of a setting, as the library scores it."""
+
+    def desirability(x: np.ndarray) -> float:
+        d_values = [individual_desirability(float(a @ x + c), g) for (a, c), g in zip(models, goals, strict=True)]
+        return overall_desirability(d_values, goals, importances)
+
+    return desirability
+
+
+def _exact(region: StraightRegion, models: list, goals: list, importances: list[float] | None = None):
+    return exact_optimum(region, models, goals, importances, _judge(models, goals, importances))
+
+
+class TestProof:
+    """The exact search proves a smooth goal's setting, from tangents to the logarithm of its curve."""
+
+    UP = (np.array([1.0]), 0.0)  # y = x
+    DOWN = (np.array([-1.0]), 1.0)  # y = 1 - x
+    UNIT = StraightRegion([(0.0, 1.0)])
+    SLOPE = TestOptimum.SLOPE
+
+    @staticmethod
+    def _smooth(kind: str = "maximize", **more: float) -> dict:
+        return {"goal": kind, "low": 0.0, "high": 1.0, "shape": "smooth", **more}
+
+    @pytest.mark.parametrize(("first", "second"), [(1.0, 1.0), (3.0, 1.0), (1.0, 2.0)])
+    def test_two_responses_that_pull_apart(self, first: float, second: float) -> None:
+        # log D = -(a exp(-s x) + b exp(-s (1 - x))) / (a + b), largest where a exp(-s x) = b exp(-s (1 - x)).
+        found = _exact(self.UNIT, [self.UP, self.DOWN], [self._smooth(), self._smooth()], [first, second])
+        assert found is not None
+        x = 0.5 + math.log(first / second) / (2.0 * self.SLOPE)
+        best = math.exp(
+            -(first * math.exp(-self.SLOPE * x) + second * math.exp(-self.SLOPE * (1.0 - x))) / (first + second)
+        )
+        assert found.proven
+        assert found.x[0] == pytest.approx(x, abs=1e-3)
+        assert found.bound == pytest.approx(best, rel=1e-6)
+        assert found.score <= found.bound * (1.0 + 1e-9)
+
+    @pytest.mark.parametrize("exponent", [1.0, 1.5, 2.0, 4.0])
+    def test_a_target_beside_a_goal_to_maximize(self, exponent: float) -> None:
+        """Against a fine grid: no setting of it scores above the bound, and the setting found reaches it."""
+        models = [self.UP, self.UP]
+        goals = [self._smooth("target", target=0.3, exponent=exponent), self._smooth()]
+        found = _exact(self.UNIT, models, goals)
+        assert found is not None
+        assert found.proven
+        judge = _judge(models, goals)
+        on_grid = max(judge(np.array([x])) for x in np.linspace(0.0, 1.0, 10001))
+        assert on_grid <= found.bound * (1.0 + 1e-9)
+        assert found.score == pytest.approx(on_grid, rel=1e-6)
+
+    def test_a_target_with_an_exponent_of_1_has_a_corner_and_is_proven_on_it(self) -> None:
+        """The curve falls on both sides of the target, so the target is the best setting; its two tangents say so."""
+        found = _exact(self.UNIT, [self.UP], [self._smooth("target", target=0.3, exponent=1.0)])
+        assert found is not None
+        assert found.proven
+        assert found.x[0] == pytest.approx(0.3, abs=1e-6)
+        assert found.bound == pytest.approx(1.0, abs=1e-9)
+
+    def test_a_target_the_region_does_not_hold_is_proven_at_the_nearest_setting(self) -> None:
+        goal = {"goal": "target", "low": 2.0, "target": 3.0, "high": 5.0, "shape": "smooth"}
+        found = _exact(self.UNIT, [self.UP], [goal])
+        assert found is not None
+        assert found.proven
+        assert found.x[0] == pytest.approx(1.0)
+        assert found.score == pytest.approx(math.exp(-4.0))  # two widths below the target, squared
+
+    def test_a_target_with_an_exponent_below_1_is_left_to_the_search_from_starting_points(self) -> None:
+        goal = self._smooth("target", target=0.3, exponent=0.5)
+        assert _exact(self.UNIT, [self.UP], [goal]) is None
+
+    def test_a_smooth_goal_beside_a_linear_one_under_a_constraint(self) -> None:
+        models = [(np.array([1.0, 2.0]), 0.0), (np.array([1.0, -1.0]), 1.0)]
+        goals = [{"goal": "maximize", "low": 0.0, "high": 3.0}, {**self._smooth("minimize"), "high": 2.0}]
+        region = StraightRegion([(0.0, 1.0), (0.0, 1.0)], rows=[(np.array([1.0, 1.0]), 1.5)])
+        found = _exact(region, models, goals)
+        assert found is not None
+        assert found.proven
+        judge = _judge(models, goals)
+        grid = np.linspace(0.0, 1.0, 201)
+        on_grid = max(judge(np.array([a, b])) for a in grid for b in grid if a + b <= 1.5)
+        assert on_grid <= found.bound * (1.0 + 1e-9)
+        assert found.score == pytest.approx(on_grid, rel=1e-6)
+
+    def test_a_factor_that_can_be_left_out(self) -> None:
+        """A factor at 0 or at 0.4 and above: the best setting uses it, and the bound is over both cases."""
+        region = StraightRegion([(0.0, 1.0)], gaps=[(0, 0.0, 0.4)])
+        goals = [self._smooth("target", target=0.2), self._smooth()]
+        found = _exact(region, [self.UP, self.UP], goals)
+        assert found is not None
+        assert found.proven
+        judge = _judge([self.UP, self.UP], goals)
+        allowed = [0.0, *np.linspace(0.4, 1.0, 6001)]
+        on_grid = max(judge(np.array([x])) for x in allowed)
+        assert found.score == pytest.approx(on_grid, rel=1e-6)
+        assert found.x[0] == 0.0 or found.x[0] >= 0.4
+
+    def test_a_response_too_far_from_its_limits_for_a_float_is_not_proven(self) -> None:
+        """The desirability is 0.0 at every setting: there is nothing to tell the settings apart by."""
+        goal = {"goal": "maximize", "low": 50.0, "high": 51.0, "shape": "smooth"}
+        assert _exact(self.UNIT, [self.UP], [goal]) is None
+
+    def test_the_bound_holds_where_a_desirability_is_below_the_lowest_tangent(self) -> None:
+        """Every setting scores below 1e-30: the tangents still lie above the curve, so the bound is one."""
+        goal = {"goal": "maximize", "low": 2.0, "high": 3.0, "shape": "smooth"}
+        found = _exact(self.UNIT, [self.UP], [goal])
+        assert found is not None
+        assert found.x[0] == pytest.approx(1.0)
+        assert 0.0 < found.score < 1e-30
+        assert found.score <= found.bound
 
     def test_where_no_setting_meets_every_limit_a_smooth_goal_still_ranks_the_settings(self) -> None:
         # The two responses cannot both be above 0.6: the sum of the two is 1 at every setting.
