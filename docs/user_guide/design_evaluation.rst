@@ -110,7 +110,10 @@ variance over the run variance :math:`\eta_k`. Every metric then uses the genera
 least squares information :math:`X^\top V^{-1} X`, with
 :math:`V = I + \sum_k \eta_k Z_k Z_k^\top` and :math:`Z_k` the indicators of effect
 :math:`k`'s groups, in place of :math:`X^\top X`. The variances are in units of the run
-variance, as commercial software reports them.
+variance, as commercial software reports them. The ``"power_curve"``, ``"fds_plot"`` and
+``"prediction_variance"`` plots of :func:`~process_improve.experiments.visualization.api.visualize_doe`
+take the same ``random_effects``, so a split-plot design's power curve shows the power that
+``evaluate_design`` reports.
 
 .. code-block:: python
 
