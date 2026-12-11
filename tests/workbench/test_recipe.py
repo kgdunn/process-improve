@@ -308,6 +308,48 @@ def test_a_chained_comparison_is_refused_with_what_to_write_instead() -> None:
         Expression("Tin > 1 & Tout < 2", ["Tin", "Tout"])
 
 
+WRAPS = pd.DataFrame({"a": [3037000500, 2], "b": [3037000500, 3]})  # 3037000500 squared is past 2**63
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        AddColumn(name="p", expression="a * b"),
+        FilterRows(expression="a * b < 0"),  # wrapped, the first row would be kept
+        AddColumn(name="p", expression="a ** 3"),
+        AddColumn(name="p", expression="a ** 1000000000"),  # settled by its size, without working it exactly
+        AddColumn(name="p", expression="b - a * 3037000500 - 9223372036854775807"),
+        AddColumn(name="p", expression="-(b - b - 9223372036854775807 - 1)"),  # -(-2**63)
+        AddColumn(name="p", expression="abs(b - b - 9223372036854775807 - 1)"),
+    ],
+)
+def test_integer_arithmetic_past_64_bits_is_refused_not_wrapped(step: Step) -> None:
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold, so it would wrap round"):
+        step.apply(WRAPS)
+
+
+def test_integer_arithmetic_within_its_type_is_worked_exactly() -> None:
+    near = pd.DataFrame({"a": [3037000499, -3037000499], "b": [3037000499, 3037000499]})
+    square = 3037000499**2
+    assert list(AddColumn(name="p", expression="a * b + 1").apply(near)["p"]) == [square + 1, -square + 1]
+    at_the_limits = pd.DataFrame({"a": [2**63 - 2, -(2**63) + 1]})
+    assert list(AddColumn(name="p", expression="a + 1 - 2 + 1").apply(at_the_limits)["p"]) == [2**63 - 2, -(2**63) + 1]
+    # Integers past 2**53, which floats round, are compared and subtracted exactly.
+    big = pd.DataFrame({"a": [2**53, 2**53 + 1], "b": [2**53 + 1, 2**53]})
+    assert list(FilterRows(expression="a > b").apply(big).index) == [1]
+    assert list(AddColumn(name="d", expression="a - b").apply(big)["d"]) == [-1, 1]
+
+
+def test_a_nullable_or_narrower_integer_column_is_checked_in_its_own_width() -> None:
+    nullable = pd.DataFrame({"a": pd.array([3037000500, None], dtype="Int64")})
+    with pytest.raises(ValueError, match="64-bit numbers"):
+        AddColumn(name="p", expression="a * a").apply(nullable)
+    assert AddColumn(name="p", expression="a * 2").apply(nullable)["p"].tolist() == [6074001000, pd.NA]
+    narrow = pd.DataFrame({"a": np.array([50000, 1], dtype=np.int32)})
+    with pytest.raises(ValueError, match="32-bit numbers"):
+        AddColumn(name="p", expression="a * a").apply(narrow)
+
+
 def test_an_expression_has_a_length_limit() -> None:
     with pytest.raises(ValueError, match="at most 500 characters"):
         Expression("+".join(["Tin"] * 200), ["Tin"])

@@ -27,11 +27,10 @@ import unicodedata
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+import pandas as pd
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-
-    import pandas as pd
 
 #: Longest expression accepted, which also bounds the depth of the parse.
 MAX_EXPRESSION_LENGTH = 500
@@ -75,6 +74,8 @@ _COMPARE: dict[type[ast.cmpop], tuple[Callable[[Any, Any], Any], str]] = {
     ast.Eq: (operator.eq, "=="),
     ast.NotEq: (operator.ne, "!="),
 }
+#: The operations whose integer result can go past what its type holds, which numpy wraps round without an error.
+_CAN_WRAP = frozenset({operator.add, operator.sub, operator.mul, operator.pow, operator.neg, np.abs})
 _QUOTED = re.compile(r"`([^`]*)`")
 _PLACEHOLDER = "__column_{}__"
 
@@ -141,13 +142,16 @@ class Expression:
             )
         operation = _operation(node)
         if operation is None:
-            shown = re.sub(r"__column_(\d+)__", lambda m: f"`{self._quoted[int(m.group(1))]}`", ast.unparse(node))
-            raise ValueError(f"{shown!r} is not allowed in an expression; see the expression language.")
+            raise ValueError(f"{self._shown(node)!r} is not allowed in an expression; see the expression language.")
         children = operation[2]
         compared = isinstance(node, ast.Compare)
         return [
             name for i, child in enumerate(children) for name in self._check(child, text_allowed=compared and i == 1)
         ]
+
+    def _shown(self, node: ast.expr) -> str:
+        """Return the text of ``node``, with its column names as typed."""
+        return re.sub(r"__column_(\d+)__", lambda m: f"`{self._quoted[int(m.group(1))]}`", ast.unparse(node))
 
     def _column(self, parsed: str) -> str:
         name = self._names.get(parsed)
@@ -157,7 +161,14 @@ class Expression:
         return name
 
     def evaluate(self, frame: pd.DataFrame) -> Any:  # noqa: ANN401 - a Series, or a number for a constant expression
-        """Return the expression's value over ``frame``: a Series, one value per row."""
+        """Return the expression's value over ``frame``: a Series, one value per row.
+
+        Raises
+        ------
+        ValueError
+            If a sum, difference, product, power, negation or ``abs`` of integers goes past what their type
+            holds (2**63 for 64-bit integers), which numpy would wrap round to a wrong number.
+        """
         return self._value(self._tree, frame)
 
     def _value(self, node: ast.expr, frame: pd.DataFrame) -> Any:  # noqa: ANN401
@@ -166,7 +177,14 @@ class Expression:
         if isinstance(node, ast.Name):
             return frame[self._names[node.id]]
         function, _, children = cast("_Operation", _operation(node))  # _check admitted it
-        return function(*(self._value(child, frame) for child in children))
+        operands = [self._value(child, frame) for child in children]
+        result = function(*operands)
+        if function in _CAN_WRAP and (info := _integer_info(result)) is not None and _wraps(function, operands, info):
+            raise ValueError(
+                f"{self._shown(node)!r} goes past what {info.bits}-bit numbers hold, so it would wrap round to a "
+                "wrong number. Write the numbers in smaller units."
+            )
+        return result
 
     def to_code(self, frame: str = "df") -> str:
         """Return the pandas code that computes the expression over the table named ``frame``.
@@ -213,6 +231,43 @@ def _operation(node: ast.expr) -> _Operation | None:
         fn, name = FUNCTIONS[node.func.id]
         return fn, lambda c: f"{name}({c[0]})", [node.args[0]]
     return None
+
+
+def _integer_info(value: object) -> np.iinfo | None:
+    """Return the limits of ``value``'s integer type, or None when it is not of a fixed-width integer type."""
+    dtype = getattr(value, "dtype", None)
+    dtype = getattr(dtype, "numpy_dtype", dtype)  # a nullable Int64 column is worked in int64
+    return np.iinfo(dtype) if isinstance(dtype, np.dtype) and np.issubdtype(dtype, np.integer) else None
+
+
+def _wraps(function: Callable[..., Any], operands: list[Any], info: np.iinfo) -> bool:
+    """Return whether ``function`` of integer ``operands`` goes past ``info``'s limits, on any row.
+
+    Floats give each value's size to far better than a factor of 2, which settles every value well inside the
+    limits or well past them. Python's integers, which do not wrap, settle the rest: by then every value is below
+    twice the limit, so working them exactly is quick, a power included.
+    """
+    limit = float(info.max) + 1
+    with np.errstate(all="ignore"):
+        size = np.abs(np.atleast_1d(np.asarray(function(*map(_as_float, operands)), dtype=float)))
+    size = size[~np.isnan(size)]  # a missing value in a nullable column
+    if info.min < 0 and np.all(size < limit / 2):
+        return False
+    if np.any(size >= 2 * limit):
+        return True
+    exact = function(*map(_as_python, operands))
+    values = exact.dropna() if isinstance(exact, pd.Series) else [exact]
+    return any(not info.min <= int(value) <= info.max for value in values)
+
+
+def _as_float(value: Any) -> Any:  # noqa: ANN401 - a Series or a number
+    return value.astype(float) if isinstance(value, pd.Series) else float(value)
+
+
+def _as_python(value: Any) -> Any:  # noqa: ANN401 - a Series or a number
+    if isinstance(value, pd.Series):
+        return value.astype(object)
+    return int(value) if isinstance(value, np.integer) else value
 
 
 def _typed_names(source: str) -> list[str]:
