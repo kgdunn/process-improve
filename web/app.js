@@ -4297,7 +4297,7 @@ function downloadCsv() {
 }
 
 /**
- * Leave the run sheet, with the results it has, where Second opinion (review/) finds it, as its link is followed:
+ * Leave the run sheet, with the results it has, where Second opinion (second-opinion/) finds it, as its link is followed:
  * that page opens in a new tab and reviews the runs by fixed rules, on this device. In a browser that keeps nothing
  * for a page the link still opens, and the reader pastes the runs there.
  */

@@ -1,9 +1,9 @@
 #!/opt/factorial-review/bin/python -I
 """factori.al's review relay: it stands between a reader's browser and the language model that reviews their report.
 
-"Second opinion" (``web/review/``) reviews a report of a designed experiment. The model reads and judges; the tools
-of process-improve compute, and they run in the reader's browser. This relay is the only part on the server. It
-holds what a browser cannot be given: the model's key, the limits, and the count of what a day has cost.
+"Second opinion" (``web/second-opinion/``) reviews a report of a designed experiment. The model reads and judges;
+the tools of process-improve compute, and they run in the reader's browser. This relay is the only part on the
+server. It holds what a browser cannot be given: the model's key, the limits, and the count of what a day has cost.
 
 Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), with the reader's address in
 ``X-Real-IP``. It listens on ``127.0.0.1:8792`` and answers one request per connection, in JSON::
@@ -126,7 +126,7 @@ ADDRESS = ("127.0.0.1", 8792)
 #: The path Caddy passes on, and the one page a request may come from, unless ``REVIEW_ORIGIN`` names another.
 PATH = "/api/review"
 ORIGIN = "https://factori.al"
-PAGE = "https://factori.al/review/"
+PAGE = "https://factori.al/second-opinion/"
 #: What the site's build wrote for the reviewer: its instructions, its tools and the fixed words of a review.
 BRIEF = "/srv/factorial/current/review/reviewer.json"
 
@@ -146,7 +146,8 @@ TURNS = 40
 CALLS = 80
 RESULT_CHARACTERS = 100_000
 #: A kept case: the most characters one call's line of the trace may hold, written as a browser writes JSON (the
-#: page sends at most ``RECORD_MOST`` of ``web/review/own.js``, which is less), and the most bytes all cases may.
+#: page sends at most ``RECORD_MOST`` of ``web/second-opinion/own.js``, which is less), and the most bytes all
+#: cases may.
 RECORD_CHARACTERS = 150_000
 CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0

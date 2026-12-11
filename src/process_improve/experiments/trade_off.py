@@ -41,6 +41,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+from process_improve.experiments._blocking import _word_mask, block_tails
 from process_improve.experiments.designs_screening import _MAX_LISTED_WORDS, _MIN_ABERRATION
 from process_improve.experiments.evaluate import (
     _defining_relation_from_generators,
@@ -228,6 +229,22 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
     return _search_minimum_aberration(n_base, n_factors)
 
 
+def _least_aberrant_if_it_splits(n_runs: int, n_factors: int, r: int) -> tuple[str, ...] | None:
+    """Return the least aberrant fraction of all if it splits into ``2**r`` blocks, else None.
+
+    It is then also the least aberrant of the fractions that split, as it is among them (#1593). None too when that
+    fraction cannot be found: past the search limit, or past the single-letter names.
+    """
+    if n_factors > len(_FACTOR_NAMES):
+        return None
+    try:
+        unblocked = minimum_aberration_generators(n_runs, n_factors)
+    except SearchLimitError:
+        return None
+    relation = [_word_mask(generator.replace("=", ""), _factor_names(n_factors)) for generator in unblocked]
+    return unblocked if block_tails(n_factors, r, relation) is not None else None
+
+
 @lru_cache(maxsize=256)
 def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks: int) -> tuple[str, ...]:
     """Find the generators of least aberration among the ``2^(k-p)`` designs that split into ``n_blocks`` blocks.
@@ -239,6 +256,9 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
     set of the sums that is not empty. For each such choice, an extra factor can take any word on which the
     sums do not all vanish, and the minimum-aberration search of :func:`minimum_aberration_generators` runs
     over those words. The best fraction over the choices is returned, the first of them when several tie.
+    When they hold more than ``_MAX_CANDIDATE_SETS`` sets of generators, the least aberrant fraction of all
+    (:func:`minimum_aberration_generators`) is returned if it splits so, as it is then also the least aberrant
+    of those that do.
 
     The fraction is chosen for its aberration alone. The words to confound with blocks are then chosen
     within it, as for any fraction (:func:`~process_improve.experiments._blocking.confounding_blocks`).
@@ -264,7 +284,8 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
         splits so: the block contrasts take ``n_blocks - 1`` columns, which leaves ``n_runs - n_blocks`` for
         the factors.
     SearchLimitError
-        A subclass of ``ValueError``: such fractions exist, but there are too many to score.
+        A subclass of ``ValueError``: such fractions exist, but there are too many to score, and the least
+        aberrant fraction of all does not split so.
 
     Examples
     --------
@@ -298,6 +319,8 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
         choices.append([word for word in words if functools.reduce(operator.xor, (tails[c] for c in word))])
     n_sets = sum(math.comb(len(clear), n_extra) for clear in choices)
     if n_sets > _MAX_CANDIDATE_SETS:
+        if (unblocked := _least_aberrant_if_it_splits(n_runs, n_factors, r)) is not None:
+            return unblocked
         raise SearchLimitError(
             f"Fractions of {n_factors} factors in {n_runs} runs that split into {n_blocks} blocks exist, but the "
             f"search for the best of them would have to score {n_sets:,} generator sets, above the limit of "

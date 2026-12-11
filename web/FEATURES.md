@@ -856,7 +856,7 @@ Also:
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
 - **Get a second opinion.** A link beside the run sheet's downloads opens
-  [Second opinion](review/) in a new tab with the study's runs and the results they have.
+  [Second opinion](second-opinion/) in a new tab with the study's runs and the results they have.
   - *Details:* Fixed rules review the runs there, on your device: no language model, and
     nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
@@ -1378,13 +1378,14 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a designed experiment: its
+- **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your
   own, open one of three stored examples, or run the reviewer skill on your own computer. A
   report is read by the reviewer, a skill of process-improve that a language model runs, and
   the page says so. A table of runs is reviewed by fixed rules on your device, with no
   language model, no email address and no cost: for now its form is on the page only when
-  "Get a second opinion", beside a study's run sheet in Factorial, opens the page.
+  "Get a second opinion", beside a study's run sheet in Factorial, opens the page. Its
+  address was `/review/` until 11 December 2026, and a link to that address still opens it.
   - *Details:* The page opens on one form, "Your report", and asks for nothing else. The form
     for a table of runs, "Your runs", is off the page for now: it is on show only when
     Factorial opens the page for a study's runs. There a line over the two forms says to use
@@ -1445,11 +1446,12 @@ What a careful reader, or an organization, asks before using a tool.
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer skill, and the page names what is kept so that you can ask for it to be
     deleted. An address that has had its review of the day is told so when it asks for its code, under the
-    address, and is mailed no code. Between the two lists and the form, one line says how many reviews were made in the past
-    week: the reviews that passed their check in the seven days before today. It appears from the first
-    review on. Under it, "What the reviewer skill has done so far" gives four numbers: the
+    address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were
+    made in the past week: the reviews that passed their check in the seven days before today. It appears
+    from the first review on. Opened, it gives "What the reviewer skill has done so far" in four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
-    milliseconds, and how many of the reports' numbers the tools recomputed. Under the form, three charts of the calculations follow, each
+    milliseconds, and how many of the reports' numbers the tools recomputed. A week with no review heads the
+    box with that title instead. Under the form, three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
     tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
@@ -1479,7 +1481,8 @@ What a careful reader, or an organization, asks before using a tool.
     tool's name a link to its code. A run of a design is one line, and a matrix one line for each
     of its rows. While a review is made, the last calculation to end is open, to read while the
     next is awaited; it closes when the next has ended, and a row you open or close yourself
-    stays as you left it. While the page waits for the language model, the status line counts
+    stays as you left it. While a review runs, its status line is shaded ochre. While the page
+    waits for the language model, the status line counts
     the time waited, each second, and says what the model is writing: its next step, the input
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
