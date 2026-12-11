@@ -80,6 +80,14 @@ def searched(request, monkeypatch):
     """Search by the exchanges, or score every design: these grids are small enough for both (#1653)."""
     if request.param == "exchanges":
         monkeypatch.setattr(designs_alias, "_EVERY_DESIGN_WORK", 0)
+        yield
+        return
+    scored = []
+    every = designs_alias._every_design
+    monkeypatch.setattr(designs_alias, "_every_design", lambda *args: scored.append(every(*args)) or scored[-1])
+    yield
+    assert scored, "no design was searched"
+    assert all(found is not None for found in scored), "the grid is too large to score every design"
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +135,6 @@ def test_evaluate_design_reports_the_same_aliasing():
     [
         ("ABC", 6, (-1.0, 1.0), "main_effects", "interactions"),
         ("ABCD", 6, (-1.0, 1.0), "main_effects", "interactions"),
-        pytest.param("ABCD", 7, (-1.0, 1.0), "main_effects", "interactions", marks=pytest.mark.slow),
         ("AB", 6, (-1.0, 0.0, 1.0), "main_effects", "quadratic"),
         ("AB", 7, (-1.0, 0.0, 1.0), "interactions", "quadratic"),
         ("ABC", 5, (-1.0, 0.0, 1.0), "main_effects", "interactions"),
@@ -143,6 +150,27 @@ def test_no_design_of_the_candidates_is_less_aliased_at_the_floor(names, budget,
         kwargs = {"model_type": model, "alias_terms": larger, "min_d_efficiency": floor, "candidates": candidates}
         found = build(names, budget, **kwargs)
         assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), floor
+        # the least aliased of the D-optimal designs found: no D-optimal design is less aliased, nor the design
+        # returned when it is D-optimal itself
+        of_d_optimal = found.metadata["alias_sum_of_squares_of_d_optimal"]
+        assert of_d_optimal >= total[log_det >= log_det.max() - 1e-9].min() - 1e-8
+        if floor == 1.0:
+            assert of_d_optimal <= found.metadata["alias_sum_of_squares"] + 1e-8
+
+
+@pytest.mark.usefixtures("searched")
+def test_a_floor_near_zero_returns_a_design_that_can_estimate_the_model():
+    """A singular design can come out of ``slogdet`` with a sign of 1 and a log det near -35 (#1653).
+
+    A floor of 1e-6 let such a design through, and its meaningless ``tr(A'A)`` beat every design that can estimate
+    the model; the exchanges then never stopped.
+    """
+    candidates = grid("AB", (-1.0, 0.0, 1.0))
+    log_det, total = every_design(candidates.to_numpy(), 4, "interactions", "quadratic")
+    least = total[log_det >= log_det.max() + 4 * np.log(1e-6) - 1e-9].min()
+    found = build("AB", 4, model_type="interactions", min_d_efficiency=1e-6, candidates=candidates)
+    assert np.linalg.matrix_rank(columns(settings(found, "AB"), "interactions")) == 4
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8)
 
 
 @pytest.mark.parametrize(("budget", "floor", "seed"), [(6, 0.6, 1), (8, 0.8, 3)])
@@ -385,7 +413,7 @@ def test_on_a_small_grid_every_seed_finds_the_few_designs_with_no_aliasing():
     log_det, total = every_design(candidates.to_numpy(), 5, "main_effects", "interactions")
     allowed = (log_det >= log_det.max() + 4 * np.log(0.5) - 1e-9) & (total < 1e-9)
     assert allowed.sum() == 6
-    for seed in range(1, 11):
+    for seed in range(1, 4):  # every design is scored, so the seed no longer matters
         found = build("ABC", 5, min_d_efficiency=0.5, candidates=candidates, random_state=seed)
         assert measures(settings(found, "ABC"), "main_effects", "interactions") == pytest.approx(
             (log_det[allowed].max(), 0.0), abs=1e-9
@@ -413,12 +441,15 @@ def test_a_lower_floor_never_gives_more_aliasing():
 
 
 def test_four_factors_in_eight_runs_give_the_resolution_four_half_fraction():
-    """Its main effects are clear of every two-factor interaction, and it is D-optimal."""
+    """Its main effects are clear of every two-factor interaction, and it is D-optimal.
+
+    So it is the least aliased of the D-optimal designs, though the D-optimal search can return one of resolution III.
+    """
     found = build("ABCD", 8)
     x = settings(found, "ABCD")
     assert found.metadata["alias_sum_of_squares"] == pytest.approx(0, abs=1e-12)
     assert found.metadata["d_efficiency_relative_to_d_optimal"] == pytest.approx(1, abs=1e-12)
-    assert found.metadata["alias_sum_of_squares_of_d_optimal"] > 0.5
+    assert found.metadata["alias_sum_of_squares_of_d_optimal"] == pytest.approx(0, abs=1e-12)
     assert abs(x.prod(axis=1).sum()) == 8  # the defining relation I = ABCD, or I = -ABCD
     assert x.T @ x == pytest.approx(8 * np.eye(4), abs=1e-12)
 

@@ -122,6 +122,17 @@ def alias_measures(primary: np.ndarray, alias: np.ndarray, n_counted: int | None
     return float(log_det), float((np.linalg.solve(info, primary.T @ alias)[:n_counted] ** 2).sum())
 
 
+def _log_dets(info: np.ndarray) -> np.ndarray:
+    """Return the ``log det`` of each information matrix in *info*, or ``-inf`` where it cannot estimate the model.
+
+    The sign of ``slogdet`` does not tell: a matrix singular in exact arithmetic can come out with a sign of 1 and a
+    log det near -35, which a low floor lets through, and ``solve`` then gives a meaningless alias matrix.
+    """
+    sign, log_dets = np.linalg.slogdet(info)
+    estimable = (sign > 0) & (np.linalg.matrix_rank(info, hermitian=True) == info.shape[-1])
+    return np.where(estimable, log_dets, -np.inf)
+
+
 def _swap_measures(
     design: tuple[np.ndarray, np.ndarray],
     run: int,
@@ -168,9 +179,8 @@ def _refactored_swap_measures(
     (x1, x2), (c1, c2) = rest, candidates
     info = x1.T @ x1 + c1[:, :, None] * c1[:, None, :]
     cross = x1.T @ x2 + c1[:, :, None] * c2[:, None, :]
-    estimable = np.linalg.matrix_rank(info, hermitian=True) == x1.shape[1]
-    log_det = np.where(estimable, np.linalg.slogdet(info)[1], -np.inf)
-    allowed = estimable & (log_det >= floor)
+    log_det = _log_dets(info)
+    allowed = np.isfinite(log_det) & (log_det >= floor)
     sums = np.full(len(c1), np.inf)
     sums[allowed] = (np.linalg.solve(info[allowed], cross[allowed])[:, :n_counted] ** 2).sum(axis=(1, 2))
     return log_det, sums
@@ -311,8 +321,8 @@ def _pair_exchanged(
         pair = pair.reshape(-1, 2)  # the candidates for runs i and k, every combination
         info = rest1.T @ rest1 + np.einsum("nrp,nrq->npq", c1[pair], c1[pair])
         cross = rest1.T @ rest2 + np.einsum("nrp,nrq->npq", c1[pair], c2[pair])
-        sign, log_dets = np.linalg.slogdet(info)
-        allowed = (sign > 0) & (log_dets >= floor)
+        log_dets = _log_dets(info)
+        allowed = np.isfinite(log_dets) & (log_dets >= floor)
         if not allowed.any():
             continue
         sums = np.full(len(pair), np.inf)
@@ -453,8 +463,7 @@ def _every_design(
     for run in rows.T:  # a run at a time, so no array holds every run of every design
         info += primary[run, :, None] * primary[run, None, :]
         cross += primary[run, :, None] * alias[run, None, :]
-    sign, log_dets = np.linalg.slogdet(info)
-    log_dets[sign <= 0] = -np.inf
+    log_dets = _log_dets(info)
     most = log_dets.max()
     allowed = log_dets >= most + n_terms * np.log(min_d_efficiency) - _TOL
     totals = np.full(n_designs, np.inf)
@@ -505,6 +514,7 @@ def _search(
     """
     primary, alias = candidates
     fixed = fixed if fixed is not None else (primary[:0], alias[:0])
+    # on a small grid, not in blocks, every design is scored instead (:func:`_every_design`)
     if blocks is None and (exact := _every_design(candidates, budget, min_d_efficiency, fixed)) is not None:
         return exact
     n_coefficients = primary.shape[1] if blocks is None else blocks.n_counted
@@ -563,11 +573,13 @@ def _search(
         d_optimal = most_efficient[1:]
     allowed = [design for design in found if design[1] >= floor]
     rows, log_det, total = min(allowed, key=lambda design: (round(design[2] / _TOL), -design[1]))
+    # a D-optimal design is seldom unique: the least aliased of those found, as :func:`_every_design` reports
+    of_d_optimal = min(design[2] for design in found if design[1] >= d_optimal[0] - _TOL)
     return rows, {
         "alias_sum_of_squares": max(total, 0.0),
         "d_efficiency_relative_to_d_optimal": float(np.exp((log_det - d_optimal[0]) / n_coefficients)),
         "log_det_information": log_det,
-        "alias_sum_of_squares_of_d_optimal": d_optimal[1],
+        "alias_sum_of_squares_of_d_optimal": of_d_optimal,
     }
 
 
@@ -615,9 +627,10 @@ def alias_optimal_design(
     tuple[np.ndarray, dict]
         The coded design and its metadata. ``metadata["alias_sum_of_squares"]`` is
         ``tr(A'A)`` and ``metadata["d_efficiency_relative_to_d_optimal"]`` the D-efficiency
-        as a fraction of the D-optimal design's, whose own ``tr(A'A)`` is
-        ``metadata["alias_sum_of_squares_of_d_optimal"]``. With ``n_blocks``,
-        ``metadata["block_labels"]`` holds each run's block, numbered from 1, the fixed runs in block 1.
+        as a fraction of the D-optimal design's. ``metadata["alias_sum_of_squares_of_d_optimal"]``
+        is the least ``tr(A'A)`` of the D-optimal designs found, as a D-optimal design is seldom
+        unique. With ``n_blocks``, ``metadata["block_labels"]`` holds each run's block, numbered
+        from 1, the fixed runs in block 1.
 
     Raises
     ------
