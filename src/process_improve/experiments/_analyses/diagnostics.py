@@ -97,17 +97,24 @@ def _in_run_order(
     return check, note if dependent else None
 
 
+def _as_json(label: object) -> object:
+    """Return ``label`` as JSON writes it: a number or text as it is, anything else (a ``Timestamp``, NaN) as text."""
+    if isinstance(label, np.generic):  # a numpy number in an index of objects is still a number
+        label = label.item()
+    if label is None or isinstance(label, str | int) or (isinstance(label, float) and np.isfinite(label)):
+        return label
+    return str(label)
+
+
 def _run_labels(index: pd.Index) -> tuple[list[Any], str | None]:
     """Return each run's row label in the data, and a note when a label names more than one run.
 
     The data's own labels, not positions among the fitted runs, so that a run left out (a missing
     response) does not shift the runs after it. A label that JSON cannot write (a ``Timestamp`` of
-    a ``DatetimeIndex``, a tuple of a ``MultiIndex``) is given as its text, so that the results
+    a ``DatetimeIndex``, a tuple of a ``MultiIndex``, NaN) is given as its text, so that the results
     pass to a tool and can be stored.
     """
-    labels = [
-        label if label is None or isinstance(label, str | int | float) else str(label) for label in index.tolist()
-    ]
+    labels = [_as_json(label) for label in index.tolist()]
     if len(set(labels)) == len(labels):
         return labels, None
     return labels, (

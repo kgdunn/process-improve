@@ -363,6 +363,36 @@ class TestStudentizedResiduals:
         in_rows_order = list(enumerate(found["residual_diagnostics"]["residuals"], start=1))
         assert [(p["run_order"], p["residual"]) for p in _layer(drawn, "Residuals").data] == in_rows_order
 
+    def test_labels_that_pick_other_rows_with_responses_are_not_used(self) -> None:
+        # The first two rows swapped in the index: every label is a position, and the run left out (label 6)
+        # is at its own position, so only the responses at the picked positions show the labels are not.
+        runs = _DELIVERY.set_axis([1, 0, *range(2, 25)]).assign(RunOrder=range(25, 0, -1))
+        runs.loc[6, "time"] = np.nan
+        with pytest.warns(UserWarning, match="left out of the analysis"):
+            found = analyze_experiment(
+                runs, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
+            )
+        drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=runs.to_dict(orient="records"))
+        in_rows_order = list(enumerate(found["residual_diagnostics"]["residuals"], start=1))
+        assert [(p["run_order"], p["residual"]) for p in _layer(drawn.to_spec(), "Residuals").data] == in_rows_order
+
+    @pytest.mark.parametrize("transform", ["log", "box_cox"])
+    def test_a_transformed_response_is_compared_on_the_fits_scale(self, transform: str) -> None:
+        # The fitted values and residuals are on the transform's scale; the rows hold the response as given,
+        # here as text, which the analysis reads as a number.
+        order = np.random.default_rng(1883).permutation(25) + 1
+        rows = [
+            {**run, "RunOrder": int(at), "time": str(run["time"])}
+            for run, at in zip(_DELIVERY.to_dict(orient="records"), order, strict=True)
+        ]
+        rows[6]["time"] = None
+        discover_tools()
+        asked = {"design_matrix": rows, "response_column": "time", "transform": transform}
+        found = execute_tool_call("analyze_experiment", {**asked, "analysis_type": ["residual_diagnostics"]})
+        drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=rows).to_spec()
+        labels = found["residual_diagnostics"]["run_labels"]
+        assert [p["run_order"] for p in _layer(drawn, "Residuals").data] == sorted(order[labels].tolist())
+
     def test_labels_that_are_not_numbers_are_not_used(self, delivery: dict[str, Any]) -> None:
         # A MultiIndex frame's labels come back from JSON as lists, which cannot be positions.
         found = json.loads(json.dumps(delivery))

@@ -706,6 +706,16 @@ class TestResidualDiagnostics:
         assert diag["run_labels"] == list(df.index)
         assert "repeats a row label" in diag["note"]
 
+    def test_nan_labels_are_text_and_noted_as_repeated(self) -> None:
+        df = _two_factor_replicated()
+        df.index = [np.nan, np.nan, *np.arange(2.0, 8.0)]
+        diag = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        assert diag["run_labels"][:3] == ["nan", "nan", 2.0]
+        assert "repeats a row label" in diag["note"]
+        json.dumps(diag, allow_nan=False)
+
     def test_the_tool_labels_the_runs_by_their_row(self) -> None:
         """Through the tool, a run's label is its row in the list of runs, from 0."""
         from process_improve.tool_spec import execute_tool_call

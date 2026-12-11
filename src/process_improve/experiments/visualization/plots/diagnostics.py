@@ -23,6 +23,7 @@ from scipy import stats
 
 from process_improve.experiments._analyses._shared import _LEVERAGE_OF_ONE
 from process_improve.experiments._analyses.diagnostics import run_order_positions
+from process_improve.experiments._analyses.transforms import to_model_scale
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -485,16 +486,19 @@ class NormalProbabilityPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
-def _fitted_rows(rows: list[dict[str, Any]], diag: dict[str, Any], response: str | None) -> list[dict[str, Any]]:
-    """Return the rows of ``rows`` that the residuals of ``diag`` belong to, in their order.
+def _fitted_rows(rows: list[dict[str, Any]], analysis: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rows of ``rows`` that the residuals of ``analysis`` belong to, in their order.
 
     The fit leaves out a run with a missing value, so ``rows`` (every run) can be longer than the
     residuals. The analysis's ``run_labels`` then pick the fitted runs when they are positions in
     ``rows``, as through the tools. A frame's own index is not (one from 1, or one left in the order
-    of a sort), so they are taken as positions only when each picked row's ``response`` is its run's
-    response in the fit, the fitted value plus the residual. Otherwise, as for a transformed
-    response, ``rows`` is returned as it is.
+    of a sort), so they are taken as positions only when each picked row's response, on the fit's
+    scale (after its ``transform``), is its run's response in the fit: the fitted value plus the
+    residual. Otherwise ``rows`` is returned as it is.
     """
+    import pandas as pd  # noqa: PLC0415
+
+    diag, response = analysis.get("residual_diagnostics") or {}, analysis.get("response_name")
     labels, fitted, residuals = diag.get("run_labels"), diag.get("fitted_values"), diag.get("residuals") or []
     n_runs = len(residuals)
     if response is None or len(rows) <= n_runs or not isinstance(fitted, list) or len(fitted) != n_runs:
@@ -503,10 +507,15 @@ def _fitted_rows(rows: list[dict[str, Any]], diag: dict[str, Any], response: str
         return rows
     if len(labels) != n_runs or len(set(labels)) != n_runs:
         return rows
+    # As the analysis reads them: a number given as text, or as a numpy scalar, is a number.
+    given = pd.to_numeric(pd.Series([rows[at].get(response) for at in labels], dtype=object), errors="coerce")
+    try:
+        with np.errstate(all="ignore"):
+            picked = to_model_scale(given.to_numpy(float), analysis.get("model_summary") or {})
+    except ValueError:  # a value outside the transform's range is not a fitted run's
+        return rows
     observed = np.add(fitted, residuals, dtype=float)
-    given = [rows[at].get(response) for at in labels]
-    picked = np.array([v if isinstance(v, int | float) else np.nan for v in given], dtype=float)
-    if not np.allclose(picked, observed, rtol=1e-9, atol=1e-9 * (1 + np.abs(observed).max())):
+    if not np.allclose(picked, observed, rtol=1e-9, atol=1e-9 * np.abs(observed).max()):
         return rows
     return [rows[at] for at in labels]
 
@@ -548,10 +557,7 @@ class ResidualsVsOrderPlot(BasePlot):
             return ChartSpec(title="Residuals vs Order - no data")
 
         order = run_order_positions(
-            [
-                row.get("RunOrder")
-                for row in _fitted_rows(self.design_data, diag, self.analysis_results.get("response_name"))
-            ],
+            [row.get("RunOrder") for row in _fitted_rows(self.design_data, self.analysis_results)],
             len(residuals),
         )
         positions = range(1, len(residuals) + 1) if order is None else order.tolist()
