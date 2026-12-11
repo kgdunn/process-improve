@@ -60,18 +60,20 @@ function applyMode(mode, button) {
 /**
  * Put the color-mode switch at the end of the page's top line, beside the way back: light, dark or the system's,
  * in turn, kept in this browser under the key the app and the concept map use. A page with a switch of its own
- * (the concept map) keeps it.
+ * (the concept map) keeps it. A Feedback button written right after the way back (the review page) goes into the
+ * line too, between the two.
  */
 function modeSwitch() {
   if (document.getElementById("mode")) return;
   const back = document.querySelector(".about__back");
   if (!back) return;
+  const feedback = back.nextElementSibling?.matches(".feedback-slot") ? [back.nextElementSibling] : [];
   const top = document.createElement("div");
   top.className = "site-top";
   back.replaceWith(top);
   const button = document.createElement("button");
   Object.assign(button, { type: "button", id: "mode", className: "mode-switch", title: "light/dark", innerHTML: MODE_ICONS });
-  top.append(back, button);
+  top.append(back, ...feedback, button);
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   // The page's head has put the mode kept in this browser on the page already, as its theme: the switch starts there.
   const kept = document.documentElement.dataset.mode ?? document.documentElement.dataset.theme;

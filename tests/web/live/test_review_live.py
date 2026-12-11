@@ -173,6 +173,9 @@ READ = "16 rows and 6 columns were read"
 def test_a_table_of_runs_is_read_and_reviewed_by_fixed_rules_under_pyodide(review) -> None:
     openpyxl = pytest.importorskip("openpyxl")
     page, console = review
+    page.evaluate("location.hash = '#runs'")  # as Factorial opens the page: only there is the form for runs on show
+    page.reload()
+    page.wait_for_selector("#examples li")
     to_relay: list[str] = []
     page.on("request", lambda request: to_relay.append(request.url) if RELAY.search(request.url) else None)
     cover = next(each for each in page.evaluate("window.__review.state.examples") if each["name"] == "moulded-cover")

@@ -28,6 +28,7 @@ from process_improve.experiments import (
     DesignRegion,
     Factor,
     analyze_experiment,
+    analyze_go_ssd,
     analyze_omars,
     augment_design,
     evaluate_design,
@@ -679,6 +680,12 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: analyze_omars(_two_level("ABC", replicates=2).iloc[:-1], np.linspace(1.0, 2.0, 15)),
         r"does not have the OMARS structure",
     ),
+    "GO-SSD: groups that are not orthogonal to each other": (
+        lambda: analyze_go_ssd(
+            _two_level("ABC", replicates=2).iloc[:-1], np.linspace(1.0, 2.0, 15), groups=[["A"], ["B", "C"]]
+        ),
+        r"The groups are not orthogonal to each other",
+    ),
     # Designed experiments: optimizing the responses
     "Optimize: goals matched to models by position": (
         lambda: optimize_responses([_quadratic_model("y1"), _quadratic_model("y2")], goals=_goals_without_names()),
@@ -687,6 +694,12 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Optimize: a region that the method ignores": (
         lambda: optimize_responses([_quadratic_model()], method="stationary_point", region=DesignRegion(_coded("AB"))),
         r"region is honored by 'desirability', 'pareto_front' and, for a box region, the steepest paths",
+    ),
+    "Optimize: a limit that the steepest path leaves out": (
+        lambda: optimize_responses(
+            [_quadratic_model()], method="steepest_ascent", region=DesignRegion(_coded("AB"), ["A * B <= 0.5"])
+        ),
+        r"turns along linear limits only; it leaves out \['A \* B <= 0\.5'\]",
     ),
     "Optimize: limits that no setting reaches": (
         lambda: optimize_responses(

@@ -88,7 +88,9 @@ class EvaluateDesignInput(BaseModel):
             "correlation, column_correlation (the correlation between every pair of columns: the model's terms "
             "and the terms alias_terms names outside it; what a colour map of correlations draws), "
             "estimate_correlation (correlations between estimated second-order effects, by kind "
-            "of pair), power, screening_power (Jones and Nachtsheim's study: the average power, at 1, 2 and 3 "
+            "of pair), power, replicates_for_power (the copies of the design, and the runs, each test needs for "
+            "its power at effect_size to reach target_power), "
+            "screening_power (Jones and Nachtsheim's study: the average power, at 1, 2 and 3 "
             "sigma or at effect_size, of the test of a linear effect, a quadratic effect or an interaction, each in "
             "the small model an analyst fits to find it; a test whose term is aliased with a second-order term "
             "outside that model, as every main effect of a resolution III fraction is, has no power; ignores the "
@@ -113,9 +115,25 @@ class EvaluateDesignInput(BaseModel):
     sigma: float | None = Field(
         None,
         description=(
-            "Estimated noise standard deviation. Null: power and screening_power read effect_size in units of "
+            "Estimated noise standard deviation. Null: power, replicates_for_power and screening_power read "
+            "effect_size in units of "
             "sigma (sigma = 1), and estimation_efficiency gives the standard errors per unit sigma only."
         ),
+    )
+    sigma_known: bool = Field(
+        False,
+        description=(
+            "True when the analysis will be given sigma (analyze_experiment's sigma) rather than estimate it "
+            "from the runs: the test of each coefficient in power, replicates_for_power and screening_power "
+            "then reads the normal, not the t, and a saturated design has a power too; a term of several "
+            "columns is still tested whole on the residual. Default false."
+        ),
+    )
+    target_power: float = Field(
+        0.8,
+        gt=0,
+        lt=1,
+        description="The power replicates_for_power asks each test to reach (default 0.8), above alpha.",
     )
     region: dict[str, Any] | Literal["cuboidal", "spherical"] | None = Field(
         None,
@@ -212,6 +230,10 @@ class EvaluateDesignInput(BaseModel):
     # "What is the power to detect an effect of size 2 with noise SD of 1?"
         -> ``evaluate_design(design_matrix=[...],
                 metric="power", effect_size=2.0, sigma=1.0)``
+
+    # "How many runs give 90% power for an effect of 2 when the noise SD of 1 is known from past runs?"
+        -> ``evaluate_design(design_matrix=[...], metric="replicates_for_power",
+                effect_size=2.0, sigma=1.0, sigma_known=True, target_power=0.9)``
     """,
     category="experiments",
 )
@@ -245,6 +267,8 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
             random_effects=spec.random_effects,
             alias_terms=spec.alias_terms,
             max_alias_order=spec.max_alias_order,
+            sigma_known=spec.sigma_known,
+            target_power=spec.target_power,
         )
         return clean(_without_large_matrices(result))
     except _TOOL_EXPECTED_EXCEPTIONS as e:

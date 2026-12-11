@@ -715,8 +715,8 @@ def _anova_df(out: dict, check: dict, _experiment: dict) -> float:
 
 
 def _percent_of_total(out: dict, check: dict, _experiment: dict) -> float:
-    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total about the mean."""
-    return 100 * _anova_row(out, check["term"])["sum_sq"] / sum(_anova_sums(out)[:2])
+    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total of ``r_squared``."""
+    return _anova_row(out, check["term"])["percent_of_total"]
 
 
 def _percent_contribution(out: dict, check: dict, _experiment: dict) -> float:
@@ -1365,7 +1365,7 @@ _FIT_KINDS: dict[str, Callable[[dict, dict, dict], float]] = {
     "ms_regression": lambda out, _c, _e: _anova_sums(out)[0] / _anova_sums(out)[2],
     "f_regression": lambda out, _c, _e: _f_regression(out)[0],
     "f_regression_p": lambda out, _c, _e: _f_regression(out)[1],
-    "press": lambda out, _c, _e: float(np.sum((_residuals(out)[1] / (1 - _residuals(out)[2])) ** 2)),
+    "press": lambda out, _c, _e: out["model_summary"]["press"],
     "residual_quantile": lambda out, c, _e: float(np.quantile(_residuals(out)[1], c["q"])),
     "f_statistic": lambda out, _c, _e: out["model_summary"]["f_statistic"],
     "f_p_value": lambda out, _c, _e: out["model_summary"]["f_p_value"],
@@ -1616,14 +1616,15 @@ def _design_property(check: dict) -> float:
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
     is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
-    number the construction records, such as a definitive screening design's ``conference_order``.
+    number the construction records, such as a definitive screening design's ``conference_order``, and
+    a path into it as :func:`_read` follows one: ``"metadata.factor_groups.len"`` counts the groups.
     """
     made = _made(json.dumps(check["design"], sort_keys=True))
     prop = check["property"]
     if prop == "fraction":
         value = made.n_runs / 2**made.n_factors
     elif prop.startswith("metadata."):  # a number the construction records, such as a DSD's conference order
-        value = float(made.metadata[prop.removeprefix("metadata.")])
+        value = _read(made.metadata, prop.removeprefix("metadata."))
     else:
         value = float(getattr(made, prop))
     value = value / check.get("blocks", 1)
@@ -3688,7 +3689,11 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
 
 
 def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
-    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`)."""
+    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`).
+
+    ``"rows"`` and ``"columns"`` (0-based) pick part of it, as a source prints the correlations of the
+    main effects alone, the matrix's first rows and columns, without the interactions that follow them.
+    """
     if check.get("design"):
         source = json.dumps({"design": check["design"]}, sort_keys=True)
     else:
@@ -3696,7 +3701,10 @@ def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
         settings = _with_groups(settings, experiment, check)
         source = json.dumps({"columns": list(settings.columns), "runs": settings.to_dict("list")}, sort_keys=True)
     asked = json.dumps({k: check.get(k) for k in ("model", "metric", "options")}, sort_keys=True)
-    return np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    found = np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    if "rows" in check:
+        found = found[check["rows"]]
+    return found[..., check["columns"]] if "columns" in check else found
 
 
 def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
@@ -3797,7 +3805,8 @@ def _fit_check(experiment: dict, check: dict, printed: Any, fits: _Fits) -> tupl
         return _active(out, check)
     if kind not in _FIT_KINDS:
         raise KeyError(f"No check of the kind {kind!r}.")
-    found = float(_FIT_KINDS[kind](out, check, experiment))
+    value = _FIT_KINDS[kind](out, check, experiment)
+    found = math.nan if value is None else float(value)  # no number from the library disagrees with any printed
     found = found**2 if check.get("squared") else found  # a variance, from the standard error read
     found = 1 - found if check.get("complement") else found  # a confidence 1 - p, as some software prints it
     found = math.exp(found) if check.get("exp") else found  # a model of ln(s²) read back as a variance

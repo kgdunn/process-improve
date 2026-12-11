@@ -103,7 +103,9 @@ def chain_reduced_fit(ols_result: RegressionResultsWrapper) -> tuple[RegressionR
         return ols_result, {}
     labels = {chain[0][0]: _chain_label(chain) for chain in chains if len(chain) > 1 and chain[0][0] != "Intercept"}
     model = ols_result.model
-    reduced = least_squares(model.formula, model.data.frame, fit_weights(ols_result), drop_cols=drop)
+    # A mixture's constant, which the fit was told of for blends that sum to 1 only after rounding (``hasconst``).
+    hasconst = True if ols_result.k_constant else None
+    reduced = least_squares(model.formula, model.data.frame, fit_weights(ols_result), drop_cols=drop, hasconst=hasconst)
     return reduced, labels
 
 

@@ -257,6 +257,8 @@ RATINGS = {  # derived from the findings, never written by the reviewer
     ),
     None: ("The conclusions hold", "No conclusions to check yet; the design is sound"),
 }
+#: The headline when no check applies and no number is checked: the document holds no experiment to hold or not.
+NO_EXPERIMENT = "No designed experiment to review"
 STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
     "mean": statistics.fmean,
     "sum": math.fsum,
@@ -268,6 +270,8 @@ STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
 
 def rating(review: Review) -> str:
     """Return the one-line verdict: it is set by the most serious finding, and worded for what the document is."""
+    if not review.claims and all(check.status == "not_applicable" for check in review.checks):
+        return NO_EXPERIMENT
     worst = min((f.severity for f in review.findings), key=list(RATINGS).index, default=None)
     return RATINGS[worst][review.reading.state != "analysis_done"]
 

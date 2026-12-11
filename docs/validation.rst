@@ -47,9 +47,9 @@ Against printed sources
 The reference catalog (:mod:`process_improve.experiments.reference_catalogue`) holds the
 designs and experiments of 24 sources: textbooks such as Box, Hunter and Hunter
 (1978), Box and Draper (2007) and Montgomery (2013), the NIST/SEMATECH e-Handbook, and papers
-on minimum aberration, definitive screening and OMARS designs. Each entry names the page it is
-printed on and holds every number the source prints for it: a run count, an alias chain, an
-effect, a sum of squares, a standard error.
+on minimum aberration, definitive screening, OMARS and group-orthogonal supersaturated designs.
+Each entry names the page it is printed on and holds every number the source prints for it: a
+run count, an alias chain, an effect, a sum of squares, a standard error.
 
 The test suite recomputes those numbers on every change
 (``tests/test_reference_catalogue.py``). A number agrees when it is within half a unit of the

@@ -47,7 +47,8 @@ What it keeps (in ``STATE_DIRECTORY``, which systemd gives it):
   serve: the tool, how the call ended, its time and sizes; a review's turns, tokens, cost, how it ended, and its
   findings, claims and checks counted by the fixed words of the review's structure. No address, no network, no
   time of day, and no word or number of a document. ``GET`` gives the page its counts (``counts``): how many
-  reviews, and their tool calls by tool and by how they ended, through the day before.
+  reviews, and their tool calls by tool and by how they ended, through the day before. And one number more
+  (``week``): how many reviews passed in the seven days before today.
 - ``cases/``: a folder for each review whose reader let it be kept (``keep``, a box on the form that the reader
   can untick). It holds the report's text, each tool call as the browser recorded it, the review if one passed,
   and the review's line of the journal: the files of a stored example of ``process_improve.review``, so its
@@ -70,13 +71,16 @@ never answered or the relay itself was stopped, and ``GIVEN_BACK_PER_MAILBOX`` t
 that gets no answer it can go on with says so (``stop``), and the relay ends the review at once. When the relay
 itself is stopped, it ends each review that runs.
 
-When ``REVIEW_ALERT_EMAIL`` is set, that address is mailed the journal's line of each review that ended with no
-review that passed: numbers and fixed words, as the journal holds them.
+When ``REVIEW_ALERT_EMAIL`` is set, that address is mailed the journal's line of each review that ended, passed or
+not, with how many reviews ended that day and what the day has cost: numbers and fixed words, as the journal holds
+them, and no address of a reader.
 
 Settings, from the environment: the mail server as the feedback relay has it (``SMTP_HOST``, ``SMTP_PORT``,
 ``SMTP_USER``, ``SMTP_FROM_EMAIL``, in ``/etc/factorial/feedback.env``), and ``REVIEW_DAILY_DOLLARS``,
-``REVIEW_ONLY`` and ``REVIEW_ALERT_EMAIL`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is a trial: the only
-addresses a report is taken from, each with ``TRIAL_PER_MAILBOX`` reviews a day. The SMTP password and the model's
+``REVIEW_ONLY``, ``REVIEW_TRUSTED`` and ``REVIEW_ALERT_EMAIL`` (``/etc/factorial/review.env``). ``REVIEW_ONLY`` is
+a trial: the only addresses a report is taken from, each with ``TRIAL_PER_MAILBOX`` reviews a day.
+``REVIEW_TRUSTED`` lists addresses that have as many while a report is taken from any address. The SMTP password
+and the model's
 key are the credentials ``smtp-password`` and ``model-key`` (``LoadCredential=`` in ``factorial-review.service``).
 It needs one package beyond the standard library, the model's own SDK, which ``setup.sh`` installs in
 ``/opt/factorial-review``.
@@ -85,6 +89,7 @@ It needs one package beyond the standard library, the model's own SDK, which ``s
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import email.utils
 import hashlib
 import hmac
@@ -147,6 +152,8 @@ CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
 #: The fewest reviews the page is given the counts of: one review could be told apart among fewer.
 COUNTED_FROM = 5
+#: How many days before today the page's number of reviews made goes back over (``week``).
+WEEK_DAYS = 7
 # The statuses of a claim whose number the tools computed again: every status but "not_checked".
 RECOMPUTED = ("reproduced", "differs")
 # The borders, in milliseconds, of the ten bins the page sorts a call's time into: under the first, between two
@@ -158,14 +165,16 @@ PER_MAILBOX = 1
 #: How many times a day a mailbox has back a review that the model began, and that ended with none that passed.
 GIVEN_BACK_PER_MAILBOX = 2
 CODES_PER_MAILBOX = 3
-TRIAL_PER_MAILBOX = 20  # codes, and reviews, for an address a trial lists (REVIEW_ONLY)
+# codes, and reviews, for an address a trial lists (REVIEW_ONLY) or the maintainer trusts (REVIEW_TRUSTED)
+TRIAL_PER_MAILBOX = 20
 EMAILS_PER_DAY = 300
 MAILBOXES = 10_000
 CODES_PER_NETWORK = 6
 NETWORKS = 10_000
 HOUR = 3600
-#: What a mailbox is told it has had, of each thing a day counts for it.
+#: What a mailbox is told it has had, of each thing a day counts for it, and the sentence that says so.
 HAD = {"codes": "its codes", "reviews": "its review"}
+HAD_ALL = "that address has had {} for today: try again tomorrow (UTC)"
 #: A code: its digits, how long it is good for, and how many wrong tries end it.
 DIGITS = 6
 CODE_SECONDS = 600
@@ -300,10 +309,11 @@ REVIEWS_A_TURN = 2
 STOPS = {"max_tokens": "cut", "refusal": "refused"}
 #: What the maintainer is mailed of a review that ended with no review that passed: its line of the journal.
 ALERT_EMAIL = """\
-A review on {page} ended with no review that passed.
+A review on {page} ended.
 
     Review    {review}
     Ended     {ended}: {said}
+    Today     review {today} of the day (UTC); {spent} of {budget} dollars spent
     Report    {kind}, {characters} characters
     Turns     {turns}
     Calls     {calls}
@@ -486,7 +496,7 @@ class Ledger:
             self.today()
             table = self.counts[what]
             if table.get(box, 0) >= most:
-                return f"that address has had {HAD[what]} for today: try again tomorrow (UTC)"
+                return HAD_ALL.format(HAD[what])
             if box not in table and len(table) >= MAILBOXES:
                 return "too many addresses asked today: try again tomorrow (UTC)"
             if self.emails + emails > EMAILS_PER_DAY:
@@ -495,6 +505,12 @@ class Ledger:
             self.emails += emails
             self.save()
             return None
+
+    def had(self, what: str, box: str, most: int) -> str | None:
+        """Return what a mailbox is told that has had its codes or its review of today, or None; it counts nothing."""
+        with self.lock:
+            self.today()
+            return HAD_ALL.format(HAD[what]) if self.counts[what].get(box, 0) >= most else None
 
     def mail(self) -> bool:
         """Count one email that is not a code, and say whether the day had room for it."""
@@ -738,6 +754,24 @@ def counts(journal: Iterable[str], before: str) -> dict[str, Any] | None:
     }
 
 
+def week(journal: Iterable[str], before: str) -> int:
+    """Return how many reviews passed their check in the ``WEEK_DAYS`` days before a day.
+
+    A day late, as ``counts`` is. It is one number, which tells nothing of any review, so the page is given it
+    from the first review on.
+    """
+    first = (dt.date.fromisoformat(before) - dt.timedelta(days=WEEK_DAYS)).isoformat()
+    passed = 0
+    for line in journal:
+        try:
+            each = json.loads(line)
+        except ValueError:  # a line cut short when the relay was stopped
+            continue
+        if each.get("ended") == "passed" and first <= each["day"] < before:
+            passed += 1
+    return passed
+
+
 def compact(value: object) -> str:
     """Return a value as JSON with no space and no escape of a letter, which is how a browser writes and counts it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -784,7 +818,9 @@ class Relay(http.server.BaseHTTPRequestHandler):
         else:
             server = self.server
             said = {"open": server.open(), "set_up": server.budget > 0, "trial": bool(server.only)}
-            self.reply(200, None, sent=said | {"characters": CHARACTERS, "kinds": KINDS, "counts": server.counted()})
+            counts, made = server.counted()
+            said |= {"characters": CHARACTERS, "kinds": KINDS, "counts": counts, "week": made}
+            self.reply(200, None, sent=said)
 
     def do_POST(self) -> None:
         """Carry out one step of a review: check the request, read its body, and answer what the step gives."""
@@ -886,11 +922,13 @@ class Server(http.server.ThreadingHTTPServer):
         only: Iterable[str] = (),
         clock: Callable[[], float] = time.time,
         alert: str = "",
+        trusted: Iterable[str] = (),
     ) -> None:
         super().__init__(where, Relay)
         self.mail, self.model, self.budget = mail, model, budget
-        self.alert = alert  # the address that is mailed each review that ended with no review; "" for none
+        self.alert = alert  # the address that is mailed each review that ended; "" for none
         self.only = frozenset(map(mailbox, only))  # a trial: the only mailboxes that reviews are taken from
+        self.trusted = frozenset(map(mailbox, trusted))  # mailboxes with a trial's reviews a day, trial or not
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
         self.journal = folder / "reviews.jsonl"
@@ -905,7 +943,8 @@ class Server(http.server.ThreadingHTTPServer):
         # be lost on its way, and the browser then gives the turn again. Of a review that ended it holds how it
         # ended, in fixed words, and nothing else.
         self.told: dict[str, tuple[frozenset[str], dict[str, Any], float]] = {}
-        self.counts: tuple[str, dict[str, Any] | None] = ("", None)  # the day the journal was counted, and its counts
+        # The day the journal was counted, its counts, and how many reviews passed in the week before that day.
+        self.counts: tuple[str, dict[str, Any] | None, int] = ("", None, 0)
 
     # ----- the steps
     def open(self) -> bool:
@@ -923,7 +962,12 @@ class Server(http.server.ThreadingHTTPServer):
         return fits and self.brief.is_file()
 
     def code(self, data: object, where: str) -> dict[str, Any]:
-        """Email an address its code. It says nothing of whether the address had a review."""
+        """Email an address its code, unless it has had its review of today: it is then told so, and mailed nothing.
+
+        So a reader learns it on asking for the code, and not after typing one in. It also tells anyone who asks
+        whether an address had its review today, which is why it is said only after the network's asks of the hour
+        are counted: one network learns it of ``CODES_PER_NETWORK`` addresses an hour at most.
+        """
         (to,) = fields(data, "email")
         to = address(to)
         most = self.most(to)
@@ -937,7 +981,8 @@ class Server(http.server.ThreadingHTTPServer):
                 raise RefusedError(429, f"a network gets at most {CODES_PER_NETWORK} codes an hour: try again later")
             self.asked[where] = [*recent, now]
         box = self.ledger.box(to)
-        refused = self.ledger.count("codes", box, most["codes"], emails=1)
+        refused = self.ledger.had("reviews", box, most["reviews"])
+        refused = refused or self.ledger.count("codes", box, most["codes"], emails=1)
         if refused:
             raise RefusedError(429, refused)
         made = f"{secrets.randbelow(10**DIGITS):0{DIGITS}d}"
@@ -1150,11 +1195,12 @@ class Server(http.server.ThreadingHTTPServer):
     # ----- their parts
     def most(self, to: str) -> dict[str, int]:
         """Return how many codes and reviews an address may have in a day; refuse one that a trial does not list."""
-        if not self.only:
-            return {"codes": CODES_PER_MAILBOX, "reviews": PER_MAILBOX}
-        if mailbox(to) not in self.only:
+        box = mailbox(to)
+        if self.only and box not in self.only:
             raise RefusedError(403, TRIAL)
-        return {"codes": TRIAL_PER_MAILBOX, "reviews": TRIAL_PER_MAILBOX}
+        if box in self.only or box in self.trusted:
+            return {"codes": TRIAL_PER_MAILBOX, "reviews": TRIAL_PER_MAILBOX}
+        return {"codes": CODES_PER_MAILBOX, "reviews": PER_MAILBOX}
 
     def enter(self, box: str, code: object) -> tuple[str, float, int]:
         """Take a mailbox's code out, if ``code`` is the one it was sent; a wrong one costs it a try."""
@@ -1320,7 +1366,7 @@ class Server(http.server.ThreadingHTTPServer):
         line |= {"given_back": back} | ({} if status is None else {"status": status})
         line |= {"kept": bool(session.document) and self.keep(session, line, review)}
         self.write(line)
-        if how != "passed" and self.alert:
+        if self.alert:
             # In a thread of its own: the browser does not wait for the mail server. Not a daemon: a relay that is
             # stopping sends the email of each review it ends before it goes.
             threading.Thread(target=self.tell, args=(line,)).start()
@@ -1333,13 +1379,22 @@ class Server(http.server.ThreadingHTTPServer):
         for token, session in running:
             self.end(token, session, "restarted")
 
+    def ended_on(self, date: str) -> int:
+        """Return how many reviews the journal says ended on ``date``; 0 when it cannot be read."""
+        with self.lock, contextlib.suppress(OSError, ValueError, TypeError):  # written under this lock
+            lines = map(json.loads, self.journal.read_text(encoding="utf-8").splitlines())
+            return sum(1 for each in lines if "ended" in each and each.get("day") == date)
+        return 0
+
     def tell(self, line: dict[str, Any]) -> None:
-        """Email the maintainer the journal's line of a review that ended with no review that passed."""
+        """Email the maintainer the journal's line of a review that ended, and what the day has come to."""
         kept = "yes, as the case of that name (cases/)" if line["kept"] else "no"
         back = "yes: its address may start another review today" if line["given_back"] else "no"
-        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT)}
+        today = self.ended_on(line["day"])
+        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT), "today": today}
+        said |= {"spent": f"{self.ledger.dollars:.2f}", "budget": f"{self.budget:.2f}"}
         words = ALERT_EMAIL.format(page=PAGE, said=ENDS[line["ended"]], **(line | said))
-        subject = f"Second opinion: review {line['review']} ended as {line['ended']}"
+        subject = f"Second opinion: review {today} of today ended as {line['ended']}"
         if not self.ledger.mail():
             log("the maintainer was not told of a review (the day's emails are all sent)")
             return
@@ -1375,19 +1430,19 @@ class Server(http.server.ThreadingHTTPServer):
             self.held += sum(len(words.encode()) for words in holds.values())
         return True
 
-    def counted(self) -> dict[str, Any] | None:
-        """Return the journal's counts through yesterday (``counts``), read once a day."""
+    def counted(self) -> tuple[dict[str, Any] | None, int]:
+        """Return the journal's counts through yesterday (``counts``) and its ``week``, read once a day."""
         today = day(self.clock())
         with self.lock:  # the journal is written under this lock: no line is read half written
             if self.counts[0] != today:
                 # shortcut: the whole journal is read once a day, upgrade when it is past some 100 MB
                 try:
                     lines = self.journal.read_text(encoding="utf-8").splitlines() if self.journal.is_file() else []
-                    self.counts = (today, counts(lines, today))
+                    self.counts = (today, counts(lines, today), week(lines, today))
                 except (OSError, KeyError, TypeError) as error:  # the form must open whatever the journal holds
                     log(f"the journal could not be counted ({type(error).__name__})")
-                    self.counts = (today, None)
-            return self.counts[1]
+                    self.counts = (today, None, 0)
+            return self.counts[1:]
 
     def drop_idle(self) -> None:
         """End each review whose browser has been silent too long."""
@@ -1452,10 +1507,11 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,2})?", budget):
         msg = "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"
         raise ValueError(msg)
-    only = environ.get("REVIEW_ONLY", "").replace(",", " ").split()
-    if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in only):
-        msg = "REVIEW_ONLY is not a list of email addresses with commas between them"
-        raise ValueError(msg)
+    listed = {name: environ.get(name, "").replace(",", " ").split() for name in ("REVIEW_ONLY", "REVIEW_TRUSTED")}
+    for name, addresses in listed.items():
+        if not all(len(each) <= EMAIL_MAX and EMAIL.fullmatch(each) for each in addresses):
+            msg = f"{name} is not a list of email addresses with commas between them"
+            raise ValueError(msg)
     alert = environ.get("REVIEW_ALERT_EMAIL", "")
     if alert and not (len(alert) <= EMAIL_MAX and EMAIL.fullmatch(alert)):
         msg = "REVIEW_ALERT_EMAIL is not one email address"
@@ -1475,7 +1531,8 @@ def settings(environ: Mapping[str, str]) -> dict[str, Any]:
         "budget": float(budget),
         "brief": Path(environ.get("REVIEW_BRIEF") or BRIEF),
         "origin": environ.get("REVIEW_ORIGIN") or ORIGIN,
-        "only": only,
+        "only": listed["REVIEW_ONLY"],
+        "trusted": listed["REVIEW_TRUSTED"],
         "alert": alert,
     }
 

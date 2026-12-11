@@ -379,6 +379,9 @@ opens its form when the answer says so:
   when the model never answered or the relay was stopped, and twice a day otherwise
   (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it starts three reviews a day at most
   that the model answers.
+- An address in `REVIEW_TRUSTED` has 20 reviews and 20 codes a day while the form is open to everyone: for a
+  reader you want more reports from. The day's budget holds for it too, and so does the limit of six codes an
+  hour for one network. During a trial, an address that `REVIEW_ONLY` does not list is still refused.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -387,7 +390,9 @@ What it takes, and where it stops:
 - The text of a report, at most 200,000 characters. The browser takes it out of the file (Word, PDF, Excel
   or plain text, at most 10 MB) and shows it to the reader first. The file itself stays in the browser, and
   so do its pictures: a scanned report has no text to send, and the page says so.
-- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
+- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries. An address
+  that has had its review is told so when it asks for a code, and is mailed none. So anyone who asks learns
+  whether an address had its review that day; the ask counts for its network, six an hour at most.
 - To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
 - A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
 - All reviews of a day (UTC) stop at `REVIEW_DAILY_DOLLARS`. A running review holds back what it may still
@@ -407,7 +412,9 @@ What it keeps, in `/var/lib/factorial-review`:
   The page shows its counts to everyone: the reviews, their cost in dollars, the median time of a call and
   the numbers of the reports that the tools computed again as numbers, the calls of each tool and the calls by how they ended as two Pareto charts, and the calls' times
   as a histogram of ten bins, with the first day counted. The relay counts the file once a day, takes the reviews that ended before today
-  (UTC), and gives no counts until there are 5 of them.
+  (UTC), and gives no counts until there are 5 of them. One number more (`week`) is given from the first
+  review on, as it tells nothing of any review: how many reviews passed their check in the seven days before
+  today. The page says it in a line over the form.
 - `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
   ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
   its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
@@ -484,13 +491,16 @@ A page that comes back to a review the relay has ended is told how it ended, for
 restart the relay knows none of the reviews it ended, so the page of one says that it stopped, and not
 that the address has it back.
 
-**To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
+**To hear of each review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
-review that did not pass its checker: the review's name, how it ended, its turns, its calls, its cost,
-whether its case is kept, and whether its address has the review back. The email
+review that ended, passed or not: the review's name, how it ended, its turns, its calls, its cost,
+whether its case is kept, and whether its address has the review back. The subject says which review of the
+day it is and how it ended, and the email says what the day has cost of its budget: a day with more reviews
+than you expect shows in your inbox as it happens, and emptying `REVIEW_DAILY_DOLLARS` or filling `REVIEW_ONLY`
+stops it. The email
 holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
 to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
-alerts count in the relay's emails of the day.
+emails count in the relay's emails of the day.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
@@ -501,6 +511,7 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
 sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com, REVIEW_DAILY_DOLLARS=5, REVIEW_ALERT_EMAIL=you@example.com
+                                       # and, once it is open: REVIEW_TRUSTED=first@example.com,second@example.com
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```

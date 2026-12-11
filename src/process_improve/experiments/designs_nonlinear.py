@@ -604,7 +604,10 @@ def _parameter_values(priors: Mapping[str, float | Mapping[str, Any]] | pd.DataF
         if _is_number(prior):
             columns.append(np.full(n_values, float(prior)))  # type: ignore[arg-type]
         else:
-            columns.append(_quantiles(str(name), prior, probabilities[:, spread.index(name)]))  # type: ignore[index]
+            column = _quantiles(str(name), prior, probabilities[:, spread.index(name)])  # type: ignore[index]
+            if not np.isfinite(column).all():  # a spread wider than a float holds
+                raise ValueError(f"The prior of {name} gives values too large to compute with: narrow it.")
+            columns.append(column)
     return [str(name) for name in priors], np.column_stack(columns)
 
 

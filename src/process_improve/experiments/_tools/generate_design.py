@@ -49,9 +49,12 @@ class GenerateDesignInput(BaseModel):
             "alias_optimal",
             "mixture",
             "mixture_screening",
+            "simplex_centroid",
+            "extreme_vertices",
             "taguchi",
             "main_effects_plan",
             "supersaturated",
+            "go_ssd",
             "latin_hypercube",
             "maximin_lhs",
             "uniform",
@@ -254,6 +257,15 @@ class GenerateDesignInput(BaseModel):
             "1 / (the factor's units squared); a larger value says the response changes faster along that factor."
         ),
     )
+    n_groups: int | None = Field(
+        None,
+        ge=2,
+        le=200,  # designs_supersaturated._MAX_ORDER, the largest Hadamard order a GO-SSD is built from
+        description=(
+            "For design_type 'go_ssd' only: the number of groups, the first (the intercept and the fake factors) "
+            "included: 2, or a multiple of 4 up to 200. Default: the most groups the run count allows."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
@@ -298,7 +310,8 @@ def _jsonable(value: Any) -> Any:  # noqa: ANN401
         "Generate an experimental design matrix for a designed experiment. "
         "Supports full factorial, fractional factorial, Plackett-Burman, Box-Behnken, Doehlert, "
         "Central Composite (CCD), Definitive Screening (DSD), D/I/A/E/G/K-optimal, mixture, "
-        "OMARS, Taguchi, supersaturated (fewer runs than factors) and space-filling designs "
+        "OMARS, Taguchi, supersaturated (fewer runs than factors), group-orthogonal supersaturated (go_ssd: "
+        "groups of factors orthogonal to each other, analysed with analyze_go_ssd) and space-filling designs "
         "(Latin hypercube, maximin, Audze-Eglais, maximum entropy, MaxPro, uniform, Sobol, Halton, "
         "and clustered MaxPro, which also places categorical factors). Constraints in actual units, "
         "a candidate set, "
@@ -372,6 +385,7 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             alias_terms=spec.alias_terms,
             min_d_efficiency=0.9 if spec.min_d_efficiency is None else spec.min_d_efficiency,
             theta=spec.theta,
+            n_groups=spec.n_groups,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")

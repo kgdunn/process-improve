@@ -23,16 +23,29 @@ conference matrix, for ``N - 1`` a prime power congruent to 3 mod 4), the classi
 Plackett-Burman construction, and the other constructions in
 :mod:`process_improve.experiments._finite_fields`; every multiple of 4 up to 232 is
 covered.
+
+A group-orthogonal supersaturated design (GO-SSD; Jones, Lekivetz, Majumdar, Nachtsheim
+and Stallrich 2020) is the Kronecker product ``X = H (x) T``: ``H`` a Hadamard matrix of
+order ``m`` and ``T`` the first ``w`` rows of a Hadamard matrix of order ``q``, both with a
+first row and a first column of +1. ``X`` has ``n = m w`` runs and ``m q`` columns in ``m``
+groups of ``q``, and ``X'X`` is block diagonal: a column is orthogonal to every column of
+another group, and the columns of a group span ``w`` dimensions. The first group holds the
+intercept and ``q - 1`` fake factors, which estimate the error variance; the factors go in
+the other ``m - 1`` groups, whose columns are balanced. :func:`dispatch_go_ssd` builds it,
+and :func:`~process_improve.experiments.go_ssd.analyze_go_ssd` analyses it group by group.
 """
 
 from __future__ import annotations
 
+import bisect
 import contextlib
+import functools
 import math
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
+from scipy.linalg import hadamard as sylvester_hadamard
 
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import pbdesign
@@ -42,7 +55,7 @@ from process_improve.experiments.factor import FactorType
 if TYPE_CHECKING:
     from process_improve.experiments.factor import Factor
 
-#: Largest Hadamard order searched when no run budget is given.
+#: Largest Hadamard order searched when no run budget is given, and the largest a GO-SSD is built from.
 _MAX_ORDER = 200
 
 
@@ -266,6 +279,190 @@ def dispatch_supersaturated(factors: list[Factor], budget: int | None = None) ->
         "note": (
             f"{k} factors in {n_runs} runs: main effects are partially aliased. Analyze with a selection "
             "method (stepwise, lasso) under effect sparsity, not by fitting every factor."
+        ),
+    }
+    return design, meta
+
+
+def _normalized_hadamard(order: int) -> np.ndarray | None:
+    """Return a Hadamard matrix of ``order`` whose first row and first column are all +1, or ``None``.
+
+    For a power of two it is Sylvester's, whose orders 4 are the H and T of Jones et al.'s (2020)
+    Table 1; for other orders it is :func:`hadamard`, its columns multiplied so the first row is +1.
+    """
+    if order & (order - 1) == 0:
+        return sylvester_hadamard(order)
+    h = hadamard(order)
+    return None if h is None else h * h[0]
+
+
+@functools.cache
+def _has_hadamard(order: int) -> bool:
+    """Whether a GO-SSD is built from a Hadamard matrix of ``order``: 2, and the multiples of 4 up to ``_MAX_ORDER``."""
+    return order == 2 or (order % 4 == 0 and order <= _MAX_ORDER and _normalized_hadamard(order) is not None)
+
+
+def go_ssd_size(k: int, n_runs: int, n_groups: int | None = None) -> tuple[int, int, int] | None:
+    """Return ``(n_groups, group_size, group_rank)`` of the GO-SSD of ``n_runs`` runs for ``k`` factors, or ``None``.
+
+    The design has ``n_groups`` groups of ``group_size`` columns, each group of rank
+    ``group_rank``, with ``n_runs = n_groups * group_rank``. The first group holds the
+    intercept and the fake factors, so the factors need ``(n_groups - 1) * group_size >= k``.
+    The rank is more than half the group size, so that no two columns of a group are the same
+    or opposite, and less than it, so that the design is supersaturated. Of the sizes that
+    fit, the one with the most groups is taken (Jones et al. 2020 recommend more groups), then
+    the smallest groups; ``n_groups`` asks for a number of groups instead. Without
+    ``n_groups``, no more groups are taken than the factors fill, one factor each. Both orders
+    are at most ``_MAX_ORDER``.
+    """
+    orders = [
+        m
+        for m in (2, *range(4, min(n_runs // 3, _MAX_ORDER) + 1, 4))
+        if n_runs % m == 0 and _has_hadamard(m) and (m == n_groups if n_groups is not None else m - 1 <= k)
+    ]
+    for m in sorted(orders, reverse=True):
+        rank = n_runs // m
+        least = max(rank + 1, -(-k // (m - 1)), 4)
+        for size in range(-(-least // 4) * 4, min(2 * rank, _MAX_ORDER + 1), 4):
+            if _has_hadamard(size):
+                return m, size, rank
+    return None
+
+
+def _go_ssd_run_counts(k: int, n_groups: int | None) -> list[int]:
+    """Return, in order, every run count that has a GO-SSD for ``k`` factors, in ``n_groups`` groups if given.
+
+    They are the ``m * w`` of the sizes :func:`go_ssd_size` accepts: ``m`` groups of ``q``
+    columns that hold the factors, and a rank ``w`` with ``q / 2 < w < q``.
+    """
+    sizes = [q for q in range(4, _MAX_ORDER + 1, 4) if _has_hadamard(q)]
+    groups = [n_groups] if n_groups is not None else [m for m in (2, *sizes) if m - 1 <= k]
+    return sorted({m * w for m in groups for q in sizes if (m - 1) * q >= k for w in range(q // 2 + 1, q)})
+
+
+def _block_e_s2(n_groups: int, gram: np.ndarray, counts: list[int]) -> float:
+    """``E(s^2)`` of the columns of ``H (x) T`` that take the first ``counts[g]`` columns of each group ``g``.
+
+    ``X'X = n_groups * I (x) T'T`` for ``gram = T'T``: a column is orthogonal to every column of
+    another group, and two of one group have ``s_ij = n_groups * gram_ij``. So ``X`` itself, which
+    is ``n_groups * group_size`` columns wide, need not be built.
+    """
+    total = sum(float(np.sum(np.triu(gram[:count, :count], 1) ** 2)) for count in counts)
+    return n_groups**2 * total / math.comb(sum(counts), 2)
+
+
+def dispatch_go_ssd(
+    factors: list[Factor], budget: int | None = None, n_groups: int | None = None
+) -> tuple[np.ndarray, dict]:
+    """Generate a group-orthogonal supersaturated design (GO-SSD; Jones et al. 2020).
+
+    The design is ``X = H (x) T``: ``H`` a Hadamard matrix of order ``n_groups`` and ``T``
+    the first ``group_rank`` rows of a Hadamard matrix of order ``group_size``, both with a
+    first row and column of +1 (Sylvester's for a power of two). Its first group of columns,
+    the intercept and ``group_size - 1`` fake factors, is not run: it estimates the error
+    variance. The factors take the columns of the other groups, as evenly as they go, the
+    first factors in the first of them and each group's columns in order. A factor is then
+    orthogonal to every factor of another group, and correlated with those of its own.
+
+    Parameters
+    ----------
+    factors : list[Factor]
+        At least two continuous factors, run at their low and high levels (coded -1 / +1).
+    budget : int or None
+        Number of runs. It must be ``n_groups * group_rank`` for a size that holds the
+        factors (see :func:`go_ssd_size`); the ``ValueError`` names the run counts that do.
+        ``None`` gives the fewest runs.
+    n_groups : int or None
+        Number of groups, the first included: 2, or a multiple of 4 up to 200 (``_MAX_ORDER``).
+        ``None`` takes the most groups the run count allows, but no more groups than the factors
+        fill.
+
+    Returns
+    -------
+    tuple[np.ndarray, dict]
+        The coded design and metadata: ``n_groups``, ``group_size``, ``group_rank``,
+        ``n_columns`` (``n_groups * group_size``, the intercept and fake factors included),
+        ``factor_groups`` (the factors of the second group, the third, and so on, each group that
+        holds a factor; pass it to :func:`~process_improve.experiments.go_ssd.analyze_go_ssd`),
+        ``fake_factors``,
+        ``error_df`` (what a main-effects model of the factors leaves for error:
+        ``group_rank - 1`` from the fake factors, and the rank of the columns a group leaves
+        unused), ``e_s2`` (over the factors' columns, as for :func:`dispatch_supersaturated`)
+        and ``ue_s2``, the mean of ``s_ij^2`` over every pair of the ``n_columns`` columns of
+        ``X``, intercept included. Jones et al. (2020, Proposition 1) show that it attains its
+        lower bound, ``n (n_columns - n) / (n_columns - 1)`` for ``n`` runs.
+
+    Raises
+    ------
+    ValueError
+        For fewer than two factors, an ``n_groups`` that is not the order of a Hadamard
+        matrix built here, or a ``budget`` with no GO-SSD for the factors: the message names
+        the nearest run counts that have one, or the most runs there are.
+
+    References
+    ----------
+    Jones, B., Lekivetz, R., Majumdar, D., Nachtsheim, C. J. and Stallrich, J. W. (2020),
+    "Construction, properties, and analysis of group-orthogonal supersaturated designs",
+    Technometrics 62(3), 403-414.
+    """
+    k = len(factors)
+    if k < 2:  # E(s^2) needs a pair of columns
+        raise ValueError("A group-orthogonal supersaturated design needs at least 2 factors.")
+    whole = isinstance(n_groups, (int, np.integer)) and not isinstance(n_groups, bool)
+    if n_groups is not None and not (whole and n_groups >= 2 and (n_groups == 2 or n_groups % 4 == 0)):
+        raise ValueError(
+            f"n_groups={n_groups!r} is not the order of a Hadamard matrix; use 2, or a multiple of 4 (4, 8, 12, ...)."
+        )
+    if n_groups is not None and not _has_hadamard(int(n_groups)):
+        reason = (
+            f"a GO-SSD is built here from Hadamard matrices of order up to {_MAX_ORDER}"
+            if n_groups > _MAX_ORDER
+            else f"the library has no Hadamard matrix of order {n_groups}"
+        )
+        raise ValueError(f"n_groups={n_groups}: {reason}.")
+    possible = _go_ssd_run_counts(k, n_groups)
+    groups = "" if n_groups is None else f" in {n_groups} groups"
+    if not possible:
+        raise ValueError(
+            f"No group-orthogonal supersaturated design holds {k} factors{groups}: its groups would need more "
+            f"columns than a Hadamard matrix of order {_MAX_ORDER}, the largest built here."
+        )
+    n_runs = possible[0] if budget is None else _whole_run_count(budget)
+    if n_runs > possible[-1]:
+        raise ValueError(
+            f"A group-orthogonal supersaturated design for {k} factors{groups} has at most {possible[-1]} runs here, "
+            f"its groups built from Hadamard matrices of order up to {_MAX_ORDER}; got budget={n_runs}."
+        )
+    size = go_ssd_size(k, n_runs, n_groups)
+    if size is None:
+        near = bisect.bisect_left(possible, n_runs)
+        raise ValueError(
+            f"No group-orthogonal supersaturated design has {n_runs} runs for {k} factors{groups}; the nearest run "
+            f"counts that have one are {possible[max(near - 4, 0) : near + 4]}."
+        )
+    m, q, w = size
+    h = cast("np.ndarray", _normalized_hadamard(m))  # go_ssd_size took orders _has_hadamard builds
+    t = cast("np.ndarray", _normalized_hadamard(q))[:w]
+    counts = [count for part in np.array_split(np.arange(k), m - 1) if (count := len(part))]
+    # The factors take the first columns of groups 2, 3, ...: column c of group g of X is h_g (x) t_c.
+    design = np.hstack([np.kron(h[:, [g]], t[:, :count]) for g, count in enumerate(counts, start=1)]).astype(float)
+    names = iter(f.name for f in factors)
+    meta = {
+        "method": "go_ssd_kronecker",
+        "n_groups": m,
+        "group_size": q,
+        "group_rank": w,
+        "n_columns": m * q,
+        "factor_groups": [[next(names) for _ in range(count)] for count in counts],
+        "fake_factors": q - 1,
+        # A column h_g (x) t_c of a group has the rank of the columns t_c it takes from T.
+        "error_df": n_runs - 1 - sum(int(np.linalg.matrix_rank(t[:, :count])) for count in counts),
+        "e_s2": e_s2(design),
+        "ue_s2": _block_e_s2(m, t.T @ t, [q] * m),
+        "note": (
+            f"{k} factors in {'one group' if len(counts) == 1 else f'{len(counts)} orthogonal groups'}, {n_runs} runs: "
+            "a factor is correlated only with the factors of its own group. Analyze group by group with "
+            "analyze_go_ssd, the error estimated from the fake factors."
         ),
     }
     return design, meta

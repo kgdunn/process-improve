@@ -87,8 +87,8 @@ import pandas as pd
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import minimize
 from scipy.special import log_ndtr, ndtri
-from threadpoolctl import threadpool_limits
 
+from process_improve._linalg import one_blas_thread
 from process_improve.experiments.designs_nonlinear import _is_number, _parameter_values
 
 #: The Boltzmann constant in electronvolts per kelvin: 1.380649e-23 J/K over 1.602176634e-19 J/eV, both exact.
@@ -271,7 +271,7 @@ def accelerated_life_test_plan(
         )
     # The search does thousands of products of small matrices: BLAS threads waiting for each cost more than they
     # save, and under load a search of three stresses took five times as long.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         coded, fractions = _best_fractions(test, criterion)
         limit = _limit(test, coded, fractions, criterion)
         coded, counts = _whole_units(test, coded, fractions, int(n_units), criterion)
@@ -555,11 +555,13 @@ def _planning_values(
         )
     names, values = _parameter_values(planning_values)
     values = values[:, [names.index(name) for name in wanted]]
-    if (values[:, [0, -1]] <= 0).any():
-        raise ValueError(
-            "life_at_use and sigma must be positive for every set of planning values. A normal prior can give a "
-            "negative value: use a lognormal or a uniform prior."
-        )
+    for name, column in (("life_at_use", values[:, 0]), ("sigma", values[:, -1])):
+        if (column <= 0).any():
+            raise ValueError(
+                f"life_at_use and sigma must be positive for every set of planning values; {name} goes down to "
+                f"{column.min():.3g}. A normal prior can give a value below 0, and a uniform one does when its low is "
+                "not above 0."
+            )
     values[:, 0] = np.log(values[:, 0])
     return values
 
@@ -765,8 +767,9 @@ def _best_fractions(test: _LifeTest, criterion: str) -> tuple[np.ndarray, np.nda
         )
     for _ in range(_MAX_ADDITIONS):
         fractions = _reweighted(test, (rows[support], elements[support]), fractions, criterion)
-        support, fractions = support[fractions > _DROPPED], fractions[fractions > _DROPPED]
-        fractions = fractions / fractions.sum()
+        # The candidates are further apart than _SAME_SETTING, so none is joined: some are only left out.
+        kept = np.sort(_joined(test, candidates[support], fractions)[0])
+        support, fractions = support[kept], fractions[kept] / fractions[kept].sum()
         weights, own = _estimable(test, test.settings(candidates[support]), fractions).gain_weights(criterion)
         gains = _gains((rows, elements), weights)
         best = int(np.argmax(gains))
@@ -792,21 +795,47 @@ def _polished(
         return value, np.concatenate([by_setting.ravel(), (gains - gains @ weights / total) / total])
 
     flat = _climbed(negative_loss, np.concatenate([coded.ravel(), fractions / fractions.max()]))[1]
-    return _joined(flat[: coded.size].reshape(coded.shape), flat[coded.size :] / flat[coded.size :].sum())
+    at = flat[: coded.size].reshape(coded.shape)
+    kept, fractions, at = _joined(test, at, flat[coded.size :] / flat[coded.size :].sum())
+    return at[kept], fractions
 
 
-def _joined(coded: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Join the settings that are the same, and leave out those that hold no units."""
-    kept: list[int] = []
-    totals: list[float] = []
-    for index in np.argsort(-fractions):
-        near = [j for j, other in enumerate(kept) if np.abs(coded[index] - coded[other]).max() < _SAME_SETTING]
-        if near:
-            totals[near[0]] += fractions[index]
-        elif fractions[index] > _DROPPED:
-            kept.append(int(index))
-            totals.append(float(fractions[index]))
-    return coded[kept], np.array(totals) / sum(totals)
+def _joined(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the settings to keep, by index, their fractions, and the settings, joining those that are the same.
+
+    A setting that holds no units is left out. A setting that the model needs to estimate every coefficient is
+    kept apart: when the criterion hardly depends on a coefficient, the search can leave the one setting that
+    estimates it almost no units, or move it next to another setting. A setting left out is kept apart before one
+    that was joined, and a joined one farther from the setting it joined first. A joined setting kept apart moves,
+    in the stress where it differs most from that setting, to the far end of the stress's range: next to it, the
+    coefficient is estimable in name only.
+    """
+    coded = coded.copy()
+    apart: set[int] = set()
+    while True:
+        kept: list[int] = []
+        totals: list[float] = []
+        lost: dict[int, float] = {}  # joined or left out, and how far from the setting it joined
+        for index in map(int, np.argsort(-fractions)):
+            gaps = [float(np.abs(coded[index] - coded[other]).max()) for other in kept]
+            near = [j for j, gap in enumerate(gaps) if gap < _SAME_SETTING]
+            if near and index not in apart:
+                totals[near[0]] += fractions[index]
+                lost[index] = gaps[near[0]]
+            elif fractions[index] > _DROPPED or index in apart:
+                kept.append(index)
+                totals.append(float(fractions[index]))
+            else:
+                lost[index] = math.inf
+        joined = np.array(totals) / sum(totals)
+        if not lost or _precision(test, test.settings(coded[kept]), joined) is not None:
+            return np.array(kept), joined, coded
+        index = max(lost, key=lost.__getitem__)
+        if math.isfinite(lost[index]):
+            partner = min(kept, key=lambda other: np.abs(coded[index] - coded[other]).max())
+            stress = int(np.argmax(np.abs(coded[index] - coded[partner])))
+            coded[index, stress] = 1.0 if coded[partner, stress] < 0.5 else 0.0
+        apart.add(index)
 
 
 def _estimable(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> _Precision:
@@ -880,8 +909,8 @@ def _whole_units(
             break
         counts[giver] -= 1
         counts[taker] += 1
-    settings, fractions = _joined(coded, counts / n_units)
-    return settings, np.rint(fractions * n_units).astype(int)
+    kept, fractions, coded = _joined(test, coded, counts / n_units)
+    return coded[kept], np.rint(fractions * n_units).astype(int)
 
 
 def _plan(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> pd.DataFrame:

@@ -163,7 +163,8 @@ def steepest_path(
         If ``step``, ``n_steps``, ``base``, ``goal`` or ``constraints`` is not one the path can
         take, the lead factor has no slope along the path at the base, so stepping it cannot set
         the path, or the base breaks a limit or sits where no direction within them improves the
-        model.
+        model. Also if the base names a factor whose coding has equal ends, or one that is not
+        finite, so a setting of it has no coded value.
 
     Examples
     --------
@@ -181,16 +182,32 @@ def steepest_path(
     >>> round(path["steps"][1]["actual"]["x1"], 1), path["steps"][1]["actual"]["x2"]
     (306.9, 125.0)
     """
+    missing = [key for key in ("coefficients", "factor_names") if key not in model]
+    if missing:
+        raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
+    start = _coded(base or {}, list(model["factor_names"]), _ranges_from_coding([model], None) or {})
+    return _path_from(model, start, step, n_steps, goal, constraints)
+
+
+def _path_from(
+    model: dict[str, Any],
+    start: np.ndarray,
+    step: float | Mapping[str, float],
+    n_steps: int,
+    goal: str,
+    constraints: list[str] | None,
+) -> dict[str, Any]:
+    """Return :func:`steepest_path` from the coded point ``start``.
+
+    ``optimize_responses`` takes its base coded, and starts the path here: a round trip through
+    actual units would lose digits of the base where a factor's range is far from its center.
+    """
     if goal not in _DIRECTIONS:
         raise ValueError(f"goal must be 'maximize' or 'minimize'; got {goal!r}.")
     if isinstance(n_steps, bool) or not isinstance(n_steps, numbers.Integral) or n_steps < 1:
         raise ValueError(f"n_steps must be a whole number of steps, at least 1; got {n_steps!r}.")
-    missing = [key for key in ("coefficients", "factor_names") if key not in model]
-    if missing:
-        raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
     names = list(model["factor_names"])
     ranges = _ranges_from_coding([model], None) or {}
-    start = _coded(base or {}, names, ranges)
     slopes = _gradient(model["coefficients"], names, start)
     if not np.any(slopes):
         raise NoSteepestDirectionError(
@@ -347,7 +364,7 @@ def locate_on_path(path: dict[str, Any], run: Mapping[str, float]) -> dict[str, 
     ------
     ValueError
         If ``run`` leaves out a factor of the path, or gives one a setting that is not a finite
-        number.
+        number, or the path codes one of its factors from equal ends, or one that is not finite.
 
     Examples
     --------
@@ -718,6 +735,32 @@ def _two_sided(text: str) -> str:
     return text
 
 
+#: The comparisons a limit is written with, as they are written.
+_COMPARISONS = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+
+
+def _linear_pieces(factors: list[Factor], limits: list[str]) -> tuple[list[str], list[str]]:
+    """Return the comparisons in *limits* that are linear in *factors*, which a path can turn along, and the others.
+
+    A chain is split into its comparisons, ``A <= B <= 0.8`` into ``A <= B`` and ``B <= 0.8``, each
+    side as written: a region reads such a chain as no linear form, though each piece is one.
+    """
+    pieces = []
+    for text in limits:
+        compare = cast("ast.Compare", ast.parse(text, mode="eval").body)  # a region holds its limits as comparisons
+        sides = [ast.get_source_segment(text, side) for side in [compare.left, *compare.comparators]]
+        pieces += (
+            [text]
+            if len(compare.ops) == 1
+            else [f"{a} {_COMPARISONS[type(op)]} {b}" for op, a, b in zip(compare.ops, sides, sides[1:], strict=False)]
+        )
+    forms = DesignRegion(factors, pieces).linear_forms()
+    linear = [
+        piece for piece, form in zip(pieces, forms, strict=True) if form is not None and _linear_by_its_syntax(piece)
+    ]
+    return linear, [piece for piece in pieces if piece not in linear]
+
+
 def _linear_by_its_syntax(text: str) -> bool:
     """Return whether every side of a comparison is linear as written, so linear everywhere."""
     compare = cast("ast.Compare", ast.parse(text, mode="eval").body)  # linear_forms read it as one comparison
@@ -834,7 +877,13 @@ def _coded(point: Mapping[str, float], names: list[str], ranges: Mapping[str, Ma
     for i, name in enumerate(names):
         if name in point:
             low, high = (float(ranges[name][end]) for end in ("low", "high")) if name in ranges else (-1.0, 1.0)
-            coded[i] = (float(point[name]) - (low + high) / 2.0) / ((high - low) / 2.0)
+            half = (high - low) / 2.0
+            if not (math.isfinite(low) and math.isfinite(high) and half != 0.0):
+                raise ValueError(
+                    f"{name!r} is coded from {low:g} to {high:g}, which gives no coded unit: a range of finite, "
+                    "different ends is needed to read a setting of it."
+                )
+            coded[i] = (float(point[name]) - (low + high) / 2.0) / half
     return coded
 
 

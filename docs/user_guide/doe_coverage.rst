@@ -54,6 +54,11 @@ with one ``generate_design`` call.
      - ``"supersaturated"``
      - Balanced columns, :math:`E(s^2)` at or near its lower bound
      - ``TestSupersaturated``
+   * - Group-orthogonal supersaturated (GO-SSD)
+     - ``"go_ssd"``
+     - :math:`X = H \otimes T`: groups orthogonal to each other, each of rank :math:`w`, balanced
+       columns, :math:`UE(s^2)` at its lower bound; Tables 1 to 3 of Jones et al. (2020)
+     - ``tests/test_go_ssd.py``
    * - Taguchi orthogonal array
      - ``"taguchi"``
      - Strength 2: every pair of columns balanced
@@ -95,6 +100,12 @@ with one ``generate_design`` call.
        L-pseudocomponents under lower bounds; each Cox effect and its standard error
        against a direct contrast of the linear fit
      - ``tests/test_mixture_screening.py``
+   * - Simplex centroid (Scheffé) and extreme vertices (McLean and Anderson)
+     - ``"simplex_centroid"``, ``"extreme_vertices"``
+     - The ``2^q - 1`` equal blends, in L-pseudocomponents under lower bounds; the
+       flare design of Box and Draper (2007), Table 17.3: eight vertices, six facet
+       centroids and the centroid
+     - ``tests/test_mixture_centroid_designs.py``
    * - D-, I-, A- and E-optimal
      - ``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``
      - Runs satisfy the constraints; each criterion is best on its own measure

@@ -336,6 +336,15 @@ def _dispatch_supersaturated(
     return dispatch_supersaturated(factors, budget=kwargs.get("budget"))
 
 
+def _dispatch_go_ssd(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_supersaturated import dispatch_go_ssd  # noqa: PLC0415
+
+    return dispatch_go_ssd(factors, budget=kwargs.get("budget"), n_groups=kwargs.get("n_groups"))
+
+
 def _dispatch_space_filling(
     method: str,
     factors: list[Factor],
@@ -383,6 +392,24 @@ def _dispatch_mixture_screening(
     return mixture_screening_design(factors, kwargs.get("constraints"))
 
 
+def _dispatch_simplex_centroid(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import simplex_centroid_design  # noqa: PLC0415
+
+    return simplex_centroid_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+
+
+def _dispatch_extreme_vertices(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import extreme_vertices_design  # noqa: PLC0415
+
+    return extreme_vertices_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+
+
 def _dispatch_taguchi(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -422,6 +449,8 @@ _SPACE_FILLING = (
 
 #: Design types chosen by an optimality criterion; the only ones that take fixed_runs or candidates.
 _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal", "g_optimal", "k_optimal"})
+#: Design types whose runs are blends of mixture components, returned as proportions.
+_MIXTURE_FAMILIES = frozenset({"mixture", "mixture_screening", "simplex_centroid", "extreme_vertices"})
 
 
 #: Design types that accept categorical factors: the optimal families with any number of
@@ -531,7 +560,7 @@ def _refuse_mixture_in_box_family(factors: list[Factor], design_type: str) -> No
 
     if not any(f.type == FactorType.mixture for f in factors):
         return
-    allowed = {"mixture", "mixture_screening", *_OPTIMAL_FAMILIES, *ANY_REGION}
+    allowed = {*_MIXTURE_FAMILIES, *_OPTIMAL_FAMILIES, *ANY_REGION}
     if design_type not in allowed:
         raise ValueError(
             f"design_type={design_type!r} places runs in a box of factor settings, so it cannot give mixture "
@@ -570,9 +599,12 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
     "mixture_screening": _dispatch_mixture_screening,
+    "simplex_centroid": _dispatch_simplex_centroid,
+    "extreme_vertices": _dispatch_extreme_vertices,
     "taguchi": _dispatch_taguchi,
     "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
+    "go_ssd": _dispatch_go_ssd,
     **{name: functools.partial(_dispatch_space_filling, name) for name in _SPACE_FILLING},
 }
 
@@ -766,6 +798,8 @@ _FIXED_SIZE = frozenset(
         "ccd",
         "taguchi",
         "mixture_screening",
+        "simplex_centroid",
+        "extreme_vertices",
     }
 )
 
@@ -854,9 +888,19 @@ def _check_counts(n_center_points: int | None, n_replicates: int, n_blocks: int 
 
 
 def _refuse_unused_arguments(
-    design_type: str, n_center_points: int | None, resolution: int | None, generators: list[str] | None, cube: str
+    design_type: str,
+    n_center_points: int | None,
+    resolution: int | None,
+    generators: list[str] | None,
+    cube: str,
+    n_groups: int | None = None,
 ) -> None:
     """Raise when an argument is given to a design type that would silently ignore it."""
+    if n_groups is not None and design_type != "go_ssd":
+        raise ValueError(
+            f"n_groups={n_groups!r} is the number of groups of a group-orthogonal supersaturated design; "
+            f"design_type={design_type!r} does not use it. Use design_type='go_ssd'."
+        )
     takes_centers = _ADDS_CENTER_POINTS | _BUILDS_CENTER_POINTS | _OWN_CENTER_RUNS
     if n_center_points and design_type not in takes_centers:
         hint = (
@@ -1183,6 +1227,7 @@ def generate_design(  # noqa: PLR0913
     theta: Mapping[str, float] | None = None,
     very_hard_to_change: list[str] | None = None,
     crossed: bool = False,
+    n_groups: int | None = None,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1204,8 +1249,14 @@ def generate_design(  # noqa: PLR0913
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
+        ``"simplex_centroid"`` (Scheffé's ``2^q - 1`` blends of equal proportions of every set of
+        components), ``"extreme_vertices"`` (McLean and Anderson's vertices, facet centroids and
+        centroid of a constrained mixture region),
         ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
-        orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
+        orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``,
+        ``"go_ssd"`` (a group-orthogonal supersaturated design: factors in groups orthogonal to each
+        other, and fake factors that estimate the error; see
+        :func:`~process_improve.experiments.designs_supersaturated.dispatch_go_ssd`), and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
         ``"halton"``, ``"maximin"``, ``"audze_eglais"``, ``"maximum_entropy"``,
         ``"imse"`` (least integrated mean squared prediction error of a Gaussian process),
@@ -1222,7 +1273,8 @@ def generate_design(  # noqa: PLR0913
     budget : int or None
         Maximum number of runs the experimenter can afford, center points and
         replicates included. The optimal, mixture, space-filling and supersaturated
-        designs, and OMARS with a budget, are built to it (OMARS to the largest
+        designs (a group-orthogonal one to exactly *budget* runs, or ``ValueError`` naming
+        the run counts that have one), and OMARS with a budget, are built to it (OMARS to the largest
         foldover size within it). With *n_replicates*, a design the budget sizes is
         built for one replicate, ``(budget - center runs made once) // n_replicates``
         runs, and then replicated; ``ValueError`` is raised when the finished design,
@@ -1489,6 +1541,11 @@ def generate_design(  # noqa: PLR0913
         row, the ``hard_to_change`` factors once for each column, and every row meets every
         column in one run, so ``budget`` is the rows times the columns; without ``budget``, the
         default is raised to the next such product. The design has ``Row`` and ``Column`` columns.
+    n_groups : int or None
+        For ``design_type="go_ssd"``, the number of groups of the design, its first group (the
+        intercept and the fake factors) included: 2, or a multiple of 4 up to 200. ``None`` takes
+        the most groups the run count allows, but no more than the factors fill. Any other design
+        type raises ``ValueError``.
 
     Returns
     -------
@@ -1570,7 +1627,7 @@ def generate_design(  # noqa: PLR0913
     _refuse_mixture_process(factors, design_type)
     _refuse_mixture_in_box_family(factors, design_type)
     _refuse_unsupported_categorical(factors, design_type, generators)
-    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube)
+    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube, n_groups)
     _refuse_categorical_method(design_type, categorical_method)
     if block_generators is not None:
         n_blocks = _blocks_from_generators(design_type, block_generators, n_blocks)
@@ -1616,6 +1673,7 @@ def generate_design(  # noqa: PLR0913
         "theta": theta,
         "very_hard_to_change": very_hard_to_change,
         "crossed": crossed,
+        "n_groups": n_groups,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
@@ -1681,7 +1739,7 @@ def generate_design(  # noqa: PLR0913
         alpha=meta.pop("alpha_value", None),
         metadata=meta,
         # Mixture designs return proportions (actual units), not coded
-        is_actual=design_type in {"mixture", "mixture_screening"} or all_mixture,
+        is_actual=design_type in _MIXTURE_FAMILIES or all_mixture,
         n_leading_fixed=int(meta.get("n_fixed_runs", 0)),
         randomize=not split_plot,
         block_generators=block_generators,
