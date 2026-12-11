@@ -75,7 +75,8 @@ def design_groups(plot: BasePlot) -> dict[str, tuple[np.ndarray, float]] | None:
     """Return each random effect's group labels and variance ratio, or None; raise for a column the design lacks."""
     random_effects = getattr(plot, "random_effects", None)
     if random_effects and plot.response_column in random_effects:
-        raise ValueError(f"random_effects names the response {plot.response_column!r}; name a column of groups of runs.")
+        msg = f"random_effects names the response {plot.response_column!r}; name a column of groups of runs."
+        raise ValueError(msg)
     return _random_effect_groups(pd.DataFrame(plot.design_data), [], random_effects)[2]
 
 
