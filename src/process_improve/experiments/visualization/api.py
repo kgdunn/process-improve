@@ -144,6 +144,12 @@ def visualize_doe(  # noqa: PLR0913
         - ``sigma_known`` (bool), for ``"power_curve"``: whether the analysis will be given
           sigma from past records. Each test then reads the normal, not the t, and needs no
           residual degrees of freedom, so a saturated design has a curve too.
+        - ``random_effects`` (dict of column name to variance ratio), for ``"power_curve"``,
+          ``"fds_plot"`` and ``"prediction_variance"``: the columns of *design_data* that
+          label the groups of runs that share a random effect (``"WholePlot"`` for a
+          split-plot design), each with its variance over the run variance. The plot then
+          uses ``X' V^-1 X`` in place of ``X'X``, as ``evaluate_design(..., random_effects=...)``
+          does.
 
     Returns
     -------

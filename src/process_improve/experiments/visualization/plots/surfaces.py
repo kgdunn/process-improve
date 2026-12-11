@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from process_improve.experiments._analyses.transforms import to_model_scale
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
 from process_improve.visualization.colors import CANNOT_RUN_FILL, DOE_PALETTE
 from process_improve.visualization.spec import (
     Annotation,
@@ -863,7 +863,7 @@ class Surface3DPlot(BasePlot):
 
 
 @register_plot("prediction_variance")
-class PredictionVariancePlot(BasePlot):
+class PredictionVariancePlot(RandomEffectsOption, BasePlot):
     """Prediction variance (scaled) contour for two factors.
 
     Shows the scaled prediction variance ``n * Var(ŷ) / σ²`` across the
@@ -874,6 +874,10 @@ class PredictionVariancePlot(BasePlot):
     ``hold_values`` (default: 0 for a quantitative factor, the first level for a
     categorical one). With a ``region`` that has limits on the settings, a second
     layer shades the settings that cannot be run, as in :class:`ContourPlot`.
+
+    With ``random_effects`` (see :class:`RandomEffectsOption`) the variance is that of
+    ``(X' V^-1 X)^-1``, in units of the run-to-run variance, as ``evaluate_design`` takes it
+    for a split-plot design.
 
     Data sources
     ------------
@@ -901,6 +905,7 @@ class PredictionVariancePlot(BasePlot):
         from process_improve.experiments.visualization.plots.design_quality import (  # noqa: PLC0415
             design_context,
             design_frame,
+            design_groups,
             design_model,
         )
 
@@ -917,7 +922,7 @@ class PredictionVariancePlot(BasePlot):
                 raise ValueError(f"factors_to_plot names {f!r}, which is not a quantitative factor of the design.")
 
         model = design_model(self, df, factors)
-        ctx = design_context(df, factors, model)
+        ctx = design_context(df, factors, model, design_groups(self))
         assert ctx.XtX_inv is not None  # design_context raises when singular
 
         # Evaluate scaled prediction variance on a grid; rows follow y, columns follow x.
@@ -970,5 +975,5 @@ class PredictionVariancePlot(BasePlot):
             panels=[panel],
             title=f"Scaled Prediction Variance: {factor_x} x {factor_y}",
             plot_type="prediction_variance",
-            metadata={"model": model, "hold_values": self.hold_values, **shaded},
+            metadata={"model": model, "hold_values": self.hold_values, "random_effects": self.random_effects, **shaded},
         )

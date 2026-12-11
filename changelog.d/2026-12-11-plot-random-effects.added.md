@@ -1,0 +1,1 @@
+- The `"power_curve"`, `"fds_plot"` and `"prediction_variance"` plots take `random_effects`, as `evaluate_design` does: for a split-plot design, `random_effects={"WholePlot": 1.0}` draws them from `X' V^-1 X`, so the power curve gives the power that `evaluate_design` and `compare_designs` report for the same design. The `visualize_doe` tool takes it too (#1679).

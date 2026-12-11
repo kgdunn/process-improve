@@ -12,6 +12,7 @@ import inspect
 import math
 import warnings
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from process_improve._warnings import user_stacklevel
@@ -411,3 +412,29 @@ class BasePlot(ABC):
             return all_cols
 
         return []
+
+
+class RandomEffectsOption:
+    """The ``random_effects`` option of a plot drawn from a design's information matrix.
+
+    Parameters
+    ----------
+    random_effects : mapping of str to float, or None
+        For runs that share random effects, as ``evaluate_design(..., random_effects=...)`` takes
+        them: each key a column of ``design_data`` that labels a run's group (``"WholePlot"`` for
+        a split-plot design), each value that effect's variance over the run variance. The plot
+        then uses ``X' V^-1 X`` in place of ``X'X``. Default None: the runs are independent.
+    **kwargs
+        The options of the plot.
+
+    Raises
+    ------
+    TypeError
+        If ``random_effects`` is not a mapping.
+    """
+
+    def __init__(self, *, random_effects: Mapping[str, float] | None = None, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        if random_effects is not None and not isinstance(random_effects, Mapping):
+            raise TypeError(f"random_effects must map a column to a variance ratio; got {random_effects!r}.")
+        self.random_effects = dict(random_effects) if random_effects else None

@@ -14,7 +14,7 @@ from process_improve.tool_spec import clean, tool_spec
 _Extent = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # The options that only some plot types take. One is passed on only when given, as the others refuse it.
-_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays", "rank_by", "sigma_known")
+_OPTIONS_OF_ONE_PLOT_TYPE = ("color_by", "units", "overlays", "rank_by", "sigma_known", "random_effects")
 
 
 class VisualizeDoeInput(BaseModel):
@@ -130,6 +130,16 @@ class VisualizeDoeInput(BaseModel):
         description=(
             "For power_curve: true when the analysis will be given sigma from past records. Each test then reads "
             "the normal, not the t, and needs no residual degrees of freedom, so a saturated design has a curve too."
+        ),
+    )
+    random_effects: dict[str, float] | None = Field(
+        None,
+        description=(
+            "For power_curve, fds_plot and prediction_variance, when runs share random effects, such as a "
+            "split-plot design's whole plots: each key the column of design_data that labels a run's group "
+            "(e.g. 'WholePlot'), each value that effect's variance over the run variance (1 is a common "
+            "assumption). The plot then uses X' V^-1 X in place of X'X, as evaluate_design and compare_designs "
+            "do with the same random_effects. Default: the runs are independent."
         ),
     )
     factor_labels: dict[str, str] | None = Field(
