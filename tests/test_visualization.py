@@ -2726,6 +2726,14 @@ class TestBoxCoxPlotEdgeCases:
         spec = plot.to_spec()
         assert "insufficient data" in spec.title.lower()
 
+    def test_a_run_without_a_response_is_left_out_of_the_profile(self) -> None:
+        # #1679: its NaN made every log-likelihood NaN, and the optimal lambda the grid's first, -3.
+        data = [{"y": y} for y in (28.0, 36.0, 18.0, 31.0, 27.0, 29.0, 26.0)]
+        with_a_gap = create_plot("box_cox", design_data=[*data, {"y": None}], response_column="y").to_spec()
+        without = create_plot("box_cox", design_data=data, response_column="y").to_spec()
+        assert with_a_gap.metadata == without.metadata
+        assert with_a_gap.metadata["optimal_lambda"] > -3
+
     def test_non_positive_response(self) -> None:
         data = [{"y": 5.0}, {"y": 0.0}, {"y": 6.0}, {"y": 7.0}]
         plot = create_plot("box_cox", design_data=data, response_column="y")
