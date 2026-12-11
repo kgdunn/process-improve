@@ -634,19 +634,10 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "none" }), "No factor's effect on y stands out from the noise.");
     assert.equal(say({ kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] }), "No sign of an effect in these runs: D, T·E, E².");
     const verdict = (kind, names, worth = 2) => say({ kind: "verdict", verdict: kind, worth, names }, { label: "Yield", units: "%" });
-    assert.equal(
-      verdict("matters", ["T", "P"]),
-      "Matters: T, P. Over the whole of each one's 95% interval, it moves Yield by more than the 2 % you said is worth finding.",
-    );
-    assert.equal(
-      verdict("too_small", ["T²"], 0.25),
-      "Too small to matter: T². Over the whole of its 95% interval, it moves Yield by less than the 0.25 % you said is worth finding.",
-    );
-    assert.equal(
-      verdict("cannot_tell", ["T·P"]),
-      "Cannot tell yet: T·P. Its 95% interval holds changes in Yield both smaller and larger than the 2 % you said is worth finding: more runs would settle it.",
-    );
-    assert.match(verdict("cannot_tell", ["T·P", "F²"]), /^Cannot tell yet: T·P, F². Each one's 95% interval .* would settle them\.$/);
+    assert.equal(verdict("matters", ["T", "P"]), "Matters, against the 2 % change worth finding: T, P.");
+    assert.equal(verdict("too_small", ["T²"], 0.25), "Too small to matter, against the 0.25 % change worth finding: T².");
+    assert.equal(verdict("cannot_tell", ["T·P"]), "Cannot tell yet, against the 2 % change worth finding: T·P. More runs would settle it.");
+    assert.match(verdict("cannot_tell", ["T·P", "F²"]), /: T·P, F². More runs would settle them\.$/);
     assert.equal(say({ kind: "tangled", factors: ["T", "P"] }), "T and P moved together with other factors in these runs, so the runs cannot judge any of them alone.");
     assert.equal(say({ kind: "tangled", factors: ["T"] }), "T moved together with other factors in these runs, so the runs cannot judge it alone.");
     assert.equal(say({ kind: "fit", explained: 0.9961, unseen: null }), "The model explains more than 99% of the variation in y.");

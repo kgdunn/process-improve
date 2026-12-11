@@ -1422,17 +1422,10 @@ const FINDINGS = {
   also: (f) => `Also real: ${f.factors.map(alsoWords).join(", ")}.`,
   none: (_, { label }) => `No factor's effect on ${label} stands out from the noise.`,
   no_sign: (f) => `No sign of an effect in these runs: ${f.names.join(", ")}.`,
-  verdict(f, { label, units }) {
-    const each = f.names.length === 1 ? "its" : "each one's";
-    const worth = `the ${amountIn(figures(f.worth), units)} you said is worth finding`;
-    const why = {
-      matters: `Over the whole of ${each} ${confidencePercent()} interval, it moves ${label} by more than ${worth}.`,
-      too_small: `Over the whole of ${each} ${confidencePercent()} interval, it moves ${label} by less than ${worth}.`,
-      cannot_tell:
-        `${each[0].toUpperCase()}${each.slice(1)} ${confidencePercent()} interval holds changes in ${label} both smaller and ` +
-        `larger than ${worth}: more runs would settle ${f.names.length === 1 ? "it" : "them"}.`,
-    }[f.verdict];
-    return `${VERDICT_WORDS[f.verdict]}: ${f.names.join(", ")}. ${why}`;
+  // The "?" of the table's Verdict column says how each verdict reads the interval, so a finding names the terms only.
+  verdict(f, { units }) {
+    const more = f.verdict === "cannot_tell" ? ` More runs would settle ${f.names.length === 1 ? "it" : "them"}.` : "";
+    return `${VERDICT_WORDS[f.verdict]}, against the ${amountIn(figures(f.worth), units)} change worth finding: ${f.names.join(", ")}.${more}`;
   },
   tangled: (f) =>
     `${listNames(f.factors)} moved together with other factors in these runs, so the runs cannot judge ` +

@@ -57,12 +57,12 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
     assert read[2]["words"].startswith(
         "No sign of an effect in these runs: Temperature·Flow, Pressure·Flow, Temperature², Pressure²."
     )
-    assert read[3]["words"] == (
-        "Matters: Temperature, Pressure, Flow. Over the whole of each one's 95% interval, it moves Yield by more "
-        "than the 2 % you said is worth finding."
+    assert read[3]["words"] == "Matters, against the 2 % change worth finding: Temperature, Pressure, Flow."
+    assert read[4]["words"] == (
+        "Cannot tell yet, against the 2 % change worth finding: Temperature·Pressure, Temperature·Flow, "
+        "Pressure·Flow, Flow². More runs would settle them."
     )
-    assert read[4]["words"].startswith("Cannot tell yet: Temperature·Pressure, Temperature·Flow, Pressure·Flow, Flow².")
-    assert read[5]["words"].startswith("Too small to matter: Temperature², Pressure².")
+    assert read[5]["words"] == "Too small to matter, against the 2 % change worth finding: Temperature², Pressure²."
     # A picture stands before the words it shows: each of the other real factors has its own.
     assert read[0]["after"][0].startswith("Temperature matters most")
     assert [words.split(",")[0] for words in read[1]["after"]] == ["Pressure (lowers it)", "Flow (raises it)."]
