@@ -63,6 +63,9 @@ and a plan (of the runs, or of the analysis of results) does not yet.
 | `presentation` | The conclusions hold; the document has errors to fix | The plan holds; the document has errors to fix |
 | none | The conclusions hold | No conclusions to check yet; the design is sound |
 
+A review that gives no number and answers every check `not_applicable` has the
+headline "No designed experiment to review", whatever its findings.
+
 ## The 13 checks
 
 Every review answers the same questions, in the same order, so two reviews can

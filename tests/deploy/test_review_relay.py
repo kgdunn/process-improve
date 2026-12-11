@@ -11,6 +11,7 @@ it, stop a review and a day at their limits, and write nothing of a document to 
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import json
 import random
@@ -19,6 +20,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
@@ -105,11 +107,9 @@ def brief(tmp_path) -> Path:
     return path
 
 
-def serving(
-    model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = (), alert: str = ""
-) -> Any:  # noqa: ANN401
-    """Start the relay on a free local port, keeping its counts in ``folder``."""
-    given = {"brief": brief, "clock": clock, "only": only, "alert": alert}
+def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0, **given: Any) -> Any:  # noqa: ANN401
+    """Start the relay on a free local port, keeping its counts in ``folder``; ``given`` are its other settings."""
+    given |= {"brief": brief, "clock": clock}
     running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, **given)
     threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return running
@@ -148,9 +148,12 @@ def start(server, outbox, to: str = READER, report: str = REPORT, **changes: obj
     """Sign an address in, send its report, and give the first turn, which holds no result, as the page does.
 
     Return the status and JSON of the first turn, with what ``start`` answered: the session, and the case's name.
-    A start that is refused is returned as it was.
+    A code or a start that is refused is returned as it was.
     """
-    sent = {"email": to, "code": code_for(server, outbox, to), "document": {"kind": "pdf", "text": report}}
+    status, refused = ask(server, "/code", {"email": to}, {"X-Real-IP": "203.0.113.7"})
+    if status != 200:
+        return status, refused
+    sent = {"email": to, "code": outbox.code(), "document": {"kind": "pdf", "text": report}}
     status, began = ask(server, "/start", sent | {"keep": False} | changes)
     if status != 200:
         return status, began
@@ -194,7 +197,7 @@ def until(done, seconds: float = 5.0) -> bool:
 def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
     said = {"open": True, "set_up": True, "trial": False, "characters": 200_000, "kinds": list(relay.KINDS)}
-    assert (status, reply) == (200, {"ok": True} | said | {"counts": None})
+    assert (status, reply) == (200, {"ok": True} | said | {"counts": None, "week": 0})
 
 
 # --------------------------------------------------------------------------- the counts the page draws
@@ -250,6 +253,32 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     assert ["generate_design", 2] in counted["tools"]
 
 
+def test_the_page_is_given_how_many_reviews_passed_in_the_week_before_today(server, clock):
+    assert relay.WEEK_DAYS == 7
+    today = relay.day(clock.now)
+    on = [(dt.date.fromisoformat(today) - dt.timedelta(days=back)).isoformat() for back in range(9)]
+    lines = [
+        *reviewed("today", on[0]),
+        *reviewed("yesterday", on[1]),
+        *reviewed("stopped", on[1], ended="stopped"),
+        *reviewed("a week back", on[7]),
+        *reviewed("eight days back", on[8]),
+        '{"review": "cut", "ended": "pas',
+    ]
+    server.journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]
+    assert reply["week"] == 2, "yesterday's and the one of a week back: not today's, not one that did not pass"
+    assert reply["counts"] is None, "one number tells no review apart, so it is given before the counts are"
+    assert relay.week([], today) == 0
+
+    with server.journal.open("a", encoding="utf-8") as journal:
+        journal.write("\n".join(reviewed("later", on[0])) + "\n")
+    clock.now += 24 * 3600
+    assert ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]["week"] == 3, (
+        "a day on, today's two count and the one of a week back has left"
+    )
+
+
 def test_fewer_reviews_than_can_hide_one_are_not_counted(server):
     assert relay.COUNTED_FROM == 5
     server.journal.write_text("\n".join(EARLIER[: -len(reviewed("e", "2026-10-17"))]) + "\n", encoding="utf-8")
@@ -265,7 +294,7 @@ def test_reviews_with_no_tool_call_among_them_are_not_counted(server):
 def test_a_journal_that_cannot_be_counted_leaves_the_form_open(server, capsys):
     server.journal.write_text('{"ended": "passed"}\n', encoding="utf-8")  # an end with no review, day or cost
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
-    assert (status, reply["open"], reply["counts"]) == (200, True, None)
+    assert (status, reply["open"], reply["counts"], reply["week"]) == (200, True, None, 0)
     assert "the journal could not be counted (KeyError)" in capsys.readouterr().err
 
 
@@ -305,6 +334,33 @@ def test_a_trial_takes_reports_from_the_addresses_it_lists_and_no_other(outbox, 
         running.ledger.counts["reviews"][running.ledger.box(listed)] = relay.TRIAL_PER_MAILBOX
         status, reply = start(running, outbox, listed)
         assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trusted_address_has_a_trials_reviews_a_day_while_any_other_has_one(outbox, model, clock, brief, tmp_path):
+    trusted = "Maker+hard.case@Example.org"
+    with serving(model, clock, tmp_path, brief, trusted=("maker@example.org",)) as running:
+        said = ask(running, "", b"", method="GET")[1]
+        assert (said["open"], said["trial"]) == (True, False), "the form stays open to everyone"
+
+        for _ in range(3):
+            status, reply = passes(running, outbox, model, trusted)
+            assert (status, reply["done"]) == (200, "passed")
+        running.ledger.counts["reviews"][running.ledger.box(trusted)] = relay.TRIAL_PER_MAILBOX
+        status, reply = start(running, outbox, trusted)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+
+        assert passes(running, outbox, model, READER)[0] == 200
+        status, reply = start(running, outbox, READER)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trial_refuses_a_trusted_address_that_it_does_not_list(outbox, model, clock, brief, tmp_path):
+    with serving(model, clock, tmp_path, brief, only=("maker@example.org",), trusted=(READER,)) as running:
+        status, reply = ask(running, "/code", {"email": READER})
+        assert (status, reply) == (403, {"ok": False, "error": relay.TRIAL})
+        assert not outbox.emails
         running.shutdown()
 
 
@@ -436,7 +492,7 @@ def test_a_review_runs_turn_by_turn_until_its_checker_passes(server, outbox, mod
     assert system["text"].endswith(f"{listed}\n## What `schema` prints\n\n{structure}\n")
     assert "What `list` and `schema` print is at the end of the instructions" in system["text"]
     assert system["cache_control"] == first["cache_control"] == {"type": "ephemeral"}
-    assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check"]
+    assert [tool["name"] for tool in first["tools"]] == ["spec", "call", "check", "revise"]
     mark = re.search(r"<document-([0-9a-f]{16})>\n", first["messages"][0]["content"])[1]
     assert f"<document-{mark}>\n{REPORT}\n</document-{mark}>" in first["messages"][0]["content"]
     assert second["system"] == first["system"], "the same instructions, word for word, at every turn"
@@ -491,6 +547,23 @@ def test_a_mailbox_gets_one_review_a_day_and_the_count_outlives_a_restart(server
         again.shutdown()
 
 
+def test_an_address_that_has_had_its_review_is_told_so_when_it_asks_for_a_code(server, outbox, model, clock):
+    had = "that address has had its review for today: try again tomorrow (UTC)"
+    assert passes(server, outbox, model)[1]["done"] == "passed"
+    box, mailed = server.ledger.box(READER), len(outbox.emails)
+    status, reply = ask(server, "/code", {"email": "Reader+again@example.com"}, {"X-Real-IP": "203.0.113.7"})
+    assert (status, reply) == (429, {"ok": False, "error": had}), "told before a code is mailed, not after it is typed"
+    assert len(outbox.emails) == mailed, "no code is mailed"
+    assert server.ledger.counts["codes"] == {box: 1}, "and none is counted"
+    assert len(server.asked[relay.network("203.0.113.7")]) == 2, "the ask counts for its network, six an hour at most"
+
+    server.codes[box] = ("123456", clock.now + relay.CODE_SECONDS, relay.TRIES)  # a code it still held
+    sent = {"email": READER, "code": "123456", "document": {"kind": "pdf", "text": REPORT}, "keep": False}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (429, had), "a review is still refused at its start"
+    assert ask(server, "/code", {"email": "other@example.com"})[0] == 200, "another address has its code"
+
+
 def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox, model):
     model.script += [says(stop="end_turn")] * 3
     box = server.ledger.box(READER)
@@ -500,7 +573,7 @@ def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox,
     assert (server.ledger.counts["reviews"], server.ledger.counts["given_back"]) == ({box: 1}, {box: 2})
     kept = json.loads(server.ledger.file.read_text(encoding="utf-8"))
     assert kept["given_back"] == {box: 2}, "kept on disk: a restart hands out no more"
-    assert ask(server, "/code", {"email": READER})[0] == 429, "and a mailbox has three codes a day to start with"
+    assert ask(server, "/code", {"email": READER})[0] == 429, "its review is had, and so are its three codes"
 
 
 def test_a_review_the_model_never_answered_is_given_back_whatever_the_day_gave(server, outbox, model):
@@ -559,12 +632,59 @@ def test_a_call_that_does_not_fit_its_tool_never_reaches_the_browser(server, out
     assert reply["calls"] == [{"id": fixed["id"], "name": "call", "input": fixed["input"]}]
     told = model.requests[1]["messages"][2]["content"]
     assert told[0] == {"type": "tool_result", "tool_use_id": bad["id"], "is_error": True,
-                       "content": "The input must be an object that holds exactly: tool, input."}  # fmt: skip
+                       "content": "The input must be an object that holds exactly: why, tool, input."}  # fmt: skip
     assert told[1]["content"].startswith("Not run: another call of this turn did not fit its tool.")
     assert "No tool is named 'page'" in model.requests[2]["messages"][4]["content"][0]["content"]
     assert turn(server, reply["session"], [fixed], outcome="invalid", error=True)[1]["done"] == "stopped"
     assert model.requests[3]["messages"][6]["content"][0]["is_error"] is True, "the browser's own refusal is one too"
     assert [line["outcome"] for line in journal(server) if "step" in line] == ["invalid"], "only the browser's call"
+
+
+def test_a_refused_review_is_corrected_by_its_parts_and_checked_whole(server, outbox, model):
+    """The model writes the parts that change, and the browser checks the review they leave: it has one way to."""
+    check, title = use("check", review=REVIEW), use("revise", parts={"title": "The coating"})
+    early, unknown, empty = (use("revise", parts=parts) for parts in ({"title": "x"}, {"claims": []}, {}))
+    last = use("revise", parts={"findings": [{"severity": "changes_conclusion"}]})
+    model.script += [says(early), says(check), says(unknown), says(empty), says(title, last)]
+
+    reply = start(server, outbox, keep=True)[1]
+    session, name = reply["session"], reply["case"]
+    assert reply["calls"] == [{"id": check["id"], "name": "check", "input": check["input"]}]
+    said = [request["messages"][-1]["content"][0] for request in model.requests]
+    assert said[1] == {"type": "tool_result", "tool_use_id": early["id"], "is_error": True,
+                       "content": "No review was checked yet. Give the whole review to `check` first."}  # fmt: skip
+
+    reply = turn(server, session, [check], output="F2 has no title", outcome="failed")[1]
+    named, whole = REVIEW | title["input"]["parts"], REVIEW | title["input"]["parts"] | last["input"]["parts"]
+    assert reply["calls"] == [
+        {"id": title["id"], "name": "check", "input": {"review": named}},
+        {"id": last["id"], "name": "check", "input": {"review": whole}},
+    ], "each is the check of what it leaves, in the order asked"
+    parts = "Give at least one part of the review, by its name. The parts are: title, findings."
+    said = [request["messages"][-1]["content"][0] for request in model.requests]
+    assert [each["content"] for each in said[2:]] == ["F2 has no title", parts, parts], "a part the build does not name"
+
+    status, reply = ask(server, "/turn", {"session": session, "results": {
+        title["id"]: gave("F2 has no title", outcome="failed"), last["id"]: gave("OK", outcome="passed", passed=True),
+    }})  # fmt: skip
+    assert (status, reply["done"]) == (200, "passed")
+    steps = [line for line in journal(server) if "step" in line]
+    assert [(line["name"], line["outcome"], line.get("tool")) for line in steps] == [
+        ("check", "failed", None), ("revise", "failed", None), ("revise", "passed", None),
+    ]  # fmt: skip
+    assert steps[2]["asked"] == len(json.dumps(last["input"])), "what the model wrote: the part, not the review"
+    assert journal(server)[-1]["findings"] == {"changes_conclusion": 1}, "the review that passed is the whole one"
+    assert json.loads(case(server, name)["review.json"]) == whole
+
+
+def test_a_revise_among_calls_that_do_not_fit_changes_nothing(server, outbox, model):
+    check, bad = use("check", review=REVIEW), use("call", tool="evaluate_design")
+    lost, kept = use("revise", parts={"title": "lost"}), use("revise", parts={"findings": []})
+    model.script += [says(check), says(lost, bad), says(kept)]
+    session = start(server, outbox)[1]["session"]
+    reply = turn(server, session, [check], output="F2 has no title", outcome="failed")[1]
+    assert reply["calls"] == [{"id": kept["id"], "name": "check", "input": {"review": REVIEW | {"findings": []}}}]
+    assert turn(server, session, [kept], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
 
 
 @pytest.mark.parametrize(("stop", "done"), [("end_turn", "stopped"), ("max_tokens", "cut"), ("refusal", "refused")])
@@ -709,13 +829,18 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
         blank | {"writing": "text", "characters": words},
         blank | {"writing": "spec", "characters": words + len(json.dumps(spec["input"])), "tool": "evaluate_design"},
     ]
-    assert ask(server, "/progress", {"session": session}) == (200, {"ok": True, "progress": None}), "nobody is asked"
+    quiet = {"ok": True, "progress": None, "answered": []}
+    assert ask(server, "/progress", {"session": session}) == (200, quiet), "nobody is asked"
 
     # A tool the relay does not have, and a tool of the package that the build did not list, are not named. The
     # model is told that the first is no tool, and asks again.
     assert turn(server, session, [spec], output="the spec")[1]["calls"][0]["input"] == again["input"]
     assert {(said["writing"], said["tool"]) for at, said in seen if at == 2} == {("", ""), ("call", "")}
-    assert {(said["writing"], said["tool"]) for at, said in seen if at == 3} == {("call", "evaluate_design")}
+    # A call's reason comes first: the tool is named once the model has written it.
+    assert {(said["writing"], said["tool"]) for at, said in seen if at == 3} == {
+        ("call", ""),
+        ("call", "evaluate_design"),
+    }
 
     # The review: the part it has reached, by the parts the structure names, as the input comes piece by piece.
     assert turn(server, session, [again])[1]["calls"][0]["name"] == "check"
@@ -734,6 +859,190 @@ def test_progress_says_what_the_model_is_writing_in_fixed_words_and_counts(serve
     assert f"404 {relay.GONE}" in capsys.readouterr().err, "a refusal is logged, as any is"
 
 
+def test_progress_of_a_review_that_has_ended_says_so_and_refuses_nothing(server, outbox, model, capsys):
+    """The page asks while the turn that ends its review is answered: one question may come after the end."""
+    session = passes(server, outbox, model) and next(iter(server.told))
+    capsys.readouterr()
+    ended = {"ok": True, "progress": None, "answered": None, "ended": True}
+    assert ask(server, "/progress", {"session": session}) == (200, ended)
+    assert "404" not in capsys.readouterr().err, "nothing for the log to call a fault"
+
+
+def test_progress_names_the_part_that_a_revise_changes():
+    session = relay.Session([], [], frozenset(), {}, "pdf", 0, 0.0, parts=("title", "findings"))
+    session.writing = relay.BLANK | {"writing": "revise"}
+    written = '{"parts": {"findings": ['
+    event = SimpleNamespace(type="input_json", partial_json=written, snapshot={"parts": {"findings": []}})
+    relay.follow(session, event)
+    assert session.writing == relay.BLANK | {"writing": "revise", "characters": 24, "part": "findings", "reached": 1}
+
+
+def test_progress_names_the_turn_that_has_its_answer_so_a_page_knows_one_that_was_lost(server, outbox, model):
+    first, second = use("call", tool="evaluate_design", input={}), use("call", tool="evaluate_design", input={"n": 8})
+    model.script += [says(first, second), says(use("spec", tool="evaluate_design"))]
+    seen: list[tuple[int, object]] = []
+
+    def between() -> None:
+        """Keep which turn the relay says is answered while the model writes its answer to the next."""
+        [token] = server.sessions
+        seen.append((len(model.requests), ask(server, "/progress", {"session": token})[1]["answered"]))
+
+    model.between = between
+    session = start(server, outbox)[1]["session"]
+    assert {told for at, told in seen if at == 1} == {None}, "while the first turn waits, no turn has its answer"
+    assert ask(server, "/progress", {"session": session})[1]["answered"] == [], "the first turn holds no result"
+
+    assert turn(server, session, [first, second])[0] == 200
+    assert [told for at, told in seen if at == 2] == [[]], "still the turn before, while this one waits"
+    assert ask(server, "/progress", {"session": session})[1]["answered"] == sorted([first["id"], second["id"]])
+
+
+def test_a_stop_leaves_the_answer_the_model_is_writing_and_ends_the_review(server, outbox, model):
+    call = use("call", tool="evaluate_design", input={})
+    review = {"title": "A long review", "findings": [{"severity": "presentation"}] * 40}
+    model.script += [says(call), says(use("check", review=review))]
+    session = start(server, outbox)[1]["session"]
+    stop: list[Any] = []
+
+    def between() -> None:
+        """Stop the review once the model has begun its answer, which goes on when the relay knows of the stop."""
+        if stop:
+            return
+        sent = {"session": session, "status": relay.QUIT}
+        stop.append(threading.Thread(target=lambda: stop.append(ask(server, "/stop", sent))))
+        stop[0].start()
+        until(lambda: server.sessions[session].halt)
+
+    model.piece, model.between = 40, between
+    status, reply = turn(server, session, [call])
+    assert (status, reply["error"]) == (409, relay.HALTED), "the turn that waited is told so; nobody reads it"
+    stop[0].join(timeout=20)
+    assert stop[1] == (200, {"ok": True, "done": "quit", "said": relay.ENDS["quit"], "again": True})
+    line = journal(server)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("quit", relay.QUIT, True)
+    assert (line["turns"], line["tokens"]["input_tokens"]) == (2, 200), "the answer that was left cost what it read"
+    assert not server.sessions, "its place is free"
+    assert turn(server, session, [call]) == stop[1], "a turn that comes late is told how the review ended"
+
+
+def test_a_stop_that_gave_up_its_wait_still_ends_the_review_when_the_answer_is_left(server, outbox, model, monkeypatch):
+    """The model sends nothing for longer than a stop waits: the stop is refused, and the review ends all the same."""
+    monkeypatch.setattr(relay, "HALT_SECONDS", 0.05)
+    call = use("call", tool="evaluate_design", input={})
+    model.script += [says(call), says(use("check", review={"title": "A long review " * 40}))]
+    session = start(server, outbox)[1]["session"]
+    stop: list[Any] = []
+
+    def between() -> None:
+        """Hold the answer here: the stop comes, waits its time and gives up, and the answer goes on."""
+        if not stop:
+            until(lambda: server.sessions[session].writing["characters"] >= 40)
+            stop.append(ask(server, "/stop", {"session": session, "status": relay.QUIT}))
+
+    model.piece, model.between = 40, between
+    assert turn(server, session, [call])[0] == 409, "the turn that waited: nobody reads it"
+    assert [(status, reply["error"]) for status, reply in stop] == [(409, relay.STILL)], "the stop gave up its wait"
+    assert not server.sessions, "the review ended when its answer was left: it holds its place no longer"
+    line = journal(server)[-1]
+    assert (line["ended"], line["status"], line["given_back"]) == ("quit", relay.QUIT, True)
+    asked = len(model.requests)
+    ended = (200, {"ok": True, "done": "quit", "said": relay.ENDS["quit"], "again": True})
+    assert turn(server, session, [call]) == ended, "a tab that is loaded again gives the turn again, and is told"
+    assert ask(server, "/stop", {"session": session, "status": relay.QUIT}) == ended, "and so is a stop asked again"
+    assert len(model.requests) == asked, "the model is not asked again for a review that was stopped"
+
+
+def test_a_stop_that_crosses_the_end_of_its_review_is_told_how_the_review_ended(server, outbox, model):
+    """The review passes while a stop waits for it: the stop is told it passed, and not that it was stopped."""
+    check = use("check", review=REVIEW)
+    model.script.append(says(check))
+    session = start(server, outbox)[1]["session"]
+    held = server.sessions[session]
+    assert held.busy.acquire(blocking=False), "as the turn that ends the review holds it"
+    stop: list[Any] = []
+    sent = {"session": session, "status": relay.QUIT}
+    waits = threading.Thread(target=lambda: stop.append(ask(server, "/stop", sent)))
+    waits.start()
+    assert until(lambda: held.halt)
+    passed = server.end(session, held, "passed", REVIEW)
+    held.busy.release()
+    waits.join(timeout=20)
+    assert stop == [(200, {"ok": True} | passed)], "what the review ended as, not what the stop asked for"
+    assert passed["done"] == "passed"
+    assert [line["ended"] for line in journal(server) if "ended" in line] == ["passed"], "and it ended once"
+
+
+def test_an_answer_that_was_left_is_counted_by_what_it_had_written(server, outbox, model):
+    """The model counts its output when an answer ends: one that is left would cost a day's budget nothing."""
+    call = use("call", tool="evaluate_design", input={})
+    model.script += [says(call), says(use("check", review={"title": "x" * 6000}), output_tokens=0)]
+    session = start(server, outbox)[1]["session"]
+    stop: list[Any] = []
+
+    pieces: list[int] = []
+
+    def between() -> None:
+        """Stop the review once the relay has read half the answer: the answer is then left."""
+        pieces.append(300)
+        if sum(pieces) != 3000:
+            return
+        until(lambda: server.sessions[session].writing["characters"] >= 3000)
+        sent = {"session": session, "status": relay.QUIT}
+        stop.append(threading.Thread(target=lambda: stop.append(ask(server, "/stop", sent))))
+        stop[0].start()
+        until(lambda: server.sessions[session].halt)
+
+    model.piece, model.between = 300, between
+    assert turn(server, session, [call])[0] == 409
+    stop[0].join(timeout=20)
+    line = journal(server)[-1]
+    written = line["tokens"]["output_tokens"] - 50  # the first answer's 50
+    assert 3000 // relay.CHARACTERS_A_TOKEN <= written <= 6000 // relay.CHARACTERS_A_TOKEN, "what it wrote, as tokens"
+    assert line["dollars"] == pytest.approx((200 * 4 + line["tokens"]["output_tokens"] * 20) / 1e6, abs=1e-4)
+
+
+def test_one_answer_gives_a_review_to_be_checked_twice_at_most(server, outbox, model):
+    """Each ``revise`` reaches the browser as the whole review, so many in one answer would be many reviews."""
+    check = use("check", review=REVIEW)
+    many = [use("revise", parts={"title": f"Title {at}"}) for at in range(relay.REVIEWS_A_TURN + 1)]
+    last = use("revise", parts={"title": "The coating"})
+    model.script += [says(check), says(*many), says(last)]
+    session = start(server, outbox)[1]["session"]
+    status, reply = turn(server, session, [check], output="the title is too long", outcome="failed")
+    assert (status, [call["id"] for call in reply["calls"]]) == (200, [last["id"]]), "none of the many reached it"
+    told = model.requests[-1]["messages"][-1]["content"]
+    refused = f"One answer gives `check` or `revise` at most {relay.REVIEWS_A_TURN} times."
+    assert [each["content"] for each in told] == [refused] * len(many)
+    assert reply["calls"][0]["input"] == {"review": REVIEW | {"title": "The coating"}}, "the draft is the last checked"
+
+
+def test_a_review_stopped_in_its_first_answer_is_counted_and_given_back_twice_a_day(server, outbox, model):
+    model.script += [says(use("spec", tool="evaluate_design"))] * 3
+    model.piece = 5
+    again = []
+    for _ in range(relay.GIVEN_BACK_PER_MAILBOX + 1):
+        sent = {"email": READER, "code": code_for(server, outbox), "document": {"kind": "pdf", "text": REPORT}}
+        session = ask(server, "/start", sent | {"keep": False})[1]["session"]
+        stop: list[Any] = []
+
+        def between(session: str = session, stop: list = stop) -> None:
+            if not stop:
+                quits = {"session": session, "status": relay.QUIT}
+                stop.append(threading.Thread(target=lambda: stop.append(ask(server, "/stop", quits))))
+                stop[0].start()
+                until(lambda: server.sessions[session].halt)
+
+        model.between = between
+        assert ask(server, "/turn", {"session": session, "results": {}})[0] == 409
+        stop[0].join(timeout=20)
+        again.append(stop[1][1].get("again"))
+    assert again == [True, True, None], "the model was asked each time: not free, as one it never answered is"
+    lines = journal(server)
+    assert [(line["ended"], line["turns"], line["tokens"]["input_tokens"]) for line in lines] == [("quit", 1, 100)] * 3
+    assert server.ledger.dollars == pytest.approx(sum(line["dollars"] for line in lines), abs=1e-3)
+    assert server.ledger.dollars > 0, "and the day's budget holds what each cost"
+
+
 def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outbox, model, clock):
     model.script.append(says(use("spec", tool="evaluate_design")))
     status, reply = start(server, outbox)
@@ -742,7 +1051,9 @@ def test_asking_what_the_model_writes_does_not_keep_a_silent_review(server, outb
     assert ask(server, "/progress", {"session": reply["session"]})[0] == 200
     clock.now += 2
     server.drop_idle()
-    assert ask(server, "/progress", {"session": reply["session"]})[0] == 404, "it waited too long, asked or not"
+    said = ask(server, "/progress", {"session": reply["session"]})[1]
+    assert said["ended"] is True, "it waited too long, asked or not"
+    assert reply["session"] not in server.sessions
 
 
 def test_a_step_the_relay_does_not_have_is_told_which_it_has(server):
@@ -913,7 +1224,10 @@ def test_what_a_browser_says_of_a_call_is_kept_only_in_the_relays_own_words(serv
     odd = {"outcome": TELLTALE, "seconds": "fast", "refused_parts": -1, "error": "yes", "passed": 1}
     assert turn(server, session, [asked], **odd)[1]["done"] == "stopped"
     line = journal(server)[0]
-    assert (line["tool"], line["outcome"], line["seconds"], line["refused_parts"]) == ("?", "?", None, None)
+    assert (line["tool"], line["outcome"], line["seconds"], line["refused_parts"]) == ("?", "?", 0.0, None)
+    both = (line, journal(server)[-1])
+    five = [json.dumps(each | {"review": f"{n}"}) for n in range(relay.COUNTED_FROM) for each in both]
+    assert relay.counts(five, "9999")["milliseconds"]["median"] == 0.0, "a time that is no number is counted as none"
     assert "is_error" not in model.requests[1]["messages"][2]["content"][0]
 
 
@@ -964,7 +1278,7 @@ def test_a_silent_review_is_dropped_when_the_page_asks_whether_reviews_are_taken
     assert [line["ended"] for line in journal(server) if "ended" in line] == ["abandoned"], "it ended once"
 
 
-def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review(
+def test_the_maintainer_is_mailed_the_line_of_each_review_that_ended_and_what_the_day_has_come_to(
     outbox, model, clock, brief, tmp_path, capsys
 ):
     call, check = use("call", tool="evaluate_design", input={"runs": 8}), use("check", review=REVIEW)
@@ -975,9 +1289,11 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         assert until(lambda: len(outbox.emails) == 2), "the code, and then the alert"
         alert, line = outbox.emails[1], journal(server)[-1]
         assert outbox.sent_to[1] == [MAINTAINER]
-        assert alert["Subject"] == f"Second opinion: review {reply['case']} ended as stopped"
+        assert alert["Subject"] == "Second opinion: review 1 of today ended as stopped"
         words = alert.get_content()
+        assert f"Review    {reply['case']}" in words
         assert "stopped: The reviewer stopped before its review passed the checker." in words
+        assert f"Today     review 1 of the day (UTC); {server.ledger.dollars:.2f} of 5.00 dollars spent" in words
         assert f"Report    pdf, {len(REPORT)} characters" in words
         assert f"Dollars   {line['dollars']}" in words
         assert "Kept      yes, as the case of that name" in words
@@ -988,10 +1304,14 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
 
         passed = start(server, outbox, "second@example.com")[1]["session"]
         assert turn(server, passed, [check], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
-        assert not until(lambda: len(outbox.emails) > 3, seconds=0.2), "a review that passed mails nobody"
+        assert until(lambda: len(outbox.emails) == 4), "a review that passed is mailed too: every review is counted"
+        assert outbox.sent_to[3] == [MAINTAINER]
+        assert outbox.emails[3]["Subject"] == "Second opinion: review 2 of today ended as passed"
+        assert "passed: The review passed its checker." in outbox.emails[3].get_content()
+        assert "second@example.com" not in outbox.emails[3].get_content(), "it names no reader"
 
         server.tell(line | {"kept": False, "given_back": False, "status": 524})
-        words = outbox.emails[3].get_content()
+        words = outbox.emails[4].get_content()
         assert "Kept      no" in words
         assert "Status    524 (the HTTP status" in words
         assert "Again     no" in words
@@ -1002,17 +1322,20 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         outbox.fail = OSError("no route")
         server.tell(line)
         assert "the maintainer was not told of a review (OSError)" in capsys.readouterr().err
-        assert len(outbox.emails) == 4, "the two codes, and the two alerts that went"
+        assert len(outbox.emails) == 5, "the two codes, and the three emails to the maintainer that went"
+        server.journal.write_text("not a line of the journal\n", encoding="utf-8")
+        assert server.ended_on(line["day"]) == 0, "a journal that cannot be read counts nothing, and stops no email"
         server.shutdown()
 
 
-def test_a_browser_that_stopped_says_so_and_its_review_ends_at_once(server, outbox, model):
+def test_a_browser_that_stopped_says_so_and_its_review_ends_at_once(server, outbox, model, monkeypatch):
     call = use("call", tool="evaluate_design", input={})
     model.script += [says(call)]
     session = start(server, outbox)[1]["session"]
     for bad in (True, "524", 600, -1, 5.0, None):
         status, reply = ask(server, "/stop", {"session": session, "status": bad})
         assert (status, reply["error"]) == (400, "status is the HTTP status the browser was last given, or 0 for none")
+    monkeypatch.setattr(relay, "HALT_SECONDS", 0.05)
     with server.sessions[session].busy:
         assert ask(server, "/stop", {"session": session, "status": 524})[0] == 409, "the model still answers"
 
@@ -1273,13 +1596,16 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
     assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
-    assert given["alert"] == "", "nobody is mailed a review that ended with no review, until an address is given"
+    assert given["trusted"] == [], "every address has one review a day, until some are trusted with more"
+    assert given["alert"] == "", "nobody is mailed a review that ended, until an address is given"
     assert relay.settings(environ | {"REVIEW_ALERT_EMAIL": MAINTAINER})["alert"] == MAINTAINER
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
     other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
     assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
     trial = relay.settings(environ | {"REVIEW_ONLY": "maker@example.org, second@example.org"})
     assert trial["only"] == ["maker@example.org", "second@example.org"]
+    more = relay.settings(environ | {"REVIEW_TRUSTED": "maker@example.org,second@example.org"})
+    assert (more["only"], more["trusted"]) == ([], ["maker@example.org", "second@example.org"])
 
 
 @pytest.mark.parametrize(
@@ -1290,6 +1616,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
         ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
         ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
         ({"REVIEW_ONLY": "maker@example.org; nobody"}, "REVIEW_ONLY is not a list of email addresses"),
+        ({"REVIEW_TRUSTED": "maker@example.org nobody"}, "REVIEW_TRUSTED is not a list of email addresses"),
         ({"REVIEW_ALERT_EMAIL": "maker@example.org, nobody"}, "REVIEW_ALERT_EMAIL is not one email address"),
         ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
         ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
@@ -1430,7 +1757,8 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
     assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
-    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended with no review"
+    assert environ["REVIEW_TRUSTED"] == "", "no address has more than its one review a day"
+    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
     filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}

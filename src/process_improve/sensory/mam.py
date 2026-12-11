@@ -49,8 +49,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2
 from scipy.stats import f as f_dist
-from threadpoolctl import threadpool_limits
 
+from process_improve._linalg import one_blas_thread
 from process_improve._warnings import user_stacklevel
 from process_improve.regression._robust_regression import repeated_median_slope
 from process_improve.regression._variance_components import (
@@ -691,7 +691,7 @@ def mixed_assessor_model_reml(
     tables: dict[str, list[dict]] = {"anova": [], "random": [], "components": [], "scaling": []}
     # Hundreds of small dense fits: waking a BLAS thread pool for each call costs more
     # than the arithmetic (ten times the run time, measured on four cores).
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         for attribute in sorted(panel["attribute"].unique()):
             frame = _attribute_frame(panel, attribute, product_factors)
             rep = replication if replication is not None and frame[replication].unique().size > 1 else None

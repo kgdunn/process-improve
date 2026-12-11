@@ -1,1 +1,0 @@
-- `choice_mixed_logit` takes `interactions` and `opt_out`, as `choice_analysis` does, and `correlated=True` fits a full covariance of the part-worths over the respondents, so the fit no longer depends on which level of a categorical attribute is listed last. It returns that covariance as `spread_covariance`.

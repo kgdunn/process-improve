@@ -91,6 +91,15 @@ from their answers.
    :members:
    :show-inheritance:
 
+When the respondents fall into a few segments, :func:`~process_improve.sensory.latent_class.choice_latent_class`
+fits the latent class logit model: each class holds a fraction of the respondents and has part-worths
+of its own, and each respondent's probability of each class is estimated from their answers. The
+Bayesian information criterion it reports compares fits with different numbers of classes.
+
+.. automodule:: process_improve.sensory.latent_class
+   :members:
+   :show-inheritance:
+
 Recipes and agent-callable tools
 --------------------------------
 

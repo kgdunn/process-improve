@@ -21,7 +21,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL
 
-from ._shared import has_error_variance, is_block_term
+from ._shared import has_error_variance, is_block_term, with_percent_of_total
 from .aliasing import estimable_effects
 
 _SATURATED_NOTE = (
@@ -206,6 +206,7 @@ def _run_anova(
             }
         )
     records[:0] = _block_rows(ols_result, blocks)
+    records = with_percent_of_total(records, ols_result)
     result = {"anova_table": records, "anova_type": "I" * anova_type if anova_type <= 3 else str(anova_type)}
     if notes:
         result["anova_note"] = " ".join(notes)
@@ -215,6 +216,7 @@ def _run_anova(
 def _run_effects(
     ols_result: RegressionResultsWrapper,
     blocks: tuple[str, ...] = (),
+    alpha: float = 0.05,
 ) -> dict[str, Any]:
     """Effects of the factors: each coefficient times the span of its coded model column.
 
@@ -227,6 +229,12 @@ def _run_effects(
     Also returns ``effect_std_errors`` (the coefficient standard error times
     the same span) when residual degrees of freedom or a prior sigma are available;
     consumers such as the Pareto plot use this to draw effect-level error bars.
+    With them comes ``effect_limits``, the limits a chart of effects draws at
+    ``alpha`` (#1679): ``individual`` and ``bonferroni`` give each effect's limit, its
+    standard error times the critical value ``individual_critical`` (two-sided, at ``alpha``)
+    or ``bonferroni_critical`` (at ``alpha`` over the ``n_effects`` effects), on the
+    ``df`` residual degrees of freedom. With a prior sigma the critical values are
+    the normal's and ``df`` is None.
 
     Exactly aliased terms are reported as one effect per alias chain, named
     ``"A:B + C:D"``, since the design determines only their sum (#16). The
@@ -241,12 +249,34 @@ def _run_effects(
     result: dict[str, Any] = {"effects": (spans * estimable.coefficients[keep]).to_dict()}
     if estimable.std_errors is not None:
         result["effect_std_errors"] = {str(k): float(spans[k] * estimable.std_errors[k]) for k in keep}
+        result["effect_limits"] = _effect_limits(ols_result, result["effect_std_errors"], alpha)
     chains = {label: members for label, members in estimable.chains.items() if label in keep}
     if chains:
         result["alias_chains"] = chains
     if estimable.confounded_with_mean:
         result["confounded_with_mean"] = estimable.confounded_with_mean
     return result
+
+
+def _effect_limits(ols_result: RegressionResultsWrapper, std_errors: dict[str, float], alpha: float) -> dict[str, Any]:
+    """Return the individual and Bonferroni limits of a chart of effects: each standard error times a critical value."""
+    known = getattr(ols_result, "prior_sigma", None) is not None  # sigma is not estimated: the normal's quantiles
+    df = None if known else int(ols_result.df_resid)
+    n_effects = len(std_errors)
+
+    def critical(level: float) -> float:
+        return float(stats.norm.ppf(1 - level / 2) if df is None else stats.t.ppf(1 - level / 2, df))
+
+    individual_critical, bonferroni_critical = critical(alpha), critical(alpha / max(n_effects, 1))
+    return {
+        "alpha": alpha,
+        "df": df,
+        "n_effects": n_effects,
+        "individual_critical": individual_critical,
+        "bonferroni_critical": bonferroni_critical,
+        "individual": {name: individual_critical * error for name, error in std_errors.items()},
+        "bonferroni": {name: bonferroni_critical * error for name, error in std_errors.items()},
+    }
 
 
 def _standardised(ols_result: RegressionResultsWrapper) -> np.ndarray:

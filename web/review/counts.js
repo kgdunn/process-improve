@@ -73,5 +73,11 @@ export function totals({ reviews, dollars, recomputed, milliseconds }, locale) {
   ];
 }
 
+/**
+ * The line over the form, as [the number, what it counts]: the reviews made in the week before today (the relay's
+ * `week`). One review is "1 review".
+ */
+export const weekSaid = (week, locale) => [week.toLocaleString(locale), `${week === 1 ? "review" : "reviews"} made in the past week`];
+
 /** The first day the counts hold, in words, as the page writes every date: the day, the month, the year. */
 export const dayOf = (since) => day(new Date(`${since}T00:00:00`));
