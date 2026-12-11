@@ -13,8 +13,10 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 import zlib
 from collections.abc import Callable
+from importlib.metadata import metadata
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
@@ -426,6 +428,23 @@ def test_the_script_reproduces_every_number(review: dict, calls: list, tmp_path:
     assert last == f"{count} of {count} numbers reproduced"
 
 
+def test_the_script_begins_with_what_it_needs_so_that_uv_runs_it(review: dict, calls: list) -> None:
+    """The script's first lines are its own requirements (PEP 723): this release of the package, and its Pythons."""
+    written = reproduce.script(review, calls)
+    # the pattern PEP 723 gives a tool to find the block with
+    block = re.search(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$", written)
+    assert block, "the script holds the block"
+    assert (block.start(), block["type"]) == (0, "script"), "as its first lines"
+    needs = tomllib.loads("".join(line[2:] or "\n" for line in block["content"].splitlines(keepends=True)))
+    release = metadata("process-improve")
+    assert needs == {
+        "requires-python": release["Requires-Python"],
+        "dependencies": [f"process-improve=={release['Version']}"],
+    }
+    assert "\n    uv run reproduce_review.py\n" in written, "and the script says how it is run"
+    ast.parse(written)
+
+
 def called(tree: ast.AST) -> set[str]:
     """Return every name a script calls."""
     return {ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -562,6 +581,7 @@ def test_the_page_has_every_section_and_both_checks() -> None:
     assert [html.index(title) for title in titles] == sorted(html.index(title) for title in titles)
     assert "https://factori.al/#c=" in html
     assert "numbers reproduced" in html
+    assert "<code>uv run reproduce_review.py</code>" in html, "how the Python code is run in one command"
     assert "Do not rely on the conclusions as written" in html
 
 
