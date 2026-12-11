@@ -615,14 +615,20 @@ def _moves(
 
     The work is that of one exchange of every run: runs x candidates scored x model terms x
     alias terms. On a grid whose row exchange would leave fewer than ``_MIN_STARTS`` starts a
-    run moves along one factor at a time; ``n_points`` is the number of points in a block.
+    run moves along one factor at a time, and on a grid too large to list once one row exchange
+    costs more than ``_MIN_STARTS`` times the work allowed; ``n_points`` is the number of points
+    in a block.
     """
     primary, alias = candidates
     work = budget * n_points * primary.shape[1] * alias.shape[1]
     if grid is None or work * _MIN_STARTS <= _START_WORK:
         return None, candidates, work
     if isinstance(grid, _Lattice):
-        if work <= _START_WORK:  # the row exchange over the sample reaches less aliased designs (nine factors, #1653)
+        # The row exchange over the sample reaches less aliased designs while its fewest starts cost up to
+        # _MIN_STARTS times the work allowed (ten factors at three levels in 60 runs, interactions: tr(A'A) 8.49
+        # against 9.24); past it the runs move one factor at a time (17 to 24 two-level factors, #1653).
+        # shortcut: the point is set from these cases, none between ratios 1.3 and 9.6; upgrade with one there.
+        if work <= _MIN_STARTS * _START_WORK:
             return None, candidates, work
         # its points are made as the exchanges reach them, in arrays that begin with the candidates held
         return grid, grid.rows, budget * (1 + grid.n_moves) * primary.shape[1] * alias.shape[1]
@@ -663,8 +669,8 @@ def _search(
     more starts (#1653). Short of that the row exchange is kept: near the switch the
     coordinate exchange saves no time and reaches more aliased designs. On a grid too large
     to list (``grid`` a :class:`_Lattice`), the coordinate exchange waits until one row
-    exchange over the sample would cost more than all the starts are allowed, as it reaches
-    more aliased designs (nine three-level factors in 47 runs); it then starts from the points
+    exchange over the sample would cost ``_MIN_STARTS`` times what all the starts are allowed,
+    as it reaches more aliased designs (ten three-level factors in 60 runs); it then starts from the points
     held and makes the points it moves to, so the runs are not held to the sample.
 
     The ``fixed`` runs (primary and alias rows) are in every design, the D-optimal one included,

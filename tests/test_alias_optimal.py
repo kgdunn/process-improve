@@ -809,8 +809,9 @@ def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
 def test_a_three_level_grid_too_large_to_list_keeps_the_row_exchange_until_one_start_is_too_much(monkeypatch):
     """On three levels the coordinate exchange reaches more aliased designs, so it waits for a larger grid (#1653).
 
-    While the work of one row exchange over the sample fits the work allowed all the starts, the
-    row exchange is kept; past it the runs move one factor at a time to points of every level.
+    While one row exchange over the sample costs up to ``_MIN_STARTS`` times the work allowed all
+    the starts, the row exchange is kept; past it the runs move one factor at a time to points of
+    every level.
     """
     from process_improve.experiments import designs_constrained
 
@@ -844,8 +845,9 @@ def test_a_three_level_grid_too_large_to_list_keeps_the_row_exchange_until_one_s
         assert set(np.unique(x)) == {-1.0, 0.0, 1.0}
         _, total = measures(x, "interactions", "quadratic")
         assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
-        # the row exchange's work over the sample now fits all the starts, but not _MIN_STARTS of them
-        monkeypatch.setattr(designs_alias, "_START_WORK", worked[-1])
+        # one row exchange over the sample now costs exactly _MIN_STARTS times the work allowed
+        monkeypatch.setattr(designs_alias, "_START_WORK", worked[-1] // 10)
+        assert worked[-1] % 10 == 0, "the boundary is hit exactly"
 
 
 @pytest.mark.slow
