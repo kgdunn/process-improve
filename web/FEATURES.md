@@ -1269,7 +1269,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 27 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1297,7 +1297,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
