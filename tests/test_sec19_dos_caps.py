@@ -627,3 +627,13 @@ class TestDesignToolFactorCap:
             generate_design(factors, design_type="full_factorial")
         settings.max_factors_combinatorial = 16
         assert generate_design(factors, design_type="full_factorial").n_runs == 40_000
+
+    def test_an_unknown_name_is_refused_with_a_short_message(self) -> None:
+        """A long list of unknown names, or of factors, is cut to ten names and how many more (#1819)."""
+        from process_improve.experiments import Factor, generate_design
+
+        factors = [Factor(name=f"x{i}", low=0, high=1) for i in range(500)]
+        with pytest.raises(ValueError, match=r"\['z0', .*\] and 490 more are not factors") as refused:
+            generate_design(factors, "d_optimal", budget=600, hard_to_change=[f"z{i}" for i in range(500)])
+        assert "and 490 more." in str(refused.value)
+        assert len(str(refused.value)) < 400

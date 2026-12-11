@@ -49,6 +49,11 @@ PLOT_COLUMNS = {"whole_plot": WHOLE_PLOT_COL, "subplot": SUB_PLOT_COL, "row": RO
 RESERVED_COLUMN_NAMES = ("RunOrder", BLOCK_COL, WHOLE_PLOT_COL)
 
 
+def few_names(names: list[str], most: int = 10) -> str:
+    """Return the first ``most`` names, and how many more there are, for a message that a long list would flood."""
+    return f"{names[:most]}" + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
 def refuse_reserved_names(factors: list[Factor]) -> None:
     """Raise when a factor is named like a column the design adds (``RunOrder``, ``Block``, ``WholePlot``).
 
