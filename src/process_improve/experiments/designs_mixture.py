@@ -445,8 +445,9 @@ def mixture_screening_design(
     its end effect, the centroid, its axial check blend and its pure blend. The linear Scheffé model then
     has ``2q + 1`` degrees of freedom to spare, which show curvature along the directions, and
     ``analysis_type="effects"`` reports each component's effect over its whole range, from left out to
-    pure, with its standard error. (Under lower bounds the effect is taken along the Cox direction in
-    the proportions, over the part of it inside the region, which ``effect_range`` gives.)
+    pure, with its standard error. (Under lower bounds the Cox direction in the proportions leaves the
+    region part of the way, and ``effect_range`` gives the span. ``effect_direction="piepel"`` reads the
+    effect along the Cox direction in the pseudocomponents, over the component's whole range.)
 
     Lower bounds on the components make the region a smaller simplex, and the design is built in
     L-pseudocomponents: a blend ``z`` becomes ``low + (1 - sum(low)) z``. An upper bound that cuts

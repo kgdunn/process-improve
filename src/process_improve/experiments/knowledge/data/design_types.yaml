@@ -590,7 +590,9 @@
       overall centroid, and the q end-effect blends, each leaving one component
       out. Each component's effect is read along its Cox direction, the line
       through the centroid on which the other components keep their ratios, from
-      the linear Scheffé model, with a standard error.
+      the linear Scheffé model, with a standard error. Under lower bounds,
+      Piepel's direction keeps the ratios of what each holds above its lower
+      bound, and covers the component's whole range.
     expert: >
       Snee and Marquardt (1976) screen the components of a mixture with the
       vertices, interior points and end effects of the simplex. Every run but
