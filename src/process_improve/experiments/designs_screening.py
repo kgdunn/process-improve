@@ -27,7 +27,7 @@ from process_improve.experiments._classical import fracfact, pbdesign
 from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
 from process_improve.experiments._orthogonal_arrays import orthogonal_array as stored_array
-from process_improve.experiments._words import joined
+from process_improve.experiments._words import MAX_RELATION_WORDS, joined
 from process_improve.experiments.designs_utils import categorical_codes
 
 if TYPE_CHECKING:
@@ -320,7 +320,8 @@ def dispatch_fractional_factorial(
         for the blocks. A word of the defining relation that is -1 on
         every run (from a negated generator such as ``"D=-AB"``) is written ``"I=-ABD"``.
         A defining relation of more than 1023 words (more than ten generators) is not
-        listed: ``"defining_relation_note"`` says so, and :func:`defining_relation` lists it.
+        listed: ``"defining_relation_note"`` says so, and :func:`defining_relation` lists it up to 24
+        generators.
 
     Raises
     ------
@@ -363,7 +364,7 @@ def dispatch_fractional_factorial(
     if n_words <= _MAX_LISTED_WORDS:
         meta["defining_relation"] = _listed_words(_defining_word_masks(parsed, signs), factor_names)
     else:
-        listed = "defining_relation(design) lists them all" if n_words <= _MAX_RELATION_WORDS else "too many to list"
+        listed = "defining_relation(design) lists them all" if n_words <= MAX_RELATION_WORDS else "too many to list"
         meta["defining_relation_note"] = (
             f"The defining relation has {n_words} words, more than the {_MAX_LISTED_WORDS} a design lists; {listed}."
         )
@@ -448,7 +449,7 @@ def _fraction_for_blocks(
 
 
 def defining_relation(design: DesignResult) -> list[str]:
-    """Return every word of a two-level fraction's defining relation, up to 20 generators.
+    """Return every word of a two-level fraction's defining relation, up to 24 generators.
 
     A design lists its defining relation only up to ten generators (1023 words), because the
     relation doubles with each generator: a saturated 2^(15-11) design has 2047 words. This
@@ -471,7 +472,7 @@ def defining_relation(design: DesignResult) -> list[str]:
     ValueError
         If the design has no generators and is not a full factorial, so it has no defining
         relation (a Plackett-Burman or optimal design, for example), or if it has more than
-        20 generators: past 1,048,575 words the list takes more memory than a computer has.
+        24 generators: the list doubles with each generator, and 25 would take about 14 GB.
 
     Examples
     --------
@@ -493,9 +494,9 @@ def defining_relation(design: DesignResult) -> list[str]:
     derived, terms = _parse_generators(names, design.generators)
     parsed = [(lhs, rhs) for lhs, (rhs, _negated) in zip(derived, terms, strict=True)]
     signs = [-1 if negated else 1 for _rhs, negated in terms]
-    if (n_words := 2 ** len(parsed) - 1) > _MAX_RELATION_WORDS:
+    if (n_words := 2 ** len(parsed) - 1) > MAX_RELATION_WORDS:
         raise ValueError(
-            f"The defining relation has {n_words:,} words, more than the {_MAX_RELATION_WORDS:,} it can list. Its "
+            f"The defining relation has {n_words:,} words, more than the {MAX_RELATION_WORDS:,} it can list. Its "
             f"shortest word has {_resolution(len(names), parsed)} letters: that is the design's resolution."
         )
     return _listed_words(_defining_word_masks(parsed, signs), names)
@@ -508,11 +509,9 @@ def _listed_words(words: list[tuple[int, int]], factor_names: list[str]) -> list
     return [_format_word(mask, sign, factor_names) for mask, sign in ordered]
 
 
-#: Longest defining relation listed in the metadata (ten generators); a longer one is
-#: left out, since the generators define it, and :func:`defining_relation` lists it on request.
+#: Longest defining relation listed in the metadata (ten generators); a longer one is left out, since the
+#: generators define it, and :func:`defining_relation` lists it on request up to 24 generators.
 _MAX_LISTED_WORDS = 1023
-#: Longest defining relation :func:`defining_relation` lists (20 generators, about 7 s); each generator doubles it.
-_MAX_RELATION_WORDS = 2**20 - 1
 
 
 def _format_word(mask: int, sign: int, factor_names: list[str]) -> str:
@@ -678,9 +677,11 @@ def _resolution(k: int, generators: list[_Generator]) -> int:
     The design's columns span a code over its base factors, and the defining words are the words of its dual. By
     the MacWilliams identities the number of words of length ``j`` is ``sum(K_j(w))`` over the code's codewords of
     weight ``w``, over ``2**(k - p)``, with ``K_j`` the Krawtchouk polynomial of degree ``j`` (as in
-    :func:`~process_improve.experiments.trade_off._word_counts`). The work grows with the runs, not the words: 45
-    factors in 64 runs have 2**39 words.
+    :func:`~process_improve.experiments.trade_off._word_counts`). That work grows with the runs, not the words: 45
+    factors in 64 runs have 2**39 words. A fraction of no more words than runs lists them, which is cheaper.
     """
+    if 2 * len(generators) <= k:  # no more words than runs: listing them is the cheaper count
+        return min(mask.bit_count() for mask, _ in _defining_word_masks(generators))
     derived = {lhs for lhs, _ in generators}
     position = {factor: j for j, factor in enumerate(i for i in range(k) if i not in derived)}
     columns = [sum(1 << position[i] for i, n in Counter(rhs).items() if n % 2) for _, rhs in generators]  # AAB is B

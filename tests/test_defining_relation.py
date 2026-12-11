@@ -1,4 +1,4 @@
-"""The defining relation of a fraction, on request, however many generators it has (#788 A9).
+"""The defining relation of a fraction, on request, up to 24 generators (#788 A9, #1593).
 
 A design lists its defining relation up to ten generators (1023 words). Montgomery's Appendix
 Table X (design z) is the saturated 2^(15-11) in 16 runs, whose relation has 2047 words; the
@@ -13,7 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor, defining_relation, generate_design
+from process_improve.experiments import Factor, defining_relation, designs_screening, evaluate_design, generate_design
 from process_improve.experiments.designs_screening import _defining_word_masks, _resolution
 
 FIFTEEN = "ABCDEFGHJKLMNOP"
@@ -84,15 +84,30 @@ def test_a_design_with_no_generators_has_no_relation_to_list():
         defining_relation(generate_design(factors, design_type="plackett_burman"))
 
 
-def test_a_fraction_of_more_than_twenty_generators_is_built_without_listing_its_words():
-    """45 factors in 64 runs have 2**39 words: listing them to find the resolution ran out of memory (#1593)."""
+def test_a_fraction_of_more_than_24_generators_is_built_without_listing_its_words():
+    """45 factors in 64 runs have 2**39 words: listing them to find the resolution ran out of memory (#1593).
+
+    What lists them all refuses at once, with the resolution where it can, instead of running out of memory.
+    """
     design = fraction([f"X{i}" for i in range(45)], budget=64)
     assert design.n_runs == 64
     assert design.metadata["resolution"] == 3
     assert "549755813887 words" in design.metadata["defining_relation_note"]
     assert "too many to list" in design.metadata["defining_relation_note"]
-    with pytest.raises(ValueError, match=r"549,755,813,887 words, more than the 1,048,575 .+ 3 letters"):
+    with pytest.raises(ValueError, match=r"549,755,813,887 words, more than the 16,777,215 .+ 3 letters"):
         defining_relation(design)
+    for metric in ("defining_relation", "alias_structure"):
+        with pytest.raises(ValueError, match=r"39 generators has 549,755,813,887 words, more than the 16,777,215"):
+            evaluate_design(design, metric=[metric])
+    assert evaluate_design(design, metric=["resolution"])["resolution"] == 3
+
+
+def test_the_relation_is_listed_up_to_the_limit_and_refused_past_it(monkeypatch):
+    """The limit is 2**24 - 1 words; at seven words, three generators are listed and four refused."""
+    monkeypatch.setattr(designs_screening, "MAX_RELATION_WORDS", 7)
+    assert len(defining_relation(fraction("ABCDEF", budget=8))) == 7
+    with pytest.raises(ValueError, match="15 words, more than the 7 it can list"):
+        defining_relation(fraction("ABCDEFG", budget=8))
 
 
 @pytest.mark.slow
@@ -102,15 +117,19 @@ def test_a_blocked_fraction_of_more_than_twenty_generators_is_built():
 
 
 def test_the_resolution_is_the_shortest_word_the_listing_finds():
-    """Worked from the 2**(k - p) codewords, not the 2**p words, for random generators, repeated letters included."""
+    """Worked from the 2**(k - p) codewords where the words are more, for random generators.
+
+    The derived factors sit anywhere among the factors, letters repeat, and a word can cancel to its derived factor
+    alone (``D=AA``, resolution 1).
+    """
     rng = np.random.default_rng(0)
+    counted = 0
     for _ in range(500):
         n_base, p = int(rng.integers(2, 7)), int(rng.integers(1, 8))
-        generators = []
-        for j in range(p):
-            rhs = rng.integers(0, n_base, size=int(rng.integers(1, n_base + 2))).tolist()
-            if not any(rhs.count(i) % 2 for i in rhs):  # every letter cancels: add one
-                rhs.append(0)
-            generators.append((n_base + j, rhs))
+        order = rng.permutation(n_base + p).tolist()
+        base = order[:n_base]
+        generators = [(lhs, rng.choice(base, size=int(rng.integers(1, n_base + 2))).tolist()) for lhs in order[n_base:]]
         listed = min(mask.bit_count() for mask, _ in _defining_word_masks(generators))
         assert _resolution(n_base + p, generators) == listed
+        counted += p > n_base
+    assert counted > 200
