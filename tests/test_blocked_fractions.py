@@ -430,14 +430,17 @@ def test_past_the_limit_the_least_aberrant_fraction_serves_when_it_splits(
     monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int, n_blocks: int, splits: bool
 ) -> None:
     """Too many sets to score: the least aberrant fraction of all is the best of those that split, if it splits."""
+    unblocked = minimum_aberration_generators(n_runs, k)  # searched under the real limit, as the fallback finds it
     monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
     blocked_minimum_aberration_generators.cache_clear()
     try:
         if splits:
             found = blocked_minimum_aberration_generators(n_runs, k, n_blocks)
-            assert found == minimum_aberration_generators(n_runs, k)
+            assert found == unblocked
         else:
             with pytest.raises(SearchLimitError, match="above the limit of 0"):
                 blocked_minimum_aberration_generators(n_runs, k, n_blocks)
     finally:
-        blocked_minimum_aberration_generators.cache_clear()  # no result found under the patched limit stays cached
+        # No result found under the patched limit stays cached, in either search.
+        blocked_minimum_aberration_generators.cache_clear()
+        minimum_aberration_generators.cache_clear()

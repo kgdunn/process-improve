@@ -26,7 +26,6 @@ process_improve.experiments.evaluate.evaluate_design : evaluates one you have.
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import itertools
 import math
@@ -230,6 +229,22 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
     return _search_minimum_aberration(n_base, n_factors)
 
 
+def _least_aberrant_if_it_splits(n_runs: int, n_factors: int, r: int) -> tuple[str, ...] | None:
+    """Return the least aberrant fraction of all if it splits into ``2**r`` blocks, else None.
+
+    It is then also the least aberrant of the fractions that split, as it is among them (#1593). None too when that
+    fraction cannot be found: past the search limit, or past the single-letter names.
+    """
+    if n_factors > len(_FACTOR_NAMES):
+        return None
+    try:
+        unblocked = minimum_aberration_generators(n_runs, n_factors)
+    except SearchLimitError:
+        return None
+    relation = [_word_mask(generator.replace("=", ""), _factor_names(n_factors)) for generator in unblocked]
+    return unblocked if block_tails(n_factors, r, relation) is not None else None
+
+
 @lru_cache(maxsize=256)
 def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks: int) -> tuple[str, ...]:
     """Find the generators of least aberration among the ``2^(k-p)`` designs that split into ``n_blocks`` blocks.
@@ -304,13 +319,8 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
         choices.append([word for word in words if functools.reduce(operator.xor, (tails[c] for c in word))])
     n_sets = sum(math.comb(len(clear), n_extra) for clear in choices)
     if n_sets > _MAX_CANDIDATE_SETS:
-        # The least aberrant fraction of all, searched or tabulated, is the least aberrant of those that split,
-        # if it splits itself: it is among them (#1593).
-        with contextlib.suppress(SearchLimitError):
-            unblocked = minimum_aberration_generators(n_runs, n_factors)
-            relation = [_word_mask(generator.replace("=", ""), _factor_names(n_factors)) for generator in unblocked]
-            if block_tails(n_factors, r, relation) is not None:
-                return unblocked
+        if (unblocked := _least_aberrant_if_it_splits(n_runs, n_factors, r)) is not None:
+            return unblocked
         raise SearchLimitError(
             f"Fractions of {n_factors} factors in {n_runs} runs that split into {n_blocks} blocks exist, but the "
             f"search for the best of them would have to score {n_sets:,} generator sets, above the limit of "
