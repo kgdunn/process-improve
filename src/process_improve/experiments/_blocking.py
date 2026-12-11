@@ -713,6 +713,20 @@ def _climb(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> tuple[np.ndarray
     return labels, value
 
 
+def _warn_of_a_smaller_model(design: np.ndarray, n_blocks: int, model: str, unblocked: str) -> None:
+    """Warn that the blocks cost the design the model it estimates unblocked (#1373)."""
+    squares = any(len(np.unique(column)) > 2 for column in design.T)
+    # Without a factor of three levels the quadratic model has no squares: it is the model of interactions.
+    unblocked = "interactions" if unblocked == "quadratic" and not squares else unblocked
+    warnings.warn(
+        f"In {n_blocks} blocks the {len(design)} runs estimate the {model.replace('_', ' ')} model, not the "
+        f"{unblocked} model they estimate unblocked: each block takes a term of its own. Use fewer blocks or more "
+        "runs to keep it.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+
+
 def exchange_blocks(design: np.ndarray, n_blocks: int, rng: np.random.Generator) -> Blocking:
     """Block any design into ``n_blocks`` near-equal blocks by pairwise label swaps.
 
@@ -721,7 +735,8 @@ def exchange_blocks(design: np.ndarray, n_blocks: int, rng: np.random.Generator)
     block is passed over: every split would leave it singular, and its determinant
     would be rounding error, so the split it picked would differ between platforms.
     For the same reason a start replaces an earlier one only when it is better by more
-    than rounding.
+    than rounding. A warning says when the blocks cost the design a model it can
+    estimate in one block.
 
     Raises
     ------
@@ -734,9 +749,13 @@ def exchange_blocks(design: np.ndarray, n_blocks: int, rng: np.random.Generator)
         raise ValueError(f"n_blocks must be between 2 and half the {n} runs; got {n_blocks}.")
     balanced = np.arange(n) % n_blocks
     one_block = np.zeros(n, dtype=int)
+    unblocked = None  # the largest model the design estimates in one block
     for model in ("quadratic", "interactions", "main_effects"):
         x = _model_columns(design, model)
-        if x.shape[1] + n_blocks > n or not _estimable(x, one_block, 1):
+        if not _estimable(x, one_block, 1):
+            continue
+        unblocked = unblocked or model
+        if x.shape[1] + n_blocks > n:
             continue
         best_labels, best_value = None, -np.inf
         for _ in range(_EXCHANGE_STARTS):
@@ -744,6 +763,8 @@ def exchange_blocks(design: np.ndarray, n_blocks: int, rng: np.random.Generator)
             if value > best_value + _EXCHANGE_GAIN:
                 best_labels, best_value = labels, value
         if best_labels is not None and _estimable(x, best_labels, n_blocks):
+            if model != unblocked:
+                _warn_of_a_smaller_model(design, n_blocks, model, unblocked)
             return Blocking(labels=best_labels + 1, method="exchange", model=model)
     raise ValueError(
         f"The main effects cannot be estimated once each of {n_blocks} blocks has its own mean; use fewer blocks."

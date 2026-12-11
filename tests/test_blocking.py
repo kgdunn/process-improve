@@ -106,6 +106,31 @@ def test_a_factorial_with_a_categorical_factor_is_blocked_for_the_model_it_can_e
     assert np.linalg.det(blocked.T @ blocked) / np.linalg.det(full) > 0.98
 
 
+@pytest.mark.parametrize(
+    ("design_type", "n_center_points", "n_blocks", "message"),
+    [
+        ("doehlert", 1, 3, "estimate the interactions model, not the quadratic model"),
+        ("taguchi", 0, 2, "estimate the main effects model, not the interactions model"),
+    ],
+)
+def test_blocks_that_cost_the_design_its_model_say_so(
+    design_type: str, n_center_points: int, n_blocks: int, message: str
+) -> None:
+    """Seven runs of a Doehlert design hold the quadratic model, but not with three blocks as well (#1373).
+
+    An L4 has no squares, so the model it loses is the model of interactions.
+    """
+    with pytest.warns(UserWarning, match=message):
+        generate_design(_factors(2), design_type, n_blocks=n_blocks, n_center_points=n_center_points, random_state=1)
+
+
+def test_blocks_that_keep_the_design_s_model_do_not_warn() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = generate_design(_factors(2), "doehlert", n_blocks=2, n_center_points=1, random_state=1)
+    assert result.metadata["blocking"]["model"] == "quadratic"
+
+
 def test_a_later_start_must_beat_an_earlier_one_by_more_than_rounding(monkeypatch) -> None:
     """Starts that reach the same value, to rounding, keep the first: rounding differs between platforms."""
     design = np.vstack([np.array(list(itertools.product((-1.0, 1.0), repeat=3)))] * 2)
