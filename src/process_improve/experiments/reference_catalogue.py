@@ -1273,12 +1273,13 @@ def _residual_std_dev(out: dict, at: list[int], digits: int | None = None) -> fl
 
 
 def _contrast(out: dict, check: dict, _experiment: dict) -> float:
-    """Return a number of a contrast of a fit's level means: the sum of each weight times its term's coefficient.
+    """Return a number of a contrast of a fit's coefficients: the sum of each weight times its term's coefficient.
 
-    ``check["weights"]`` maps each term, as the library names it, to its weight. The terms are level
+    ``check["weights"]`` maps each term, as the library names it, to its weight. The terms may be level
     means, as of the model ``0 + power`` (or ``0 + pressure + C(batch, Sum)`` for a balanced
-    randomized block design), whose estimates are uncorrelated, so the contrast's standard error is
-    the root of the sum of each weight's square times its term's variance. ``check["key"]`` is
+    randomized block design), or coefficients whose estimates are correlated, as a Scheffé model's are:
+    the contrast's standard error is the root of ``w' V w`` over the estimates' covariance ``V``, which
+    for uncorrelated estimates is the sum of each weight's square times its term's variance. ``check["key"]`` is
     ``"value"`` (the default), ``"std_error"``, ``"t"``, ``"f"`` (the square of t: the F of the
     contrast's one degree of freedom), ``"sum_sq"`` (F times the residual mean square: the
     contrast's sum of squares), ``"p"``, or ``"half_width"``, ``"ci_low"`` and ``"ci_high"`` of its
@@ -1289,7 +1290,7 @@ def _contrast(out: dict, check: dict, _experiment: dict) -> float:
     key = check.get("key", "value")
     if key == "value":  # a contrast of a saturated fit, such as one cycle of an EVOP, has no standard error
         return value
-    std_error = math.sqrt(sum((weight * row["std_error"]) ** 2 for row, weight in rows))
+    std_error = math.sqrt(_contrast_variance(out, rows))
     t = value / std_error
     summary = out["model_summary"]
     half = float(t_value(0.975, summary["df_residual"])) * std_error
@@ -1304,6 +1305,23 @@ def _contrast(out: dict, check: dict, _experiment: dict) -> float:
         "ci_high": value + half,
     }
     return found[key]
+
+
+def _contrast_variance(out: dict, rows: list[tuple[dict, float]]) -> float:
+    """Return the variance of a contrast of a fit's coefficients, each row with its weight: ``w' V w``.
+
+    ``V`` is the unscaled covariance the fit gives, ``(X'X)^-1``, times the error variance that its
+    standard errors use; without it, the estimates are taken as uncorrelated.
+    """
+    unscaled = out.get("unscaled_covariance")
+    if unscaled is None:
+        return sum((weight * row["std_error"]) ** 2 for row, weight in rows)
+    index = [next(i for i, each in enumerate(out["coefficients"]) if each is row) for row, _ in rows]
+    weights = np.array([weight for _, weight in rows])
+    covariance = np.asarray(unscaled)[np.ix_(index, index)]
+    first = rows[0][0]
+    error_variance = first["std_error"] ** 2 / covariance[0, 0]
+    return float(error_variance * weights @ covariance @ weights)
 
 
 def _diagnostic(name: str) -> Callable[[dict, dict, dict], float]:
