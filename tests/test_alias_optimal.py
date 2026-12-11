@@ -178,6 +178,8 @@ def test_a_pair_exchange_gains_where_one_run_at_a_time_stops():
     assert paired_total < total - 0.01
     assert (paired_log_det, paired_total) == pytest.approx(alias_measures(pool[0][paired], pool[1][paired]))
     assert designs_alias._polished(rows, pool, floor, held, None)[2] == pytest.approx(0.8058, abs=1e-4)
+    # with a floor no design reaches, every pair is passed over and nothing is exchanged
+    assert designs_alias._pair_exchanged(rows, pool, np.inf, held, None) is None
 
 
 @pytest.mark.slow
