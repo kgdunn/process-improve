@@ -99,6 +99,7 @@ from process_improve.experiments.factor import Factor
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
+from process_improve.experiments.mixture_conversions import proportions_to_ratios, ratios_to_proportions
 from process_improve.experiments.multistratum import multistratum_anova
 from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
@@ -2400,10 +2401,24 @@ def _walk(found: Any, key: str | list[str] | None) -> Any:  # noqa: ANN401 - a l
     return found
 
 
+def _blend_of_ratios(ratios: dict[str, float], definition: dict[str, Any], components: list[str]) -> list[float]:
+    """Return the proportions, in the order of ``components``, of the blend that one set of ratios gives.
+
+    ``definition`` is as :func:`ratios_to_proportions` takes it, with each pair a list, as JSON writes it.
+    """
+    return ratios_to_proportions(pd.DataFrame([ratios]), definition)[components].iloc[0].tolist()
+
+
+def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> list[float]:
+    """Return the ratios, in the order of ``definition``, of one blend."""
+    return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
+
+
 _LIBRARY: dict[str, Callable[..., Any]] = {
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
     "allocate_runs": allocate_runs,
+    "blend_of_ratios": _blend_of_ratios,
     "blocking_alpha": blocking_alpha,
     "blocking_center_points": blocking_center_points,
     "ccd_center_points": ccd_center_points,
@@ -2417,6 +2432,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
     "process_terms": process_terms,
+    "ratios_of_blend": _ratios_of_blend,
     "region_moments": region_moments,
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,

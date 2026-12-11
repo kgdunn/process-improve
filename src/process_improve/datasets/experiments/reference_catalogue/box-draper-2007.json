@@ -405931,7 +405931,7 @@
    "factors": [
     {
      "name": "r1",
-     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, z1 + 3 where z1 = (r1 - 0.004)/0.003",
+     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, the coded value plus 3: r1 = 0.004 + 0.003 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -405947,7 +405947,7 @@
     },
     {
      "name": "r2",
-     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, z2 + 3 where z2 = (r2 - 0.057)/0.009",
+     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, the coded value plus 3: r2 = 0.057 + 0.009 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -405963,7 +405963,7 @@
     },
     {
      "name": "r3",
-     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, z3 + 3 where z3 = (r3 - 0.339)/0.030",
+     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, the coded value plus 3: r3 = 0.339 + 0.030 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -405979,7 +405979,7 @@
     },
     {
      "name": "r4",
-     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, z4 + 3 where z4 = (r4 - 0.707)/0.185",
+     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, the coded value plus 3: r4 = 0.707 + 0.185 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -406990,8 +406990,56 @@
       "quote": "x1 = baking powder (value at the center of the design = 0.0129)"
      },
      "check": {
-      "manual": "the centre's proportion of baking powder, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "0",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.012833, and the centre run of the table prints 0.0128; the printed 0.0129, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407004,8 +407052,56 @@
       "quote": "x2 = shortening (value at the center of the design = 0.0762)"
      },
      "check": {
-      "manual": "the centre's proportion of shortening, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "1",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.076496, as the centre run of the table prints (0.0765); the printed 0.0762, which the book quotes from Kissell and Marshall, is three units off in its last digit",
+      "cause": "unexplained"
      }
     },
     {
@@ -407018,8 +407114,56 @@
       "quote": "x3 = flour (value at the center of the design = 0.2735)"
      },
      "check": {
-      "manual": "the centre's proportion of flour, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "2",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.273392, and the centre run of the table prints 0.2734; the printed 0.2735, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407032,8 +407176,56 @@
       "quote": "x4 = sugar (value at the center of the design = 0.3556)"
      },
      "check": {
-      "manual": "the centre's proportion of sugar, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "3",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.355546, which rounds to 0.3555; the printed 0.3556, which the centre run of the table prints too, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407046,8 +407238,56 @@
       "quote": "x5 = water (value at the center of the design = 0.2818)"
      },
      "check": {
-      "manual": "the centre's proportion of water, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "4",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.281732, and the centre run of the table prints 0.2817; the printed 0.2818, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {

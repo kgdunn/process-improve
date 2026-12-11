@@ -55,10 +55,53 @@ def test_a_chain_of_ratios_goes_there_and_back() -> None:
     pd.testing.assert_frame_equal(proportions_to_ratios(blends, definition), ratios)
 
 
+CAKES = {"r1": ("x1", ["x2", "x3", "x4", "x5"]), "r2": ("x2", ["x3", "x4", "x5"]), "r3": ("x3", ["x4", "x5"])}
+CAKES["r4"] = ("x4", "x5")
+
+
+def test_ratios_of_sums_give_the_blend_that_the_nested_ratios_fix() -> None:
+    """Box and Draper (2007), Eq. 18.2.7: each ratio divides one ingredient by the sum of those after it."""
+    ratios = pd.DataFrame({"r1": [0.013, 0.010], "r2": [0.084, 0.075], "r3": [0.429, 0.399], "r4": [1.262, 1.077]})
+    blends = ratios_to_proportions(ratios, CAKES)
+    np.testing.assert_allclose(blends.iloc[0], [0.012833, 0.076496, 0.273392, 0.355546, 0.281732], atol=5e-7)
+    # Kissell and Marshall's run at the levels 2, 2, 2, 2, whose batter Box and Draper print to within 0.0001.
+    np.testing.assert_allclose(blends.iloc[1], [0.0099, 0.0691, 0.2626, 0.3414, 0.3170], atol=1e-4)
+    pd.testing.assert_frame_equal(proportions_to_ratios(blends, CAKES), ratios)
+
+
+def test_a_component_that_is_only_part_of_a_sum_can_be_zero() -> None:
+    """x1 = r1 (x2 + x3) and x2 = r2 x1 leave x3 = 0 when r1 r2 = 1."""
+    definition = {"r1": ("x1", ["x2", "x3"]), "r2": ("x2", "x1")}
+    blends = ratios_to_proportions(pd.DataFrame({"r1": [2.0], "r2": [0.5]}), definition)
+    np.testing.assert_allclose(blends.to_numpy(), [[2 / 3, 1 / 3, 0.0]], atol=1e-15)
+    assert (blends.to_numpy() >= 0).all()
+    assert ratios_to_proportions(pd.DataFrame({"r1": [], "r2": []}), definition).shape == (0, 3)
+
+
+@pytest.mark.parametrize(
+    ("definition", "ratios", "match"),
+    [
+        (
+            {"r1": ("x1", ["x2", "x3"]), "r2": ("x2", ["x1", "x3"])},
+            [10.0, 10.0],
+            r"No blend has the ratios of rows \[0\]",
+        ),
+        ({"r1": ("x1", ["x2", "x3"]), "r2": (["x2", "x3"], "x1")}, [2.0, 0.5], "say the same thing"),
+    ],
+)
+def test_ratios_of_sums_that_give_no_blend_are_refused(definition: dict, ratios: list[float], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        ratios_to_proportions(pd.DataFrame([ratios], columns=list(definition)), definition)
+
+
 @pytest.mark.parametrize(
     ("definition", "match"),
     [
         ({}, "must map each ratio's name"),
+        ({"r1": ("x1", []), "r2": ("x1", "x2")}, "two different components"),
+        ({"r1": ("x1", ["x1", "x2"])}, "two different components"),
+        ({"r1": ("x1", ["x2", 3])}, "two different components"),
+        ({"r1": ("x1", 3)}, "two different components"),
         ({"r1": ("x1", "x1")}, "two different components"),
         ({"r1": ("x1", "x2", "x3")}, "two different components"),
         ({"r1": ("x1", "x2"), "r2": ("x3", "x4")}, "4 components need 3 ratios"),
