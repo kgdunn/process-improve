@@ -229,6 +229,16 @@ def test_rules_that_are_refused(rule: str, message: str) -> None:
         covering_array(numbered(5, 10), disallowed=[rule])
 
 
+def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
+    """3037000500 squared is past 2**63: in 64 bits it wraps to a negative number, and would disallow the pair."""
+    levels = {"a": [3037000500, 1], "b": [3037000500, 1], "c": [0, 1]}
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
+        covering_array(levels, disallowed=["a * b < 0"], random_state=0)
+    # Within 64 bits the rule is worked as before: only the pair of the two large levels is disallowed.
+    result = covering_array(levels, disallowed=["a + b > 6000000000"], random_state=0)
+    assert_covers(result["design"], levels, 2, [{"a": 3037000500, "b": 3037000500}])
+
+
 def test_a_factor_with_levels_true_and_false_stands_alone_in_a_rule() -> None:
     """True is not the level 1, in a rule as in a mapping."""
     levels = {"flag": [True, False], "b": ["x", "y"], "c": [1, 2]}

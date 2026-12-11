@@ -674,6 +674,11 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
         holds = expression.evaluate(table)
     except (TypeError, ValueError, ArithmeticError) as err:
         raise ValueError(f"The disallowed rule {rule!r} cannot be worked out on the levels: {err}.") from None
+    if _wraps(expression, table, holds):
+        raise ValueError(
+            f"The disallowed rule {rule!r} cannot be worked out exactly on the levels: its arithmetic goes past what "
+            "64-bit numbers hold. Write the levels in smaller units."
+        )
     grid = holds.to_numpy(dtype=bool).reshape(sizes)
     if not grid.any() or grid.all():
         raise ValueError(
@@ -681,6 +686,22 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
             f"{', '.join(names[column] for column in factors)}. Check the levels it names."
         )
     return _fewest_factors(grid, factors)
+
+
+def _wraps(expression: Any, table: pd.DataFrame, holds: pd.Series) -> bool:  # noqa: ANN401 - the workbench's Expression
+    """Return whether a rule's integer arithmetic wrapped: worked in floats, it holds on other combinations.
+
+    pandas works integer levels in 64 bits, and a sum or product past 2**63 wraps round without an error.
+    """
+    integers = [name for name in table if pd.api.types.is_integer_dtype(table[name])]
+    if not integers:
+        return False
+    try:
+        with np.errstate(all="ignore"):
+            in_floats = expression.evaluate(table.astype(dict.fromkeys(integers, float)))
+    except (TypeError, ValueError, ArithmeticError):
+        return False  # bitwise arithmetic on the levels, which floats do not take
+    return not np.array_equal(holds.to_numpy(dtype=bool), in_floats.to_numpy(dtype=bool))
 
 
 def _check_condition(node: ast.expr, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:
