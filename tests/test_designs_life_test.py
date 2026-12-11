@@ -922,12 +922,17 @@ def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> No
     assert 0.98 < result["efficiency_lower_bound"] <= 1.0
 
 
-def test_the_limit_is_no_higher_than_another_plan_allows() -> None:
+@pytest.mark.parametrize("n_sets", [1, 8])
+def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int) -> None:
     """Over equal stresses the climbs from the lattice missed the top of the gain: the limit said 0.99995 (#1554).
 
     A plan over six other settings has a variance only 0.9972 times the chosen plan's, so no limit may pass that.
+    With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
     """
     stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
+    if n_sets > 1:
+        rng = np.random.default_rng(0)
+        planning = pd.DataFrame({k: v * np.exp(1e-6 * rng.standard_normal(n_sets)) for k, v in planning.items()})
     best = accelerated_life_test_plan(stresses, planning, 100, 1000.0, distribution="weibull", quantile=0.1)
     settings = [(0, 0, 0, 0.575), (0, 0, 0.575, 0), (0, 0.375, 0, 0), (0, 0.575, 0, 0), (0.375, 0, 0, 0), (1, 1, 1, 1)]
     plan = pd.DataFrame(settings, columns=list(stresses)).assign(n_units=[2076, 2076, 252, 1868, 2512, 1216])
@@ -975,3 +980,36 @@ def test_a_lost_direction_leaves_the_plan_s_own_limit(monkeypatch: pytest.Monkey
     monkeypatch.setattr(life, "_elfving_direction", lambda *_: None)
     without = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
     assert 0 < without["efficiency_lower_bound"] <= kept["efficiency_lower_bound"]
+
+
+@pytest.mark.parametrize(
+    ("seed", "distribution", "censoring_time", "quantile"),
+    [(0, "weibull", 5000, 0.1), (5, "weibull", 5000, 0.1), (5, "lognormal", 111.837, 0.9)],
+)
+def test_a_prior_takes_elfving_s_direction_too(
+    seed: int, distribution: str, censoring_time: float, quantile: float
+) -> None:
+    """Four sets of planning values a millionth apart.
+
+    The plan's own direction gave 0.65 and 0.37 for the Weibull life. For the lognormal life, climbs from the lattice
+    alone missed the top of Elfving's gain, and the limit passed 0.9942, what the plan for one set gives (#1554).
+    """
+    rng = np.random.default_rng(seed)
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    table = pd.DataFrame({name: value * np.exp(1e-6 * rng.standard_normal(4)) for name, value in planning.items()})
+    options = {"distribution": distribution, "quantile": quantile}
+    result = accelerated_life_test_plan(FOUR, table, 300, censoring_time, **options)
+    other = accelerated_life_test_plan(FOUR, planning, 300, censoring_time, **options)["plan"][[*FOUR, "n_units"]]
+    error = evaluate_life_test_plan(other, FOUR, table, censoring_time, **options)["quantile_standard_error"]
+    ceiling = (error / result["quantile_standard_error"]) ** 2
+    assert 0.99 < result["efficiency_lower_bound"] <= ceiling * (1 + 1e-9)
+
+
+def test_the_d_optimal_limit_is_atwood_s() -> None:
+    """Thirds at three settings on a line have a D-efficiency of (2/3)**(1/3); Atwood's limit says 6/7, not 0.846."""
+    test = life._life_test(LOAD, {"life_at_use": 10.0, "sigma": 1.0, "load": 1.0}, (1e9, "lognormal", 0.1), ranges=True)
+    coded, fractions = np.array([[0.0], [0.5], [1.0]]), np.full(3, 1 / 3)
+    precision = life._estimable(test, test.settings(coded), fractions)
+    bound = math.exp((precision.log_determinant - life._limit(test, coded, fractions, "d_optimal")) / 3)
+    assert bound == pytest.approx(6 / 7, rel=1e-9)
+    assert bound < (2 / 3) ** (1 / 3)
