@@ -27,6 +27,7 @@ import math
 import operator
 import re
 import warnings
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from numbers import Real
@@ -66,7 +67,7 @@ from process_improve.experiments._formula import (
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
 from process_improve.experiments._polytope_quadrature import box_rule
-from process_improve.experiments._words import MAX_RELATION_WORDS, joined
+from process_improve.experiments._words import MAX_RELATION_WORDS, codeword_weights, joined, words_of_length
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
 from process_improve.experiments.designs_mixture_of_mixtures import (
     blending_products,
@@ -2636,10 +2637,105 @@ def _effects_lost_to_blocks(ctx: _EvalContext, effects: list[frozenset[int]]) ->
     return lost
 
 
-def _generator_alias_chains(ctx: _EvalContext) -> list[tuple[frozenset[int], list[_SignedWord]]]:
-    """Alias chain (signed aliases) of every main effect and two-factor interaction."""
+def _reduced_generators(generators: list[str], factor_names: list[str]) -> list[tuple[int, int]]:
+    """Return the generators' words as bit vectors over the factors, with signs, in reduced echelon form over GF(2).
+
+    Each row's highest bit is its pivot, set in no other row, so a vector reduced against the
+    rows (:func:`_reduced`) is the same whatever the order. No rows: the relation has no word.
+    """
+    rows: list[tuple[int, int]] = []
+    for generator in generators:
+        lhs, _, rhs = generator.partition("=")
+        word = _multiply_words(_parse_word(lhs, factor_names), _parse_word(rhs, factor_names))
+        vector, sign = _reduced(sum(1 << i for i in word), _generator_sign(lhs, rhs), rows)
+        if vector:
+            pivot = 1 << (vector.bit_length() - 1)
+            rows = [(row ^ vector, row_sign * sign) if row & pivot else (row, row_sign) for row, row_sign in rows]
+            rows.append((vector, sign))
+    return rows
+
+
+def _reduced(vector: int, sign: int, rows: list[tuple[int, int]]) -> tuple[int, int]:
+    """Return ``vector`` less the rows its pivots hold, and ``sign`` times the signs of those rows."""
+    for row, row_sign in rows:
+        if vector >> (row.bit_length() - 1) & 1:
+            vector, sign = vector ^ row, sign * row_sign
+    return vector, sign
+
+
+def _word_length_counts(generators: list[str], factor_names: list[str]) -> list[int]:
+    """Return the number of defining words of each length ``0, 1, ..., k``, without listing them.
+
+    The factors whose bit is no row's pivot (:func:`_reduced_generators`) are the base factors,
+    and each factor's column is the product of the base factors its reduced vector holds. The
+    words are then counted from the columns by the MacWilliams identities (:func:`words_of_length`).
+    """
+    rows = _reduced_generators(generators, factor_names)
+    pivots = {row.bit_length() - 1 for row, _ in rows}
+    base = [bit for bit in range(len(factor_names)) if bit not in pivots]
+    reduced = [_reduced(1 << i, 1, rows)[0] for i in range(len(factor_names))]
+    columns = [sum(1 << j for j, bit in enumerate(base) if vector >> bit & 1) for vector in reduced]
+    weights = codeword_weights(columns, len(base))
+    return [words_of_length(weights, len(factor_names), length) for length in range(len(factor_names) + 1)]
+
+
+#: Past 24 generators the alias chains are found without listing the words, for aliases of up to this many factors.
+_MOST_COSET_ALIAS_ORDER = 3
+
+
+def _coset_alias_chains(
+    generators: list[str], names: list[str], most: int
+) -> list[tuple[frozenset[int], list[_SignedWord]]]:
+    """Return :func:`_generator_alias_chains` for a relation too large to list: the aliases of up to ``most`` factors.
+
+    Two effects are aliased when their product is a word of the relation: when they reduce to the
+    same vector against its generators' words (:func:`_reduced_generators`). An effect's vector and
+    sign are its factors' combined, as reduction is linear, and the sign of the word that aliases
+    effects ``e`` and ``f`` is the product of theirs. So no word is listed, and 45 factors in 64
+    runs (2**39 words) take a moment.
+
+    Raises
+    ------
+    ValueError
+        If ``most`` is above ``_MOST_COSET_ALIAS_ORDER``.
+    """
+    if most > _MOST_COSET_ALIAS_ORDER:
+        raise ValueError(
+            f"The defining relation of these {len(generators)} generators has {2 ** len(generators) - 1:,} words, "
+            f"more than the {MAX_RELATION_WORDS:,} that can be listed; without them the alias chains list aliases "
+            f"of up to {_MOST_COSET_ALIAS_ORDER} factors, so max_alias_order must be at most "
+            f"{_MOST_COSET_ALIAS_ORDER}; got {most}."
+        )
+    rows = _reduced_generators(generators, names)
+    factors = [_reduced(1 << i, 1, rows) for i in range(len(names))]
+    effects: dict[int, list[_SignedWord]] = {0: [(frozenset(), 1)]}  # the identity: an effect that is a word
+    for order in range(1, most + 1):
+        for letters in itertools.combinations(range(len(names)), order):
+            vector, sign = 0, 1
+            for i in letters:
+                vector, sign = vector ^ factors[i][0], sign * factors[i][1]
+            effects.setdefault(vector, []).append((frozenset(letters), sign))
+    sign_of = {effect: sign for found in effects.values() for effect, sign in found}
+    vector_of = {effect: vector for vector, found in effects.items() for effect, _ in found}
+    chains: list[tuple[frozenset[int], list[_SignedWord]]] = []
+    keyed = [frozenset(letters) for order in (1, 2) for letters in itertools.combinations(range(len(names)), order)]
+    for effect in keyed:
+        aliases = [(f, sign_of[effect] * sign) for f, sign in effects[vector_of[effect]] if f != effect]
+        aliases.sort(key=lambda a: (len(a[0]), sorted(a[0])))
+        chains.append((effect, aliases))
+    return chains
+
+
+def _generator_alias_chains(ctx: _EvalContext, most: int = 2) -> list[tuple[frozenset[int], list[_SignedWord]]]:
+    """Alias chain (signed aliases) of every main effect and two-factor interaction.
+
+    The aliases are every effect times a word of the relation. A relation too large to list
+    gives the aliases of up to ``most`` factors only (:func:`_coset_alias_chains`).
+    """
     assert ctx.generators is not None  # callers check ``_generator_chains_apply``
     names = _treatment_names(ctx)
+    if 2 ** len(ctx.generators) - 1 > MAX_RELATION_WORDS:
+        return _coset_alias_chains(ctx.generators, names, most)
     words = _signed_defining_relation(ctx.generators, names)
     effects = [frozenset([i]) for i in range(len(names))]
     effects += [frozenset(pair) for pair in itertools.combinations(range(len(names)), 2)]
@@ -2664,10 +2760,10 @@ def _alias_structure_from_generators(ctx: _EvalContext) -> dict[str, Any]:
     the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
     """
     assert ctx.generators is not None  # only reached when the generators apply
-    if not _defining_relation_from_generators(ctx.generators, ctx.factor_names):
+    if not _reduced_generators(ctx.generators, ctx.factor_names):
         return {"alias_structure": []}
     names = _treatment_names(ctx)
-    chains = _generator_alias_chains(ctx)
+    chains = _generator_alias_chains(ctx, max(2, ctx.max_alias_order))
     lost = _effects_lost_to_blocks(ctx, [effect for effect, _ in chains])
     alias_chains: list[str] = []
     listed: set[frozenset[int]] = set()
@@ -2865,24 +2961,28 @@ def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:
 
     The pattern starts at ``A_3``, or at the shortest word when a word is shorter
     than three letters (a resolution II or I design), so that word is not hidden.
+    A relation too large to list is counted instead (:func:`_word_length_counts`).
     """
-    if ctx.generators:
-        words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
-        why = "No defining relation words found."
-    elif ctx.defining_relation:  # recorded, as for a three-level fraction, whose words this pattern does not count
-        words, why = [], "Not a two-level fractional factorial design."
+    if ctx.generators and 2 ** len(ctx.generators) - 1 > MAX_RELATION_WORDS:
+        counts = _word_length_counts(ctx.generators, ctx.factor_names)
+        by_length, why = {length: n for length, n in enumerate(counts) if length and n}, ""
     else:
-        signed, why = _signed_words_from_runs(ctx)
-        words = [word for word, _sign in signed or []]
-    if not words:
+        if ctx.generators:
+            words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
+            why = "No defining relation words found."
+        elif ctx.defining_relation:  # recorded, as for a three-level fraction, whose words this pattern does not count
+            words, why = [], "Not a two-level fractional factorial design."
+        else:
+            signed, why = _signed_words_from_runs(ctx)
+            words = [word for word, _sign in signed or []]
+        by_length = Counter(len(w) for w in words)
+    if not by_length:
         return {"minimum_aberration": {"wordlength_pattern": [], "note": why}}
 
-    lengths = [len(w) for w in words]
-    start = min(3, *lengths)
-    pattern_range = range(start, max(lengths) + 1)
+    pattern_range = range(min(3, *by_length), max(by_length) + 1)
     return {
         "minimum_aberration": {
-            "wordlength_pattern": [lengths.count(i) for i in pattern_range],
+            "wordlength_pattern": [by_length.get(i, 0) for i in pattern_range],
             "wordlength_pattern_labels": [f"A_{i}" for i in pattern_range],
         }
     }

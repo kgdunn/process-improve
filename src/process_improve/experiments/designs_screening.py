@@ -27,7 +27,7 @@ from process_improve.experiments._classical import fracfact, pbdesign
 from process_improve.experiments._finite_fields import hadamard_matrix
 from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES
 from process_improve.experiments._orthogonal_arrays import orthogonal_array as stored_array
-from process_improve.experiments._words import MAX_RELATION_WORDS, joined
+from process_improve.experiments._words import MAX_RELATION_WORDS, codeword_weights, joined, words_of_length
 from process_improve.experiments.designs_utils import categorical_codes
 
 if TYPE_CHECKING:
@@ -674,28 +674,18 @@ def _defining_word_masks(generators: list[_Generator], signs: list[int] | None =
 def _resolution(k: int, generators: list[_Generator]) -> int:
     """Return the length of the shortest word of the defining relation, without listing its ``2**p`` words.
 
-    The design's columns span a code over its base factors, and the defining words are the words of its dual. By
-    the MacWilliams identities the number of words of length ``j`` is ``sum(K_j(w))`` over the code's codewords of
-    weight ``w``, over ``2**(k - p)``, with ``K_j`` the Krawtchouk polynomial of degree ``j`` (as in
-    :func:`~process_improve.experiments.trade_off._word_counts`). That work grows with the runs, not the words: 45
-    factors in 64 runs have 2**39 words. A fraction of no more words than runs lists them, which is cheaper.
+    The design's columns span a code over its base factors, and the defining words are the words of its dual, counted
+    by the MacWilliams identities (:func:`~process_improve.experiments._words.words_of_length`). That work grows with
+    the runs, not the words: 45 factors in 64 runs have 2**39 words. A fraction of no more words than runs lists
+    them, which is cheaper.
     """
     if 2 * len(generators) <= k:  # no more words than runs: listing them is the cheaper count
         return min(mask.bit_count() for mask, _ in _defining_word_masks(generators))
     derived = {lhs for lhs, _ in generators}
     position = {factor: j for j, factor in enumerate(i for i in range(k) if i not in derived)}
     columns = [sum(1 << position[i] for i, n in Counter(rhs).items() if n % 2) for _, rhs in generators]  # AAB is B
-    weights = Counter(
-        u.bit_count() + sum((u & column).bit_count() & 1 for column in columns) for u in range(2 ** len(position))
-    )
-
-    def words(length: int) -> int:
-        return sum(
-            n * sum((-1) ** i * math.comb(w, i) * math.comb(k - w, length - i) for i in range(length + 1))
-            for w, n in weights.items()
-        )
-
-    return next(length for length in range(1, k + 1) if words(length))
+    weights = codeword_weights([1 << j for j in range(len(position))] + columns, len(position))
+    return next(length for length in range(1, k + 1) if words_of_length(weights, k, length))
 
 
 def _parse_generator_word(word: str, factor_names: list[str]) -> list[int]:
