@@ -6,7 +6,7 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.spatial.distance import pdist
+from scipy.spatial.distance import cdist, pdist
 from scipy.stats import qmc
 
 from process_improve.experiments import Constraint, DesignRegion, Factor, designs_space_filling, generate_design
@@ -14,7 +14,10 @@ from process_improve.experiments.designs_space_filling import (
     ANY_REGION,
     BOX_ONLY,
     LATIN_HYPERCUBES,
+    _add_outer,
     _log_phi_and_gradient,
+    _NearestRuns,
+    _swap_lowers_maxpro,
     _to_simplex,
     maxpro_criterion,
     space_filling_design,
@@ -201,3 +204,39 @@ class TestErrors:
     def test_unknown_method(self) -> None:
         with pytest.raises(ValueError, match="Unknown space-filling method"):
             space_filling_design(BOX, 10, "random")
+
+
+def test_a_maxpro_swap_is_judged_as_the_whole_criterion_judges_it():
+    """The terms of the two runs with the others decide a swap, as the whole MaxPro sum does (#1819)."""
+    rng = np.random.default_rng(0)
+    design = rng.random((30, 4))
+    agreed = []
+    for _ in range(300):
+        column, pair = int(rng.integers(4)), rng.choice(30, 2, replace=False)
+        swapped = design.copy()
+        swapped[pair, column] = design[pair[::-1], column]
+        agreed.append(
+            _swap_lowers_maxpro(design, column, pair) == (maxpro_criterion(swapped) < maxpro_criterion(design))
+        )
+        design = swapped if rng.random() < 0.5 else design
+    assert all(agreed)
+
+
+def test_each_sample_points_distance_without_a_run_is_kept_as_the_runs_change():
+    """After each exchange, the distances read from the two nearest runs are those worked out afresh (#1819)."""
+    rng = np.random.default_rng(1)
+    pool, fixed = rng.random((500, 3)), rng.random((4, 3))
+    runs = _NearestRuns(pool, fixed, rng.choice(500, 12, replace=False))
+    for slot, row in zip(rng.integers(12, size=40), rng.integers(500, size=40), strict=True):
+        runs.replace(int(slot), int(row))
+        for left_out in (int(slot), 0, 11):
+            others = np.vstack([fixed, pool[np.delete(runs.rows, left_out)]])
+            np.testing.assert_array_equal(runs.distance_without(left_out), cdist(pool, others).min(axis=1))
+
+
+def test_a_rank_one_update_in_place_adds_the_outer_product():
+    """``_add_outer`` returns the matrix plus the outer product, from a matrix held as the sample's weights are."""
+    rng = np.random.default_rng(2)
+    matrix, left, right = rng.random((7, 3)), rng.random(7), rng.random(3)
+    expected = matrix + np.outer(left, right)
+    np.testing.assert_allclose(_add_outer(matrix, left, right), expected, rtol=1e-15, atol=0)

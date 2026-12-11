@@ -78,6 +78,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.cluster.hierarchy import cut_tree, linkage
+from scipy.linalg.blas import dger
 from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
 from scipy.special import erf, logsumexp
@@ -726,19 +727,13 @@ def _entropy_and_gradient(
     return -float(np.linalg.slogdet(correlation)[1]) / scale, gradient.ravel() / scale
 
 
-#: Rows of a matrix a rank-one update adds to at once: 2,000 rows of 500 runs is 8 MB.
-_ROW_BLOCK = 2000
+def _add_outer(matrix: np.ndarray, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """Return ``matrix + outer(left, right)``, worked in ``matrix``'s own memory by BLAS's rank-one update.
 
-
-def _add_outer(matrix: np.ndarray, left: np.ndarray, right: np.ndarray) -> None:
-    """Add ``outer(left, right)`` to ``matrix`` in place, a block of rows at a time.
-
-    The sums are those of ``matrix += np.outer(left, right)``, to the last bit, without a
-    temporary the size of ``matrix``: at 500 runs that is 200 MB, and writing it made each
-    update of a sample's weights 1.6 times as slow.
+    ``matrix += np.outer(left, right)`` first writes the outer product to a temporary the size of
+    ``matrix``: 200 MB at 500 runs, and five times the time of the update.
     """
-    for start in range(0, len(matrix), _ROW_BLOCK):
-        matrix[start : start + _ROW_BLOCK] += np.outer(left[start : start + _ROW_BLOCK], right)
+    return dger(1.0, right, left, a=matrix.T, overwrite_a=True).T
 
 
 class _RunsInASample:
@@ -782,7 +777,7 @@ class _RunsInASample:
         """Empty ``slot``."""
         row = self.inverse[slot] / self.inverse[slot, slot]
         self.variance = self.variance_without(slot)
-        _add_outer(self.weights, -self.weights[:, slot], row)
+        self.weights = _add_outer(self.weights, -self.weights[:, slot], row)
         self.inverse -= np.outer(self.inverse[slot], row)
 
     def put_in(self, slot: int, point: np.ndarray) -> None:
@@ -794,7 +789,7 @@ class _RunsInASample:
         direction = -solved
         direction[slot] = 1.0
         self.variance -= to_sample**2 / own
-        _add_outer(self.weights, to_sample, direction / own)
+        self.weights = _add_outer(self.weights, to_sample, direction / own)
         self.inverse += np.outer(direction, direction / own)
         self.runs[slot] = point
 
