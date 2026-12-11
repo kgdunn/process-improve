@@ -15,9 +15,11 @@ the page's own worker does: the tests' worker answers at once and says nothing, 
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from tests.web.e2e._page import UNDER_BAR, generate, reveal, settled
+from tests.web.e2e._page import UNDER_BAR, generate, reveal, saved_studies, settled
 
 WORD = '#panel-simulate .term[data-term="noise"]'
 TIP = ".term-tip:popover-open"
@@ -202,6 +204,8 @@ def test_while_python_starts_the_line_has_a_fact_under_it_and_the_two_are_part_o
     ready = page.evaluate(FACT)
     assert ready["shown"], "a reader in the middle of the fact still has it"
     assert ready["first"] == first["first"], "and nothing has moved yet"
+    settled(page)
+    assert page.evaluate(FACT)["shown"], "nor does what the page asks of Python as it is ready take it away"
     page.locator("#status").wait_for(state="hidden", timeout=15_000)
     after = page.evaluate(FACT)
     assert not after["shown"]
@@ -270,8 +274,10 @@ def test_only_the_line_is_read_out_when_it_changes(context, site):
 
 def test_a_start_that_was_over_at_once_leaves_no_fact(fresh_page):
     """The tests' worker answers at once and says nothing of the start: the line says Python is ready, and no more."""
+    assert fresh_page.evaluate(FACT)["line"].startswith("Ready")
+    fresh_page.evaluate("window.__pi.note('Installing plotly for the charts...')")
+    fresh_page.locator("#status").wait_for(state="visible")
     where = fresh_page.evaluate(FACT)
-    assert where["line"].startswith("Ready"), where["line"]
     assert not where["shown"]
     top, foot = where["box"]
     assert where["bar"][1] <= top, "the line hangs under the bar"
@@ -285,15 +291,92 @@ def test_python_that_cannot_start_has_the_room_for_its_error(context, site):
     assert page.evaluate(FACT)["shown"]
     page.evaluate("window.__pi.release('api_catalogue')")
     page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
-    assert not page.evaluate(FACT)["shown"], "the fact gives way to what went wrong"
+    failed = page.evaluate(FACT)
+    assert not failed["shown"], "the fact gives way to what went wrong"
+    assert failed["line"] == "Python could not start, as a test has it."
+    assert failed["bar"][0] <= failed["box"][0] <= failed["box"][1] <= failed["bar"][1] <= failed["first"]
 
 
-def test_a_line_that_stays_takes_the_place_of_the_fact(context, site):
-    """Python is ready and the fact still shows: a line that asks something of the reader has its room at once."""
+@pytest.mark.parametrize("state", ["busy", "todo"], ids=["an analysis", "a step for the reader"])
+def test_the_first_line_after_python_is_ready_takes_the_place_of_the_fact(context, site, state):
+    """An analysis that begins as Python is ready draws its charts where they stay: the fact does not wait under it."""
     page = starting(context, site)
     page.evaluate("window.__pi.release('api_catalogue')")
     page.wait_for_function("document.querySelector('#status .status__text').textContent.startsWith('Ready')")
     assert page.evaluate(FACT)["shown"]
-    page.evaluate("window.__pi.note('Type a result first.', 'todo')")
+    page.evaluate(f"window.__pi.note('Analyzing...', '{state}')")
     after = page.evaluate(FACT)
-    assert (after["shown"], after["line"]) == (False, "Type a result first.")
+    assert (after["shown"], after["line"]) == (False, "Analyzing...")
+    assert after["bar"][1] <= after["box"][0], "and the line hangs under the bar again"
+
+
+@pytest.mark.slow
+def test_a_line_of_the_pages_own_gives_way_to_the_start_again(blank_page):
+    """A reader at work while Python starts: what the page says of it fades, and the start has the line again.
+
+    The box, and the fact in it, never left: the page did not move up and down again.
+    """
+    page = blank_page
+    generate(page)
+    saved_studies(page, lambda studies: len(studies) == 1)
+    page.context.add_init_script("window.__pi.hold('api_catalogue');")
+    page.reload()
+    page.wait_for_function("window.__pi.count('api_catalogue') === 1")
+    page.evaluate("window.__pi.note('Installing process-improve...')")
+    page.click("#go-plan")
+    reveal(page, "#add-response")
+    page.click("#add-response")
+    name = page.locator("#responses tbody tr").last.locator("[name=label]")
+    name.fill("Cost")
+    name.press("Tab")
+    said = page.evaluate(FACT)
+    assert said["line"] == "Cost is on the run sheet now, in a column of its own."
+    assert said["shown"]
+
+    page.wait_for_function(
+        "document.querySelector('#status .status__text').textContent === 'Installing process-improve...'",
+        timeout=15_000,
+    )
+    again = page.evaluate(FACT)
+    assert again["shown"]
+    assert page.get_attribute("#status", "data-state") == "busy"
+    assert again["box"] == pytest.approx(said["box"], abs=0.5)
+
+
+@pytest.mark.parametrize("context_options", [PHONE], ids=["a phone"])
+def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
+    """The bar with a fact is tall, so it is not kept over a phone's page: it is in view again once the fact goes."""
+    page = starting(context, site)
+    page.evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 400)")
+    assert page.evaluate(FACT)["bar"][1] <= 0, "the bar and the fact are off the top"
+    page.evaluate("window.__pi.release('api_catalogue')")
+    page.evaluate("window.__pi.note('Analyzing...')")
+    page.wait_for_function("document.querySelector('#fact').hidden")
+    assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
+
+
+ROWS = """async () => { const {FACTS} = await import('./logic.js'); const at = document.querySelector('#fact-text');
+  const kept = at.getBoundingClientRect().height; at.style.minHeight = '0';
+  return FACTS.map((fact) => { at.textContent = fact.replace(/[\\[\\]]/g, '');
+    return [fact, at.getBoundingClientRect().height <= kept + 0.5]; }).filter(([, fits]) => !fits).map(([f]) => f); }"""
+
+
+@pytest.mark.parametrize(
+    "context_options",
+    [{"viewport": {"width": width, "height": 800}} for width in (320, 360, 700, 1440)],
+    ids=["320 px", "360 px", "700 px", "1440 px"],
+)
+def test_every_fact_fits_the_room_kept_for_it(context, site):
+    """A fact longer than its room would move the page as it is written: none is, down to a small phone."""
+    page = starting(context, site)
+    assert page.evaluate(ROWS) == []
+
+
+@pytest.mark.parametrize("context_options", [LAPTOP], ids=["a laptop"])
+def test_a_map_left_floating_near_the_bar_is_not_moved_for_the_fact(context, site):
+    """The fact is in the bar for a while only: a floating map kept just under the bar is where it was left."""
+    box = {"left": 200, "top": 62, "width": 400, "height": 320, "floating": True}
+    context.add_init_script(f"try {{ localStorage.setItem('factorial-map', '{json.dumps(box)}'); }} catch {{}}")
+    page = starting(context, site)
+    assert page.evaluate(FACT)["shown"]
+    assert page.evaluate("document.querySelector('#what-if-map').style.top") == "62px"

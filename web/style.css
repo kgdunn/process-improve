@@ -837,7 +837,8 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .badge[data-state="stale"] { border-color: var(--warn); color: var(--warn); }
 .badge[data-state="done"] { border-color: var(--ok); color: var(--ok); }
 /* The status line and the button that stops a long calculation hang under the bar, over the room the page leaves
-   there (--line-room). They are no part of the bar's height: neither the bar nor the page moves as they come and go. */
+   there (--line-room). They are no part of the bar's height: neither the bar nor the page moves as they come and go.
+   An error, and the line while Python starts, are the two that have room of their own (below). */
 .studybar__under {
   position: absolute; top: 100%; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 8px;
   padding-top: 6px;
@@ -859,6 +860,11 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
   display: block; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.8rem; font-weight: 600;
   color: var(--muted);
 }
+/* With the fact the bar is twice its height or more, too much to keep over a phone's page: while the fact shows,
+   the bar scrolls away with the page, and it stays in view again once the fact has gone. */
+.studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) { position: relative; }
+/* A browser with no :has() cannot give the fact its room, and the fact would lie on the page: it shows none. */
+@supports not selector(:has(*)) { .status__fact { display: none; } }
 /* Room for the fact from the first paint, before the page's script has written it: one row, two in a narrow window,
    three in the narrowest. The widths are where the longest fact wraps. */
 #fact-text { display: block; min-height: 1.4em; }

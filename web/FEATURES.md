@@ -992,7 +992,8 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own.
+    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
+    line while Python starts, which has something to read under it (below).
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -1019,10 +1020,12 @@ Also:
   the app works.
   - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
     the line says Python is ready, and goes with it, about six seconds later: the page then
-    moves up by the fact's height. A line that stays, such as an error, takes the fact's place.
-    A stage that a fact names is a link, as in any sentence. A screen reader says the line each
-    time it changes, and does not say the fact again with it. The browser keeps which fact is
-    next, and no more.
+    moves up by the fact's height. The first line after that one takes the fact's place sooner,
+    as does a line that stays, such as an error: an analysis that begins at once draws its
+    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
+    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+    screen reader says the line each time it changes, and does not say the fact again with it.
+    The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's

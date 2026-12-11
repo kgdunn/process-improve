@@ -506,7 +506,10 @@ const python = pythonLine({
   make: () => new Worker("worker.js", { type: "module" }),
   onStatus(status, state) {
     if (pythonFailure) return;
-    if (state === "busy" && !pythonReady) startTold = true;
+    if (!pythonReady) {
+      startNote = state === "busy" ? status : "";
+      startTold ||= state === "busy";
+    }
     setStatus(status, state);
     pythonSaid = statusTicket;
   },
@@ -603,14 +606,15 @@ let pythonSaid = 0;
  * something failed). The line hangs under the study's bar, over room the page leaves for it, so
  * nothing moves as it comes and goes. A success fades after five seconds; an error comes back at
  * once, and a busy spell once it has lasted long enough to be worth showing, so a quick analysis
- * does not flash a line.
+ * does not flash a line. Only while Python starts does the line have a fact under it (showFact), the two then
+ * part of the page: the first line after the start, and any line that stays, takes the fact's place.
  */
 function setStatus(text, state = "ok") {
   statusTicket += 1;
   const box = $("#status");
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
-  if (state === "error" || state === "todo") endFact(); // a line that stays has the fact's room
+  if (pythonReady || state === "error" || state === "todo") endFact();
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;
@@ -636,12 +640,19 @@ function clearStatus() {
   clearTimeout(statusTimer);
   const box = $("#status");
   box.querySelector(".status__text").textContent = "";
-  hideStatus();
   box.dataset.state = "ok";
+  hideStatus();
 }
 
-/** The status line goes. Once Python has started, the fact under it goes with it, for good. */
+/**
+ * The status line goes. While Python is still starting, the line says how far the start has got again, so the
+ * fact under it never leaves and comes back. Once Python has started, the fact goes with the line, for good.
+ */
 function hideStatus() {
+  if (startNote && !pythonReady && !pythonFailure) {
+    setStatus(startNote, "busy");
+    return;
+  }
   $("#status").hidden = true;
   if (pythonReady) endFact();
 }
@@ -650,6 +661,8 @@ function hideStatus() {
 const FACT_KEY = "factorial-facts";
 /** Whether the worker has said how far the start has got: a start it says nothing of was over at once. */
 let startTold = false;
+/** What the worker last said of the start, while Python is still starting: "" before it says so, and after. */
+let startNote = "";
 
 /**
  * Write the fact a reader has under the status line while Python starts: what they can do in Factorial, the next
@@ -669,12 +682,16 @@ function showFact() {
 
 /** The fact goes, and its room goes back to the page, which moves up. */
 function endFact() {
-  $("#fact").hidden = true;
+  const fact = $("#fact");
+  // A stage's link pressed in the fact has the keyboard: the bar's button of the stage now shown takes it.
+  if (fact.contains(document.activeElement)) $('#studybar [role="tab"][aria-selected="true"]').focus();
+  fact.hidden = true;
 }
 
 /**
  * Python has started. The fact stays while the status line says so, five seconds, so that a start which ends as
- * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus). It goes
+ * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus), or as
+ * the next line comes (setStatus): an analysis that begins at once has its charts where they will stay. It goes
  * at once where no line shows, and after a start the worker said nothing of: that one was over as it began, and
  * left nothing to wait for.
  */
@@ -7845,7 +7862,9 @@ const mapHome = $("#what-if-map").parentElement;
 
 /** The room the floating map has: the window, under the study's bar, which it never covers. */
 function mapRoom() {
-  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom));
+  // The fact a start has under the status line is in the bar for a while only: the room is the one the map keeps.
+  const fact = $("#fact").getClientRects().length ? $(".studybar__under").offsetHeight : 0;
+  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - fact));
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
