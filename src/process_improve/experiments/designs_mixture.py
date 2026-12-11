@@ -336,11 +336,33 @@ def simplex_centroid_design(
     return blends, {"method": "simplex_centroid", "model_type": model}
 
 
+def _checked_face_dimension(face_dimension: object, n_components: int) -> int:
+    """Return *face_dimension* as an int, or raise if it is not a whole number from 0 to ``n_components - 1``.
+
+    Raises
+    ------
+    ValueError
+        If *face_dimension* is a bool, not a whole number, or outside that range.
+    """
+    try:
+        whole = int(face_dimension)  # type: ignore[call-overload]
+        fits = not isinstance(face_dimension, (bool, np.bool_)) and whole == face_dimension
+    except (TypeError, ValueError, OverflowError):
+        fits = False
+    if not fits or not 0 <= whole < n_components:
+        raise ValueError(
+            f"face_dimension={face_dimension!r} is the largest dimension of the faces whose centroids the design "
+            f"takes: a whole number from 0 (the vertices alone) to {n_components - 1}, the dimension of a region "
+            f"of {n_components} components."
+        )
+    return whole
+
+
 def extreme_vertices_design(
     factors: list[Factor],
     constraints: list[Constraint] | None = None,
     model_type: str = "interactions",
-    degree: int | None = None,
+    face_dimension: int | None = None,
 ) -> tuple[np.ndarray, dict]:
     """McLean and Anderson's (1966) extreme-vertices design: the vertices, the facet centroids and the centroid.
 
@@ -351,10 +373,12 @@ def extreme_vertices_design(
     without a budget takes the edge midpoints in place of the facet centroids, the blends a
     quadratic Scheffé model's ``x_i x_j`` terms need.
 
-    With *degree*, the design is the extreme-vertices design of that degree: the vertices and
-    the centroids of every face of dimension 1 to *degree* (edges, 2-faces, ...), each the
-    average of the face's vertices (Piepel 1988). Degree ``q - 1`` adds the overall centroid,
-    the centroid of the whole region.
+    With *face_dimension*, the design takes the vertices and the centroids of every face of
+    dimension 1 to *face_dimension* (edges, 2-faces, ...), each the average of the face's
+    vertices (Piepel 1988). ``face_dimension=q - 1`` adds the overall centroid, the centroid of
+    the whole region. Commercial software calls this design's ``face_dimension + 1`` its
+    degree: its degree 1 is the vertices alone, and degree 2 adds the edge centroids. Piepel's
+    programs number the faces as here, and add the overall centroid at every dimension.
 
     Parameters
     ----------
@@ -366,7 +390,7 @@ def extreme_vertices_design(
         and is refused.
     model_type : str
         The Scheffé model the design is checked against.
-    degree : int or None
+    face_dimension : int or None
         The largest dimension of the faces whose centroids the design takes, from 0 (the vertices
         alone) to ``q - 1``. ``None`` takes McLean and Anderson's facet centroids and centroid.
 
@@ -375,14 +399,16 @@ def extreme_vertices_design(
     tuple[np.ndarray, dict]
         The blends, in proportions, the vertices first, then the facet centroids, then the overall
         centroid, and metadata (``method``, ``model_type``, ``n_vertices``, ``n_facets``). With
-        *degree*, the vertices, then the face centroids by dimension, and ``n_faces``, the number of
-        faces of each dimension from 1 to *degree*, in place of ``n_facets``.
+        *face_dimension*, the vertices, then the face centroids by dimension, and
+        ``n_faces_by_dimension``, the number of faces of each dimension from 1 to *face_dimension*,
+        in place of ``n_facets``.
 
     Raises
     ------
     ValueError
         If the region is empty or one blend, has too many vertices to list, is in pieces, or its blends cannot
-        estimate the model, or *degree* is not a whole number from 0 to ``q - 1``.
+        estimate the model; if *face_dimension* is not a whole number from 0 to ``q - 1``, or its
+        faces and the vertices are more than ``2 ** settings.max_factors_combinatorial``.
 
     References
     ----------
@@ -392,6 +418,7 @@ def extreme_vertices_design(
     Piepel, G. F. (1988), "Programs for generating extreme vertices and centroids of linearly
     constrained experimental regions", Journal of Quality Technology 20(2), 125-139.
     """
+    from process_improve.config import settings  # noqa: PLC0415
     from process_improve.experiments._count_rules import count_rules, without_count_rules  # noqa: PLC0415
     from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
         TooManyVertices,
@@ -406,12 +433,8 @@ def extreme_vertices_design(
         raise ValueError("An extreme-vertices design needs every factor to be a mixture component (type='mixture').")
     if len(factors) < 2:
         raise ValueError("An extreme-vertices design needs at least 2 components.")
-    if degree is not None and (isinstance(degree, bool) or int(degree) != degree or not 0 <= degree < len(factors)):
-        raise ValueError(
-            f"degree={degree!r} is the largest dimension of the faces whose centroids the design takes: a whole "
-            f"number from 0 (the vertices alone) to {len(factors) - 1}, the dimension of a region of "
-            f"{len(factors)} components."
-        )
+    if face_dimension is not None:
+        face_dimension = _checked_face_dimension(face_dimension, len(factors))
     if count_rules(constraints, factors) or any(f.min_when_used is not None for f in factors):
         raise ValueError(
             "A count_nonzero limit or a min_when_used makes a region in pieces, with no single set of vertices: "
@@ -434,15 +457,17 @@ def extreme_vertices_design(
         )
     q = len(factors)
     active = np.abs(vertices @ a_mat.T - b_vec) <= 1e-9
-    if degree is not None:
-        by_dimension = _centroids_by_dimension(vertices, active, a_mat, int(degree))
+    if face_dimension is not None:
+        most = 2**settings.max_factors_combinatorial
+        by_dimension = _centroids_by_dimension(vertices, active, a_mat, face_dimension, most)
         blends = _unique_rows(np.vstack([vertices, *by_dimension]))
+        design = f"An extreme-vertices design of face_dimension={face_dimension}"
         return blends, {
-            "method": "extreme_vertices_degree",
-            "degree": int(degree),
-            "model_type": refuse_model_the_blends_cannot_fit(blends, model_type, "An extreme-vertices design"),
+            "method": "extreme_vertices_face_centroids_by_dimension",
+            "face_dimension": face_dimension,
+            "model_type": refuse_model_the_blends_cannot_fit(blends, model_type, design),
             "n_vertices": len(vertices),
-            "n_faces": [len(centroids) for centroids in by_dimension],
+            "n_faces_by_dimension": [len(centroids) for centroids in by_dimension],
             "constraints": [c.expression for c in constraints or []],
             "constraints_enforced": True,
         }

@@ -445,9 +445,9 @@ def _plane_centroids(vertices: np.ndarray, active: np.ndarray, a_mat: np.ndarray
 
 
 def _centroids_by_dimension(
-    vertices: np.ndarray, active: np.ndarray, a_mat: np.ndarray, degree: int
+    vertices: np.ndarray, active: np.ndarray, a_mat: np.ndarray, face_dimension: int, most: int
 ) -> list[np.ndarray]:
-    """Centroids of the region's faces of dimension 1 to *degree*: one array for each dimension, edges first.
+    """Centroids of the region's faces of dimension 1 to *face_dimension*: one array for each dimension, edges first.
 
     A face's centroid is the average of its vertices. The faces of one dimension more are
     found from those of each dimension: a face and a vertex next to it, not on it, lie on
@@ -455,12 +455,18 @@ def _centroids_by_dimension(
     both is active. Every face of dimension ``k + 1`` holds a face of dimension ``k`` and a
     vertex next to it, so all are found. *active* says which rows of *a_mat* each vertex
     meets with equality.
+
+    Raises
+    ------
+    ValueError
+        If the vertices and the faces found pass *most* blends: the faces of a region of ``q``
+        components can number near ``2 ** q``.
     """
     q = a_mat.shape[1]
     adjacent = _adjacency(active, a_mat)
     faces = np.eye(len(vertices), dtype=bool)  # each vertex alone, a face of dimension 0
-    centroids = []
-    for dimension in range(1, degree + 1):
+    centroids: list[np.ndarray] = []
+    for dimension in range(1, face_dimension + 1):
         seen, larger = set(), []
         for face in faces:
             for vertex in np.flatnonzero(adjacent[face].any(axis=0) & ~face):
@@ -471,6 +477,12 @@ def _centroids_by_dimension(
                 # The constraints active on all of a face's vertices give its dimension.
                 if _face_rank(a_mat, active[members].all(axis=0)) == q - dimension:
                     larger.append(members)
+                    if len(vertices) + sum(map(len, centroids)) + len(larger) > most:
+                        raise ValueError(
+                            f"The region has more than {most} vertices and faces of dimension 1 to "
+                            f"{face_dimension}, too many blends for one design. Use a smaller face_dimension, or "
+                            "design_type='mixture' with a budget."
+                        )
         faces = np.array(larger, dtype=bool).reshape(-1, len(vertices))
         centroids.append(np.array([vertices[face].mean(axis=0) for face in faces]).reshape(-1, q))
     return centroids

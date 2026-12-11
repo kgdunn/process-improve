@@ -266,14 +266,16 @@ class GenerateDesignInput(BaseModel):
             "included: 2, or a multiple of 4 up to 200. Default: the most groups the run count allows."
         ),
     )
-    degree: int | None = Field(
+    face_dimension: int | None = Field(
         None,
         ge=0,
+        strict=True,  # a JSON true would otherwise pass as 1
         description=(
             "For design_type 'extreme_vertices' only: the largest dimension of the faces of the region whose "
             "centroids the design takes (1: the edge midpoints, 2: also the centroids of the 2-dimensional faces, "
             "...), from 0 (the vertices alone) to the number of components less one, which adds the overall "
-            "centroid. Default: McLean and Anderson's design, the vertices, the facet centroids and the centroid."
+            "centroid. Commercial software calls face_dimension + 1 the design's degree. Default: McLean and "
+            "Anderson's design, the vertices, the facet centroids and the centroid."
         ),
     )
     random_state: int = Field(
@@ -290,6 +292,9 @@ class GenerateDesignInput(BaseModel):
             raise ValueError(msg)
         if self.min_d_efficiency is not None and self.design_type != "alias_optimal":
             msg = f"min_d_efficiency needs design_type='alias_optimal'; got design_type={self.design_type!r}."
+            raise ValueError(msg)
+        if self.face_dimension is not None and self.design_type != "extreme_vertices":
+            msg = f"face_dimension needs design_type='extreme_vertices'; got design_type={self.design_type!r}."
             raise ValueError(msg)
         return self
 
@@ -396,7 +401,7 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             min_d_efficiency=0.9 if spec.min_d_efficiency is None else spec.min_d_efficiency,
             theta=spec.theta,
             n_groups=spec.n_groups,
-            degree=spec.degree,
+            face_dimension=spec.face_dimension,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")

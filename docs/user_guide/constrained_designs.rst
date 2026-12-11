@@ -971,18 +971,19 @@ centroids and the centroid:
    flares = generate_design(flare, design_type="extreme_vertices")
    print(flares.n_runs, flares.metadata["n_vertices"], flares.metadata["n_facets"])  # 15 8 6
 
-``degree=d`` gives the extreme-vertices design of that degree (Piepel 1988): the vertices
-and the centroid of every face of dimension 1 to ``d``, each the average of the face's
-vertices. Degree 1 adds the edge midpoints, which a quadratic Scheffé model's
-``x_i x_j`` terms need, and degree ``q - 1`` the overall centroid. On the whole simplex a
-face of dimension ``d`` holds ``d + 1`` components, so degree ``q - 1`` is the
-simplex-centroid design. The flare is a hexahedron: 8 vertices, 12 edges and 6 facets.
+``face_dimension=d`` gives the vertices and the centroid of every face of dimension 1 to
+``d``, each the average of the face's vertices (Piepel 1988). Dimension 1 adds the edge
+midpoints, which a quadratic Scheffé model's ``x_i x_j`` terms need, and dimension
+``q - 1`` the overall centroid. Commercial software calls ``d + 1`` the design's degree: its
+degree 2 is the vertices and the edge midpoints. On the whole simplex a face of dimension
+``d`` holds ``d + 1`` components, so dimension ``q - 1`` is the simplex-centroid design.
+The flare is a hexahedron: 8 vertices, 12 edges and 6 facets.
 
 .. code-block:: python
 
-   for degree in (1, 2, 3):
-       flares = generate_design(flare, design_type="extreme_vertices", degree=degree)
-       print(degree, flares.n_runs, flares.metadata["n_faces"])
+   for face_dimension in (1, 2, 3):
+       flares = generate_design(flare, design_type="extreme_vertices", face_dimension=face_dimension)
+       print(face_dimension, flares.n_runs, flares.metadata["n_faces_by_dimension"])
    # 1 20 [12]
    # 2 26 [12, 6]
    # 3 27 [12, 6, 1]

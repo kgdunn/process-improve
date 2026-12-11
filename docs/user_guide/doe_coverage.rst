@@ -104,8 +104,9 @@ with one ``generate_design`` call.
      - ``"simplex_centroid"``, ``"extreme_vertices"``
      - The ``2^q - 1`` equal blends, in L-pseudocomponents under lower bounds; the
        flare design of Box and Draper (2007), Table 17.3: eight vertices, six facet
-       centroids and the centroid; the design of each ``degree``, its face counts
-       checked against every set of active constraints
+       centroids and the centroid; the design of each ``face_dimension``, its face
+       counts checked against every set of active constraints, and Gorman's region of
+       Exercise 17.3
      - ``tests/test_mixture_centroid_designs.py``
    * - D-, I-, A- and E-optimal
      - ``"d_optimal"``, ``"i_optimal"``, ``"a_optimal"``, ``"e_optimal"``
