@@ -1006,8 +1006,10 @@ response of zero, which is rarely the question. So for a Scheffé model the ANOV
 the linear blending terms jointly (do the components blend differently at all?) and
 each non-linear blending term, such as ``polymer:solvent``, on its own. Effects are
 reported in the Cox direction: the change in the fitted response as a component rises
-over the design's range and the others make room in proportion. Lenth's method is not
-applied. :ref:`reading-a-blend` draws the fitted model.
+over the design's range and the others make room in proportion.
+``effect_direction="piepel"`` counts those proportions from the lower bounds
+(:ref:`screening the components of a mixture <mixture-screening-effects>`). Lenth's
+method is not applied. :ref:`reading-a-blend` draws the fitted model.
 
 ``evaluate_design`` defaults to the Scheffé quadratic model for a mixture
 design and samples its constrained simplex. ``optimize_responses`` with the mixture

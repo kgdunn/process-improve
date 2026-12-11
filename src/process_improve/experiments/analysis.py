@@ -57,6 +57,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.lenth import _run_lenth_method
 from process_improve.experiments._analyses.mixture import (
     BLEND_SUM_TOLERANCE,
+    EFFECT_DIRECTIONS,
     _mixture_components,
     run_mixture_anova,
     run_mixture_effects,
@@ -845,6 +846,8 @@ class _Fit:
     alpha: float
     whole_plot: str | tuple[str, ...] = WHOLE_PLOT_COL
     df_method: str = "satterthwaite"
+    #: The direction a mixture component's effect is read along: Cox's or Piepel's.
+    effect_direction: str = "cox"
     coding: str | Mapping[str, Mapping[str, float]] = "actual"
     _coded: tuple[RegressionResultsWrapper, dict[str, Any]] | None = None
     _coefficient_fit: RegressionResultsWrapper | None = None
@@ -1084,7 +1087,9 @@ def _mixture_handlers(fit: _Fit) -> dict[str, Callable[[], dict[str, Any]]]:
     return {
         "anova": lambda: _noted(run_mixture_anova(fit.ols, fit.factor_cols), _no_intercept_note(fit.ols)),
         "significance": lambda: run_mixture_significance(fit.ols, fit.factor_cols, fit.alpha),
-        "effects": lambda: run_mixture_effects(with_prior_sigma(fit.ols, fit.sigma), fit.factor_cols),
+        "effects": lambda: run_mixture_effects(
+            with_prior_sigma(fit.ols, fit.sigma), fit.factor_cols, fit.effect_direction
+        ),
         "lenth_method": run_mixture_lenth,
     }
 
@@ -1259,6 +1264,7 @@ def analyze_experiment(  # noqa: PLR0913
     p_enter: float | None = None,
     p_leave: float | None = None,
     weights: str | None = None,
+    effect_direction: str = "cox",
 ) -> dict[str, Any]:
     """Fit models, run ANOVA, compute effects, diagnose residuals.
 
@@ -1598,6 +1604,16 @@ def analyze_experiment(  # noqa: PLR0913
         ``"prediction"`` and ``"confirmation_test"`` use the weighted fit; the other analyses,
         and ``transform="box_cox"``, raise ``ValueError`` with weights. None (the default) fits
         by ordinary least squares.
+    effect_direction : {"cox", "piepel"}
+        For the ``"effects"`` of a mixture model: the line each component moves along through
+        the reference blend, the centroid of the design's distinct blends. Along ``"cox"``
+        (default; Cox 1971) the other components keep their proportions to each other. Along
+        ``"piepel"`` (Piepel 1982) they keep the proportions of what each holds above its lower
+        bound, the least of it in the design: Cox's direction in the L-pseudocomponents. With
+        no lower bounds the two are the same. With lower bounds alone, Piepel's line covers a
+        component's whole range, where Cox's leaves the region part of the way; the result's
+        ``effect_range`` gives the span each effect is over, and ``effect_direction`` the
+        direction. Other models take no direction, and the option does nothing for them.
 
     Returns
     -------
@@ -1723,7 +1739,7 @@ def analyze_experiment(  # noqa: PLR0913
         available = sorted(_ANALYSIS_REGISTRY.keys())
         raise ValueError(f"Unknown analysis_type(s): {unknown}. Available: {available}")
     glm = {"family": family, "link": link, "trials": trials, "dispersion": dispersion, "information": information}
-    _check_options(df_method, sigma, significance_level)
+    _check_options(df_method, sigma, significance_level, effect_direction)
     whole_plot_cols, trials_col, weights_col = _side_columns(df, whole_plot, types, transform, glm, weights)
 
     _NON_FACTOR_COLS = {
@@ -1819,6 +1835,7 @@ def analyze_experiment(  # noqa: PLR0913
         alpha=significance_level,
         whole_plot=whole_plot_cols if len(whole_plot_cols) > 1 else whole_plot_cols[0],
         df_method=df_method,
+        effect_direction=effect_direction,
         coding=coding,
         glm=glm,
         searched_model=searched_model,
@@ -1888,9 +1905,13 @@ def _with_model_note(summary: dict[str, Any], model_note: str | None) -> dict[st
     return summary | ({"model_note": " ".join(notes)} if notes else {})
 
 
-def _check_options(df_method: str, sigma: float | None, significance_level: float) -> None:
-    """Raise ``ValueError`` for a split-plot df method not offered, a bad sigma, or a level not between 0 and 1."""
+def _check_options(df_method: str, sigma: float | None, significance_level: float, effect_direction: str) -> None:
+    """Raise ``ValueError`` for a df method or an effect direction not offered, a bad sigma or a bad level."""
     check_alpha(significance_level)
+    if effect_direction not in EFFECT_DIRECTIONS:
+        raise ValueError(
+            f"effect_direction must be one of {', '.join(map(repr, EFFECT_DIRECTIONS))}; got {effect_direction!r}."
+        )
     if df_method not in DF_METHODS:
         raise ValueError(f"df_method must be one of {', '.join(map(repr, DF_METHODS))}; got {df_method!r}.")
     if sigma is not None and not (
