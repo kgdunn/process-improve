@@ -158,7 +158,9 @@ matters.
 ## Optimization
 
 `optimize_responses` combines several responses via desirability, letting each
-one be maximized, minimized or driven to a target with its own weight.
+one be maximized, minimized or driven to a target with its own weight. A goal
+with `"shape": "smooth"` never scores 0, so use it when the limits may not all
+be met and the user wants the closest compromise, with a score for it.
 
 Three cautions worth passing to the user every time:
 

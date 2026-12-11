@@ -7,6 +7,7 @@ from ``playwright install chromium``, or from ``PI_CHROMIUM``, the path of anoth
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import http.server
@@ -189,16 +190,19 @@ def close(context: Any) -> None:  # noqa: ANN401 - a Playwright BrowserContext
 
     A route that fetches the answer it gives the page can still be waiting for it when the test ends. Closed under
     it, that fetch fails, and Playwright raises the failure from the next call made: the setup of the test that
-    follows, which did nothing wrong. So the routes let go, and the context closes, even when a page that crashed or
-    hangs cannot leave.
+    follows, which did nothing wrong, or the call here that lets the routes go, which drops it. So the routes let go,
+    and the context closes, even when a page that crashed or hangs cannot leave.
     """
+    from playwright.sync_api import Error
+
     try:
         for page in context.pages:
             page.goto("about:blank", timeout=5_000)
     finally:
         try:
             for routed in (*context.pages, context):
-                routed.unroute_all(behavior="ignoreErrors")
+                with contextlib.suppress(Error):  # a held fetch reset under the route: no test's failure
+                    routed.unroute_all(behavior="ignoreErrors")
         finally:
             context.close()
 

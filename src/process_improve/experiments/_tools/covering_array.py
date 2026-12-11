@@ -20,6 +20,10 @@ MAX_TOOL_COMBINATIONS = 5000
 #: slows with each one, and 100 of them keep it near the time above.
 MAX_TOOL_DISALLOWED = 100
 
+#: The highest strength of a set of factors in ``higher_strength``: counting a set's combinations takes a pass over
+#: its subsets, and 4 of 30 factors is 27,405 of them.
+MAX_TOOL_HIGHER_STRENGTH = 4
+
 #: A factor's level, as JSON gives it.
 Level = StrictBool | StrictInt | FiniteFloat | str
 #: A disallowed combination: a mapping from factor to level, or a rule that holds for the runs that cannot be made.
@@ -29,6 +33,17 @@ Disallowed = dict[str, Level] | Annotated[str, Field(max_length=500)]
 def combination_count(sizes: list[int], strength: int) -> int:
     """Return the number of combinations of the levels of any ``strength`` factors with these numbers of levels."""
     return sum(math.prod(subset) for subset in itertools.combinations(sizes, strength))
+
+
+class HigherStrength(BaseModel):
+    """A set of factors with the strength it needs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    factors: list[str] = Field(..., min_length=2, max_length=30, description="The names of the factors in the set.")
+    strength: StrictInt = Field(
+        ..., description="Every combination of the levels of this many factors of the set is in a run."
+    )
 
 
 class CoveringArrayInput(BaseModel):
@@ -74,6 +89,14 @@ class CoveringArrayInput(BaseModel):
         "every time it is run, or when a run is lost.",
     )
     random_state: int = Field(42, description="Seed of the search. The same seed gives the same runs.")
+    higher_strength: list[HigherStrength] | None = Field(
+        None,
+        max_length=10,
+        description="Sets of factors that need a higher strength than the others: "
+        "[{'factors': ['system', 'browser', 'database'], 'strength': 3}] holds every combination of the levels of "
+        "those three factors, and every combination of `strength` of all the factors. Each strength is above "
+        "`strength` and at most 4 and the number of factors in its set.",
+    )
 
 
 @tool_spec(
@@ -100,6 +123,9 @@ class CoveringArrayInput(BaseModel):
     # "A failure shows only some of the time: test each pair twice"
         -> ``covering_array(..., times=2)``
 
+    # "Every pair, and every combination of the system, browser and database together"
+        -> ``covering_array(..., higher_strength=[{"factors": ["system", "browser", "database"], "strength": 3}])``
+
     # "We already ran these six configurations: what more is needed?"
         -> ``covering_array(..., existing_runs=[{"browser": "chrome", "system": "linux", "locale": "en"}, ...])``
     """,
@@ -110,10 +136,19 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
     try:
         from process_improve.experiments.covering_arrays import _coded, covering_array  # noqa: PLC0415
 
-        n_combinations = combination_count([len(column) for column in spec.levels.values()], spec.strength)
+        sizes = {name: len(column) for name, column in spec.levels.items()}
+        n_combinations = combination_count(list(sizes.values()), spec.strength)
+        higher_strength = [(entry.factors, entry.strength) for entry in spec.higher_strength or []]
+        for factors, higher in higher_strength:
+            if not spec.strength < higher <= min(MAX_TOOL_HIGHER_STRENGTH, len(factors)):
+                return {
+                    "error": f"The strength of {factors} must be above {spec.strength} and at most "
+                    f"{min(MAX_TOOL_HIGHER_STRENGTH, len(factors))}. Got {higher}."
+                }
+            n_combinations += combination_count([sizes.get(name, 0) for name in factors], higher)
         if n_combinations > MAX_TOOL_COMBINATIONS:
             return {
-                "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to cover; the tool "
+                "error": f"There are {n_combinations:,} combinations of levels to cover; the tool "
                 f"covers at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
             }
         values: list[list[Hashable]] = [list(column) for column in spec.levels.values()]
@@ -130,6 +165,7 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
             existing_runs=pd.DataFrame(spec.existing_runs, dtype=object) if spec.existing_runs else None,
             times=spec.times,
             random_state=spec.random_state,
+            higher_strength=higher_strength,
         )
         return clean(
             {

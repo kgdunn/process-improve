@@ -373,7 +373,7 @@ def test_a_code_is_mailed_to_the_address_alone_in_fixed_words(server, outbox):
     assert mail["To"] == READER
     assert mail["Subject"] == f"{code} is your code for Second opinion"
     assert mail["Auto-Submitted"] == "auto-generated"
-    expected = relay.CODE_EMAIL.format(page="https://factori.al/review/", code=code, minutes=10)
+    expected = relay.CODE_EMAIL.format(page="https://factori.al/second-opinion/", code=code, minutes=10)
     assert mail.get_content() == expected, "the email holds the code, and nothing a request wrote"
 
 

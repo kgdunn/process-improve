@@ -201,6 +201,10 @@
       function concave (easier to satisfy), s > 1 makes it convex (harder to
       satisfy), s = 1 is linear. Optimization is typically done via numerical
       search (Nelder-Mead or grid search) on the fitted response surfaces.
+      Harrington's (1965) curves are a smooth alternative: exp(-exp(-(b0 + b1 y)))
+      to maximize or minimize and exp(-|z|^n) to a target. They have no corner
+      and never reach 0, so a response that misses a specification limit, where
+      d = exp(-1), lowers D without setting it to 0.
   related_to: [ccd, box_behnken]
 
 - id: split_plot

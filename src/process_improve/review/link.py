@@ -138,7 +138,7 @@ def asked_of(
     """Return what the app is asked to make of the runs a link opens, the result of each, and what the link says.
 
     ``rows`` and ``response`` are what :func:`runs_to_open` gave. The app's own code makes the design: from a
-    checkout here (:func:`link`), and in a browser's tab where the page has it (``web/review/bootstrap.py``).
+    checkout here (:func:`link`), and in a browser's tab where the page has it (``web/second-opinion/bootstrap.py``).
     """
     named = response or next((r["name"] for r in review["reading"]["responses"]), "response")
     asked = given_design(rows, response, review["reading"]["factors"], named)
