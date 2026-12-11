@@ -3858,6 +3858,8 @@ def _fit_check(experiment: dict, check: dict, printed: Any, fits: _Fits) -> tupl
     found = math.exp(found) if check.get("exp") else found  # a model of ln(s²) read back as a variance
     found = 10.0**found if check.get("exp10") else found  # a fit to common logs read back, as antilogs print it
     found = found / math.log(10) if check.get("log10") else found  # a natural log printed as a common one
+    if check.get("plus_mean"):  # a residual printed about the mean of all the results, not about zero
+        found += float(np.nanmean(out["y"].to_numpy(dtype=float)))
     if check.get("back_transform") == "freeman_tukey_sqrt":  # t = [√y + √(y + 1)]/2 read back as y
         found = (found - 1 / (4 * found)) ** 2
     expression, of_rounded = bool(check.get("expression")), check.get("of_rounded", 1)

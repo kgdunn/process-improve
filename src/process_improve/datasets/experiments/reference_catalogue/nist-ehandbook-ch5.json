@@ -31724,8 +31724,9 @@
       "quote": "k = 1 factor (X1)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "1"
      }
     },
     {
@@ -31924,8 +31925,9 @@
       "quote": "k = 2 factors (1 primary factor X1 and 1 blocking factor X2)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "2"
      }
     }
    ]
@@ -32021,8 +32023,8 @@
       "quote": "3-by-3 Latin Square | 3 | 9"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -32036,8 +32038,9 @@
       "quote": "k = 3 factors (2 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "3"
      }
     },
     {
@@ -32212,8 +32215,8 @@
       "quote": "4-by-4 Latin Square | 3 | 16"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -32227,8 +32230,9 @@
       "quote": "k = 3 factors (2 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "3"
      }
     },
     {
@@ -32427,8 +32431,8 @@
       "quote": "5-by-5 Latin Square | 3 | 25"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -32442,8 +32446,9 @@
       "quote": "k = 3 factors (2 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "3"
      }
     },
     {
@@ -32620,8 +32625,8 @@
       "quote": "3-by-3 Graeco-Latin Square | 4 | 9"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -32635,8 +32640,9 @@
       "quote": "k = 4 factors (3 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "4"
      }
     },
     {
@@ -32838,8 +32844,8 @@
       "quote": "4-by-4 Graeco-Latin Square | 4 | 16"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -32853,8 +32859,9 @@
       "quote": "k = 4 factors (3 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "4"
      }
     },
     {
@@ -33073,8 +33080,8 @@
       "quote": "5-by-5 Graeco-Latin Square | 4 | 25"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -33088,8 +33095,9 @@
       "quote": "k = 4 factors (3 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "4"
      }
     },
     {
@@ -33308,8 +33316,8 @@
       "quote": "4-by-4 Hyper-Graeco-Latin Square | 5 | 16"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -33323,8 +33331,9 @@
       "quote": "k = 5 factors (4 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "5"
      }
     },
     {
@@ -33562,8 +33571,8 @@
       "quote": "5-by-5 Hyper-Graeco-Latin Square | 5 | 25"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors"
      }
     },
     {
@@ -33577,8 +33586,9 @@
       "quote": "k = 5 factors (4 blocking factors and 1 primary factor)"
      },
      "check": {
-      "manual": "the number of factor columns of the printed design, which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_factors",
+      "printed": "5"
      }
     },
     {
@@ -37727,8 +37737,9 @@
       "quote": "L9 - A 3^(4-2) Fractional Factorial Design, 4 Factors at Three Levels (9 runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 3 levels (4), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_three_level",
+      "printed": "4"
      }
     }
    ]
@@ -37899,8 +37910,9 @@
       "quote": "L18 - A 2 x 3^(7-5) Fractional Factorial (Mixed-Level) Design, 1 Factor at Two Levels and Seven Factors at 3 Levels (18 Runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 2 levels (1), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_two_level",
+      "printed": "1"
      }
     },
     {
@@ -37977,8 +37989,9 @@
       "quote": "L18 - A 2 x 3^(7-5) Fractional Factorial (Mixed-Level) Design, 1 Factor at Two Levels and Seven Factors at 3 Levels (18 Runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 3 levels (7), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_three_level",
+      "printed": "7"
      }
     }
    ]
@@ -38287,8 +38300,9 @@
       "quote": "L27 - A 3^(13-10) Fractional Factorial Design, Thirteen Factors at Three Levels (27 Runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 3 levels (13), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_three_level",
+      "printed": "13"
      }
     }
    ]
@@ -38682,8 +38696,9 @@
       "quote": "L36 - A Fractional Factorial (Mixed-Level) Design, Eleven Factors at Two Levels and Twelve Factors at 3 Levels (36 Runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 2 levels (11), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_two_level",
+      "printed": "11"
      }
     },
     {
@@ -38795,8 +38810,9 @@
       "quote": "L36 - A Fractional Factorial (Mixed-Level) Design, Eleven Factors at Two Levels and Twelve Factors at 3 Levels (36 Runs)"
      },
      "check": {
-      "manual": "the number of the table's factor columns at 3 levels (12), which no check kind counts",
-      "cause": "check_gap"
+      "kind": "design_structure",
+      "key": "n_three_level",
+      "printed": "12"
      }
     }
    ]

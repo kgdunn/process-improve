@@ -2587,6 +2587,16 @@ def test_a_prediction_can_be_read_back_from_a_transformed_scale():
     assert (t - 1 / (4 * t)) ** 2 == pytest.approx(y, rel=1e-3)
 
 
+def test_a_residual_can_be_read_about_the_mean_of_all_the_results():
+    """Groups 1, 3 and 5, 11: run 2's residual is 3 - 2 = 1; with the mean of all four results, 5, added it reads 6."""
+    entry = _oneway({"a": [1.0, 3.0], "b": [5.0, 11.0]})
+    check = {"kind": "residual", "model": "g", "run": 2}
+    printed = {"what": "observation", "value": "6", "where": {}}
+    fits = reference_catalogue._Fits()
+    assert reference_catalogue._reproduce(entry, printed, check, fits) == ("1", False)
+    assert reference_catalogue._reproduce(entry, printed, {**check, "plus_mean": True}, fits) == ("6", True)
+
+
 def test_an_analysis_of_variance_about_zero_is_read_uncorrected_for_the_mean():
     """Readings 1, 3, 2, 6 on A + B: Σy² = 50 is nȳ² = 36 and 14 about the mean; Σŷ² = 49 on the model's rank of 3."""
     entry = _factorial(2, [1.0, 3.0, 2.0, 6.0])
