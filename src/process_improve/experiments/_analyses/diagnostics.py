@@ -97,6 +97,25 @@ def _in_run_order(
     return check, note if dependent else None
 
 
+def _run_labels(index: pd.Index) -> tuple[list[Any], str | None]:
+    """Return each run's row label in the data, and a note when a label names more than one run.
+
+    The data's own labels, not positions among the fitted runs, so that a run left out (a missing
+    response) does not shift the runs after it. A label that JSON cannot write (a ``Timestamp`` of
+    a ``DatetimeIndex``, a tuple of a ``MultiIndex``) is given as its text, so that the results
+    pass to a tool and can be stored.
+    """
+    labels = [
+        label if label is None or isinstance(label, str | int | float) else str(label) for label in index.tolist()
+    ]
+    if len(set(labels)) == len(labels):
+        return labels, None
+    return labels, (
+        "The data's index repeats a row label, so a run label in run_labels can name more than one run: give the "
+        "data one label per run, for example with data.reset_index(drop=True)."
+    )
+
+
 def _run_residual_diagnostics(
     ols_result: RegressionResultsWrapper, run_order: pd.Series | Sequence[float] | None = None
 ) -> dict[str, Any]:
@@ -123,7 +142,9 @@ def _run_residual_diagnostics(
     The lists of one entry per run (``residuals``, ``leverage``, ``cooks_distance`` and the
     rest) are in the order of ``run_labels``, each run's row label in the data (the index of
     the data frame; through the tool, its position in ``design_matrix`` from 0). A run left
-    out for a missing value has no entry, and the others keep their labels.
+    out for a missing value has no entry, and the others keep their labels. A label that JSON
+    cannot write is given as its text, and a ``note`` says when the index repeats a label
+    (see :func:`_run_labels`).
 
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are
@@ -144,8 +165,7 @@ def _run_residual_diagnostics(
     """
     residuals = ols_result.resid.values
     fitted = ols_result.fittedvalues.values
-    # The data's own row labels, so that a run left out (a missing response) does not shift the runs after it.
-    labels = ols_result.resid.index.tolist()
+    labels, labels_note = _run_labels(ols_result.resid.index)
     if ols_result.df_resid <= 0:
         return {
             "residual_diagnostics": {
@@ -160,9 +180,18 @@ def _run_residual_diagnostics(
                 "residuals": [float(r) for r in residuals],
                 "fitted_values": [float(f) for f in fitted],
                 "run_labels": labels,
-                "note": (
-                    "Saturated model - no residual degrees of freedom, so the residuals are rounding noise "
-                    "and the residual tests are not run. Fit fewer terms, or use analysis_type='lenth_method'."
+                "note": " ".join(
+                    filter(
+                        None,
+                        [
+                            (
+                                "Saturated model - no residual degrees of freedom, so the residuals are rounding "
+                                "noise and the residual tests are not run. Fit fewer terms, or use "
+                                "analysis_type='lenth_method'."
+                            ),
+                            labels_note,
+                        ],
+                    )
                 ),
             }
         }
@@ -176,7 +205,8 @@ def _run_residual_diagnostics(
 
     # Durbin-Watson (independence), in the rows' order; the run order is checked below.
     dw = float(durbin_watson(residuals))
-    in_run_order, note = _in_run_order(residuals, run_order)
+    in_run_order, order_note = _in_run_order(residuals, run_order)
+    note = " ".join(filter(None, [order_note, labels_note]))
 
     # Breusch-Pagan (homoscedasticity). The test can legitimately fail to compute
     # (singular exog, too few residuals); record None but log so the failure is

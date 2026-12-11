@@ -7,3 +7,6 @@
   drawn as before (#1679).
 - The Box-Cox plot leaves a run without a response out of the profile. Given `design_data` with one, it drew
   no log-likelihood and reported the grid's end, -3, as the optimal lambda.
+- `analyze_experiment`'s `residual_diagnostics` gives a run label that JSON cannot write (a `Timestamp` of a
+  `DatetimeIndex`, a tuple of a `MultiIndex`) as its text, so the result passes to `json.dumps` and to a tool.
+  When the data's index repeats a label, so that a label names more than one run, its `note` says so.

@@ -684,6 +684,28 @@ class TestResidualDiagnostics:
         assert diag["run_labels"] == kept
         assert len(diag["residuals"]) == len(diag["cooks_distance"]) == len(kept)
 
+    def test_labels_json_cannot_write_are_given_as_text(self) -> None:
+        """A ``DatetimeIndex`` gave ``Timestamp`` labels, so the result failed ``json.dumps`` (#1679)."""
+        df = _two_factor_replicated()
+        df.index = pd.date_range("2026-01-05", periods=len(df), freq="D")
+        found = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")
+        assert found["residual_diagnostics"]["run_labels"][:2] == ["2026-01-05 00:00:00", "2026-01-06 00:00:00"]
+        assert json.loads(json.dumps(found))["residual_diagnostics"]["run_labels"] == [str(at) for at in df.index]
+        assert "note" not in found["residual_diagnostics"]
+
+    @pytest.mark.parametrize(("n_runs", "model"), [(8, "main_effects"), (4, "y ~ A * B")])
+    def test_a_repeated_row_label_is_noted(self, n_runs: int, model: str) -> None:
+        """A repeated index gives labels that name two runs; the note says so, saturated fit (4 runs) or not."""
+        df = _two_factor_replicated().head(n_runs)
+        df.index = [i % 2 for i in range(n_runs)]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diag = analyze_experiment(df, response_column="y", model=model, analysis_type="residual_diagnostics")[
+                "residual_diagnostics"
+            ]
+        assert diag["run_labels"] == list(df.index)
+        assert "repeats a row label" in diag["note"]
+
     def test_the_tool_labels_the_runs_by_their_row(self) -> None:
         """Through the tool, a run's label is its row in the list of runs, from 0."""
         from process_improve.tool_spec import execute_tool_call
