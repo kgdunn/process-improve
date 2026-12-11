@@ -234,10 +234,13 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
     levels = {"a": [3037000500, 1], "b": [3037000500, 1], "c": [0, 1]}
     with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
         covering_array(levels, disallowed=["a * b < 0"], random_state=0)
+    # Each step is checked, so a bitwise | after the product does not hide it.
+    with pytest.raises(ValueError, match="'a \\* b' goes past what 64-bit numbers hold"):
+        covering_array(levels, disallowed=["((a * b) | c) < 0"], random_state=0)
     # Within 64 bits the rule is worked as before: only the pair of the two large levels is disallowed.
     result = covering_array(levels, disallowed=["a + b > 6000000000"], random_state=0)
     assert_covers(result["design"], levels, 2, [{"a": 3037000500, "b": 3037000500}])
-    # A sum past 2**63 that floats would round back onto the level is caught too.
+    # A sum past 2**63 by one, which floats would round back onto the level, is caught too.
     with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
         covering_array({"a": [2**63 - 1, 1], "b": [0, 1], "c": [0, 1]}, disallowed=["a + b > a"], random_state=0)
     # Levels past 2**53, which floats round, are compared exactly and are not refused.
@@ -248,23 +251,34 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
     narrow = {"a": [np.int32(50000), np.int32(1)], "b": [np.int32(50000), np.int32(1)], "c": [0, 1]}
     result = covering_array(narrow, disallowed=["a * b > 2147483648"], random_state=0)
     assert_covers(result["design"], narrow, 2, [{"a": 50000, "b": 50000}])
+    # Unsigned levels that 64 bits hold are worked as signed: 5 - 10 is below zero, not a wrapped large number.
+    unsigned = {"a": [np.uint64(5), np.uint64(20)], "b": [0, 1], "c": [0, 1]}
+    result = covering_array(unsigned, disallowed=["a - 10 < b"], random_state=0)
+    assert_covers(result["design"], unsigned, 2, [{"a": 5}])
+    # A level past 2**63 with a signed level: numpy works them in floats, which round past 2**53.
+    with pytest.raises(ValueError, match="works signed and unsigned 64-bit numbers together"):
+        covering_array(
+            {"a": [2**63 + 1, 2**63 + 8192, 1], "b": [0, 1], "c": [0, 1]},
+            disallowed=["a - b > 9223372036854775808"],
+            random_state=0,
+        )
 
 
 @pytest.mark.parametrize(
     ("rule", "disallowed"),
     [
-        # pandas reads | on Python integers as "or", so the exact pass would see a wrap that is not there
+        # | and ~ on integers are bitwise, which cannot wrap, and are not checked
         ("(a | b) > 5", [{"a": 10}, {"a": 100}]),
         ("~a < -50", [{"a": 100}]),
         ("(4 | a) > 5", [{"a": 10}, {"a": 100}]),  # the constant first, so it is the side read
         ("((a + 1) | b) > 50", [{"a": 100}]),
         ("(-a | b) < -50", [{"a": 100}]),
         ("(abs(a) | b) > 50", [{"a": 100}]),
-        # | between conditions is "or" in either reading, and the rule is checked as any other
+        # | between conditions is "or"
         ("(a > 50) | (b == 3)", [{"a": 100}, {"b": 3}]),
-        # Python integers do not take log, so floats stand in; 100 is exact in a float
+        # log and / give decimals, which do not wrap
         ("log(a) > 3", [{"a": 100}]),
-        # a Python integer refuses a division by 0 that 64-bit numbers make infinite; floats agree with them
+        # a division by 0 is infinite, not an error
         ("(a - 1) / (b - 1) > 50", [{"a": 100, "b": 1}, {"a": 10, "b": 1}, {"a": 100, "b": 2}]),
     ],
 )
