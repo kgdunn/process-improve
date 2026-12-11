@@ -119,9 +119,10 @@ linear shape. A goal of :ref:`smooth shape <smooth-desirability>` is above zero 
 **A limit left out** of a goal to maximize, to minimize or to reach a target is taken from the
 responses the model was fitted to, which the result of ``analyze_experiment`` holds in
 ``model_summary`` as ``response_min`` and ``response_max``: the least and the greatest of them, so the
-worst result is at one limit and the best at the other. With a ``target``, the range is centered on the target and
-reaches the result farthest from it. A ``target`` left out is the midpoint of the limits. The
-``responses`` of the result list the limits used. Such limits compare a setting with the runs made;
+worst result is at one limit and the best at the other. With a ``target``, a limit left out is as far from the
+target as the result farthest from it, so with both left out the range is centered on the target. A ``target``
+left out is the midpoint of the limits. Such limits are on the scale the model was fitted on: a transformed
+response's are its transformed values. The ``responses`` of the result list the limits used. Such limits compare a setting with the runs made;
 they do not say what is acceptable, so give ``low`` and ``high`` when you know them.
 
 The desirability contour plot: how good, and how fast it falls

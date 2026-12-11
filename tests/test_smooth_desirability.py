@@ -8,7 +8,7 @@ import warnings
 import numpy as np
 import pytest
 
-from process_improve.experiments import optimize_responses
+from process_improve.experiments import DesignRegion, Factor, optimize_responses
 from process_improve.experiments._desirability import (
     AT_ACCEPTABLE_LIMIT,
     AT_SPECIFICATION_LIMIT,
@@ -277,6 +277,22 @@ class TestProof:
         assert on_grid <= found.bound * (1.0 + 1e-9)
         assert found.score == pytest.approx(on_grid, rel=1e-6)
 
+    @pytest.mark.parametrize(("target", "exponent"), [(0.26, 2.0), (0.32, 1.5), (0.74, 3.0)])
+    def test_a_target_near_a_limit_is_proven_on_its_narrow_side(self, target: float, exponent: float) -> None:
+        """The best setting is below the target, where the curve is narrow and the tangents must lie close together."""
+        models = [self.UP, self.UP]
+        goals = [
+            {"goal": "target", "low": 0.2, "target": target, "high": 0.8, "shape": "smooth", "exponent": exponent},
+            {"goal": "minimize", "low": 0.0, "high": 0.4, "shape": "smooth"},
+        ]
+        found = _exact(self.UNIT, models, goals)
+        assert found is not None
+        assert found.proven
+        judge = _judge(models, goals)
+        on_grid = max(judge(np.array([x])) for x in np.linspace(0.0, 1.0, 100001))
+        assert on_grid <= found.bound * (1.0 + 1e-9)
+        assert found.score == pytest.approx(on_grid, rel=1e-6)
+
     def test_a_target_with_an_exponent_of_1_has_a_corner_and_is_proven_on_it(self) -> None:
         """The curve falls on both sides of the target, so the target is the best setting; its two tangents say so."""
         found = _exact(self.UNIT, [self.UP], [self._smooth("target", target=0.3, exponent=1.0)])
@@ -322,6 +338,38 @@ class TestProof:
         on_grid = max(judge(np.array([x])) for x in allowed)
         assert found.score == pytest.approx(on_grid, rel=1e-6)
         assert found.x[0] == 0.0 or found.x[0] >= 0.4
+
+    @pytest.mark.parametrize(
+        ("second", "importances", "best"),
+        [
+            ({"goal": "minimize", "low": 0.0, "high": 2e-3}, [1.0, 3.0], 0.120514),
+            ({"goal": "minimize", "low": 0.0, "high": 5e-4, "shape": "smooth"}, None, 0.0165371),
+        ],
+    )
+    def test_a_best_setting_where_a_ramp_is_nearly_0_is_found_and_not_called_proven(
+        self, second: dict, importances: list[float] | None, best: float
+    ) -> None:
+        """The exact program leaves out a ramp below 0.001, so its bound says nothing of the best setting here.
+
+        Both responses are 0.5 + 0.5 A. The one to maximize has a ramp of y, which the best setting holds at
+        0.0005 or below to keep the other acceptable. B can be left out, so the exact setting is searched from.
+        """
+        region = DesignRegion([Factor(name="A", low=0, high=10), Factor(name="B", low=0, high=10, min_when_used=2.0)])
+        rows = [("Intercept", 0.5), ("A", 0.5), ("B", 0.0)]
+        fitted = [
+            {
+                "response_name": name,
+                "factor_names": ["A", "B"],
+                "coefficients": [{"term": term, "coefficient": value} for term, value in rows],
+            }
+            for name in ("y1", "y2")
+        ]
+        goals = [{"response": "y1", "goal": "maximize", "low": 0.0, "high": 1.0}, {"response": "y2", **second}]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = optimize_responses(fitted, goals=goals, response_importance=importances, region=region)
+        assert found["desirability"]["composite_desirability"] == pytest.approx(best, rel=1e-4)
+        assert not found["desirability"]["proven_optimal"]
 
     def test_a_response_too_far_from_its_limits_for_a_float_is_not_proven(self) -> None:
         """The desirability is 0.0 at every setting: there is nothing to tell the settings apart by."""

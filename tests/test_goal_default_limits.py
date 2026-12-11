@@ -113,14 +113,25 @@ class TestWhatIsRefused:
             _limits(model, goal="maximize", low=1.0)
 
     def test_results_that_are_all_alike_give_no_range(self) -> None:
-        with pytest.raises(ValueError, match="are all 7, which is no range"):
+        with pytest.raises(ValueError, match=r"run from 7\.0 to 7\.0, which is no range"):
             _limits(_model("y", (7.0, 7.0), Intercept=7.0), goal="maximize")
+
+    @pytest.mark.parametrize("seen", [(9.0, 7.0), (float("nan"), 7.0), ("low", "high"), ([1.0], 7.0)])
+    def test_a_range_that_is_not_one_is_refused_in_the_same_words(self, seen: tuple) -> None:
+        with pytest.raises(ValueError, match="which is no range: give the goal both 'low' and 'high'"):
+            _limits(_model("y", seen, Intercept=7.0), goal="maximize")
 
     def test_an_in_range_goal_still_needs_both_limits(self) -> None:
         goals = [{"response": "y", "goal": "maximize"}, {"response": "z", "goal": "in_range", "low": 1.0}]
         with pytest.raises(ValueError, match="needs both 'low' and 'high'"):
             optimize_responses([YIELD, _model("z", (0.0, 5.0), Intercept=2.0, A=1.0)], goals=goals)
 
-    def test_a_limit_given_beyond_the_results_is_refused_as_before(self) -> None:
-        with pytest.raises(ValueError, match="finite limits with low < high"):
+    def test_a_limit_given_beyond_the_results_says_where_the_other_limit_came_from(self) -> None:
+        with pytest.raises(ValueError, match=r"gives no 'high', and its 'low', 95, leaves no range.*run from 40 to 90"):
             _limits(YIELD, goal="maximize", low=95.0)
+        with pytest.raises(ValueError, match=r"gives no 'low', and its 'high', 40, leaves no range"):
+            _limits(YIELD, goal="minimize", high=40.0)
+
+    def test_one_limit_given_with_a_target_keeps_it_and_takes_the_other_from_the_results(self) -> None:
+        filled = _limits(YIELD, goal="target", target=62.0, low=58.0)
+        assert (filled["low"], filled["high"]) == (58.0, 90.0), "the result farthest from 62 is 90: 28 away"

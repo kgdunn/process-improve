@@ -2003,8 +2003,7 @@ def _optimize_desirability(  # noqa: PLR0913
         n_starts = (_STARTS_OVER_SETS if space.gaps else 10) + 10 * n_alternatives
         space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
         space.constraints.extend(limits)
-        if (first := _first_start(exact, evaluators, goals, space, accept)) is not None:
-            space.starts.insert(0, first)
+        space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
         results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
     if not results:
         raise _no_optimum(region, limits)
@@ -2045,23 +2044,25 @@ def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bo
     return desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability))
 
 
-def _first_start(
+def _first_starts(
     exact: optimize.OptimizeResult | None,
     evaluators: list[Callable[[np.ndarray], float]],
     goals: list[dict[str, Any]],
     space: _SearchSpace,
     accept: Callable[[np.ndarray], bool],
-) -> np.ndarray | None:
-    """Return the setting to search from first, or None when there is none.
+) -> list[np.ndarray]:
+    """Return the settings to search from first.
 
-    Where factors can be left out it is the exact setting, when there is one. Otherwise it
-    is the setting closest to meeting every limit: from there the search can climb even
-    when every other start sits where some d is 0, and on a tie at D = 0 it is the
-    setting reported.
+    Where factors can be left out the first is the exact setting, when there is one. A proven
+    one needs no other. Otherwise the setting closest to meeting every limit follows: from
+    there the search can climb even when every other start sits where some d is 0, and on a
+    tie at D = 0 it is the setting reported.
     """
-    if exact is not None and space.gaps:
-        return exact.x
-    return _closest_to_specification(evaluators, goals, space, accept)
+    starts = [exact.x] if exact is not None and space.gaps else []
+    if not (starts and exact is not None and exact.found.proven):
+        closest = _closest_to_specification(evaluators, goals, space, accept)
+        starts += [] if closest is None else [closest]
+    return starts
 
 
 #: A searched setting whose composite desirability is within this fraction of the exact one's is as good.
@@ -3210,10 +3211,11 @@ def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[st
     """Return a scored goal with the limits and the target it leaves out.
 
     A limit left out is taken from the responses the model was fitted to (its ``response_min`` and
-    ``response_max``, held by the model or its summary), so that the worst result is at one limit and
-    the best at the other.
-    With a target, the range is centered on the target and reaches the result farthest from it, so every
-    result is inside it. A target left out is the midpoint of the limits.
+    ``response_max``, held by the model or its summary, on the scale the model was fitted on), so that
+    the worst result is at one limit and the best at the other.
+    With a target, a limit left out is as far from the target as the result farthest from it: with both
+    left out the range is centered on the target, and every result is inside it. A target left out is
+    the midpoint of the limits.
     """
     kind = goal.get("goal")
     no_target = kind == "target" and goal.get("target") is None
@@ -3223,30 +3225,49 @@ def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[st
     filled = dict(goal)
     if missing:
         where = f" for response {goal['response']!r}" if goal.get("response") is not None else ""
-        summary = model.get("model_summary") or {}
-        seen_min, seen_max = (model.get(key, summary.get(key)) for key in ("response_min", "response_max"))
-        if seen_min is None or seen_max is None:
-            msg = (
-                f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and its model "
-                "holds no 'response_min' and 'response_max' to take a limit from (the result of "
-                "analyze_experiment holds them): give the goal both 'low' and 'high'."
-            )
-            raise ValueError(msg)
-        least, most = float(seen_min), float(seen_max)
-        if not least < most:
-            msg = (
-                f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and the responses "
-                f"its model was fitted to are all {least:g}, which is no range: give the goal both 'low' and 'high'."
-            )
-            raise ValueError(msg)
+        gives_no = f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}"
+        least, most = seen = _fitted_range(model, gives_no)
         if kind == "target" and not no_target:
             target = float(goal["target"])
             half = max(target - least, most - target)
             least, most = target - half, target + half
         filled |= {key: {"low": least, "high": most}[key] for key in missing}
+        if len(missing) == 1 and not float(filled["low"]) < float(filled["high"]):
+            given = "high" if missing == ["low"] else "low"
+            msg = (
+                f"{gives_no}, and its {given!r}, {float(goal[given]):g}, leaves no range with the responses its "
+                f"model was fitted to, which run from {seen[0]:g} to {seen[1]:g}: give the goal both 'low' and 'high'."
+            )
+            raise ValueError(msg)
     if no_target:
         filled["target"] = (float(filled["low"]) + float(filled["high"])) / 2.0
     return filled
+
+
+def _fitted_range(model: dict[str, Any], gives_no: str) -> tuple[float, float]:
+    """Return the least and the greatest response ``model`` was fitted to, which a goal takes its limits from.
+
+    ``gives_no`` opens the sentence of a refusal: which goal gives which limit no value.
+    """
+    summary = model.get("model_summary") or {}
+    seen = [model.get(key, summary.get(key)) for key in ("response_min", "response_max")]
+    if seen[0] is None or seen[1] is None:
+        msg = (
+            f"{gives_no}, and its model holds no 'response_min' and 'response_max' to take a limit from (the "
+            "result of analyze_experiment holds them): give the goal both 'low' and 'high'."
+        )
+        raise ValueError(msg)
+    try:
+        least, most = float(seen[0]), float(seen[1])
+    except (TypeError, ValueError):
+        least = most = float("nan")
+    if not least < most:  # alike, the wrong way round, or not numbers
+        msg = (
+            f"{gives_no}, and the responses its model was fitted to run from {seen[0]!r} to {seen[1]!r}, which is "
+            "no range: give the goal both 'low' and 'high'."
+        )
+        raise ValueError(msg)
+    return least, most
 
 
 def _desirability_result(  # noqa: PLR0913
@@ -3384,7 +3405,7 @@ def optimize_responses(  # noqa: PLR0913
           the other three only.
         - ``"target"`` (float, optional) - target value, for
           ``goal="target"``. Left out, it is the midpoint of ``low`` and
-          ``high``.
+          ``high``, for the ``"desirability"`` method.
         - ``"low"`` (float) - lower acceptable bound.
         - ``"high"`` (float) - upper acceptable bound. For the
           ``"desirability"`` method, a goal to maximize, minimize or reach a
@@ -3393,8 +3414,11 @@ def optimize_responses(  # noqa: PLR0913
           ``response_max`` in ``model_summary``, as the result of
           ``analyze_experiment`` does): the limit is then the least
           or the greatest response observed, so the worst result is at one
-          limit and the best at the other. With a ``target`` given, the range
-          is centered on the target and reaches the result farthest from it.
+          limit and the best at the other. With a ``target`` given, a limit
+          left out is as far from the target as the result farthest from it,
+          so with both left out the range is centered on the target. Such
+          limits are on the scale the model was fitted on: a transformed
+          response's are its transformed values, as its predictions are.
           The limits used are in the result's ``responses``. An
           ``"in_range"`` goal needs both.
         - ``"weight"`` (float, default 1) - the exponent shaping *this*

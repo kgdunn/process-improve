@@ -21,7 +21,9 @@ desirability agree (Kelley's cutting planes, 1960). The tangents at that setting
 go to the mixed-integer program, whose bound for this set of factors is now exact,
 and it is solved again: it returns the same set, which proves the setting, or a set
 that may still be better. No setting of the region scores higher than a proven one,
-which a search from starting points cannot say.
+which a search from starting points cannot say. The program leaves out the settings
+where a linear ramp is below 0.001, so its setting is called proven only when it scores
+no less than the most that any setting left out could.
 """
 
 from __future__ import annotations
@@ -104,12 +106,13 @@ class ExactOptimum:
     score: float
     #: The composite desirability no setting of the region exceeds, when ``holds``.
     bound: float
-    #: Whether HiGHS solved the program the bound is from to the end. A bound it did not is no bound.
+    #: Whether HiGHS solved the program the bound is from to the end, and the setting found scores no less than
+    #: the most that a setting the program leaves out could. A bound that does not hold is no bound.
     holds: bool
 
     def proves(self, score: float) -> bool:
         """Whether a setting that scores ``score`` is proven the best: it reaches the bound, which holds."""
-        return self.holds and self.bound - score <= _AGREEMENT * self.bound
+        return self.holds and abs(self.bound - score) <= _AGREEMENT * self.bound
 
     @property
     def proven(self) -> bool:
@@ -195,7 +198,17 @@ def _smooth_target(goal: dict[str, Any], slope: np.ndarray, intercept: float) ->
     reach = [float(-np.log(d)) ** (1.0 / exponent) for d in _FIRST_SMOOTH]
     first = (0.0, *(-below * z for z in reach), *(above * z for z in reach))
     width = high - low
-    return _Curve(slope / width, (intercept - target) / width, tangents, -below * farthest, above * farthest, first)
+    # The curve is as narrow as its narrower side, so that is the size two tangents' points are compared on: on
+    # the whole range, the tangents a target near a limit needs on its narrow side would be taken as the same.
+    return _Curve(
+        slope / width,
+        (intercept - target) / width,
+        tangents,
+        -below * farthest,
+        above * farthest,
+        first,
+        unit=min(below, above),
+    )
 
 
 def _curves(
@@ -246,18 +259,18 @@ class _Programme:
         self.k, self.n_gaps, self.gaps = len(region.bounds), len(region.gaps), region.gaps
         in_range: list[tuple[np.ndarray, float]] = []
         self.curves: list[_Curve] = []
-        shares: list[float] = []
+        fractions: list[float] = []
         for i, ((slope, intercept), goal) in enumerate(zip(models, goals, strict=True)):
             curves, rows = _curves(goal, slope, intercept)
             in_range += rows
             for curve in curves:
-                curve.score = len(shares)
+                curve.score = len(fractions)
             if curves:
                 self.curves += curves
-                shares.append(1.0 if importances is None else float(importances[i]))
+                fractions.append(1.0 if importances is None else float(importances[i]))
         self.first_ramp = self.k + self.n_gaps
         self.first_score = self.first_ramp + len(self.curves)
-        self.n = self.first_score + len(shares)
+        self.n = self.first_score + len(fractions)
         self.rows: list[np.ndarray] = []
         self.low: list[float] = []
         self.high: list[float] = []
@@ -271,11 +284,23 @@ class _Programme:
             row = {**{j: -curve.slope[j] for j in range(self.k)}, self.first_ramp + q: 1.0}
             self._add(row, curve.constant if curve.on_line else -np.inf, curve.constant)
         self.cost = np.zeros(self.n)
-        self.cost[self.first_score :] = -np.array(shares) / sum(shares)
+        self.cost[self.first_score :] = -np.array(fractions) / sum(fractions)
         self.touches: list[list[float]] = [[] for _ in self.curves]
         for q, curve in enumerate(self.curves):
             for touch in curve.first:
                 self._add_tangent(q, float(touch))
+
+    @property
+    def left_out(self) -> float:
+        """The composite desirability that every setting the program leaves out scores below.
+
+        It leaves out a setting with a ramp below `_LOWEST_RAMP`. That response's desirability is then
+        below its curve's floor and no other is above 1, so the composite is below the floor to the
+        power of the response's fraction of the importances; the largest such value covers every ramp.
+        """
+        ramps = [curve for curve in self.curves if not curve.on_line]
+        floors = [-self.cost[self.first_score + curve.score] * curve.floor for curve in ramps]
+        return float(np.exp(max(floors))) if floors else 0.0
 
     def _add_region(self, region: StraightRegion) -> None:
         """Add the blend's sum, the factors left out or in use, and the limits on how many are, and set the bounds."""
@@ -432,7 +457,8 @@ def exact_optimum(
         The best setting found, its composite desirability, and the composite desirability
         that no setting of the region exceeds; the setting is proven when the two agree.
         None when the program has no solution: the region is empty, or every setting
-        leaves a linear desirability at 0. None also for a smooth target with an exponent below 1.
+        leaves a linear desirability at 0. None also for a smooth target with an exponent
+        below 1, and when the setting found scores 0 as a float.
     """
     # shortcut: a smooth target with an exponent below 1 is searched for from starting points and its setting is
     # not proven; the logarithm of its curve is convex on each side of the target, so tangents do not bound it.
@@ -461,4 +487,6 @@ def exact_optimum(
         whole = programme.solve(margin=0.0)
         holds = whole is not None and whole[3]
         bound = bound if whole is None else whole[2]
-    return ExactOptimum(best_x, best_score, bound, holds)
+    # The bound is of the settings in the program. It holds for those left out too only when the setting
+    # found scores as much as any of them could.
+    return ExactOptimum(best_x, best_score, bound, holds and best_score >= programme.left_out)
