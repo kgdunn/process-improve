@@ -1,11 +1,11 @@
-// A reader's own report on the review page (web/review/own.js): what it asks of the relay, how it carries a review
+// A reader's own report on the review page (web/second-opinion/own.js): what it asks of the relay, how it carries a review
 // to its end, and the study its link opens.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/second-opinion/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });

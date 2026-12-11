@@ -1,9 +1,9 @@
 """The review page of the built app, with Python in its own worker under Pyodide.
 
 ``tests/web/e2e/test_review_page.py`` answers the page's Python natively; this is the page as a
-reader gets it. A stored example opens from ``review/examples.json`` with no Python started. Asked
-to run its calculations again, the page starts Pyodide in ``review/worker.js``, installs the app's
-one wheel, which carries the reviewer (``process_improve.review``), and ``review/bootstrap.py``
+reader gets it. A stored example opens from ``second-opinion/examples.json`` with no Python started. Asked
+to run its calculations again, the page starts Pyodide in ``second-opinion/worker.js``, installs the app's
+one wheel, which carries the reviewer (``process_improve.review``), and ``second-opinion/bootstrap.py``
 makes each call and draws the review. It is not a smoke test, so a fault here does not hold back
 the designed-experiments page's deploy.
 
@@ -46,7 +46,7 @@ def review(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Itera
     console = Console()
     page = context.new_page()
     console.watch(page)
-    page.goto(f"{app_url}review/index.html")
+    page.goto(f"{app_url}second-opinion/index.html")
     page.wait_for_selector("#examples li")
     yield page, console
     close(context)
@@ -98,7 +98,7 @@ def test_a_worker_that_did_not_load_is_started_again_and_the_calculations_run(re
             refused.append(route.request.url)
             route.abort()  # as a network that drops out does: nothing in the worker will answer
 
-    page.context.route(re.compile(r"/review/worker\.js$"), refuses_the_first)
+    page.context.route(re.compile(r"/second-opinion/worker\.js$"), refuses_the_first)
     console.allow(r"worker\.js|Failed to load resource|ERR_FAILED")  # the browser's own line of the file it did not get
     page.click("#examples a[href='#seal-strength']")
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 1000")
@@ -125,7 +125,7 @@ def test_a_report_of_your_own_is_read_reviewed_and_linked_under_pyodide(
     origin = re.match(r"https?://[^/]+", app_url)[0]
     with kit.desk(origin, tmp_path, monkeypatch) as desk:
         context.route(RELAY, desk.forward)
-        page.goto(f"{app_url}review/index.html")
+        page.goto(f"{app_url}second-opinion/index.html")
         page.wait_for_selector("#own fieldset:enabled")
         example = next(
             each for each in page.evaluate("window.__review.state.examples") if each["name"] == "seal-strength"

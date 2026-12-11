@@ -85,7 +85,7 @@ Step by step
 6. **Say what it does, for the review page.** The browser app's review page
    shows each tool call as a row of a table, with a line of seven to ten words
    that says what the tool does. Add the line for your tool to ``ABOUT`` in
-   ``web/review/bootstrap.py``: ``tests/web/review/test_glue.py`` fails for a
+   ``web/second-opinion/bootstrap.py``: ``tests/web/review/test_glue.py`` fails for a
    tool that has none.
 
 Conventions

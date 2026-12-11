@@ -233,7 +233,7 @@ def test_the_run_sheet_is_left_for_second_opinion_as_its_link_is_followed(page):
     link = page.locator("#second-opinion")
     assert link.inner_text() == "Get a second opinion"
     opens = [link.get_attribute(name) for name in ("href", "target", "rel")]
-    assert opens == ["review/#runs", "_blank", "noopener"], "a link, so no pop-up has to be allowed"
+    assert opens == ["second-opinion/#runs", "_blank", "noopener"], "a link, so no pop-up has to be allowed"
     asked = page.evaluate("window.__pi.calls.length")
     page.evaluate("document.querySelector('#second-opinion').addEventListener('click', (e) => e.preventDefault())")
     link.click()

@@ -25,7 +25,7 @@ FROM_PYPI = [*RUNTIME["micropip"], *RUNTIME["reading"]]
 
 
 #: The files that start Python in a worker: the module both pages share, and each page's worker.
-STARTERS = ("python-boot.js", "worker.js", "mva/worker.js", "review/worker.js")
+STARTERS = ("python-boot.js", "worker.js", "mva/worker.js", "second-opinion/worker.js")
 
 
 def test_the_workers_read_runtime_json_and_keep_no_copy_of_it():
@@ -53,11 +53,11 @@ def test_what_a_model_is_fitted_with_is_left_out_of_the_start_and_named_apart():
     assert "startPython(here, say)" in source("worker.js"), "the page's worker starts without it"
     assert 'provide("statsmodels", { quiet: true })' in source("worker.js"), "and fetches it once it is ready"
     assert "{ fitting: true }" in source("mva/worker.js")
-    assert "{ fitting: true }" in source("review/worker.js"), "a review fits a model from its first call"
+    assert "{ fitting: true }" in source("second-opinion/worker.js"), "a review fits a model from its first call"
 
 
 def test_both_pages_start_python_with_the_module_they_share():
-    for file in ("worker.js", "mva/worker.js", "review/worker.js"):
+    for file in ("worker.js", "mva/worker.js", "second-opinion/worker.js"):
         assert re.search(r'import \{[^}]*\bstartPython\b[^}]*\} from "(\.\.?)/python-boot\.js";', source(file)), file
 
 
