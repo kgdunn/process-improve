@@ -67,9 +67,12 @@ from the plan's own.
 
 The variance limit holds for any direction :math:`u` in place of :math:`M^{-1} c`: no plan has a
 variance below :math:`(u^\top c)^2 / \max_s u^\top F(s) u` (Elfving 1952). :math:`M^{-1} c` is the
-best direction only at the plan of least variance, which the search's small D term keeps it
-from. With planning values and not a prior, the limit is also taken at the direction that is best
-over the candidate settings, which brings it close to the least variance.
+best direction only at the plan of least variance, which the search's small D term and its local
+optima keep it from. With planning values and not a prior, the limit is also taken at the direction
+that is best over the candidate settings, solved again with the settings where its gain is largest
+added (a cutting-plane step), which brings it close to the least variance. With one set of planning
+values the largest gain of a direction is on an edge of the test region, so the climbs to it also
+start from the best points of the edges.
 
 References
 ----------
@@ -168,9 +171,10 @@ _GAIN = 1e-10
 _MAX_MOVES = 20
 #: The gain is climbed from this many of the best candidate settings.
 _N_PEAKS = 4
-#: The gain of Elfving's direction is nearly level over the candidates it is chosen on, so its top is climbed from
-#: more of them: from 4, the climbs missed the top in 3 of 36 plans; from 10 or more, in none.
-_N_DUAL_PEAKS = 25
+#: The gain is also climbed from the best of this many points along each edge of the test region (see ``_edge_tops``).
+_EDGE_POINTS = 101
+#: Elfving's direction is solved this many times, each over the settings before and the tops its gain reached.
+_ELFVING_ROUNDS = 3
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
 _SINGULAR = 1e8
 #: The largest condition number of a scaled information matrix whose coefficients all count as estimable.
@@ -869,7 +873,6 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
     """
     precision = _estimable(test, test.settings(coded), fractions)
     weights, _ = precision.gain_weights(criterion, estimable=0.0)
-    candidates = _candidates(len(test.stresses))
     largest, peaks = _largest_gain(test, weights, coded, _N_PEAKS)
     largest = max(largest, 1.0)
     if criterion == "d_optimal":
@@ -879,12 +882,18 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
         # shortcut: a prior keeps the plan's own direction, as Elfving's is for one set of planning values (a prior's
         # mean variance needs one for each set, chosen together); upgrade when a prior's limit is found loose.
         return limit
-    direction = _elfving_direction(test, np.vstack([candidates, peaks]), precision.solved[0] / precision.variance)
-    if direction is None:
-        return limit
-    weights = (direction[:, None] * direction[None, :])[None]
-    largest = _largest_gain(test, weights, np.vstack([peaks, coded]), _N_DUAL_PEAKS)[0]
-    return max(limit, float(direction @ test.contrast) ** 2 / largest)
+    # The direction is best over the settings it is solved on; the region's tops its gain reaches are added to them,
+    # so that each round's direction is nearer the one best over the whole region (a cutting-plane step).
+    settings, start = np.vstack([_candidates(len(test.stresses)), peaks]), precision.solved[0] / precision.variance
+    for _ in range(_ELFVING_ROUNDS):
+        direction = _elfving_direction(test, settings, start)
+        if direction is None:
+            break
+        weights = (direction[:, None] * direction[None, :])[None]
+        largest, tops = _largest_gain(test, weights, np.vstack([peaks, coded]), _N_PEAKS)
+        limit = max(limit, float(direction @ test.contrast) ** 2 / largest)
+        settings, start = np.vstack([settings, tops]), direction
+    return limit
 
 
 def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) -> np.ndarray | None:
@@ -929,7 +938,8 @@ def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) ->
 def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_peaks: int) -> tuple[float, np.ndarray]:
     """Return the largest gain of a unit over the test region, and the tops the climbs reached.
 
-    The gain is climbed from *starts* and from the *n_peaks* candidate settings with the largest gain.
+    The gain is climbed from *starts* and from the *n_peaks* candidate settings with the largest gain, and with one
+    set of planning values and a weight of rank one, from the *n_peaks* edges' best points (:func:`_edge_tops`).
     """
 
     def gain(at: np.ndarray) -> tuple[float, np.ndarray]:
@@ -939,8 +949,32 @@ def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_pe
 
     candidates = _candidates(len(test.stresses))
     on_lattice = _gains(test.units(test.settings(candidates)), weights)
+    if len(test.values) == 1 and np.linalg.matrix_rank(weights[0]) == 1:
+        starts = np.vstack([starts, _edge_tops(test, weights)[:n_peaks]])
     climbs = [_climbed(gain, start) for start in np.vstack([candidates[np.argsort(on_lattice)[-n_peaks:]], starts])]
     return max(float(on_lattice.max()), *(top for top, _ in climbs)), np.array([at for _, at in climbs])
+
+
+def _edge_tops(test: _LifeTest, weights: np.ndarray) -> np.ndarray:
+    """Return the setting of the largest gain on each edge of the region, of ``_EDGE_POINTS`` on it, largest first.
+
+    With one set of planning values and a weight ``u u'``, a unit's gain depends on its setting only through
+    ``u'x(s)`` and the standardised censoring time, both linear in the setting, and is convex in the first at a
+    fixed second. Its top over the region is then on an edge. In a region of equal stresses the gain has two peaks
+    on each edge, and the climbs from the lattice missed the top by up to 2.5% (#1554).
+    """
+    n_stresses = len(test.stresses)
+    along = np.linspace(0.0, 1.0, _EDGE_POINTS)
+    edges = []
+    for free in range(n_stresses):
+        for corner in itertools.product((0.0, 1.0), repeat=n_stresses - 1):
+            edge = np.repeat(np.insert(np.array(corner), free, 0.0)[None], _EDGE_POINTS, axis=0)
+            edge[:, free] = along
+            edges.append(edge)
+    points = np.vstack(edges)
+    gains = _gains(test.units(test.settings(points)), weights).reshape(len(edges), _EDGE_POINTS)
+    tops = points.reshape(len(edges), _EDGE_POINTS, n_stresses)[np.arange(len(edges)), gains.argmax(axis=1)]
+    return tops[np.argsort(-gains.max(axis=1), kind="stable")]
 
 
 def _whole_units(
