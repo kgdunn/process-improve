@@ -866,10 +866,17 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 /* A browser with no :has() cannot give the fact its room, and the fact would lie on the page: it shows none. */
 @supports not selector(:has(*)) { .status__fact { display: none; } }
 /* Room for the fact from the first paint, before the page's script has written it: one row, or two in a narrow
-   window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. */
+   window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. In a narrow window
+   the line over the fact has room for two rows as well, and stands in the middle of it: a line of the page's own
+   can take two there, and the page under the fact then stays where it is as the lines change. */
 #fact-text { display: block; min-height: 1.4em; }
-@media (max-width: 640px) { #fact-text { min-height: 2.8em; } }
-section { scroll-margin-top: 120px; }
+@media (max-width: 640px) {
+  #fact-text { min-height: 2.8em; }
+  .status:has(> .status__fact:not([hidden])) .status__text { min-height: 3em; align-content: center; }
+}
+/* A section scrolled to stops under the bar. The page's script measures the bar (--bar-height, app.js): an error
+   in it makes it taller than the room this always left. */
+section { scroll-margin-top: max(120px, calc(var(--bar-height, 0px) + 12px)); }
 /* On a tablet or a phone the bar is two rows: the mark, a new study and the two buttons, over the stages, which one
    row has no room for with their badges. The feedback button has what the first row has left. */
 @media (max-width: 1099px) {
@@ -1594,11 +1601,11 @@ table.runs .what-if-presets-row > td { padding: 8px 10px 12px; text-align: left;
 .what-if-numbers { margin: 8px 0 0; }
 /* The run sheet and the map that sets its What-if row: one under the other, and side by side where there is room for
    both, so a drag on the map and the predictions it moves are in view together. The map then stays under the study's
-   bar as the runs scroll past. */
+   bar as the runs scroll past, however tall the bar is (--bar-height: an error in the bar makes it taller). */
 .sheet-and-map { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 22px; align-items: start; }
 @media (min-width: 1200px) {
   .sheet-and-map:has(.what-if-map:not([hidden], .floating)) { grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 400px); }
-  .sheet-and-map > .what-if-map:not(.floating) { position: sticky; top: 62px; margin-top: 12px; }
+  .sheet-and-map > .what-if-map:not(.floating) { position: sticky; top: calc(var(--bar-height, 50px) + 12px); margin-top: 12px; }
 }
 /* The map detached from the page (app.js floatMap): a card that floats where the reader put it, at the size they gave
    it, under the study's bar and over the rest. Its head moves it and its corner resizes it; the chart fills the room

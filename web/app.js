@@ -7861,11 +7861,15 @@ let mapFloats = false;
 /** The map's place on the page: beside the run sheet, in Run. While it floats it stands after the workspace, outside every stage, so no stage hides it. */
 const mapHome = $("#what-if-map").parentElement;
 
+/**
+ * The room the fact of a start takes in the bar, with the status line over it. The two are in the bar for a while
+ * only, and scroll away with the page meanwhile: they are no part of the height the bar keeps in view.
+ */
+const factRoom = () => ($("#fact").getClientRects().length ? $(".studybar__under").getBoundingClientRect().height : 0);
+
 /** The room the floating map has: the window, under the study's bar, which it never covers. */
 function mapRoom() {
-  // The fact a start has under the status line is in the bar for a while only: the room is the one the map keeps.
-  const fact = $("#fact").getClientRects().length ? $(".studybar__under").offsetHeight : 0;
-  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - fact));
+  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - factRoom()));
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
@@ -11735,6 +11739,13 @@ mapHandle($("#what-if-map-head"), mapMoved);
 mapHandle($("#what-if-map-move"), mapMoved);
 mapHandle($("#what-if-map-grip"), mapSized);
 window.addEventListener("resize", () => mapFloats && floatMap(mapPlace)); // held inside the window it has now
+// The bar is taller with an error in it, and in a narrower window. What stays under it follows its height: the map
+// beside the run sheet and a section scrolled to, by --bar-height (style.css), and the floating map, held under it.
+new ResizeObserver(() => {
+  const height = $("#studybar").getBoundingClientRect().height - factRoom(); // to the part of a pixel: a gap is kept under it
+  document.documentElement.style.setProperty("--bar-height", `${height}px`);
+  if (mapFloats) floatMap(mapPlace);
+}).observe($("#studybar"));
 {
   // The map floats where the reader left it floating; put back since, it keeps that box for the next press of Detach.
   let kept = null;

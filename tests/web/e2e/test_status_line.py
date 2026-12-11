@@ -365,6 +365,53 @@ def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
     assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
 
 
+#: How many rows the line takes, and where the status box and the first thing under the bar are.
+ROWS = f"""() => {{ const text = document.querySelector('#status .status__text'); const range = document.createRange();
+  range.selectNodeContents(text); const box = document.querySelector('#status').getBoundingClientRect();
+  return {{ rows: Math.round(range.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)),
+            box: [box.top, box.bottom], first: {UNDER_BAR} }}; }}"""
+
+
+@pytest.mark.parametrize(
+    "context_options",
+    [PHONE, {"viewport": {"width": 320, "height": 640}, "is_mobile": True}],
+    ids=["a phone", "a small phone"],
+)
+def test_on_a_phone_a_line_of_two_rows_moves_nothing_while_the_fact_shows(context, site):
+    """A line of the page's own can take two rows on a phone: the line has that room, and the page holds still.
+
+    The text is in the system's font, which differs from one device to the next: a wide one is the test.
+    """
+    page = starting(context, site)
+    page.add_style_tag(content=WIDE_FONT)
+    page.evaluate("window.__pi.note('Loading Python...')")
+    short = page.evaluate(ROWS)
+    assert short["rows"] == 1
+    page.evaluate("window.__pi.note('Showing the worked example while Python starts...')")
+    long = page.evaluate(ROWS)
+    assert long["rows"] == 2, "the test is of a line that takes two rows"
+    assert long["box"] == pytest.approx(short["box"], abs=0.5), "the box had the room"
+    assert long["first"] == pytest.approx(short["first"], abs=0.5), "and the page under it stays where it was"
+
+
+@pytest.mark.parametrize("context_options", [PHONE], ids=["a phone"])
+def test_a_section_scrolled_to_stops_under_a_bar_made_taller_by_an_error(blank_page):
+    """A section scrolled to is left 120 px of the window, which the bar fits under; an error can make it taller."""
+    page = blank_page
+    top = "document.querySelector('#factors-card').getBoundingClientRect().top"
+    foot = "document.querySelector('#studybar').getBoundingClientRect().bottom"
+    page.evaluate("document.body.style.minHeight = '3000px'; document.querySelector('#factors-card').scrollIntoView()")
+    assert page.evaluate(top) == pytest.approx(120, abs=0.5), "as ever"
+    error = "Python could not do this, as a test has it: " + "the reason goes on, " * 12
+    page.evaluate(f"window.__pi.note({json.dumps(error)}, 'error')")
+    page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
+    assert page.evaluate(foot) > 120, "the test is of a bar taller than the room a section is left"
+    measured = "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height'))"
+    page.wait_for_function(f"{measured} > 120")
+    page.evaluate("scrollTo(0, 0); document.querySelector('#factors-card').scrollIntoView()")
+    assert page.evaluate(f"{top} - {foot}") == pytest.approx(12, abs=0.5), "under the bar, with the same gap as the map"
+
+
 #: The facts that take more rows than the room the page keeps for a fact, before it knows which one it is.
 TOO_LONG = """async () => { const {FACTS} = await import('./logic.js'); const at = document.querySelector('#fact-text');
   at.textContent = ''; const kept = at.getBoundingClientRect().height; at.style.minHeight = '0';
