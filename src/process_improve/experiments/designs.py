@@ -246,8 +246,8 @@ def _dispatch_omars(
 ) -> tuple[np.ndarray, dict]:
     # With a run budget, reach the ILP enumerator (a larger OMARS member that
     # leaves error degrees of freedom for a full second-order model); without a
-    # budget, return the minimal conference-foldover member, which is identical
-    # to the definitive screening design.  This is a thin wrapper over
+    # budget, return the minimal conference-foldover member, which is the minimal
+    # definitive screening design (the DSD's default for 3 or 4 factors is larger).  This is a thin wrapper over
     # ``design_type="omars_ilp"`` so both spellings reach the same enumerator.
     if kwargs.get("budget") is not None:
         return _dispatch_omars_ilp(factors, **kwargs)

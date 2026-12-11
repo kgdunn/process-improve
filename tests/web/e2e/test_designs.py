@@ -146,10 +146,10 @@ def test_the_design_plan_picked_is_taken_as_made_and_its_settings_make_another(b
 def test_an_omars_design_opens_four_runs_above_a_screening_design_and_says_what_it_takes(blank_page):
     page = blank_page
     choose(page, design_type="omars")
-    assert page.input_value("#budget") == "13", "a definitive screening design in three factors has nine"
+    assert page.input_value("#budget") == "13", "the smallest definitive screening design in three factors has nine"
     assert page.text_content("#budget-hint") == (
-        "A definitive screening design has 9 runs here. An OMARS design has an odd number: the largest within the "
-        "number you give is made, from 11."
+        "The smallest definitive screening design has 9 runs here. An OMARS design has an odd number: the largest "
+        "within the number you give is made, from 11."
     )
     generate(page, design_type="omars", budget=16)
     assert calls(page, "api_make_design")[-1]["payload"]["budget"] == 16
