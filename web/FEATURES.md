@@ -435,8 +435,11 @@ Also:
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
   - *Details:* A check to look at is open already. What the runs cannot tell is said so: a
-    model that uses every run, or a study with no repeated runs. Each check leads to its
-    evidence on the page, and the report holds them all open.
+    model that uses every run, or a study with no repeated runs. The fit is a check to look
+    at when the model's predictions change over the runs by less than 4 times their average
+    standard error (the adequate precision): too little to trust the shape of the surface,
+    or a best setting read from it, even where one effect stands out. Each check leads to
+    its evidence on the page, and the report holds them all open.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
   how much in its own units, which effects are real, which terms show no sign of an effect,
   which effects depend on another factor, where the response curves, how well the model
