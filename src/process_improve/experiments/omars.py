@@ -154,8 +154,9 @@ _Q_HEREDITY = ("none", "strong")
 _I_HEREDITY = ("none", "weak", "strong")
 #: The column of a design that holds each run's block, as the rest of the package names it.
 _BLOCK = "Block"
-#: Most subsets of one size the search fits one by one (a few seconds of least squares). A 10-factor
-#: design with no heredity has 55 candidates and C(55, 6) = 29 million subsets of six, which is hours.
+#: Most subsets the search fits one by one, over every size it searches so (a few seconds of least squares).
+#: A 10-factor design with no heredity has 55 candidates and C(55, 6) = 29 million subsets of six, which is
+#: hours; 20 candidates have about a million subsets of all sizes, though no size alone has more than 200,000.
 _EXHAUSTIVE_SUBSETS = 200_000
 #: How many of the best subsets of one size the search extends to the next, once it is past exhaustive.
 _BEAM = 100
@@ -522,10 +523,10 @@ def _best_subset_search(
     current size, and stops once the residual second-order variation is no
     longer significant at ``alpha`` (or the candidates are exhausted);
     ``p_value`` tests a residual sum of squares on its degrees of freedom. A size
-    with at most :data:`_EXHAUSTIVE_SUBSETS` subsets is searched exhaustively.
-    A larger size is searched by a beam: every one-term extension of the
-    :data:`_BEAM` best subsets of the size before, the best of which is then
-    refined by :func:`_swap_terms`. Returns the active labels, the p-value of
+    is searched exhaustively while the subsets of it and of every smaller size
+    number at most :data:`_EXHAUSTIVE_SUBSETS`. A larger size is searched by a
+    beam: every one-term extension of the :data:`_BEAM` best subsets of the size
+    before, the best of which is then refined by :func:`_swap_terms`. Returns the active labels, the p-value of
     the terminating F-test, and the largest size searched exhaustively.
     """
     n_runs, n_candidates = candidate.shape
@@ -538,9 +539,11 @@ def _best_subset_search(
     best_combo: tuple[int, ...] = ()
     final_p_value = float("nan")
     exhaustive_to = 0
+    subsets_so_far = 0
 
     for size in range(1, limit + 1):
-        if math.comb(n_candidates, size) <= _EXHAUSTIVE_SUBSETS:
+        subsets_so_far += math.comb(n_candidates, size)
+        if subsets_so_far <= _EXHAUSTIVE_SUBSETS:
             exhaustive_to = size
             subsets: Iterable[tuple[int, ...]] = itertools.combinations(range(n_candidates), size)
         else:
