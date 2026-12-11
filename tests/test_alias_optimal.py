@@ -158,6 +158,40 @@ def test_a_floor_out_of_reach_raises_nothing():
     assert alias_measures(pool[0][raised], pool[1][raised])[0] >= floor
 
 
+def cut_grid() -> pd.DataFrame:
+    """Return the five-level grid of two factors cut by ``A + B <= 1``: the 22 points the library builds for it."""
+    found = grid("AB", (-1.0, -0.5, 0.0, 0.5, 1.0))
+    return found[found["A"] + found["B"] <= 1].reset_index(drop=True)
+
+
+def test_a_pair_exchange_gains_where_one_run_at_a_time_stops():
+    """A design the single exchange leaves at 0.896 (#1653): only two runs moved together reach a less aliased one."""
+    candidates = cut_grid().to_numpy()
+    pool, held = (columns(candidates, "main_effects"), columns(candidates, "quadratic")[:, 3:]), (np.empty((0, 3)),) * 2
+    index = {tuple(row): i for i, row in enumerate(candidates)}
+    rows = np.array([index[point] for point in [(1, 0), (-1, -0.5), (0, 1), (0, 1), (-1, 0.5), (1, -1), (0, -1)]])
+    floor = np.log(224 * 0.8**3)  # det(X1'X1) of the D-optimal seven runs is 224
+    _, log_det, total = designs_alias._least_aliased(rows, pool, floor, None, held, None)
+    assert (log_det, total) == pytest.approx(alias_measures(pool[0][rows], pool[1][rows]))
+    paired, paired_log_det, paired_total = designs_alias._pair_exchanged(rows, pool, floor, held, None)
+    assert paired_log_det >= floor
+    assert paired_total < total - 0.01
+    assert (paired_log_det, paired_total) == pytest.approx(alias_measures(pool[0][paired], pool[1][paired]))
+    assert designs_alias._polished(rows, pool, floor, held, None)[2] == pytest.approx(0.8058, abs=1e-4)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("floor", [0.8, 0.7])
+def test_the_grid_cut_by_a_constraint_reaches_the_least_aliased_design_at_every_seed(floor):
+    """At floors 0.8 and 0.7, 7 and 8 seeds of 10 missed the least aliased design before the pair exchange (#1653)."""
+    log_det, total = every_design(cut_grid().to_numpy(), 7, "main_effects", "quadratic")
+    least = total[log_det >= log_det.max() + 3 * np.log(floor) - 1e-9].min()
+    rule = Constraint(expression="A + B <= 1")
+    for seed in range(1, 5):
+        kwargs = {"alias_terms": "quadratic", "min_d_efficiency": floor, "constraints": [rule], "random_state": seed}
+        assert build("AB", 7, **kwargs).metadata["alias_sum_of_squares"] == pytest.approx(least, abs=1e-8), seed
+
+
 @pytest.mark.parametrize(
     ("names", "budget", "levels", "model", "larger", "fixed"),
     [

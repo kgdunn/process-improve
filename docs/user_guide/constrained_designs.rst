@@ -730,12 +730,14 @@ it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A replic
 is split into blocks after it is chosen, and its measures are those of one replicate without
 blocks. ``hard_to_change`` and mixture components are refused.
 
-The search exchanges one run at a time from many starts. It is checked against every
-possible design on small cases, and it is a heuristic on large ones: for ten factors or
-more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
-few values of ``random_state``. In blocks it can also stop short of the least aliased design
-on small cases (blocks of 4 and 3 runs of two factors on three levels, for one), so compare
-seeds there too. The generated grid has ``2^k`` corners for ``k`` two-level
+The search exchanges one run at a time from many starts. On a small grid it also exchanges
+two runs at a time from the least aliased designs it reaches: one run at a time can stop
+where only two runs moved together stay above the floor and lower ``tr(A'A)``, as on a grid
+cut by a constraint. It is checked against every possible design on small cases, and it is a
+heuristic on large ones: for ten factors or more, two seeds can give designs whose
+``tr(A'A)`` differ by a few percent, so compare a few values of ``random_state``. At a loose
+floor it can miss a design three runs away: three factors on three levels in five runs at a
+floor of 0.5, for one. The generated grid has ``2^k`` corners for ``k`` two-level
 factors. Where it is too large for the exchange to try every corner from even a few starts,
 and no constraint removes points of it, a run moves along one factor at a time (a coordinate
 exchange), so fourteen factors in 20 runs take seconds. A smaller ``candidates`` set also

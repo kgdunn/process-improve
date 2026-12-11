@@ -15,6 +15,7 @@ Jones, B. and Nachtsheim, C. J. (2011). Efficient designs with minimal aliasing.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 from numbers import Real
 from typing import TYPE_CHECKING, NamedTuple
@@ -282,6 +283,61 @@ def _traded(
     return None if best is None else (best, log_det, total)
 
 
+def _pair_exchanged(
+    rows: np.ndarray,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    fixed: tuple[np.ndarray, np.ndarray],
+    blocks: _Blocks | None,
+) -> tuple[np.ndarray, float, float] | None:
+    """Return the design after the best exchange of two runs at once, and its measures, or None if none gains.
+
+    :func:`_least_aliased` moves one run at a time, and on a small grid it can stop where only
+    two runs moved together keep the design over the floor and make it less aliased (#1653).
+    Every pair of runs is scored with every pair of candidates their pools hold, each pair one
+    factorization.
+    """
+    c1, c2 = candidates
+    counted = None if blocks is None else blocks.n_counted
+    n_points = len(c1) if blocks is None else len(c1) // len(np.unique(blocks.segment))
+    design = _with_fixed(fixed, candidates, rows)
+    log_det, total = alias_measures(*design, counted)
+    best = None
+    n_fixed = len(fixed[0])
+    for i, k in itertools.combinations(range(len(rows)), 2):
+        rest1, rest2 = (np.delete(part, [n_fixed + i, n_fixed + k], axis=0) for part in design)
+        pair = np.stack(np.meshgrid(_pool(rows[i], n_points, None), _pool(rows[k], n_points, None)), axis=-1)
+        pair = pair.reshape(-1, 2)  # the candidates for runs i and k, every combination
+        info = rest1.T @ rest1 + np.einsum("nrp,nrq->npq", c1[pair], c1[pair])
+        cross = rest1.T @ rest2 + np.einsum("nrp,nrq->npq", c1[pair], c2[pair])
+        sign, log_dets = np.linalg.slogdet(info)
+        allowed = (sign > 0) & (log_dets >= floor)
+        if not allowed.any():
+            continue
+        sums = np.full(len(pair), np.inf)
+        sums[allowed] = (np.linalg.solve(info[allowed], cross[allowed])[:, :counted] ** 2).sum(axis=(1, 2))
+        pick = int(np.argmax(np.where(sums <= sums.min() + _TOL, log_dets, -np.inf)))
+        if sums[pick] < total - _TOL or (sums[pick] <= total + _TOL and log_dets[pick] > log_det + _TOL):
+            best = rows.copy()
+            best[[i, k]] = pair[pick]
+            log_det, total = float(log_dets[pick]), float(sums[pick])
+    return None if best is None else (best, log_det, total)
+
+
+def _polished(
+    rows: np.ndarray,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    fixed: tuple[np.ndarray, np.ndarray],
+    blocks: _Blocks | None,
+) -> tuple[np.ndarray, float, float]:
+    """Return a design exchanged one run and two runs at a time until neither makes it less aliased."""
+    found = _least_aliased(rows, candidates, floor, None, fixed, blocks)
+    while (paired := _pair_exchanged(found[0], candidates, floor, fixed, blocks)) is not None:
+        found = _least_aliased(paired[0], candidates, floor, None, fixed, blocks)
+    return found
+
+
 def _raised(
     rows: np.ndarray,
     candidates: tuple[np.ndarray, np.ndarray],
@@ -322,6 +378,11 @@ _MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
 
 #: The search also runs with the floor lowered by these factors, keeping what still meets the floor asked for.
 _LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
+
+#: On a grid small enough that a pass of pair exchanges (pairs of runs x pairs of candidates x model terms x
+#: alias terms) stays under ``_PAIR_WORK``, this many of the least aliased designs found are also exchanged two
+#: runs at a time (#1653).
+_N_POLISHED, _PAIR_WORK = 10, 5_000_000
 
 
 def _orthogonal_starts(primary: np.ndarray, budget: int) -> list[np.ndarray]:
@@ -378,8 +439,10 @@ def _search(
     through designs under the floor, so each start is also exchanged under looser floors
     (``_LOOSER_FLOORS``). A design those reach under the floor asked for is raised back to it
     (:func:`_raised`) and exchanged again: the least aliased designs can lie past the floor
-    from where the exchange under it stops (#1653). Of all the designs reached, the least
-    aliased one that meets the floor asked for is returned. When an exchange comes upon a design more efficient than
+    from where the exchange under it stops (#1653). On a small grid the ``_N_POLISHED`` least
+    aliased designs that meet the floor are then exchanged two runs at a time as well
+    (:func:`_polished`). Of all the designs reached, the least aliased one that meets the floor
+    asked for is returned. When an exchange comes upon a design more efficient than
     the D-optimal search found, the floor is set from that design and the search repeated.
 
     When every candidate is a point of a full grid (``grid`` holds their settings) and the
@@ -436,6 +499,15 @@ def _search(
         below = {np.sort(rows).tobytes(): rows for rows, log_det, _ in found[len(starts) :] if log_det < floor}
         raised = (_raised(rows, candidates, floor, neighbours, fixed, blocks) for rows in below.values())
         found += [_least_aliased(up, candidates, floor, neighbours, fixed, blocks) for up in raised if up is not None]
+        if (
+            neighbours is None
+            and budget * (budget - 1) * n_points**2 * primary.shape[1] * alias.shape[1] <= 2 * _PAIR_WORK
+        ):
+            least = sorted(
+                {np.sort(rows).tobytes(): (total, rows) for rows, log_det, total in found if log_det >= floor}.values(),
+                key=lambda pair: pair[0],
+            )
+            found += [_polished(rows, candidates, floor, fixed, blocks) for _, rows in least[:_N_POLISHED]]
         most_efficient = max(found, key=lambda design: design[1])
         if most_efficient[1] <= d_optimal[0] + _TOL:
             break
