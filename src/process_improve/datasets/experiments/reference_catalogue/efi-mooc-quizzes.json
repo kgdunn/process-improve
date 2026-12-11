@@ -9254,8 +9254,17 @@
       "quote": "If you wanted to run an 7th experiment and step by $$\\Delta x_\\text{A} = -1$$, then you should run that next experiment at the following coded units: $$x_\\text{A}$$ = $$-1$$ $$x_\\text{B}$$ = $$-1$$"
      },
      "check": {
-      "manual": "a step along the path of steepest ascent, which no check here computes: the fit 84.2 + 3.25 x_A + 1.25 x_B moves 1.25/3.25 = 0.38 in x_B per unit of x_A, so a step Delta x_A = -1 lands at x_B = -0.38 (and descends); (-1, -1) is not on the path",
-      "cause": "check_gap"
+      "kind": "steepest_path",
+      "model": "A*B",
+      "per": "A",
+      "change": -12.5,
+      "key": "B",
+      "units": "coded",
+      "printed": "-1",
+      "runs": [1, 2, 3, 4, 5],
+      "goal": "minimize",
+      "disagreement": "the answer key marks this option incorrect: a step of -1 in x_A along the line of steepest ascent goes down it, and moves x_B by 1.25/3.25 x -1 = -0.38, not -1",
+      "cause": "incorrect_option"
      }
     },
     {
@@ -9916,10 +9925,24 @@
       "source_kind": "option",
       "quote": "$$\\mathbf{D} = -0.6$$ $$\\mathbf{T} = -0.7$$"
      },
-     "check": {
-      "manual": "the stationary point of the quadratic fit, which no check here computes: setting both derivatives to zero with the fit's unrounded coefficients gives x_D = -0.557 and x_T = +0.681, a maximum (about 64.9 kW); this option has the sign of x_T wrong",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.D",
+       "printed": "-0.6"
+      },
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.T",
+       "printed": "-0.7",
+       "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_T = +0.68, not -0.7",
+       "cause": "incorrect_option"
+      }
+     ]
     },
     {
      "what": "next run",
@@ -9935,10 +9958,26 @@
       "source_kind": "option",
       "quote": "$$\\mathbf{D} = +0.6$$ $$\\mathbf{T} = -0.7$$"
      },
-     "check": {
-      "manual": "the stationary point of the quadratic fit, which no check here computes: setting both derivatives to zero with the fit's unrounded coefficients gives x_D = -0.557 and x_T = +0.681, a maximum (about 64.9 kW); this option has both signs wrong",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.D",
+       "printed": "+0.6",
+       "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_D = -0.56, not +0.6",
+       "cause": "incorrect_option"
+      },
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.T",
+       "printed": "-0.7",
+       "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_T = +0.68, not -0.7",
+       "cause": "incorrect_option"
+      }
+     ]
     },
     {
      "what": "next run",
@@ -9954,10 +9993,24 @@
       "source_kind": "option",
       "quote": "$$\\mathbf{D} = +0.6$$ $$\\mathbf{T} = +0.7$$"
      },
-     "check": {
-      "manual": "the stationary point of the quadratic fit, which no check here computes: setting both derivatives to zero with the fit's unrounded coefficients gives x_D = -0.557 and x_T = +0.681, a maximum (about 64.9 kW); this option has the sign of x_D wrong",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.D",
+       "printed": "+0.6",
+       "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_D = -0.56, not +0.6",
+       "cause": "incorrect_option"
+      },
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.T",
+       "printed": "+0.7"
+      }
+     ]
     },
     {
      "what": "next run",
@@ -9973,10 +10026,22 @@
       "source_kind": "option",
       "quote": "$$\\mathbf{D} = -0.6$$ $$\\mathbf{T} = +0.7$$"
      },
-     "check": {
-      "manual": "the stationary point of the quadratic fit, which no check here computes: setting both derivatives to zero with the fit's unrounded coefficients gives x_D = -0.557 and x_T = +0.681, a maximum (about 64.9 kW); this option is that point, rounded",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.D",
+       "printed": "-0.6"
+      },
+      {
+       "kind": "optimum",
+       "model": "D + T + D:T + I(D**2) + I(T**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.T",
+       "printed": "+0.7"
+      }
+     ]
     }
    ]
   },
@@ -10326,10 +10391,26 @@
       "source_kind": "option",
       "quote": "$$x_\\text{M} \\approx 1.38$$ or $$1038$$ grams of malt in real world units"
      },
-     "check": {
-      "manual": "the stationary point, which no check here computes: the explanation's rounded equations solve to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is x_M = 1.391, x_H = -1.612, a maximum of about 10.1, which is 1039 g of malt and 4.78 g of hops, beyond the axial run at x_H = -1.41",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "M + H + M:H + I(M**2) + I(H**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_coded.M",
+       "printed": "1.38",
+       "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612",
+       "cause": "source_rounding"
+      },
+      {
+       "kind": "optimum",
+       "model": "M + H + M:H + I(M**2) + I(H**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.M",
+       "printed": "1038",
+       "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612: 1037.7 g and 1039.1 g of malt",
+       "cause": "source_rounding"
+      }
+     ]
     },
     {
      "what": "optimum",
@@ -10345,10 +10426,26 @@
       "source_kind": "option",
       "quote": "$$x_\\text{H} \\approx -1.59$$ or $$4.82$$ grams of hops in real world units"
      },
-     "check": {
-      "manual": "the stationary point, which no check here computes: the explanation's rounded equations solve to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is x_M = 1.391, x_H = -1.612, a maximum of about 10.1, which is 1039 g of malt and 4.78 g of hops, beyond the axial run at x_H = -1.41",
-      "cause": "check_gap"
-     }
+     "check": [
+      {
+       "kind": "optimum",
+       "model": "M + H + M:H + I(M**2) + I(H**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_coded.H",
+       "printed": "-1.59",
+       "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612",
+       "cause": "source_rounding"
+      },
+      {
+       "kind": "optimum",
+       "model": "M + H + M:H + I(M**2) + I(H**2)",
+       "method": "stationary_point",
+       "key": "stationary_point.stationary_point_actual.H",
+       "printed": "4.82",
+       "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612: 4.82 g and 4.78 g of hops",
+       "cause": "source_rounding"
+      }
+     ]
     },
     {
      "what": "contour plot",
@@ -12404,7 +12501,7 @@
       "quote": "With a step of $$+1$$ unit in $$x_A$$, from the baseline of (0, 0) Jason should have moved to $$+2$$ units in $$x_B$$."
      },
      "check": {
-      "manual": "a step along the path of steepest descent, which no check here computes: the fit 276.2 - 9 x_A - 14 x_B + 1.5 x_A x_B moves 14/9 = 1.56 in x_B per unit of x_A, so +1.56, not +2; run 6, at 556 mL, is at x_B = +1.56, on the path",
+      "manual": "a step along the path of steepest descent of the fit 276.2 - 9 x_A - 14 x_B + 1.5 x_A x_B, 14/9 = 1.56 in x_B per unit of x_A; run 6, at 556 mL, is at x_B = +1.56, on the path. The steepest_path check gives 1.56, which agrees with the printed +2 to its one digit, so no check here can show the option wrong as the answer key does",
       "cause": "check_gap"
      }
     },
@@ -12741,8 +12838,14 @@
       "quote": "If the city were to conduct a 6th experiment and you wanted to step $$+1.5$$ in $$x_\\text{H}$$, you should conduct this initial optimal search experiment at the following coded units: $$\\mathbf{H}=+1.5$$ $$\\mathbf{S}=+2.8$$"
      },
      "check": {
-      "manual": "a step along the path of steepest descent, which no check here computes: 1.5 x 32.5/17.5 = 2.79 in x_S for a step of +1.5 in x_H",
-      "cause": "check_gap"
+      "kind": "steepest_path",
+      "model": "H*S",
+      "per": "H",
+      "change": 3,
+      "key": "S",
+      "units": "coded",
+      "printed": "+2.8",
+      "goal": "minimize"
      }
     },
     {
@@ -12760,8 +12863,14 @@
       "quote": "If the city were to conduct a 6th experiment and you wanted to step $$+2$$ in $$x_\\text{S}$$, you should conduct this initial optimal search experiment at the following coded units: $$\\mathbf{H} \\approx +1.1$$ $$\\mathbf{S} = +2$$"
      },
      "check": {
-      "manual": "a step along the path of steepest descent, which no check here computes: 2 x 17.5/32.5 = 1.08 in x_H for a step of +2 in x_S",
-      "cause": "check_gap"
+      "kind": "steepest_path",
+      "model": "H*S",
+      "per": "S",
+      "change": 2,
+      "key": "H",
+      "units": "coded",
+      "printed": "+1.1",
+      "goal": "minimize"
      }
     },
     {

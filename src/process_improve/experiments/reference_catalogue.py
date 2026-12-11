@@ -1000,13 +1000,14 @@ def _steepest_path(out: dict, check: dict, experiment: dict) -> float:
     the center with ``"from_centre": true``. ``"units": "coded"`` returns it in coded units, as a
     source that steps in coded units prints it. A source that steps a distance rho in coded units
     along the gradient, to rho b / ||b||, gives ``check["radius"]`` instead of ``change`` and ``per``.
+    ``"goal": "minimize"`` follows the path of steepest descent.
     """
     model = _response_model(out, experiment)
     model["factor_coding"] = {
         name: span for name, span in _factor_ranges(experiment).items() if name in model["factor_names"]
     }
     step = float(check["radius"]) if "radius" in check else {check["per"]: abs(check["change"])}
-    path = steepest_path(model, step, check.get("steps", 1))
+    path = steepest_path(model, step, check.get("steps", 1), goal=check.get("goal", "maximize"))
     if "change" in check and path["increment"]["coded"][check["per"]] * check["change"] < 0:
         raise ValueError(f"The path moves {check['per']} the other way from the source's change of {check['change']}.")
     steps = path["steps"]
