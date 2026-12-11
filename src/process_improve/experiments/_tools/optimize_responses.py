@@ -7,8 +7,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
-from process_improve.experiments.optimization import pareto_weight_count
+from process_improve.experiments.optimization import _check_path_base, _coded_point, pareto_weight_count
 from process_improve.tool_spec import clean, tool_spec
 
 #: The most weight vectors of a Pareto front, each an optimization (#1682): twice the most points, as the
@@ -17,6 +18,11 @@ _MOST_PARETO_WEIGHTS = 202
 
 #: A coded (low, high) pair, as JSON: exactly two numbers.
 _Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
+#: A coded setting: a finite number.
+_Coded = Annotated[float, Field(allow_inf_nan=False)]
+
+#: The most linear restrictions a call takes: each is parsed, and more than the factors fix them all anyway.
+_MOST_RESTRICTIONS = 50
 
 
 class OptimizeResponsesInput(BaseModel):
@@ -131,8 +137,10 @@ class OptimizeResponsesInput(BaseModel):
             "from generate_design, so the recommended settings satisfy the design's constraints (and sum "
             "to 1 for a mixture). The result then reports 'within_region'. For a Scheffe mixture model, "
             "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. "
-            "'steepest_ascent' and 'steepest_descent' turn along a box region's constraints where the path "
-            "meets them, and along the ends of a factor with hard_limits; the other ends are no limit."
+            "'steepest_ascent' and 'steepest_descent' turn along a box region's linear constraints where the path "
+            "meets them, and along the ends of a factor with hard_limits; the other ends are no limit. A constraint "
+            "that is not linear, a count_nonzero rule, and the gap below a factor's min_when_used are left out of "
+            "the path, with a warning that names them."
         ),
     )
     flat_tolerance: float = Field(
@@ -154,6 +162,19 @@ class OptimizeResponsesInput(BaseModel):
             "Try another seed to check that the optimum does not depend on where the search began."
         ),
     )
+    restrictions: list[Annotated[str, Field(min_length=1, max_length=MAX_EXPRESSION_LENGTH)]] | None = Field(
+        None,
+        min_length=1,
+        max_length=_MOST_RESTRICTIONS,
+        description=(
+            "For 'ridge_analysis' and 'canonical_analysis': linear equalities in the coded settings, such as "
+            "['x1 + x2 + x3 == 1'] for the components of a mixture, or 'x3 == 0.08' for one held at a bound. "
+            "The ridge is traced, or the surface reduced to canonical form, in the directions that keep them "
+            "(Box and Draper 2007, Chapters 19 and 20): the eigenvalues and eigenvectors are then those of T B T', "
+            "and the canonical analysis gives each axis's equation in the factors and where it meets each factor's "
+            "zero. A Scheffe mixture model takes them when they hold the components' total."
+        ),
+    )
     n_alternatives: int = Field(
         0,
         ge=0,
@@ -164,6 +185,26 @@ class OptimizeResponsesInput(BaseModel):
             "least 0.5 apart in coded units. Useful when another setting is cheaper, safer or easier to run."
         ),
     )
+
+    base: dict[str, _Coded] | None = Field(
+        None,
+        description=(
+            "For 'steepest_ascent' and 'steepest_descent': the coded point the path starts from, by factor name, "
+            'as {"T": -0.5}, in place of the design center; a factor left out is at 0. The base must keep the '
+            "region's limits that the path turns along: give one when the center breaks a limit, or to go on "
+            "from a step of an earlier path."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _base_starts_a_path(self) -> OptimizeResponsesInput:
+        """Refuse a base for a method other than a steepest path, or one that names a factor the model lacks."""
+        _check_path_base(self.method, self.base)
+        names = self.fitted_models[0].get("factor_names")
+        # A model without its names, or with names that are not text, is refused by optimize_responses.
+        if isinstance(names, list) and all(isinstance(name, str) for name in names):
+            _coded_point(self.base, names, "base")
+        return self
 
     @model_validator(mode="after")
     def _front_within_its_cap(self) -> OptimizeResponsesInput:
@@ -199,7 +240,8 @@ def _as_bounds(
         "multi-response optimization), 'steepest_ascent' / 'steepest_descent' (move along the gradient "
         "of a first-order model), 'stationary_point' (locate the optimum of a second-order model; for a "
         "Scheffe mixture model, the stationary blend on the simplex, its components summing to 1), "
-        "'canonical_analysis' (eigenvalue decomposition to classify the response surface shape), "
+        "'canonical_analysis' (eigenvalue decomposition to classify the response surface shape, also subject "
+        "to linear 'restrictions' such as a mixture's total), "
         "'ridge_analysis' (trace the best point on spheres of increasing radius from the center, which is "
         "what to use when the stationary point falls outside the region the experiment covered, or is a "
         "saddle), and 'pareto_front' (the set of non-dominated compromises across two or more responses, "
@@ -261,6 +303,14 @@ def _as_bounds(
         -> ``optimize_responses(fitted_models=[model], method="steepest_ascent",
                 region=<metadata["region"] returned by generate_design>)``
 
+    # "The canonical axes of my three-component blend, in the plane where the proportions sum to 1"
+        -> ``optimize_responses(fitted_models=[scheffe_model], method="canonical_analysis",
+                restrictions=["x1 + x2 + x3 == 1"])``
+
+    # "The center of my design breaks the constraint: start the path at a lower temperature"
+        -> ``optimize_responses(fitted_models=[model], method="steepest_ascent",
+                region=<metadata["region"] returned by generate_design>, base={"T": -0.5})``
+
     # "Show me the trade-off between yield and cost, not a single weighted answer"
         -> ``optimize_responses(fitted_models=[model1, model2],
                 goals=[{"response": "yield", "goal": "maximize"},
@@ -291,6 +341,8 @@ def optimize_responses_tool(spec: OptimizeResponsesInput) -> dict[str, Any]:
             random_state=spec.random_state,
             n_alternatives=spec.n_alternatives,
             flat_tolerance=spec.flat_tolerance,
+            restrictions=spec.restrictions,
+            base=spec.base,
         )
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:

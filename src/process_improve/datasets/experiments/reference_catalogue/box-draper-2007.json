@@ -87685,8 +87685,23 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 3 −0.707107 0 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 3, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.707107 −0.000000 0.707107)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
      }
     },
     {
@@ -87699,8 +87714,23 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 3 0.408248 −0.816497 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 3, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.408248 −0.816497 0.408248)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -87713,8 +87743,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 −0.670820 −0.223607 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 4, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.670820 −0.223607 0.223607 0.670820)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.670820",
+       "−0.223607",
+       "0.223607",
+       "0.670820"
+      ]
      }
     },
     {
@@ -87727,8 +87774,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 0.5 −0.5 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 4, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.500000 −0.500000 −0.500000 0.500000)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -87741,8 +87805,25 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 4 −0.223607 0.670820 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 4, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.223607 0.670820 −0.670820 0.223607)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.223607",
+       "0.670820",
+       "−0.670820",
+       "0.223607"
+      ]
      }
     },
     {
@@ -87755,8 +87836,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 −0.632456 −0.316228 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 5, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.632456 −0.316228 −0.000000 0.316228 0.632456)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.632456",
+       "−0.316228",
+       "0",
+       "0.316228",
+       "0.632456"
+      ]
      }
     },
     {
@@ -87769,8 +87869,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 0.534522 −0.267261 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 5, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.534522 −0.267261 −0.534522 −0.267261 0.534522)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.534522",
+       "−0.267261",
+       "−0.534522",
+       "−0.267261",
+       "0.534522"
+      ]
      }
     },
     {
@@ -87783,8 +87902,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 −0.316228 0.632456 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 5, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.316228 0.632456 0.000000 −0.632456 0.316228)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.316228",
+       "0.632456",
+       "0",
+       "−0.632456",
+       "0.316228"
+      ]
      }
     },
     {
@@ -87797,8 +87935,27 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 5 0.119523 −0.478091 ..."
      },
      "check": {
-      "manual": "row 4 of T for q = 5, the normalized orthogonal polynomial of order 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.119523 −0.478091 0.717137 −0.478091 0.119523)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "3",
+      "printed": [
+       "0.119523",
+       "−0.478091",
+       "0.717137",
+       "−0.478091",
+       "0.119523"
+      ]
      }
     },
     {
@@ -87811,8 +87968,31 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.597614 0.358569 ..."
      },
      "check": {
-      "manual": "row 1 of T for q = 6, the normalized orthogonal polynomial of order 1; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.597614 −0.358569 −0.119523 0.119523 0.358569 0.597614; the second element is printed without its minus sign, so the printed row is orthogonal neither to 1' nor to the other rows)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.597614",
+       "0.358569",
+       "−0.119523",
+       "0.119523",
+       "0.358569",
+       "0.597614"
+      ],
+      "disagreement": "a misprint: the second element is printed without its minus sign, so the printed row is orthogonal neither to 1' nor to the other rows; the library gives −0.358569, the linear polynomial (−5, −3, −1, 1, 3, 5) normalized",
+      "cause": "source_error"
      }
     },
     {
@@ -87825,8 +88005,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 0.545545 −0.109109 ..."
      },
      "check": {
-      "manual": "row 2 of T for q = 6, the normalized orthogonal polynomial of order 2; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.545545 −0.109109 −0.436436 −0.436436 −0.109109 0.545545)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.545545",
+       "−0.109109",
+       "−0.436436",
+       "−0.436436",
+       "−0.109109",
+       "0.545545"
+      ]
      }
     },
     {
@@ -87839,8 +88040,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.372678 0.521749 ..."
      },
      "check": {
-      "manual": "row 3 of T for q = 6, the normalized orthogonal polynomial of order 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.372678 0.521749 0.298142 −0.298142 −0.521749 0.372678)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.372678",
+       "0.521749",
+       "0.298142",
+       "−0.298142",
+       "−0.521749",
+       "0.372678"
+      ]
      }
     },
     {
@@ -87853,8 +88075,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 0.188982 −0.566947 ..."
      },
      "check": {
-      "manual": "row 4 of T for q = 6, the normalized orthogonal polynomial of order 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: 0.188982 −0.566947 0.377964 0.377964 −0.566947 0.188982)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "3",
+      "printed": [
+       "0.188982",
+       "−0.566947",
+       "0.377964",
+       "0.377964",
+       "−0.566947",
+       "0.188982"
+      ]
      }
     },
     {
@@ -87867,8 +88110,29 @@
       "quote": "APPENDIX 19A. ORTHOGONAL AND NORMALIZED ROWS (ORTHOGONAL POLYNOMIALS): q = 6 −0.062994 0.314970 ..."
      },
      "check": {
-      "manual": "row 5 of T for q = 6, the normalized orthogonal polynomial of order 5; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A) (it reproduces: −0.062994 0.314970 −0.629941 0.629941 −0.314970 0.062994)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "4",
+      "printed": [
+       "−0.062994",
+       "0.314970",
+       "−0.629941",
+       "0.629941",
+       "−0.314970",
+       "0.062994"
+      ]
      }
     }
    ]
@@ -421003,8 +421267,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 1 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.6708204",
+       "−0.2236068",
+       "0.2236068",
+       "0.6708204"
+      ]
      }
     },
     {
@@ -421017,8 +421298,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 2 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -421031,8 +421329,25 @@
       "quote": "T = [−0.6708204 −0.2236068 0.2236068 0.6708204; 0.5 −0.5 −0.5 0.5; ...] (19.5.5)"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 3 for four levels; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.2236068",
+       "0.6708204",
+       "−0.6708204",
+       "0.2236068"
+      ]
      }
     },
     {
@@ -421045,8 +421360,8 @@
       "quote": "orthogonal polynomials for four levels, namely (−3, −1, 1, 3), (1, −1, −1, 1), (−1, 3, −3, 1)"
      },
      "check": {
-      "manual": "the integer orthogonal polynomials T normalizes; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "manual": "the integer orthogonal polynomials for four levels, which rows 1 to 3 of T normalize; those rows are checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -421171,8 +421486,33 @@
       "quote": "T = [0.267261 0.534523 0 −0.801784; 0.771517 −0.617213 0 −0.154303] (19.5.7)"
      },
      "check": {
-      "manual": "a row of T orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.267261",
+       "0.534523",
+       "0",
+       "−0.801784"
+      ],
+      "disagreement": "another orthonormal basis of the same plane: the library takes the orthogonal polynomials with what the restrictions fix regressed out (Appendix 19A), (−4, −1, 0, 5)/√42 and (2, −3, 0, 1)/√14, where the text picks (1, 2, 0, −3) and (5, −4, 0, −1); any such T traces the same ridge",
+      "cause": "method"
      }
     },
     {
@@ -421185,8 +421525,33 @@
       "quote": "T = [0.267261 0.534523 0 −0.801784; 0.771517 −0.617213 0 −0.154303] (19.5.7)"
      },
      "check": {
-      "manual": "a row of T orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.771517",
+       "−0.617213",
+       "0",
+       "−0.154303"
+      ],
+      "disagreement": "another orthonormal basis of the same plane: the library takes the orthogonal polynomials with what the restrictions fix regressed out (Appendix 19A), (−4, −1, 0, 5)/√42 and (2, −3, 0, 1)/√14, where the text picks (1, 2, 0, −3) and (5, −4, 0, −1); any such T traces the same ridge",
+      "cause": "method"
      }
     },
     {
@@ -421199,8 +421564,8 @@
       "quote": "are (1, 2, 0, −3) and (5, −4, 0, −1) renormalized to have sum of squares 1"
      },
      "check": {
-      "manual": "the integer rows T normalizes; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "manual": "the integer rows that the second set's rows of T normalize; those rows are checked",
+      "cause": "not_a_result"
      }
     },
     {
@@ -423927,8 +424292,38 @@
       "quote": "T = (0.707107, −0.707107, 0, 0), a normalized form of (1, −1, 0, 0)"
      },
      "check": {
-      "manual": "the one row orthogonal to the three restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.707107",
+       "−0.707107",
+       "0",
+       "0"
+      ],
+      "sign_of": "0.0"
      }
     },
     {
@@ -424949,8 +425344,38 @@
       "quote": "and T = (0.707107, 0, 0, −0.707107) or the vector with signs reversed"
      },
      "check": {
-      "manual": "a T the text proposes and does not use; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         1,
+         0,
+         0
+        ],
+        [
+         0,
+         0,
+         1,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0.707107",
+       "0",
+       "0",
+       "−0.707107"
+      ],
+      "sign_of": "0.0"
      }
     },
     {
@@ -426384,8 +426809,23 @@
       "quote": "A suitable T is ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
      }
     },
     {
@@ -426398,8 +426838,23 @@
       "quote": "A suitable T is ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -426986,8 +427441,28 @@
       "quote": "A suitable T is then T = [0 −0.707107 0.707107]"
      },
      "check": {
-      "manual": "the one row orthogonal to both restrictions; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.57735,
+         0.57735,
+         0.57735
+        ],
+        [
+         1,
+         0,
+         0
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "0",
+       "−0.707107",
+       "0.707107"
+      ]
      }
     },
     {
@@ -427395,9 +427870,25 @@
       "quote": "= [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A); its third element is printed as the fraction 1/(−2^1/2) beside the decimal 0.707107, a sign slip in the fraction",
-      "cause": "library_gap"
-     }
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
+     },
+     "analysis": "its third element is printed as the fraction 1/(−2^1/2) beside the decimal 0.707107, a sign slip in the fraction; the decimal is the number checked"
     },
     {
      "what": "row of T",
@@ -427409,8 +427900,23 @@
       "quote": "= [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -428498,8 +429004,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, −0.670820 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.670820",
+       "−0.223607",
+       "0.223607",
+       "0.670820"
+      ]
      }
     },
     {
@@ -428512,8 +429035,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, 0.5 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.5",
+       "−0.5",
+       "−0.5",
+       "0.5"
+      ]
      }
     },
     {
@@ -428526,8 +429066,25 @@
       "quote": "the q = 4 suggestion from Appendix 19A, namely, −0.223607 ..."
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.223607",
+       "0.670820",
+       "−0.670820",
+       "0.223607"
+      ]
      }
     },
     {
@@ -429366,8 +429923,31 @@
       "quote": "T = [−0.707107 0 0.707107 0; 0.408248 −0.816497 0.408248 0]"
      },
      "check": {
-      "manual": "a row of T for q = 3 with a zero for x4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107",
+       "0"
+      ]
      }
     },
     {
@@ -429380,8 +429960,31 @@
       "quote": "T = [−0.707107 0 0.707107 0; 0.408248 −0.816497 0.408248 0]"
      },
      "check": {
-      "manual": "a row of T for q = 3 with a zero for x4; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         0.5,
+         0.5,
+         0.5,
+         0.5
+        ],
+        [
+         0,
+         0,
+         0,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248",
+       "0"
+      ]
      }
     },
     {
@@ -432499,7 +433102,7 @@
       "quote": "= (0.577350, 0.577350, 0.577350), c = 1/3^1/2 = 0.577350"
      },
      "check": {
-      "manual": "the mixture restriction scaled to unit length; arithmetic, and the library has no canonical reduction of a second-order model subject to linear restrictions",
+      "manual": "the mixture restriction scaled to unit length, an input; arithmetic",
       "cause": "not_a_result"
      }
     },
@@ -432513,8 +433116,23 @@
       "quote": "T = ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.707107",
+       "0",
+       "0.707107"
+      ]
      }
     },
     {
@@ -432527,8 +433145,23 @@
       "quote": "T = ... = [−0.707107 0 0.707107; 0.408248 −0.816497 0.408248]"
      },
      "check": {
-      "manual": "a row of T from Appendix 19A, q = 3; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.408248",
+       "−0.816497",
+       "0.408248"
+      ]
      }
     },
     {
@@ -432541,8 +433174,53 @@
       "quote": "Then from Eq. (20.4.12), v's = (0.0104, 0.3882) so that, from Eq. (20.4.15)"
      },
      "check": {
-      "manual": "the stationary point in the coordinates v = Tx; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.0104)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.restricted_form.stationary_point.0"
      }
     },
     {
@@ -432555,8 +433233,53 @@
       "quote": "Then from Eq. (20.4.12), v's = (0.0104, 0.3882) so that, from Eq. (20.4.15)"
      },
      "check": {
-      "manual": "the stationary point in the coordinates v = Tx; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.3882)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.restricted_form.stationary_point.1"
      }
     },
     {
@@ -432681,8 +433404,53 @@
       "quote": "x's = (0.484, 0.016, 0.499), which is a point just inside the mixture space"
      },
      "check": {
-      "manual": "1 − x1 − x2, arithmetic on the checked x1 and x2 (it reproduces: 0.4992)",
-      "cause": "not_a_result"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "stationary_point.stationary_point_coded.x3"
      }
     },
     {
@@ -432695,8 +433463,53 @@
       "quote": "of TBT' are (−0.2550, −0.0632), with a corresponding matrix of eigenvectors"
      },
      "check": {
-      "manual": "an eigenvalue of TBT', a coefficient of the restricted canonical form; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.2550)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvalues.0"
      }
     },
     {
@@ -432709,8 +433522,53 @@
       "quote": "of TBT' are (−0.2550, −0.0632), with a corresponding matrix of eigenvectors"
      },
      "check": {
-      "manual": "an eigenvalue of TBT', a coefficient of the restricted canonical form; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.0632)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvalues.1"
      }
     },
     {
@@ -432723,8 +433581,54 @@
       "quote": "M = [0.9474 0.3200; −0.3200 0.9474]"
      },
      "check": {
-      "manual": "an element of the matrix of eigenvectors of TBT', whose signs are arbitrary; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.9474)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvectors.0.0",
+      "sign_of": "canonical_analysis.eigenvectors.0.0"
      }
     },
     {
@@ -432737,8 +433641,54 @@
       "quote": "M = [0.9474 0.3200; −0.3200 0.9474]"
      },
      "check": {
-      "manual": "an element of the matrix of eigenvectors of TBT', whose signs are arbitrary; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.3200)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvectors.1.0",
+      "sign_of": "canonical_analysis.eigenvectors.1.1"
      }
     },
     {
@@ -432751,8 +433701,54 @@
       "quote": "M = [0.9474 0.3200; −0.3200 0.9474]"
      },
      "check": {
-      "manual": "an element of the matrix of eigenvectors of TBT', whose signs are arbitrary; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.3200)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvectors.0.1",
+      "sign_of": "canonical_analysis.eigenvectors.0.0"
      }
     },
     {
@@ -432765,8 +433761,54 @@
       "quote": "M = [0.9474 0.3200; −0.3200 0.9474]"
      },
      "check": {
-      "manual": "an element of the matrix of eigenvectors of TBT', whose signs are arbitrary; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.9474)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.eigenvectors.1.1",
+      "sign_of": "canonical_analysis.eigenvectors.1.1"
      }
     },
     {
@@ -432837,8 +433879,8 @@
       "quote": "in the ratio of (0.255)^−1/2 : (0.0632)^−1/2, which is approximately 1 : 2"
      },
      "check": {
-      "manual": "(0.255)^−1/2/(0.0632)^−1/2, arithmetic on the eigenvalues; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 1 : 2.01)",
-      "cause": "library_gap"
+      "manual": "(0.2550/0.0632)^1/2 = 2.01, the axes of an elliptical contour; the library reports the eigenvalues of TBT' (checked) but not the ratio of the axes of a contour",
+      "cause": "not_a_result"
      }
     },
     {
@@ -432851,8 +433893,54 @@
       "quote": "W1 = −0.801x1 + 0.261x2 + 0.539x3 + 0.114"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.8006)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.0.coefficients.x1",
+      "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x3"
      }
     },
     {
@@ -432865,8 +433953,54 @@
       "quote": "W1 = −0.801x1 + 0.261x2 + 0.539x3 + 0.114"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.2613)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.0.coefficients.x2",
+      "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x3"
      }
     },
     {
@@ -432879,8 +434013,54 @@
       "quote": "W1 = −0.801x1 + 0.261x2 + 0.539x3 + 0.114"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.5393)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.0.coefficients.x3",
+      "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x3"
      }
     },
     {
@@ -432893,8 +434073,54 @@
       "quote": "W1 = −0.801x1 + 0.261x2 + 0.539x3 + 0.114"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.1143)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.0.constant",
+      "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x3"
      }
     },
     {
@@ -432907,8 +434133,54 @@
       "quote": "W2 = 0.160x1 − 0.774x2 + 0.613x3 − 0.371"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.1605)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.1.coefficients.x1",
+      "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x3"
      }
     },
     {
@@ -432921,8 +434193,54 @@
       "quote": "W2 = 0.160x1 − 0.774x2 + 0.613x3 − 0.371"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.7736)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.1.coefficients.x2",
+      "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x3"
      }
     },
     {
@@ -432935,8 +434253,54 @@
       "quote": "W2 = 0.160x1 − 0.774x2 + 0.613x3 − 0.371"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.6131)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.1.coefficients.x3",
+      "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x3"
      }
     },
     {
@@ -432949,8 +434313,54 @@
       "quote": "W2 = 0.160x1 − 0.774x2 + 0.613x3 − 0.371"
      },
      "check": {
-      "manual": "a coefficient of the canonical variable W = M'T(x − xs), Eq. 20.4.19; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.3711)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.1.constant",
+      "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x3"
      }
     },
     {
@@ -432962,10 +434372,109 @@
       "source_kind": "prose",
       "quote": "we obtain points of intersection with the mixture boundaries with coordinates"
      },
-     "check": {
-      "manual": "where the W2 axis (W1 = 0) meets x1 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (0.000, 2.349, −1.349))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x1.x2",
+       "printed": "2.35"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x1.x3",
+       "printed": "−1.35"
+      }
+     ],
+     "analysis": "the second canonical axis, the line through xs on which W1 = 0, meets x1 = 0 here; the coordinate x1 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "intersection with a boundary",
@@ -432976,10 +434485,109 @@
       "source_kind": "prose",
       "quote": "we obtain points of intersection with the mixture boundaries with coordinates"
      },
-     "check": {
-      "manual": "where the W2 axis (W1 = 0) meets x2 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (0.487, 0.000, 0.513))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x2.x1",
+       "printed": "0.49"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x2.x3",
+       "printed": "0.51"
+      }
+     ],
+     "analysis": "the second canonical axis, the line through xs on which W1 = 0, meets x2 = 0 here; the coordinate x2 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "intersection with a boundary",
@@ -432990,10 +434598,109 @@
       "source_kind": "prose",
       "quote": "we obtain points of intersection with the mixture boundaries with coordinates"
      },
-     "check": {
-      "manual": "where the W2 axis (W1 = 0) meets x3 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (0.353, 0.647, 0.000))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x3.x1",
+       "printed": "0.35"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.1.zero_crossings.x3.x2",
+       "printed": "0.65"
+      }
+     ],
+     "analysis": "the second canonical axis, the line through xs on which W1 = 0, meets x3 = 0 here; the coordinate x3 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "intersection with a boundary",
@@ -433004,10 +434711,109 @@
       "source_kind": "prose",
       "quote": "again while maintaining the mixture restriction, we obtain the intersections"
      },
-     "check": {
-      "manual": "where the W1 axis (W2 = 0) meets x1 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (0.000, 0.174, 0.826))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x1.x2",
+       "printed": "0.17"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x1.x3",
+       "printed": "0.83"
+      }
+     ],
+     "analysis": "the first canonical axis, the line through xs on which W2 = 0, meets x1 = 0 here; the coordinate x1 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "intersection with a boundary",
@@ -433018,10 +434824,109 @@
       "source_kind": "prose",
       "quote": "again while maintaining the mixture restriction, we obtain the intersections"
      },
-     "check": {
-      "manual": "where the W1 axis (W2 = 0) meets x2 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (0.534, 0.000, 0.466))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x2.x1",
+       "printed": "0.53"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x2.x3",
+       "printed": "0.47"
+      }
+     ],
+     "analysis": "the first canonical axis, the line through xs on which W2 = 0, meets x2 = 0 here; the coordinate x2 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "intersection with a boundary",
@@ -433032,10 +434937,109 @@
       "source_kind": "prose",
       "quote": "again while maintaining the mixture restriction, we obtain the intersections"
      },
-     "check": {
-      "manual": "where the W1 axis (W2 = 0) meets x3 = 0 on the plane x1 + x2 + x3 = 1; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces from the printed W equations: (1.226, −0.226, 0.000))",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x3.x1",
+       "printed": "1.23"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "x1",
+            "coefficient": -0.00658
+           },
+           {
+            "term": "x2",
+            "coefficient": -0.00243
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.00367
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.34265
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 0.47074
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.14115
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "restrictions": [
+         "x1 + x2 + x3 == 1"
+        ]
+       },
+       "key": "canonical_analysis.canonical_axes.0.zero_crossings.x3.x2",
+       "printed": "−0.23"
+      }
+     ],
+     "analysis": "the first canonical axis, the line through xs on which W2 = 0, meets x3 = 0 here; the coordinate x3 = 0 is the boundary itself, so the other two are checked"
     },
     {
      "what": "centroid in canonical coordinates",
@@ -433047,9 +435051,56 @@
       "quote": "we find that it lies at (W1, W2) = (0.114, −0.371)"
      },
      "check": {
-      "manual": "the centroid put into the W equation; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: 0.1143)",
-      "cause": "library_gap"
-     }
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.0.constant",
+      "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x3"
+     },
+     "analysis": "W1 at the centroid (1/3, 1/3, 1/3) is the constant of its equation, as its coefficients sum to zero under the mixture restriction"
     },
     {
      "what": "centroid in canonical coordinates",
@@ -433061,9 +435112,56 @@
       "quote": "we find that it lies at (W1, W2) = (0.114, −0.371)"
      },
      "check": {
-      "manual": "the centroid put into the W equation; the library has no canonical reduction of a second-order model subject to linear restrictions (it reproduces: -0.3711)",
-      "cause": "library_gap"
-     }
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -0.00658
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.00243
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.00367
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 0.34265
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 0.47074
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": 0.14115
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 == 1"
+       ]
+      },
+      "key": "canonical_analysis.canonical_axes.1.constant",
+      "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x3"
+     },
+     "analysis": "W2 at the centroid (1/3, 1/3, 1/3) is the constant of its equation, as its coefficients sum to zero under the mixture restriction"
     }
    ]
   },
@@ -433370,7 +435468,7 @@
       "quote": "c = 1/√5 = 0.447214"
      },
      "check": {
-      "manual": "the mixture restriction scaled to unit length; arithmetic, and the library has no canonical reduction of a second-order model subject to linear restrictions",
+      "manual": "the mixture restriction scaled to unit length, an input; arithmetic",
       "cause": "not_a_result"
      }
     },
@@ -433384,8 +435482,27 @@
       "quote": "T = ... = [−0.632456 −0.316228 0 0.316228 0.632456; ...]"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 1 for five levels, as in Appendix 19A; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "0",
+      "printed": [
+       "−0.632456",
+       "−0.316228",
+       "0",
+       "0.316228",
+       "0.632456"
+      ]
      }
     },
     {
@@ -433398,8 +435515,27 @@
       "quote": "T = ... = [−0.632456 −0.316228 0 0.316228 0.632456; ...]"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 2 for five levels, as in Appendix 19A; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "1",
+      "printed": [
+       "0.534522",
+       "−0.267261",
+       "−0.534522",
+       "−0.267261",
+       "0.534522"
+      ]
      }
     },
     {
@@ -433412,8 +435548,27 @@
       "quote": "T = ... = [−0.632456 −0.316228 0 0.316228 0.632456; ...]"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 3 for five levels, as in Appendix 19A; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "2",
+      "printed": [
+       "−0.316228",
+       "0.632456",
+       "0",
+       "−0.632456",
+       "0.316228"
+      ]
      }
     },
     {
@@ -433426,8 +435581,27 @@
       "quote": "T = ... = [−0.632456 −0.316228 0 0.316228 0.632456; ...]"
      },
      "check": {
-      "manual": "a row of T, the normalized orthogonal polynomial of order 4 for five levels, as in Appendix 19A; the library has no orthogonal and normalized basis T of the space orthogonal to the restrictions (Appendix 19A)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "restriction_basis",
+      "args": [
+       [
+        [
+         1,
+         1,
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "key": "3",
+      "printed": [
+       "0.119523",
+       "−0.478091",
+       "0.717137",
+       "−0.478091",
+       "0.119523"
+      ]
      }
     },
     {
@@ -433816,8 +435990,91 @@
       "quote": "The stationary point is at xs = (0.335, −1.872, 9.084, −3.783, −2.763)"
      },
      "check": {
-      "manual": "1 − x1 − x2 − x3 − x4, arithmetic on the checked coordinates (it reproduces: -2.7634)",
-      "cause": "not_a_result"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ],
+         "coefficients": [
+          {
+           "term": "x1",
+           "coefficient": -1605003.0
+          },
+          {
+           "term": "x2",
+           "coefficient": 4487.0
+          },
+          {
+           "term": "x3",
+           "coefficient": 559.0
+          },
+          {
+           "term": "x4",
+           "coefficient": -7418.0
+          },
+          {
+           "term": "x5",
+           "coefficient": -13347.0
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 3462504.0
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": 3348666.0
+          },
+          {
+           "term": "x1:x4",
+           "coefficient": 2854590.0
+          },
+          {
+           "term": "x1:x5",
+           "coefficient": 3809818.0
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": -12404.0
+          },
+          {
+           "term": "x2:x4",
+           "coefficient": 1824.0
+          },
+          {
+           "term": "x2:x5",
+           "coefficient": 15566.0
+          },
+          {
+           "term": "x3:x4",
+           "coefficient": 31436.0
+          },
+          {
+           "term": "x3:x5",
+           "coefficient": 8972.0
+          },
+          {
+           "term": "x4:x5",
+           "coefficient": 82878.0
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "restrictions": [
+        "x1 + x2 + x3 + x4 + x5 == 1"
+       ]
+      },
+      "key": "stationary_point.stationary_point_coded.x5"
      }
     }
    ]

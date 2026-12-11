@@ -122,6 +122,53 @@ How to read the triangle:
 triangle is drawn from, 61 to a side. They say where to look.
 ``optimize_responses`` finds the best blend itself.
 
+The stationary blend and its canonical axes
+-------------------------------------------
+
+The stationary blend of a quadratic blend model can be a maximum, a minimum or a saddle, and the
+canonical analysis says which. The components cannot move one at a time, so the analysis is done in
+the directions that keep their total at 1, given as ``restrictions`` (Box and Draper, 2007, Section
+20.4):
+
+.. code-block:: python
+
+   from process_improve.experiments import optimize_responses
+
+   shape = optimize_responses(
+       [found], method="canonical_analysis",
+       restrictions=["polyethylene + polystyrene + polypropylene == 1"],
+   )
+   stationary = shape["stationary_point"]
+   print(stationary["classification"], f"{stationary['predicted_response']:.2f}")   # saddle_point 15.31
+   print({name: round(value, 2) for name, value in stationary["stationary_point_coded"].items()})
+   # {'polyethylene': 0.56, 'polystyrene': 0.36, 'polypropylene': 0.08}
+   axes = shape["canonical_analysis"]
+   print([round(value, 1) for value in axes["eigenvalues"]])                       # [-12.0, 5.1]
+
+The yarn's stationary blend is a saddle. The fitted elongation falls away from it along the first
+canonical axis, whose eigenvalue is negative, and rises both ways along the second. It is not a
+blend to aim for: the most elongation is on an edge of the triangle, as the ternary plot shows.
+
+Each canonical axis is a line through the stationary blend, and ``zero_crossings`` gives where it
+meets each side of the triangle, the blends without one component. The second axis, along which the
+elongation rises, ends here:
+
+.. code-block:: python
+
+   rising = axes["canonical_axes"][1]["zero_crossings"]
+   for edge in ("polystyrene", "polypropylene"):
+       others = ", ".join(f"{name} {value:.2f}" for name, value in rising[edge].items() if name != edge)
+       print(f"no {edge}:", others)
+   # no polystyrene: polyethylene 0.51, polypropylene 0.49
+   # no polypropylene: polyethylene 0.58, polystyrene 0.42
+
+- The ``eigenvalues`` and ``eigenvectors`` M are those of T B T', the curvature in the directions T
+  that keep the total. ``restricted_form`` gives T and the surface written in these directions.
+- ``canonical_axes`` gives each axis's equation in the components, W = M'T(x - x_S), as its
+  ``coefficients`` and ``constant``. The coefficients sum to zero, so W does not change with the total.
+- A component held at a value, such as ``"polystyrene == 0.2"``, added to ``restrictions``, gives the
+  analysis along that line of blends.
+
 Blends that cannot be run
 -------------------------
 

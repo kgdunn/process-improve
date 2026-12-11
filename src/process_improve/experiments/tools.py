@@ -54,10 +54,12 @@ from process_improve.experiments._tools.covering_array import covering_array_too
 from process_improve.experiments._tools.combination_coverage import combination_coverage_tool
 from process_improve.experiments._tools.life_test import accelerated_life_test_plan_tool, analyze_life_test_tool
 from process_improve.experiments._tools.nonlinear_design import fit_nonlinear_tool, nonlinear_design_tool
+from process_improve.experiments._tools.analyze_go_ssd import analyze_go_ssd_tool
 
 __all__ = [
     "accelerated_life_test_plan_tool",
     "analyze_experiment_tool",
+    "analyze_go_ssd_tool",
     "analyze_life_test_tool",
     "analyze_omars_tool",
     "augment_design_tool",

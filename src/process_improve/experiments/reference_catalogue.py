@@ -103,7 +103,7 @@ from process_improve.experiments.multistratum import multistratum_anova
 from process_improve.experiments.omars import analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimal_measures import optimal_measure
-from process_improve.experiments.optimization import optimize_responses
+from process_improve.experiments.optimization import optimize_responses, restriction_basis
 from process_improve.experiments.projections import evaluate_projections
 from process_improve.experiments.pseudocomponents import u_simplex_check
 from process_improve.experiments.random_effects import expected_mean_squares
@@ -1616,14 +1616,15 @@ def _design_property(check: dict) -> float:
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
     is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
-    number the construction records, such as a definitive screening design's ``conference_order``.
+    number the construction records, such as a definitive screening design's ``conference_order``, and
+    a path into it as :func:`_read` follows one: ``"metadata.factor_groups.len"`` counts the groups.
     """
     made = _made(json.dumps(check["design"], sort_keys=True))
     prop = check["property"]
     if prop == "fraction":
         value = made.n_runs / 2**made.n_factors
     elif prop.startswith("metadata."):  # a number the construction records, such as a DSD's conference order
-        value = float(made.metadata[prop.removeprefix("metadata.")])
+        value = _read(made.metadata, prop.removeprefix("metadata."))
     else:
         value = float(getattr(made, prop))
     value = value / check.get("blocks", 1)
@@ -2418,6 +2419,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "optimize_responses": optimize_responses,
     "process_terms": process_terms,
     "region_moments": region_moments,
+    "restriction_basis": lambda rows: restriction_basis(rows).tolist(),  # rows, read by index
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
     "chi2_value": chi2_value,
@@ -3668,7 +3670,11 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
 
 
 def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
-    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`)."""
+    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`).
+
+    ``"rows"`` and ``"columns"`` (0-based) pick part of it, as a source prints the correlations of the
+    main effects alone, the matrix's first rows and columns, without the interactions that follow them.
+    """
     if check.get("design"):
         source = json.dumps({"design": check["design"]}, sort_keys=True)
     else:
@@ -3676,7 +3682,10 @@ def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
         settings = _with_groups(settings, experiment, check)
         source = json.dumps({"columns": list(settings.columns), "runs": settings.to_dict("list")}, sort_keys=True)
     asked = json.dumps({k: check.get(k) for k in ("model", "metric", "options")}, sort_keys=True)
-    return np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    found = np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    if "rows" in check:
+        found = found[check["rows"]]
+    return found[..., check["columns"]] if "columns" in check else found
 
 
 def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
@@ -3708,11 +3717,18 @@ def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
     return np.abs(np.asarray(found, dtype=float)) if check.get("abs") else np.asarray(found, dtype=float)
 
 
+def _library_array(experiment: dict, check: dict) -> np.ndarray:
+    """Return the vector or matrix a library function gives, its sign turned by ``check["sign_of"]``."""
+    result = _library_result(check, experiment)
+    found = np.asarray(_walk(result, check.get("key")), dtype=float)
+    return found * math.copysign(1.0, _read(result, check["sign_of"])) if check.get("sign_of") else found
+
+
 _ARRAY_KINDS: dict[str, Callable[[dict, dict], np.ndarray]] = {
     "design_metric": _design_metric_array,
     "normal_equations": _normal_equations_array,
     "yates": lambda e, c: np.asarray(_walk(_yates_result(e, c), c.get("key")), dtype=float),
-    "library_value": lambda e, c: np.asarray(_walk(_library_result(c, e), c.get("key")), dtype=float),
+    "library_value": _library_array,
 }
 
 

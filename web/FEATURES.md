@@ -247,8 +247,9 @@ Also:
     if the study has any, and no blocks. Learn fits the spread from whole plot to whole plot and from run
     to run (REML) for the coefficients' errors and p-values. In place of the ANOVA table and
     the lack-of-fit test, which have one error, a table tests each term against its own
-    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts, the best settings and the predictions
-    come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
+    coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
+    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -447,6 +448,19 @@ Also:
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
     reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
     interval and its p-value under it. The report holds the pictures too.
+- **Each effect against the change worth finding.** With the smallest change worth finding in
+  the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
+  findings name the effects that have each, and the table of the coefficients has a column for
+  it.
+  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+    factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
+    small to matter when all of it is within the change, and Cannot tell yet when it holds
+    changes on both sides of it, which more runs would settle. "Show the numbers" puts each
+    effect and its interval under the verdict. The coefficients' Effects view says each verdict
+    where the pointer rests on a bar, and its Python code computes them. A fit that uses every
+    run has no interval and so no verdict; nor has a fit on a transform's scale, a mixture, a
+    block, or a factor of three levels or more. Without a smallest change worth finding,
+    Learn is as it was.
 - **Choose how much the model holds.** As designed, the factors on their own, the factors
   and how pairs of them act together, or curves as well.
   - *Details:* As designed, main effects, main effects and two-factor interactions, or the
@@ -1051,12 +1065,12 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 80 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 81 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
-  - *Details:* 63 of the 80 terms have the link, and so do a design's name in the list of
+  - *Details:* 64 of the 81 terms have the link, and so do a design's name in the list of
     designs, the words over that list, Spare runs and Power, and each measure of "Compare them
     in detail" the map has a term for, all but the runs and whether a design fits the model. It opens in a tab of its own,
     so the study stays as it is. A finger, a mouse and the keyboard each reach it. Without a
@@ -1240,7 +1254,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 23 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 24 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1268,7 +1282,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 23 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 24 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
@@ -1533,6 +1547,7 @@ takes for it and what the app takes:
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `main_effects_plan` | 1 to 231 factors | Not in the app yet. [Request it](https://factori.al/?request=main_effects_plan). |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |
+| `go_ssd` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=go_ssd). |
 | `latin_hypercube` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=latin_hypercube). |
 | `maximin_lhs` | 1 factor or more | 2 to 8 factors |
 | `uniform` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=uniform). |

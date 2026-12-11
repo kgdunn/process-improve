@@ -745,7 +745,7 @@ def test_a_mixture_model_needs_restrictions_that_keep_the_total() -> None:
     }
     with pytest.raises(ValueError, match="give the ridge restrictions that hold the components' total"):
         optimize_responses([fit], method="ridge_analysis")
-    with pytest.raises(ValueError, match="give the ridge restrictions that hold the components' total"):
+    with pytest.raises(ValueError, match="the restrictions do not hold the components' total"):
         optimize_responses([fit], method="ridge_analysis", restrictions=["x3 == 0.08"])
 
 
