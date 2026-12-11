@@ -69,6 +69,14 @@ def test_ratios_of_sums_give_the_blend_that_the_nested_ratios_fix() -> None:
     pd.testing.assert_frame_equal(proportions_to_ratios(blends, CAKES), ratios)
 
 
+def test_components_named_by_numbers_convert() -> None:
+    """A DataFrame's columns are often integers: a side that is not a list is one component, whatever its name."""
+    blends = ratios_to_proportions(pd.DataFrame({"r1": [2.0]}), {"r1": (0, 1)})
+    np.testing.assert_allclose(blends[[0, 1]].to_numpy(), [[2 / 3, 1 / 3]])
+    with pytest.raises(ValueError, match="divides by '1 \\+ 2'"):
+        proportions_to_ratios(pd.DataFrame({0: [1.0], 1: [0.0], 2: [0.0]}), {"r1": (0, [1, 2]), "r2": (1, 2)})
+
+
 def test_a_component_that_is_only_part_of_a_sum_can_be_zero() -> None:
     """x1 = r1 (x2 + x3) and x2 = r2 x1 leave x3 = 0 when r1 r2 = 1."""
     definition = {"r1": ("x1", ["x2", "x3"]), "r2": ("x2", "x1")}
@@ -87,6 +95,19 @@ def test_a_component_that_is_only_part_of_a_sum_can_be_zero() -> None:
             r"No blend has the ratios of rows \[0\]",
         ),
         ({"r1": ("x1", ["x2", "x3"]), "r2": (["x2", "x3"], "x1")}, [2.0, 0.5], "say the same thing"),
+        # Two ratios of x1 to x2 that disagree solve to x1 = x2 = 0, where neither holds.
+        (
+            {"r1": ("x1", "x2"), "r2": (["x1", "x2", "x3"], "x4"), "r3": ("x1", "x2")},
+            [2.0, 1.0, 3.0],
+            "contradict each other",
+        ),
+        # x4 = 1e-24 and x5 = 1e-12 are rounding error in a solve of proportions near 1, and lose the ratio r4.
+        (CAKES, [1e-12, 1e-12, 1e12, 1e-12], "too far from 1"),
+        # x2 and x3 are only ever summed: every split of their sum has these ratios, and solve gave one of them.
+        *(
+            ({"r1": ("x1", ["x2", "x3"]), "r2": ("x4", "x1"), "r3": ("x4", ["x2", "x3"])}, [r1, 1.7, 1.87], "only ever")
+            for r1 in (1.1, 1.5, 3.0)
+        ),
     ],
 )
 def test_ratios_of_sums_that_give_no_blend_are_refused(definition: dict, ratios: list[float], match: str) -> None:
@@ -100,8 +121,8 @@ def test_ratios_of_sums_that_give_no_blend_are_refused(definition: dict, ratios:
         ({}, "must map each ratio's name"),
         ({"r1": ("x1", []), "r2": ("x1", "x2")}, "two different components"),
         ({"r1": ("x1", ["x1", "x2"])}, "two different components"),
-        ({"r1": ("x1", ["x2", 3])}, "two different components"),
-        ({"r1": ("x1", 3)}, "two different components"),
+        ({"r1": ("x1", ["x2", ["x3"]])}, "two different components"),
+        ({"r1": ("x1", {"x2"})}, "two different components"),
         ({"r1": ("x1", "x1")}, "two different components"),
         ({"r1": ("x1", "x2", "x3")}, "two different components"),
         ({"r1": ("x1", "x2"), "r2": ("x3", "x4")}, "4 components need 3 ratios"),

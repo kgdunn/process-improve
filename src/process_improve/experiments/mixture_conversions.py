@@ -5,8 +5,8 @@ r"""Mixture blends in other coordinates: ratio variables, and component amounts.
 :math:`r_1 = x_2 / x_1` and :math:`r_2 = x_2 / x_3`, and the ratios vary freely where the
 proportions do not: a factorial or composite design in the ratios is a mixture design in the
 proportions (Box and Draper 2007, Sections 18.1 and 18.2). With :math:`q` components, :math:`q - 1`
-ratios that link every component fix the blend, since its proportions add up to the mixture's
-total. For the two ratios above,
+ratios of two components that link every component fix the blend, since its proportions add up to
+the mixture's total. For the two ratios above,
 
 .. math::
 
@@ -14,8 +14,8 @@ total. For the two ratios above,
 
 A ratio may also divide sums of components, as Kissell and Marshall's ratios of baking powder to
 the rest of a cake batter, of shortening to flour, sugar and water, and so on (Box and Draper 2007,
-Eq. 18.2.7). :func:`ratios_to_proportions` gives the blend for any such set of ratios, and
-:func:`proportions_to_ratios` gives the ratios of a blend.
+Eq. 18.2.7). :func:`ratios_to_proportions` gives the blend that such ratios fix, and refuses ratios
+that fix none or more than one; :func:`proportions_to_ratios` gives the ratios of a blend.
 
 **Component amounts.** Leaving components out of a mixture design gives a design in the amounts
 of the components kept, :math:`a_i = x_i`, whose total amount :math:`A = \sum a_i` now varies
@@ -26,7 +26,7 @@ the lattice that the blends at each amount repeat.
 
 Examples
 --------
-The enamel of Box and Draper (2007), Section 18.2: :math:`r_1 = x_2 / x_1 = 0.75` and
+The enamel of Box and Draper (2007), Section 18.1: :math:`r_1 = x_2 / x_1 = 0.75` and
 :math:`r_2 = x_2 / x_3 = 0.60`.
 
 >>> import pandas as pd
@@ -57,7 +57,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -93,15 +93,17 @@ def ratios_to_proportions(
     -------
     pandas.DataFrame
         One row per blend, with the index of ``ratios``, and one column per component, in the
-        order ``definition`` first names them.
+        order ``definition`` first names them. A component that is only part of a sum can be zero.
 
     Raises
     ------
     ValueError
         If ``definition`` is not ``q - 1`` ratios that link ``q`` components, ``ratios`` does not
         have one column for each of them, a ratio is not a finite number above zero, ``total``
-        is not a finite number above zero, or ratios of sums say the same thing or give a
-        component below zero.
+        is not a finite number above zero, or ratios of sums fix no blend (they contradict each
+        other, need a component below zero, or are too far from 1 to work out in floating point)
+        or more than one (some say the same thing, or only ever take the sum of some
+        components).
     TypeError
         If ``ratios`` is not a DataFrame.
 
@@ -189,7 +191,9 @@ def proportions_to_ratios(
     for name, (top, bottom) in sides.items():
         denominator = sum(amounts[c] for c in bottom)
         if (denominator == 0).any():
-            raise ValueError(f"The ratio {name!r} divides by {' + '.join(bottom)!r}, which is zero in some blends.")
+            raise ValueError(
+                f"The ratio {name!r} divides by {' + '.join(map(str, bottom))!r}, which is zero in some blends."
+            )
         found[name] = sum(amounts[c] for c in top) / denominator
     return pd.DataFrame(found, index=blends.index)
 
@@ -365,15 +369,18 @@ def _linked(
     components: list[str] = []
     sides: dict[str, _Pair] = {}
     for name, pair in definition.items():
-        groups = [[side] if isinstance(side, str) else side for side in pair] if isinstance(pair, tuple | list) else []
-        named = [c for group in groups if isinstance(group, tuple | list) for c in group]
-        valid = len(groups) == 2 and all(isinstance(group, tuple | list) and group for group in groups)
-        if not (valid and all(isinstance(c, str) for c in named) and len(named) == len(set(named))):
+        # A list or tuple is a group of components; anything else, such as an integer column name, is one.
+        groups: list[list[Any]] = (
+            [list(s) if isinstance(s, tuple | list) else [s] for s in pair] if isinstance(pair, tuple | list) else []
+        )
+        named = [c for group in groups for c in group]
+        valid = len(groups) == 2 and all(groups) and all(isinstance(c, Hashable) for c in named)
+        if not (valid and len(named) == len(set(named))):
             raise ValueError(
                 f"The ratio {name!r} must be two different components, (numerator, denominator), or two groups of "
                 "different components whose sums it divides."
             )
-        sides[name] = (list(groups[0]), list(groups[1]))
+        sides[name] = (groups[0], groups[1])
         components += [c for c in named if c not in components]
     if len(definition) != len(components) - 1:
         raise ValueError(
@@ -402,16 +409,32 @@ def _solved(values: np.ndarray, sides: dict[str, _Pair], components: list[str], 
         system[:, k, [column[c] for c in top]] = 1.0
         system[:, k, [column[c] for c in bottom]] = -values[:, [k]]
     system[:, -1, :] = 1.0
+    # The rank to rounding error, as solve refuses only an exact zero pivot and gives one of many blends otherwise.
+    rows = np.flatnonzero(np.linalg.matrix_rank(system) < len(components)).tolist()
+    if rows:
+        raise ValueError(
+            f"The ratios of rows {rows} do not fix a blend: some of them say the same thing, or they only ever take "
+            "the sum of some components."
+        )
     wanted = np.zeros((len(values), len(components), 1))
     wanted[:, -1] = total
-    try:
-        found = np.linalg.solve(system, wanted)[..., 0]
-    except np.linalg.LinAlgError:
-        raise ValueError("The ratios do not fix a blend: some of them say the same thing.") from None
+    found = np.linalg.solve(system, wanted)[..., 0]
+    # Ratios that contradict each other can still solve, to a blend in which one of them is zero over zero, and ratios
+    # far from 1 to one whose small components are rounding error: the blend must give back the ratios it came from.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        given = np.column_stack(
+            [
+                found[:, [column[c] for c in top]].sum(axis=1) / found[:, [column[c] for c in bottom]].sum(axis=1)
+                for top, bottom in sides.values()
+            ]
+        )
     # A component that is only part of a sum may be zero, and the solve leaves it a rounding error from zero.
-    if (found < -1e-9 * total).any():
-        rows = np.flatnonzero((found < -1e-9 * total).any(axis=1)).tolist()
-        raise ValueError(f"No blend has the ratios of rows {rows}: a component would be below zero.")
+    off = (found < -1e-9 * total).any(axis=1) | ~np.isclose(given, values, rtol=1e-6, atol=0).all(axis=1)
+    if off.any():
+        raise ValueError(
+            f"No blend has the ratios of rows {np.flatnonzero(off).tolist()}: they contradict each other, need a "
+            "component below zero, or are too far from 1 to work out in floating point."
+        )
     return np.clip(found, 0.0, None)
 
 
