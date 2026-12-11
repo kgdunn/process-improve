@@ -1672,6 +1672,55 @@ export const CHARTS = {
 };
 
 /**
+ * What a reader can do in Factorial, one to read while Python starts (app.js showFact), under the words "Did you
+ * know that in Factorial you can:". So each opens with a verb, and is short enough to take in at a glance: FACT_WORDS
+ * words at most, and FACT_CHARS characters, which is two rows on the narrowest phone in a wide font: the page keeps
+ * that room before it knows the fact (style.css #fact-text), so a longer one would move it. A stage a fact names is
+ * in square brackets, as in every sentence of the page (stageParts). About one
+ * in three is of the app itself (where a study is kept, how it leaves); the rest are of designed experiments. They
+ * are in the order a reader meets them, a visit each, the two kinds mixed.
+ */
+export const FACT_WORDS = 13;
+export const FACT_CHARS = 70;
+export const FACTS = [
+  "Design a mixture, a recipe whose parts must add up to one.",
+  "Say which settings cannot be run, and the design avoids them.",
+  "Keep your data on your device: Python runs in this tab.",
+  "See curvature while you screen, with a definitive screening design.",
+  "Practice on made-up results before you spend a real run.",
+  "Work with no network, after one visit.",
+  "Give each part of a mixture a minimum and a maximum limit.",
+  "Set a hard-to-change factor once per group of runs: a split-plot.",
+  "See Python code that gives the same numbers, at every step.",
+  "Choose the number of runs of a three-level OMARS screening design.",
+  "Follow better results beyond your ranges: [Next] lists runs toward them.",
+  "Come back later: every study is saved in this browser.",
+  "Find which of many factors matter, in few runs, with Plackett-Burman.",
+  "See, before any run, which effects your runs cannot separate.",
+  "Take a study away as a workbook, notebook, report or link.",
+  "Fit a D-, I- or A-optimal design to the runs you can afford.",
+  "Group runs into blocks, such as days or batches.",
+  "Send a whole study as a link that our server never sees.",
+  "Map a curved response with central composite or Box-Behnken designs.",
+  "Find settings that serve several responses best together, in [Learn].",
+  "Work on a study together, encrypted so the server cannot read it.",
+  "Explore a response of unknown shape with a space-filling design.",
+  "Use a category, such as a supplier, as a factor.",
+  "Start small, then add runs: each step says what you learn.",
+  "Run your own copy: Factorial is open source.",
+];
+
+/**
+ * The fact a visit shows: each of FACTS in turn, then the first again. ``seen`` is how many visits showed one in
+ * this browser, as the page keeps it; anything that is no such count (nothing kept yet, or a browser that keeps
+ * nothing) is none, and shows the first.
+ */
+export function factFor(seen) {
+  const count = Number(seen);
+  return FACTS[Number.isInteger(count) && count > 0 ? count % FACTS.length : 0];
+}
+
+/**
  * The walkthrough of the worked example, for a reader new to designed experiments: a note for each stage, in the
  * stages' order. ``why`` says what the stage is for, in the example's own terms, and ``look`` what to look at
  * there. The page shows the note of the stage on show while the walkthrough is on (app.js renderTour).
