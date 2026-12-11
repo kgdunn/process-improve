@@ -787,6 +787,66 @@ def test_failure_arguments_that_are_refused(arguments: dict, message: str) -> No
         failing_combinations(**arguments)
 
 
+# A higher strength for some factors: a covering array of variable strength.
+
+
+def test_a_set_of_factors_takes_a_higher_strength_than_the_others() -> None:
+    levels = numbered(8, 3)
+    result = covering_array(levels, strength=2, higher_strength=[(["x0", "x1", "x2", "x3"], 3)], random_state=0)
+    design = result["design"]
+    assert_covers(design, levels, 2)
+    assert_covers(design[["x0", "x1", "x2", "x3"]], {name: levels[name] for name in ("x0", "x1", "x2", "x3")}, 3)
+    # Its 27 combinations of three factors' levels are the bound, and the search reaches it.
+    assert len(design) == result["lower_bound"] == 27
+    assert combination_coverage(design, strength=3) < 1.0
+
+
+def test_sets_that_overlap_each_hold_their_combinations_as_often_as_asked() -> None:
+    levels = numbered(6, 2)
+    sets = [(["x0", "x1", "x2"], 3), (["x2", "x3", "x4", "x5"], 4)]
+    design = covering_array(levels, strength=2, higher_strength=sets, times=2, random_state=1)["design"]
+    assert combination_coverage(design, strength=2, times=2) == 1.0
+    for factors, higher in sets:
+        assert combination_coverage(design[factors], strength=higher, times=2) == 1.0
+
+
+def test_a_higher_strength_keeps_the_runs_made_and_the_disallowed_combinations() -> None:
+    sets = [(["browser", "system", "locale"], 3)]
+    result = covering_array(
+        BROWSERS, disallowed=NOT_TOGETHER, existing_runs=pd.DataFrame(BROWSER_RUNS[:2]), higher_strength=sets
+    )
+    design = result["design"]
+    assert_covers(design, BROWSERS, 2, NOT_TOGETHER)
+    assert design.iloc[:2].to_dict("records") == BROWSER_RUNS[:2]
+    names = ["browser", "system", "locale"]
+    assert combination_coverage(design[names], strength=3, disallowed=NOT_TOGETHER[:2]) == 1.0
+
+
+def test_with_every_factor_in_the_set_the_array_has_the_higher_strength() -> None:
+    levels = numbered(6, 2)
+    result = covering_array(levels, strength=2, higher_strength=[(list(levels), 3)], random_state=0)
+    assert_covers(result["design"], levels, 3)
+    assert result["lower_bound"] == 8
+
+
+@pytest.mark.parametrize(
+    ("higher_strength", "error", "message"),
+    [
+        ({"x0": 3}, TypeError, "must be a list of"),
+        ([["x0", "x1", "x2"]], ValueError, "is a pair"),
+        ([(["x0", "x9"], 2)], ValueError, "give a list of different factors"),
+        ([(["x0", "x0", "x1"], 3)], ValueError, "give a list of different factors"),
+        ([("x0x1", 2)], ValueError, "give a list of different factors"),
+        ([(["x0", "x1", "x2"], 2)], ValueError, "above strength, 2"),
+        ([(["x0", "x1"], 3)], ValueError, "at most its number of factors, 2"),
+        ([(["x0", "x1", "x2"], True)], ValueError, "whole number"),
+    ],
+)
+def test_a_higher_strength_that_is_refused(higher_strength: object, error: type[Exception], message: str) -> None:
+    with pytest.raises(error, match=message):
+        covering_array(numbered(4, 2), strength=2, higher_strength=higher_strength)
+
+
 # The agent tools: covering_array builds the runs, combination_coverage checks them and lists the suspects.
 
 BROWSER_RUNS = allowed_runs(BROWSERS, NOT_TOGETHER).sample(12, random_state=0).to_dict("records")
@@ -814,6 +874,28 @@ def test_the_tools_take_rules() -> None:
     assert "compares 'browser' with 'opera', which is not one of its levels" in refused["error"]
 
 
+def test_the_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    sets = [[["browser", "system", "locale"], 3]]
+    result = execute_tool_call("covering_array", {"levels": BROWSERS, "higher_strength": sets})
+    design = pd.DataFrame(result["design"])
+    assert_covers(design, BROWSERS, 2)
+    assert combination_coverage(design[["browser", "system", "locale"]], strength=3) == 1.0
+    assert result["n_runs"] == result["lower_bound"] == 36
+    too_many = execute_tool_call(
+        "covering_array", {"levels": numbered(12, 10), "higher_strength": [[["x0", "x1", "x2", "x3"], 4]]}
+    )
+    assert too_many["error"].startswith("There are 16,600 combinations of levels to cover")
+    too_high = execute_tool_call(
+        "covering_array", {"levels": numbered(6, 2), "higher_strength": [[list(numbered(6, 2)), 5]]}
+    )
+    assert (
+        too_high["error"]
+        == "The strength of ['x0', 'x1', 'x2', 'x3', 'x4', 'x5'] must be above 2 and at most 4. Got 5."
+    )
+
+
 def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
     from process_improve.tool_spec import execute_tool_call
 
@@ -825,7 +907,7 @@ def test_the_tool_refuses_more_combinations_than_it_covers() -> None:
     from process_improve.tool_spec import execute_tool_call
 
     result = execute_tool_call("covering_array", {"levels": numbered(20, 10)})
-    assert result["error"].startswith("There are 19,000 combinations of 2 levels to cover; the tool covers at most")
+    assert result["error"].startswith("There are 19,000 combinations of levels to cover; the tool covers at most")
 
 
 def test_the_coverage_tool_refuses_more_combinations_than_it_checks() -> None:

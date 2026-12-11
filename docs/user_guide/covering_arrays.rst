@@ -66,6 +66,27 @@ The factors may differ in their number of levels, and the levels are your own va
 
 The full factorial has 72 runs.
 
+A higher strength for some factors
+----------------------------------
+
+When a failure is more likely among a few of the factors, those factors can have a higher strength
+than the others: ``higher_strength`` takes each set of factors with its strength. This is a
+covering array of *variable strength*. Here eight factors have three levels each, and the first
+three of them may fail in threes:
+
+.. code-block:: python
+
+   levels = {f"x{i}": ["a", "b", "c"] for i in range(1, 9)}
+   for strength, higher in ((2, None), (2, [(["x1", "x2", "x3"], 3)]), (3, None)):
+       result = covering_array(levels, strength=strength, higher_strength=higher, random_state=0)
+       print(strength, higher is not None, len(result["design"]), result["lower_bound"])
+   # 2 False 14 9
+   # 2 True 27 27
+   # 3 False 49 27
+
+The 27 combinations of ``x1``, ``x2`` and ``x3`` need 27 runs, and those runs also hold every pair
+of the eight factors. Strength 3 for all eight factors takes 49 runs.
+
 Combinations that cannot be run
 -------------------------------
 
