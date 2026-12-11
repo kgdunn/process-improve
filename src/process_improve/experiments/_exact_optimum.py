@@ -324,8 +324,13 @@ def exact_optimum(
         The best setting found, its composite desirability, and the composite desirability
         that no setting of the region exceeds; the setting is proven when the two agree.
         None when the program has no solution: the region is empty, or every setting
-        leaves a desirability at 0.
+        leaves a desirability at 0. None also when a goal has a smooth shape.
     """
+    # shortcut: a smooth goal is searched for from starting points and its setting is not proven; the logarithm
+    # of a smooth curve is concave in a straight-line response (a target's for an exponent of 1 or more), so
+    # tangents to it can prove one when needed.
+    if any(goal.get("shape", "linear") == "smooth" for goal in goals):
+        return None
     programme = _Programme(region, models, goals, importances)
     best_x, best_score, bound, holds = None, 0.0, 1.0, False
     began = time.monotonic()
