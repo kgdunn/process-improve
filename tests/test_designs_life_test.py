@@ -481,6 +481,15 @@ def test_a_censoring_time_far_past_the_life_fails_every_unit_without_a_warning()
     assert (plan["expected_failures"] == plan["n_units"]).all()
 
 
+def test_a_failure_probability_that_underflows_is_zero_not_minus_zero() -> None:
+    plan = pd.DataFrame({"LOAD": [0.5, 0.9, 1.0], "n_units": [30] * 3})
+    planning = {"life_at_use": 1e6, "sigma": 0.01, "LOAD": 20.0}
+    result = evaluate_life_test_plan(plan, {"LOAD": {"use": 0.5, "relationship": "linear"}}, planning, 1e3, "lognormal")
+    failing = result["plan"]["failure_probability"].to_numpy()
+    assert failing[0] == 0.0
+    assert not np.signbit(failing).any()
+
+
 @pytest.mark.parametrize("criterion", life.CRITERIA)
 def test_a_relationship_is_a_straight_line_in_its_own_scale(criterion: str) -> None:
     """The Arrhenius plan is the linear plan in -1/(kT), and the inverse-power plan the linear one in ln(V)."""

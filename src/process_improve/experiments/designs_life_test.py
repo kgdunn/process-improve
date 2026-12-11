@@ -1068,9 +1068,10 @@ def _plan(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> pd.DataF
     """Return the plan in the stresses' own units, with the expected failures at each setting."""
     standard = LIFE_DISTRIBUTIONS[test.distribution]
     # A censoring time far past the life overflows the Weibull's exp(z) to inf, which gives a failure
-    # probability of exactly 1: the right value, so the overflow is not a warning to pass on.
+    # probability of exactly 1: the right value, so the overflow is not a warning to pass on. Subtracted from
+    # 0.0, a probability that underflows is 0 and not -0.0.
     with np.errstate(over="ignore"):
-        failing = -np.expm1(standard.log_survival(test.censoring(settings))).mean(axis=1)
+        failing = (0.0 - np.expm1(standard.log_survival(test.censoring(settings)))).mean(axis=1)
     plan = pd.DataFrame(
         {
             name: RELATIONSHIPS[relationship][1](settings[:, index])
