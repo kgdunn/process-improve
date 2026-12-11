@@ -3457,12 +3457,29 @@ def analyze(request: dict) -> dict:
     return _analysis(runs, spec, request.get("model") or spec.get("analysis_model") or spec["model"])
 
 
-def _runs_lacking(pending: list[int], aside: Collection[int]) -> str:
-    """Say which runs a fit lacks, by their run order: those still to do, and those the reader set aside."""
+def _runs_lacking(pending: list[int], aside: Collection[int], failed: Collection[int] = ()) -> str:
+    """Say which runs a fit lacks, by their run order: those still to do, those set aside, and those that failed."""
     waiting = [run for run in pending if run not in aside]
     held = [run for run in pending if run in aside]
-    still = f" Still to run: {', '.join(map(str, waiting))}." if waiting else ""
-    return f"{still} Set aside: {', '.join(map(str, held))}." if held else still
+    lacking = [("Still to run", waiting), ("Set aside", held), ("Failed", list(failed))]
+    return "".join(f" {words}: {', '.join(map(str, runs))}." for words, runs in lacking if runs)
+
+
+def _without_result(runs: pd.DataFrame, done: pd.Series, failed: Collection[int]) -> tuple[list[int], list[int]]:
+    """Return the run orders of the runs without a result: those still to do, then those that failed.
+
+    ``failed`` holds the run orders of the runs that failed. Such a run has no result and will have
+    none, so it is named apart from a run still to do.
+    """
+    if RUN_ORDER not in runs:
+        return [], []
+    order = runs.loc[~done, RUN_ORDER].astype(int).tolist()
+    return [run for run in order if run not in failed], [run for run in order if run in failed]
+
+
+def _failed_orders(runs: pd.DataFrame) -> set[int]:
+    """Return the run orders of the runs that failed, read before :func:`_design_runs` drops the column marking them."""
+    return set(runs.loc[_failed(runs), RUN_ORDER].astype(int)) if RUN_ORDER in runs else set()
 
 
 def _analysis(
@@ -3483,9 +3500,9 @@ def _analysis(
     run orders the reader set aside from this fit: they come without a result, as runs still
     to do, and a refusal for too few runs names them apart.
     """
-    runs = _design_runs(runs)
+    runs, failed = _design_runs(runs), _failed_orders(runs)  # the failed runs are read before the column goes
     if _mixture(spec):
-        return _mixture_analysis(runs, spec, model, truth, aside)
+        return _mixture_analysis(runs, spec, model, truth, aside, failed)
     response = spec["response"]
     factors = spec["factors"]
     names = [f["name"] for f in factors]
@@ -3500,16 +3517,16 @@ def _analysis(
 
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
 
     coded = _design_frame(runs, spec, columns)[done].reset_index(drop=True)
     n_terms = _n_coefficients(model, spec)
-    if pending and done.sum() < n_terms:
+    if (pending or failed) and done.sum() < n_terms:
         complete = int(done.sum())
         raise ValueError(
             f"The {name} model has {n_terms} coefficients, so it needs at least {n_terms} "
             f"completed runs, and {complete} {'is' if complete == 1 else 'are'} complete."
-            f"{_runs_lacking(pending, aside)}"
+            f"{_runs_lacking(pending, aside, failed)}"
         )
 
     y_done = y[done].reset_index(drop=True).rename(response)
@@ -3518,23 +3535,26 @@ def _analysis(
     zero = ROUND_OFF * float(y[done].abs().max())
     transform = _transform_of(spec)  # the runs hold the response on its model's scale (see _on_model_scale)
     raw = y if transform is None else y.map(lambda v: _put_back(v, transform) if pd.notna(v) else np.nan)
-    coefficients = [
-        {
-            **c,
-            "coefficient": _snapped(c["coefficient"], zero),
-            "label": _level_words(fit["labels"].get(c["term"], _pretty(c["term"])), spec),
-            "aliases": fit["chains"].get(c["term"], []),
-            "block": _block_contrast(c["term"], columns),
-            "vif": fit["vifs"].get(c["term"]),  # none for the intercept
-            # On the log scale a main effect is a ratio: the response's median from the factor's low to its high.
-            **(
-                {"ratio": _put_back(2 * c["coefficient"], "log") if c["term"] in names else None}
-                if transform == "log"
-                else {}
-            ),
-        }
-        for c in out.get("coefficients", [])
-    ]
+    coefficients = _with_verdicts(
+        [
+            {
+                **c,
+                "coefficient": _snapped(c["coefficient"], zero),
+                "label": _level_words(fit["labels"].get(c["term"], _pretty(c["term"])), spec),
+                "aliases": fit["chains"].get(c["term"], []),
+                "block": _block_contrast(c["term"], columns),
+                "vif": fit["vifs"].get(c["term"]),  # none for the intercept
+                # On the log scale a main effect is a ratio: the response's median from the factor's low to its high.
+                **(
+                    {"ratio": _put_back(2 * c["coefficient"], "log") if c["term"] in names else None}
+                    if transform == "log"
+                    else {}
+                ),
+            }
+            for c in out.get("coefficients", [])
+        ],
+        spec,
+    )
     lenth = fit["lenth"]
     if lenth:  # an effect is twice its coefficient at most, so twice the coefficients' round-off
         lenth["effects"] = [{**e, "effect": _snapped(e["effect"], 2 * zero)} for e in lenth["effects"]]
@@ -3570,6 +3590,7 @@ def _analysis(
         "formula": fit["formula"],  # what was fitted: the model, less what the design cannot estimate
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": out["model_summary"],
         "coefficients": coefficients,
         "anova": anova,
@@ -3904,6 +3925,65 @@ def _swing(term: str, coefficient: float) -> float:
     return abs(coefficient) if _SQUARE.fullmatch(term) else 2 * abs(coefficient)
 
 
+#: The verdicts on an effect against the smallest change worth finding, in the order the findings say them.
+VERDICTS = ("matters", "cannot_tell", "too_small")
+
+
+def _verdict(coefficient: dict, worth: float) -> str | None:
+    """Judge an effect's interval, in the response's units over its factors' ranges, against the change worth finding.
+
+    The interval is the coefficient's, at the study's significance level, times the term's swing (see :func:`_swing`).
+    ``matters`` when it lies wholly beyond the change, on one side of zero; ``too_small`` when it lies wholly inside
+    the band from minus to plus the change, so the runs leave out every change worth finding; and ``cannot_tell`` when
+    it crosses an edge of the band, which more runs would settle. None for a term with no interval: the fit uses every
+    run.
+    """
+    low, high = coefficient.get("ci_low"), coefficient.get("ci_high")
+    if low is None or high is None or not math.isfinite(low) or not math.isfinite(high):
+        return None
+    span = _swing(coefficient["term"], 1.0)
+    low, high = span * low, span * high
+    if low >= worth or high <= -worth:
+        return "matters"
+    return "too_small" if -worth < low and high < worth else "cannot_tell"
+
+
+def _with_verdicts(coefficients: list[dict], spec: dict) -> list[dict]:
+    """Give each effect its verdict against the smallest change worth finding, when the reader gave one.
+
+    Only an effect in the response's own units is judged, so none is on a transform's scale. The intercept, a block
+    and a term of a factor of three levels or more, which has no one effect, have none.
+    """
+    worth = (spec.get("response_info") or {}).get("smallest_change")
+    if not worth or _transform_of(spec) is not None:
+        return coefficients
+    simple = {f["name"] for f in spec["factors"] if not _several(f)}
+
+    def judged(c: dict) -> bool:
+        return c["term"] != "Intercept" and not c.get("block") and set(_factors_of(c["term"])) <= simple
+
+    return [{**c, "verdict": _verdict(c, worth) if judged(c) else None} for c in coefficients]
+
+
+def _verdict_findings(coefficients: list[dict], spec: dict) -> list[dict[str, Any]]:
+    """Find, for each verdict an effect has, the effects that have it, named as the table of coefficients names them."""
+    worth = (spec.get("response_info") or {}).get("smallest_change")
+    found = []
+    for verdict in VERDICTS:
+        terms = [c for c in coefficients if c.get("verdict") == verdict]
+        if terms:
+            found.append(
+                {
+                    "kind": "verdict",
+                    "verdict": verdict,
+                    "worth": worth,
+                    "terms": [c["term"] for c in terms],
+                    "names": [c["label"] for c in terms],
+                }
+            )
+    return found
+
+
 def _leading_finding(first: str, by_term: dict, judged: dict, simple: dict, spec: dict) -> list[dict[str, Any]]:
     """Find which factor matters most, and by how much when it moves the response steadily across its range.
 
@@ -3916,7 +3996,8 @@ def _leading_finding(first: str, by_term: dict, judged: dict, simple: dict, spec
         {"kind": "leads", **_effect(by_term[first], simple[first], spec), "terms": [first], "picture": "slope"}
     ]
     worth = (spec.get("response_info") or {}).get("smallest_change")
-    if worth and _transform_of(spec) is None:
+    # With an interval, the verdicts judge it against the change (see _verdict_findings), and say more than this.
+    if worth and _transform_of(spec) is None and by_term[first].get("verdict") is None:
         change = abs(2 * by_term[first]["coefficient"])
         found.append(
             {
@@ -3980,8 +4061,10 @@ def _findings(
 
     Each finding is ``{"kind": ..., ...}``, in the order the page says them: which factor matters most and by
     how much (``leads``, or ``leads_unsteadily``; then ``worth``, against the change the reader said is worth
-    finding), which others are real (``also``) or that none is (``none``), which terms show no sign of an effect
-    (``no_sign``) or cannot be told from each other (``tangled``), which effects depend on another factor
+    finding, when no effect has an interval), which others are real (``also``) or that none is (``none``), which
+    terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
+    yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
+    other (``tangled``), which effects depend on another factor
     (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``),
     whether a term may be missing (``lack_of_fit``), and which runs to look at again (``unusual``). The same
     results give the same findings.
@@ -4023,6 +4106,7 @@ def _findings(
         found += _no_sign_finding(judged, by_term, simple)
     elif mains:
         found.append({"kind": "none"})
+    found += _verdict_findings(coefficients, spec)
     tangled = [n for n in mains if n not in reach and (by_term[n].get("vif") or 0) > TANGLED_VIF]
     if tangled:
         found.append({"kind": "tangled", "factors": tangled})
@@ -4600,7 +4684,12 @@ MIXTURE_NOTES = [
 
 
 def _mixture_analysis(
-    runs: pd.DataFrame, spec: dict, model: object, truth: list[dict] | None = None, aside: Collection[int] = ()
+    runs: pd.DataFrame,
+    spec: dict,
+    model: object,
+    truth: list[dict] | None = None,
+    aside: Collection[int] = (),
+    failed: Collection[int] = (),
 ) -> dict:
     """Fit a Scheffé model to a mixture's completed runs, in their proportions, which are not coded.
 
@@ -4611,7 +4700,7 @@ def _mixture_analysis(
     coefficients the runs can estimate.
     """
     if _with_process(spec):
-        return _blend_process_analysis(runs, spec, model, truth, aside)
+        return _blend_process_analysis(runs, spec, model, truth, aside, failed)
     response = spec["response"]
     names = [f["name"] for f in spec["factors"]]
     model = _mixture_model(model)
@@ -4620,14 +4709,14 @@ def _mixture_analysis(
         raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
     n_terms = _mixture_terms(len(names), model)
-    if pending and done.sum() < n_terms:
+    if (pending or failed) and done.sum() < n_terms:
         complete = int(done.sum())
         raise ValueError(
             f"The {_model_name(model)} model has {n_terms} coefficients, so it needs at least {n_terms} "
             f"completed runs, and {complete} {'is' if complete == 1 else 'are'} complete."
-            f"{_runs_lacking(pending, aside)}"
+            f"{_runs_lacking(pending, aside, failed)}"
         )
     blends = runs.loc[done, names].astype(float).reset_index(drop=True)
     out = _mixture_fit(blends, y[done].reset_index(drop=True).rename(response), model)
@@ -4657,6 +4746,7 @@ def _mixture_analysis(
         "formula": model,  # the model's name is what the library fits: a Scheffé model of every component
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": out["model_summary"],
         "coefficients": coefficients,
         "anova": anova,
@@ -4728,7 +4818,12 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
 
 
 def _blend_process_analysis(
-    runs: pd.DataFrame, spec: dict, model: str, truth: list[dict] | None = None, aside: Collection[int] = ()
+    runs: pd.DataFrame,
+    spec: dict,
+    model: str,
+    truth: list[dict] | None = None,
+    aside: Collection[int] = (),
+    failed: Collection[int] = (),
 ) -> dict:
     """Fit the model of a mixture with process variables to the completed runs.
 
@@ -4746,7 +4841,7 @@ def _blend_process_analysis(
         raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
     y = pd.to_numeric(runs[response], errors="coerce")
     done = y.notna()
-    pending = runs.loc[~done, "Run order"].astype(int).tolist() if "Run order" in runs else []
+    pending, failed = _without_result(runs, done, failed)
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, model)
     n_terms = fitted.n_parameters
@@ -4754,7 +4849,7 @@ def _blend_process_analysis(
         complete = int(done.sum())
         raise ValueError(
             f"This model has {n_terms} coefficients, so it needs at least {n_terms} completed runs, and {complete} "
-            f"{'is' if complete == 1 else 'are'} complete.{_runs_lacking(pending, aside)}"
+            f"{'is' if complete == 1 else 'are'} complete.{_runs_lacking(pending, aside, failed)}"
         )
     frame = _blend_process_frame(runs.loc[done], spec).reset_index(drop=True)
     with _listening() as heard:
@@ -4793,6 +4888,7 @@ def _blend_process_analysis(
         "formula": fitted.formula_rhs(),
         "n_completed": int(done.sum()),
         "pending_runs": pending,
+        "failed_runs": failed,
         "summary": summary,
         "coefficients": coefficients,
         "anova": [{**a, "source": _pretty(a["source"])} for a in out.get("anova_table", [])],
@@ -7676,12 +7772,29 @@ def _sub_triangle(
 
 
 def _lattice(low: np.ndarray, high: np.ndarray, total: float) -> tuple[np.ndarray, list[tuple[int, int]]]:
-    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places."""
+    """Return the blends of three proportions summing to ``total``, each in its bounds, and their lattice places.
+
+    The lattice starts from the lower bounds, so an upper bound can fall between two of its steps. A blend less
+    than a step past an upper bound is moved onto it, and the excess goes to the components with room, in
+    proportion to how far each is above its lower bound (evenly when none is). A component on its lower bound
+    stays there, so the corners where an upper and a lower bound meet are drawn. Each blend keeps the place it
+    was moved from, so two places can hold the same blend.
+    """
     n = TERNARY_STEPS
     places = [(i, j) for i in range(n + 1) for j in range(n + 1 - i)]
     steps = np.array([(i, j, n - i - j) for i, j in places], dtype=float) / n
-    grid = low + (total - low.sum()) * steps
-    kept = np.all(grid <= high + PROPORTION_TOLERANCE, axis=1)
+    span = total - low.sum()
+    grid = low + span * steps
+    near = np.all(grid - high < max(span / n, 2 * PROPORTION_TOLERANCE) - PROPORTION_TOLERANCE, axis=1)
+    for _ in range(len(low)):  # each pass sets at least one more component on its bound, or moves nothing
+        full = grid >= high - PROPORTION_TOLERANCE
+        grid = np.minimum(grid, high)
+        above = ~full * (grid - low)
+        weight = np.where(above.sum(axis=1, keepdims=True) > PROPORTION_TOLERANCE, above, ~full)
+        grid = (
+            grid + weight * ((total - grid.sum(axis=1)) / np.maximum(weight.sum(axis=1), PROPORTION_TOLERANCE))[:, None]
+        )
+    kept = near & np.all(grid <= high + PROPORTION_TOLERANCE, axis=1) & np.isclose(grid.sum(axis=1), total)
     return grid[kept].round(9), [place for place, keep in zip(places, kept, strict=True) if keep]
 
 
@@ -7691,7 +7804,7 @@ def _ternary_grid(spec: dict) -> tuple[np.ndarray, list[tuple[int, int]]]:
     The grid covers the smallest triangle holding the blends the lower proportions allow (the whole
     triangle without lower bounds), in :data:`TERNARY_STEPS` steps a side: the blend at ``(i, j)`` has
     ``i`` and ``j`` steps of the first two components. It keeps the blends the upper proportions
-    allow too.
+    allow, and a blend within a step of an upper bound is moved onto it (:func:`_lattice`).
     """
     low, high = _bounds(spec)
     return _lattice(low, high, 1.0)
@@ -12424,13 +12537,14 @@ def next_runs(request: dict) -> dict:
     A mixture is offered nothing: its runs are blends, which these extensions do not make.
     """
     spec, _, design = _study_runs(request)
+    nothing = {"offers": [], "recommendation": None, "waiting": None, "failed_limit": None}
     if _mixture(spec):
-        return {"offers": [], "notes": [MIXTURE_EXTENSIONS], "recommendation": None, "waiting": None}
+        return nothing | {"notes": [MIXTURE_EXTENSIONS]}
     if (spec.get("options") or {}).get("hard_to_change"):
-        return {"offers": [], "notes": [WHOLE_PLOT_EXTENSIONS], "recommendation": None, "waiting": None}
+        return nothing | {"notes": [WHOLE_PLOT_EXTENSIONS]}
     recommendation, waiting = _recommended(request, spec)
     offers, notes = [], []
-    for kind in EXTENSIONS:
+    for kind in EXTENSIONS if design is not None else ():
         made = _extension(spec, design, kind)
         if made is None:
             continue
@@ -12442,7 +12556,69 @@ def next_runs(request: dict) -> dict:
         runs = [{f["name"]: _setting(f, row[j]) for j, f in enumerate(spec["factors"])} for row in made["new"]]
         reasons = _run_reasons(kind, made["new"], spec["factors"])
         offers.append(shown | {"runs": len(runs), "added": runs, "reasons": reasons})
-    return {"offers": offers, "notes": notes, "recommendation": recommendation, "waiting": waiting}
+    reply = {"offers": offers, "notes": notes, "recommendation": recommendation, "waiting": waiting}
+    return reply | {"failed_limit": _failed_limit(request, spec)}
+
+
+def _failed_limit(request: dict, spec: dict) -> dict[str, Any] | None:
+    """Propose the straight limit that rules out the runs that failed and keeps the runs that gave a result.
+
+    A run fails where the process cannot be run there: the product chars, a pressure trips. The
+    runs that gave a result are settings that can be run, so the cut between the two in the
+    numeric factors (see :func:`~process_improve.experiments.separating_constraint`) is the limit
+    the failures suggest. ``runs`` holds the run order of the runs that failed. The proposal is
+    the limit's ``expression``, the fraction of the ranges it ``removed``, and ``constraints``,
+    the study's limits with it added as the study stores them; or ``problem``, why none is
+    proposed. None when no run failed, none gave a result, the limits already rule out every run
+    that failed, or the study has no numeric factor.
+    """
+    runs = _runs_frame(request, spec)
+    runs = runs[~(_confirming(runs) | _on_path(runs))].reset_index(drop=True)
+    failed = _failed(runs)
+    measured = [r["name"] for r in _responses(spec) if r["name"] in runs.columns]
+    # A run set aside was made: the page holds its result back from the fit, not from the runs that can be run.
+    aside = runs[RUN_ORDER].isin(request.get("set_aside") or []) if RUN_ORDER in runs else False
+    done = (runs[measured].notna().any(axis=1) | aside) & ~failed
+    factors = _factors(spec)
+    numeric = [f for f in factors if f.type != "categorical"]
+    if not failed.any() or not done.any() or not numeric:
+        return None
+    # A run the study's limits rule out already needs no new one, as once the reader adds the one proposed.
+    failed[failed] = _within_limits(spec, _coded(runs[failed], spec["factors"]).to_numpy(dtype=float))
+    if not failed.any():
+        return None
+    order = runs.loc[failed, RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else []
+    limits = spec.get("constraints") or []
+    if len(limits) >= MAX_CONSTRAINTS:
+        return {"runs": order, "problem": f"A study can have at most {MAX_CONSTRAINTS} limits on its settings."}
+    actual = runs[[f.name for f in numeric]].to_numpy(dtype=float)
+    used = actual[(failed | done).to_numpy()]
+    # A run past the ranges (a star run, a run that left the plan) is cut on ranges that reach it.
+    reach = [
+        f.model_copy(update={"low": min(f.low, low), "high": max(f.high, high)})
+        for f, low, high in zip(numeric, used.min(axis=0), used.max(axis=0), strict=True)
+    ]
+    try:
+        constraint = separating_constraint(reach, actual[failed.to_numpy()], actual[done.to_numpy()])
+    except NotSeparableError:
+        return {
+            "runs": order,
+            "problem": (
+                "No straight limit rules out the runs that failed and keeps the runs that gave a result: a run that "
+                "failed lies between runs that did not, or at their settings. Type a limit in [Plan]."
+            ),
+        }
+    except ValueError:  # a run that failed with a setting left blank, say
+        return {"runs": order, "problem": "No limit can be written for these runs here. Type a limit in [Plan]."}
+    named = f"Run {order[0]}" if len(order) == 1 else f"Runs {', '.join(map(str, order))}" if order else "Runs"
+    note = f"{named} failed"[:NOTE_LENGTH]
+    added = [*limits, {"expression": constraint.expression, "note": note}]
+    return {
+        "runs": order,
+        "expression": constraint.expression,
+        "removed": 1.0 - DesignRegion(numeric, [constraint.expression]).volume_fraction(),
+        "constraints": _checked_constraints(added, factors),
+    }
 
 
 #: The option marking a study started with its ranges widened because nothing stood out in the study before it:
@@ -12453,7 +12629,14 @@ WIDENED = "widened"
 RESULTS_FIRST = "Once every run has its result, the results say what to run next."
 
 #: The steps whose runs Learn adds to the run sheet, as ``add_runs`` adds the runs of an extension.
-ADDED_STEPS = ("add_center_points", "replicate", "de_alias", "augment_to_rsm", "add_runs_for_model")
+ADDED_STEPS = (
+    "add_center_points",
+    "replicate",
+    "de_alias",
+    "augment_to_rsm",
+    "add_runs_for_model",
+    "add_runs_by_expected_improvement",
+)
 
 #: The kind ``add_runs`` takes for the runs the results call for: :func:`_recommended`'s step, made again from the
 #: same request, which gives the same runs.
@@ -12707,10 +12890,18 @@ def suggest_runs(request: dict) -> dict:
     (``suggest_next_runs``). The limits on the settings are kept. The draws are seeded by the study's seed and the
     number of its results, so the same results suggest the same runs, as ``add_runs`` then adds them.
 
+    ``windows`` are the windows typed in Learn, as :func:`_windows_sent` reads them: the responses other than the one
+    improved are held inside theirs, each with a model of its own, and the expected gain at a run is multiplied by
+    the chance that the model's mean of every one is inside its window there (``suggest_next_runs``'s
+    ``response_limits``). A run with a result missing for one of them is left out. A window of one value, or a
+    response whose results are all the same, is refused.
+
     The reply holds ``runs``, each its ``settings`` in the factors' own units, to three significant figures of its
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
-    its ``std_error``, the ``expected_improvement`` and ``why``, in words; the ``best`` so far; the
-    ``improvement_ratio``; and ``stop``, a sentence when the model expects little more to gain, else None.
+    its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
+    held), and ``why``, in words; the ``best`` so far, None while by the models no run is inside the windows; the
+    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; and ``stop``, a
+    sentence when the model expects little more to gain, else None.
     """
     whole = _checked_spec(request.get("spec") or {})
     spec = _for_response(whole, request.get("response"))
@@ -12729,12 +12920,12 @@ def suggest_runs(request: dict) -> dict:
         raise ValueError(f"Ask for 1 to {MAX_SUGGESTED} runs.")
     runs = _runs_frame(request, whole)
     response, names = spec["response"], [f["name"] for f in spec["factors"]]
-    runs = runs.loc[~_failed(runs)].assign(**{response: pd.to_numeric(runs[response], errors="coerce")})
-    done = runs.loc[runs[response].notna(), [*names, response]].astype(float).reset_index(drop=True)
-    if len(done) < (fewest := len(names) + 3):
-        raise ValueError(
-            f"A model of every run needs at least {fewest} runs with a result here; this study has {len(done)}."
-        )
+    windows = request.get("windows")
+    held = {n: ends for n, ends in (_windows_sent(windows, whole, {}) if windows else {}).items() if n != response}
+    measured = [response, *held]
+    runs = runs.loc[~_failed(runs)].assign(**{n: pd.to_numeric(runs[n], errors="coerce") for n in measured})
+    done = runs.loc[runs[measured].notna().all(axis=1), [*names, *measured]].astype(float).reset_index(drop=True)
+    _check_suggested_runs(done, len(names) + 3, response, held, whole)
     factors = _factors(spec)
     seed = (spec.get("options") or {}).get("random_state", RUN_ORDER_SEED)
     found = doe.suggest_next_runs(
@@ -12745,8 +12936,10 @@ def suggest_runs(request: dict) -> dict:
         target=target,
         region=_spec_region(spec),
         n_runs=asked,
+        response_limits=held or None,
         random_state=int(seed) + len(done),
     )
+    none_inside = math.isnan(found.best)  # no run so far is inside the windows
 
     def loss(value: float) -> float:
         """How far a result is from the goal: the less, the better."""
@@ -12759,13 +12952,15 @@ def suggest_runs(request: dict) -> dict:
             settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
         predicted = float(run["predicted"])
         nearer = loss(predicted) < loss(found.best)
+        gain = float(run["expected_improvement"])
         suggested.append(
             {
                 "settings": settings,
                 "predicted": predicted,
                 "std_error": float(run["std_error"]),
-                "expected_improvement": float(run["expected_improvement"]),
-                "why": "it looks better than the best so far" if nearer else "little is known there",
+                "expected_improvement": None if math.isnan(gain) else gain,
+                "within_windows": float(run["within_limits"]) if held else None,
+                "why": _suggested_why(gain=gain, nearer=nearer, none_inside=none_inside),
             }
         )
     stop = (
@@ -12773,7 +12968,35 @@ def suggest_runs(request: dict) -> dict:
         if found.improvement_ratio < LITTLE_TO_GAIN
         else None
     )
-    return {"runs": suggested, "best": found.best, "improvement_ratio": found.improvement_ratio, "stop": stop}
+    return {
+        "runs": suggested,
+        "best": None if none_inside else found.best,
+        "improvement_ratio": None if none_inside else found.improvement_ratio,
+        "held": list(held),
+        "stop": stop,
+    }
+
+
+def _check_suggested_runs(done: pd.DataFrame, fewest: int, response: str, held: dict, whole: dict) -> None:
+    """Refuse, in the reader's words, too few runs with every result, a window of one value, or a constant result."""
+    words = {r["name"]: _words(r) for r in _responses(whole)}
+    if len(done) < fewest:
+        each = f"a result for {_listed([words[n] for n in [response, *held]])}" if held else "a result here"
+        raise ValueError(f"A model of every run needs at least {fewest} runs with {each}; this study has {len(done)}.")
+    for name, (low, high) in held.items():
+        if low is not None and low == high:
+            raise ValueError(f"The window of {words[name]} is one value: widen it in [Learn] to hold runs inside it.")
+        if (done[name] == done[name].iloc[0]).all():
+            raise ValueError(f"The results of {words[name]} are all the same, so no model can hold it inside a window.")
+
+
+def _suggested_why(*, gain: float, nearer: bool, none_inside: bool) -> str:
+    """Say why a run is suggested: by its gain, or, while no run so far is inside the windows, by where they are met."""
+    if math.isnan(gain):  # chosen before any run is taken to be inside the windows
+        return "the windows are likeliest to be met there"
+    if none_inside:  # a run above it is taken to be inside the windows, and this one to do better
+        return "it may do better than the runs above it"
+    return "it looks better than the best so far" if nearer else "little is known there"
 
 
 def _plant_setting(factor: dict, value: float) -> float:
@@ -12819,16 +13042,22 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
 
 def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str, Any]:
     """Make the runs :func:`suggest_runs` suggests, as :func:`_extension` makes an extension's, for the run sheet."""
-    suggested = suggest_runs(request)["runs"]
+    found = suggest_runs(request)
+    suggested = found["runs"]
+    held = [_words(r) for r in _responses(spec) if r["name"] in found["held"]]
+    labels = _listed(held).replace("{", "{{").replace("}", "}}")  # the note is filled in with str.format
+    inside = f", weighted by the chance that the models put {labels} inside the windows" if held else ""
     kinds = ["numeric"] * len(spec["factors"])
     new = _coded(pd.DataFrame([run["settings"] for run in suggested]), spec["factors"]).to_numpy(dtype=float)
     before = _coded(design, spec["factors"]).to_numpy(dtype=float)
+    one = len(new) == 1
     return {
         "kind": SUGGESTED,
         "new": new,
-        "label": f"Add these {len(new)} runs",
+        "label": "Add this run" if one else f"Add these {len(new)} runs",
         "why": "Where a model of every run expects the most to gain.",
-        "said": "Runs {first} to {last} are where a model of every run expected the most to gain.",
+        "said": f"{'Run {first} is' if one else 'Runs {first} to {last} are'} where a model of every run expected "
+        f"the most to gain{inside}.",
         "model": _largest_model(np.vstack([before, new]), kinds),
         "blocked": False,
     }
@@ -12926,7 +13155,7 @@ def add_runs(request: dict) -> dict:
     }
 
 
-def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any]:
+def _made_for(request: dict, spec: dict, design: pd.DataFrame | None, kind: str) -> dict[str, Any]:
     """Make the runs ``add_runs`` adds of one kind, or refuse, saying why the study cannot take them."""
     if _mixture(spec):
         raise ValueError("A mixture's runs are blends, and the runs [Learn] adds to a design are not.")
@@ -12934,6 +13163,8 @@ def _made_for(request: dict, spec: dict, design: pd.DataFrame, kind: str) -> dic
         raise ValueError(
             "This design sets a factor once for each group of runs, and the runs [Learn] adds are made one by one."
         )
+    if design is None and kind != OWN:  # a run of the reader's own is not chosen from the runs
+        raise ValueError("Every run of the design failed, so no runs can be chosen from them.")
     if kind == RECOMMENDED:
         made = _recommended_runs(request, spec, design)
         if made is None:
@@ -12962,18 +13193,26 @@ EXTENSION_REFUSALS = {
     ),
     "center": "center runs take a two-level design of numeric factors, in no blocks, with no run at the center yet.",
     "optimal": (
-        "runs for the model the study aims to learn take numeric factors, no limits on the settings, and a model the "
-        "design cannot fit yet."
+        "runs for the model the study aims to learn take numeric factors, a model the design cannot fit yet, and "
+        "room enough inside your limits on the settings to fit it."
     ),
     "replicate": "the model leaves enough runs to estimate the noise already.",
 }
 
 
-def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
-    """Return the study's checked specification, its whole run sheet, and the runs of its design."""
+def _study_runs(request: dict) -> tuple[dict, pd.DataFrame, pd.DataFrame | None]:
+    """Return the study's checked specification, its whole run sheet, and the runs of its design that did not fail.
+
+    A run that failed was not made, so the runs added to the study are chosen without it. The design's runs are
+    None when every one of them failed.
+    """
     spec = _checked_spec(request.get("spec") or {})
     runs = _runs_frame({"columns": request.get("columns"), "rows": request.get("rows")}, spec)
-    return spec, runs, _design_runs(runs)
+    failed = _failed(runs)
+    made = runs[~failed]
+    if failed.any() and (made.empty or (_confirming(made) | _on_path(made)).all()):
+        return spec, runs, None
+    return spec, runs, _design_runs(made)
 
 
 def _last(sheet: pd.DataFrame, column: str) -> int:
@@ -12995,9 +13234,14 @@ def _runnable(spec: dict, new: np.ndarray) -> bool:
     """Say whether runs, coded, meet every limit on the settings and stay in each factor's possible range."""
     if spec.get("possible") and len(new) and _impossible(spec, _actual_runs(spec, new)):
         return False
+    return bool(_within_limits(spec, new).all())
+
+
+def _within_limits(spec: dict, new: np.ndarray) -> np.ndarray:
+    """Say which runs, coded, meet every limit on the settings: all of them in a study without limits."""
     region = _spec_region(spec)
     if region is None or not len(new):
-        return True
+        return np.ones(len(new), dtype=bool)
     names = [f["name"] for f in spec["factors"]]
     labels = {}  # each run's level of the categorical factors, for a limit that holds at some of them
     for f in spec["factors"]:
@@ -13005,7 +13249,7 @@ def _runnable(spec: dict, new: np.ndarray) -> bool:
             levels = _levels_of(f)
             codes = new[:, names.index(f["name"])]
             labels[f["name"]] = [str(levels[round((c + 1) / 2 * (len(levels) - 1))]) for c in codes]
-    return bool(_feasible(region, new[:, [names.index(name) for name in region.names]], labels).all())
+    return np.asarray(_feasible(region, new[:, [names.index(name) for name in region.names]], labels), dtype=bool)
 
 
 def _actual_runs(spec: dict, coded: np.ndarray) -> pd.DataFrame:
@@ -13045,6 +13289,24 @@ def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None
             matrix = np.column_stack([model_matrix(coded, kinds, model), indicators])
             fits[model] = int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
     return next((m for m in reversed(MODELS) if fits.get(m)), MODELS[0])
+
+
+def _optimal_runs(frame: pd.DataFrame, formula: str, n_new: int, region: DesignRegion | None) -> dict[str, Any] | None:
+    """Add ``n_new`` D-optimal runs to ``frame`` for ``formula``; None where the limits leave too little room."""
+    try:
+        with _listening():  # the exchange's own notes are about its budget, which the page sets
+            return augment_design(
+                frame,
+                "add_runs_optimal",
+                target_model=formula,
+                n_additional_runs=n_new,
+                factor_names=list(frame.columns),
+                region=region,
+            )
+    except ValueError:
+        if region is None:
+            raise
+        return None
 
 
 def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | None:  # noqa: C901, PLR0911
@@ -13118,22 +13380,19 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature.",
         }
     elif kind == "optimal":
-        if not numeric or spec.get("constraints"):  # the exchange takes every factor as numeric, and knows no limits
+        if not numeric:  # the exchange takes every factor as numeric
             return None
         # A study of more than MAX_INTERACTION_FACTORS factors aims at the main effects, whatever its spec says.
         aim = (spec.get("aim") or spec["model"]) if len(names) <= MAX_INTERACTION_FACTORS else MODELS[0]
         target = aim if aim in MODEL_WORDS else spec["model"] if spec["model"] in MODEL_WORDS else MODELS[0]
         n_terms, rank = _model_rank(coded, kinds, target)
-        if rank == n_terms:
+        # Where the axial runs fit a quadratic model, they keep the runs on a few levels.
+        if rank == n_terms or (target == "quadratic" and _extension(spec, design, "axial") is not None):
             return None
-        if target == "quadratic" and _extension(spec, design, "axial") is not None:
-            return None  # the axial runs fit it, and keep the runs on a few levels
         formula = _comparison_formula(target, names, []) if target == MAIN_QUADRATIC else target
-        n_new = n_terms - rank + SPARE_RUNS
-        with _listening():  # the exchange's own notes are about its budget, which the page sets
-            result = augment_design(
-                frame, "add_runs_optimal", target_model=formula, n_additional_runs=n_new, factor_names=names
-            )
+        result = _optimal_runs(frame, formula, n_terms - rank + SPARE_RUNS, _spec_region(spec))
+        if result is None:
+            return None
         n_new = len(result["new_runs"])
         out |= {
             "label": f"Add {n_new} runs for the {MODEL_WORDS[target]} model",

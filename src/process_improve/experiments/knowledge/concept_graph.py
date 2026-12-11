@@ -85,6 +85,7 @@ ACTION_TERMS: dict[str, tuple[str, ...]] = {
     "de_alias": ("foldover",),
     "augment_to_rsm": ("axial_point", "face_centred_central_composite_design"),
     "add_runs_for_model": ("augmentation",),
+    "add_runs_by_expected_improvement": ("augmentation",),
     "move_region": ("steepest_ascent",),
     "investigate": (),
 }

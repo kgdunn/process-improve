@@ -302,7 +302,8 @@ A second skill, `doe-reviewer`, gives a second opinion on a report of a designed
 checks the design and the analysis, reproduces the reported numbers, and returns a structured
 review that ends with the Python code that reproduces it. Its code and its instructions are in the
 library (`process_improve.review`), so any assistant that can run a command can use it:
-`python -m process_improve.review instructions` prints what the assistant needs.
+`python -m process_improve.review instructions` prints what the assistant needs. A table of runs
+needs no assistant: `python -m process_improve.review rules` reviews one by fixed rules.
 
 ## Use it from Copilot or another assistant
 

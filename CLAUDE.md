@@ -310,7 +310,9 @@ no job while the PR is a draft; marking the PR ready for review runs them.
   diff-cover patch gate), and `test-free-threaded`. On a pull request the
   `test` and `test-free-threaded` rows run only the affected tests
   (`--affected-since`); every other run, and the `coverage` job always, runs the
-  whole suite. `CI passed` is the one
+  whole suite. A pull request that changes only `web/`, `tests/web/`, `docs/` or
+  `changelog.d/` runs its affected tests once and skips the other rows
+  (`.github/actions/reaches-library`). `CI passed` is the one
   check to require in branch protection: it fails unless every other job except
   `coverage-report` succeeded. All jobs install with `uv sync --dev --all-extras`.
 - **mutation.yml**: nightly; mutmut on the modules in `[tool.mutmut]`; fails on any surviving

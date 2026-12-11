@@ -1,1 +1,0 @@
-- **A Bayesian D-optimal design can run in blocks** (#1653). `generate_design(..., design_type="d_optimal", potential_terms=..., n_blocks=...)` was refused; it now builds the design, with the block effects as primary terms. `metadata["log_det_posterior_precision"]` is then for the factor effects adjusted for the blocks.

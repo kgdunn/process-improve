@@ -8,6 +8,10 @@
 // review is drawn here once it passes the checker, with the Python code that reproduces it and a link that opens
 // its runs in Factorial. The form is off until the relay says it takes reports.
 //
+// A table of runs of the reader's own needs no language model and no relay: fixed rules review it (table.js, and
+// process_improve.review.rules in the worker). The reader pastes the table or chooses its file, corrects what the
+// page guessed each column to be, and every calculation the rules ask for runs here as a row of the same table.
+//
 // An example is a made-up report, the review of it and the record of the review's tool calls, all made before and
 // written beside the page by the build (examples.json). Opening one draws all three from that file: no language
 // model reads the report again, and Python does not start. A reader can then run the calculations again in this
@@ -17,19 +21,23 @@
 // the calls gave here, and drawn again. Nothing leaves the device: the tools, the checker and the page that draws
 // the review all run in the worker (worker.js, bootstrap.py).
 
+import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
-import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
-import { MAX_FILE, ask, converse, door, kept, linkTo, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "./own.js";
-import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, recorded, started, tokens } from "./steps.js";
+import { installFeedback } from "../feedback.js";
+import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "./counts.js";
+import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
+import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
+import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
 
 const $ = (id) => document.getElementById(id);
 
 /**
  * What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls, and
  * which rows show their result (`view`): the ones the reader opened, the ones the reader closed, and `latest`, the
- * last call to end, which the page opens itself while the reader waits for the next.
+ * last call to end, which the page opens itself while the reader waits for the next. `table` says that what the
+ * reader gave is a table of runs, and not a report.
  */
-const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null };
+const state = { about: {}, code: null, examples: [], example: null, table: false, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
 
 /** No row shows its result: the table is another review's now. */
 const folded = () => ({ opened: new Set(), closed: new Set(), latest: null });
@@ -131,7 +139,7 @@ async function call(fn, payload = {}, afresh = true) {
   const reply = JSON.parse(text);
   if (reply.failed) {
     stopPython(reply.error);
-    if (afresh) return call(fn, payload, false);
+    if (afresh && !own.quit) return call(fn, payload, false); // not for a review its reader stopped
   }
   // a refusal of bootstrap.py's says what to change
   if (!reply.ok) throw Object.assign(new Error(reply.error), { failed: Boolean(reply.failed) });
@@ -158,6 +166,7 @@ function drawRow(row) {
   const tool = cell("steps__tool", "");
   tool.append(Object.assign(document.createElement("code"), { textContent: row.tool }));
   const about = cell("steps__about", row.about);
+  if (row.why) about.append(Object.assign(document.createElement("span"), { className: "steps__why", textContent: row.why }));
   if (row.settings) about.append(Object.assign(document.createElement("span"), { className: "steps__settings", textContent: row.settings }));
   const at = cell("steps__started", "", "Started");
   if (row.started) at.append(Object.assign(document.createElement("time"), { dateTime: row.started.toISOString(), textContent: clock(row.started) }));
@@ -248,11 +257,14 @@ function drawRows() {
   if (at) [...body.querySelectorAll(".steps__view")].find((view) => view.dataset.id === at)?.focus({ preventScroll: true });
 }
 
+/** The line under the table. Once the review is written no step is waited for, though it called no tool. */
+const sofar = () => progress(state.rows, { ...state, made: Boolean(state.report) });
+
 function draw() {
   following(() => {
     drawRows();
     $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded });
+    $("progress").textContent = sofar();
   });
 }
 
@@ -287,13 +299,25 @@ const watching = [];
  * drawn, the frame is as tall as the review, so the page scrolls and the frame does not, and it follows the page's
  * color mode. The framed page is told that it never scrolls: on a phone a frame that could scroll holds a swipe
  * that was meant for the page.
+ *
+ * A tag in the review ("T1", "aliasing") is a link to a place in it, written "#T1". A frame filled from srcdoc
+ * reads a link against this page's address, so that link meant this page, at "#T1": following it loaded this page
+ * into the frame, which the site lets no frame show, and the frame went blank. Written against the frame's own
+ * address (FRAMED), the link goes to its place with no script: the browser scrolls this page to it, and the place
+ * is ringed (PLACED) so that a reader sees where the tag led.
  */
+const FRAMED = "about:srcdoc";
+// The framed page ends as one of its sections does: the page's own section follows it, in the same sheet (review.css).
+const PLACED = ":target { outline: 3px solid var(--accent); outline-offset: 4px; } [id] { scroll-margin-top: 16px; } main { padding-bottom: 28px; }";
+
 function frameReview(html) {
   const frame = $("report");
   for (const watcher of watching.splice(0)) watcher.disconnect();
   const review = new DOMParser().parseFromString(html, "text/html");
   for (const dead of review.querySelectorAll("script, #copy, #copied")) dead.remove();
   for (const link of review.querySelectorAll('a[href^="https:"]')) link.setAttribute("target", "_blank");
+  for (const link of review.querySelectorAll('a[href^="#"]')) link.setAttribute("href", FRAMED + link.getAttribute("href"));
+  review.head.append(Object.assign(review.createElement("style"), { textContent: PLACED }));
   review.documentElement.style.overflow = "hidden";
   frame.addEventListener(
     "load",
@@ -347,7 +371,7 @@ function ready(made, source) {
   const follows = watched();
   settle();
   showReview(made, source);
-  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+  $("progress").replaceChildren(sofar(), " ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
   status(`The review is ready: ${made.rating}.`, "ok");
   // once its frame is as tall as the review: the page is then long enough to bring the heading to the top
   if (follows) $("report").addEventListener("load", () => $("report-title").scrollIntoView(), { once: true });
@@ -356,16 +380,18 @@ function ready(made, source) {
 /**
  * Say why no review is drawn: each fault the checker found, or how the review ended, on its own line, and then
  * `todo`, what the reader can do about it. A reader who watched the review being made has the reason on the screen.
+ * `chosen` says the reader ended the review: nothing failed, so nothing is said in red.
  */
-function showFaults(reason, todo = "") {
+function showFaults(reason, todo = "", chosen = false) {
   const follows = watched();
   settle();
-  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line }));
+  const lines = reason.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { className: chosen ? "said" : "", textContent: line }));
   if (todo) lines.push(Object.assign(document.createElement("li"), { className: "todo", textContent: todo }));
   $("faults").replaceChildren(...lines);
   $("faults").hidden = false;
   $("review").hidden = true;
-  status("No review was drawn: the reason is under the table.", "error");
+  if (chosen) status("You stopped the review.", "ok");
+  else status("No review was drawn: the reason is under the table.", "error");
   if (follows) $("faults").scrollIntoView({ block: "nearest" });
 }
 
@@ -387,10 +413,11 @@ function listExamples() {
 
 /** Show an example as it was stored: nothing is computed, and nothing is read again. */
 function show(example) {
-  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started), view: folded() });
+  Object.assign(state, { example, calls: example.calls, known: true, recorded: new Date(example.calls[0].started), view: folded(), quit: false });
   state.rows = recorded(example.calls, state.about);
   $("shown-title").textContent = example.review.title;
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
+  $("document-open").textContent = "Read the report";
   showReport(example.document, true);
   $("kept").hidden = true;
   $("status").hidden = true;
@@ -425,7 +452,7 @@ function route() {
  */
 async function run(source) {
   $("run").disabled = true;
-  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null, view: folded() });
+  Object.assign(state, { known: Boolean(source.known), recorded: null, rows: source.known ? planned(source.calls, state.about) : [], calls: [], report: null, view: folded(), quit: false });
   $("faults").hidden = true;
   $("review").hidden = true;
   $("shown").hidden = false;
@@ -453,7 +480,7 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", review: null, running: false, kept: false, failed: 0 };
+const own = { info: null, name: "", kind: "", text: "", shape: "", review: null, running: false, kept: false, failed: 0, quit: false };
 
 /** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
 const FAILED_MOST = 3;
@@ -495,9 +522,17 @@ function drawBars(table, rows, name, link = () => null) {
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: four numbers at the top, and three charts of the calls. */
+/**
+ * Show what the relay has counted: the reviews made in the past week, from the first one on, and, once it gives its
+ * counts, four numbers at the top and three charts of the calls. A relay of before this line gives no `week`.
+ */
 function drawCounts() {
-  const counts = own.info?.counts;
+  const { counts, week } = own.info ?? {};
+  if (week > 0) {
+    const [number, counted] = weekSaid(week);
+    $("week").replaceChildren(Object.assign(document.createElement("strong"), { textContent: number }), ` ${counted}`);
+    $("week").hidden = false;
+  }
   if (!counts) return;
   const total = ([name, number]) => {
     const pair = document.createElement("div");
@@ -535,16 +570,61 @@ const base64 = (file) =>
     reader.readAsDataURL(file);
   });
 
+/** A new element that holds `text` as text, so that no word of a report is read as HTML. */
+const worded = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+
+/** A table of a report: its first row is its head, unless it is its only row. It scrolls sideways where it is too wide. */
+function tableOf(rows) {
+  const row = (cells, tag) => {
+    const made = document.createElement("tr");
+    made.append(...cells.map((cell) => worded(tag, cell)));
+    return made;
+  };
+  const [head, body, table, scroll] = ["thead", "tbody", "table", "div"].map((tag) => document.createElement(tag));
+  const headed = rows.length > 1 ? 1 : 0;
+  head.append(...rows.slice(0, headed).map((cells) => row(cells, "th")));
+  body.append(...rows.slice(headed).map((cells) => row(cells, "td")));
+  table.append(head, body);
+  scroll.append(table);
+  return scroll;
+}
+
+/**
+ * One block of a report that was read from a file (`shaped`), as the page's element: a heading under the page's
+ * own, a list, a table, the label of a page or a sheet, the lines of a page as they were set, or a paragraph.
+ */
+function blockOf({ kind, lines }) {
+  if (/[1-6]/.test(kind)) return worded(`h${Math.min(Number(kind) + 3, 6)}`, lines[0]); // under "The report", an h3
+  if (kind === "i") {
+    const list = document.createElement("ul");
+    list.append(...lines.map((line) => worded("li", line)));
+    return list;
+  }
+  if (kind === "r") return tableOf(lines.map(cells));
+  if (kind === "c") return tableOf(lines.map((line) => line.split("\t")));
+  if (kind === "s") return worded("pre", lines.join("\n"));
+  if (kind === "m") return worded("p", lines[0].replace(/^\[(.)(.*)\]$/, (_, first, rest) => first.toUpperCase() + rest), "review__mark");
+  return worded("p", lines[0]);
+}
+
 /**
  * Put a report's text on show. One `written` in Markdown is drawn as its reader would see it: headings, paragraphs,
  * lists and tables, by the reader of Markdown the user guide is drawn with (features.js), which escapes every
  * character. A report is a file of anyone's, so what is drawn of it keeps no attribute: no id for this page's code
- * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. Any
- * other report is shown as its text was read, which a PDF's columns need.
+ * to find in place of its own, no address to follow, and no picture. Its headings go under the page's own. One
+ * read from a Word document, a PDF or a workbook comes with its `shape`, what each line of the text is, and is
+ * drawn by it: the same words in the same order, as headings, lists, tables and pages. Any other report is shown
+ * as its text was read.
  */
-function showReport(text, written) {
+function showReport(text, written, shape = "") {
   const [plain, read] = [$("document"), $("document-read")];
   plain.textContent = text;
+  read.classList.toggle("review__read--file", Boolean(shape && !written));
+  if (shape && !written) {
+    read.replaceChildren(...shaped(text, shape).map(blockOf));
+    [plain.hidden, read.hidden] = [true, false];
+    return;
+  }
   const drawn = written ? new DOMParser().parseFromString(markdown(text), "text/html").body : null;
   for (const each of drawn?.querySelectorAll("*") ?? []) {
     for (const { name } of [...each.attributes]) each.removeAttribute(name);
@@ -560,14 +640,19 @@ function showReport(text, written) {
   [plain.hidden, read.hidden] = [Boolean(written), !written];
 }
 
-/** Put the reader's report on show: its text as the reviewer reads it, and a table with no row yet. */
-function showOwn() {
-  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded() });
+/**
+ * Put what the reader gave on show, and a table with no row yet: the report (`own`) as the reviewer skill reads
+ * its text, or a table of runs, {name, kind: "table", text, shape}, as the rules read it.
+ */
+function showOwn(given = own) {
+  Object.assign(state, { example: null, table: given.kind === "table", rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
-  $("shown-title").textContent = own.name;
-  $("shown-kind").textContent = `Your report: the text of ${READ_FROM[own.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
-  showReport(own.text, /\.md$/i.test(own.name));
+  $("shown-title").textContent = given.name;
+  const report = `Your report: the text of ${READ_FROM[given.kind]}, as the reviewer skill reads it, without its layout and its pictures.`;
+  $("shown-kind").textContent = given.kind === "table" ? "Your table of runs, as the rules read it. No language model reads it, and it stays on your device." : report;
+  $("document-open").textContent = given.kind === "table" ? "See the table" : "Read the report";
+  showReport(given.text, /\.md$/i.test(given.name), given.kind === "text" ? "" : given.shape);
   $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
@@ -581,14 +666,14 @@ function showOwn() {
 async function chosen() {
   const file = $("file").files[0];
   $("yourself-file").textContent = file?.name ?? "<name of your file>"; // the instruction to run it yourself names this file
-  Object.assign(own, { name: "", kind: "", text: "" });
+  Object.assign(own, { name: "", kind: "", text: "", shape: "" });
   if (!file) return tell("file-said", "");
   if (file.size > MAX_FILE) return tell("file-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
   tell("file-said", `Reading ${file.name}. Python starts first, which takes about a minute the first time.`);
   try {
     const read = await call("api_read", { name: file.name, data: await base64(file), most: own.info.characters });
     if ($("file").files[0] !== file) return; // another file was chosen meanwhile: its own reading says the rest
-    Object.assign(own, { name: file.name, kind: read.kind, text: read.text });
+    Object.assign(own, { name: file.name, kind: read.kind, text: read.text, shape: read.shape ?? "" });
     tell("file-said", `${read.characters.toLocaleString("en")} characters were read. They are under "The report", below: read there what is sent.`);
     showOwn();
   } catch (err) {
@@ -621,7 +706,7 @@ async function sendCode() {
 async function answerHere({ name, input }) {
   try {
     if (name === "call") {
-      const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input };
+      const each = { id: `T${state.calls.length + 1}`, tool: String(input.tool), input: input.input, why: input.why };
       state.rows = started(state.rows, each, state.about, new Date());
       draw();
       status("Running the calculation the reviewer skill asked for, on this device...");
@@ -647,10 +732,13 @@ async function answerHere({ name, input }) {
   }
 }
 
-/** Draw the review that passed: its page, the Python code, the calls, and the link that opens its runs in Factorial. */
-async function drawOwn() {
+/**
+ * Draw the review that passed: its page, the Python code, the calls, and the link that opens its runs in Factorial.
+ * It is the review of the reader's report, with the text it quotes, unless another is given.
+ */
+async function drawOwn(review = own.review, text = own.text) {
   status("Drawing the review...");
-  const asked = { review: own.review, calls: state.calls };
+  const asked = { review, calls: state.calls };
   const study = await call("api_study", asked).catch((err) => ({ design: null, said: err.message }));
   const opens = { link: null, said: study.said, why: study.said };
   try {
@@ -658,7 +746,161 @@ async function drawOwn() {
   } catch (err) {
     opens.why = err.message;
   }
-  ready(await call("api_report", { ...asked, document: own.text, link: opens.link, said: opens.said }), opens);
+  ready(await call("api_report", { ...asked, document: text, link: opens.link, said: opens.said }), opens);
+}
+
+// ---------------------------------------------------------------------------
+// A table of runs of the reader's own: fixed rules review it, and no language model reads anything
+// ---------------------------------------------------------------------------
+
+/** The reader's table as Python read it, the title of its review, and the text of a report on the same runs. */
+const runs = { read: null, title: "", report: "" };
+
+/**
+ * One row of the form for each column: its name over its first values, which the reader knows it by, and what it
+ * is, which the reader corrects.
+ */
+function drawColumns() {
+  const rows = runs.read.columns.map((column, at) => {
+    const choice = document.createElement("select");
+    choice.setAttribute("aria-label", `What the column ${column.name} is`);
+    choice.append(...Object.entries(ROLES).map(([role, words]) => new Option(words, role, role === column.role, role === column.role)));
+    const [row, name, last] = [document.createElement("tr"), Object.assign(worded("th", named(column)), { scope: "row" }), document.createElement("td")];
+    name.append(worded("span", sample(runs.read.rows, at), "hint"));
+    last.append(choice);
+    row.append(name, last);
+    return row;
+  });
+  $("runs-columns").querySelector("tbody").replaceChildren(...rows);
+  for (const id of ["runs-columns", "runs-report-step", "review-runs"]) $(id).hidden = false;
+}
+
+/**
+ * Read the table the reader pasted, or the `file` the reader chose, in this browser's Python, and show its columns.
+ * A file's name is the title of the review, or `title` is, for a table that came with one.
+ */
+async function readRuns(file = null, title = "") {
+  const text = $("runs-text").value;
+  if (!file && !text.trim()) return tell("runs-said", "Paste your table first, or choose a file.", "todo");
+  if (file && file.size > MAX_FILE) return tell("runs-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a table may be.`, "todo");
+  $("read-runs").disabled = true;
+  tell("runs-said", "Reading the table. Python starts first, which takes about a minute the first time.");
+  try {
+    const given = file && (WORKBOOK.test(file.name) ? { xlsx_base64: await base64(file) } : { text: await file.text() });
+    Object.assign(runs, { read: await call("api_table", given || { text }), title: file ? titled(file.name) : title });
+    tell("runs-said", summary(runs.read));
+    drawColumns();
+  } catch (err) {
+    tell("runs-said", sentence(err.message), err.failed ? "error" : "todo");
+  }
+  $("read-runs").disabled = false;
+}
+
+/**
+ * Put the form for a table of runs on the page, with the words that go with it (data-runs). It is off the page for
+ * now, so that the page asks for one thing, a report: only "Get a second opinion" in Factorial, which opens the page
+ * at "#runs", shows it.
+ */
+function withRuns() {
+  if (location.hash !== "#runs") return;
+  for (const part of document.querySelectorAll("[data-runs]")) part.hidden = false;
+}
+
+/**
+ * Take the run sheet Factorial left for this page (HANDED), once, and read it as a table that was pasted. Its rows
+ * are in the order the app lists the runs to be made, so that box is ticked for the reader to untick.
+ */
+function takeHanded() {
+  let given = null;
+  try {
+    given = JSON.parse(localStorage.getItem(HANDED));
+    localStorage.removeItem(HANDED);
+  } catch {
+    /* storage refused, or not what the app writes: nothing was handed over */
+  }
+  if (location.hash !== "#runs" || typeof given?.text !== "string") return;
+  $("runs-text").value = given.text;
+  $("runs-ordered").checked = true;
+  readRuns(null, String(given.title ?? "").slice(0, 120));
+}
+
+/** Take the text out of a report on the same runs, here: its numbers are compared with what the tools compute. */
+async function readReport() {
+  const file = $("runs-report").files[0];
+  runs.report = "";
+  if (!file) return tell("report-said", "");
+  if (file.size > MAX_FILE) return tell("report-said", `That file is larger than ${MAX_FILE / 2 ** 20} MB, the most a report may be.`, "todo");
+  tell("report-said", `Reading ${file.name}...`);
+  try {
+    const read = await call("api_read", { name: file.name, data: await base64(file) });
+    if ($("runs-report").files[0] !== file) return; // another file was chosen meanwhile: its own reading says the rest
+    runs.report = read.text;
+    tell("report-said", `${read.characters.toLocaleString("en")} characters were read. The review compares its numbers with what the tools compute.`);
+  } catch (err) {
+    if ($("runs-report").files[0] === file) tell("report-said", sentence(err.message), err.failed ? "error" : "todo");
+  }
+}
+
+/**
+ * Review a table by the rules. Python lists the calls the rules need, each with its reason, and each runs here as a
+ * row of the table. What a call gave can ask for one more (a fit again, without a run far out of line), so the list
+ * is asked for again until it holds no call that is not made. The review is then written from what the calls gave,
+ * and checked and drawn as any other.
+ */
+async function byRule(table) {
+  const plan = async () => (await call("api_rules_plan", { table, calls: state.calls })).calls;
+  let next = await plan();
+  state.rows = planned(next, state.about);
+  while (next.length) {
+    for (const each of next) {
+      state.rows = started(state.rows, each, state.about, new Date());
+      draw();
+      status("Running a calculation the rules ask for, on this device...");
+      const { call: record } = await call("api_call", asked(each));
+      state.calls.push(record);
+      state.rows = ended(state.rows, record);
+      draw();
+    }
+    next = unmade(await plan(), state.calls);
+  }
+  status("Writing the review from these results...");
+  const { review, document: quoted } = await call("api_rules_review", { table, calls: state.calls, report: runs.report });
+  showReport(quoted, false, shapeOf(quoted, table.rows.length)); // with the report whose numbers were compared
+  await drawOwn(review, quoted);
+}
+
+/** Review the reader's table as its columns are named in the form: on this device, from its first call to its page. */
+/**
+ * Let the site count a review that fixed rules wrote. No relay saw the review, so the page asks for one small file,
+ * past every cache, and the web server's log holds that line (deploy/factorial/usage.py). The request holds nothing
+ * of the table. With no network, or in a copy of the site without the file, nothing is counted.
+ */
+const counted = () => fetch("by-rule.txt", { cache: "no-store" }).catch(() => {});
+
+async function reviewRuns(event) {
+  event.preventDefault();
+  if (own.running) return tell("runs-own-said", "A review is being made. Wait until it ends, or stop it.", "todo");
+  const roles = Array.from($("runs-columns").querySelectorAll("select"), (each) => each.value);
+  if (missing(roles)) return tell("runs-own-said", missing(roles), "todo");
+  const table = confirmed(runs.read, roles, $("runs-ordered").checked, runs.title);
+  const text = asText(table);
+  own.running = true;
+  $("review-runs").disabled = true;
+  tell("runs-own-said", 'The review is running: watch it under "The calculations", below.');
+  showOwn({ name: runs.title || "Your table of runs", kind: "table", text, shape: shapeOf(text, table.rows.length) });
+  $("shown-title").focus({ preventScroll: true });
+  status("Asking the rules which calculations this table needs...");
+  $("steps-title").scrollIntoView(); // the form is above, and the review is made here
+  try {
+    await byRule(table);
+    tell("runs-own-said", "");
+    counted();
+  } catch (err) {
+    tell("runs-own-said", "");
+    showFaults(sentence(err.message), err.failed ? "" : "Change what each column is, in the form above, and review the runs again.");
+  }
+  own.running = false;
+  $("review-runs").disabled = false;
 }
 
 /**
@@ -670,7 +912,8 @@ const RUNNING = "second-opinion-running";
 
 /** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
 function remember(body) {
-  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, calls: state.calls, review: own.review, body };
+  const why = Object.fromEntries(state.rows.filter((row) => row.why).map((row) => [row.id, row.why]));
+  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, shape: own.shape, calls: state.calls, why, review: own.review, body };
   try {
     sessionStorage.setItem(RUNNING, JSON.stringify(held));
   } catch {
@@ -742,22 +985,38 @@ const back = () =>
 /** How often the page asks the relay what the model is writing, while it waits for the model's answer, in ms. */
 const PROGRESS_MS = 2000;
 
+/** How many times in a row the relay says a turn has its answer before the page gives up its wait for that answer. */
+const LOST_ASKS = 2;
+
+/**
+ * How many times the page gives up its wait for one turn's answer. A slow link can take longer to carry a long
+ * answer than the relay takes to say the answer is ready: after these, the page waits for the answer to come.
+ */
+const DROPS_MOST = 3;
+
 /**
  * While `waits()` says the page waits for the model's answer, ask the relay what the model is writing, and tell
- * `heard`. A page that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay
- * that has no such step, or whose review has ended, is asked no more. Returns what stops the asking.
+ * `heard` that, with whether the relay has answered `given()`, the turn the page waits on, and that turn. A page
+ * that is put away asks nothing. An answer that fails is left out: the clock counts on. A relay that has no such
+ * step is asked no more. One that had it and now knows no such review has ended the review: the turn the page
+ * waits on is told how, so it counts as answered. Returns what stops the asking.
  */
-function listen(session, waits, heard) {
-  let on = true;
+function listen(session, waits, given, heard) {
+  let [on, known] = [true, false];
   (async () => {
     while (on) {
       await new Promise((go) => setTimeout(go, PROGRESS_MS));
       if (!on || !waits() || document.visibilityState !== "visible") continue;
+      const turn = given();
       try {
-        const { progress: said } = await ask("progress", { session });
-        if (on && waits()) heard(said);
+        const said = await ask("progress", { session });
+        known = true;
+        // `ended`: the review is over at the relay, so the turn this page waits on has its answer, as after a 404
+        if (on && waits()) heard(said.progress, said.ended === true || (Boolean(turn) && same(Object.keys(turn.results), said.answered)), turn);
       } catch (err) {
-        if (err.status === 404) return;
+        if (err.status !== 404) continue;
+        if (!known) return;
+        if (on && waits()) heard(null, true, turn);
       }
     }
   })();
@@ -795,11 +1054,11 @@ const GIVEN_BACK = "This one does not count as your review of today: ask for a n
  */
 async function carry(first, body = null) {
   const fields = $("own").querySelector("fieldset");
-  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0 }); // the relay names the case it will keep
+  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0, quit: false }); // the relay names the case it will keep
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback, at the top of this page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
   // What the wait for the model's answer says: what the relay says the model is writing, once it says so (`heard`).
@@ -812,36 +1071,95 @@ async function carry(first, body = null) {
   };
   let asked = { given: null, at: Date.now() }; // the turn the page waits on: one that is given again keeps its time
   let waits = true; // the page waits for the model's answer: not while a call runs here, or a turn is to be given again
+  let drop = null; // gives up the request of the turn the page waits on
+  let ready = 0; // how many times in a row the relay said that turn has its answer, while the page still waits for it
+  let drops = 0; // how many times the page gave up its wait for that turn's answer
+  let over = false; // the review has ended here: a turn that waited to be given again is given no more
+  $("stop").hidden = false; // before the status is brought to the screen: on a phone the button makes its line taller
   thinking(asked.at);
   $("steps-title").scrollIntoView(); // the form is above, and the review is made here: the page then follows it
-  const deaf = listen(first.session, () => waits, (heard) => heard?.writing && thinking(asked.at, heard));
+  // A connection can die with no sign of it: the relay's answer is ready, and never comes. The relay says which
+  // turn it has answered, so the page gives that request up and gives the turn again, which is answered at once.
+  const hears = (heard, answered, given) => {
+    if (heard?.writing) thinking(asked.at, heard);
+    ready = answered && given === asked.given ? ready + 1 : 0;
+    if (ready < LOST_ASKS || drops >= DROPS_MOST) return;
+    drops += 1;
+    drop?.abort();
+  };
+  const deaf = listen(first.session, () => waits, () => asked.given, hears);
+  // The reader can stop the review: what the page waits on is given up, a calculation that runs is ended with
+  // Python, and nothing more is asked or answered for it.
+  const never = new Promise(() => {});
+  let quit = null;
+  const stopped = new Promise((_resolve, reject) => {
+    quit = reject;
+  });
+  $("stop").onclick = () => {
+    if (over) return;
+    [own.quit, over, waits] = [true, true, false];
+    $("stop").hidden = true;
+    forget(); // a tab that is loaded again from here has no review to go on with
+    status("Stopping the review...");
+    drop?.abort();
+    state.rows = state.rows.map((each) => (each.state === "running" ? { ...each, state: "stopped" } : each)); // its calculation ends with Python
+    state.quit = true;
+    draw();
+    stopPython("the review was stopped");
+    quit(Object.assign(new Error("you stopped the review"), { status: QUIT }));
+  };
+  // A turn that waits to be given again outlives a review that was stopped: it then gives nothing, and says nothing.
+  const turn = (given) => {
+    if (over) return never;
+    if (asked.given !== given) [asked, drops] = [{ given, at: Date.now() }, 0];
+    waits = true;
+    thinking(asked.at);
+    const send = () => {
+      if (over) return never;
+      [drop, ready] = [new AbortController(), 0];
+      return ask("turn", given, fetch, drop.signal);
+    };
+    return present(send, { left, back });
+  };
+  const answer = (call) => {
+    waits = false;
+    return over ? never : answerHere(call);
+  };
+  const waiting = (ms) => {
+    if (over) return;
+    waits = false;
+    status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
+  };
+  const cut = (err) => `The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`;
+  let end;
+  let failed = null;
   try {
-    const turn = (given) => {
-      if (asked.given !== given) asked = { given, at: Date.now() };
-      waits = true;
-      thinking(asked.at);
-      return present(() => ask("turn", given), { left, back });
-    };
-    const answer = (call) => {
-      waits = false;
-      return answerHere(call);
-    };
-    const waiting = (ms) => {
-      waits = false;
-      status(`No answer came back. Nothing is lost: asking again in ${ms / 1000} seconds...`);
-    };
-    const end = await converse(first, answer, { turn, waiting, saved: remember, body }).finally(deaf);
-    if (end.done === "passed" && own.review) await drawOwn();
+    end = await Promise.race([converse(first, answer, { turn, waiting, saved: remember, body }), stopped]).finally(deaf);
+  } catch (err) {
+    // The relay is told, so that it ends the review now and says whether the address has it back. It leaves an
+    // answer the model is writing, which can take it a few seconds: it then says the model still answers, and
+    // is asked again. One that has ended says how it ended, and a relay that cannot be reached says nothing.
+    [failed, waits] = [err, false];
+    end = await patiently(() => ask("stop", { session: first.session, status: err.status ?? 0 }), { again: lost, waits: [2000, 5000], still: 3000 }).catch(() => null);
+  }
+  // The review has ended at the relay, and nothing is left to stop: a review that passed is drawn, even when its
+  // reader stopped it as it passed, or the answer that said so was lost.
+  const stoppedHere = own.quit;
+  over = true;
+  $("stop").hidden = true;
+  $("stop").onclick = null;
+  try {
+    if (end?.done === "passed" && own.review) {
+      [own.quit, state.quit] = [false, false];
+      await drawOwn();
+    } else if (failed) showFaults(stoppedHere ? "You stopped the review.\nNo review was made of this report." : cut(failed), end?.again ? GIVEN_BACK : "", stoppedHere);
     else showFaults(`${end.said}\nNo review was made of this report.`, end.again ? GIVEN_BACK : "");
   } catch (err) {
-    // The relay is told, so that it ends the review now and says whether the address has it back. One that has
-    // ended, or a relay that cannot be reached, answers nothing to act on.
-    const told = await ask("stop", { session: first.session, status: err.status ?? 0 }).catch(() => null);
-    showFaults(`The review stopped: ${sentence(err.message)}\nWe are sorry: the review was cut short, and the fault is not in your report.`, told?.again ? GIVEN_BACK : "");
+    showFaults(cut(err));
   }
   forget();
   tell("own-said", "");
-  Object.assign(own, { running: false });
+  Object.assign(own, { running: false, quit: false });
   keepAwake();
   await openDoor(); // the relay is asked again: this review held a place, and the day may have no room left
 }
@@ -880,9 +1198,10 @@ async function resume() {
   const held = remembered();
   if (!held || own.running) return;
   await alone(held.session, async () => {
-    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, review: held.review });
+    Object.assign(own, { name: held.name, kind: held.kind, text: held.text, shape: held.shape ?? "", review: held.review });
     showOwn();
-    Object.assign(state, { calls: held.calls, rows: recorded(held.calls, state.about) });
+    const rows = recorded(held.calls, state.about).map((row) => ({ ...row, why: reason(held.why?.[row.id]) }));
+    Object.assign(state, { calls: held.calls, rows });
     draw();
     await carry({ session: held.session, case: held.case }, held.body);
   });
@@ -908,12 +1227,31 @@ async function start() {
   resume(); // after the examples: a table's row names its tool in the words they hold
 }
 
+/** What is on show, in a word or two that hold nothing of a reader's report: the form, an example by its name, or a review of the reader's own. */
+const onShow = () => ($("shown").hidden ? "the form" : (state.example?.name ?? (state.table ? "your table" : "your report")));
+
+// Feedback, from the button in the page's top line and from the review's ninth section: what the page adds names
+// the build and what is on show, and no word of a report. The reader sees the list, and the screenshot, before Send.
+installFeedback({
+  context: () => ({
+    commit: state.code?.commit ?? null,
+    tab: `Second opinion: ${onShow()}`,
+    browser: navigator.userAgent,
+    window: `${window.innerWidth} x ${window.innerHeight}`,
+  }),
+  shows: "your report and its review",
+});
+
 $("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
 $("copy-script").addEventListener("click", async () => {
   await navigator.clipboard.writeText(state.report.script);
   $("copied").textContent = "Copied.";
 });
 $("own").addEventListener("submit", review);
+$("runs").addEventListener("submit", reviewRuns);
+$("read-runs").addEventListener("click", () => readRuns());
+$("runs-file").addEventListener("change", () => readRuns($("runs-file").files[0] ?? null));
+$("runs-report").addEventListener("change", readReport);
 $("file").addEventListener("change", chosen);
 $("send-code").addEventListener("click", sendCode);
 window.addEventListener("hashchange", route);
@@ -930,7 +1268,9 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 // For the browser tests, and for a reviewer that gives its calls one at a time: the page's state, and its runner.
-window.__review = { state, run, own };
+window.__review = { state, run, own, runs };
 
 start();
 openDoor();
+withRuns();
+takeHanded();

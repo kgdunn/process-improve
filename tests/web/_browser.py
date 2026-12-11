@@ -179,6 +179,30 @@ RELEASE_TYPES = {
 }
 
 
+def close(context: Any) -> None:  # noqa: ANN401 - a Playwright BrowserContext
+    """Close a context: its pages leave first, while its routes still answer, then the routes let go of what they hold.
+
+    A page asks for some files as it goes out of sight (the locker's last look) and for others while it still loads
+    (the build's manifest). Asked once the routes were gone, such a request reached the test's own server, which has
+    no such file, and the 404 in the console failed the test's teardown in some runs. A page that navigates sends
+    nothing as it unloads, and its requests still in flight are cancelled.
+
+    A route that fetches the answer it gives the page can still be waiting for it when the test ends. Closed under
+    it, that fetch fails, and Playwright raises the failure from the next call made: the setup of the test that
+    follows, which did nothing wrong. So the routes let go, and the context closes, even when a page that crashed or
+    hangs cannot leave.
+    """
+    try:
+        for page in context.pages:
+            page.goto("about:blank", timeout=5_000)
+    finally:
+        try:
+            for routed in (*context.pages, context):
+                routed.unroute_all(behavior="ignoreErrors")
+        finally:
+            context.close()
+
+
 def _on_disk(url: str) -> Path | None:
     """Return the copy on disk of a file of the page's Pyodide release, which CI fetches before the tests; else None.
 

@@ -58,6 +58,7 @@ import {
   defaultResolution,
   escape,
   factorType,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -545,9 +546,20 @@ describe("words and numbers", () => {
       "Residual degrees of freedom = 5",
     ]);
     assert.equal(fitStatistics(all, 13, [14, 15])[1], "Still to run: 14, 15");
+    assert.deepEqual(fitStatistics(all, 12, [14], [3, 9]).slice(1, 3), ["Still to run: 14", "Failed: 3, 9"]);
     assert.match(fitStatistics({ ...all, r_squared_pred: null }, 15)[3], /^Predicted R² cannot be computed/);
     const saturated = fitStatistics({ r_squared: 1, df_residual: 0 }, 4);
     assert.deepEqual([saturated[1], saturated.at(-1)], ["R² = 1.000", "Residual degrees of freedom = 0"]);
+  });
+
+  test("the runs that failed, and the limit they suggest or why there is none", () => {
+    const proposed = { runs: [4, 5], expression: "A + B <= 1", removed: 0.125, constraints: [] };
+    assert.equal(
+      failedLimitWords(proposed),
+      "Runs 4 and 5 failed. The limit A + B <= 1 rules out their settings and keeps every run that gave a result. " +
+        "It rules out 12% of your ranges.",
+    );
+    assert.equal(failedLimitWords({ runs: [7], problem: "No straight limit." }), "Run 7 failed. No straight limit.");
   });
 
   test("text placed in HTML is escaped", () => {
@@ -621,6 +633,11 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "worth", than: "same", worth: 2 }), "That is the same as the 2 you said is worth finding.");
     assert.equal(say({ kind: "none" }), "No factor's effect on y stands out from the noise.");
     assert.equal(say({ kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] }), "No sign of an effect in these runs: D, T·E, E².");
+    const verdict = (kind, names, worth = 2) => say({ kind: "verdict", verdict: kind, worth, names }, { label: "Yield", units: "%" });
+    assert.equal(verdict("matters", ["T", "P"]), "Matters, against the 2 % change worth finding: T, P.");
+    assert.equal(verdict("too_small", ["T²"], 0.25), "Too small to matter, against the 0.25 % change worth finding: T².");
+    assert.equal(verdict("cannot_tell", ["T·P"]), "Cannot tell yet, against the 2 % change worth finding: T·P. More runs would settle it.");
+    assert.match(verdict("cannot_tell", ["T·P", "F²"]), /: T·P, F². More runs would settle them\.$/);
     assert.equal(say({ kind: "tangled", factors: ["T", "P"] }), "T and P moved together with other factors in these runs, so the runs cannot judge any of them alone.");
     assert.equal(say({ kind: "tangled", factors: ["T"] }), "T moved together with other factors in these runs, so the runs cannot judge it alone.");
     assert.equal(say({ kind: "fit", explained: 0.9961, unseen: null }), "The model explains more than 99% of the variation in y.");
@@ -646,6 +663,12 @@ describe("words and numbers", () => {
     assert.equal(numbers([]), "", "a finding about the whole fit has none");
     assert.equal(numbers(["of-another-fit"]), "");
     assert.equal(findingNumbers({ kind: "of-an-earlier-page" }, coefficients, String, pval), "");
+    // A verdict reads the effect in the response's units, as the Effects view draws it: a square's is its coefficient.
+    const effects = [...coefficients, { term: "I(T ** 2)", label: "T²", coefficient: -0.5, std_error: 0.2, ci_low: -1, ci_high: 0, p_value: 0.04 }];
+    assert.equal(
+      findingNumbers({ kind: "verdict", terms: ["T", "I(T ** 2)"] }, effects, (v) => v.toFixed(2), pval),
+      "T: effect 7.90 (95% interval 5.22 to 10.58); T²: effect -0.50 (95% interval -1.00 to 0.00)",
+    );
   });
 
   test("one of the other real factors is said as the finding that lists them says it", () => {

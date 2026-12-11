@@ -46,6 +46,13 @@ class CompareDesignsInput(BaseModel):
             "designs' coded units. Default: the whole cube."
         ),
     )
+    sigma_known: bool = Field(
+        False,
+        description=(
+            "True when the analysis will be given the noise standard deviation from past records: each test of "
+            "the power then reads the normal, not the t, so a saturated design has a power too."
+        ),
+    )
     include_correlations: bool = Field(
         False, description="Also return each design's correlation matrix of its effects (large for many factors)."
     )
@@ -80,6 +87,7 @@ def compare_designs_tool(spec: CompareDesignsInput) -> dict[str, Any]:
             effect_size=spec.effect_size,
             significance_level=spec.significance_level,
             region=spec.region,
+            sigma_known=spec.sigma_known,
         )
         output = comparison.to_dict()
         if not spec.include_correlations:

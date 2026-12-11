@@ -240,6 +240,7 @@ def test_the_page_s_links_go_to_the_app_and_its_other_pages(context, site):
     )
     pages = [href for href in inside if not href.startswith("./?request=")]
     assert pages == [
+        "review/",  # "Get a second opinion", beside the run sheet
         "technical-details-how-factorial-works.html",
         "catalog/",
         "validation.html",

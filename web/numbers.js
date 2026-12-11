@@ -2,7 +2,8 @@
 // is formatted as it always was, with a point, and passed through marked() where it is shown. What a machine
 // reads stays with a point: a box of type number, the Python code, a link and the study's file. This module
 // needs no document, so it is tested under Node.js. The study's significance level is kept here too: the page's
-// words and its tests read it where they name an interval or judge a p-value.
+// words and its tests read it where they name an interval or judge a p-value. So are how far a term moves the
+// response and the words of each verdict on its interval, which the findings and the charts both write.
 
 /** The decimal marks a study's settings choose among, by the names the settings keep; the first is the default. */
 export const DECIMAL_MARKS = { period: ".", comma: "," };
@@ -66,3 +67,13 @@ export function heldWords(held) {
   const parts = Object.entries(held).map(([name, share]) => `${name} at ${marked(String(Number(Number(share).toPrecision(3))))}`);
   return parts.length === 1 ? `${parts[0].replace(" at ", " held at ")}` : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)} held`;
 }
+
+/**
+ * How far a term moves the response over the factors' ranges, as a multiple of its coefficient in coded units: a
+ * factor from its low end to its high end is two coded units, and so is an interaction across its factors' ends; a
+ * square moves the response by its coefficient from the center to an end. Mirrors bootstrap._swing.
+ */
+export const termSpan = (term) => (/^I\(.+ \*\* 2\)$/.test(term) ? 1 : 2);
+
+/** Each verdict on an effect against the smallest change worth finding (bootstrap._verdict), in a few words. */
+export const VERDICT_WORDS = { matters: "Matters", cannot_tell: "Cannot tell yet", too_small: "Too small to matter" };
