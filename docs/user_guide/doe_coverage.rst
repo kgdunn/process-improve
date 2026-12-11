@@ -98,7 +98,9 @@ with one ``generate_design`` call.
      - ``"mixture_screening"``
      - ``3q + 1`` blends: pure, axial check, centroid and end effect; in
        L-pseudocomponents under lower bounds; each Cox effect and its standard error
-       against a direct contrast of the linear fit
+       against a direct contrast of the linear fit. A region that upper bounds or
+       constraints cut: ``q + 10`` runs, D-optimal vertices and their centroid, against
+       the published eight-component design
      - ``tests/test_mixture_screening.py``
    * - Simplex centroid (Scheffé) and extreme vertices (McLean and Anderson)
      - ``"simplex_centroid"``, ``"extreme_vertices"``

@@ -33619,14 +33619,60 @@
      "what": "classification",
      "term": "problem 2",
      "value": "(d)",
+     "analysis": "canonical analysis of the problem 2 equation with λ2 read as zero (flat_tolerance 0.1); Figure 11.1 (d) is the library's rising_ridge",
      "where": {
       "page": 684,
       "source_kind": "answer",
       "quote": "The general surface types are, respectively, (b), (d), (a), and (c) in Figure 11.1."
      },
      "check": {
-      "manual": "Figure 11.1d, a rising ridge, the limiting form the small λ2 suggests; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1: it calls problem 2 a saddle_point",
-      "cause": "library_gap"
+      "kind": "library_text",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2"
+         ],
+         "coefficients": [
+          {
+           "term": "Intercept",
+           "coefficient": 26.7
+          },
+          {
+           "term": "x1",
+           "coefficient": -3.1
+          },
+          {
+           "term": "x2",
+           "coefficient": -10.8
+          },
+          {
+           "term": "I(x1 ** 2)",
+           "coefficient": 0.3
+          },
+          {
+           "term": "I(x2 ** 2)",
+           "coefficient": 3.8
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 2.2
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "flat_tolerance": 0.1
+      },
+      "key": "canonical_analysis.classification",
+      "printed": "rising_ridge",
+      "disagreement": "λ2 is 0.4% of λ1 in size and is read as zero; the slope along its axis, 0.012, is below 0.1|λ1| = 0.41, so the library reads a stationary ridge, (c) of Figure 11.1, where the answer gives (d). Box and Draper's own test, where the centre along that axis lies (0.35 coded units from the design centre, close), also gives (c). Problem 4, the answer's (c), is the library's (d): the two answers look exchanged",
+      "cause": "unexplained"
      }
     },
     {
@@ -34708,14 +34754,60 @@
      "what": "classification",
      "term": "problem 4",
      "value": "(c)",
+     "analysis": "canonical analysis of the problem 4 equation with λ2 read as zero (flat_tolerance 0.1); Figure 11.1 (c) is the library's stationary_ridge",
      "where": {
       "page": 684,
       "source_kind": "answer",
       "quote": "The general surface types are, respectively, (b), (d), (a), and (c) in Figure 11.1."
      },
      "check": {
-      "manual": "Figure 11.1c, a stationary ridge, the limiting form the small λ2 suggests; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1: it calls problem 4 a saddle_point",
-      "cause": "library_gap"
+      "kind": "library_text",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2"
+         ],
+         "coefficients": [
+          {
+           "term": "Intercept",
+           "coefficient": 29.8
+          },
+          {
+           "term": "x1",
+           "coefficient": -3.8
+          },
+          {
+           "term": "x2",
+           "coefficient": -0.2
+          },
+          {
+           "term": "I(x1 ** 2)",
+           "coefficient": -0.4
+          },
+          {
+           "term": "I(x2 ** 2)",
+           "coefficient": -0.6
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": 1.0
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "flat_tolerance": 0.1
+      },
+      "key": "canonical_analysis.classification",
+      "printed": "stationary_ridge",
+      "disagreement": "λ2 is 1% of λ1 in size and is read as zero; the slope along its axis, 3.07, is above 0.1|λ1| = 0.10, so the library reads a rising ridge, (d) of Figure 11.1, where the answer gives (c). Box and Draper's own test, where the centre along that axis lies (155 coded units from the design centre, remote), also gives (d). Problem 2, the answer's (d), is the library's (c): the two answers look exchanged",
+      "cause": "unexplained"
      }
     }
    ],
@@ -38006,15 +38098,142 @@
      "what": "classification",
      "term": "problem 1",
      "value": "E",
+     "analysis": "canonical analysis of the problem 1 equation with λ3 read as zero (flat_tolerance 0.1: it is 1.6% of λ1 in size): Table 11.1 (E), a line of minimax centres, is the library's stationary_ridge of minimax form",
      "where": {
       "page": 696,
       "source_kind": "answer",
       "quote": "Approximate surface type in Table 11.1. E A G B"
      },
-     "check": {
-      "manual": "Table 11.1 (E), the limiting form the small λ's suggest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1: it calls problem 1 a saddle_point",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 52
+           },
+           {
+            "term": "x1",
+            "coefficient": 2.01
+           },
+           {
+            "term": "x2",
+            "coefficient": 1.6
+           },
+           {
+            "term": "x3",
+            "coefficient": -0.46
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 0.38
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": -1.04
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": -4.25
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": -0.82
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": -3.18
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": -4.99
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge"
+      },
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 52
+           },
+           {
+            "term": "x1",
+            "coefficient": 2.01
+           },
+           {
+            "term": "x2",
+            "coefficient": 1.6
+           },
+           {
+            "term": "x3",
+            "coefficient": -0.46
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 0.38
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": -1.04
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": -4.25
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": -0.82
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": -3.18
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": -4.99
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.ridge_of",
+       "printed": "minimax"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -40448,15 +40667,142 @@
      "what": "classification",
      "term": "problem 3",
      "value": "G",
+     "analysis": "canonical analysis of the problem 3 equation with λ2 and λ3 read as zero (flat_tolerance 0.1: they are 9.7% and 1.6% of λ1 in size): Table 11.1 (G), a rising planar ridge, is the library's rising_ridge with two flat axes",
      "where": {
       "page": 696,
       "source_kind": "answer",
       "quote": "Approximate surface type in Table 11.1. E A G B"
      },
-     "check": {
-      "manual": "Table 11.1 (G), the limiting form the small λ's suggest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1: it calls problem 3 a minimum",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 79
+           },
+           {
+            "term": "x1",
+            "coefficient": -0.39
+           },
+           {
+            "term": "x2",
+            "coefficient": 0.27
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.69
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 0.99
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": 0.11
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": 0.02
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.22
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": -0.1
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.01
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "rising_ridge"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 79
+           },
+           {
+            "term": "x1",
+            "coefficient": -0.39
+           },
+           {
+            "term": "x2",
+            "coefficient": 0.27
+           },
+           {
+            "term": "x3",
+            "coefficient": 0.69
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 0.99
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": 0.11
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": 0.02
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 0.22
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": -0.1
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 0.01
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "2"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -58857,8 +59203,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "4"
      }
     },
     {
@@ -58871,8 +59225,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "5"
      }
     }
    ]
@@ -75553,8 +75915,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.60 ... 0.333, 0.250, 0.417"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.333",
+       "0.250",
+       "0.417"
+      ]
      }
     },
     {
@@ -75567,8 +75955,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.75 ... 0.364, 0.273, 0.364"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.364",
+       "0.273",
+       "0.364"
+      ]
      }
     },
     {
@@ -75581,8 +75995,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.90 ... 0.387, 0.290, 0.323"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.387",
+       "0.290",
+       "0.323"
+      ]
      }
     },
     {
@@ -75595,8 +76035,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.60 ... 0.273, 0.273, 0.455"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.273",
+       "0.273",
+       "0.455"
+      ]
      }
     },
     {
@@ -75609,8 +76075,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.75 ... 0.300, 0.300, 0.400"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.300",
+       "0.300",
+       "0.400"
+      ]
      }
     },
     {
@@ -75623,8 +76115,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.90 ... 0.321, 0.321, 0.357"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.321",
+       "0.321",
+       "0.357"
+      ]
      }
     },
     {
@@ -75637,8 +76155,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.60 ... 0.231, 0.288, 0.481"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.231",
+       "0.288",
+       "0.481"
+      ]
      }
     },
     {
@@ -75651,8 +76195,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.75 ... 0.255, 0.319, 0.426"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.255",
+       "0.319",
+       "0.426"
+      ]
      }
     },
     {
@@ -75665,8 +76235,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.90 ... 0.275, 0.344, 0.382"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.275",
+       "0.344",
+       "0.382"
+      ]
      }
     },
     {
@@ -75679,8 +76275,29 @@
       "quote": "the center of the restricted region, (0.30, 0.30, 0.40), translates to (1, 0.75)"
      },
      "check": {
-      "manual": "r1 = 0.30/0.30 and r2 = 0.30/0.40: arithmetic; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "not_a_result"
+      "kind": "library_value",
+      "function": "ratios_of_blend",
+      "args": [
+       {
+        "x1": 0.3,
+        "x2": 0.3,
+        "x3": 0.4
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       }
+      ],
+      "printed": [
+       "1",
+       "0.75"
+      ]
      }
     },
     {
@@ -75721,7 +76338,7 @@
       "quote": "r1 = 0.917 r1 = 1.083 r1 = 1"
      },
      "check": {
-      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
+      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure",
       "cause": "not_a_result"
      }
     },
@@ -75735,7 +76352,7 @@
       "quote": "r2 = 0.52 r2 = 0.75 r2 = 0.98"
      },
      "check": {
-      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
+      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure",
       "cause": "not_a_result"
      }
     }
@@ -221038,14 +221655,73 @@
      "what": "canonical",
      "term": "limiting form, ŷS",
      "value": "60",
+     "analysis": "the response at the stationary point S of b and B as (11.3.5) prints them, 59.52, the value the limiting form keeps on the plane of centres once λ2 and λ3 are read as zero. The ridge form with flat_tolerance 0.2 gives 59.54 at R, the point of that plane nearest the design centre; both are 60",
      "where": {
       "page": 351,
       "source_kind": "prose",
       "quote": "where, approximately, ŷS = 60, λ1 = -3.51, and X̃1 = 0.76x1 + 0.47x2 + 0.44x3 - 0.33"
      },
      "check": {
-      "manual": "59.52 rounded, the response on the stationary plane of the limiting form (11.3.11); the library has no limiting (ridge) form that drops several small eigenvalues",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "Intercept",
+           "coefficient": 59.16
+          },
+          {
+           "term": "x1",
+           "coefficient": 2.01
+          },
+          {
+           "term": "x2",
+           "coefficient": 1.0
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.67
+          },
+          {
+           "term": "I(x1 ** 2)",
+           "coefficient": -2.01
+          },
+          {
+           "term": "I(x2 ** 2)",
+           "coefficient": -0.72
+          },
+          {
+           "term": "I(x3 ** 2)",
+           "coefficient": -1.01
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": -2.78
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": -2.18
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": -1.16
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "stationary_point"
+      },
+      "key": "stationary_point.predicted_response"
      }
     },
     {
@@ -222303,14 +222979,74 @@
      "what": "distance",
      "term": "OR",
      "value": "0.3",
+     "analysis": "canonical analysis of b and B as (11.3.5) prints them, with λ2 and λ3 read as zero (flat_tolerance 0.2): the distance from the design centre O to R, the nearest point of the plane of centres, 0.328",
      "where": {
       "page": 351,
       "source_kind": "prose",
       "quote": "The distance OR is quite short, namely, OR = (0.3²)^1/2 = 0.3."
      },
      "check": {
-      "manual": "|X1S|, the distance to the plane of centres when λ2 and λ3 are taken as zero (11.2.3); the library has no distance to a ridge of several small eigenvalues",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "optimize_responses",
+      "args": [
+       [
+        {
+         "response_name": "y",
+         "factor_names": [
+          "x1",
+          "x2",
+          "x3"
+         ],
+         "coefficients": [
+          {
+           "term": "Intercept",
+           "coefficient": 59.16
+          },
+          {
+           "term": "x1",
+           "coefficient": 2.01
+          },
+          {
+           "term": "x2",
+           "coefficient": 1.0
+          },
+          {
+           "term": "x3",
+           "coefficient": 0.67
+          },
+          {
+           "term": "I(x1 ** 2)",
+           "coefficient": -2.01
+          },
+          {
+           "term": "I(x2 ** 2)",
+           "coefficient": -0.72
+          },
+          {
+           "term": "I(x3 ** 2)",
+           "coefficient": -1.01
+          },
+          {
+           "term": "x1:x2",
+           "coefficient": -2.78
+          },
+          {
+           "term": "x1:x3",
+           "coefficient": -2.18
+          },
+          {
+           "term": "x2:x3",
+           "coefficient": -1.16
+          }
+         ]
+        }
+       ]
+      ],
+      "kwargs": {
+       "method": "canonical_analysis",
+       "flat_tolerance": 0.2
+      },
+      "key": "canonical_analysis.ridge_form.origin_distance"
      }
     },
     {
@@ -225094,14 +225830,20 @@
      "what": "canonical",
      "term": "approximating form, constant",
      "value": "57.71",
+     "analysis": "canonical analysis of the fitted equation (11.4.2), with λ2 and λ3 read as zero (flat_tolerance 0.2: they are 16% and 1% of λ1 in size): the ridge form's origin is then R, the point of the plane X̃1 = 0 nearest the design centre, and its origin_response is ŷ at R",
      "where": {
       "page": 357,
       "source_kind": "math",
       "quote": "ŷ = 57.71 - 10.49X̃1² + 1.25Ẋ2 + 6.53Ẋ3. (11.4.10)"
      },
      "check": {
-      "manual": "ŷ at R, the point of the plane X̃1 = 0 nearest the design origin, from (11.4.9); the library's ridge form (ridge_form) takes one axis, that of the smallest eigenvalue, as the ridge and sets its origin where the response is stationary along all the others; it has no form that treats several eigenvalues as negligible and takes as origin the point R of the plane X̃1 = 0 nearest the design centre",
-      "cause": "library_gap"
+      "kind": "optimum",
+      "method": "canonical_analysis",
+      "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
+      "flat_tolerance": 0.2,
+      "key": "canonical_analysis.ridge_form.origin_response",
+      "disagreement": "Book slip: (11.4.9) works with λ3 = -0.0925 where (11.4.6) has -0.0965, as the coefficient 6.53 of Ẋ3 does; with -0.0965 the constant is 172.61 + 1.7109(0.3649)² - 0.0965(35.2796)² = 52.73, and the library's 52.75 is that from the unrounded fit.",
+      "cause": "source_error"
      }
     },
     {
@@ -231970,15 +232712,146 @@
      "what": "classification",
      "term": "Y1: shape",
      "value": "11.1(F)",
+     "analysis": "canonical analysis of the Ŷ1 coefficients as printed, with eigenvalues below 10% of the largest read as zero (flat_tolerance 0.1): Table 11.1 (F), a plane of centres, is the library's stationary_ridge with two flat axes",
      "where": {
       "page": 685,
       "source_kind": "answer",
       "quote": "Shape 11.1(F) (none for Ŷ2) 11.1(D) 11.1(B)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1; it calls the Y1 surface a saddle_point",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 139.12
+           },
+           {
+            "term": "x1",
+            "coefficient": 15.493
+           },
+           {
+            "term": "x2",
+            "coefficient": 17.88
+           },
+           {
+            "term": "x3",
+            "coefficient": 10.906
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": -4.009
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": -3.447
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": -1.572
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 5.125
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 7.125
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 7.875
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge",
+       "disagreement": "No eigenvalue of Ŷ1 is small: -6.68, -6.31 and 3.96 (the answer's own), the smallest in size 59% of the largest, so the surface is a saddle_point, (B), and no reading of small λ's gives (F)'s plane of centres.",
+       "cause": "unexplained"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 139.12
+           },
+           {
+            "term": "x1",
+            "coefficient": 15.493
+           },
+           {
+            "term": "x2",
+            "coefficient": 17.88
+           },
+           {
+            "term": "x3",
+            "coefficient": 10.906
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": -4.009
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": -3.447
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": -1.572
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 5.125
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 7.125
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 7.875
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "disagreement": "As for the classification: no eigenvalue of Ŷ1 is small, so none is read as zero.",
+       "cause": "unexplained",
+       "printed": "2"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -232285,15 +233158,142 @@
      "what": "classification",
      "term": "Y3: shape",
      "value": "11.1(D)",
+     "analysis": "canonical analysis of the Ŷ3 coefficients as printed, with λ3 read as zero (flat_tolerance 0.1: it is 3.9% of λ1 in size): Table 11.1 (D), a rising ridge, is the library's rising_ridge with one flat axis",
      "where": {
       "page": 685,
       "source_kind": "answer",
       "quote": "Shape 11.1(F) (none for Ŷ2) 11.1(D) 11.1(B)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1; it calls the Y3 surface a saddle_point",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 400.4
+           },
+           {
+            "term": "x1",
+            "coefficient": -99.7
+           },
+           {
+            "term": "x2",
+            "coefficient": 31.4
+           },
+           {
+            "term": "x3",
+            "coefficient": -73.9
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 7.93
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": 17.3
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": 0.432
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 8.75
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 6.25
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 1.25
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "rising_ridge"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "x1",
+           "x2",
+           "x3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 400.4
+           },
+           {
+            "term": "x1",
+            "coefficient": -99.7
+           },
+           {
+            "term": "x2",
+            "coefficient": 31.4
+           },
+           {
+            "term": "x3",
+            "coefficient": -73.9
+           },
+           {
+            "term": "I(x1 ** 2)",
+            "coefficient": 7.93
+           },
+           {
+            "term": "I(x2 ** 2)",
+            "coefficient": 17.3
+           },
+           {
+            "term": "I(x3 ** 2)",
+            "coefficient": 0.432
+           },
+           {
+            "term": "x1:x2",
+            "coefficient": 8.75
+           },
+           {
+            "term": "x1:x3",
+            "coefficient": 6.25
+           },
+           {
+            "term": "x2:x3",
+            "coefficient": 1.25
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "1"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -247849,15 +248849,142 @@
      "what": "classification",
      "term": "YP: approximate surface type",
      "value": "11.1(F)",
+     "analysis": "canonical analysis of the ŶP equation, with eigenvalues below 10% of the largest read as zero (flat_tolerance 0.1): Table 11.1 (F), a plane of centres, is the library's stationary_ridge with two flat axes",
      "where": {
       "page": 695,
       "source_kind": "answer",
       "quote": "Approximate surface type ... 11.1(F) (column ŶP)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": -314.0
+           },
+           {
+            "term": "X1",
+            "coefficient": 201.0
+           },
+           {
+            "term": "X2",
+            "coefficient": 288.0
+           },
+           {
+            "term": "X3",
+            "coefficient": 418.0
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": -26.1
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": -60.9
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": -108.0
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": -63.2
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": -107.0
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": -163.0
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": -314.0
+           },
+           {
+            "term": "X1",
+            "coefficient": 201.0
+           },
+           {
+            "term": "X2",
+            "coefficient": 288.0
+           },
+           {
+            "term": "X3",
+            "coefficient": 418.0
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": -26.1
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": -60.9
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": -108.0
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": -63.2
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": -107.0
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": -163.0
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "2"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -249050,15 +250177,142 @@
      "what": "classification",
      "term": "YN: approximate surface type",
      "value": "11.1(F)",
+     "analysis": "canonical analysis of the ŶN equation, with eigenvalues below 10% of the largest read as zero (flat_tolerance 0.1): Table 11.1 (F), a plane of centres, is the library's stationary_ridge with two flat axes",
      "where": {
       "page": 695,
       "source_kind": "answer",
       "quote": "Approximate surface type ... 11.1(F) (column ŶN)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 263.94
+           },
+           {
+            "term": "X1",
+            "coefficient": -137.05
+           },
+           {
+            "term": "X2",
+            "coefficient": -155.39
+           },
+           {
+            "term": "X3",
+            "coefficient": -290.75
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": 19.45
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": 24.03
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 77.46
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": 36.29
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": 77.06
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 89.39
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 263.94
+           },
+           {
+            "term": "X1",
+            "coefficient": -137.05
+           },
+           {
+            "term": "X2",
+            "coefficient": -155.39
+           },
+           {
+            "term": "X3",
+            "coefficient": -290.75
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": 19.45
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": 24.03
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 77.46
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": 36.29
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": 77.06
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 89.39
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "2"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -250251,15 +251505,146 @@
      "what": "classification",
      "term": "YM: approximate surface type",
      "value": "11.1(F)",
+     "analysis": "canonical analysis of the ŶM equation, with eigenvalues below 10% of the largest read as zero (flat_tolerance 0.1): Table 11.1 (F), a plane of centres, is the library's stationary_ridge with two flat axes",
      "where": {
       "page": 695,
       "source_kind": "answer",
       "quote": "Approximate surface type ... 11.1(F) (column ŶM)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 42.09
+           },
+           {
+            "term": "X1",
+            "coefficient": -35.03
+           },
+           {
+            "term": "X2",
+            "coefficient": -10.65
+           },
+           {
+            "term": "X3",
+            "coefficient": -36.45
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": 7.6
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": -0.593
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 10.83
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": 6.13
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": 14.11
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 7.23
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge",
+       "disagreement": "λ2 and λ3 are 11% and 10% of λ1 in size, just above the tolerance, so the library reads a saddle_point. Read as zero (flat_tolerance 0.15), the slope along their plane, 5.1, is above 0.15 λ1, and the library reads a rising ridge. The answer's (F) rests on the centres along those axes being close to the design (1.1 and 0.7 coded units); the library judges the slope against the tolerance instead.",
+       "cause": "method"
+      },
+      {
+       "kind": "library_value",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": 42.09
+           },
+           {
+            "term": "X1",
+            "coefficient": -35.03
+           },
+           {
+            "term": "X2",
+            "coefficient": -10.65
+           },
+           {
+            "term": "X3",
+            "coefficient": -36.45
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": 7.6
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": -0.593
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 10.83
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": 6.13
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": 14.11
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 7.23
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "2",
+       "disagreement": "As for the classification.",
+       "cause": "method"
+      }
+     ]
     },
     {
      "what": "stationary_point",
@@ -251452,15 +252837,144 @@
      "what": "classification",
      "term": "YC: approximate surface type",
      "value": "11.1(E)",
+     "analysis": "canonical analysis of the ŶC equation, with eigenvalues below 10% of the largest read as zero (flat_tolerance 0.1): Table 11.1 (E), a line of minimax centres, is the library's stationary_ridge of minimax form",
      "where": {
       "page": 695,
       "source_kind": "answer",
       "quote": "Approximate surface type ... 11.1(E) (column ŶC)"
      },
-     "check": {
-      "manual": "the lettered form of Table 11.1 the answer judges nearest; the library has no rule for an approximate limiting form: it classifies the exact eigenvalues (a small one earns only a classification_note) and has no notion of the lettered forms of Figure 11.1 or Table 11.1",
-      "cause": "library_gap"
-     }
+     "check": [
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": -48.35
+           },
+           {
+            "term": "X1",
+            "coefficient": 84.61
+           },
+           {
+            "term": "X2",
+            "coefficient": -51.01
+           },
+           {
+            "term": "X3",
+            "coefficient": 16.25
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": -16.55
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": 28.77
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 1.79
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": -11.15
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": -37.7
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 54.92
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.classification",
+       "printed": "stationary_ridge",
+       "disagreement": "λ3 is 9.6% of λ1 in size and is read as zero, but the slope along its axis, 15.0, is above 0.1 λ1, so the library reads a saddle_point with a slope along the flat axis, which no lettered form has. The answer's (E) rests on the centre along that axis being close to the design (1.6 coded units); the library judges the slope against the tolerance instead.",
+       "cause": "method"
+      },
+      {
+       "kind": "library_text",
+       "function": "optimize_responses",
+       "args": [
+        [
+         {
+          "response_name": "y",
+          "factor_names": [
+           "X1",
+           "X2",
+           "X3"
+          ],
+          "coefficients": [
+           {
+            "term": "Intercept",
+            "coefficient": -48.35
+           },
+           {
+            "term": "X1",
+            "coefficient": 84.61
+           },
+           {
+            "term": "X2",
+            "coefficient": -51.01
+           },
+           {
+            "term": "X3",
+            "coefficient": 16.25
+           },
+           {
+            "term": "I(X1 ** 2)",
+            "coefficient": -16.55
+           },
+           {
+            "term": "I(X2 ** 2)",
+            "coefficient": 28.77
+           },
+           {
+            "term": "I(X3 ** 2)",
+            "coefficient": 1.79
+           },
+           {
+            "term": "X1:X2",
+            "coefficient": -11.15
+           },
+           {
+            "term": "X1:X3",
+            "coefficient": -37.7
+           },
+           {
+            "term": "X2:X3",
+            "coefficient": 54.92
+           }
+          ]
+         }
+        ]
+       ],
+       "kwargs": {
+        "method": "canonical_analysis",
+        "flat_tolerance": 0.1
+       },
+       "key": "canonical_analysis.n_flat_axes",
+       "printed": "1"
+      }
+     ]
     }
    ],
    "notes": "Answer (pp. 694-695): full quadratics in X1 = log ξ1, X2 = log(10ξ2), X3 = 0.01(ξ3 - 330) for the four responses, their analyses of variance, canonical forms and approximate surface types. The YP, YN and YM fits come from the runs as printed (YM to within a few units in the second decimal); the YC fit does not, though its total sum of squares does."
@@ -406195,7 +407709,7 @@
    "factors": [
     {
      "name": "r1",
-     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, z1 + 3 where z1 = (r1 - 0.004)/0.003",
+     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, the coded value plus 3: r1 = 0.004 + 0.003 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -406211,7 +407725,7 @@
     },
     {
      "name": "r2",
-     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, z2 + 3 where z2 = (r2 - 0.057)/0.009",
+     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, the coded value plus 3: r2 = 0.057 + 0.009 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -406227,7 +407741,7 @@
     },
     {
      "name": "r3",
-     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, z3 + 3 where z3 = (r3 - 0.339)/0.030",
+     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, the coded value plus 3: r3 = 0.339 + 0.030 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -406243,7 +407757,7 @@
     },
     {
      "name": "r4",
-     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, z4 + 3 where z4 = (r4 - 0.707)/0.185",
+     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, the coded value plus 3: r4 = 0.707 + 0.185 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -407254,8 +408768,56 @@
       "quote": "x1 = baking powder (value at the center of the design = 0.0129)"
      },
      "check": {
-      "manual": "the centre's proportion of baking powder, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "0",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.012833, and the centre run of the table prints 0.0128; the printed 0.0129, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407268,8 +408830,56 @@
       "quote": "x2 = shortening (value at the center of the design = 0.0762)"
      },
      "check": {
-      "manual": "the centre's proportion of shortening, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "1",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.076496, as the centre run of the table prints (0.0765); the printed 0.0762, which the book quotes from Kissell and Marshall, is three units off in its last digit",
+      "cause": "unexplained"
      }
     },
     {
@@ -407282,8 +408892,56 @@
       "quote": "x3 = flour (value at the center of the design = 0.2735)"
      },
      "check": {
-      "manual": "the centre's proportion of flour, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "2",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.273392, and the centre run of the table prints 0.2734; the printed 0.2735, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407296,8 +408954,56 @@
       "quote": "x4 = sugar (value at the center of the design = 0.3556)"
      },
      "check": {
-      "manual": "the centre's proportion of sugar, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "3",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.355546, which rounds to 0.3555; the printed 0.3556, which the centre run of the table prints too, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -407310,8 +409016,56 @@
       "quote": "x5 = water (value at the center of the design = 0.2818)"
      },
      "check": {
-      "manual": "the centre's proportion of water, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "4",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.281732, and the centre run of the table prints 0.2817; the printed 0.2818, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {

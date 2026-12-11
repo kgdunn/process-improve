@@ -107,33 +107,52 @@ mailed, and Reviews the reviews it began. Opinion, Codes and Reviews, read left 
 where readers leave; how each review ended is in the relay's journal ("See what the reviewer
 did", below). Rules counts the reviews that fixed rules wrote from a table of runs. Such a review
 is made in the reader's browser and reaches no relay, so its page asks for one small file
-(`/review/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
+(`/second-opinion/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
 Under the table, a
-line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
+line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted. Nor is a page the app
+fetches for the copy it keeps for use without a network: a page is counted when a browser opens it.
 
 Under the bars, the report says how long Python took to start, from opening the app to Python
-ready: the median, and the time 9 in 10 starts took no longer than, for first visits and
-returning readers apart. The log can time a start only when the browser downloaded the app's
-Python (`wheels/<digest>/bootstrap.zip`), which is the last file the worker asks factori.al for:
-a reader's first visit, and their first after a deploy. A returning reader's browser already has
-Pyodide, so the gap between the two rows is what downloading it adds. A start that finds the
-archive kept asks for nothing to time. The time leaves out the second or so it takes to unpack
-and import the archive.
+ready: the median, and the time 9 in 10 starts took no longer than. As Python starts, the app's
+worker asks factori.al for one small file (`/start.txt`), past every cache, at two steps:
+`?installing` once Pyodide and its packages are loaded, and `?ready` as it says Python is ready.
+Pyodide comes from jsDelivr, and a browser keeps the app's wheel for a year, so without these two
+lines the log holds the end of no start. A request holds nothing of the reader.
 
-Then it splits each start in three, where the log holds the worker's requests that mark the
-seams: the page, from opening it to the worker reading `runtime.json`; Pyodide and its packages,
-from there to the worker asking for the process-improve wheel; and process-improve, from there
-to the end of the archive's download. Each part's median is given, so the parts need not add up
-to the median start.
+The starts are timed apart by what the browser had to download:
+
+- **First visit**: Pyodide and the process-improve wheel.
+- **After a deploy**: the wheel alone, as the browser has Pyodide kept.
+- **Returning**: nothing but the few small files every start reads. The time left is the
+  browser's own work: starting Python, and unpacking and importing the packages.
+
+The log says whether a start downloaded the wheel. With the wheel, a reader who had opened the
+app before, in the log, is back after a deploy, and any other is on a first visit. A reader is a
+network and a browser, so these two kinds are approximate: a reader back from another network,
+or in a private window, is filed under the other.
+
+Then it splits each start in three, at the worker's requests: the page, from opening it to the
+worker reading `runtime.json`; Pyodide and its packages, from there to `?installing`; and
+process-improve, from there to `?ready`. Each part's median is given, so the parts need not add
+up to the median start.
 
 ```text
-From opening the app to Python ready, where the browser downloaded the app's Python:
-  First visit  median 8.0 s, 9 in 10 within 30.0 s, of 5
-  Returning    median 2.5 s, 9 in 10 within 3.0 s, of 2
+From opening the app to Python ready:
+  First visit     median 8.0 s, 9 in 10 within 30.0 s, of 5
+  After a deploy  median 5.0 s, 9 in 10 within 5.0 s, of 1
+  Returning       median 2.5 s, 9 in 10 within 3.0 s, of 2
 
 Where the time went, the median of each part (medians, so they need not add up to the one above):
-  First visit  page 1.5 s, Pyodide 6.0 s, process-improve 1.5 s, of 2
+  First visit     page 1.0 s, Pyodide 5.0 s, process-improve 2.0 s
+  After a deploy  page 1.0 s, Pyodide 3.0 s, process-improve 1.0 s
+  Returning       page 1.5 s, Pyodide 0.5 s, process-improve 0.5 s
 ```
+
+A start is timed where the log holds it whole: a reader's opening of the app, then each of the
+worker's three requests once, in that order, within 10 minutes. Two starts that overlap from one
+network and browser (two tabs, a class behind one address) cannot be told apart, and neither is
+timed; nor is Python started again on a page already open. A build before 11 December 2026 asked
+for no such file: its starts are not timed.
 
 Last, the report lists where readers came from: the site that linked here, as the browser names
 it. Many apps open a link in a browser of their own that names no site, so a link you post can
@@ -344,7 +363,7 @@ says why.
 ## Second opinion
 
 A reader's own report is reviewed by a language model that calls the app's tools. The tools run in the
-reader's browser (`web/review/`). The model's key cannot, so the page asks
+reader's browser (`web/second-opinion/`). The model's key cannot, so the page asks
 `https://factori.al/api/review`, and Caddy passes each request to [`review_relay.py`](review_relay.py), the
 review relay. It mails the reader a six-digit code to confirm the address. It sends the report's text to the
 model, under the instructions the site's build wrote (`review/reviewer.json`). It hands each tool call the
@@ -373,7 +392,7 @@ opens its form when the answer says so:
 
 - With `REVIEW_DAILY_DOLLARS=0`, or with no relay running, the form stands under "Not open yet".
 - With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
-  and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
+  and the form opens only at `https://factori.al/second-opinion/?trial`. Every other reader sees "Not open yet".
 - With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
   A review that ended with no review that passed is given back to its address: always, and its code with it,
   when the model never answered or the relay was stopped, and twice a day otherwise
@@ -523,7 +542,7 @@ takes no report right now: the day's budget is spent, eight reviews are running,
 `review/reviewer.json` yet, which the next deploy writes. The page then says "No room right now". An empty
 answer with status `502` means the relay is not running, and `sudo journalctl -u factorial-review` says why.
 
-Then send a report of your own at `https://factori.al/review/?trial`, from an address in `REVIEW_ONLY`. To
+Then send a report of your own at `https://factori.al/second-opinion/?trial`, from an address in `REVIEW_ONLY`. To
 open Second opinion to everyone, empty `REVIEW_ONLY` and `sudo systemctl restart factorial-review`.
 
 **Before the server**, a review can be made on any computer that has a checkout and a key of the model's

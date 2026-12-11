@@ -1,0 +1,1 @@
+- `covering_array` takes `higher_strength`, sets of factors that need a higher strength than the others: `higher_strength=[(["system", "browser", "database"], 3)]` holds every combination of the levels of those three factors, and every pair of all the factors. This is a covering array of variable strength. The `covering_array` tool takes it too (#1553).

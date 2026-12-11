@@ -5,15 +5,17 @@ r"""Mixture blends in other coordinates: ratio variables, and component amounts.
 :math:`r_1 = x_2 / x_1` and :math:`r_2 = x_2 / x_3`, and the ratios vary freely where the
 proportions do not: a factorial or composite design in the ratios is a mixture design in the
 proportions (Box and Draper 2007, Sections 18.1 and 18.2). With :math:`q` components, :math:`q - 1`
-ratios that link every component fix the blend, since its proportions add up to the mixture's
-total. For the two ratios above,
+ratios of two components that link every component fix the blend, since its proportions add up to
+the mixture's total. For the two ratios above,
 
 .. math::
 
     x_1 = r_2 / r, \qquad x_2 = r_1 r_2 / r, \qquad x_3 = r_1 / r, \qquad r = r_1 + r_2 + r_1 r_2.
 
-:func:`ratios_to_proportions` gives the blend for any such set of ratios, and
-:func:`proportions_to_ratios` gives the ratios of a blend.
+A ratio may also divide sums of components, as Kissell and Marshall's ratios of baking powder to
+the rest of a cake batter, of shortening to flour, sugar and water, and so on (Box and Draper 2007,
+Eq. 18.2.7). :func:`ratios_to_proportions` gives the blend that such ratios fix, and refuses ratios
+that fix none or more than one; :func:`proportions_to_ratios` gives the ratios of a blend.
 
 **Component amounts.** Leaving components out of a mixture design gives a design in the amounts
 of the components kept, :math:`a_i = x_i`, whose total amount :math:`A = \sum a_i` now varies
@@ -24,7 +26,7 @@ the lattice that the blends at each amount repeat.
 
 Examples
 --------
-The enamel of Box and Draper (2007), Section 18.2: :math:`r_1 = x_2 / x_1 = 0.75` and
+The enamel of Box and Draper (2007), Section 18.1: :math:`r_1 = x_2 / x_1 = 0.75` and
 :math:`r_2 = x_2 / x_3 = 0.60`.
 
 >>> import pandas as pd
@@ -32,13 +34,30 @@ The enamel of Box and Draper (2007), Section 18.2: :math:`r_1 = x_2 / x_1 = 0.75
 >>> ratios_to_proportions(pd.DataFrame({"r1": [0.75], "r2": [0.60]}), definition).round(3)
      x2     x1     x3
 0  0.25  0.333  0.417
+
+A factorial in the ratios is a mixture design in the proportions: Kenworthy's 3 x 3 factorial in
+the two ratios, Table 18.1.
+
+>>> levels = pd.MultiIndex.from_product([[0.75, 1.0, 1.25], [0.60, 0.75, 0.90]], names=["r1", "r2"])
+>>> design = levels.to_frame(index=False)
+>>> design.join(ratios_to_proportions(design, definition)[["x1", "x2", "x3"]].round(3))
+     r1    r2     x1     x2     x3
+0  0.75  0.60  0.333  0.250  0.417
+1  0.75  0.75  0.364  0.273  0.364
+2  0.75  0.90  0.387  0.290  0.323
+3  1.00  0.60  0.273  0.273  0.455
+4  1.00  0.75  0.300  0.300  0.400
+5  1.00  0.90  0.321  0.321  0.357
+6  1.25  0.60  0.231  0.288  0.481
+7  1.25  0.75  0.255  0.319  0.426
+8  1.25  0.90  0.275  0.344  0.382
 """
 
 from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -49,9 +68,12 @@ from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
 #: A kept amount this small, as a fraction of the total, is none: the blend of the kept components is undefined.
 _NO_AMOUNT = 1e-9
 
+#: A ratio's numerator and denominator, each a list of the components whose sum it is.
+_Pair = tuple[list[str], list[str]]
+
 
 def ratios_to_proportions(
-    ratios: pd.DataFrame, definition: Mapping[str, tuple[str, str]], total: float = 1.0
+    ratios: pd.DataFrame, definition: Mapping[str, tuple[str | Sequence[str], str | Sequence[str]]], total: float = 1.0
 ) -> pd.DataFrame:
     """Return the blends that the ratios of their components give.
 
@@ -60,9 +82,10 @@ def ratios_to_proportions(
     ratios : pandas.DataFrame
         One row per blend and one column per ratio, named as in ``definition``. Every ratio is a
         finite number above zero.
-    definition : mapping of str to (str, str)
-        Each ratio's numerator and denominator components: ``{"r1": ("x2", "x1"), ...}``. With
-        ``q`` components there are ``q - 1`` ratios, and together they link every component.
+    definition : mapping of str to (str or list of str, str or list of str)
+        Each ratio's numerator and denominator: a component, or a list of components whose sum it
+        is: ``{"r1": ("x2", "x1"), "r2": ("x3", ["x4", "x5"]), ...}``. With ``q`` components there
+        are ``q - 1`` ratios, and together they link every component.
     total : float, default 1.0
         What the components of a blend add up to: 1 for proportions, 100 for percentages.
 
@@ -70,14 +93,17 @@ def ratios_to_proportions(
     -------
     pandas.DataFrame
         One row per blend, with the index of ``ratios``, and one column per component, in the
-        order ``definition`` first names them.
+        order ``definition`` first names them. A component that is only part of a sum can be zero.
 
     Raises
     ------
     ValueError
         If ``definition`` is not ``q - 1`` ratios that link ``q`` components, ``ratios`` does not
-        have one column for each of them, a ratio is not a finite number above zero, or ``total``
-        is not a finite number above zero.
+        have one column for each of them, a ratio is not a finite number above zero, ``total``
+        is not a finite number above zero, or ratios of sums fix no blend (they contradict each
+        other, need a component below zero, or are too far from 1 to work out in floating point)
+        or more than one (some say the same thing, or only ever take the sum of some
+        components).
     TypeError
         If ``ratios`` is not a DataFrame.
 
@@ -93,16 +119,19 @@ def ratios_to_proportions(
     >>> blends.round(3).to_dict("records")
     [{'x2': 0.273, 'x1': 0.364, 'x3': 0.364}]
     """
-    components, order = _linked(definition)
+    components, sides, order = _linked(definition)
     total = _check_total(total)
     values = _columns(ratios, list(definition), "ratios")
     if not (np.isfinite(values).all() and (values > 0).all()):
         raise ValueError("Every ratio must be a finite number above zero.")
+    if any(len(top) + len(bottom) > 2 for top, bottom in sides.values()):
+        found = _solved(values, sides, components, total)
+        return pd.DataFrame(found, index=ratios.index, columns=components)
     by_name = dict(zip(definition, np.log(values).T, strict=True))
     # In logarithms, so that a chain of very small or very large ratios does not overflow.
     logs = {components[0]: np.zeros(len(values))}
     for name in order:
-        numerator, denominator = definition[name]
+        (numerator,), (denominator,) = sides[name]
         if numerator in logs:
             logs[denominator] = logs[numerator] - by_name[name]
         else:
@@ -112,7 +141,9 @@ def ratios_to_proportions(
     return pd.DataFrame(total * found / found.sum(axis=1, keepdims=True), index=ratios.index, columns=components)
 
 
-def proportions_to_ratios(blends: pd.DataFrame, definition: Mapping[str, tuple[str, str]]) -> pd.DataFrame:
+def proportions_to_ratios(
+    blends: pd.DataFrame, definition: Mapping[str, tuple[str | Sequence[str], str | Sequence[str]]]
+) -> pd.DataFrame:
     """Return the ratios of the components of each blend.
 
     Parameters
@@ -120,8 +151,9 @@ def proportions_to_ratios(blends: pd.DataFrame, definition: Mapping[str, tuple[s
     blends : pandas.DataFrame
         One row per blend, with a column for each component that ``definition`` names. The
         components are non-negative, and no denominator is zero.
-    definition : mapping of str to (str, str)
-        Each ratio's numerator and denominator components, as for :func:`ratios_to_proportions`.
+    definition : mapping of str to (str or list of str, str or list of str)
+        Each ratio's numerator and denominator, a component or a sum of them, as for
+        :func:`ratios_to_proportions`.
 
     Returns
     -------
@@ -150,15 +182,19 @@ def proportions_to_ratios(blends: pd.DataFrame, definition: Mapping[str, tuple[s
     >>> proportions_to_ratios(blend, definition).to_dict("records")
     [{'r1': 0.5, 'r2': 0.5}]
     """
-    components, _ = _linked(definition)
+    components, sides, _ = _linked(definition)
     values = _columns(blends, components, "blends")
     if not (np.isfinite(values).all() and (values >= 0).all()):
         raise ValueError("Every component of a blend must be a finite number of at least zero.")
     amounts = dict(zip(components, values.T, strict=True))
-    for name, (_, denominator) in definition.items():
-        if (amounts[denominator] == 0).any():
-            raise ValueError(f"The ratio {name!r} divides by {denominator!r}, which is zero in some blends.")
-    found = {name: amounts[numerator] / amounts[denominator] for name, (numerator, denominator) in definition.items()}
+    found = {}
+    for name, (top, bottom) in sides.items():
+        denominator = sum(amounts[c] for c in bottom)
+        if (denominator == 0).any():
+            raise ValueError(
+                f"The ratio {name!r} divides by {' + '.join(map(str, bottom))!r}, which is zero in some blends."
+            )
+        found[name] = sum(amounts[c] for c in top) / denominator
     return pd.DataFrame(found, index=blends.index)
 
 
@@ -322,28 +358,84 @@ def _lattice(proportions: np.ndarray, amounts: np.ndarray) -> tuple[int, int | N
     return n_components, None, None
 
 
-def _linked(definition: Mapping[str, tuple[str, str]]) -> tuple[list[str], list[str]]:
-    """Return the components a definition names, and its ratios in an order that reaches each from the first."""
+def _linked(
+    definition: Mapping[str, tuple[str | Sequence[str], str | Sequence[str]]],
+) -> tuple[list[str], dict[str, _Pair], list[str]]:
+    """Return the components a definition names, each ratio's two groups of them, and the ratios in an order that
+    reaches each component from the first.
+    """
     if not isinstance(definition, Mapping) or not definition:
         raise ValueError("definition must map each ratio's name to its (numerator, denominator) components.")
     components: list[str] = []
+    sides: dict[str, _Pair] = {}
     for name, pair in definition.items():
-        if not (isinstance(pair, tuple | list) and len(pair) == 2 and pair[0] != pair[1]):
-            raise ValueError(f"The ratio {name!r} must be two different components, (numerator, denominator).")
-        components += [c for c in pair if c not in components]
+        # A list or tuple is a group of components; anything else, such as an integer column name, is one.
+        groups: list[list[Any]] = (
+            [list(s) if isinstance(s, tuple | list) else [s] for s in pair] if isinstance(pair, tuple | list) else []
+        )
+        named = [c for group in groups for c in group]
+        valid = len(groups) == 2 and all(groups) and all(isinstance(c, Hashable) for c in named)
+        if not (valid and len(named) == len(set(named))):
+            raise ValueError(
+                f"The ratio {name!r} must be two different components, (numerator, denominator), or two groups of "
+                "different components whose sums it divides."
+            )
+        sides[name] = (groups[0], groups[1])
+        components += [c for c in named if c not in components]
     if len(definition) != len(components) - 1:
         raise ValueError(
             f"{len(components)} components need {len(components) - 1} ratios that link them all; "
             f"definition has {len(definition)}."
         )
-    reached, order, left = {components[0]}, [], dict(definition)
+    reached, order, left = {components[0]}, [], dict(sides)
     while left:
-        step = next((name for name, pair in left.items() if reached.intersection(pair)), None)
+        step = next((name for name, (top, bottom) in left.items() if reached.intersection(top + bottom)), None)
         if step is None:
             raise ValueError(f"The ratios do not link {sorted(set(components) - reached)} with {sorted(reached)}.")
-        reached.update(left.pop(step))
+        reached.update(*left.pop(step))
         order.append(step)
-    return components, order
+    return components, sides, order
+
+
+def _solved(values: np.ndarray, sides: dict[str, _Pair], components: list[str], total: float) -> np.ndarray:
+    """Return the blends of ratios of sums of components, from the linear equations that the ratios and the total give.
+
+    Each ratio r of the sum of the components ``top`` to the sum of ``bottom`` says that sum(top) - r sum(bottom) = 0,
+    and the components add up to the total: one equation for each component.
+    """
+    column = {c: i for i, c in enumerate(components)}
+    system = np.zeros((len(values), len(components), len(components)))
+    for k, (top, bottom) in enumerate(sides.values()):
+        system[:, k, [column[c] for c in top]] = 1.0
+        system[:, k, [column[c] for c in bottom]] = -values[:, [k]]
+    system[:, -1, :] = 1.0
+    # The rank to rounding error, as solve refuses only an exact zero pivot and gives one of many blends otherwise.
+    rows = np.flatnonzero(np.linalg.matrix_rank(system) < len(components)).tolist()
+    if rows:
+        raise ValueError(
+            f"The ratios of rows {rows} do not fix a blend: some of them say the same thing, or they only ever take "
+            "the sum of some components."
+        )
+    wanted = np.zeros((len(values), len(components), 1))
+    wanted[:, -1] = total
+    found = np.linalg.solve(system, wanted)[..., 0]
+    # Ratios that contradict each other can still solve, to a blend in which one of them is zero over zero, and ratios
+    # far from 1 to one whose small components are rounding error: the blend must give back the ratios it came from.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        given = np.column_stack(
+            [
+                found[:, [column[c] for c in top]].sum(axis=1) / found[:, [column[c] for c in bottom]].sum(axis=1)
+                for top, bottom in sides.values()
+            ]
+        )
+    # A component that is only part of a sum may be zero, and the solve leaves it a rounding error from zero.
+    off = (found < -1e-9 * total).any(axis=1) | ~np.isclose(given, values, rtol=1e-6, atol=0).all(axis=1)
+    if off.any():
+        raise ValueError(
+            f"No blend has the ratios of rows {np.flatnonzero(off).tolist()}: they contradict each other, need a "
+            "component below zero, or are too far from 1 to work out in floating point."
+        )
+    return np.clip(found, 0.0, None)
 
 
 def _columns(frame: pd.DataFrame, names: list[str], label: str) -> np.ndarray:

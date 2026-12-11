@@ -144,6 +144,7 @@ APP_FILES = (
     "worker.js",
     "python-boot.js",
     "runtime.json",
+    "start.txt",
     "bootstrap.py",
     "style.css",
     "favicon.svg",
@@ -180,18 +181,19 @@ APP_FILES = (
     "mva/table.js",
     "mva/worker.js",
     "mva/bootstrap.py",
-    # The review page, at review/: it shares the wheel and runtime.json too. The build writes its examples and the
-    # reviewer's instructions beside it (write_review).
-    "review/index.html",
-    "review/review.css",
-    "review/app.js",
-    "review/counts.js",
-    "review/own.js",
-    "review/steps.js",
-    "review/table.js",
-    "review/worker.js",
-    "review/bootstrap.py",
-    "review/by-rule.txt",
+    # Second opinion, at second-opinion/: it shares the wheel and runtime.json too. The build writes its examples
+    # beside it, and the reviewer's instructions under review/ (write_review).
+    "second-opinion/index.html",
+    "second-opinion/review.css",
+    "second-opinion/app.js",
+    "second-opinion/counts.js",
+    "second-opinion/own.js",
+    "second-opinion/steps.js",
+    "second-opinion/table.js",
+    "second-opinion/worker.js",
+    "second-opinion/bootstrap.py",
+    "second-opinion/by-rule.txt",
+    "review/index.html",  # Second opinion's address before 11 December 2026, which forwards to it
 )
 
 
@@ -488,14 +490,14 @@ def review_examples() -> dict[str, Any]:
 
     An example is a made-up report, the review of it, the record of the review's calls, the link that opens its
     runs in Factorial, and the review drawn as a page with the Python code that reproduces it. The page is drawn
-    here by ``web/review/bootstrap.py``, which also draws a review made in the browser: so a stored review opens at
-    once, no language model reads its report again, and Python does not start. The examples come in the order of
-    what they review: a plan, a set of results, a finished analysis.
+    here by ``web/second-opinion/bootstrap.py``, which also draws a review made in the browser: so a stored review
+    opens at once, no language model reads its report again, and Python does not start. The examples come in the
+    order of what they review: a plan, a set of results, a finished analysis.
     """
     from process_improve.review import link as review_link  # noqa: PLC0415 - the docs environment has it
     from process_improve.review.schema import State  # noqa: PLC0415
 
-    glue = load_bootstrap("review/bootstrap.py")
+    glue = load_bootstrap("second-opinion/bootstrap.py")
 
     def ask(fn: str, request: dict[str, Any]) -> dict[str, Any]:
         reply = json.loads(getattr(glue, fn)(json.dumps(request)))
@@ -538,19 +540,20 @@ def tool_code() -> dict[str, Any]:
 
 
 def write_review(out_dir: Path) -> None:
-    """Write ``review/examples.json``, which the review page opens, and ``review/reviewer.json``.
+    """Write ``second-opinion/examples.json``, which the review page opens, and ``review/reviewer.json``.
 
     The second is what the server gives the language model that reviews a reader's own report
     (``deploy/factorial/review_relay.py``): the instructions, each tool's line and a review's fixed words. It is
-    written at the build, from the package the page runs, so the model is told of the tools the browser has.
+    written at the build, from the package the page runs, so the model is told of the tools the browser has. It
+    stays under review/, where the page was before 11 December 2026: the relay reads it there, and a relay that
+    looked for it elsewhere would refuse every review from the deploy until the server's relay was installed again.
     """
     from process_improve.review import brief  # noqa: PLC0415 - the docs environment has it
 
-    folder = out_dir / "review"
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, holds in {"examples.json": review_examples(), "reviewer.json": brief()}.items():
-        stored = json.dumps(holds, separators=(",", ":"), allow_nan=False)
-        (folder / name).write_text(stored + "\n", encoding="utf-8")
+    for name, holds in {"second-opinion/examples.json": review_examples(), "review/reviewer.json": brief()}.items():
+        path = out_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(holds, separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8")
 
 
 BOOK_EXAMPLES = WEB_SRC / "book-examples.json"

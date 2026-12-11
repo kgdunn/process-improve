@@ -1,0 +1,1 @@
+- `design_type="maximin_lhs"` is faster for large designs, with the same runs: its swap search summed the whole run-by-run table of the Morris-Mitchell criterion at every swap it tried. It now keeps that sum as it goes. Five factors in 500 runs take 4.7 s in place of 15.8 s, and in 2,000 runs 43 s in place of more than 10 minutes (#1819).
