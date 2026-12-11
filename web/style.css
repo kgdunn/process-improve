@@ -844,9 +844,26 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 }
 .studybar .status { flex: 1 1 0; min-width: 0; margin: 0; padding: 2px 12px; font-size: 0.86rem; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
 /* An error stays until something else is said, and may take several rows. It has room of its own in the bar, which
-   gives back most of the room under it, so the error lies on nothing. */
-.studybar:has(.status[data-state="error"]:not([hidden])) { margin-bottom: 12px; }
-.studybar:has(.status[data-state="error"]:not([hidden])) .studybar__under { position: static; padding: 4px 0 2px; }
+   gives back most of the room under it, so the error lies on nothing. So has the line while Python starts, with a
+   fact about Factorial under it: when the two go, the page moves up into their room. */
+.studybar:has(.status[data-state="error"]:not([hidden])),
+.studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) { margin-bottom: 12px; }
+.studybar:has(.status[data-state="error"]:not([hidden])) .studybar__under,
+.studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) .studybar__under { position: static; padding: 4px 0 2px; }
+/* The fact is a row of its own under the line, set apart by a rule: its heading, then the fact. The line keeps the
+   first row, however long it is. */
+.status:has(> .status__fact:not([hidden])) { flex-wrap: wrap; row-gap: 0; padding-bottom: 8px; }
+.status:has(> .status__fact:not([hidden])) .status__text { flex: 1 1 0; min-width: 0; }
+.status__fact { flex: 0 0 100%; margin: 4px 0 0; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.4; }
+.status__fact b {
+  display: block; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.8rem; font-weight: 600;
+  color: var(--muted);
+}
+/* Room for the fact from the first paint, before the page's script has written it: one row, two in a narrow window,
+   three in the narrowest. The widths are where the longest fact wraps. */
+#fact-text { display: block; min-height: 1.4em; }
+@media (max-width: 640px) { #fact-text { min-height: 2.8em; } }
+@media (max-width: 340px) { #fact-text { min-height: 4.2em; } }
 section { scroll-margin-top: 120px; }
 /* On a tablet or a phone the bar is two rows: the mark, a new study and the two buttons, over the stages, which one
    row has no room for with their badges. The feedback button has what the first row has left. */

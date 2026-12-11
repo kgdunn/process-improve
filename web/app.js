@@ -327,6 +327,7 @@ import {
   spacePoints,
   splitResults,
   stageParts,
+  factFor,
   spreadSentences,
   standouts,
   STANDOUT_TIE,
@@ -505,6 +506,7 @@ const python = pythonLine({
   make: () => new Worker("worker.js", { type: "module" }),
   onStatus(status, state) {
     if (pythonFailure) return;
+    if (state === "busy" && !pythonReady) startTold = true;
     setStatus(status, state);
     pythonSaid = statusTicket;
   },
@@ -577,6 +579,7 @@ function pythonFailed(reason) {
   if (pythonFailure) return;
   pythonFailure = reason;
   if (!pythonErrors.at(-1)?.endsWith(reason)) pythonErrors = keepError(pythonErrors, reason); // a reply may have said it
+  endFact(); // the room is the error's
   setStatus(reason, "error");
   $("#run-example").disabled = true;
   python.fail(reason);
@@ -618,7 +621,7 @@ function setStatus(text, state = "ok") {
     show();
     statusTimer = setTimeout(() => {
       box.classList.add("fading");
-      statusTimer = setTimeout(() => (box.hidden = true), STATUS_FADE);
+      statusTimer = setTimeout(hideStatus, STATUS_FADE);
     }, STATUS_SHOWN);
   } else if (state === "error" || state === "todo" || !box.hidden) {
     show();
@@ -633,8 +636,50 @@ function clearStatus() {
   clearTimeout(statusTimer);
   const box = $("#status");
   box.querySelector(".status__text").textContent = "";
-  box.hidden = true;
+  hideStatus();
   box.dataset.state = "ok";
+}
+
+/** The status line goes. Once Python has started, the fact under it goes with it, for good. */
+function hideStatus() {
+  $("#status").hidden = true;
+  if (pythonReady) endFact();
+}
+
+/** How many visits showed a fact in this browser: the next visit shows the one after (logic.js factFor). */
+const FACT_KEY = "factorial-facts";
+/** Whether the worker has said how far the start has got: a start it says nothing of was over at once. */
+let startTold = false;
+
+/**
+ * Write the fact a reader has under the status line while Python starts: what they can do in Factorial, the next
+ * of logic.js FACTS at each visit. The page has its heading and its room from the first paint (index.html), so
+ * nothing moves as it comes. A browser that keeps nothing shows the first.
+ */
+function showFact() {
+  let seen = null;
+  try {
+    seen = localStorage.getItem(FACT_KEY);
+    localStorage.setItem(FACT_KEY, String((Number(seen) || 0) + 1));
+  } catch {
+    /* storage refused: the first fact */
+  }
+  say($("#fact-text"), factFor(seen));
+}
+
+/** The fact goes, and its room goes back to the page, which moves up. */
+function endFact() {
+  $("#fact").hidden = true;
+}
+
+/**
+ * Python has started. The fact stays while the status line says so, five seconds, so that a start which ends as
+ * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus). It goes
+ * at once where no line shows, and after a start the worker said nothing of: that one was over as it began, and
+ * left nothing to wait for.
+ */
+function startedFact() {
+  if (!startTold || $("#status").hidden) endFact();
 }
 
 /**
@@ -11923,6 +11968,7 @@ start().then(() => {
   if (requestAsked) feedback.open("interface", requestAsked);
 });
 loadFields();
+showFact();
 
 call("api_catalogue").then((reply) => {
   if (!reply.ok) {
@@ -11933,6 +11979,7 @@ call("api_catalogue").then((reply) => {
   state.version = catalogue.version ?? null;
   state.runtime = catalogue.runtime ?? null;
   pythonReady = true;
+  startedFact();
   for (const id of ["#upload", "#simulate"]) $(id).disabled = false;
   refreshDesign();
   scheduleCandidates();
