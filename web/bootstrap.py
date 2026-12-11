@@ -218,7 +218,10 @@ DESIGNS: dict[str, dict[str, Any]] = {
     },
     "dsd": {
         "label": "Definitive screening (DSD)",
-        "hint": "Three levels in 2k+1 runs (2k+3 for odd k); main effects clear of interactions and quadratics.",
+        "hint": (
+            "Three levels in 2k+1 runs (2k+3 for odd k, 13 for 3 or 4 factors); main effects clear of "
+            "interactions and quadratics."
+        ),
         "model": "main_effects",
         "options": ["n_center_points", "n_replicates", "n_blocks"],
         "min_factors": 3,
