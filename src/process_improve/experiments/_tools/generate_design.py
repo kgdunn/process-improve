@@ -266,6 +266,16 @@ class GenerateDesignInput(BaseModel):
             "included: 2, or a multiple of 4 up to 200. Default: the most groups the run count allows."
         ),
     )
+    degree: int | None = Field(
+        None,
+        ge=0,
+        description=(
+            "For design_type 'extreme_vertices' only: the largest dimension of the faces of the region whose "
+            "centroids the design takes (1: the edge midpoints, 2: also the centroids of the 2-dimensional faces, "
+            "...), from 0 (the vertices alone) to the number of components less one, which adds the overall "
+            "centroid. Default: McLean and Anderson's design, the vertices, the facet centroids and the centroid."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
@@ -386,6 +396,7 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             min_d_efficiency=0.9 if spec.min_d_efficiency is None else spec.min_d_efficiency,
             theta=spec.theta,
             n_groups=spec.n_groups,
+            degree=spec.degree,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")

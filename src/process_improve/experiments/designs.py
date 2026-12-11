@@ -407,7 +407,9 @@ def _dispatch_extreme_vertices(
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_mixture import extreme_vertices_design  # noqa: PLC0415
 
-    return extreme_vertices_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+    return extreme_vertices_design(
+        factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"), kwargs.get("degree")
+    )
 
 
 def _dispatch_taguchi(
@@ -894,8 +896,14 @@ def _refuse_unused_arguments(
     generators: list[str] | None,
     cube: str,
     n_groups: int | None = None,
+    degree: int | None = None,
 ) -> None:
     """Raise when an argument is given to a design type that would silently ignore it."""
+    if degree is not None and design_type != "extreme_vertices":
+        raise ValueError(
+            f"degree={degree!r} is the largest dimension of the faces whose centroids an extreme-vertices design "
+            f"takes; design_type={design_type!r} does not use it. Use design_type='extreme_vertices'."
+        )
     if n_groups is not None and design_type != "go_ssd":
         raise ValueError(
             f"n_groups={n_groups!r} is the number of groups of a group-orthogonal supersaturated design; "
@@ -1228,6 +1236,7 @@ def generate_design(  # noqa: PLR0913
     very_hard_to_change: list[str] | None = None,
     crossed: bool = False,
     n_groups: int | None = None,
+    degree: int | None = None,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1546,6 +1555,12 @@ def generate_design(  # noqa: PLR0913
         intercept and the fake factors) included: 2, or a multiple of 4 up to 200. ``None`` takes
         the most groups the run count allows, but no more than the factors fill. Any other design
         type raises ``ValueError``.
+    degree : int or None
+        For ``design_type="extreme_vertices"``, the extreme-vertices design of this degree: the
+        vertices and the centroids of every face of the region of dimension 1 to ``degree`` (edges,
+        2-faces, ...), from 0 (the vertices alone) to ``q - 1`` for ``q`` components, which adds the
+        overall centroid. ``None`` takes McLean and Anderson's vertices, facet centroids and centroid.
+        Any other design type raises ``ValueError``.
 
     Returns
     -------
@@ -1627,7 +1642,7 @@ def generate_design(  # noqa: PLR0913
     _refuse_mixture_process(factors, design_type)
     _refuse_mixture_in_box_family(factors, design_type)
     _refuse_unsupported_categorical(factors, design_type, generators)
-    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube, n_groups)
+    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube, n_groups, degree)
     _refuse_categorical_method(design_type, categorical_method)
     if block_generators is not None:
         n_blocks = _blocks_from_generators(design_type, block_generators, n_blocks)
@@ -1674,6 +1689,7 @@ def generate_design(  # noqa: PLR0913
         "very_hard_to_change": very_hard_to_change,
         "crossed": crossed,
         "n_groups": n_groups,
+        "degree": degree,
     }
 
     coded_matrix, meta = _dispatch_to_budget(

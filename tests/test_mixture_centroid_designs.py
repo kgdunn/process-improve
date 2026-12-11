@@ -238,3 +238,89 @@ def test_both_are_made_through_the_tool(design_type, n_runs):
     result = execute_tool_call("generate_design", asked)
     assert "error" not in result
     assert result["n_runs"] == n_runs
+
+
+# ---------------------------------------------------------------------------
+# The extreme-vertices design of a degree
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("degree", "n_runs", "n_faces"), [(0, 8, []), (1, 20, [12]), (2, 26, [12, 6]), (3, 27, [12, 6, 1])]
+)
+def test_the_flare_of_each_degree(degree, n_runs, n_faces):
+    """The flare is a hexahedron: 8 vertices, 12 edges, 6 facets and the region itself."""
+    model = "main_effects" if degree == 0 else "interactions"
+    found = generate_design(flare_components(), design_type="extreme_vertices", degree=degree, model_type=model)
+    assert found.n_runs == n_runs
+    meta = found.metadata
+    assert (meta["n_vertices"], meta["n_faces"], meta["degree"]) == (8, n_faces, degree)
+    assert meta["method"] == "extreme_vertices_degree"
+
+
+def test_the_degree_below_the_region_s_takes_mclean_and_anderson_s_facet_centroids():
+    """Degree q - 2 holds the facet centroids, and degree q - 1 the centroid, of Table 17.3."""
+    found = runs(generate_design(flare_components(), design_type="extreme_vertices", degree=3), "ABCD")
+    held = {tuple(row) for row in found.round(6)}
+    assert all(tuple(row) in held for row in FLARE.round(6))
+
+
+@pytest.mark.parametrize("q", [3, 4, 5])
+def test_on_the_whole_simplex_each_face_centroid_is_an_equal_blend(q):
+    """A face of dimension d of the simplex holds d + 1 components, so degree q - 1 is the simplex-centroid design."""
+    names = "ABCDE"[:q]
+    found = generate_design(blend(names), design_type="extreme_vertices", degree=q - 1, model_type="main_effects")
+    centroid = generate_design(blend(names), design_type="simplex_centroid", model_type="main_effects")
+    assert same_rows(runs(found, names), runs(centroid, names))
+    assert found.metadata["n_faces"] == [len(list(itertools.combinations(range(q), d + 1))) for d in range(1, q)]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_every_face_is_found_once(seed):
+    """Each set of constraints made active picks out one face; the search finds the same faces of each dimension."""
+    rng = np.random.default_rng(seed)
+    q = int(rng.integers(3, 6))
+    low = rng.uniform(0, 0.15, q)
+    factors = blend(
+        "ABCDE"[:q],
+        dict(zip("ABCDE", low, strict=False)),
+        dict(zip("ABCDE", np.minimum(low + rng.uniform(0.3, 0.8, q), 1), strict=False)),
+    )
+    constraints = [Constraint(expression="A + B <= 0.6")] if seed % 2 else None
+    a_mat, b_vec = constrained.mixture_inequalities(factors, constraints)
+    vertices = constrained.extreme_vertices(a_mat, b_vec)
+    active = np.abs(vertices @ a_mat.T - b_vec) <= 1e-9
+    faces: dict[int, set] = {}
+    for size in range(a_mat.shape[0] + 1):
+        for chosen in itertools.combinations(range(a_mat.shape[0]), size):
+            members = active[:, list(chosen)].all(axis=1)
+            if members.any():
+                dimension = q - constrained._face_rank(a_mat, active[members].all(axis=0))
+                faces.setdefault(dimension, set()).add(members.tobytes())
+    found = constrained._centroids_by_dimension(vertices, active, a_mat, q - 1)
+    assert [len(centroids) for centroids in found] == [len(faces.get(d, ())) for d in range(1, q)]
+    # Euler's relation for a polytope of dimension q - 1: the face counts alternate to 1 - (-1)^(q - 1).
+    counts = [len(vertices)] + [len(centroids) for centroids in found]
+    assert sum((-1) ** d * n for d, n in enumerate(counts)) == 1
+
+
+@pytest.mark.parametrize(
+    ("degree", "message"),
+    [(4, "from 0 .* to 3"), (-1, "from 0"), (1.5, "a whole number"), (True, "a whole number")],
+)
+def test_a_degree_outside_the_region_s_dimensions_is_refused(degree, message):
+    with pytest.raises(ValueError, match=message):
+        extreme_vertices_design(flare_components(), degree=degree)
+
+
+def test_a_degree_is_refused_for_any_other_design_type():
+    with pytest.raises(ValueError, match=r"does not use it\. Use design_type='extreme_vertices'"):
+        generate_design(flare_components(), design_type="mixture", degree=1)
+
+
+def test_the_degree_is_taken_through_the_tool():
+    components = [{"name": n, "type": "mixture"} for n in "ABC"]
+    asked = {"factors": components, "design_type": "extreme_vertices", "degree": 1, "model_type": "interactions"}
+    result = execute_tool_call("generate_design", asked)
+    assert "error" not in result
+    assert result["n_runs"] == 6
