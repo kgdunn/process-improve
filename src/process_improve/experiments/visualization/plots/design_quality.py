@@ -7,12 +7,14 @@ terms it finds hard to tell apart.
 
 Both are computed by :func:`~process_improve.experiments.evaluate_design`'s
 machinery for an explicit model (see :func:`design_model`), over every factor
-column of the design (``RunOrder`` and ``Block`` are not factors).
+column of the design (``RunOrder``, ``Block``, ``WholePlot`` and the columns ``random_effects``
+names are not factors).
 """
 
 from __future__ import annotations
 
 import contextlib
+import math
 import re
 from typing import Any
 
@@ -28,10 +30,11 @@ from process_improve.experiments.evaluate import (
     _EvalContext,
     _EvalRequest,
     _is_intercept_col,
+    _random_effect_groups,
     _stand_in_factors,
     evaluate_design,
 )
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS, diverging_colorscale
 from process_improve.visualization.spec import (
     Annotation,
@@ -58,12 +61,23 @@ _BLOCK_CONTRAST = re.compile(rf"{BLOCK_COL}\d+_*")
 def design_frame(plot: BasePlot) -> tuple[pd.DataFrame, list[str]]:
     """Return the factor columns of ``plot.design_data`` and their names.
 
-    Every column except the response, ``RunOrder`` and ``Block`` is a factor, whatever
-    ``factors_to_plot`` says: a design-quality statistic belongs to the whole design.
+    Every column except the response, ``RunOrder``, ``Block``, ``WholePlot`` and the columns
+    ``random_effects`` names is a factor, whatever ``factors_to_plot`` says: a design-quality
+    statistic belongs to the whole design.
     """
     df = pd.DataFrame(plot.design_data)
-    factors = [c for c in df.columns if c != plot.response_column and c not in _RUN_COLUMNS]
+    groups = getattr(plot, "random_effects", None) or {}
+    factors = [c for c in df.columns if c != plot.response_column and c not in _RUN_COLUMNS and c not in groups]
     return df[factors], factors
+
+
+def design_groups(plot: BasePlot) -> dict[str, tuple[np.ndarray, float]] | None:
+    """Return each random effect's group labels and variance ratio, or None; raise for a column the design lacks."""
+    random_effects = getattr(plot, "random_effects", None)
+    if random_effects and plot.response_column in random_effects:
+        msg = f"random_effects names the response {plot.response_column!r}; name a column of groups of runs."
+        raise ValueError(msg)
+    return _random_effect_groups(pd.DataFrame(plot.design_data), [], random_effects)[2]
 
 
 def design_model(plot: BasePlot, df: pd.DataFrame, factors: list[str]) -> str:
@@ -109,8 +123,16 @@ def _without_block_contrasts(rhs: str, factors: list[str]) -> str:
     return " + ".join(kept if any(not term.factors for term in terms) else ["0", *kept])
 
 
-def design_context(df: pd.DataFrame, factors: list[str], model: str) -> _EvalContext:
+def design_context(
+    df: pd.DataFrame,
+    factors: list[str],
+    model: str,
+    random_effects: dict[str, tuple[np.ndarray, float]] | None = None,
+) -> _EvalContext:
     """Build the model matrix and ``(X'X)^-1`` for *model*; raise when it is not estimable.
+
+    With *random_effects* (from :func:`design_groups`) the inverse is that of ``X' V^-1 X``, as
+    :func:`~process_improve.experiments.evaluate_design` takes it.
 
     A factor named ``I`` or ``C`` hides patsy's own ``I()`` and ``C()`` in a formula, the fitted one of
     ``analysis_results`` among them. The matrix is built with such a factor under a stand-in name, as
@@ -129,6 +151,7 @@ def design_context(df: pd.DataFrame, factors: list[str], model: str) -> _EvalCon
             effect_size=None,
             alpha=0.05,
             sigma=None,
+            random_effects=random_effects,
         )
     )
     if ctx.is_singular:
@@ -151,7 +174,7 @@ def term_names(ctx: _EvalContext, factors: list[str]) -> list[str]:
 
 
 @register_plot("fds_plot")
-class FDSPlot(BasePlot):
+class FDSPlot(RandomEffectsOption, BasePlot):
     """Fraction of Design Space (FDS) plot.
 
     Shows the cumulative distribution of scaled prediction variance
@@ -169,7 +192,7 @@ class FDSPlot(BasePlot):
     n_samples : int
         Number of points sampled uniformly over the region (default 20,000).
     **kwargs
-        The :class:`BasePlot` arguments.
+        The :class:`BasePlot` arguments, and ``random_effects`` (see :class:`RandomEffectsOption`).
 
     Data sources
     ------------
@@ -197,7 +220,8 @@ class FDSPlot(BasePlot):
         Raises
         ------
         ValueError
-            If the design cannot estimate the model.
+            If the design cannot estimate the model, or ``random_effects`` names the response, a column the
+            design lacks, a ratio that is not a finite number of at least 0, or runs with no group label.
         """
         if not self.design_data:
             return ChartSpec(title="FDS Plot - no design data")
@@ -207,13 +231,15 @@ class FDSPlot(BasePlot):
             return ChartSpec(title="FDS Plot - no factor columns")
         model = design_model(self, df, factors)
         design_context(df, factors, model)  # raises when the model is not estimable
+        groups = list(design_groups(self) or {})
         fds = evaluate_design(
-            df,
+            pd.DataFrame(self.design_data)[factors + groups],
             model=model,
             metric="fds",
             n_samples=self.n_samples,
             fds_resolution=101,
             random_state=self.random_state,
+            random_effects=self.random_effects,
         )["fds"]
         curve = fds["curve"]
         plot_data = [
@@ -268,6 +294,7 @@ class FDSPlot(BasePlot):
                 "model": model,
                 "median_spv": median_spv,
                 "max_spv": float(fds["scaled_max_prediction_variance"]),
+                "random_effects": self.random_effects,
             },
         )
 
@@ -278,7 +305,7 @@ class FDSPlot(BasePlot):
 
 
 @register_plot("power_curve")
-class PowerCurvePlot(BasePlot):
+class PowerCurvePlot(RandomEffectsOption, BasePlot):
     """Statistical power curve for a designed experiment.
 
     Shows the probability of detecting an effect of a given size as
@@ -287,7 +314,10 @@ class PowerCurvePlot(BasePlot):
     power of each term's t-test uses that term's own variance in
     ``(X'X)^-1`` for the plot's model (see :func:`design_model`), as
     ``evaluate_design(..., metric="power")`` does; terms with the same
-    variance share a line.
+    variance share a line. With ``random_effects`` the variances are those of
+    ``(X' V^-1 X)^-1``, as ``evaluate_design(..., random_effects=...)`` and
+    ``compare_designs`` take them for a split-plot design, and sigma is the
+    run-to-run standard deviation.
 
     Data sources
     ------------
@@ -295,7 +325,28 @@ class PowerCurvePlot(BasePlot):
     whose ``model_summary`` gives ``n_obs`` and ``n_terms``; the latter
     assumes an orthogonal two-level design (every coefficient variance
     ``sigma^2 / N``).
+
+    Parameters
+    ----------
+    sigma_known : bool
+        Whether the analysis will be given sigma from past records, as
+        ``evaluate_design(..., sigma_known=True)`` takes it: each test then reads the
+        normal, not the t, and needs no residual degrees of freedom, so a saturated
+        design has a curve too. Default False.
+    **kwargs
+        The options of :class:`BasePlot`, and ``random_effects`` (see :class:`RandomEffectsOption`).
+
+    Raises
+    ------
+    TypeError
+        If ``sigma_known`` is not a bool.
     """  # noqa: RUF002
+
+    def __init__(self, *, sigma_known: bool = False, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        if not isinstance(sigma_known, bool | np.bool_):
+            raise TypeError(f"sigma_known must be True or False; got sigma_known={sigma_known!r}.")
+        self.sigma_known = bool(sigma_known)
 
     def to_spec(self) -> ChartSpec:
         """Build a power curve ChartSpec.
@@ -307,7 +358,9 @@ class PowerCurvePlot(BasePlot):
         Raises
         ------
         ValueError
-            If the model is not estimable, or leaves no residual degrees of freedom.
+            If the model is not estimable, or leaves no residual degrees of freedom and sigma is not known, or
+            ``random_effects`` is given without ``design_data``, or names the response, a column the design
+            lacks, a ratio that is not a finite number of at least 0, or runs with no group label.
         """
         alpha = round(1.0 - self.confidence_level, 10)
         if not 0.0 < alpha < 1.0:
@@ -319,17 +372,19 @@ class PowerCurvePlot(BasePlot):
         n_runs = design_info["n_runs"]
         n_terms = design_info["n_terms"]
         df2 = n_runs - n_terms
-        if df2 <= 0:
+        if df2 < 0 or (df2 == 0 and not self.sigma_known):  # fewer runs than terms cannot be fitted at all
             raise ValueError(
                 f"The model has {n_terms} terms for {n_runs} runs, which leaves no residual degrees of freedom to "
-                "test an effect against; use a model with fewer terms or a design with more runs."
+                "test an effect against; use a model with fewer terms or a design with more runs, or sigma_known=True "
+                "when the analysis will be given sigma from past records."
             )
+        error_df = math.inf if self.sigma_known else df2  # the test reads the normal when sigma is known
 
         sn_ratios = np.linspace(0.0, 4.0, 101)
         layers: list[LayerSpec] = []
         colours = [DOE_PALETTE["primary"], DOE_PALETTE["secondary"], DOE_PALETTE["cumulative"], DOE_PALETTE["negative"]]
         for k, (terms, c_jj) in enumerate(design_info["groups"]):
-            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, df2, alpha))
+            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, error_df, alpha))
             layers.append(
                 LayerSpec(
                     mark=MarkType.line,
@@ -363,7 +418,7 @@ class PowerCurvePlot(BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=annotations,
-            title=f"Power Curve (n={n_runs}, residual df={df2})",
+            title=f"Power Curve (n={n_runs}, {'sigma known' if self.sigma_known else f'residual df={df2}'})",
             x_title="Signal-to-Noise Ratio (Δ/σ)",  # noqa: RUF001
             y_title="Power (1 − β)",  # noqa: RUF001
         )
@@ -376,8 +431,10 @@ class PowerCurvePlot(BasePlot):
                 "n_runs": n_runs,
                 "n_terms": n_terms,
                 "residual_df": df2,
+                "sigma_known": self.sigma_known,
                 "alpha": alpha,
                 "model": design_info["model"],
+                "random_effects": self.random_effects,
             },
         )
 
@@ -388,19 +445,23 @@ class PowerCurvePlot(BasePlot):
             if not factors:
                 return None
             model = design_model(self, df, factors)
-            ctx = design_context(df, factors, model)
+            ctx = design_context(df, factors, model, design_groups(self))
             assert ctx.XtX_inv is not None  # design_context raises when singular
-            groups: dict[float, list[str]] = {}
+            # Terms are grouped by their variance to 10 decimals; the power uses the group's first unrounded variance.
+            groups: dict[float, tuple[float, list[str]]] = {}
             for j, name in enumerate(term_names(ctx, factors)):
                 if not _is_intercept_col(name):
-                    groups.setdefault(round(float(ctx.XtX_inv[j, j]), 10), []).append(name)
+                    c_jj = float(ctx.XtX_inv[j, j])
+                    groups.setdefault(round(c_jj, 10), (c_jj, []))[1].append(name)
             return {
                 "n_runs": ctx.N,
                 "n_terms": ctx.p,
                 "model": model,
-                "groups": [(terms, c_jj) for c_jj, terms in groups.items()],
+                "groups": [(terms, c_jj) for c_jj, terms in groups.values()],
             }
 
+        if self.random_effects:
+            raise ValueError("random_effects needs design_data: the groups are columns of the design.")
         if self.analysis_results:
             summary = self.analysis_results.get("model_summary", {})
             n_runs = summary.get("n_obs", 0)

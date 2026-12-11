@@ -1,11 +1,11 @@
-// A reader's own report on the review page (web/review/own.js): what it asks of the relay, how it carries a review
+// A reader's own report on the review page (web/second-opinion/own.js): what it asks of the relay, how it carries a review
 // to its end, and the study its link opens.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, converse, door, kept, linkTo, lost, patiently, present, sentence, studyOf, unanswered, unheard, writing } from "../../../web/review/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/second-opinion/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -290,6 +290,54 @@ describe("a request that waited while the page was put away", () => {
   });
 });
 
+describe("a request whose answer is at the relay and never comes", () => {
+  /** A connection that died in silence: the request ends only when its signal does, as `fetch` ends one. */
+  const never = (_, { signal }) => new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+
+  test("the relay names the turn it answered by its results, in any order", () => {
+    assert.ok(same([], []), "the first turn holds no result");
+    assert.ok(same(["a", "b"], ["b", "a"]));
+    for (const answered of [null, undefined, [], ["a"], ["a", "b", "c"], ["a", "c"]]) assert.equal(same(["a", "b"], answered), false);
+    assert.equal(same([], null), false, "before any turn is answered, and from a relay that does not say");
+  });
+
+  test("the page gives the request up, and what is thrown says so", async () => {
+    const drop = new AbortController();
+    const asked = ask("turn", {}, never, drop.signal);
+    drop.abort();
+    await assert.rejects(asked, (err) => err.message === "the review service could not be reached" && err.dropped === true && unheard(err));
+    const gone = new AbortController();
+    gone.abort();
+    await assert.rejects(ask("turn", {}, never, gone.signal), (err) => err.dropped === true, "one given up before it was sent");
+  });
+
+  test("a request that failed by itself was not given up by the page", async () => {
+    const failing = async () => { throw new TypeError("Failed to fetch"); };
+    await assert.rejects(ask("turn", {}, failing, new AbortController().signal), (err) => err.dropped === false);
+    await assert.rejects(ask("turn", {}, failing), (err) => err.dropped === false);
+  });
+
+  test("it is then sent again at once, with the page on the screen, and that uses up no wait", async () => {
+    const told = [];
+    const options = { left: () => false, back: async () => told.push("back") };
+    let sent = 0;
+    const send = async () => {
+      if (++sent === 1) throw Object.assign(new Error("the review service could not be reached"), { dropped: true });
+      return "the answer";
+    };
+    const waited = [];
+    assert.equal(await patiently(() => present(send, options), { pause: async (ms) => waited.push(ms) }), "the answer");
+    assert.deepEqual([sent, waited, told], [2, [], ["back"]]);
+  });
+
+  test("a reader's own stop has a status that no answer of the relay's has", () => {
+    assert.equal(QUIT, 499);
+  });
+});
+
 describe("what the status says while the model writes", () => {
   const heard = (more) => ({ writing: "check", characters: 5120, tool: "", part: "", reached: 0, parts: 10, ...more });
 
@@ -305,6 +353,12 @@ describe("what the status says while the model writes", () => {
     const reached = writing(heard({ part: "claims", reached: 7 }), "en-GB");
     assert.equal(reached.words, "The reviewer skill is writing the review, part 7 of 10: the report's numbers, computed again...");
     assert.equal(writing(heard({ part: "a part with no words here", reached: 3 })).words, "The reviewer skill is writing the review, part 3 of 10...");
+  });
+
+  test("a review that its checker refused, by the part that is corrected", () => {
+    const corrected = (more) => writing(heard({ writing: "revise", ...more })).words;
+    assert.equal(corrected({}), "The reviewer skill is correcting the review...");
+    assert.equal(corrected({ part: "claims", reached: 1 }), "The reviewer skill is correcting the review: the report's numbers, computed again...");
   });
 
   test("a calculation, or a tool's inputs, by the tool once the relay names it", () => {
@@ -422,5 +476,48 @@ describe("the study a review's link opens", () => {
     const study = studyOf(made());
     study.responses = [1, 2];
     await assert.rejects(linkTo(study));
+  });
+});
+
+describe("a report read from a file, in the blocks the page draws", () => {
+  test("lines of one kind that follow each other make one list, one table or one page", () => {
+    const text = ["Seal strength", "It was measured.", "", "The runs", "Eight runs", "Two factors", "Run | N", "1 | 21.4", "End."].join("\n");
+    assert.deepEqual(shaped(text, "1p 2iirrp"), [
+      { kind: "1", lines: ["Seal strength"] },
+      { kind: "p", lines: ["It was measured."] },
+      { kind: "2", lines: ["The runs"] },
+      { kind: "i", lines: ["Eight runs", "Two factors"] },
+      { kind: "r", lines: ["Run | N", "1 | 21.4"] },
+      { kind: "p", lines: ["End."] },
+    ]);
+  });
+
+  test("a blank line ends a block, and a paragraph or a heading is never joined to the one before", () => {
+    assert.deepEqual(shaped("a\nb\n\nc\nd", "ii ii").map(({ lines }) => lines), [["a", "b"], ["c", "d"]]);
+    assert.deepEqual(shaped("a\nb\nc\nd", "pp11").map(({ lines }) => lines), [["a"], ["b"], ["c"], ["d"]]);
+  });
+
+  test("the pages of a PDF and the sheets of a workbook, each under its mark", () => {
+    assert.deepEqual(shaped("[page 1]\nRun  N\n1  21.4\n[page 2]\nEnd", "mssms"), [
+      { kind: "m", lines: ["[page 1]"] },
+      { kind: "s", lines: ["Run  N", "1  21.4"] },
+      { kind: "m", lines: ["[page 2]"] },
+      { kind: "s", lines: ["End"] },
+    ]);
+    assert.deepEqual(shaped("[sheet Runs]\nRun\tN\n1\t21.4", "mcc")[1], { kind: "c", lines: ["Run\tN", "1\t21.4"] });
+  });
+
+  test("a row of a Word table keeps a cell that is empty, at its start, at its end or between two others", () => {
+    assert.deepEqual(cells("Run | Strength"), ["Run", "Strength"]);
+    assert.deepEqual(cells("| 150 | 21.4"), ["", "150", "21.4"], "the line lost the space before its first bar");
+    assert.deepEqual(cells("150 | 21.4 |"), ["150", "21.4", ""], "and the one after its last");
+    assert.deepEqual(cells("150 |  | 21.4"), ["150", "", "21.4"]);
+    assert.deepEqual(cells("|  |"), ["", "", ""], "a row of empty cells");
+    assert.deepEqual(cells("a|b"), ["a|b"], "a bar in a cell's own words is no bar between cells");
+  });
+
+  test("a line the shape says nothing of is a paragraph", () => {
+    assert.deepEqual(shaped("a\nb", "1"), [{ kind: "1", lines: ["a"] }, { kind: "p", lines: ["b"] }]);
+    assert.deepEqual(shaped("a", ""), [{ kind: "p", lines: ["a"] }]);
   });
 });

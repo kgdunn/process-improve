@@ -730,12 +730,14 @@ it that confounds an interaction with the blocks, and ``tr(A'A)`` is 0. A replic
 is split into blocks after it is chosen, and its measures are those of one replicate without
 blocks. ``hard_to_change`` and mixture components are refused.
 
-The search exchanges one run at a time from many starts. It is checked against every
-possible design on small cases, and it is a heuristic on large ones: for ten factors or
-more, two seeds can give designs whose ``tr(A'A)`` differ by a few percent, so compare a
-few values of ``random_state``. In blocks it can also stop short of the least aliased design
-on small cases (blocks of 4 and 3 runs of two factors on three levels, for one), so compare
-seeds there too. The generated grid has ``2^k`` corners for ``k`` two-level
+The search exchanges one run at a time from many starts. On a small grid it also exchanges
+two runs at a time from the least aliased designs it reaches: one run at a time can stop
+where only two runs moved together stay above the floor and lower ``tr(A'A)``, as on a grid
+cut by a constraint. It is checked against every possible design on small cases, and it is a
+heuristic on large ones: for ten factors or more, two seeds can give designs whose
+``tr(A'A)`` differ by a few percent, so compare a few values of ``random_state``. At a loose
+floor it can miss a design three runs away: three factors on three levels in five runs at a
+floor of 0.5, for one. The generated grid has ``2^k`` corners for ``k`` two-level
 factors. Where it is too large for the exchange to try every corner from even a few starts,
 and no constraint removes points of it, a run moves along one factor at a time (a coordinate
 exchange), so fourteen factors in 20 runs take seconds. A smaller ``candidates`` set also
@@ -947,6 +949,29 @@ simplex centroid. The full cubic model (``"scheffe_cubic"``, or ``"cubic"``) add
 blends. Its design is the ``{q, 3}`` simplex lattice, every blend in thirds, plus the
 overall centroid for four or more components. A budget below that size gives a D-optimal
 subset instead.
+
+Two classical mixture designs are made whole, whatever the model needs. The
+simplex-centroid design (``design_type="simplex_centroid"``, Scheffé 1963) takes every
+blend of ``r`` components in equal proportions: ``2^q - 1`` blends, which estimate every
+term up to the product of all ``q`` components. Under lower bounds it is built in
+L-pseudocomponents. The extreme-vertices design of McLean and Anderson (1966,
+``design_type="extreme_vertices"``) is for a region that bounds or constraints cut: its
+vertices, the centroid of each facet (a face of dimension ``q - 2``, on which one bound or
+constraint holds with equality), taken as the average of the vertices on it, and the
+overall centroid.
+For the flare of Box and Draper (2007, Section 17.4) that is eight vertices, six facet
+centroids and the centroid:
+
+.. code-block:: python
+
+   flare = [
+       Factor(name="magnesium", type="mixture", low=0.40, high=0.60),
+       Factor(name="sodium_nitrate", type="mixture", low=0.10, high=0.50),
+       Factor(name="strontium_nitrate", type="mixture", low=0.10, high=0.50),
+       Factor(name="binder", type="mixture", low=0.03, high=0.08),
+   ]
+   flares = generate_design(flare, design_type="extreme_vertices")
+   print(flares.n_runs, flares.metadata["n_vertices"], flares.metadata["n_facets"])  # 15 8 6
 
 Analyze the runs with a Scheffé model. It has no intercept, because the proportions
 sum to one:

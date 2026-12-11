@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { confidencePercent, heldWords, marked, pointed, significance, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, heldWords, marked, pointed, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -1317,10 +1317,10 @@ export function boxCoxSentence(hint, label) {
 }
 
 /**
- * The fit at a glance, a line each, as the page lists them: the runs fitted and any still to do,
+ * The fit at a glance, a line each, as the page lists them: the runs fitted, any still to do and any that failed,
  * then the fit statistics. One the fit cannot give is left out, and a missing predicted R² is explained.
  */
-export function fitStatistics(s, completed, pending = []) {
+export function fitStatistics(s, completed, pending = [], failed = []) {
   const known = (x) => x !== null && x !== undefined;
   const stats = [
     ["R²", s.r_squared],
@@ -1334,6 +1334,7 @@ export function fitStatistics(s, completed, pending = []) {
   return [
     `${completed} completed runs`,
     ...(pending.length ? [`Still to run: ${pending.join(", ")}`] : []),
+    ...(failed.length ? [`Failed: ${failed.join(", ")}`] : []),
     ...stats.filter(([, x]) => known(x)).map(([name, x]) => `${name} = ${fmt(x)}`),
     ...predicted,
     `Residual degrees of freedom = ${s.df_residual}`,
@@ -1421,6 +1422,11 @@ const FINDINGS = {
   also: (f) => `Also real: ${f.factors.map(alsoWords).join(", ")}.`,
   none: (_, { label }) => `No factor's effect on ${label} stands out from the noise.`,
   no_sign: (f) => `No sign of an effect in these runs: ${f.names.join(", ")}.`,
+  // The "?" of the table's Verdict column says how each verdict reads the interval, so a finding names the terms only.
+  verdict(f, { units }) {
+    const more = f.verdict === "cannot_tell" ? ` More runs would settle ${f.names.length === 1 ? "it" : "them"}.` : "";
+    return `${VERDICT_WORDS[f.verdict]}, against the ${amountIn(figures(f.worth), units)} change worth finding: ${f.names.join(", ")}.${more}`;
+  },
   tangled: (f) =>
     `${listNames(f.factors)} moved together with other factors in these runs, so the runs cannot judge ` +
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
@@ -1450,11 +1456,20 @@ export const findingWords = (findings, response) =>
 /**
  * The numbers behind a finding, as the table of coefficients has them: for each term it is about, its coefficient
  * with the 95% interval and the p-value when the fit could test it. ``fmt`` and ``pval`` write them as the table does.
+ * A verdict judges an effect in the response's units, so its numbers are the effect and its interval, as the
+ * coefficients' Effects view draws them.
  */
 export function findingNumbers(finding, coefficients, fmt, pval) {
-  return (finding.terms ?? [])
-    .map((term) => coefficients.find((c) => c.term === term))
-    .filter(Boolean)
+  const found = (finding.terms ?? []).map((term) => coefficients.find((c) => c.term === term)).filter(Boolean);
+  if (finding.kind === "verdict") {
+    return found
+      .map((c) => {
+        const span = termSpan(c.term);
+        return `${c.label}: effect ${fmt(span * c.coefficient)} (${confidencePercent()} interval ${fmt(span * c.ci_low)} to ${fmt(span * c.ci_high)})`;
+      })
+      .join("; ");
+  }
+  return found
     .map((c) => {
       const tested = c.std_error !== null && c.std_error !== undefined;
       const interval = tested ? ` (${confidencePercent()} interval ${fmt(c.ci_low)} to ${fmt(c.ci_high)})` : "";
@@ -1655,6 +1670,55 @@ export const CHARTS = {
     caption: "The model's prediction at each combination of the low and high settings of three factors: drag to turn it.",
   },
 };
+
+/**
+ * What a reader can do in Factorial, one to read while Python starts (app.js showFact), under the words "Did you
+ * know that in Factorial you can:". So each opens with a verb, and is short enough to take in at a glance: FACT_WORDS
+ * words at most, and FACT_CHARS characters, which is two rows on the narrowest phone in a wide font: the page keeps
+ * that room before it knows the fact (style.css #fact-text), so a longer one would move it. A stage a fact names is
+ * in square brackets, as in every sentence of the page (stageParts). About one
+ * in three is of the app itself (where a study is kept, how it leaves); the rest are of designed experiments. They
+ * are in the order a reader meets them, a visit each, the two kinds mixed.
+ */
+export const FACT_WORDS = 13;
+export const FACT_CHARS = 70;
+export const FACTS = [
+  "Design a mixture, a recipe whose parts must add up to one.",
+  "Say which settings cannot be run, and the design avoids them.",
+  "Keep your data on your device: Python runs in this tab.",
+  "See curvature while you screen, with a definitive screening design.",
+  "Practice on made-up results before you spend a real run.",
+  "Work with no network, after one visit.",
+  "Give each part of a mixture a minimum and a maximum limit.",
+  "Set a hard-to-change factor once per group of runs: a split-plot.",
+  "See Python code that gives the same numbers, at every step.",
+  "Choose the number of runs of a three-level OMARS screening design.",
+  "Follow better results beyond your ranges: [Next] lists runs toward them.",
+  "Come back later: every study is saved in this browser.",
+  "Find which of many factors matter, in few runs, with Plackett-Burman.",
+  "See, before any run, which effects your runs cannot separate.",
+  "Take a study away as a workbook, notebook, report or link.",
+  "Fit a D-, I- or A-optimal design to the runs you can afford.",
+  "Group runs into blocks, such as days or batches.",
+  "Send a whole study as a link that our server never sees.",
+  "Map a curved response with central composite or Box-Behnken designs.",
+  "Find settings that serve several responses best together, in [Learn].",
+  "Work on a study together, encrypted so the server cannot read it.",
+  "Explore a response of unknown shape with a space-filling design.",
+  "Use a category, such as a supplier, as a factor.",
+  "Start small, then add runs: each step says what you learn.",
+  "Run your own copy: Factorial is open source.",
+];
+
+/**
+ * The fact a visit shows: each of FACTS in turn, then the first again. ``seen`` is how many visits showed one in
+ * this browser, as the page keeps it; anything that is no such count (nothing kept yet, or a browser that keeps
+ * nothing) is none, and shows the first.
+ */
+export function factFor(seen) {
+  const count = Number(seen);
+  return FACTS[Number.isInteger(count) && count > 0 ? count % FACTS.length : 0];
+}
 
 /**
  * The walkthrough of the worked example, for a reader new to designed experiments: a note for each stage, in the
@@ -2275,6 +2339,20 @@ export function shareText(share) {
 export function levelLimit(factor, level, numeric, side, value) {
   const quoted = `'${String(level).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
   return `not (${factor} == ${quoted} and ${numeric} ${side === "least" ? "<" : ">"} ${value})`;
+}
+
+/**
+ * What the next step says of the runs that failed (bootstrap._failed_limit): which failed, and the straight limit that
+ * rules out their settings and keeps every run that gave a result, or why there is none.
+ */
+export function failedLimitWords(proposed) {
+  const { runs } = proposed;
+  const named = runs.length === 1 ? `Run ${runs[0]} failed` : `Runs ${listNames(runs.map(String))} failed`;
+  if (proposed.problem) return `${named}. ${proposed.problem}`;
+  return (
+    `${named}. The limit ${proposed.expression} rules out their settings and keeps every run that gave a result. ` +
+    `It rules out ${shareText(proposed.removed)} of your ranges.`
+  );
 }
 
 export function limitEffect(entry, probes) {

@@ -33,7 +33,7 @@ import pandas as pd
 from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from process_improve.experiments._analyses._shared import has_error_variance
+from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 
 #: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
 #: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001.
@@ -155,7 +155,7 @@ def run_mixture_anova(ols_result: RegressionResultsWrapper, components: list[str
         }
     )
     return {
-        "anova_table": rows,
+        "anova_table": with_percent_of_total(rows, ols_result),
         "anova_note": (
             "Mixture model: the linear blending terms are tested together (H0: all components blend "
             "equally), not each against zero. Non-linear blending terms are tested individually."

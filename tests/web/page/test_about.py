@@ -177,7 +177,7 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
         r'<li><strong>A report reaches Second opinion only when you press "(.+?)"\.</strong>(.+?)</li>', text
     )
     button, said = bullet[1], bullet[2]
-    form = " ".join(source("review/index.html").split())
+    form = " ".join(source("second-opinion/index.html").split())
     assert f'<button type="submit" class="primary" id="review-it">{button}</button>' in form
     assert "the file itself goes nowhere" in form
     assert "We keep a copy only if the box below is ticked." in form

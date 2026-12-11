@@ -104,6 +104,39 @@ Code the ``doe-reviewer`` skill does that for you:
 This route is tested with Claude Code. Other assistants that can run a command can follow the same
 instructions; they are not tested.
 
+Review a table of runs with no assistant
+----------------------------------------
+
+A table of runs needs no assistant. Fixed rules ask the tools the same questions of every table and
+write the review from the answers: whether the runs are balanced, what is aliased, whether the order
+of the runs follows a factor, whether the model fits, and which run is out of line. Nothing reads
+prose, so the checks that need a reader (is the design the one the document states, does each
+conclusion follow) are marked as not checked.
+
+.. code-block:: bash
+
+   python -m process_improve.review rules table.json review.json trace.jsonl [report.md]
+   python -m process_improve.review page review.json trace.jsonl report.html
+
+``table.json`` says what each column is: a ``factor``, a ``response``, the ``block``, or ``ignore``.
+
+.. code-block:: json
+
+   {
+     "title": "Seal strength",
+     "columns": [
+       {"name": "Temperature", "role": "factor", "units": "°C"},
+       {"name": "Day", "role": "block"},
+       {"name": "Strength", "role": "response"}
+     ],
+     "rows": [[140, 1, 16.3], [160, 1, 19.6], [140, 2, 16.5], [160, 2, 19.4]],
+     "in_run_order": true
+   }
+
+With a report as the fourth argument, each effect and coefficient it prints is compared with what the
+tools give. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
+table you paste.
+
 An assistant somewhere else
 ---------------------------
 

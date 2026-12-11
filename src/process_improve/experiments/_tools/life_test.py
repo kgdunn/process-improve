@@ -9,11 +9,17 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools.nonlinear_design import PriorInput
 from process_improve.tool_spec import clean, tool_spec
 
-#: The most stresses a plan takes, as many as the plan itself does. Of 40 random plans of four stresses made four at
-#: a time on four cores, the slowest took 1.3 s; of 100 more, 2.8 s.
+#: The most stresses a plan takes, as many as the plan itself does. Of 177 random plans of four stresses, the slowest
+#: took 2.6 s of one core, and the mean 0.9 s (#1554).
 MAX_TOOL_STRESSES = 4
+
+#: The most stresses a plan is chosen for when a planning value is a prior, which stands as 256 sets of planning
+#: values. With a prior on every value, a plan of one stress took at most 0.93 s over 846 inputs (1.2 s four at a
+#: time); one of two stresses took up to 17 s, and 24 to 26 s four at a time, past the safe mode's 10 s timeout.
+MAX_TOOL_PRIOR_STRESSES = 1
 
 #: The most units the fit takes from a tool call.
 MAX_TOOL_UNITS = 5000
@@ -56,14 +62,17 @@ class LifeTestPlanInput(BaseModel):
             "{'temperature': {'relationship': 'arrhenius', 'use': 50, 'low': 60, 'high': 120}}."
         ),
     )
-    planning_values: dict[str, FiniteFloat] = Field(
+    planning_values: dict[str, FiniteFloat | PriorInput] = Field(
         ...,
         description=(
             "What is expected of the units: 'life_at_use' (the time by which 63.2% fail at the use conditions for "
             "a Weibull life, 50% for a lognormal one, in the units of censoring_time), 'sigma' (the scale of the "
             "logarithm of life: 1 over the Weibull shape), and one entry per stress: the activation energy in eV "
             "for 'arrhenius', the power for 'inverse_power', the fall in the natural logarithm of life per unit "
-            "of stress for 'linear'."
+            "of stress for 'linear'. Each is a number, or a prior when it is not well known, such as "
+            "{'distribution': 'uniform', 'low': 0.5, 'high': 0.9}: a plan is then chosen, or evaluated, on average "
+            f"over the prior; one is chosen so for {MAX_TOOL_PRIOR_STRESSES} stress only. Give 'life_at_use' and "
+            "'sigma' a lognormal or uniform prior, as they are positive."
         ),
     )
     censoring_time: FiniteFloat = Field(
@@ -130,23 +139,33 @@ def accelerated_life_test_plan_tool(spec: LifeTestPlanInput) -> dict[str, Any]:
         from process_improve.experiments import accelerated_life_test_plan, evaluate_life_test_plan  # noqa: PLC0415
 
         stresses = {name: stress.model_dump(exclude_none=True) for name, stress in spec.stresses.items()}
+        planning_values = {
+            name: value if isinstance(value, float) else value.model_dump(exclude_none=True)
+            for name, value in spec.planning_values.items()
+        }
         if spec.plan is not None:
             if sum(row.get("n_units", 0) for row in spec.plan) > MAX_TOOL_PLAN_UNITS:
                 return {"error": f"The plan tests more than {MAX_TOOL_PLAN_UNITS} units, the most the tool takes."}
             found = evaluate_life_test_plan(
                 pd.DataFrame(spec.plan),
                 stresses,
-                spec.planning_values,
+                planning_values,
                 spec.censoring_time,
                 distribution=spec.distribution,
                 quantile=spec.quantile,
             )
         elif spec.n_units is None:
             return {"error": "Give n_units, the units to test, or a plan of your own to evaluate."}
+        elif len(stresses) > MAX_TOOL_PRIOR_STRESSES and any(isinstance(v, dict) for v in planning_values.values()):
+            return {
+                "error": f"With a prior, a plan is chosen here for {MAX_TOOL_PRIOR_STRESSES} stress only: for more "
+                "it takes too long. Give each planning value as a number, evaluate a plan of your own with `plan`, "
+                "or choose the plan in Python code."
+            }
         else:
             found = accelerated_life_test_plan(
                 stresses,
-                spec.planning_values,
+                planning_values,
                 n_units=spec.n_units,
                 censoring_time=spec.censoring_time,
                 distribution=spec.distribution,

@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import pytest
 
+from tests.web._browser import close
+
 #: Each page, its notice, and a control that does nothing without JavaScript and so is hidden.
 PAGES = {
     "": ("Factorial needs JavaScript", "#go-plan"),
     "catalog/": ("The catalog needs JavaScript", "#query"),
     "map/": ("The concept map needs JavaScript", "#box"),
     "mva/": ("The workbench needs JavaScript", "#open-example"),
-    "review/": ("The review needs JavaScript", "#examples"),
+    "second-opinion/": ("The review needs JavaScript", "#examples"),
 }
 
 
@@ -25,7 +27,7 @@ def no_script(chromium):
     """Return a browser context with JavaScript turned off."""
     context = chromium.new_context(java_script_enabled=False)
     yield context
-    context.close()
+    close(context)
 
 
 @pytest.mark.parametrize("where", PAGES)
@@ -45,7 +47,7 @@ def test_a_page_that_needs_javascript_says_what_to_do_without_it(no_script, site
 def test_the_review_page_still_says_how_to_run_the_reviewer_yourself(no_script, site):
     """What needs no script stays on show: how a report is sent in, and the commands to run on your own computer."""
     page = no_script.new_page()
-    page.goto(f"{site}review/")
+    page.goto(f"{site}second-opinion/")
     assert page.locator("#own-title").is_visible()
     page.click("#yourself summary")  # folded away, and opened by the browser itself
     assert page.locator("#yourself pre").first.inner_text() == "pip install process-improve"

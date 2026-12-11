@@ -293,11 +293,21 @@
     {
      "value": 0.70,
      "call": "T5",
+     "key": [
+      "residual_diagnostics",
+      "externally_studentized_residuals",
+      12
+     ],
      "data": "D1"
     },
     {
      "value": -9.6,
      "call": "T7",
+     "key": [
+      "residual_diagnostics",
+      "externally_studentized_residuals",
+      12
+     ],
      "data": null
     }
    ]
@@ -310,6 +320,10 @@
     {
      "value": 1,
      "call": "T4",
+     "key": [
+      "lack_of_fit",
+      "df_pure_error"
+     ],
      "data": "D1"
     }
    ]
@@ -322,11 +336,21 @@
     {
      "value": 0.126,
      "call": "T2",
+     "key": [
+      "column_correlation",
+      "matrix",
+      1,
+      2
+     ],
      "data": "D1"
     },
     {
      "value": 1.06,
      "call": "T8",
+     "key": [
+      "vif",
+      "Pressure"
+     ],
      "data": "D1"
     }
    ]
@@ -339,11 +363,19 @@
     {
      "value": 0.126,
      "call": "T2",
+     "key": [
+      "column_correlation",
+      "max_abs_r"
+     ],
      "data": "D1"
     },
     {
      "value": 1,
      "call": "T8",
+     "key": [
+      "degrees_of_freedom",
+      "lack_of_fit"
+     ],
      "data": "D1"
     }
    ]
@@ -356,16 +388,31 @@
     {
      "value": 0.000015,
      "call": "T5",
+     "key": [
+      "anova_table",
+      0,
+      "p_value"
+     ],
      "data": "D1"
     },
     {
      "value": -0.052,
      "call": "T5",
+     "key": [
+      "coefficients",
+      1,
+      "coefficient"
+     ],
      "data": "D1"
     },
     {
      "value": 0.58,
      "call": "T4",
+     "key": [
+      "anova_table",
+      0,
+      "p_value"
+     ],
      "data": "D1"
     }
    ]
@@ -378,6 +425,11 @@
     {
      "value": -0.14,
      "call": "T5",
+     "key": [
+      "residual_diagnostics",
+      "run_order",
+      "lag1_autocorrelation"
+     ],
      "data": "D1"
     }
    ]
@@ -390,21 +442,37 @@
     {
      "value": 9,
      "call": "T3",
+     "key": [
+      "model_summary",
+      "df_residual"
+     ],
      "data": "D1"
     },
     {
      "value": 0.0045,
      "call": "T6",
+     "key": [
+      "model_summary",
+      "mse_residual"
+     ],
      "data": "D1"
     },
     {
      "value": 0.00031,
      "call": "T5",
+     "key": [
+      "model_summary",
+      "mse_residual"
+     ],
      "data": "D1"
     },
     {
      "value": 1,
      "call": "T5",
+     "key": [
+      "lack_of_fit",
+      "df_pure_error"
+     ],
      "data": "D1"
     }
    ]
@@ -423,11 +491,19 @@
     {
      "value": 0.93,
      "call": "T8",
+     "key": [
+      "power",
+      "MouldTemp"
+     ],
      "data": "D1"
     },
     {
      "value": 0.010,
      "call": "T5",
+     "key": [
+      "effect_std_errors",
+      "Pressure"
+     ],
      "data": "D1"
     }
    ]
@@ -446,6 +522,10 @@
     {
      "value": 0.89,
      "call": "T5",
+     "key": [
+      "lack_of_fit",
+      "p_value"
+     ],
      "data": "D1"
     }
    ]
@@ -458,21 +538,41 @@
     {
      "value": 0.60,
      "call": "T6",
+     "key": [
+      "residual_diagnostics",
+      "run_order",
+      "lag1_autocorrelation"
+     ],
      "data": "D1"
     },
     {
      "value": 0.026,
      "call": "T6",
+     "key": [
+      "residual_diagnostics",
+      "shapiro_wilk",
+      "p_value"
+     ],
      "data": "D1"
     },
     {
      "value": 0.29,
      "call": "T5",
+     "key": [
+      "residual_diagnostics",
+      "shapiro_wilk",
+      "p_value"
+     ],
      "data": "D1"
     },
     {
      "value": 0.51,
      "call": "T5",
+     "key": [
+      "residual_diagnostics",
+      "breusch_pagan",
+      "p_value"
+     ],
      "data": "D1"
     }
    ]
@@ -485,21 +585,41 @@
     {
      "value": 3.9,
      "call": "T3",
+     "key": [
+      "residual_diagnostics",
+      "externally_studentized_residuals",
+      6
+     ],
      "data": "D1"
     },
     {
      "value": 18.0,
      "call": "T4",
+     "key": [
+      "residual_diagnostics",
+      "externally_studentized_residuals",
+      6
+     ],
      "data": "D1"
     },
     {
      "value": 1.1,
      "call": "T4",
+     "key": [
+      "residual_diagnostics",
+      "cooks_distance",
+      6
+     ],
      "data": "D1"
     },
     {
      "value": -3.2,
      "call": "T5",
+     "key": [
+      "residual_diagnostics",
+      "externally_studentized_residuals",
+      14
+     ],
      "data": "D1"
     }
    ]
@@ -530,6 +650,9 @@
    "recomputed": {
     "value": 1.56,
     "call": "T1",
+    "key": [
+     "mean"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -547,6 +670,9 @@
    "recomputed": {
     "value": 1.19,
     "call": "T1",
+    "key": [
+     "min"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -564,6 +690,10 @@
    "recomputed": {
     "value": 16,
     "call": "T4",
+    "key": [
+     "model_summary",
+     "n_obs"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -581,6 +711,10 @@
    "recomputed": {
     "value": 9,
     "call": "T3",
+    "key": [
+     "model_summary",
+     "df_residual"
+    ],
     "data": "D1"
    },
    "status": "reproduced",

@@ -83,6 +83,7 @@ from scipy.spatial.distance import cdist, pdist
 from scipy.special import erf, logsumexp
 from scipy.stats import qmc
 
+from process_improve._linalg import one_blas_thread
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import is_count_rule
 from process_improve.experiments.designs_utils import categorical_codes
@@ -152,6 +153,7 @@ def _maximin_lhs(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     sq = ((design[:, None, :] - design[None, :, :]) ** 2).sum(axis=2)
     np.fill_diagonal(sq, np.inf)
     terms = sq**-half_p  # each pair's fraction of phi_p ** p; zero on the diagonal
+    total = anchor = terms.sum()  # kept up to date: summing the n-by-n terms at every attempt made the search O(n^3)
     others = np.ones(n, dtype=bool)
     failures = 0
     for _ in range(_MAX_SWAPS_PER_CELL * n * k):
@@ -163,12 +165,15 @@ def _maximin_lhs(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
         others[[i, j]] = False
         new_i, new_j = sq[i, others] + change[others], sq[j, others] - change[others]
         delta = np.sum(new_i**-half_p) + np.sum(new_j**-half_p) - terms[i, others].sum() - terms[j, others].sum()
-        if delta < -1e-12 * terms.sum():
+        if delta < -1e-12 * total:
             design[[i, j], column] = design[[j, i], column]
             sq[i, others], sq[j, others] = new_i, new_j
             sq[others, i], sq[others, j] = new_i, new_j
             terms[i, others], terms[j, others] = new_i**-half_p, new_j**-half_p
             terms[others, i], terms[others, j] = terms[i, others], terms[j, others]
+            total += 2 * delta  # each pair is in terms twice
+            if total < anchor / 2:  # the updates' error is relative to the total they began from: sum again
+                total = anchor = terms.sum()
             failures = 0
         else:
             failures += 1
@@ -366,12 +371,9 @@ def _minimize_within(
         value, gradient = criterion(flat, *args)
         return value / scale, gradient / scale
 
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
-
     # One BLAS thread: SLSQP's small dense steps were 25 times slower with the pool's threads contending.
     # A limit undefined or infinite at a bound warns at each step; it is treated in _limits_on_runs.
-    with threadpool_limits(limits=1, user_api="blas"), np.errstate(all="ignore"):
+    with one_blas_thread(), np.errstate(all="ignore"):
         result = minimize(scaled, start.ravel(), jac=True, options=options, **keywords)
         return _kept_inside(region, keywords, result.x, start)
 
@@ -450,12 +452,9 @@ def _maximin_in_region(
     keywords = _search_keywords(region, pool[rows])
     if keywords is None:
         return pool[rows]
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
-
     # One BLAS thread, as for the other searches: on these small matrices the pool's threads contend with
     # the optimiser, and the search was 10 to 40 times slower with them. The runs are the same either way.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         return _maximin_search(region, keywords, pool[rows], fixed, rng)
 
 
@@ -839,8 +838,6 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
 
     greedy = _RunsInASample(pool, theta, n)
     greedy.put_in(0, pool[rng.integers(len(pool))])
@@ -850,7 +847,7 @@ def _maximum_entropy(region: DesignRegion, n: int, rng: np.random.Generator, the
     starts = [greedy.runs, *(pool[rng.choice(len(pool), size=n, replace=False)] for _ in range(n_random))]
     # One BLAS thread: its pool and the optimiser's contend on these small matrices, and the search
     # was 12 times slower with them at 120 runs in 12 factors. The design is the same either way.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         best = max(
             (_entropy_exchanges(runs, pool, theta, region) for runs in starts),
             key=lambda runs: _entropy_log_det(runs, theta),
@@ -1027,8 +1024,6 @@ def _least_imse(n: int, k: int, rng: np.random.Generator, theta: np.ndarray) -> 
         When the criterion cannot rank designs at this ``theta``
         (:func:`_refuse_unrankable`).
     """
-    # Imported here: the browser app loads this module to make its designs, before threadpoolctl is installed.
-    from threadpoolctl import threadpool_limits  # noqa: PLC0415
 
     def least_eigenvalue(runs: np.ndarray) -> float:
         return float(np.linalg.eigvalsh(_gaussian_correlation(runs, runs, theta))[0])
@@ -1037,7 +1032,7 @@ def _least_imse(n: int, k: int, rng: np.random.Generator, theta: np.ndarray) -> 
     starts = [2.0 * qmc.LatinHypercube(d=k, rng=rng).random(n) - 1.0 for _ in range(n_starts)]
     # One thread: these matrices are small, and numpy's threads and the search's get in each other's way
     # (5 times slower for 120 runs in 12 factors).
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         found = [_imse_search(start, theta, 1e-9) for start in starts]
         computable = [runs for runs in found if least_eigenvalue(runs) >= _IMSE_LEAST_EIGENVALUE] or found
         best = min(computable, key=lambda runs: _imse_and_gradient(runs.ravel(), n, k, theta)[0])

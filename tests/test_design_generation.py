@@ -1140,6 +1140,66 @@ class TestTaguchiArrayAndColumns:
         assert result.metadata["columns"] == [0, 1, 2, 3, 4, 5, 6, 0]
 
     @pytest.mark.parametrize(
+        ("n_three", "columns"),
+        [(2, None), (3, [0, 1, 4, 5]), (4, [0, 1, 4, 5, 0]), (5, None)],
+    )
+    def test_a_two_level_factor_in_a_six_level_column_takes_the_least_aliased_columns(
+        self, n_three: int, columns: list[int] | None
+    ) -> None:
+        """L18: the six-level column split into its digits, and the least aliased columns of that view (#1594).
+
+        The least is over either two-level digit of the six-level column (``l % 2`` or ``l // 3``), each with every
+        choice of the three-level columns and the column's three-level digit, ``l % 3``.
+        """
+        result = generate_design(self._mixed({2: 1, 3: n_three}), design_type="taguchi", orthogonal_array="L18")
+        stored = orthogonal_array("L18(6^1 3^6)")
+        three = np.column_stack([stored[:, 0] % 3, stored[:, 1:]])
+        least = min(
+            _word_length_pattern(np.column_stack([two, three[:, list(c)]]))
+            for two in (stored[:, 0] % 2, stored[:, 0] // 3)
+            for c in itertools.combinations(range(7), n_three)
+        )
+        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float))
+        assert chosen == least
+        in_order = np.column_stack([stored[:, 0] % 2, stored[:, 1 : n_three + 1]])
+        assert chosen <= _word_length_pattern(in_order)
+        if n_three == 3:  # in order, a main effect is aliased with an interaction more than three times as much
+            assert (chosen, _word_length_pattern(in_order)[0]) == ((0.5, 1.5), 1.833333333)
+        assert columns is None or result.metadata["columns"] == columns
+
+    @pytest.mark.parametrize(("counts", "a3_in_order"), [({4: 2, 2: 4}, 7.0), ({4: 1, 2: 7}, 9.0)])
+    def test_two_level_factors_take_the_least_aliased_digits_of_four_level_columns(
+        self, counts: dict[int, int], a3_in_order: float
+    ) -> None:
+        """L16(4^5): each 4-level column is also two 2-level digits, and the factors take the least aliased (#1594).
+
+        In order, the 2-level factors took both digits of the first columns the 4-level factors left.
+        """
+        result = generate_design(self._mixed(counts), design_type="taguchi", orthogonal_array="L16(4^5)")
+        stored = orthogonal_array("L16(4^5)")
+        least = min(
+            _word_length_pattern(np.column_stack([stored[:, list(whole)], *two]))
+            for whole in itertools.combinations(range(5), counts[4])
+            for two in itertools.combinations(
+                [digit for c in range(5) if c not in whole for digit in (stored[:, c] % 2, stored[:, c] // 2)],
+                counts[2],
+            )
+        )
+        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float))
+        assert chosen == least
+        assert chosen[0] < a3_in_order
+
+    def test_a_search_too_large_to_try_every_set_keeps_the_columns_given(self) -> None:
+        """Eight 4-level and six 2-level factors in L64(4^21): too many sets to try, so the columns stay in order."""
+        result = generate_design(self._mixed({4: 8, 2: 6}), design_type="taguchi", orthogonal_array="L64")
+        assert result.metadata["columns"] == list(range(14))
+
+    def test_columns_with_nothing_aliased_are_kept_without_a_search(self) -> None:
+        """Two 2-level factors in L16(4^5) alias nothing in the columns given, so no search replaces them."""
+        result = generate_design(self._mixed({2: 2}), design_type="taguchi", orthogonal_array="L16(4^5)")
+        assert result.metadata["columns"] == [0, 1]
+
+    @pytest.mark.parametrize(
         ("design_type", "array", "message"),
         [
             ("taguchi", "L7", r"Unknown orthogonal_array='L7'; give one of L4\(2\^3\), .* such as 'L8'"),

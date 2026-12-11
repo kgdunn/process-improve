@@ -245,6 +245,7 @@ import {
   boxCoxSentence,
   boxWithin,
   bySignificance,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -326,6 +327,7 @@ import {
   spacePoints,
   splitResults,
   stageParts,
+  factFor,
   spreadSentences,
   standouts,
   STANDOUT_TIE,
@@ -377,6 +379,7 @@ import {
   studySettings,
   timeAgo,
   unpackCampaign,
+  HANDED,
 } from "./campaign.js";
 import { fileStem, readStudyFile, runsDigest, studyFile } from "./study-file.js";
 import { LOCKER_KEY, LockerError, mergeLocker, newSecret, openStudy, readLocker, removeLocker, resultsOf, lockerOf, sealStudy, secretOf, writeLocker } from "./locker.js";
@@ -400,7 +403,7 @@ import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
 import { closeOnBackdrop } from "./dialogs.js";
-import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
+import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
 import { installImport, openedWords } from "./import.js";
 import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
@@ -503,6 +506,10 @@ const python = pythonLine({
   make: () => new Worker("worker.js", { type: "module" }),
   onStatus(status, state) {
     if (pythonFailure) return;
+    if (!pythonReady) {
+      startNote = state === "busy" ? status : "";
+      startTold ||= state === "busy";
+    }
     setStatus(status, state);
     pythonSaid = statusTicket;
   },
@@ -599,13 +606,16 @@ let pythonSaid = 0;
  * something failed). The line hangs under the study's bar, over room the page leaves for it, so
  * nothing moves as it comes and goes. A success fades after five seconds; an error comes back at
  * once, and a busy spell once it has lasted long enough to be worth showing, so a quick analysis
- * does not flash a line.
+ * does not flash a line. Only while Python starts does the line have a fact under it (showFact), the two then
+ * part of the page: the first line after the start, and any line that stays, takes the fact's place.
  */
 function setStatus(text, state = "ok") {
   statusTicket += 1;
   const box = $("#status");
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
+  const stays = state === "error" || state === "todo"; // until something else is said
+  if (pythonReady || stays) endFact();
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;
@@ -616,9 +626,9 @@ function setStatus(text, state = "ok") {
     show();
     statusTimer = setTimeout(() => {
       box.classList.add("fading");
-      statusTimer = setTimeout(() => (box.hidden = true), STATUS_FADE);
+      statusTimer = setTimeout(hideStatus, STATUS_FADE);
     }, STATUS_SHOWN);
-  } else if (state === "error" || state === "todo" || !box.hidden) {
+  } else if (stays || !box.hidden) {
     show();
   } else {
     statusTimer = setTimeout(show, STATUS_WAIT);
@@ -631,8 +641,63 @@ function clearStatus() {
   clearTimeout(statusTimer);
   const box = $("#status");
   box.querySelector(".status__text").textContent = "";
-  box.hidden = true;
   box.dataset.state = "ok";
+  hideStatus();
+}
+
+/**
+ * The status line goes. While Python is still starting, the line says how far the start has got again, so the
+ * fact under it never leaves and comes back. Once Python has started, the fact goes with the line, for good.
+ */
+function hideStatus() {
+  if (startNote && !pythonReady && !pythonFailure) {
+    setStatus(startNote, "busy");
+    return;
+  }
+  $("#status").hidden = true;
+  if (pythonReady) endFact();
+}
+
+/** How many visits showed a fact in this browser: the next visit shows the one after (logic.js factFor). */
+const FACT_KEY = "factorial-facts";
+/** Whether the worker has said how far the start has got: a start it says nothing of was over at once. */
+let startTold = false;
+/** What the worker last said of the start, while Python is still starting: "" before it says so, and after. */
+let startNote = "";
+
+/**
+ * Write the fact a reader has under the status line while Python starts: what they can do in Factorial, the next
+ * of logic.js FACTS at each visit. The page has its heading and its room from the first paint (index.html), so
+ * nothing moves as it comes. A browser that keeps nothing shows the first.
+ */
+function showFact() {
+  let seen = null;
+  try {
+    seen = localStorage.getItem(FACT_KEY);
+    localStorage.setItem(FACT_KEY, String((Number(seen) || 0) + 1));
+  } catch {
+    /* storage refused: the first fact */
+  }
+  say($("#fact-text"), factFor(seen));
+}
+
+/** The fact goes, and its room goes back to the page, which moves up. */
+function endFact() {
+  const fact = $("#fact");
+  // A stage's link pressed in the fact has the keyboard: the bar's button of the stage now shown takes it.
+  if (fact.contains(document.activeElement)) $('#studybar [role="tab"][aria-selected="true"]').focus();
+  fact.hidden = true;
+}
+
+/**
+ * Python has started. The fact stays while the status line says so, five seconds, so that a start which ends as
+ * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus), or as
+ * the next line comes (setStatus): an analysis that begins at once has its charts where they will stay. It goes
+ * at once where no line shows, and after a start the worker said nothing of: that one was over as it began, and
+ * left nothing to wait for.
+ */
+function startedFact() {
+  if (!startTold || $("#status").hidden) endFact();
 }
 
 /**
@@ -730,7 +795,7 @@ const state = {
   curve: { fit: null, problem: null, target: null }, // the curves' fit from api_functional, why there is none, a target
   scenarios: [], // the settings the reader kept from the what-if panel, each {name, settings}: the study's what_if
   next: null, // the next step, {design, key, offers, notes, recommendation, waiting}: what api_next_runs returned for it
-  suggested: null, // the runs a model of every run suggested, {design, n, result}: what api_suggest_runs returned
+  suggested: null, // the runs a model of every run suggested, {design, n, windows, result}: what api_suggest_runs returned
   widened: false, // the study was started with its ranges widened, nothing having stood out in the study before
   settings: {}, // the study's own settings, as the study keeps them (campaign.js studySettings): its color map
   buildsOn: [], // the study this one was started from, as the study keeps it (its builds_on): the round before
@@ -1196,7 +1261,8 @@ function responseChanged() {
     const after = studyResponses();
     const changed = (keys, which = after) => which.some((r) => keys.some((key) => before[r.name]?.[key] !== r[key]));
     if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
-    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target"])) scheduleAnalysis(); // the best settings and the balance follow the goals
+    // The best settings and the balance follow the goals, and each effect's verdict the change worth finding.
+    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change"])) scheduleAnalysis();
     scheduleSave();
   }
   scheduleCandidates();
@@ -4230,6 +4296,21 @@ function downloadCsv() {
   download(new Blob([text], { type: "text/csv" }), `${state.design.spec.design_type}-${runCount()}-runs.csv`);
 }
 
+/**
+ * Leave the run sheet, with the results it has, where Second opinion (second-opinion/) finds it, as its link is followed:
+ * that page opens in a new tab and reviews the runs by fixed rules, on this device. In a browser that keeps nothing
+ * for a page the link still opens, and the reader pastes the runs there.
+ */
+function handRuns() {
+  if (!state.design) return;
+  const title = state.campaign?.title ?? titleOf(state.design.spec);
+  try {
+    localStorage.setItem(HANDED, JSON.stringify({ title, text: runSheetCsv(state.design, state.results) }));
+  } catch {
+    /* storage refused: nothing is handed over */
+  }
+}
+
 /** Hand the reader a file, as a download. */
 function download(blob, name) {
   const anchor = document.createElement("a");
@@ -5724,7 +5805,8 @@ function comparisonNotes(r) {
 function fitLines(r) {
   const aside = new Set(asideRuns().map(runOrderOf));
   const pending = r.pending_runs.filter((run) => !aside.has(run));
-  if (!several()) return fitStatistics(r.summary, r.n_completed, pending);
+  const failed = r.failed_runs ?? [];
+  if (!several()) return fitStatistics(r.summary, r.n_completed, pending, failed);
   const names = resultNames();
   const confirming = new Set(apartRows(state.design));
   const complete = completeRuns(state.results, names).filter((ok, i) => ok && !confirming.has(i)).length;
@@ -5732,7 +5814,7 @@ function fitLines(r) {
   const runs = partialRuns(state.results, names)
     .filter((i) => !confirming.has(i))
     .map((i) => state.design.rows[i][order] ?? i + 1);
-  const lines = fitStatistics(r.summary, complete, pending);
+  const lines = fitStatistics(r.summary, complete, pending, failed);
   if (runs.length) lines.splice(1, 0, partialSentence(runs, wordsOf(state.shown).label, r.n_completed));
   return lines;
 }
@@ -7781,7 +7863,9 @@ const mapHome = $("#what-if-map").parentElement;
 
 /** The room the floating map has: the window, under the study's bar, which it never covers. */
 function mapRoom() {
-  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom));
+  // The fact a start has under the status line is in the bar for a while only: the room is the one the map keeps.
+  const fact = $("#fact").getClientRects().length ? $(".studybar__under").offsetHeight : 0;
+  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - fact));
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
@@ -8809,6 +8893,7 @@ function windowTyped(e) {
   scheduleSave(); // the windows go with the study
   scheduleWindow();
   drawGoals(); // the window is the goal its response is judged against
+  if (state.suggested) renderNext(); // the runs suggested held the windows as they were
 }
 
 /** Judge the windows again a moment from now: an end was typed, or the what-if panel's settings moved. */
@@ -8827,6 +8912,7 @@ function windowCleared() {
   scheduleSave();
   findWindow();
   drawGoals();
+  if (state.suggested) renderNext(); // the runs suggested held the windows as they were
 }
 
 /** Judge the windows typed (bootstrap.specification), and show what they give; with none typed, nothing. */
@@ -8948,6 +9034,7 @@ const nextOf = (result) => ({
   notes: result.notes ?? [],
   recommendation: result.recommendation ?? null,
   waiting: result.waiting ?? null,
+  failedLimit: result.failed_limit ?? null,
 });
 
 /**
@@ -8962,7 +9049,8 @@ function renderNext() {
   const best = state.best?.settings && !isMixture(design?.spec.design_type) ? state.best : null;
   const move = !called && Boolean(best) && movesOn(best);
   const rows = pathRows(design ?? { columns: [], rows: [] }).length;
-  const shown = called || next.waiting || move || next.offers.length || next.notes.length || rows || (design && suggestable(design));
+  const shown =
+    called || next.waiting || move || next.failedLimit || next.offers.length || next.notes.length || rows || (design && suggestable(design));
   $("#next").hidden = !design || !state.analysis || !shown;
   $("#to-next").hidden = $("#next").hidden;
   $("#next-empty").hidden = !$("#next").hidden;
@@ -8972,9 +9060,47 @@ function renderNext() {
     ...(called ? calledFor(called) : next.waiting ? [said("hint", next.waiting)] : []),
     ...pathPart(called?.path ?? null, called?.path_stopped),
     ...(move ? movedStudy(best) : []),
+    ...failedLimitPart(next.failedLimit),
     ...(next.offers.length || next.notes.length ? addedRuns(next, Boolean(called)) : []),
     ...suggestedPart(design),
   );
+}
+
+/**
+ * The limit the runs that failed suggest (bootstrap._failed_limit), with a button that adds it to the study's limits: the
+ * run sheet keeps its runs, and the runs added from then on keep to the limit.
+ */
+function failedLimitPart(proposed) {
+  if (!proposed) return [];
+  const part = el("div", "next__part next__failed", "");
+  part.append(el("h4", "", "A limit from the runs that failed"), said(proposed.problem ? "hint todo" : "hint", failedLimitWords(proposed)));
+  if (!proposed.problem) {
+    const add = el("button", "button", "Add this limit");
+    add.type = "button";
+    add.id = "add-failed-limit";
+    add.onclick = () => addFailedLimit(proposed);
+    part.append(add);
+  }
+  return [part];
+}
+
+/**
+ * Add the limit proposed to the study on the page: to its run sheet's specification and to the limits in Plan. Only the
+ * new limit is added, so a note edited in Plan since stays as it is. A plan that has not changed since the run sheet
+ * was made stays in step with it; one that has changed stays marked as changed.
+ */
+async function addFailedLimit(proposed) {
+  const added = proposed.constraints.at(-1);
+  const stale = planIsStale();
+  const stored = state.design.spec.constraints ?? [];
+  state.design = { ...state.design, spec: { ...state.design.spec, constraints: [...stored, added] } };
+  const { type: _, ...typed } = added;
+  setLimits([...currentLimits(), typed]);
+  if (!stale) state.planKey = planKey();
+  renderStudyBar();
+  scheduleSave();
+  await analyseRuns();
+  setStatus("The limit is added to your limits in [Plan]. The runs added from here keep to it.");
 }
 
 /** The most runs a model of every run is asked for at once (bootstrap.MAX_SUGGESTED), and the choices offered. */
@@ -8986,6 +9112,15 @@ function suggestable(design) {
   const aimed = goal === "maximize" || goal === "minimize" || (goal === "target" && Number.isFinite(target));
   return aimed && !isMixture(design.spec.design_type) && !design.spec.factors.some(isCategorical);
 }
+
+/** What runs from a model of every run are asked with: the analysis's request, and the windows typed in [Learn] while it shows them. */
+const suggestedAsk = () => ({ ...analysisRequest(), windows: $("#window").hidden ? {} : sentWindows() });
+
+/** What the runs suggested were found for: the results, the response and the windows. Another, and they are not shown. */
+const suggestedKey = (ask) => JSON.stringify([ask.responses, ask.more_responses, ask.response, ask.windows]);
+
+/** A chance as the page writes it: never "0%" or "100%" of a chance that is not. */
+const chanceWords = (chance) => (chance > 0 && chance < 0.005 ? "less than 1%" : wholeShare(chance));
 
 /**
  * Runs from a model of every run (bootstrap.suggest_runs): a Gaussian process of every run with a result, and the
@@ -9015,41 +9150,53 @@ function suggestedPart(design) {
     const n = Number(count.value);
     setStatus("Fitting a model of every run...", "busy");
     const asking = statusTicket;
-    const reply = await call("api_suggest_runs", { ...analysisRequest(), n_runs: n });
+    const ask = suggestedAsk(); // the other responses are held inside the windows typed in [Learn]
+    const reply = await call("api_suggest_runs", { ...ask, n_runs: n });
     if (dropped(state.design !== design, asking)) return;
     if (!reply.ok) {
       setStatus(reply.error, "error");
       return;
     }
-    state.suggested = { design, n, result: reply.result };
+    state.suggested = { design, n, key: suggestedKey(ask), windows: ask.windows, result: reply.result };
     setStatus("Runs suggested: see [Next].");
     renderNext();
   };
   const actions = el("p", "actions", "");
   actions.append(label, " ", ask);
   part.append(actions);
-  const found = state.suggested?.design === design ? state.suggested.result : null;
+  const shown = state.suggested?.design === design && state.suggested.key === suggestedKey(suggestedAsk());
+  const found = shown ? state.suggested.result : null;
   if (!found) return [part];
   const factors = design.spec.factors;
   const info = design.spec.response_info ?? {};
+  const held = found.held ?? [];
   const rows = found.runs.map((run, i) => [
     i + 1,
     ...factors.map((f) => stepSetting(f, run.settings[f.name])),
     withUnit(Number(run.predicted.toPrecision(4)), info.units ?? ""),
+    ...(held.length ? [chanceWords(run.within_windows)] : []),
     run.why,
   ]);
   const add = el("button", "button", found.runs.length === 1 ? "Add this run" : `Add these ${found.runs.length} runs`);
   add.type = "button";
   add.id = "add-suggested";
-  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n });
+  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n, windows: state.suggested.windows });
   const go = el("p", "actions", "");
   go.append(add);
   part.append(
-    table(["Run", ...factors.map((f) => f.name), "The model predicts", "Why here"], rows),
+    table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows, by the models"] : []), "Why here"], rows),
+    ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
+    ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
     go,
   );
   return [part];
+}
+
+/** What holding the other responses inside their windows does to where the runs go, and what the chance shown is of. */
+function windowsHeldWords(held) {
+  const labels = listNames(held.map((name) => wordsOf(name).label));
+  return `Where a run goes weighs the chance that the models put ${labels} inside the windows typed in [Learn], shown for each run. That is a chance for the models' means: a single run scatters around them, so it is inside the windows less surely.`;
 }
 
 let roundsTicket = 0;
@@ -10958,9 +11105,11 @@ function builtTable(columns, rows) {
  *   right, so the three read in the order of their size. The ends are dimmed and the estimate is bold.
  * - The file is the table as it is shown, its rows in the order the reader left them in, with each number in full:
  *   the page shows four figures, and a reader who works on with the numbers wants what was computed.
+ * - With the smallest change worth finding, each effect's verdict against it (bootstrap._verdict) has a column.
  */
 function coefficientsTable(coefficients, { ratio, vif, simulated }) {
   const listed = bySignificance(coefficients);
+  const verdict = coefficients.some((c) => c.verdict);
   const end = (c, which) => (c.std_error === null ? "" : fmt(c[which]));
   const columns = [
     ["Term", (c) => c.label, (c) => c.label],
@@ -10969,6 +11118,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
     [`${confidencePercent()} high`, (c) => end(c, "ci_high"), (c) => c.ci_high],
     ["Std. error", (c) => fmt(c.std_error), (c) => c.std_error],
     ["p-value", (c) => pval(c.p_value), (c) => c.p_value],
+    ...(verdict ? [["Verdict", (c) => VERDICT_WORDS[c.verdict] ?? "", (c) => VERDICT_WORDS[c.verdict] ?? null]] : []),
     ...(ratio ? [["Low to high", (c) => (c.ratio === undefined || c.ratio === null ? "" : `×${fmt(c.ratio)}`), (c) => c.ratio]] : []),
     ...(vif ? [["VIF", (c) => fmt(c.vif), (c) => c.vif]] : []),
     ...(simulated ? [["True value", (c) => fmt(c.true_value), (c) => c.true_value]] : []),
@@ -10985,6 +11135,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
       [`${confidencePercent()} high`]: "interval",
       "Std. error": "std-error",
       "p-value": "p-value",
+      Verdict: "verdict",
       VIF: "vif",
       "True value": "true-value",
     },
@@ -11628,6 +11779,7 @@ $("#window-what-if").addEventListener("click", windowToWhatIf);
 $("#remove-confirmation").onclick = removeConfirmationRuns;
 $("#download").onclick = downloadWorkbook;
 $("#csv").onclick = downloadCsv;
+$("#second-opinion").addEventListener("click", handRuns);
 $("#curve-use").onclick = useCurves;
 $("#curve-target-find").onclick = findTarget;
 $("#curve-clear").onclick = () => setCurve(null, null);
@@ -11836,6 +11988,7 @@ start().then(() => {
   if (requestAsked) feedback.open("interface", requestAsked);
 });
 loadFields();
+showFact();
 
 call("api_catalogue").then((reply) => {
   if (!reply.ok) {
@@ -11846,6 +11999,7 @@ call("api_catalogue").then((reply) => {
   state.version = catalogue.version ?? null;
   state.runtime = catalogue.runtime ?? null;
   pythonReady = true;
+  startedFact();
   for (const id of ["#upload", "#simulate"]) $(id).disabled = false;
   refreshDesign();
   scheduleCandidates();

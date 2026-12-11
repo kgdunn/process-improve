@@ -58,6 +58,7 @@ import {
   defaultResolution,
   escape,
   factorType,
+  failedLimitWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -171,6 +172,10 @@ import {
   screeningSentence,
   screensOnly,
   stageParts,
+  FACTS,
+  FACT_CHARS,
+  FACT_WORDS,
+  factFor,
   tradeOffBeyond,
   MAX_OPTIMAL_TERMS,
   SLOW_SEARCH,
@@ -545,9 +550,20 @@ describe("words and numbers", () => {
       "Residual degrees of freedom = 5",
     ]);
     assert.equal(fitStatistics(all, 13, [14, 15])[1], "Still to run: 14, 15");
+    assert.deepEqual(fitStatistics(all, 12, [14], [3, 9]).slice(1, 3), ["Still to run: 14", "Failed: 3, 9"]);
     assert.match(fitStatistics({ ...all, r_squared_pred: null }, 15)[3], /^Predicted R² cannot be computed/);
     const saturated = fitStatistics({ r_squared: 1, df_residual: 0 }, 4);
     assert.deepEqual([saturated[1], saturated.at(-1)], ["R² = 1.000", "Residual degrees of freedom = 0"]);
+  });
+
+  test("the runs that failed, and the limit they suggest or why there is none", () => {
+    const proposed = { runs: [4, 5], expression: "A + B <= 1", removed: 0.125, constraints: [] };
+    assert.equal(
+      failedLimitWords(proposed),
+      "Runs 4 and 5 failed. The limit A + B <= 1 rules out their settings and keeps every run that gave a result. " +
+        "It rules out 12% of your ranges.",
+    );
+    assert.equal(failedLimitWords({ runs: [7], problem: "No straight limit." }), "Run 7 failed. No straight limit.");
   });
 
   test("text placed in HTML is escaped", () => {
@@ -621,6 +637,11 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "worth", than: "same", worth: 2 }), "That is the same as the 2 you said is worth finding.");
     assert.equal(say({ kind: "none" }), "No factor's effect on y stands out from the noise.");
     assert.equal(say({ kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] }), "No sign of an effect in these runs: D, T·E, E².");
+    const verdict = (kind, names, worth = 2) => say({ kind: "verdict", verdict: kind, worth, names }, { label: "Yield", units: "%" });
+    assert.equal(verdict("matters", ["T", "P"]), "Matters, against the 2 % change worth finding: T, P.");
+    assert.equal(verdict("too_small", ["T²"], 0.25), "Too small to matter, against the 0.25 % change worth finding: T².");
+    assert.equal(verdict("cannot_tell", ["T·P"]), "Cannot tell yet, against the 2 % change worth finding: T·P. More runs would settle it.");
+    assert.match(verdict("cannot_tell", ["T·P", "F²"]), /: T·P, F². More runs would settle them\.$/);
     assert.equal(say({ kind: "tangled", factors: ["T", "P"] }), "T and P moved together with other factors in these runs, so the runs cannot judge any of them alone.");
     assert.equal(say({ kind: "tangled", factors: ["T"] }), "T moved together with other factors in these runs, so the runs cannot judge it alone.");
     assert.equal(say({ kind: "fit", explained: 0.9961, unseen: null }), "The model explains more than 99% of the variation in y.");
@@ -646,6 +667,12 @@ describe("words and numbers", () => {
     assert.equal(numbers([]), "", "a finding about the whole fit has none");
     assert.equal(numbers(["of-another-fit"]), "");
     assert.equal(findingNumbers({ kind: "of-an-earlier-page" }, coefficients, String, pval), "");
+    // A verdict reads the effect in the response's units, as the Effects view draws it: a square's is its coefficient.
+    const effects = [...coefficients, { term: "I(T ** 2)", label: "T²", coefficient: -0.5, std_error: 0.2, ci_low: -1, ci_high: 0, p_value: 0.04 }];
+    assert.equal(
+      findingNumbers({ kind: "verdict", terms: ["T", "I(T ** 2)"] }, effects, (v) => v.toFixed(2), pval),
+      "T: effect 7.90 (95% interval 5.22 to 10.58); T²: effect -0.50 (95% interval -1.00 to 0.00)",
+    );
   });
 
   test("one of the other real factors is said as the finding that lists them says it", () => {
@@ -2237,5 +2264,38 @@ describe('"Why this step?", on a study of the reader\'s own', () => {
   test("the first note says why the runs are planned, as the walkthrough's does", () => {
     assert.match(WHY.plan.why, /one factor at a time takes more runs/);
     assert.match(TOUR[0].why, /one at a time takes more runs/);
+  });
+});
+
+describe("a fact to read while Python starts", () => {
+  test("is one short sentence that opens with what the reader can do", () => {
+    assert.equal(FACTS.length, 25);
+    assert.equal(new Set(FACTS).size, FACTS.length, "none is there twice");
+    for (const fact of FACTS) {
+      const words = fact.split(/\s+/);
+      assert.ok(words.length <= FACT_WORDS, `${words.length} words, more than a glance takes in: ${fact}`);
+      const shown = fact.replace(/[[\]]/g, "").length;
+      assert.ok(shown <= FACT_CHARS, `${shown} characters, more than the room the page keeps: ${fact}`);
+      assert.match(fact, /^[A-Z][a-z]+,? .*[a-z\]]\.$/, `a verb first, and a period last: ${fact}`);
+      assert.doesNotMatch(fact, /\u2014|\bshares?\b|\bthe Python\b/, fact);
+    }
+  });
+
+  test("names a stage in brackets, so the page gives it its dot and makes it the way there", () => {
+    const stages = (fact) => stageParts(fact).flatMap((part) => (typeof part === "string" ? [] : [part.name]));
+    assert.deepEqual(FACTS.flatMap(stages), ["Next", "Learn"]);
+    // Learn and Next are stages wherever a fact says them; Design and Run are also what a reader does.
+    for (const fact of FACTS) assert.doesNotMatch(fact.replaceAll(/\[\w+\]/g, ""), /\b(Learn|Next)\b/, fact);
+  });
+
+  test("is the next one at each visit, and the first again after the last", () => {
+    for (const none of [null, undefined, "", "0", 0, "abc", -1, 1.5, NaN]) assert.equal(factFor(none), FACTS[0], String(none));
+    assert.equal(factFor("1"), FACTS[1], "as the browser keeps the count: in text");
+    assert.equal(factFor(24), FACTS[24]);
+    assert.equal(factFor(25), FACTS[0]);
+    assert.deepEqual(
+      Array.from({ length: 50 }, (_, seen) => factFor(seen)),
+      [...FACTS, ...FACTS],
+    );
   });
 });

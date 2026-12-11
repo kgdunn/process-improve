@@ -119,7 +119,7 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     said = " ".join(PAGE.split())
     assert "**One page sends a document to a language model, when its user asks.**" in said
     assert "Nothing else on the site calls an AI service." in said
-    form = " ".join(source("web/review/index.html").split())
+    form = " ".join(source("web/second-opinion/index.html").split())
     assert 'id="review-it">Review my report</button>' in form
     assert 'on "Review my report" the text goes through the site\'s server to Anthropic' in said
     assert "We keep a copy only if the box below is ticked." in form

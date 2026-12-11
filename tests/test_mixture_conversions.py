@@ -5,6 +5,8 @@ from __future__ import annotations
 import doctest
 import importlib
 import itertools
+import math
+import time
 import warnings
 from fractions import Fraction
 
@@ -53,10 +55,74 @@ def test_a_chain_of_ratios_goes_there_and_back() -> None:
     pd.testing.assert_frame_equal(proportions_to_ratios(blends, definition), ratios)
 
 
+CAKES = {"r1": ("x1", ["x2", "x3", "x4", "x5"]), "r2": ("x2", ["x3", "x4", "x5"]), "r3": ("x3", ["x4", "x5"])}
+CAKES["r4"] = ("x4", "x5")
+
+
+def test_ratios_of_sums_give_the_blend_that_the_nested_ratios_fix() -> None:
+    """Box and Draper (2007), Eq. 18.2.7: each ratio divides one ingredient by the sum of those after it."""
+    ratios = pd.DataFrame({"r1": [0.013, 0.010], "r2": [0.084, 0.075], "r3": [0.429, 0.399], "r4": [1.262, 1.077]})
+    blends = ratios_to_proportions(ratios, CAKES)
+    np.testing.assert_allclose(blends.iloc[0], [0.012833, 0.076496, 0.273392, 0.355546, 0.281732], atol=5e-7)
+    # Kissell and Marshall's run at the levels 2, 2, 2, 2, whose batter Box and Draper print to within 0.0001.
+    np.testing.assert_allclose(blends.iloc[1], [0.0099, 0.0691, 0.2626, 0.3414, 0.3170], atol=1e-4)
+    pd.testing.assert_frame_equal(proportions_to_ratios(blends, CAKES), ratios)
+
+
+def test_components_named_by_numbers_convert() -> None:
+    """A DataFrame's columns are often integers: a side that is not a list is one component, whatever its name."""
+    blends = ratios_to_proportions(pd.DataFrame({"r1": [2.0]}), {"r1": (0, 1)})
+    np.testing.assert_allclose(blends[[0, 1]].to_numpy(), [[2 / 3, 1 / 3]])
+    with pytest.raises(ValueError, match="divides by '1 \\+ 2'"):
+        proportions_to_ratios(pd.DataFrame({0: [1.0], 1: [0.0], 2: [0.0]}), {"r1": (0, [1, 2]), "r2": (1, 2)})
+
+
+def test_a_component_that_is_only_part_of_a_sum_can_be_zero() -> None:
+    """x1 = r1 (x2 + x3) and x2 = r2 x1 leave x3 = 0 when r1 r2 = 1."""
+    definition = {"r1": ("x1", ["x2", "x3"]), "r2": ("x2", "x1")}
+    blends = ratios_to_proportions(pd.DataFrame({"r1": [2.0], "r2": [0.5]}), definition)
+    np.testing.assert_allclose(blends.to_numpy(), [[2 / 3, 1 / 3, 0.0]], atol=1e-15)
+    assert (blends.to_numpy() >= 0).all()
+    assert ratios_to_proportions(pd.DataFrame({"r1": [], "r2": []}), definition).shape == (0, 3)
+
+
+@pytest.mark.parametrize(
+    ("definition", "ratios", "match"),
+    [
+        (
+            {"r1": ("x1", ["x2", "x3"]), "r2": ("x2", ["x1", "x3"])},
+            [10.0, 10.0],
+            r"No blend has the ratios of rows \[0\]",
+        ),
+        ({"r1": ("x1", ["x2", "x3"]), "r2": (["x2", "x3"], "x1")}, [2.0, 0.5], "say the same thing"),
+        # Two ratios of x1 to x2 that disagree solve to x1 = x2 = 0, where neither holds.
+        (
+            {"r1": ("x1", "x2"), "r2": (["x1", "x2", "x3"], "x4"), "r3": ("x1", "x2")},
+            [2.0, 1.0, 3.0],
+            "contradict each other",
+        ),
+        # x4 = 1e-24 and x5 = 1e-12 are rounding error in a solve of proportions near 1, and lose the ratio r4.
+        (CAKES, [1e-12, 1e-12, 1e12, 1e-12], "too far from 1"),
+        # x2 and x3 are only ever summed: every split of their sum has these ratios, and solve gave one of them.
+        *(
+            ({"r1": ("x1", ["x2", "x3"]), "r2": ("x4", "x1"), "r3": ("x4", ["x2", "x3"])}, [r1, 1.7, 1.87], "only ever")
+            for r1 in (1.1, 1.5, 3.0)
+        ),
+    ],
+)
+def test_ratios_of_sums_that_give_no_blend_are_refused(definition: dict, ratios: list[float], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        ratios_to_proportions(pd.DataFrame([ratios], columns=list(definition)), definition)
+
+
 @pytest.mark.parametrize(
     ("definition", "match"),
     [
         ({}, "must map each ratio's name"),
+        ({"r1": ("x1", []), "r2": ("x1", "x2")}, "two different components"),
+        ({"r1": ("x1", ["x1", "x2"])}, "two different components"),
+        ({"r1": ("x1", ["x2", ["x3"]])}, "two different components"),
+        ({"r1": ("x1", {"x2"})}, "two different components"),
         ({"r1": ("x1", "x1")}, "two different components"),
         ({"r1": ("x1", "x2", "x3")}, "two different components"),
         ({"r1": ("x1", "x2"), "r2": ("x3", "x4")}, "4 components need 3 ratios"),
@@ -122,6 +188,104 @@ def test_the_lattice_projects_onto_the_printed_lattices_of_amounts(drop: list[st
         degree = round(3 * amount)
         found = blends.loc[runs.index].drop_duplicates().sort_values(kept).to_numpy()
         np.testing.assert_allclose(found, lattice(len(kept), degree).sort_values(kept).to_numpy())
+
+
+# Box and Draper (2007), Section 18.4 and Table 18.11: dropping r of the components of the {q, m} lattice
+# leaves the lattice {q - r, m - k} at A = (m - k) / m, run C(r + k - 1, k) times.
+@pytest.mark.parametrize(
+    ("n_components", "degree", "n_dropped"),
+    [(4, 3, 1), (4, 3, 2), (5, 3, 1), (5, 3, 2), (5, 3, 3), (5, 4, 1), (5, 4, 2), (5, 4, 3)],
+)
+def test_each_amount_holds_the_printed_lattice_and_its_copies(n_components: int, degree: int, n_dropped: int) -> None:
+    drop = [f"x{n_components - i}" for i in range(n_dropped)]
+    found = project_mixture(lattice(n_components, degree), drop=drop)["lattices"]
+    expected = [(n_components - n_dropped, degree - k, math.comb(n_dropped + k - 1, k)) for k in range(degree + 1)]
+    assert [tuple(row) for row in found.itertuples(index=False)] == expected
+    np.testing.assert_allclose(found.index, [(degree - k) / degree for k in range(degree + 1)])
+
+
+def test_the_projected_simplex_centroid_holds_a_lattice_only_at_its_vertices_and_origin() -> None:
+    """Box and Draper (2007), Table 18.12: the four-component centroid without x4, at five amounts."""
+    centroid = pd.DataFrame(
+        [
+            np.isin(range(4), blend) / len(blend)
+            for size in range(1, 5)
+            for blend in itertools.combinations(range(4), size)
+        ],
+        columns=["x1", "x2", "x3", "x4"],
+    )
+    found = project_mixture(centroid, drop=["x4"])["lattices"]
+    assert list(found.index) == pytest.approx([1, 3 / 4, 2 / 3, 1 / 2, 0])
+    # The vertices, at A = 1/2, are the {3, 1} lattice; A = 1 adds the midpoints and centroid to them.
+    assert found["degree"].tolist() == [pd.NA, pd.NA, pd.NA, 1, 0]
+    assert found["copies"].tolist() == [pd.NA, pd.NA, pd.NA, 1, 1]
+    assert (found["n_components"] == 3).all()
+
+
+def test_blends_printed_to_three_decimals_are_on_their_lattice() -> None:
+    """1/3 printed as 0.333: each blend's proportions are within 0.005 of its lattice's."""
+    design = lattice(4, 3).round(3)
+    expected = project_mixture(lattice(4, 3), drop=["x3", "x4"])["lattices"].reset_index(drop=True)
+    found = project_mixture(design, drop=["x3", "x4"])["lattices"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(found, expected)
+
+
+def test_a_kept_amount_within_the_tolerance_of_zero_is_the_point_with_no_amount() -> None:
+    """Kept amounts of 0 and 0.005 are both within 1% of the total of zero: two copies of {2, 0}."""
+    design = pd.DataFrame({"a": [1.0, 0.0, 0.0, 0.005], "b": [0.0, 1.0, 0.0, 0.0], "c": [0.0, 0.0, 1.0, 0.995]})
+    found = project_mixture(design, drop=["c"])["lattices"]
+    assert [tuple(row) for row in found.itertuples(index=False)] == [(2, 1, 1), (2, 0, 2)]
+
+
+def test_an_amount_with_runs_on_both_sides_of_the_tolerance_of_zero_is_not_a_lattice() -> None:
+    """Kept amounts of 0.012 and 0.004 are one amount, but only the second is within 1% of the total of zero."""
+    design = pd.DataFrame({"a": [1.0, 0.0, 0.012, 0.004], "b": [0.0, 1.0, 0.0, 0.0], "c": [0.0, 0.0, 0.988, 0.996]})
+    found = project_mixture(design, drop=["c"])["lattices"]
+    assert found["degree"].tolist() == [1, pd.NA]
+
+
+def test_integer_percentages_and_noise_for_zero_keep_their_lattices() -> None:
+    """Whole percentages put 34/33/33 for thirds; a solver's output has 1e-8 for zero. Both pass the sum's check."""
+    expected = project_mixture(lattice(4, 3), drop=["x3", "x4"])["lattices"].reset_index(drop=True)
+    rounded = (100 * lattice(4, 3).to_numpy()).round()
+    rounded[np.arange(len(rounded)), rounded.argmax(axis=1)] += 100 - rounded.sum(axis=1)  # 34/33/33 for thirds
+    percent = pd.DataFrame(rounded, columns=lattice(4, 3).columns)
+    noisy = lattice(4, 3).where(lattice(4, 3) > 0, 5e-8)
+    noisy = noisy.div(noisy.sum(axis=1), axis=0)
+    for design, total in ((percent, 100), (noisy, 1)):
+        found = project_mixture(design, drop=["x3", "x4"], total=total)["lattices"].reset_index(drop=True)
+        pd.testing.assert_frame_equal(found, expected)
+
+
+def test_blends_run_unequally_often_are_not_a_lattice() -> None:
+    """Three runs of one vertex and one of the other fill {2, 1}, but not in equal copies."""
+    design = pd.DataFrame({"a": [1.0, 1.0, 1.0, 0.0], "b": [0.0, 0.0, 0.0, 1.0], "c": 0.0})
+    assert project_mixture(design, drop=["c"])["lattices"]["degree"].tolist() == [pd.NA]
+
+
+def test_blends_spread_too_finely_for_the_tolerance_are_not_a_lattice() -> None:
+    """151 two-component blends, none a vertex: the lattice of degree 150 is finer than the tolerance can tell."""
+    x = (np.arange(151) + 0.5) / 151
+    found = project_mixture(pd.DataFrame({"a": x, "b": 1 - x, "c": 0.0}), drop=["c"])["lattices"]
+    assert found["degree"].tolist() == [pd.NA]
+
+
+def test_many_runs_at_one_amount_are_labelled_quickly() -> None:
+    """The degrees tried stop where the tolerance can no longer tell the lattice's points apart."""
+    blends = np.random.default_rng(1).dirichlet([1, 1], size=20_000)
+    design = pd.DataFrame({"a": blends[:, 0], "b": blends[:, 1], "c": 0.0})
+    started = time.perf_counter()
+    found = project_mixture(design, drop=["c"])["lattices"]
+    assert time.perf_counter() - started < 2
+    assert found["degree"].tolist() == [pd.NA]
+
+
+def test_one_kept_component_has_its_runs_as_copies_and_no_degree() -> None:
+    """A lattice of one component is the same one blend at every degree, as Box and Draper's {1, m} is."""
+    found = project_mixture(lattice(4, 3), drop=["x2", "x3", "x4"])["lattices"]
+    assert found["degree"].tolist() == [pd.NA, pd.NA, pd.NA, 0]
+    assert found["copies"].tolist() == [1, 3, 6, 10]
+    assert (found["n_components"] == 1).all()
 
 
 def test_a_projection_in_percentages() -> None:

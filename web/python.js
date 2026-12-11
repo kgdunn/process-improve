@@ -143,6 +143,9 @@ function factorList(factors, threeLevels = false, name = "factors", mixture = fa
 /** The factors a design sets once for a group of runs, a whole plot; null for a design with none. */
 const wholePlots = (spec) => (spec?.options?.hard_to_change?.length ? spec.options.hard_to_change : null);
 
+/** The coefficients the page shows and judges: with whole plots, the split-plot fit's (splitPlotLines), as the page's. */
+const shownCoefficients = (spec) => (wholePlots(spec) ? 'split_plot["coefficients"]' : 'analysis["coefficients"]');
+
 /**
  * A design's options as generate_design takes them, and whether its numeric factors are at three levels. The page's
  * budget is the runs of one copy of the design, and the library's counts every run, an OMARS design's center run
@@ -635,7 +638,7 @@ const OWN_FIGURES = {
     "",
     `# The figure "${title}": each term's estimate with its ${confidencePercent()} interval, from the analysis above. A fit that`,
     "# uses every run has no interval. Sorted by size, the estimates are the page's Pareto plot.",
-    'terms = [c for c in analysis["coefficients"] if c["term"] != "Intercept"]',
+    `terms = [c for c in ${shownCoefficients(spec)} if c["term"] != "Intercept"]`,
     'reach = lambda c, end: 0 if c.get(end) is None else abs(c[end] - c["coefficient"])  # none: no interval',
     "figure = go.Figure(",
     "    go.Scatter(",
@@ -658,6 +661,7 @@ const OWN_FIGURES = {
   // The coefficients' third view: the effects in the response's units, as charts.js effectsFigure draws them, with
   // the band of the smallest change worth finding (``about.change``) when the reader gave one.
   effects: (title, spec, { change = null } = {}) => [
+    ...(change ? ["import math"] : []),
     "import re",
     "",
     "import plotly.graph_objects as go",
@@ -666,7 +670,7 @@ const OWN_FIGURES = {
     "# the factors' ranges. A factor from its low end to its high end is two coded units, so its effect is twice",
     "# its coefficient; a square moves the response by its coefficient from the center to an end.",
     'span = lambda c: 1 if re.fullmatch(r"I\\(.+ \\*\\* 2\\)", c["term"]) else 2',
-    'terms = [c for c in analysis["coefficients"] if c["term"] != "Intercept"]',
+    `terms = [c for c in ${shownCoefficients(spec)} if c["term"] != "Intercept"]`,
     'terms = sorted(terms, key=lambda c: -abs(span(c) * c["coefficient"]))',
     'reach = lambda c: 0 if c.get("ci_high") is None else span(c) * (c["ci_high"] - c["coefficient"])  # none: no interval',
     "figure = go.Figure(",
@@ -682,6 +686,17 @@ const OWN_FIGURES = {
       ? [
           "# A change smaller than the one you said is worth finding lies inside the band.",
           `figure.add_vrect(x0=${-change}, x1=${change}, fillcolor="gray", opacity=0.18, line_dash="dot", line_width=1)`,
+          "# Each effect's verdict against that change, read from its interval: wholly past it, wholly within it, or",
+          "# holding changes on both sides of it. An effect is judged when its factors each have one effect (not a block,",
+          "# nor a factor of three levels or more) and the fit leaves it an interval.",
+          `judged = set(${repr(spec.factors.filter((f) => !isSeveral(f)).map((f) => f.name))})`,
+          'named = lambda c: set(re.sub(r"^I\\((.+) \\*\\* 2\\)$", r"\\1", c["term"]).split(":"))  # a square names its factor',
+          "verdicts = {}",
+          'for c in (c for c in terms if named(c) <= judged and c.get("ci_low") is not None and math.isfinite(c["ci_low"])):',
+          '    low, high = span(c) * c["ci_low"], span(c) * c["ci_high"]',
+          `    beyond, within = low >= ${change} or high <= ${-change}, ${-change} < low and high < ${change}`,
+          '    verdicts[c["term"]] = "Matters" if beyond else "Too small to matter" if within else "Cannot tell yet"',
+          "print(verdicts)",
         ]
       : []),
     'figure.update_yaxes(autorange="reversed")  # the largest at the top',
@@ -696,7 +711,7 @@ const OWN_FIGURES = {
     "",
     `# The figure "${title}", as a Pareto plot: each term's size as a bar, the largest at the top, orange for a`,
     "# positive coefficient and blue for a negative one.",
-    'terms = sorted((c for c in analysis["coefficients"] if c["term"] != "Intercept"), key=lambda c: -abs(c["coefficient"]))',
+    `terms = sorted((c for c in ${shownCoefficients(spec)} if c["term"] != "Intercept"), key=lambda c: -abs(c["coefficient"]))`,
     "figure = go.Figure(",
     "    go.Bar(",
     '        x=[abs(c["coefficient"]) for c in terms],',
@@ -796,10 +811,7 @@ const OWN_FIGURES = {
           ]
         : ["fraction = 1"]),
       `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
-      "steps = 40",
-      "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-      `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
-      "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
+      ...latticeCode(names),
       ...(held ? ["grid = grid.assign(**held)"] : []),
       ...(set
         ? [
@@ -1053,6 +1065,31 @@ export function sensitivityCode(names, spec, model, complete = true) {
 }
 
 /**
+ * The Python code of the grid of blends a triangle is drawn over, as ``bootstrap._lattice`` makes it: 40 steps a side
+ * from the lower proportions, each blend less than a step past an upper proportion moved onto it (#1531). It needs
+ * ``fraction``, ``low`` and ``high``, and leaves ``grid``, a frame of the blends with a column per component.
+ */
+function latticeCode(names) {
+  return [
+    "steps = 40",
+    "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
+    "grid = low + (fraction - low.sum()) * lattice",
+    "one_step = (fraction - low.sum()) / steps",
+    "# A blend less than a step past an upper proportion is moved onto it. The excess goes to the others with room,",
+    "# in proportion to how far each is above its lower proportion (evenly when none is).",
+    "grid = grid[(grid - high < max(one_step, 2e-9) - 1e-9).all(axis=1)]",
+    "for _ in range(3):",
+    "    room = grid < high - 1e-9",
+    "    grid = np.minimum(grid, high)",
+    "    above = room * (grid - low)",
+    "    weight = np.where(above.sum(axis=1, keepdims=True) > 1e-9, above, room)",
+    "    grid = grid + weight * ((fraction - grid.sum(axis=1)) / np.maximum(weight.sum(axis=1), 1e-9))[:, None]",
+    "grid = grid[(grid <= high + 1e-9).all(axis=1) & np.isclose(grid.sum(axis=1), fraction)]",
+    `grid = pd.DataFrame(grid.round(9), columns=${repr(names)})`,
+  ];
+}
+
+/**
  * The overlay of the responses' acceptable blends over the triangle of three components (#1242), after the balance's
  * code (balanceCode), which leaves each response's ``models`` entry and ``goals`` entry and the ``balanced`` blend:
  * each response's Scheffé model over the grid of blends the page draws, 40 steps a side, and where it is acceptable,
@@ -1078,10 +1115,7 @@ function blendOverlayCode(overlay, spec) {
       ? [`held = ${repr(held)}  # the other components, held at the balanced blend`, "fraction = 1 - sum(held.values())  # what the held components leave to the three on the triangle"]
       : ["fraction = 1"]),
     `low, high = np.array(${repr(bound("low"))}), np.array(${repr(bound("high"))})`,
-    "steps = 40",
-    "lattice = np.array([(i, j, steps - i - j) for i in range(steps + 1) for j in range(steps + 1 - i)]) / steps",
-    `grid = pd.DataFrame(low + (fraction - low.sum()) * lattice, columns=${repr(names)})`,
-    "grid = grid[(grid <= high + 1e-9).all(axis=1)]",
+    ...latticeCode(names),
     ...(held ? ["grid = grid.assign(**held)"] : []),
     "acceptable = pd.Series(True, index=grid.index)  # where every response is acceptable",
     "figure = go.Figure()",

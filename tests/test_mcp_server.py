@@ -22,11 +22,13 @@ import asyncio
 import contextlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from http import HTTPStatus
@@ -286,6 +288,60 @@ def test_over_http_a_request_without_the_key_is_refused() -> None:
             status, answer = _asked(url, "tools/list", headers=carried)
             assert status == HTTPStatus.OK, carried
             assert len(answer["result"]["tools"]) == len(get_tool_specs())
+
+
+@pytest.mark.integration
+def test_a_large_request_without_the_key_is_answered_401_not_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server reads a refused request's body before it answers, or closing the connection would reset it.
+
+    A reset reaches the caller in place of the 401: on Windows even for a small request, on Linux most often
+    from a request of a few megabytes, as these are.
+    """
+    monkeypatch.setattr(mcp_server, "_REFUSED_BODY_LIMIT", 8 * 2**20)  # under 4 MiB the reset is too rare to test
+    with _served(_KEY) as url:
+        for _ in range(3):
+            status, answer = _asked(url, "tools/list", {"pad": "x" * 5_000_000})
+            assert (status, answer) == (HTTPStatus.UNAUTHORIZED, {"www-authenticate": "Bearer"})
+
+
+@pytest.mark.integration
+def test_a_caller_that_waits_for_100_continue_is_refused_before_it_sends_its_body() -> None:
+    """Reading the body would answer ``100 Continue``, and the caller would send all of it to be refused."""
+    with _served(_KEY) as url:
+        address = urllib.parse.urlsplit(url)
+        with socket.create_connection((address.hostname, address.port), timeout=10) as caller:
+            caller.sendall(
+                b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                b"Content-Length: 2000000\r\nExpect: 100-continue\r\n\r\n"
+            )
+            head = caller.recv(4096).lower()
+    assert head.startswith(b"http/1.1 401")
+    assert b"connection: close" in head, "the body it holds back is not read: the connection ends with the answer"
+
+
+@pytest.mark.parametrize(
+    ("messages", "read"),
+    [
+        ([{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.request", "body": b"c"}], 2),
+        ([{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.disconnect"}], 2),
+        ([{"type": "http.request", "body": b"x" * 9, "more_body": True}] * 5, 2),
+        ([{"type": "http.request", "body": b"x" * 10, "more_body": True}, {"type": "http.request", "body": b""}], 2),
+    ],
+    ids=["to the end of the body", "until the caller leaves", "no further than the limit", "a body of the limit"],
+)
+def test_a_refused_body_is_read_to_its_end_or_to_the_limit(
+    monkeypatch: pytest.MonkeyPatch, messages: list[dict], read: int
+) -> None:
+    monkeypatch.setattr(mcp_server, "_REFUSED_BODY_LIMIT", 10)
+    given = iter(messages)
+    asked: list[dict] = []
+
+    async def receive() -> dict:
+        asked.append(next(given))
+        return asked[-1]
+
+    asyncio.run(mcp_server._discarded({"headers": []}, receive))
+    assert len(asked) == read
 
 
 @pytest.fixture

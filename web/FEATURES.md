@@ -247,8 +247,9 @@ Also:
     if the study has any, and no blocks. Learn fits the spread from whole plot to whole plot and from run
     to run (REML) for the coefficients' errors and p-values. In place of the ANOVA table and
     the lack-of-fit test, which have one error, a table tests each term against its own
-    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts, the best settings and the predictions
-    come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
+    coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
+    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -304,7 +305,14 @@ Also:
     own. The app remembers whether you left it open.
 - **A run that failed.** Tick "This run failed" on the card. The run stays on the run sheet,
   marked, with no result. The fit goes without it, and the next step does not wait for it.
-  - *Details:* The count of runs goes without it too. Untick it to make the run again.
+  Learn names it apart from the runs still to make, and proposes a limit on the settings that
+  rules out the runs that failed and keeps every run that gave a result. "Add this limit" adds
+  it to your limits in Plan, with a note of the runs that failed. The runs Learn then adds keep
+  to it.
+  - *Details:* The count of runs goes without it too. Untick it to make the run again. The
+    limit is a straight line in the numeric factors. Where none separates the two groups (a
+    run that failed lies between runs that did not), Learn says so, and you type a limit in
+    Plan. The limit goes on the run sheet too, so the plan does not show as out of date.
 - **A run that left the plan.** Press a setting on the run sheet and type the setting the run
   was really made at. The model is fitted on it, and the sheet says which runs left the plan.
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level
@@ -440,6 +448,19 @@ Also:
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
     reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
     interval and its p-value under it. The report holds the pictures too.
+- **Each effect against the change worth finding.** With the smallest change worth finding in
+  the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
+  findings name the effects that have each, and the table of the coefficients has a column for
+  it.
+  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+    factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
+    small to matter when all of it is within the change, and Cannot tell yet when it holds
+    changes on both sides of it, which more runs would settle. "Show the numbers" puts each
+    effect and its interval under the verdict. The coefficients' Effects view says each verdict
+    where the pointer rests on a bar, and its Python code computes them. A fit that uses every
+    run has no interval and so no verdict; nor has a fit on a transform's scale, a mixture, a
+    block, or a factor of three levels or more. Without a smallest change worth finding,
+    Learn is as it was.
 - **Choose how much the model holds.** As designed, the factors on their own, the factors
   and how pairs of them act together, or curves as well.
   - *Details:* As designed, main effects, main effects and two-factor interactions, or the
@@ -834,6 +855,10 @@ Also:
     targets and the specification limits typed in Learn, so they come back with the workbook.
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
+- **Get a second opinion.** A link beside the run sheet's downloads opens
+  [Second opinion](second-opinion/) in a new tab with the study's runs and the results they have.
+  - *Details:* Fixed rules review the runs there, on your device: no language model, and
+    nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
   analysis.
   - *Details:* An .ipynb file: "Python notebook", the third button of Report, at Learn's foot.
@@ -919,7 +944,12 @@ Also:
     is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
     make before any result is read; another adds them to the run sheet as runs of the study.
     The limits on the settings are kept. When the model expects less than 1% more, it says
-    to confirm the best settings instead.
+    to confirm the best settings instead. A window typed in Learn for another response steers
+    the runs toward it: each response held has a model of its own, the gain at a run is weighted
+    by the chance that every model's mean is inside its window there, and each run shows that
+    chance. While by the models no run so far is inside the windows, the first run goes where
+    they are likeliest to be met. A window of one value, or a response whose results are all
+    the same, is refused, and new results or windows take the runs shown away.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.
@@ -962,7 +992,8 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own.
+    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
+    line while Python starts, which has something to read under it (below).
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -982,6 +1013,19 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **Something to read while Python starts.** Under the line that says how far the start has
+  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
+  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
+  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
+  the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
+    the line says Python is ready, and goes with it, about six seconds later: the page then
+    moves up by the fact's height. The first line after that one takes the fact's place sooner,
+    as does a line that stays, such as an error: an analysis that begins at once draws its
+    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
+    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+    screen reader says the line each time it changes, and does not say the fact again with it.
+    The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's
@@ -1035,12 +1079,12 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 80 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 81 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
-  - *Details:* 63 of the 80 terms have the link, and so do a design's name in the list of
+  - *Details:* 64 of the 81 terms have the link, and so do a design's name in the list of
     designs, the words over that list, Spare runs and Power, and each measure of "Compare them
     in detail" the map has a term for, all but the runs and whether a design fits the model. It opens in a tab of its own,
     so the study stays as it is. A finger, a mouse and the keyboard each reach it. Without a
@@ -1224,7 +1268,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 23 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1252,7 +1296,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 23 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
@@ -1334,13 +1378,39 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a report of a designed experiment: its
-  design, its power, every number it prints and each conclusion. Send in a report of your own,
-  open one of three stored examples, or run the reviewer skill on your own computer. The
-  reviewer is a skill of process-improve that a language model runs, and the page says so.
-  - *Details:* The page opens on the form that sends in a report of your own: a Word document,
+- **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
+  design, its power, every number it prints and each conclusion. Send in a report of your
+  own, open one of three stored examples, or run the reviewer skill on your own computer. A
+  report is read by the reviewer, a skill of process-improve that a language model runs, and
+  the page says so. A table of runs is reviewed by fixed rules on your device, with no
+  language model, no email address and no cost: for now its form is on the page only when
+  "Get a second opinion", beside a study's run sheet in Factorial, opens the page. Its
+  address was `/review/` until 11 December 2026, and a link to that address still opens it.
+  - *Details:* The page opens on one form, "Your report", and asks for nothing else. The form
+    for a table of runs, "Your runs", is off the page for now: it is on show only when
+    Factorial opens the page for a study's runs. There a line over the two forms says to use
+    one of them: you do not need both. Each form begins with which of the two it is: "Either:
+    stays on your device" over "Your runs", and "Or: sent to a language model" over "Your
+    report". In "Your runs", paste the table of an experiment's runs from a
+    spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
+    into a study, and guesses what each column is: a factor, a result, the block, or not used.
+    You correct the guesses, and say whether the rows are in the order the runs were made.
+    Fixed rules then ask the tools the same questions of every table: balance, aliasing,
+    degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
+    of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    Each calculation is a row of the table that says why it is made. A report on the same runs
+    is optional: each effect and coefficient it prints, in a table or a sentence, is compared
+    with what the tools compute. The review says that fixed rules wrote it, leaves the checks
+    that need a reader marked as not checked, and is checked and drawn as any other, with the
+    Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
+    review ends, the page asks the site for one small file, so that the site can count the
+    review: the request holds nothing of the table.
+    "Get a second opinion", beside a study's run sheet in Factorial, opens the page with that
+    study's runs already read.
+    "Your report" is the form that sends in a report of your own: a Word document,
     a PDF, an Excel workbook or plain text. Your browser takes the text out of the file and shows
-    it to you, a report written in Markdown with its headings, lists and tables drawn; only that
+    it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
+    document, a PDF page by page, a workbook sheet by sheet. Only that
     text is sent, after a code mailed to your email address confirms the
     address. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
@@ -1352,21 +1422,36 @@ What a careful reader, or an organization, asks before using a tool.
     while a review runs, where the browser can. A phone or a tablet that shows another app
     freezes the page and closes its connection: the review goes on meanwhile, and when you come
     back the page asks for its answer at once, as often as you leave, and reports no failure. A
+    connection can also end with no sign of it: the answer is ready on the server and never
+    comes. The page hears that the answer is ready, and asks for it again within a few seconds.
+    "Stop", beside the time waited, ends a review while it runs: the calculation that
+    runs is ended, the language model is asked nothing more, and the page says "You stopped the
+    review", in plain ink, since nothing failed. A review you stopped is given back as any that
+    ended with no review. A review that was finished at the moment you stopped it is drawn all the
+    same. A
     page that is loaded again, or that a phone put
     away and brought back, carries on with its review: the tab keeps the report's text and the
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
-    review stops when it keeps failing. The review is drawn when it passes its
-    check, with its verdict, a button that opens the runs in Factorial, the Python code that
-    reproduces every number, and the record of the calls to keep. An address has one review a
+    review stops when it keeps failing. A tool that draws a chart installs what it draws with
+    the first time it is called, and the status line says so. A review that its check refuses is
+    corrected part by part, not written again whole, and the status line names the part. The
+    review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
+    reproduces every number, and the record of the calls to keep. A document with no designed
+    experiment in it, a production schedule for one, gets a short review headed "No designed
+    experiment to review": no tool is run, and the table of calculations says so. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer skill, and the page names what is kept so that you can ask for it to be
-    deleted. At the top of the page, "What the reviewer skill has done so far" gives four numbers: the
+    deleted. An address that has had its review of the day is told so when it asks for its code, under the
+    address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were
+    made in the past week: the reviews that passed their check in the seven days before today. It appears
+    from the first review on. Opened, it gives "What the reviewer skill has done so far" in four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
-    milliseconds, and how many of the reports' numbers the tools recomputed. Under the form, three charts of the calculations follow, each
+    milliseconds, and how many of the reports' numbers the tools recomputed. A week with no review heads the
+    box with that title instead. Under the form, three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
     tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
@@ -1379,19 +1464,31 @@ What a careful reader, or an organization, asks before using a tool.
     the time it started, how long it took in milliseconds, and how it ended. Rows known from the
     start wait in grey and turn to black, or to white in the dark mode, as each runs. A review
     whose numbers do not match what the calculations gave is not drawn, and the page says why.
+    Feedback is in the page's top line, as in the app, and the review ends with a ninth section,
+    "Tell us what you think of this review", whose button opens Feedback on the topic "A result".
+    A report sent from here names the build and which review is on show (an example by its name,
+    or "your report"), and holds no word of a report. Its screenshot, which you see before
+    you press Send and can leave out, shows the page with the report's review. The Python code
+    that reproduces a review begins with the list of what it needs, so `uv run
+    reproduce_review.py` installs that release of the package and runs the code in one command.
+    In a review of your own report, each row also says why the reviewer skill makes that
+    calculation, in one sentence of its own: what in your report it checks.
     A row is shaded by how its calculation stands: ochre while it runs, green once it is done, red
-    when it failed. A tool that is called again does not repeat its line: its row says which step
+    when it failed, and grey when you stopped the review while it ran. A tool that is called again does not repeat its line: its row says which step
     it is like and what it changed ("As step 2, with other settings"), so no two rows read the
     same. "View result", under a row's status, opens the row: what the reviewer skill asked the
     tool to compute, beside what the tool computed, each laid out and colored as JSON, with the
     tool's name a link to its code. A run of a design is one line, and a matrix one line for each
     of its rows. While a review is made, the last calculation to end is open, to read while the
     next is awaited; it closes when the next has ended, and a row you open or close yourself
-    stays as you left it. While the page waits for the language model, the status line counts
+    stays as you left it. While a review runs, its status line is shaded ochre. While the page
+    waits for the language model, the status line counts
     the time waited, each second, and says what the model is writing: its next step, the input
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only
     a table of runs is a table, so on a phone no column is squeezed and a swipe moves the page.
+    A tag in the review, such as T1 or aliasing, names a calculation, a table or a check: press it
+    and the page goes to what it names, which is ringed. A line above the review says so.
     The last part, folded away until you open it or follow a link to it, gives the commands
     that run the reviewer skill on your own computer with the assistant you choose. "Reviewer
     skill", where the page first says it, is such a link, and in that part it opens the skill's
@@ -1462,9 +1559,12 @@ takes for it and what the app takes:
 | `alias_optimal` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=alias_optimal). |
 | `mixture` | 2 components or more | 3 to 6 components |
 | `mixture_screening` | 3 components or more | Not in the app yet. [Request it](https://factori.al/?request=mixture_screening). |
+| `simplex_centroid` | 2 to 15 components | Not in the app yet. [Request it](https://factori.al/?request=simplex_centroid). |
+| `extreme_vertices` | 2 components or more | Not in the app yet. [Request it](https://factori.al/?request=extreme_vertices). |
 | `taguchi` | 1 to 42 factors | 2 to 40 factors |
 | `main_effects_plan` | 1 to 231 factors | Not in the app yet. [Request it](https://factori.al/?request=main_effects_plan). |
 | `supersaturated` | 4 factors or more | Not in the app yet. [Request it](https://factori.al/?request=supersaturated). |
+| `go_ssd` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=go_ssd). |
 | `latin_hypercube` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=latin_hypercube). |
 | `maximin_lhs` | 1 factor or more | 2 to 8 factors |
 | `uniform` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=uniform). |

@@ -13,8 +13,10 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 import zlib
 from collections.abc import Callable
+from importlib.metadata import metadata
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
@@ -83,7 +85,42 @@ def test_a_number_no_tool_gave_is_refused(review: dict, calls: list) -> None:
     """A computed value must be in the output of the call it names."""
     claim = next(c for c in review["claims"] if c["recomputed"])
     claim["recomputed"]["value"] = 123.456
+    assert any("123.456 is not in the output of T2 at" in p for p in problems(review, calls))
+    del claim["recomputed"]["key"]
     assert any("123.456 is not in the output" in p for p in problems(review, calls))
+
+
+def test_a_number_at_several_places_needs_its_key(review: dict, calls: list) -> None:
+    """Temperature's effect, 6.0, is also the model's degrees of freedom and its number of effects: give the key."""
+    claim = next(c for c in review["claims"] if c["id"] == "C1")
+    assert claim["recomputed"]["key"] == ["effects", "Temperature"]
+    del claim["recomputed"]["key"]
+    places = '["model_summary", "df_model"], ["effects", "Temperature"], ["effect_limits", "n_effects"]'
+    assert problems(review, calls) == [f"claim C1: 6.0 is at 3 places in the output of T2 ({places}): give its key"]
+    claim["recomputed"]["key"] = ["effects", "Pressure"]
+    assert problems(review, calls) == [
+        'claim C1: 6.0 is not in the output of T2 at ["effects", "Pressure"], which holds 0.4'
+    ]
+    for nowhere in (["effects", "Humidity"], ["effects", 0], ["anova_table", 99]):
+        claim["recomputed"]["key"] = nowhere
+        assert problems(review, calls) == [f"claim C1: nothing is at {json.dumps(nowhere)} in the output of T2"]
+
+
+@pytest.mark.parametrize("part", [4.0, True])
+def test_a_list_position_is_a_whole_number(review: dict, part: object) -> None:
+    """A position written 4.0 or true would index the list in the checker and stop the script."""
+    next(c for c in review["claims"] if c["recomputed"])["recomputed"]["key"] = ["anova_table", part, "p_value"]
+    with pytest.raises(schema.ValidationError):
+        schema.Review.model_validate(review)
+
+
+@pytest.mark.parametrize("held", [True, False, float("inf")])
+def test_a_key_at_a_flag_or_an_infinity_holds_no_number(held: object) -> None:
+    """With a key or without, a number never matches a true, a false or an infinity in the output."""
+    value = float("inf") if held == float("inf") else float(held)
+    item = schema.Computed(value=value, call="T1", key=["x"])
+    assert schema._value_problem(item, {"x": held}) is not None
+    assert schema._value_problem(item.model_copy(update={"key": None}), {"x": held}) is not None
 
 
 def test_a_call_that_was_never_made_is_refused(review: dict, calls: list) -> None:
@@ -141,6 +178,40 @@ def test_a_plan_with_findings_is_told_not_to_go_on(review: dict, state: str) -> 
     """A plan has no conclusions to rely on yet, so its headline speaks of the plan."""
     review["reading"]["state"] = state
     assert schema.rating(schema.Review.model_validate(review)) == "Do not go on as planned"
+
+
+def no_experiment(review: dict) -> dict:
+    """Return the review of a document that holds no experiment: it gives no number and no check applies."""
+    review.update(claims=[], conclusions=[], next_steps=[], findings=review["findings"][:1])
+    review["findings"][0].update(severity="limits_conclusion", evidence=[review["checks"][0]["id"]])
+    review["reading"].update(state="plan_only", factors=[], responses=[], design_stated=None, datasets=[])
+    for check in review["checks"]:
+        check.update(status="not_applicable", reason="The document describes no experiment.", evidence=[])
+    return review
+
+
+def test_a_document_with_no_experiment_is_told_so_and_not_that_its_plan_holds(review: dict, tmp_path: Path) -> None:
+    """A schedule or a letter has no plan to hold: one finding with limits once gave "The plan holds, with limits"."""
+    nothing = no_experiment(review)
+    assert problems(nothing, []) == [], "it calls no tool, and the checker takes it"
+    assert schema.rating(schema.Review.model_validate(nothing)) == "No designed experiment to review"
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("", encoding="utf-8")
+    html = render.page(json.dumps(nothing), trace, ROOT)
+    assert '<p class="eyebrow">Review of a document</p>' in html
+    assert '<p class="rating">No designed experiment to review</p>' in html
+
+
+@pytest.mark.parametrize("still", ["a number", "a check"])
+def test_a_review_that_checked_anything_keeps_the_headline_of_its_findings(review: dict, still: str) -> None:
+    """One number given, or one check that is not "not applicable", and there was an experiment to review."""
+    claim = review["claims"][0]
+    nothing = no_experiment(review)
+    if still == "a number":
+        nothing["claims"] = [claim | {"recomputed": None, "status": "not_checked", "cause": "data_not_printed"}]
+    else:
+        nothing["checks"][0]["status"] = "cannot_tell"
+    assert schema.rating(schema.Review.model_validate(nothing)) == "The plan holds, with limits"
 
 
 @pytest.mark.parametrize(
@@ -202,7 +273,7 @@ def test_a_quotation_must_be_in_the_document(review: dict, calls: list) -> None:
 def test_a_number_that_is_not_a_number_reaches_no_script(review: dict, calls: list) -> None:
     """A NaN is in no call's output: the checker refuses it and the script holds no check of it."""
     review["claims"][0]["recomputed"]["value"] = float("nan")
-    assert any("is not in the output" in p for p in problems(review, calls))
+    assert any("nan is not in the output" in p for p in problems(review, calls))
     assert "nan" not in reproduce.script(review, calls).split("# every number")[1]
 
 
@@ -345,7 +416,9 @@ def test_the_stored_examples_name_their_refused_parts() -> None:
 def test_the_script_reproduces_every_number(review: dict, calls: list, tmp_path: Path) -> None:
     """The script makes each call again and finds every computed number in what the call returns."""
     script = tmp_path / "reproduce_review.py"
-    script.write_text(reproduce.script(review, calls), encoding="utf-8")
+    written = reproduce.script(review, calls)
+    script.write_text(written, encoding="utf-8")
+    assert "check('claim C1: Effect of temperature', T2['effects']['Temperature'], 6.0," in written
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-X", "utf8", str(script)], capture_output=True, encoding="utf-8", check=True, timeout=300
     )
@@ -353,6 +426,23 @@ def test_the_script_reproduces_every_number(review: dict, calls: list, tmp_path:
     count = len(reproduce.computed(review))
     assert "DIFF" not in done.stdout
     assert last == f"{count} of {count} numbers reproduced"
+
+
+def test_the_script_begins_with_what_it_needs_so_that_uv_runs_it(review: dict, calls: list) -> None:
+    """The script's first lines are its own requirements (PEP 723): this release of the package, and its Pythons."""
+    written = reproduce.script(review, calls)
+    # the pattern PEP 723 gives a tool to find the block with
+    block = re.search(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$", written)
+    assert block, "the script holds the block"
+    assert (block.start(), block["type"]) == (0, "script"), "as its first lines"
+    needs = tomllib.loads("".join(line[2:] or "\n" for line in block["content"].splitlines(keepends=True)))
+    release = metadata("process-improve")
+    assert needs == {
+        "requires-python": release["Requires-Python"],
+        "dependencies": [f"process-improve=={release['Version']}"],
+    }
+    assert "\n    uv run reproduce_review.py\n" in written, "and the script says how it is run"
+    ast.parse(written)
 
 
 def called(tree: ast.AST) -> set[str]:
@@ -378,6 +468,17 @@ def test_text_from_a_document_adds_no_code_to_the_script(review: dict, calls: li
     assigned = {ast.unparse(n.targets[0]): n.value for n in tree.body if isinstance(n, ast.Assign)}
     assert ast.literal_eval(assigned["TITLE"]) == HOSTILE
     assert ast.literal_eval(assigned["T9"].args[0]) == HOSTILE
+
+
+def test_a_hostile_key_is_an_index_and_nothing_else() -> None:
+    """A key comes from the review: in the script each of its parts is a literal that indexes the call's output."""
+    where = reproduce.find({"value": 1.0, "key": [HOSTILE, 0]}, {HOSTILE: [1.0]})
+    tree = ast.parse(f"T1{where}", mode="eval").body
+    parts = []
+    while isinstance(tree, ast.Subscript):
+        parts.insert(0, ast.literal_eval(tree.slice))
+        tree = tree.value
+    assert (ast.unparse(tree), parts) == ("T1", [HOSTILE, 0])
 
 
 def test_a_crashed_call_is_left_out_of_the_script(review: dict, calls: list) -> None:
@@ -480,7 +581,21 @@ def test_the_page_has_every_section_and_both_checks() -> None:
     assert [html.index(title) for title in titles] == sorted(html.index(title) for title in titles)
     assert "https://factori.al/#c=" in html
     assert "numbers reproduced" in html
+    assert "<code>uv run reproduce_review.py</code>" in html, "how the Python code is run in one command"
     assert "Do not rely on the conclusions as written" in html
+
+
+def test_a_plan_is_drawn_in_the_words_of_a_plan() -> None:
+    """A plan has no main fit: its link opens the planned runs, and each factor shows its column in the calls."""
+    plan = EXAMPLE.parent / "milk-powder"
+    html = render.page((plan / "review.json").read_text(encoding="utf-8"), plan / "trace.jsonl", ROOT)
+    assert "The runs of the plan, as a study" in html
+    assert "main fit" not in html
+    assert '<span class="hint">model: ' in html, "the model a plan is judged for is named"
+    assert "<dt>Atomizer speed</dt><dd>numeric" in html
+    assert "<code>C</code> in the calls" in html
+    finished = render.page((EXAMPLE / "review.json").read_text(encoding="utf-8"), EXAMPLE / "trace.jsonl", ROOT)
+    assert "The runs and results of the main fit" in finished
 
 
 def test_only_a_table_of_runs_is_drawn_as_a_table() -> None:

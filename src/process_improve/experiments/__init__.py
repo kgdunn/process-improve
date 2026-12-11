@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     )
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.design_bias import (
+        all_bias_levels,
         design_moments,
         integrated_bias,
         lack_of_fit_detectability,
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.factor import Constraint, DesignResult, Factor, Response, ResponseGoal
     from process_improve.experiments.functional import FunctionalFit, analyze_functional_experiment
     from process_improve.experiments.gaussian_process import GaussianProcessFit, fit_gaussian_process
+    from process_improve.experiments.go_ssd import GoSsdResult, analyze_go_ssd
     from process_improve.experiments.incomplete_blocks import balanced_incomplete_block_design, bibd_analysis
     from process_improve.experiments.knowledge import doe_knowledge
     from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
@@ -158,7 +160,13 @@ _WHERE = {
     "compare": ("compare_designs", "DesignComparison"),
     "covering_arrays": ("covering_array", "combination_coverage", "failing_combinations"),
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
-    "design_bias": ("design_moments", "integrated_bias", "lack_of_fit_detectability", "region_moments"),
+    "design_bias": (
+        "all_bias_levels",
+        "design_moments",
+        "integrated_bias",
+        "lack_of_fit_detectability",
+        "region_moments",
+    ),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
     "designs_cost_aware": ("cost_aware_design",),
@@ -183,6 +191,7 @@ _WHERE = {
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
+    "go_ssd": ("analyze_go_ssd", "GoSsdResult"),
     "incomplete_blocks": ("balanced_incomplete_block_design", "bibd_analysis"),
     "knowledge": ("doe_knowledge",),
     "layouts": ("estimate_missing", "tukey_nonadditivity"),
@@ -297,6 +306,7 @@ __all__ = [
     "Factor",
     "FunctionalFit",
     "GaussianProcessFit",
+    "GoSsdResult",
     "Model",
     "MomentAberrationResult",
     "NoSteepestDirectionError",
@@ -316,9 +326,11 @@ __all__ = [
     "aberrant_run",
     "accelerated_life_test_plan",
     "add_doehlert_factor",
+    "all_bias_levels",
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
+    "analyze_go_ssd",
     "analyze_life_test",
     "analyze_omars",
     "augment_design",

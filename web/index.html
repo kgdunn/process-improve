@@ -133,11 +133,19 @@
       </button>
     </div>
     <!-- What Python is doing, and the way to stop it: under the bar, over the room the page leaves there, so the bar
-         is one height and the page does not move as the line comes and goes. -->
+         is one height and the page does not move as the line comes and goes. An error, and the line while Python
+         starts, have room of their own in the bar instead. -->
     <div class="studybar__under">
-      <div id="status" class="status" role="status" aria-live="polite" data-state="busy">
+      <div id="status" class="status" data-state="busy">
         <span class="status__icon" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="14.68" cy="42" r="7"/><circle cx="32" cy="52" r="7"/><circle cx="49.32" cy="42" r="7"/><circle cx="49.32" cy="22" r="7"/><circle cx="32" cy="12" r="7"/><circle cx="14.68" cy="22" r="7"/><circle cx="32" cy="32" r="7"/></svg></span>
-        <span class="status__text">Starting Python...</span>
+        <!-- The line itself is what is read out when it changes: the fact under it is not said again each time. -->
+        <span class="status__text" role="status" aria-live="polite">Starting Python...</span>
+        <!-- Something to read while Python starts: what a reader can do in Factorial, one line of logic.js FACTS,
+             which app.js writes here as it starts (showFact). The line above changes as the start goes on; this
+             stays. It is here from the first paint, with room kept for its line, so the page does not move as the
+             line comes. While it shows, the box is part of the page and lies on nothing; it goes with the status
+             line, and the page moves up. -->
+        <p id="fact" class="status__fact"><b>Did you know that in Factorial you can:</b> <span id="fact-text"></span></p>
       </div>
       <!-- Offered once a call to Python has taken a while (app.js stopPython): it ends the search and starts Python
            again. It is outside the status line, which fades when it has nothing new to say and is read out when it has. -->
@@ -867,6 +875,9 @@
                  study together, encrypted, or to copy a plain link (app.js shareStudy). -->
             <span class="actions__pair"><button type="button" id="download" class="button">Download the run sheet (.xlsx)</button>
               <button type="button" id="csv" class="link">or as .csv</button></span>
+            <!-- A link, so it opens with no pop-up to allow; app.js hands the run sheet over as it is followed
+                 (handRuns), and Second opinion reviews it by fixed rules, on this device. -->
+            <a id="second-opinion" class="button" href="second-opinion/#runs" target="_blank" rel="noopener">Get a second opinion</a>
             <button type="button" id="locker-share" class="button with-lock"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg><span class="locker-share__words">Share this study</span></button>
           </div>
           <div id="share-out" class="share" hidden>

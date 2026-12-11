@@ -104,8 +104,39 @@ def test_each_page_of_the_site_is_counted_under_its_own_name():
     assert seen.pages == {"Map": 2, "Catalog": 3, "Multivariate": 1, "About": 2, "Features": 2, "Other": 1}
     assert seen.counts() == {
         "Home": 0, "Map": 2, "Catalog": 3, "Multivariate": 1, "About": 2, "Features": 2, "Other": 1,
-        "Readers": 1, "Python": 0, "Previews": 0,
+        "Readers": 1, "Python": 0, "Previews": 0, "Opinion": 0, "Codes": 0, "Reviews": 0, "Rules": 0,
     }  # fmt: skip
+
+
+def test_second_opinion_is_counted_by_its_page_the_codes_it_mailed_and_the_reviews_it_began():
+    seen = day(
+        logged("/second-opinion/"),
+        logged("/second-opinion/index.html", status=304),
+        logged("/second-opinion", status=308),  # redirected to /second-opinion/, which is counted
+        logged("/second-opinion/examples.json"),  # the page's data, not a page
+        logged("/review/"),  # its address before the move, served by a server not yet set up again
+        logged("/review/", status=301),  # forwarded to /second-opinion/, which is counted there
+        logged("/review/reviewer.json"),  # the relay's brief, which the relay reads from disk: no page
+        logged("/api/review"),  # the page asks whether reports are taken: no step of a reader's
+        logged("/api/review/code", method="POST"),
+        logged("/api/review/code", method="POST", status=429),  # refused: no code was mailed
+        logged("/api/review/code", HEADLESS, method="POST"),  # the deploy's own check is no reader
+        logged("/api/review/start", method="POST"),
+        logged("/api/review/start", method="POST", status=401),  # a wrong code: no review began
+        logged("/api/review/turn", method="POST"),  # a review under way: counted when it began
+        logged("/api/review/stop", method="POST"),
+        logged("/second-opinion/by-rule.txt"),  # fixed rules wrote a review: no relay saw it, so its page asked
+        logged("/second-opinion/by-rule.txt"),
+        logged("/second-opinion/by-rule.txt", HEADLESS),  # the deploy's own check is no reader
+        logged("/second-opinion/by-rule.txt", status=404),  # a copy of the site without the file
+        logged("/second-opinion/by-rule.txt", method="POST", status=405),
+    )
+    assert seen.pages == {"Opinion": 3}
+    assert seen.steps == {"Codes": 1, "Reviews": 1, "Rules": 2}
+    counted = {"Opinion": 3, "Readers": 1, "Codes": 1, "Reviews": 1, "Rules": 2}
+    assert {name: n for name, n in seen.counts().items() if n} == counted
+    before = logged("/api/review/code", method="POST", when="2026-09-30T10:00")
+    assert day(before, on="2026-09-30").steps == {}, "a day before the report's first is not counted"
     assert tuple(seen.counts()) == usage.COLUMNS, "in the order of the report's columns"
 
 
@@ -380,7 +411,12 @@ def three_days():
     )
 
 
-HEAD = "Day         Home  Map  Catalog  Multivariate  About  Features  Other  Readers  Python  Previews"
+HEAD = (
+    "Day         Home  Map  Catalog  Multivariate  About  Features  Other  Readers  Python  Previews  Opinion  Codes"
+    "  Reviews  Rules"
+)
+#: A row's last four columns, Second opinion's, on a day that nothing touched it.
+QUIET = "        0      0        0      0"
 
 
 def test_the_report_has_a_row_for_every_day_the_periods_totals_and_a_bar_a_day_for_each_page():
@@ -389,10 +425,10 @@ def test_the_report_has_a_row_for_every_day_the_periods_totals_and_a_bar_a_day_f
         "factori.al, 2026-10-10 to 2026-10-12 (UTC), a row a day",
         "",
         HEAD,
-        "2026-10-10     0    0        0             0      0         0      0        0       0         0",
-        "2026-10-11     1    0        0             0      0         0      0        1       1         0",
-        "2026-10-12     2    1        0             0      0         0      0        2       0         0",
-        "All            3    1        0             0      0         0      0      1.0       1         0",
+        "2026-10-10     0    0        0             0      0         0      0        0       0         0" + QUIET,
+        "2026-10-11     1    0        0             0      0         0      0        1       1         0" + QUIET,
+        "2026-10-12     2    1        0             0      0         0      0        2       0         0" + QUIET,
+        "All            3    1        0             0      0         0      0      1.0       1         0" + QUIET,
         "",
         "Readers are distinct networks and browsers in a day: approximate. Over several days, the average a day.",
         "",
@@ -404,6 +440,7 @@ def test_the_report_has_a_row_for_every_day_the_periods_totals_and_a_bar_a_day_f
         "  About",
         "  Features",
         "  Other",
+        "  Opinion",
         "  Readers        ▄█",
         "",
         "Where readers came from",
@@ -426,7 +463,8 @@ def test_a_row_a_week_or_a_month_sums_the_pages_and_gives_the_readers_a_day(by, 
     assert lines[2].startswith({"week": "Week of", "month": "Month"}[by])
     table = lines[3 : 3 + len(rows)]
     assert [line.split()[:2] for line in table] == rows, "the pages summed: here, Home"
-    assert [line.split()[-3] for line in table] == readers, "the readers an average a day"
+    at = usage.COLUMNS.index("Readers") - len(usage.COLUMNS)
+    assert [line.split()[at] for line in table] == readers, "the readers an average a day"
     assert f"* The {by} so far, to 2026-10-12." in lines
     assert (f"Each page over the period, a bar a {by}:" in lines) == (len(rows) > 2), "bars where there are rows"
 
@@ -450,8 +488,8 @@ def test_the_finished_days_are_kept_once_and_today_is_not(tmp_path):
     kept = tmp_path / "usage.csv"
     assert usage.keep(kept, days, date(2026, 10, 12)) == ["2026-10-11"]
     assert kept.read_text(encoding="utf-8").splitlines() == [
-        "Day,Home,Map,Catalog,Multivariate,About,Features,Other,Readers,Python,Previews",
-        "2026-10-11,1,0,0,0,0,0,0,1,1,0",
+        "Day,Home,Map,Catalog,Multivariate,About,Features,Other,Readers,Python,Previews,Opinion,Codes,Reviews,Rules",
+        "2026-10-11,1,0,0,0,0,0,0,1,1,0,0,0,0,0",
     ]
     assert usage.keep(kept, days, date(2026, 10, 13)) == ["2026-10-12"]
     forgotten = {"2026-10-12": usage.Day()}  # the log has since forgotten most of the day
@@ -467,8 +505,8 @@ def test_a_column_the_file_lacks_counts_nothing_and_is_added_when_the_file_is_ne
     days, _ = three_days()
     usage.keep(kept, days, date(2026, 10, 12))
     assert kept.read_text(encoding="utf-8").splitlines()[:2] == [
-        "Day,Home,Map,Catalog,Multivariate,About,Features,Other,Readers,Python,Previews",
-        "2026-09-01,7,0,0,0,0,0,0,3,0,0",
+        "Day,Home,Map,Catalog,Multivariate,About,Features,Other,Readers,Python,Previews,Opinion,Codes,Reviews,Rules",
+        "2026-09-01,7,0,0,0,0,0,0,3,0,0,0,0,0,0",
     ]
 
 
@@ -478,9 +516,9 @@ def test_the_report_reads_the_kept_counts_for_the_days_the_log_no_longer_holds(t
     keeps["2026-10-11"] = {**dict.fromkeys(usage.COLUMNS, 0), "Home": 1, "Readers": 1, "Python": 1}
     lines = usage.report(days, keeps, referrers, date(2026, 10, 10), date(2026, 10, 12)).splitlines()
     assert lines[3:6] == [
-        "2026-10-10     9    4        0             0      0         0      0        5       0         0",
-        "2026-10-11     1    0        0             0      0         0      0        1       1         0",
-        "2026-10-12     2    1        0             0      0         0      0        2       0         0",
+        "2026-10-10     9    4        0             0      0         0      0        5       0         0" + QUIET,
+        "2026-10-11     1    0        0             0      0         0      0        1       1         0" + QUIET,
+        "2026-10-12     2    1        0             0      0         0      0        2       0         0" + QUIET,
     ]
 
 
@@ -513,8 +551,9 @@ def test_the_report_reads_the_live_log_and_the_rolled_ones_gzipped(tmp_path, cap
     (tmp_path / "other-site.log").write_text(json.dumps(logged("/", when=now)) + "\n", encoding="utf-8")
     log = ["--log", str(tmp_path / "factorial-access*.log*"), "--kept", str(tmp_path / "none.csv")]
     assert usage.main([*log, "--days", "1"]) == 0
-    others = ["0"] * (len(usage.PAGES) - 1)  # every page but Home
-    assert capsys.readouterr().out.splitlines()[4].split() == ["All", "2", *others, "2", "0", "0"]
+    others = ["0"] * (len(usage.PAGES) - 2)  # every page but Home, and Second opinion, which stands last
+    last = ["0"] * (2 + len(usage.FUNNEL))  # Python and Previews, then Second opinion's columns
+    assert capsys.readouterr().out.splitlines()[4].split() == ["All", "2", *others, "2", *last]
 
 
 def test_the_report_says_when_no_log_matches(tmp_path, capsys):

@@ -1,11 +1,11 @@
-// What the reviewer has done so far (web/review/counts.js): the rows of each Pareto chart and of the histogram of
+// What the reviewer has done so far (web/second-opinion/counts.js): the rows of each Pareto chart and of the histogram of
 // the calls' times, what a row is called,
 // where a tool's code is, and the four numbers over the charts.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "../../../web/review/counts.js";
-import { STATES } from "../../../web/review/steps.js";
+import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "../../../web/second-opinion/counts.js";
+import { STATES } from "../../../web/second-opinion/steps.js";
 
 describe("the rows of a Pareto chart", () => {
   const ranked = [["evaluate_design", 6], ["analyze_experiment", 3], ["generate_design", 1]];
@@ -94,5 +94,13 @@ describe("the four numbers over the charts", () => {
   test("the last day counted, in words: the day, the month, the year, whatever the reader's language", () => {
     assert.equal(dayOf(counts.since), "17 October 2026");
     assert.equal(dayOf("2026-01-02"), "2 January 2026");
+  });
+});
+
+describe("the line of the reviews made in the past week", () => {
+  test("the number, and what it counts: one review is not called reviews", () => {
+    assert.deepEqual(weekSaid(1234, "en-US"), ["1,234", "reviews made in the past week"]);
+    assert.deepEqual(weekSaid(2, "en-US"), ["2", "reviews made in the past week"]);
+    assert.deepEqual(weekSaid(1, "en-US"), ["1", "review made in the past week"]);
   });
 });

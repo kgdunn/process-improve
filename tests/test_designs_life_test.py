@@ -7,6 +7,7 @@ closed forms for a test that is not censored, a search over every two-level plan
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -34,6 +35,12 @@ PRIOR = {
     "sigma": {"distribution": "uniform", "low": 0.4, "high": 0.7},
     "temperature": {"distribution": "normal", "mean": 0.7, "sd": 0.05},
 }
+
+
+def _unpolished(test: object, coded: np.ndarray, fractions: np.ndarray, _criterion: str) -> tuple:
+    """Stand in for the polish: the settings and fractions as they are, joined."""
+    kept, joined, coded = life._joined(test, coded, fractions)  # type: ignore[arg-type]
+    return coded[kept], joined
 
 
 def _normal_elements(zeta: float) -> tuple[float, float, float]:
@@ -575,7 +582,7 @@ def test_the_fractions_of_three_stresses_are_found_before_the_iteration_limit(mo
         return result
 
     monkeypatch.setattr(life, "minimize", counted)
-    monkeypatch.setattr(life, "_polished", lambda _test, coded, fractions, _criterion: life._joined(coded, fractions))
+    monkeypatch.setattr(life, "_polished", _unpolished)
     life._best_fractions(test, "d_optimal")
     assert 0 < iterations[0] < 100
 
@@ -637,7 +644,7 @@ def test_a_search_stopped_early_reports_a_lower_bound(monkeypatch: pytest.Monkey
     """With one round of additions the plan is not the best, and the bound still holds."""
     best = accelerated_life_test_plan(TEMPERATURE, PLANNING, 1000, 5000, criterion="d_optimal")
     monkeypatch.setattr(life, "_MAX_ADDITIONS", 1)
-    monkeypatch.setattr(life, "_polished", lambda _test, coded, fractions, _criterion: life._joined(coded, fractions))
+    monkeypatch.setattr(life, "_polished", _unpolished)
     monkeypatch.setattr(
         life,
         "_whole_units",
@@ -697,10 +704,91 @@ def test_whole_units_take_nothing_from_an_empty_setting(monkeypatch: pytest.Monk
 
 
 def test_settings_that_meet_are_joined() -> None:
-    coded = np.array([[0.5, 0.5], [0.9, 0.1], [0.5004, 0.4996], [0.2, 0.2]])
-    settings, fractions = life._joined(coded, np.array([0.3, 0.4, 0.3 - 1e-12, 1e-12]))
-    assert settings.tolist() == [[0.9, 0.1], [0.5, 0.5]]
+    test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.5], [0.9], [0.5004], [0.2]])
+    kept, fractions, _ = life._joined(test, coded, np.array([0.3, 0.4, 0.3 - 1e-12, 1e-12]))
+    assert coded[kept].tolist() == [[0.9], [0.5]]
     assert fractions == pytest.approx([0.4, 0.6])
+
+
+def test_a_setting_the_model_needs_is_not_joined() -> None:
+    """The voltage in use is its lowest level, so only the setting that moves off it estimates the voltage.
+
+    That setting is kept, and moved to the far end of the voltage's range: next to the first setting, the voltage's
+    coefficient would be estimable in name only.
+    """
+    test = life._life_test(TWO, TWO_PLANNING, (3000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 0.0005]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.4, 0.1]))
+    assert kept.tolist() == [0, 1, 2]
+    assert moved[kept].tolist() == [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    assert fractions == pytest.approx([0.5, 0.4, 0.1])
+    assert coded[2].tolist() == [0.0, 0.0005]  # the caller's settings are not changed
+    # With a fourth setting that estimates the voltage, the setting next to the first is joined to it.
+    coded = np.vstack([coded, [[1.0, 1.0]]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.3, 0.1, 0.1]))
+    assert kept.tolist() == [0, 1, 3]
+    assert moved[kept].tolist() == coded[kept].tolist()
+    assert fractions == pytest.approx([0.6, 0.3, 0.1])
+
+
+def test_the_setting_kept_apart_is_the_one_farthest_from_where_it_joined() -> None:
+    """A copy of a setting, a hair from it, is joined; the setting that moved off the voltage's level is kept."""
+    test = life._life_test(TWO, TWO_PLANNING, (3000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 0.00001], [0.0, 0.0005]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.3, 0.15, 0.05]))
+    assert kept.tolist() == [0, 1, 3]
+    assert moved[kept].tolist() == [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    assert fractions == pytest.approx([0.5, 0.45, 0.05])
+
+
+#: Four stresses, three of whose use is the lowest level, with planning values from a random search.
+FOUR = {
+    "temperature": {"relationship": "arrhenius", "use": 40, "low": 60, "high": 130},
+    "voltage": {"relationship": "inverse_power", "use": 10, "low": 10, "high": 30},
+    "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 95},
+    "vibration": {"relationship": "linear", "use": 1, "low": 1, "high": 5},
+}
+FOUR_PLANNING = {
+    "sigma": 1.38409,
+    "temperature": -0.081438,
+    "voltage": 4.24002,
+    "humidity": -0.095793,
+    "vibration": -0.392982,
+}
+
+
+def test_the_settings_that_estimate_the_stresses_in_use_stay_in_the_plan() -> None:
+    """The quantile in use hardly depends on a stress whose use is its lowest level.
+
+    The search gives the settings that estimate those stresses almost no units, and the rounding moves them next
+    to another setting; they stay, with one unit each, so that the plan estimates every coefficient, and none is
+    within the distance at which two settings are joined.
+    """
+    result = accelerated_life_test_plan(
+        FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, 300, 111.837, distribution="lognormal", quantile=0.9
+    )
+    plan = result["plan"]
+    assert len(plan) == 5
+    assert plan["n_units"].sum() == 300
+    assert (plan["n_units"] >= 1).all()
+    test = life._life_test(FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, (111.837, "lognormal", 0.9), ranges=True)
+    settings = np.column_stack(
+        [life._transformed(n, r, plan[n]) for n, r in zip(test.stresses, test.relationships, strict=True)]
+    )
+    coded = (settings - test.low) / (test.high - test.low)
+    gaps = np.abs(coded[:, None] - coded[None]).max(axis=-1) + np.eye(len(plan))
+    assert gaps.min() >= life._SAME_SETTING
+    # Only the bound's range: the quantile hardly depends on two coefficients, so the gain of a setting that
+    # estimates them is large and moves with the last digits of BLAS. With more BLAS threads, or life_at_use
+    # changed by 1e-12, the bound went from 0.45 to 0.99, and it was 0.86 on Windows, for plans whose variances
+    # differ by under 1%.
+    assert 0 < result["efficiency_lower_bound"] <= 1.0
+    # Too few failures are expected even with every setting the model needs: refused for that, not for the joins.
+    with pytest.raises(ValueError, match="failures by the censoring time"):
+        accelerated_life_test_plan(
+            FOUR, {**FOUR_PLANNING, "life_at_use": 30853735.67}, 300, 111.837, distribution="lognormal", quantile=0.9
+        )
 
 
 def test_exports() -> None:
@@ -801,3 +889,127 @@ def test_a_refused_plan_shows_its_expected_failures() -> None:
             5000,
         )
     assert "100.0" in str(refusal.value)
+
+
+# The limit at Elfving's direction (#1554).
+
+
+def largest_on_edges(test: life._LifeTest, weights: np.ndarray, n_points: int = 2001) -> float:
+    """Return the largest gain over every edge of the test region, on a fine grid along each."""
+    n_stresses = len(test.stresses)
+    along = np.linspace(0.0, 1.0, n_points)
+    edges = []
+    for free in range(n_stresses):
+        for corner in itertools.product((0.0, 1.0), repeat=n_stresses - 1):
+            edge = np.tile(np.insert(np.array(corner), free, 0.0), (n_points, 1))
+            edge[:, free] = along
+            edges.append(edge)
+    return float(life._gains(test.units(test.settings(np.vstack(edges))), weights).max())
+
+
+def equal_linear_stresses(n_stresses: int, coefficient: float, location: float) -> tuple[dict, dict]:
+    """Return linear stresses alike in every way, the region where the gain has two peaks on each edge."""
+    stresses = {f"s{j}": {"relationship": "linear", "use": 0.0, "low": 0.0, "high": 1.0} for j in range(n_stresses)}
+    planning = {"life_at_use": 1000 * math.exp(location), "sigma": 0.3, **dict.fromkeys(stresses, coefficient)}
+    return stresses, planning
+
+
+@pytest.mark.parametrize("nudge", [2, 3, 26])
+def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> None:
+    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92."""
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
+    result = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+    assert 0.98 < result["efficiency_lower_bound"] <= 1.0
+
+
+@pytest.mark.parametrize("n_sets", [1, 8])
+def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int) -> None:
+    """Over equal stresses the climbs from the lattice missed the top of the gain: the limit said 0.99995 (#1554).
+
+    A plan over six other settings has a variance only 0.9972 times the chosen plan's, so no limit may pass that.
+    With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
+    """
+    stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
+    if n_sets > 1:
+        rng = np.random.default_rng(0)
+        planning = pd.DataFrame({k: v * np.exp(1e-6 * rng.standard_normal(n_sets)) for k, v in planning.items()})
+    best = accelerated_life_test_plan(stresses, planning, 100, 1000.0, distribution="weibull", quantile=0.1)
+    settings = [(0, 0, 0, 0.575), (0, 0, 0.575, 0), (0, 0.375, 0, 0), (0, 0.575, 0, 0), (0.375, 0, 0, 0), (1, 1, 1, 1)]
+    plan = pd.DataFrame(settings, columns=list(stresses)).assign(n_units=[2076, 2076, 252, 1868, 2512, 1216])
+    other = evaluate_life_test_plan(plan, stresses, planning, 1000.0, distribution="weibull", quantile=0.1)
+    ceiling = other["quantile_standard_error"] ** 2 * plan["n_units"].sum() / best["quantile_standard_error"] ** 2 / 100
+    assert ceiling < 0.998
+    assert best["efficiency_lower_bound"] <= ceiling * (1 + 1e-9)
+
+
+@pytest.mark.parametrize(("n_stresses", "coefficient", "location"), [(3, 4.0, 0.9), (4, 3.0, 1.2)])
+def test_the_top_of_the_plan_s_own_gain_is_on_an_edge(n_stresses: int, coefficient: float, location: float) -> None:
+    """From four lattice settings the climbs missed the top of the plan's own gain by up to 2.5% (#1554)."""
+    stresses, planning = equal_linear_stresses(n_stresses, coefficient, location)
+    test = life._life_test(stresses, planning, (1000.0, "lognormal", 0.01), ranges=True)
+    coded, fractions = life._best_fractions(test, "quantile_variance")
+    weights, _ = life._estimable(test, test.settings(coded), fractions).gain_weights("quantile_variance", 0.0)
+    assert life._largest_gain(test, weights, coded, life._N_PEAKS)[0] >= largest_on_edges(test, weights) * (1 - 1e-9)
+
+
+def test_the_top_of_elfving_s_gain_is_found() -> None:
+    """The direction levels the gain over the candidates; the climbs still find its top, which lies on an edge."""
+    test = life._life_test(FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, (111.837, "lognormal", 0.9), ranges=True)
+    coded, fractions = life._best_fractions(test, "quantile_variance")
+    precision = life._estimable(test, test.settings(coded), fractions)
+    direction = life._elfving_direction(
+        test, life._candidates(len(test.stresses)), precision.solved[0] / precision.variance
+    )
+    assert direction @ test.contrast == pytest.approx(1.0)
+    # A solver that loses the direction gives none, and the plan's own limit stands.
+    lost = optimize.OptimizeResult(x=np.full(len(direction) + 1, np.nan))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(life, "minimize", lambda *_, **__: lost)
+        assert life._elfving_direction(test, coded, direction) is None
+    weights = (direction[:, None] * direction[None, :])[None]
+    largest = life._largest_gain(test, weights, coded, life._N_PEAKS)[0]
+    assert largest >= largest_on_edges(test, weights) * (1 - 1e-9)
+    # A direction is the best over every plan, so its limit is below the plan's variance.
+    assert 1.0 / largest <= precision.variance
+
+
+def test_a_lost_direction_leaves_the_plan_s_own_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    kept = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+
+    monkeypatch.setattr(life, "_elfving_direction", lambda *_: None)
+    without = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+    assert 0 < without["efficiency_lower_bound"] <= kept["efficiency_lower_bound"]
+
+
+@pytest.mark.parametrize(
+    ("seed", "distribution", "censoring_time", "quantile"),
+    [(0, "weibull", 5000, 0.1), (5, "weibull", 5000, 0.1), (5, "lognormal", 111.837, 0.9)],
+)
+def test_a_prior_takes_elfving_s_direction_too(
+    seed: int, distribution: str, censoring_time: float, quantile: float
+) -> None:
+    """Four sets of planning values a millionth apart.
+
+    The plan's own direction gave 0.65 and 0.37 for the Weibull life. For the lognormal life, climbs from the lattice
+    alone missed the top of Elfving's gain, and the limit passed 0.9942, what the plan for one set gives (#1554).
+    """
+    rng = np.random.default_rng(seed)
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    table = pd.DataFrame({name: value * np.exp(1e-6 * rng.standard_normal(4)) for name, value in planning.items()})
+    options = {"distribution": distribution, "quantile": quantile}
+    result = accelerated_life_test_plan(FOUR, table, 300, censoring_time, **options)
+    other = accelerated_life_test_plan(FOUR, planning, 300, censoring_time, **options)["plan"][[*FOUR, "n_units"]]
+    error = evaluate_life_test_plan(other, FOUR, table, censoring_time, **options)["quantile_standard_error"]
+    ceiling = (error / result["quantile_standard_error"]) ** 2
+    assert 0.99 < result["efficiency_lower_bound"] <= ceiling * (1 + 1e-9)
+
+
+def test_the_d_optimal_limit_is_atwood_s() -> None:
+    """Thirds at three settings on a line have a D-efficiency of (2/3)**(1/3); Atwood's limit says 6/7, not 0.846."""
+    test = life._life_test(LOAD, {"life_at_use": 10.0, "sigma": 1.0, "load": 1.0}, (1e9, "lognormal", 0.1), ranges=True)
+    coded, fractions = np.array([[0.0], [0.5], [1.0]]), np.full(3, 1 / 3)
+    precision = life._estimable(test, test.settings(coded), fractions)
+    bound = math.exp((precision.log_determinant - life._limit(test, coded, fractions, "d_optimal")) / 3)
+    assert bound == pytest.approx(6 / 7, rel=1e-9)
+    assert bound < (2 / 3) ** (1 / 3)

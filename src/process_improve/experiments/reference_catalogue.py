@@ -74,7 +74,7 @@ from process_improve.experiments.allocation import allocate_runs
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.crossed_arrays import signal_to_noise
-from process_improve.experiments.design_bias import lack_of_fit_detectability, region_moments
+from process_improve.experiments.design_bias import all_bias_levels, lack_of_fit_detectability, region_moments
 from process_improve.experiments.design_measures import (
     design_structure,
     projectivity,
@@ -99,11 +99,12 @@ from process_improve.experiments.factor import Factor
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
+from process_improve.experiments.mixture_conversions import proportions_to_ratios, ratios_to_proportions
 from process_improve.experiments.multistratum import multistratum_anova
-from process_improve.experiments.omars import analyze_omars
+from process_improve.experiments.omars import OmarsResult, analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimal_measures import optimal_measure
-from process_improve.experiments.optimization import optimize_responses
+from process_improve.experiments.optimization import optimize_responses, restriction_basis
 from process_improve.experiments.projections import evaluate_projections
 from process_improve.experiments.pseudocomponents import u_simplex_check
 from process_improve.experiments.random_effects import expected_mean_squares
@@ -715,8 +716,8 @@ def _anova_df(out: dict, check: dict, _experiment: dict) -> float:
 
 
 def _percent_of_total(out: dict, check: dict, _experiment: dict) -> float:
-    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total about the mean."""
-    return 100 * _anova_row(out, check["term"])["sum_sq"] / sum(_anova_sums(out)[:2])
+    """Return a row's sum of squares (a term's, or the ``Residual``) as a percentage of the total of ``r_squared``."""
+    return _anova_row(out, check["term"])["percent_of_total"]
 
 
 def _percent_contribution(out: dict, check: dict, _experiment: dict) -> float:
@@ -1365,7 +1366,7 @@ _FIT_KINDS: dict[str, Callable[[dict, dict, dict], float]] = {
     "ms_regression": lambda out, _c, _e: _anova_sums(out)[0] / _anova_sums(out)[2],
     "f_regression": lambda out, _c, _e: _f_regression(out)[0],
     "f_regression_p": lambda out, _c, _e: _f_regression(out)[1],
-    "press": lambda out, _c, _e: float(np.sum((_residuals(out)[1] / (1 - _residuals(out)[2])) ** 2)),
+    "press": lambda out, _c, _e: out["model_summary"]["press"],
     "residual_quantile": lambda out, c, _e: float(np.quantile(_residuals(out)[1], c["q"])),
     "f_statistic": lambda out, _c, _e: out["model_summary"]["f_statistic"],
     "f_p_value": lambda out, _c, _e: out["model_summary"]["f_p_value"],
@@ -1616,14 +1617,15 @@ def _design_property(check: dict) -> float:
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
     is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
-    number the construction records, such as a definitive screening design's ``conference_order``.
+    number the construction records, such as a definitive screening design's ``conference_order``, and
+    a path into it as :func:`_read` follows one: ``"metadata.factor_groups.len"`` counts the groups.
     """
     made = _made(json.dumps(check["design"], sort_keys=True))
     prop = check["property"]
     if prop == "fraction":
         value = made.n_runs / 2**made.n_factors
     elif prop.startswith("metadata."):  # a number the construction records, such as a DSD's conference order
-        value = float(made.metadata[prop.removeprefix("metadata.")])
+        value = _read(made.metadata, prop.removeprefix("metadata."))
     else:
         value = float(getattr(made, prop))
     value = value / check.get("blocks", 1)
@@ -2416,10 +2418,25 @@ def _walk(found: Any, key: str | list[str] | None) -> Any:  # noqa: ANN401 - a l
     return found
 
 
+def _blend_of_ratios(ratios: dict[str, float], definition: dict[str, Any], components: list[str]) -> list[float]:
+    """Return the proportions, in the order of ``components``, of the blend that one set of ratios gives.
+
+    ``definition`` is as :func:`ratios_to_proportions` takes it, with each pair a list, as JSON writes it.
+    """
+    return ratios_to_proportions(pd.DataFrame([ratios]), definition)[components].iloc[0].tolist()
+
+
+def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> list[float]:
+    """Return the ratios, in the order of ``definition``, of one blend."""
+    return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
+
+
 _LIBRARY: dict[str, Callable[..., Any]] = {
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
+    "all_bias_levels": all_bias_levels,
     "allocate_runs": allocate_runs,
+    "blend_of_ratios": _blend_of_ratios,
     "blocking_alpha": blocking_alpha,
     "blocking_center_points": blocking_center_points,
     "ccd_center_points": ccd_center_points,
@@ -2433,7 +2450,9 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
     "process_terms": process_terms,
+    "ratios_of_blend": _ratios_of_blend,
     "region_moments": region_moments,
+    "restriction_basis": lambda rows: restriction_basis(rows).tolist(),  # rows, read by index
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
     "chi2_value": chi2_value,
@@ -2530,19 +2549,38 @@ def _active(out: dict, check: dict) -> tuple[str, bool]:
     return ", ".join(sorted(found)), same
 
 
-def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
-    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+def _omars_result(experiment: dict, check: dict) -> OmarsResult:
+    """Return the library's analysis of an OMARS design of the entry's runs, with ``check["options"]``.
 
-    The entry's runs go to :func:`~process_improve.experiments.omars.analyze_omars` with
-    ``check["options"]``, such as the heredity the source assumes. The terms are written A, A·B and A²,
-    and an interaction agrees with its factors in either order.
+    The runs go to :func:`~process_improve.experiments.omars.analyze_omars` in coded units, with the
+    response ``check["response"]`` (the first by default) and the options, such as the heredity the source assumes.
     """
     settings, responses = _coded_runs(experiment, check.get("runs"))
     response = responses[check.get("response") or _first_scalar_response(experiment)]
-    result = analyze_omars(settings, response, **check.get("options", {}))
+    return analyze_omars(settings, response, **check.get("options", {}))
+
+
+def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
+    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+
+    The analysis is :func:`_omars_result`'s. The terms are written A, A·B and A², and an interaction
+    agrees with its factors in either order.
+    """
+    result = _omars_result(experiment, check)
     found = [*result.active_main_effects, *result.active_interactions, *result.active_quadratics]
     wanted = {frozenset(term.replace("²", "^2").split("·")) for term in check["terms"]}
     return ", ".join(found), {frozenset(term.split(":")) for term in found} == wanted
+
+
+def _omars_analysis(experiment: dict, check: dict) -> float:
+    """Return a number of the library's analysis of an OMARS design, :func:`_omars_result`'s.
+
+    ``check["key"]`` reads a field of the result: ``"updated_rmse"`` and ``"updated_error_df"``, the
+    error once the inactive main effects are pooled into it, which a source's first stage tests the
+    active ones against; or ``"main_effect_p_values.E"``, the p-value of the test that decides whether
+    E's main effect is active.
+    """
+    return _read(dataclasses.asdict(_omars_result(experiment, check)), check["key"])
 
 
 def _difference_of_means(experiment: dict, check: dict) -> float:
@@ -3644,6 +3682,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "marginal_means": _marginal_means,
     "nested_test": _nested_test,
     "nonadditivity": _nonadditivity,
+    "omars_analysis": _omars_analysis,
     "run_count": _run_count,
     "run_radius": _run_radius,
     "run_order_trends": _run_order_trends,
@@ -3684,7 +3723,11 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
 
 
 def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
-    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`)."""
+    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`).
+
+    ``"rows"`` and ``"columns"`` (0-based) pick part of it, as a source prints the correlations of the
+    main effects alone, the matrix's first rows and columns, without the interactions that follow them.
+    """
     if check.get("design"):
         source = json.dumps({"design": check["design"]}, sort_keys=True)
     else:
@@ -3692,7 +3735,10 @@ def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
         settings = _with_groups(settings, experiment, check)
         source = json.dumps({"columns": list(settings.columns), "runs": settings.to_dict("list")}, sort_keys=True)
     asked = json.dumps({k: check.get(k) for k in ("model", "metric", "options")}, sort_keys=True)
-    return np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    found = np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    if "rows" in check:
+        found = found[check["rows"]]
+    return found[..., check["columns"]] if "columns" in check else found
 
 
 def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
@@ -3724,11 +3770,18 @@ def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:
     return np.abs(np.asarray(found, dtype=float)) if check.get("abs") else np.asarray(found, dtype=float)
 
 
+def _library_array(experiment: dict, check: dict) -> np.ndarray:
+    """Return the vector or matrix a library function gives, its sign turned by ``check["sign_of"]``."""
+    result = _library_result(check, experiment)
+    found = np.asarray(_walk(result, check.get("key")), dtype=float)
+    return found * math.copysign(1.0, _read(result, check["sign_of"])) if check.get("sign_of") else found
+
+
 _ARRAY_KINDS: dict[str, Callable[[dict, dict], np.ndarray]] = {
     "design_metric": _design_metric_array,
     "normal_equations": _normal_equations_array,
     "yates": lambda e, c: np.asarray(_walk(_yates_result(e, c), c.get("key")), dtype=float),
-    "library_value": lambda e, c: np.asarray(_walk(_library_result(c, e), c.get("key")), dtype=float),
+    "library_value": _library_array,
 }
 
 
@@ -3793,7 +3846,8 @@ def _fit_check(experiment: dict, check: dict, printed: Any, fits: _Fits) -> tupl
         return _active(out, check)
     if kind not in _FIT_KINDS:
         raise KeyError(f"No check of the kind {kind!r}.")
-    found = float(_FIT_KINDS[kind](out, check, experiment))
+    value = _FIT_KINDS[kind](out, check, experiment)
+    found = math.nan if value is None else float(value)  # no number from the library disagrees with any printed
     found = found**2 if check.get("squared") else found  # a variance, from the standard error read
     found = 1 - found if check.get("complement") else found  # a confidence 1 - p, as some software prints it
     found = math.exp(found) if check.get("exp") else found  # a model of ln(s²) read back as a variance
