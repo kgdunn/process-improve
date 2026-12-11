@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import DesignRegion, Factor, generate_design
+from process_improve.experiments import DesignRegion, Factor, generate_design, steepest_path
 from process_improve.experiments._desirability import (
     composite_desirability,
     desirability_maximize,
@@ -2234,6 +2234,28 @@ class TestSteepestAscentPathEdgeCases:
         )
         spec = plot.to_spec()
         assert "no steps computed" in spec.title.lower()
+
+    def test_a_path_of_several_responses_draws_a_line_for_each(self) -> None:
+        """A compromise path predicts every response at each step, and the plot draws each (#798)."""
+        models = {
+            "y": {
+                "coefficients": [{"term": "A", "coefficient": 2.0}, {"term": "B", "coefficient": 1.0}],
+                "factor_names": ["A", "B"],
+            },
+            "cost": {
+                "coefficients": [{"term": "Intercept", "coefficient": 5.0}, {"term": "B", "coefficient": 3.0}],
+                "factor_names": ["A", "B"],
+            },
+        }
+        path = steepest_path(models, n_steps=3, goal={"y": "maximize", "cost": "minimize"})
+        spec = create_plot("steepest_ascent_path", analysis_results={"steepest_path": path}).to_spec()
+        lines = spec.panels[0].layers
+        assert [line.name for line in lines] == ["y", "cost"]
+        assert [point["predicted"] for point in lines[1].data] == [
+            step["predicted_responses"]["cost"] for step in path["steps"]
+        ]
+        assert spec.title == "Compromise Path"
+        assert spec.panels[0].title == "Response Along Compromise Path"
 
     def test_actual_response_overlay(self) -> None:
         """Steps carrying actual_response add a scatter overlay of observations."""
