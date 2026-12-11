@@ -65,8 +65,16 @@ more than :math:`\max_s d(s) - p` above that of :math:`w`. The functions report 
 efficiency against the tighter of two such limits: from the best fractions the search found, and
 from the plan's own.
 
+The variance limit holds for any direction :math:`u` in place of :math:`M^{-1} c`: no plan has a
+variance below :math:`(u^\top c)^2 / \max_s u^\top F(s) u` (Elfving 1952). :math:`M^{-1} c` is the
+best direction only at the plan of least variance, which the search's small D term keeps it
+from. With planning values and not a prior, the limit is also taken at the direction that is best
+over the candidate settings, which brings it close to the least variance.
+
 References
 ----------
+Elfving, G. (1952), "Optimum allocation in linear regression theory", *The Annals of Mathematical
+Statistics* 23(2), 255-262.
 Meeker, W. Q. and Escobar, L. A. (1998), *Statistical Methods for Reliability Data*, Wiley.
 Nelson, W. (1990), *Accelerated Testing: Statistical Models, Test Plans, and Data Analyses*,
 Wiley.
@@ -160,6 +168,9 @@ _GAIN = 1e-10
 _MAX_MOVES = 20
 #: The gain is climbed from this many of the best candidate settings.
 _N_PEAKS = 4
+#: The gain of Elfving's direction is nearly level over the candidates it is chosen on, so its top is climbed from
+#: more of them: from 4, the climbs missed the top in 3 of 36 plans; from 10 or more, in none.
+_N_DUAL_PEAKS = 25
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
 _SINGULAR = 1e8
 #: The largest condition number of a scaled information matrix whose coefficients all count as estimable.
@@ -858,6 +869,68 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
     """
     precision = _estimable(test, test.settings(coded), fractions)
     weights, _ = precision.gain_weights(criterion, estimable=0.0)
+    candidates = _candidates(len(test.stresses))
+    largest, peaks = _largest_gain(test, weights, coded, _N_PEAKS)
+    largest = max(largest, 1.0)
+    if criterion == "d_optimal":
+        return precision.log_determinant + test.n_coefficients * (largest - 1.0)
+    limit = precision.variance / largest
+    if len(test.values) > 1:
+        # shortcut: a prior keeps the plan's own direction, as Elfving's is for one set of planning values (a prior's
+        # mean variance needs one for each set, chosen together); upgrade when a prior's limit is found loose.
+        return limit
+    direction = _elfving_direction(test, np.vstack([candidates, peaks]), precision.solved[0] / precision.variance)
+    if direction is None:
+        return limit
+    weights = (direction[:, None] * direction[None, :])[None]
+    largest = _largest_gain(test, weights, np.vstack([peaks, coded]), _N_DUAL_PEAKS)[0]
+    return max(limit, float(direction @ test.contrast) ** 2 / largest)
+
+
+def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) -> np.ndarray | None:
+    """Return the direction ``u`` with ``u'c = 1`` whose largest gain ``u'F(s)u`` over the settings is least.
+
+    It is Elfving's dual of the plan of least variance over these settings, solved as the smallest ``t`` with
+    ``u'F(s)u <= t`` at each. The coefficients differ in size by orders of magnitude, so ``u`` is solved for in
+    units scaled by the information's diagonal. ``None`` when the solver gives no direction.
+    """
+    rows, elements = test.units(test.settings(coded))
+    information = np.einsum("nap,nab,nbr->npr", rows, elements[:, 0], rows)
+    scale = np.sqrt(np.einsum("npp->p", information))
+    scaled = information / scale[:, None] / scale[None, :]
+    contrast = test.contrast / scale
+
+    def gains(flat: np.ndarray) -> np.ndarray:
+        return np.einsum("p,npr,r->n", flat[:-1], scaled, flat[:-1])
+
+    start = start * scale
+    result = minimize(
+        lambda flat: flat[-1],
+        np.append(start, gains(np.append(start, 0.0)).max()),
+        jac=lambda _: np.append(np.zeros(len(contrast)), 1.0),
+        constraints=[
+            {
+                "type": "ineq",
+                "fun": lambda flat: flat[-1] - gains(flat),
+                "jac": lambda flat: np.column_stack(
+                    [-2.0 * np.einsum("npr,r->np", scaled, flat[:-1]), np.ones(len(scaled))]
+                ),
+            },
+            {"type": "eq", "fun": lambda flat: [contrast @ flat[:-1] - 1.0], "jac": lambda _: [[*contrast, 0.0]]},
+        ],
+        method="SLSQP",
+        options={"maxiter": 200, "ftol": 1e-12},
+    )
+    direction = result.x[:-1] / scale
+    # Any direction gives a limit, so one the solver stopped short with still serves; a lost one does not.
+    return direction if np.isfinite(direction).all() and direction @ test.contrast != 0 else None
+
+
+def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_peaks: int) -> tuple[float, np.ndarray]:
+    """Return the largest gain of a unit over the test region, and the tops the climbs reached.
+
+    The gain is climbed from *starts* and from the *n_peaks* candidate settings with the largest gain.
+    """
 
     def gain(at: np.ndarray) -> tuple[float, np.ndarray]:
         settings = test.settings(np.atleast_2d(at))
@@ -866,11 +939,8 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
 
     candidates = _candidates(len(test.stresses))
     on_lattice = _gains(test.units(test.settings(candidates)), weights)
-    starts = np.vstack([candidates[np.argsort(on_lattice)[-_N_PEAKS:]], coded])
-    largest = max(*(_climbed(gain, start)[0] for start in starts), float(on_lattice.max()), 1.0)
-    if criterion == "quantile_variance":
-        return precision.variance / largest
-    return precision.log_determinant + test.n_coefficients * (largest - 1.0)
+    climbs = [_climbed(gain, start) for start in np.vstack([candidates[np.argsort(on_lattice)[-n_peaks:]], starts])]
+    return max(float(on_lattice.max()), *(top for top, _ in climbs)), np.array([at for _, at in climbs])
 
 
 def _whole_units(

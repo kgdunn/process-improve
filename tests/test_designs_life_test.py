@@ -888,3 +888,47 @@ def test_a_refused_plan_shows_its_expected_failures() -> None:
             5000,
         )
     assert "100.0" in str(refusal.value)
+
+
+# The limit at Elfving's direction (#1554).
+
+
+@pytest.mark.parametrize("nudge", [2, 3])
+def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> None:
+    """With life_at_use changed in its last digits the plan's own direction gave a limit of 0.915 and 0.905."""
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
+    result = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+    assert 0.98 < result["efficiency_lower_bound"] <= 1.0
+
+
+def test_the_top_of_elfving_s_gain_is_found() -> None:
+    """The direction levels the gain over the candidates; the climbs still find its top, as a fine grid does."""
+    test = life._life_test(FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, (111.837, "lognormal", 0.9), ranges=True)
+    coded, fractions = life._best_fractions(test, "quantile_variance")
+    precision = life._estimable(test, test.settings(coded), fractions)
+    direction = life._elfving_direction(
+        test, life._candidates(len(test.stresses)), precision.solved[0] / precision.variance
+    )
+    assert direction @ test.contrast == pytest.approx(1.0)
+    # A solver that loses the direction gives none, and the plan's own limit stands.
+    lost = optimize.OptimizeResult(x=np.full(len(direction) + 1, np.nan))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(life, "minimize", lambda *_, **__: lost)
+        assert life._elfving_direction(test, coded, direction) is None
+    weights = (direction[:, None] * direction[None, :])[None]
+    largest = life._largest_gain(test, weights, coded, life._N_DUAL_PEAKS)[0]
+    grid = np.array(np.meshgrid(*[np.linspace(0, 1, 13)] * 4)).reshape(4, -1).T
+    on_grid = life._gains(test.units(test.settings(grid)), weights)
+    assert largest >= on_grid.max() * (1 - 1e-9)
+    # A direction is the best over every plan, so its limit is below the plan's variance.
+    assert 1.0 / largest <= precision.variance
+
+
+def test_a_lost_direction_leaves_the_plan_s_own_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    kept = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+
+    monkeypatch.setattr(life, "_elfving_direction", lambda *_: None)
+    without = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
+    assert without["efficiency_lower_bound"] < kept["efficiency_lower_bound"]
+    assert without["efficiency_lower_bound"] > 0
