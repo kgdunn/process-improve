@@ -14,11 +14,12 @@ import numpy as np
 import pytest
 
 from process_improve.experiments import Factor, defining_relation, generate_design
+from process_improve.experiments.designs_screening import _defining_word_masks, _resolution
 
 FIFTEEN = "ABCDEFGHJKLMNOP"
 
 
-def fraction(names: str, **options):
+def fraction(names, **options):
     factors = [Factor(name=name, low=-1, high=1) for name in names]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # no center runs, so no pure error: wanted here
@@ -81,3 +82,35 @@ def test_a_design_with_no_generators_has_no_relation_to_list():
     factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEFG"]
     with pytest.raises(ValueError, match="has no generators, so it has no defining relation"):
         defining_relation(generate_design(factors, design_type="plackett_burman"))
+
+
+def test_a_fraction_of_more_than_twenty_generators_is_built_without_listing_its_words():
+    """45 factors in 64 runs have 2**39 words: listing them to find the resolution ran out of memory (#1593)."""
+    design = fraction([f"X{i}" for i in range(45)], budget=64)
+    assert design.n_runs == 64
+    assert design.metadata["resolution"] == 3
+    assert "549755813887 words" in design.metadata["defining_relation_note"]
+    assert "too many to list" in design.metadata["defining_relation_note"]
+    with pytest.raises(ValueError, match=r"549,755,813,887 words, more than the 1,048,575 .+ 3 letters"):
+        defining_relation(design)
+
+
+@pytest.mark.slow
+def test_a_blocked_fraction_of_more_than_twenty_generators_is_built():
+    design = fraction([f"X{i}" for i in range(45)], budget=64, n_blocks=16)
+    assert design.design.groupby("Block").size().tolist() == [4] * 16
+
+
+def test_the_resolution_is_the_shortest_word_the_listing_finds():
+    """Worked from the 2**(k - p) codewords, not the 2**p words, for random generators, repeated letters included."""
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        n_base, p = int(rng.integers(2, 7)), int(rng.integers(1, 8))
+        generators = []
+        for j in range(p):
+            rhs = rng.integers(0, n_base, size=int(rng.integers(1, n_base + 2))).tolist()
+            if not any(rhs.count(i) % 2 for i in rhs):  # every letter cancels: add one
+                rhs.append(0)
+            generators.append((n_base + j, rhs))
+        listed = min(mask.bit_count() for mask, _ in _defining_word_masks(generators))
+        assert _resolution(n_base + p, generators) == listed
