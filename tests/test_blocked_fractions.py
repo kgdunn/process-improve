@@ -444,3 +444,19 @@ def test_past_the_limit_the_least_aberrant_fraction_serves_when_it_splits(
         # No result found under the patched limit stays cached, in either search.
         blocked_minimum_aberration_generators.cache_clear()
         minimum_aberration_generators.cache_clear()
+
+
+@pytest.mark.parametrize(("n_runs", "k"), [(16, 5), (64, 51)])
+def test_past_the_limit_with_no_least_aberrant_fraction_the_search_is_refused(
+    monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int
+) -> None:
+    """No fallback when the least aberrant fraction is past its own limit (16, 5), or past the letters (64, 51)."""
+    monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
+    blocked_minimum_aberration_generators.cache_clear()
+    minimum_aberration_generators.cache_clear()
+    try:
+        with pytest.raises(SearchLimitError, match="above the limit of 0"):
+            blocked_minimum_aberration_generators(n_runs, k, 2)
+    finally:
+        blocked_minimum_aberration_generators.cache_clear()
+        minimum_aberration_generators.cache_clear()
