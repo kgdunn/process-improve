@@ -183,9 +183,7 @@ def _studentized_chart(
         name: sorted(row for _, value, row in drawn if abs(value) > limit)
         for name, limit in (("individual", individual), ("simultaneous", simultaneous))
     }
-    labels = plot._get_residual_diagnostics().get("run_labels")
-    if labels is not None and len(labels) != len(values):  # labels that do not fit name no run
-        labels = None
+    labels = plot._get_residual_diagnostics().get("run_labels")  # none in results from before run_labels
     return ChartSpec(
         panels=[panel],
         title=title,

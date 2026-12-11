@@ -255,9 +255,10 @@ class TestStudentizedResiduals:
             found = analyze_experiment(
                 data, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
             )
-        spec = create_plot("residuals_vs_order", analysis_results=found, studentized=True).to_spec()
-        assert spec.metadata["rows_beyond_simultaneous"] == [8]
-        assert spec.metadata["run_labels_beyond_simultaneous"] == [9]
+        for plot_type in ("residuals_vs_order", "residuals_vs_fitted"):  # the second draws the runs out of order
+            spec = create_plot(plot_type, analysis_results=found, studentized=True).to_spec()
+            assert spec.metadata["rows_beyond_simultaneous"] == [8]
+            assert spec.metadata["run_labels_beyond_simultaneous"] == [9]
         assert found["residual_diagnostics"]["run_labels"][7] == 9
         # Results without run_labels name no run.
         del found["residual_diagnostics"]["run_labels"]
