@@ -184,7 +184,8 @@ class DesirabilityContourPlot(BasePlot):
     :func:`~process_improve.experiments.optimization.optimize_responses`, or holds an
     ``"optimization"`` dict with ``"responses"``: a list of dicts each with
     ``"coefficients"``, ``"goal"``, ``"low"``, ``"high"``, and optionally ``"target"``,
-    ``"weight"``, ``"importance"``.
+    ``"weight"``, ``"importance"``, and ``"shape"`` with the keys of a smooth goal (see
+    :func:`~process_improve.experiments.optimization.optimize_responses`).
 
     With an optimizer's result, a factor not plotted is held at its best setting unless
     ``hold_values`` names it, and the best settings are marked. The marker is left out when
