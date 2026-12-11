@@ -172,6 +172,10 @@ import {
   screeningSentence,
   screensOnly,
   stageParts,
+  FACTS,
+  FACT_CHARS,
+  FACT_WORDS,
+  factFor,
   tradeOffBeyond,
   MAX_OPTIMAL_TERMS,
   SLOW_SEARCH,
@@ -2260,5 +2264,38 @@ describe('"Why this step?", on a study of the reader\'s own', () => {
   test("the first note says why the runs are planned, as the walkthrough's does", () => {
     assert.match(WHY.plan.why, /one factor at a time takes more runs/);
     assert.match(TOUR[0].why, /one at a time takes more runs/);
+  });
+});
+
+describe("a fact to read while Python starts", () => {
+  test("is one short sentence that opens with what the reader can do", () => {
+    assert.equal(FACTS.length, 25);
+    assert.equal(new Set(FACTS).size, FACTS.length, "none is there twice");
+    for (const fact of FACTS) {
+      const words = fact.split(/\s+/);
+      assert.ok(words.length <= FACT_WORDS, `${words.length} words, more than a glance takes in: ${fact}`);
+      const shown = fact.replace(/[[\]]/g, "").length;
+      assert.ok(shown <= FACT_CHARS, `${shown} characters, more than the room the page keeps: ${fact}`);
+      assert.match(fact, /^[A-Z][a-z]+,? .*[a-z\]]\.$/, `a verb first, and a period last: ${fact}`);
+      assert.doesNotMatch(fact, /\u2014|\bshares?\b|\bthe Python\b/, fact);
+    }
+  });
+
+  test("names a stage in brackets, so the page gives it its dot and makes it the way there", () => {
+    const stages = (fact) => stageParts(fact).flatMap((part) => (typeof part === "string" ? [] : [part.name]));
+    assert.deepEqual(FACTS.flatMap(stages), ["Next", "Learn"]);
+    // Learn and Next are stages wherever a fact says them; Design and Run are also what a reader does.
+    for (const fact of FACTS) assert.doesNotMatch(fact.replaceAll(/\[\w+\]/g, ""), /\b(Learn|Next)\b/, fact);
+  });
+
+  test("is the next one at each visit, and the first again after the last", () => {
+    for (const none of [null, undefined, "", "0", 0, "abc", -1, 1.5, NaN]) assert.equal(factFor(none), FACTS[0], String(none));
+    assert.equal(factFor("1"), FACTS[1], "as the browser keeps the count: in text");
+    assert.equal(factFor(24), FACTS[24]);
+    assert.equal(factFor(25), FACTS[0]);
+    assert.deepEqual(
+      Array.from({ length: 50 }, (_, seen) => factFor(seen)),
+      [...FACTS, ...FACTS],
+    );
   });
 });
