@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tests.web._browser import close
 from tests.web._support import WEB, load_module
 
 if TYPE_CHECKING:
@@ -47,7 +48,7 @@ def page(chromium: Any, site: str, plotly_js: tuple[str, bytes]) -> Iterator[Any
     opened.expose_function("__mvaNative", answer)
     opened.goto(f"{site}mva/index.html")
     yield opened
-    context.close()
+    close(context)
     # A request the page made for a missing file is the manifest's 404, which the page expects.
     assert [e for e in errors if "404" not in e] == [], errors
 

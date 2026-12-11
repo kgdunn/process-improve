@@ -200,6 +200,14 @@ def _with_fixed(
     return np.vstack([fixed[0], candidates[0][rows]]), np.vstack([fixed[1], candidates[1][rows]])
 
 
+def _pool(row: int, n_points: int, neighbours: list[np.ndarray] | None) -> np.ndarray:
+    """Return the candidates a run at candidate ``row`` may be exchanged for: its block's, or its neighbours."""
+    if neighbours is not None:
+        return np.r_[row, neighbours[row]]
+    first = row // n_points * n_points
+    return np.arange(first, first + n_points)
+
+
 def _least_aliased(
     rows: np.ndarray,
     candidates: tuple[np.ndarray, np.ndarray],
@@ -235,8 +243,7 @@ def _least_aliased(
     while improved:
         improved = False
         for run in range(len(rows)):
-            first = rows[run] // n_points * n_points
-            pool = np.arange(first, first + n_points) if neighbours is None else np.r_[rows[run], neighbours[rows[run]]]
+            pool = _pool(rows[run], n_points, neighbours)
             design = _with_fixed(fixed, candidates, rows)
             log_dets, sums = _swap_measures(design, len(fixed[0]) + run, (c1[pool], c2[pool]), floor, counted)
             least = sums.min()
@@ -275,6 +282,40 @@ def _traded(
     return None if best is None else (best, log_det, total)
 
 
+def _raised(
+    rows: np.ndarray,
+    candidates: tuple[np.ndarray, np.ndarray],
+    floor: float,
+    neighbours: list[np.ndarray] | None,
+    fixed: tuple[np.ndarray, np.ndarray],
+    blocks: _Blocks | None,
+) -> np.ndarray | None:
+    """Return a design under the floor exchanged, one run at a time, until it meets it, or None if it cannot.
+
+    Each step takes the least aliased exchange that meets the floor, if there is one, and
+    otherwise the exchange that raises ``log det(X1'X1)`` most. The candidates a run may be
+    exchanged for are those of :func:`_least_aliased`.
+    """
+    c1, c2 = candidates
+    counted = None if blocks is None else blocks.n_counted
+    n_points = len(c1) if blocks is None else len(c1) // len(np.unique(blocks.segment))
+    rows = rows.copy()
+    log_det = alias_measures(*_with_fixed(fixed, candidates, rows), counted)[0]
+    while log_det < floor:
+        design = _with_fixed(fixed, candidates, rows)
+        moves = []
+        for run in range(len(rows)):
+            pool = _pool(rows[run], n_points, neighbours)
+            log_dets, sums = _swap_measures(design, len(fixed[0]) + run, (c1[pool], c2[pool]), floor, counted)
+            pick = int(np.argmin(sums)) if np.isfinite(sums).any() else int(np.argmax(log_dets))
+            moves.append((np.isfinite(sums[pick]), -sums[pick], log_dets[pick], run, pool[pick]))
+        meets, _, gained, run, point = max(moves)
+        if not meets and gained <= log_det + _TOL:
+            return None
+        rows[run], log_det = point, gained
+    return rows
+
+
 #: The search starts from this many locally D-optimal designs and as many random ones: more for a small
 #: problem, so long as their total work (runs x candidates x model terms x alias terms) stays near ``_START_WORK``.
 _MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
@@ -283,12 +324,16 @@ _MIN_STARTS, _MAX_STARTS, _START_WORK = 5, 40, 200_000_000
 _LOOSER_FLOORS = (1.0, 0.9, 0.75, 0.5)
 
 
-def _orthogonal_start(primary: np.ndarray, budget: int) -> list[np.ndarray]:
-    """Return the candidates' rows that make an orthogonal two-level design of ``budget`` runs, if they hold one.
+def _orthogonal_starts(primary: np.ndarray, budget: int) -> list[np.ndarray]:
+    """Return the candidates' rows that make an orthogonal two-level design of ``budget`` runs, for each one they hold.
 
     Its X'X is ``budget`` times the identity, so no design is more D-efficient, and the locally
     D-optimal starts can miss it: the floor would then be set from a less efficient design (#1652).
     A model matrix of +1 and -1 with one column of ones takes the columns of a Hadamard matrix.
+
+    The second design folds over a Hadamard matrix of half the runs, its last column the fold:
+    no main effect is aliased with a two-factor interaction, which a Hadamard matrix of the
+    full size need not give (six factors in 24 runs, #1653). With two blocks the fold is the block column.
     """
     ones = np.all(primary == 1, axis=0)
     if (
@@ -297,13 +342,22 @@ def _orthogonal_start(primary: np.ndarray, budget: int) -> list[np.ndarray]:
         or not primary.shape[1] - 1 < budget <= _MOST_ORTHOGONAL_RUNS
     ):
         return []
-    if (found := hadamard_matrix(budget)) is None:
-        return []
-    target = np.ones((budget, primary.shape[1]))
-    target[:, ~ones] = found[0][:, 1 : primary.shape[1]]
+    targets = []
+    if (found := hadamard_matrix(budget)) is not None:
+        targets.append(found[0][:, 1 : primary.shape[1]])
+    half = budget // 2
+    if budget % 2 == 0 and primary.shape[1] - 1 <= half and (found := hadamard_matrix(half)) is not None:
+        columns = found[0][:, 1 : primary.shape[1] - 1]
+        targets.append(np.c_[np.r_[columns, -columns], np.repeat([1.0, -1.0], half)])
     index = {row.tobytes(): i for i, row in enumerate(primary.astype(float))}
-    rows = [index.get(row.tobytes()) for row in target]
-    return [] if None in rows else [np.array(rows)]
+    starts = []
+    for columns in targets:
+        target = np.ones((budget, primary.shape[1]))
+        target[:, ~ones] = columns
+        rows = [index.get(row.tobytes()) for row in target]
+        if None not in rows:
+            starts.append(np.array(rows))
+    return starts
 
 
 def _search(
@@ -322,8 +376,10 @@ def _search(
     when the floor is far below the D-optimal design. :func:`_least_aliased` changes one
     run at a time, and the way from one efficient design to a less aliased one can pass
     through designs under the floor, so each start is also exchanged under looser floors
-    (``_LOOSER_FLOORS``). Of all the designs reached, the least aliased one that meets the
-    floor asked for is returned. When an exchange comes upon a design more efficient than
+    (``_LOOSER_FLOORS``). A design those reach under the floor asked for is raised back to it
+    (:func:`_raised`) and exchanged again: the least aliased designs can lie past the floor
+    from where the exchange under it stops (#1653). Of all the designs reached, the least
+    aliased one that meets the floor asked for is returned. When an exchange comes upon a design more efficient than
     the D-optimal search found, the floor is set from that design and the search repeated.
 
     When every candidate is a point of a full grid (``grid`` holds their settings) and the
@@ -348,7 +404,8 @@ def _search(
         return alias_measures(*_with_fixed(fixed, candidates, rows), None if blocks is None else n_coefficients)
 
     climbed = list(_climbed_starts(primary, budget, fixed[0], rng, criterion))
-    climbed += _orthogonal_start(primary, budget)  # beside fixed runs too, it can be the most efficient start
+    climbed += _orthogonal_starts(primary, budget)  # beside fixed runs too, it can be the most efficient start
+    climbed = list({np.sort(rows).tobytes(): rows for rows in climbed}.values())  # in few runs the two can be one
     climbed.sort(key=lambda rows: -measured_with_fixed(rows)[0])
     # an exchange scores the candidates of one block only: a blocked pool holds one copy per block
     n_points = len(primary) if blocks is None else len(primary) // len(np.unique(blocks.segment))
@@ -375,6 +432,10 @@ def _search(
                 for rows, (log_det, _) in zip(starts, measured, strict=True)
                 if log_det >= lowered
             ]
+        # the designs the looser floors reached under the floor asked for, each once
+        below = {np.sort(rows).tobytes(): rows for rows, log_det, _ in found[len(starts) :] if log_det < floor}
+        raised = (_raised(rows, candidates, floor, neighbours, fixed, blocks) for rows in below.values())
+        found += [_least_aliased(up, candidates, floor, neighbours, fixed, blocks) for up in raised if up is not None]
         most_efficient = max(found, key=lambda design: design[1])
         if most_efficient[1] <= d_optimal[0] + _TOL:
             break

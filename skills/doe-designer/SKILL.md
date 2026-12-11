@@ -85,8 +85,8 @@ python scripts/doe_tool.py call generate_design --input design_spec.json
 
 Design types available: `full_factorial`, `fractional_factorial`,
 `plackett_burman`, `box_behnken`, `doehlert`, `ccd`, `dsd`, `d_optimal`, `i_optimal`,
-`a_optimal`, `mixture`, `mixture_screening`, `taguchi`. Omit `design_type` to let the tool choose
-from the factors and budget.
+`a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`, `extreme_vertices`, `taguchi`.
+Omit `design_type` to let the tool choose from the factors and budget.
 
 Always include center points (default 3) for continuous factors: they buy a
 pure-error estimate and a curvature test for very little money.
@@ -194,7 +194,7 @@ calling, rather than guessing at field names.
 | `combination_coverage` | The fraction of the combinations of any `strength` factors that a set of runs holds (in at least `times` runs); with `passed`, the combinations found only in failing runs, the candidates for the cause |
 | `accelerated_life_test_plan` | The stress levels of an accelerated life test and the units at each, for the most precise life in use; with `plan`, the precision of a plan of your own |
 | `analyze_life_test` | Fit the results of a life test, units still running counted as survivors: the life in use, each stress's effect, and the planning values of a further test |
-| `nonlinear_design` | Runs for a model nonlinear in its parameters (a rate law, a decay curve, a dose-response curve), from a best guess or a prior of each parameter: the Bayesian D-optimal design. With `fixed_runs` and a fit's `parameter_values`, the runs to add |
+| `nonlinear_design` | Runs for a model nonlinear in its parameters (a rate law, a decay curve, a dose-response curve), from a best guess or a prior of each parameter: the Bayesian D-optimal design. With `fixed_runs` and a fit's `parameter_values`, the runs to add; with `constraints`, runs inside limits between the factors |
 | `fit_nonlinear` | Fit a nonlinear model to its runs by maximum likelihood: the estimates, their standard errors, and `parameter_values` for `nonlinear_design` |
 | `recommend_next_step` | "What do I run next?" After every round: confirm, axial runs, fold-over, the path of steepest ascent, runs by expected improvement when no quadratic fits, or stop, with the runs in real units |
 | `suggest_next_runs` | "Where do I run next?" when no quadratic fits, for a computer experiment, or for runs made one at a time: the runs (1 to 50) where a Gaussian process of every run expects the most improvement, inside the limits, to raise or lower a response or to bring it to a `target`, holding other responses inside `response_limits`; `little_to_gain` says when to confirm instead |

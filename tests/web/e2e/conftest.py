@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from process_improve.experiments import design_catalog
-from tests.web._browser import Console, keep_artifacts, serve
+from tests.web._browser import Console, close, keep_artifacts, serve
 from tests.web._support import (
     BLOCKED_DESIGN,
     BOOK_DESIGN,
@@ -242,7 +242,7 @@ def open_context(  # noqa: PLR0913 - a fixture's arguments are the fixtures it n
     yield open_one
     for context in opened:
         keep_artifacts(request, context, context.pages)
-        context.close()
+        close(context)
     unexpected = console.unexpected()
     if unexpected:
         pytest.fail(f"The page wrote errors to its console: {unexpected}")

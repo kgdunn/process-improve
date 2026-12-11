@@ -252,6 +252,10 @@
     {
      "value": 3.0,
      "call": "T3",
+     "key": [
+      "moment_aberration",
+      "resolution"
+     ],
      "data": "D1"
     }
    ]
@@ -264,11 +268,19 @@
     {
      "value": 8.0,
      "call": "T3",
+     "key": [
+      "moment_aberration",
+      "n_runs"
+     ],
      "data": "D1"
     },
     {
      "value": 0.0,
      "call": "T1",
+     "key": [
+      "degrees_of_freedom",
+      "pure_error"
+     ],
      "data": "D1"
     }
    ]
@@ -281,11 +293,19 @@
     {
      "value": 1.0,
      "call": "T1",
+     "key": [
+      "vif",
+      "A"
+     ],
      "data": "D1"
     },
     {
      "value": 0.0,
      "call": "T1",
+     "key": [
+      "column_correlation",
+      "max_abs_r_main_effects"
+     ],
      "data": "D1"
     }
    ]
@@ -333,6 +353,10 @@
     {
      "value": 3.0,
      "call": "T3",
+     "key": [
+      "moment_aberration",
+      "resolution"
+     ],
      "data": "D1"
     },
     {
@@ -355,11 +379,23 @@
     {
      "value": 1.0,
      "call": "T5",
+     "key": [
+      "column_correlation",
+      "matrix",
+      5,
+      2
+     ],
      "data": "D1"
     },
     {
      "value": 0.0,
      "call": "T5",
+     "key": [
+      "column_correlation",
+      "matrix",
+      5,
+      0
+     ],
      "data": "D1"
     }
    ]
@@ -378,11 +414,19 @@
     {
      "value": 0.0,
      "call": "T1",
+     "key": [
+      "degrees_of_freedom",
+      "pure_error"
+     ],
      "data": "D1"
     },
     {
      "value": 2.0,
      "call": "T1",
+     "key": [
+      "degrees_of_freedom",
+      "residual"
+     ],
      "data": "D1"
     },
     {
@@ -417,11 +461,19 @@
     {
      "value": 0.17,
      "call": "T1",
+     "key": [
+      "power",
+      "A"
+     ],
      "data": "D1"
     },
     {
      "value": 0.3,
      "call": "T4",
+     "key": [
+      "power",
+      "A"
+     ],
      "data": "D1"
     }
    ]
@@ -463,6 +515,10 @@
    "recomputed": {
     "value": 8.0,
     "call": "T3",
+    "key": [
+     "moment_aberration",
+     "n_runs"
+    ],
     "data": "D1"
    },
    "status": "reproduced",
@@ -514,6 +570,10 @@
    "recomputed": {
     "value": 3.0,
     "call": "T3",
+    "key": [
+     "moment_aberration",
+     "resolution"
+    ],
     "data": "D1"
    },
    "status": "differs",
@@ -531,6 +591,10 @@
    "recomputed": {
     "value": 0.17,
     "call": "T1",
+    "key": [
+     "power",
+     "A"
+    ],
     "data": "D1"
    },
    "status": "differs",

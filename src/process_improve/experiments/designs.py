@@ -383,6 +383,24 @@ def _dispatch_mixture_screening(
     return mixture_screening_design(factors, kwargs.get("constraints"))
 
 
+def _dispatch_simplex_centroid(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import simplex_centroid_design  # noqa: PLC0415
+
+    return simplex_centroid_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+
+
+def _dispatch_extreme_vertices(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_mixture import extreme_vertices_design  # noqa: PLC0415
+
+    return extreme_vertices_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+
+
 def _dispatch_taguchi(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -422,6 +440,8 @@ _SPACE_FILLING = (
 
 #: Design types chosen by an optimality criterion; the only ones that take fixed_runs or candidates.
 _OPTIMAL_FAMILIES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal", "g_optimal", "k_optimal"})
+#: Design types whose runs are blends of mixture components, returned as proportions.
+_MIXTURE_FAMILIES = frozenset({"mixture", "mixture_screening", "simplex_centroid", "extreme_vertices"})
 
 
 #: Design types that accept categorical factors: the optimal families with any number of
@@ -531,7 +551,7 @@ def _refuse_mixture_in_box_family(factors: list[Factor], design_type: str) -> No
 
     if not any(f.type == FactorType.mixture for f in factors):
         return
-    allowed = {"mixture", "mixture_screening", *_OPTIMAL_FAMILIES, *ANY_REGION}
+    allowed = {*_MIXTURE_FAMILIES, *_OPTIMAL_FAMILIES, *ANY_REGION}
     if design_type not in allowed:
         raise ValueError(
             f"design_type={design_type!r} places runs in a box of factor settings, so it cannot give mixture "
@@ -570,6 +590,8 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "alias_optimal": _dispatch_alias_optimal,
     "mixture": _dispatch_mixture,
     "mixture_screening": _dispatch_mixture_screening,
+    "simplex_centroid": _dispatch_simplex_centroid,
+    "extreme_vertices": _dispatch_extreme_vertices,
     "taguchi": _dispatch_taguchi,
     "main_effects_plan": _dispatch_main_effects_plan,
     "supersaturated": _dispatch_supersaturated,
@@ -766,6 +788,8 @@ _FIXED_SIZE = frozenset(
         "ccd",
         "taguchi",
         "mixture_screening",
+        "simplex_centroid",
+        "extreme_vertices",
     }
 )
 
@@ -1204,6 +1228,9 @@ def generate_design(  # noqa: PLR0913
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
         ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
+        ``"simplex_centroid"`` (Scheffé's ``2^q - 1`` blends of equal proportions of every set of
+        components), ``"extreme_vertices"`` (McLean and Anderson's vertices, facet centroids and
+        centroid of a constrained mixture region),
         ``"taguchi"``, ``"main_effects_plan"`` (factors of any level counts in an
         orthogonal array of ``budget`` runs, or the design nearest to one), ``"supersaturated"``, and the
         space-filling types ``"latin_hypercube"``, ``"maximin_lhs"``, ``"uniform"``, ``"sobol"``,
@@ -1475,11 +1502,12 @@ def generate_design(  # noqa: PLR0913
         ``hard_to_change`` factors once for each subplot inside it, and the other factors for
         each run. The design has ``WholePlot`` and ``SubPlot`` columns. Each of the two
         variances is taken as half the run-to-run variance. The design is D-, I- or A-optimal,
-        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs, so they
-        fill the first subplots (or the first row) in order. A whole plot or subplot that holds
-        one keeps its settings for all its runs; in a strip-plot design, so do its row and its
-        column. The layout is chosen by rule from ``budget``, so fixed runs whose plots do not
-        fall together in it are refused: to add runs to a design with two kinds of plot, call
+        and ``candidates`` and blocks are refused. ``fixed_runs`` are the first runs. A whole plot
+        or subplot that holds one keeps its settings for all its runs; in a strip-plot design, so
+        do its row and its column. A search places each fixed run where its plots, or its row and
+        column, hold no fixed run with other settings, so a design's own runs can often be grown
+        to a larger budget. The fixed runs then take the plots of the new layout, not those they
+        were run in. Fixed runs for which no such place is found are refused: then call
         :func:`~process_improve.experiments.designs_split_plot.split_split_plot_design` or
         :func:`~process_improve.experiments.designs_split_plot.strip_plot_design` with a layout that fits.
     crossed : bool
@@ -1680,7 +1708,7 @@ def generate_design(  # noqa: PLR0913
         alpha=meta.pop("alpha_value", None),
         metadata=meta,
         # Mixture designs return proportions (actual units), not coded
-        is_actual=design_type in {"mixture", "mixture_screening"} or all_mixture,
+        is_actual=design_type in _MIXTURE_FAMILIES or all_mixture,
         n_leading_fixed=int(meta.get("n_fixed_runs", 0)),
         randomize=not split_plot,
         block_generators=block_generators,

@@ -99,9 +99,16 @@ sudo factorial-usage --days 366 --by month  # a year, a row a month
 ```
 
 Each page has a column: the app (Home), the concept map (Map), the design catalog's pages
-(Catalog), the multivariate page, About, the list of what Factorial does (Features), and any
-other page (Other). Readers are distinct networks and browsers in a day, and over a week or a
-month their average a day; Python counts the app's worker starting Python. Under the table, a
+(Catalog), the multivariate page, About, the list of what Factorial does (Features), Second
+opinion (Opinion), and any other page (Other). Readers are distinct networks and browsers in a
+day, and over a week or a month their average a day; Python counts the app's worker starting
+Python. The next two columns follow a reader through Second opinion: Codes counts the codes it
+mailed, and Reviews the reviews it began. Opinion, Codes and Reviews, read left to right, say
+where readers leave; how each review ended is in the relay's journal ("See what the reviewer
+did", below). Rules counts the reviews that fixed rules wrote from a table of runs. Such a review
+is made in the reader's browser and reaches no relay, so its page asks for one small file
+(`/review/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
+Under the table, a
 line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
 
 Under the bars, the report says how long Python took to start, from opening the app to Python
@@ -372,6 +379,9 @@ opens its form when the answer says so:
   when the model never answered or the relay was stopped, and twice a day otherwise
   (`GIVEN_BACK_PER_MAILBOX`). An address gets three codes a day, so it starts three reviews a day at most
   that the model answers.
+- An address in `REVIEW_TRUSTED` has 20 reviews and 20 codes a day while the form is open to everyone: for a
+  reader you want more reports from. The day's budget holds for it too, and so does the limit of six codes an
+  hour for one network. During a trial, an address that `REVIEW_ONLY` does not list is still refused.
 
 So set `REVIEW_ONLY` before the budget, try the page, and empty `REVIEW_ONLY` to open it.
 
@@ -380,7 +390,9 @@ What it takes, and where it stops:
 - The text of a report, at most 200,000 characters. The browser takes it out of the file (Word, PDF, Excel
   or plain text, at most 10 MB) and shows it to the reader first. The file itself stays in the browser, and
   so do its pictures: a scanned report has no text to send, and the page says so.
-- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries.
+- To one mailbox: one review and three codes a day. A code is good for 10 minutes and five tries. An address
+  that has had its review is told so when it asks for a code, and is mailed none. So anyone who asks learns
+  whether an address had its review that day; the ask counts for its network, six an hour at most.
 - To one network (a /24 of IPv4, a /48 of IPv6): six codes an hour. In all, 300 emails a day.
 - A review stops after 40 answers of the model, 80 tool calls, or two dollars. Eight reviews run at once.
 - All reviews of a day (UTC) stop at `REVIEW_DAILY_DOLLARS`. A running review holds back what it may still
@@ -400,7 +412,9 @@ What it keeps, in `/var/lib/factorial-review`:
   The page shows its counts to everyone: the reviews, their cost in dollars, the median time of a call and
   the numbers of the reports that the tools computed again as numbers, the calls of each tool and the calls by how they ended as two Pareto charts, and the calls' times
   as a histogram of ten bins, with the first day counted. The relay counts the file once a day, takes the reviews that ended before today
-  (UTC), and gives no counts until there are 5 of them.
+  (UTC), and gives no counts until there are 5 of them. One number more (`week`) is given from the first
+  review on, as it tells nothing of any review: how many reviews passed their check in the seven days before
+  today. The page says it in a line over the form.
 - `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
   ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
   its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
@@ -421,6 +435,41 @@ with the same code, until that first turn; with another report, the second takes
 that is loaded again gives its last turn again, and so carries on: its tab keeps that turn, the report's text
 and the calls so far until the review ends.
 
+The model gives each calculation a reason (`why`, the first field of its `call` tool): one sentence for the
+reader, which the page shows in the calculation's row. It goes to the page with the call and is kept nowhere:
+the journal holds the size of a call's input, and no word of it.
+
+A review that the checker refuses is not written again whole. The model has a fourth tool, `revise`, which
+takes only the parts of the review that change, each by its name. The relay puts them into the review that was
+last checked and gives the page that whole review to check, so the page knows one way to check a review, and
+an older page works with this relay. The journal writes such a step as `revise`, with the size of what the
+model wrote: the `tool_call` table then shows how often a review is corrected, and at what size.
+
+A connection can also end with no sign of it, as on a tablet that comes back from another app: the relay's
+answer is ready, and the page waits for it until its time limit of 330 seconds. So `progress`, which the page
+asks every 2 seconds while it waits, also says which turn has its answer (`answered`: the ids of that turn's
+results). A page that hears this twice for the turn it waits on gives the request up and gives the turn again,
+which is answered at once as above. An older relay says no `answered`, and its page waits as before. A
+question that reaches the relay just after the review ended is answered `ended`, and is no refusal: the page
+asks while the turn that ends its review is answered. A slow link can take longer to carry a long answer than
+the relay takes to say it is ready, so the page gives one turn's request up three times at most, and then
+waits for the answer.
+
+The reader can stop a review ("Stop", beside the time waited): the page gives `stop` the status 499.
+The relay then leaves the answer the model is writing, within 5 seconds, so nothing more is generated: the
+turn that waited for it is refused with HTTP 409. A `stop` that waited those 5 seconds is refused in the same
+way, and the review ends all the same when its answer is left. The answer that was left counts as a turn: the
+tokens it read, as the model reported them, and the tokens it wrote, which the model's provider reports only
+at an answer's end, as one for each 3 characters written, which is on the high side. So a day's budget is not
+passed unseen, and a review that was stopped while the model answered is given back twice a day at most, as
+any other, and not always, as one the model never answered. The review ends as `quit`, and its place among
+the eight is free at once. An older relay ends such a review as `broke`, with the status 499. A `stop` that
+reaches the relay after the review ended is told how it ended: the page draws a review that passed as its
+reader stopped it.
+
+One answer of the model gives `check` or `revise` twice at most: each reaches the page as the whole review,
+so more of them are refused, and the model is told so.
+
 The page and the relay do not arrive together: a merge sends the page, and `setup.sh` the relay. A change to
 both goes to the relay first. An older page works with this relay, as its first turn holds no result either;
 this page gives `start` 60 seconds, which an older relay, that asked the model in `start`, can exceed.
@@ -431,6 +480,7 @@ A review ends with no review in one of these ways, and the journal's line says w
 - `turns`, `calls`, `dollars`: the review reached a limit.
 - `broke`: the page got no answer that it could go on with, and said so. The line holds `status`, the HTTP
   status the page was last given (0 for none).
+- `quit`: the reader stopped the review. The line holds `status` 499.
 - `abandoned`: the browser never came back. The review is ended the next time the page asks whether reports
   are taken, 30 minutes after its last word.
 - `restarted`: the relay was stopped while the review ran. `systemctl restart factorial-review`, and so
@@ -441,13 +491,16 @@ A page that comes back to a review the relay has ended is told how it ended, for
 restart the relay knows none of the reviews it ended, so the page of one says that it stopped, and not
 that the address has it back.
 
-**To hear of a review that ended with no review**, set `REVIEW_ALERT_EMAIL` to your address in
+**To hear of each review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
-review that did not pass its checker: the review's name, how it ended, its turns, its calls, its cost,
-whether its case is kept, and whether its address has the review back. The email
+review that ended, passed or not: the review's name, how it ended, its turns, its calls, its cost,
+whether its case is kept, and whether its address has the review back. The subject says which review of the
+day it is and how it ended, and the email says what the day has cost of its budget: a day with more reviews
+than you expect shows in your inbox as it happens, and emptying `REVIEW_DAILY_DOLLARS` or filling `REVIEW_ONLY`
+stops it. The email
 holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
 to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
-alerts count in the relay's emails of the day.
+emails count in the relay's emails of the day.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
@@ -458,6 +511,7 @@ provider: the relay's budget is the first limit, and the provider's holds if the
 ```bash
 sudo nano /etc/factorial/model-key     # the key, alone; an editor keeps it out of the shell's history
 sudo nano /etc/factorial/review.env    # REVIEW_ONLY=you@example.com, REVIEW_DAILY_DOLLARS=5, REVIEW_ALERT_EMAIL=you@example.com
+                                       # and, once it is open: REVIEW_TRUSTED=first@example.com,second@example.com
 sudo systemctl enable --now factorial-review
 curl -s https://factori.al/api/review
 ```
@@ -524,18 +578,24 @@ day from then on. It adds the lines Postgres does not have yet, so it can run an
 container does not run it does nothing.
 
 Two tables hold what the journal holds and no more: `review`, a row for each review, with its whole line as
-JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Two views
-answer the first questions:
+JSON, and `tool_call`, a row for each call. No address, no network, and no word or number of a report. Five
+views answer the first questions:
 
 ```bash
 sudo docker exec -it factorial-review-postgres psql -U postgres review
 ```
 
 ```sql
+SELECT * FROM review_days;        -- each day: its reviews, the percent that passed, their cost, the model's time
+SELECT * FROM review_endings;     -- how the reviews ended, and the dollars, turns and calls of each ending
+SELECT * FROM review_checks;      -- how often a review passes its check, and how little a correction writes
 SELECT * FROM tool_statistics;    -- each tool: its calls, the percent that ended well, its median time
 SELECT * FROM tool_order;         -- which tool follows which within a review, the most frequent first
-SELECT day, count(*) AS reviews, sum(dollars) AS dollars FROM review GROUP BY day ORDER BY day;
 ```
+
+`review_days` is the one to read each morning: a day whose `percent_passed` falls, or whose
+`dollars_a_passed_review` rises, is a day to open `review_endings` for. A view is made again at each run of the
+job, so a change to one reaches the server with `setup.sh` and the next run.
 
 The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
 Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The

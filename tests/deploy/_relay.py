@@ -11,6 +11,7 @@ review page (``tests/web/e2e/test_review_page.py``) and the trial script (``test
 
 from __future__ import annotations
 
+import contextlib
 import email
 import email.policy
 import http.server
@@ -94,9 +95,14 @@ def smtp(box: Outbox) -> type:
     return SMTP
 
 
+#: Why a stand-in model says it makes a calculation, where a test gives no reason of its own.
+WHY = "To check a number that the report gives."
+
+
 def use(name: str, **given: object) -> dict:
-    """Return one call of a tool, as the model asks for it."""
+    """Return one call of a tool, as the model asks for it: a calculation with its reason, which the relay requires."""
     use.made = getattr(use, "made", 0) + 1
+    given = {"why": WHY} | given if name == "call" else given
     return {"type": "tool_use", "id": f"toolu_{use.made:04d}", "name": name, "input": given}
 
 
@@ -172,10 +178,11 @@ class Answer(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for name, data in stream(answer, self.server.piece):
-            self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
-            if name == "content_block_delta" and self.server.between:
-                self.server.between()
+        with contextlib.suppress(ConnectionError):  # the relay leaves an answer nobody waits for
+            for name, data in stream(answer, self.server.piece):
+                self.wfile.write(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode())
+                if name == "content_block_delta" and self.server.between:
+                    self.server.between()
 
     def log_message(self, *_: object) -> None:
         pass

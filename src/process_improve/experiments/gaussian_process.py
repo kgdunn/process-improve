@@ -54,8 +54,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 from scipy import linalg, optimize
-from threadpoolctl import threadpool_limits
 
+from process_improve._linalg import one_blas_thread
 from process_improve._random import check_random_state
 
 if TYPE_CHECKING:
@@ -327,7 +327,7 @@ def fit_gaussian_process(
     starts = [(lows + highs) / 2.0, *(rng.uniform(lows, highs) for _ in range(_N_STARTS))]
     bounds = list(zip(lows, highs, strict=True))
     # Many small dense factorizations: waking a BLAS thread pool for each costs more than the arithmetic.
-    with threadpool_limits(limits=1, user_api="blas"):
+    with one_blas_thread():
         searches = [
             optimize.minimize(_criterion, start, args=(squared, y, noise), jac=True, method="L-BFGS-B", bounds=bounds)
             for start in starts

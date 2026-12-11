@@ -107,6 +107,34 @@ each parameter, the runs are at the doses where the probability of a success is 
    print(spread["support_points"].round(1).to_dict("list"))
    # {'dose': [13.4, 27.2, 36.9, 54.0, 80.4], 'n_runs': [4, 2, 3, 2, 1]}
 
+Limits between the factors
+--------------------------
+
+Some combinations of the factors cannot be run: a high speed with a high feed overloads the
+machine, say. ``constraints`` takes inequalities between the factors in their own units, as
+:func:`~process_improve.experiments.generate_design` does, and every chosen run keeps to them. For
+a count of defects that falls with the speed and the feed, the run at the highest feed moves to the
+limit:
+
+.. code-block:: python
+
+   counts = "exp(a + b * speed + c * feed)"
+   machine = [Factor(name="speed", low=0, high=5), Factor(name="feed", low=0, high=5)]
+   guess = {"a": 2.0, "b": -1.0, "c": -0.5}
+
+   free = nonlinear_design(counts, machine, guess, n_runs=3, response="poisson", random_state=0)
+   print(free["support_points"].round(3).to_dict("list"))
+   # {'speed': [0.0, 0.0, 2.0], 'feed': [0.0, 4.0, 0.0], 'n_runs': [1, 1, 1]}
+
+   kept = nonlinear_design(
+       counts, machine, guess, n_runs=3, response="poisson", random_state=0, constraints=["speed + feed <= 3"]
+   )
+   print(kept["support_points"].round(3).to_dict("list"))
+   # {'speed': [0.0, 0.0, 2.0], 'feed': [0.0, 3.0, 0.0], 'n_runs': [1, 1, 1]}
+
+The model must still be defined over the whole of the factors' ranges, because the search tries
+settings outside the limits on its way. ``fixed_runs`` need not keep to the limits.
+
 How good the design is
 ----------------------
 
@@ -162,8 +190,8 @@ with ``response="binomial"`` or ``response="poisson"``.
 Limits
 ------
 
-- The factors are continuous, each between its ``low`` and ``high``, with no constraint between
-  them.
+- The factors are continuous, each between its ``low`` and ``high``. Constraints between them
+  are inequalities; a categorical factor is not taken.
 - There is one response.
 - A distribution is integrated over 256 parameter values. Pass a table of parameter values to use
   more, or to use an integration rule of your own.

@@ -1,1 +1,0 @@
-- The constrained designs guide shows Box and Draper's mixture-amount models as the crossed mixture-process models, with the total amount as the one process factor (`model_type="scheffe_quadratic * quadratic"` is their double quadratic model), and a design that places blends at several amounts ([#973](https://github.com/kgdunn/process-improve/issues/973)).

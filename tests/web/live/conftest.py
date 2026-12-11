@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.web._browser import BOOT_TIMEOUT, Console, cache_downloads, failed, serve
+from tests.web._browser import BOOT_TIMEOUT, Console, cache_downloads, close, failed, serve
 from tests.web.e2e._page import EXAMPLE_CHARTS, status
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ def own_context(chromium: Any, request: pytest.FixtureRequest) -> Iterator[Any]:
     """Return a context of the test's own, for a test that changes what the page can reach."""
     context = new_context(chromium, request)
     yield context
-    context.close()
+    close(context)
 
 
 @pytest.fixture(scope="module")
@@ -92,7 +92,7 @@ def live(chromium: Any, app_url: str, request: pytest.FixtureRequest) -> Iterato
     yield Live(page, console, context, demo)
     if tracing:
         context.tracing.stop()
-    context.close()
+    close(context)
 
 
 @pytest.fixture

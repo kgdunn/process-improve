@@ -32,7 +32,7 @@ case "$1" in
     exec) shift 3; exec "$@" ;;
 esac
 """
-A, B = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+A, B, C = "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"
 JOURNAL = [
     {"review": A, "step": 1, "name": "spec", "tool": "evaluate_design", "outcome": "ok", "seconds": 0.001},
     {"review": A, "step": 2, "name": "call", "tool": "evaluate_design", "outcome": "ok", "seconds": 0.2},
@@ -204,8 +204,40 @@ def test_the_views_give_each_tools_calls_and_times_and_which_tool_follows_which(
 
 @pytest.mark.integration
 @pytest.mark.slow
+def test_the_views_of_the_reviews_give_each_day_each_ending_and_what_a_correction_saves(server, sockets):
+    """Three reviews over two days: one passes at its second try, one passes at once, one runs out of budget."""
+    ended = [
+        {"review": A, "ended": "passed", "day": "2026-12-01", "turns": 6, "calls": 5, "seconds": 90, "dollars": 0.4},
+        {"review": B, "ended": "passed", "day": "2026-12-02", "turns": 4, "calls": 3, "seconds": 60, "dollars": 0.3},
+        {"review": C, "ended": "budget", "day": "2026-12-02", "turns": 9, "calls": 8, "seconds": 200, "dollars": 0.9},
+    ]
+    checks = [
+        {"review": A, "step": 1, "name": "check", "outcome": "failed", "seconds": 0.03, "asked": 22000},
+        {"review": A, "step": 2, "name": "revise", "outcome": "passed", "seconds": 0.03, "asked": 900},
+        {"review": B, "step": 1, "name": "check", "outcome": "passed", "seconds": 0.03, "asked": 20000},
+        {"review": C, "step": 1, "name": "check", "outcome": "failed", "seconds": 0.03, "asked": 24000},
+        {"review": C, "step": 2, "name": "revise", "outcome": "failed", "seconds": 0.03, "asked": 1100},
+    ]
+    server.write_text("\n".join(written([*checks, *ended])) + "\n", encoding="utf-8")
+    assert program.main([]) == 0
+    assert asked(sockets, "SELECT * FROM review_days") == [
+        ["2026-12-01", "1", "1", "100.0", "0.40", "0.40", "90"],
+        ["2026-12-02", "2", "1", "50.0", "1.20", "0.30", "130"],
+    ], "reviews, passed, percent passed, dollars, dollars for a review that passed, the model's median seconds"
+    assert asked(sockets, "SELECT * FROM review_endings") == [
+        ["passed", "2", "66.7", "0.35", "5.0", "4.0"],
+        ["budget", "1", "33.3", "0.90", "9.0", "8.0"],
+    ], "reviews, percent of all, and the dollars, turns and calls of one review that ended so"
+    assert asked(sockets, "SELECT * FROM review_checks") == [
+        ["check", "3", "33.3", "22000"],
+        ["revise", "2", "50.0", "1000"],
+    ], "times, percent that passed, and the characters the model wrote: a correction is a fraction of a review"
+
+
+@pytest.mark.integration
+@pytest.mark.slow
 def test_a_line_postgres_refuses_adds_nothing_and_says_why(server, sockets, capfd):
-    lines = written([JOURNAL[1], {"review": "cccccccccccc", "ended": "passed"}])
+    lines = written([JOURNAL[1], {"review": C, "ended": "passed"}])
     server.write_text("\n".join(lines) + "\n", encoding="utf-8")
     assert program.main([]) == 3, "psql's status for a script that stopped at an error"
     assert 'null value in column "day"' in capfd.readouterr().err

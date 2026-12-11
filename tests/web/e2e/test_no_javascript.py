@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.web._browser import close
+
 #: Each page, its notice, and a control that does nothing without JavaScript and so is hidden.
 PAGES = {
     "": ("Factorial needs JavaScript", "#go-plan"),
@@ -25,7 +27,7 @@ def no_script(chromium):
     """Return a browser context with JavaScript turned off."""
     context = chromium.new_context(java_script_enabled=False)
     yield context
-    context.close()
+    close(context)
 
 
 @pytest.mark.parametrize("where", PAGES)
