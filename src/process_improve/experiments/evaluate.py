@@ -28,7 +28,7 @@ import operator
 import re
 import warnings
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from numbers import Real
 from typing import Any
@@ -2284,35 +2284,36 @@ def _parse_word(word: str, factor_names: list[str]) -> frozenset[int]:
     if word == "I":
         return frozenset()
 
-    # Try multi-char factor names first (when names are longer than 1 char)
+    # a factor named twice cancels, as A * A = I: "AABC" is BC
     name_to_idx = {name: i for i, name in enumerate(factor_names)}
     if ":" in word or "*" in word:  # each part one factor's whole name, as _words.joined writes it
         parts = (part.strip().lstrip("+-") for part in re.split(r"[:*]", word))
-        return frozenset(name_to_idx[part] for part in parts if part in name_to_idx)
+        return _odd(name_to_idx[part] for part in parts if part in name_to_idx)
 
     # If all factor names are single chars, parse character-by-character
     if all(len(n) == 1 for n in factor_names):
-        indices = set()
-        for ch in word:
-            if ch in name_to_idx:
-                indices.add(name_to_idx[ch])
-        return frozenset(indices)
+        return _odd(name_to_idx[ch] for ch in word if ch in name_to_idx)
 
     # Multi-char names: try to match greedily (longest first)
     remaining = word
-    indices = set()
+    indices = []
     sorted_names = sorted(name_to_idx.keys(), key=len, reverse=True)
     while remaining:
         matched = False
         for name in sorted_names:
             if remaining.startswith(name):
-                indices.add(name_to_idx[name])
+                indices.append(name_to_idx[name])
                 remaining = remaining[len(name) :]
                 matched = True
                 break
         if not matched:
             remaining = remaining[1:]  # skip unrecognized character
-    return frozenset(indices)
+    return _odd(indices)
+
+
+def _odd(indices: Iterable[int]) -> frozenset[int]:
+    """Return the factors named an odd number of times: the word their product is."""
+    return frozenset(i for i, n in Counter(indices).items() if n % 2)
 
 
 def _word_to_str(indices: frozenset[int], factor_names: list[str]) -> str:
@@ -2529,11 +2530,15 @@ def _compute_resolution(ctx: _EvalContext) -> dict[str, Any]:
             return {"resolution": None, "roman": None, "note": why}
         return {"resolution": shortest, "roman": _roman(shortest)}
 
-    words = _defining_relation_from_generators(ctx.generators, ctx.factor_names)
-    if not words:
+    if _counted(ctx.generators, ctx.factor_names):
+        counts = _word_length_counts(ctx.generators, ctx.factor_names)
+        lengths = [length for length, n in enumerate(counts) if length and n]
+    else:
+        lengths = [len(w) for w in _defining_relation_from_generators(ctx.generators, ctx.factor_names)]
+    if not lengths:
         return {"resolution": None, "roman": None, "note": "No defining relation words found."}
 
-    res = min(len(w) for w in words)
+    res = min(lengths)
     return {"resolution": res, "roman": _roman(res)}
 
 
@@ -2679,14 +2684,20 @@ def _word_length_counts(generators: list[str], factor_names: list[str]) -> list[
     return [words_of_length(weights, len(factor_names), length) for length in range(len(factor_names) + 1)]
 
 
-#: Past 24 generators the alias chains are found without listing the words, for aliases of up to this many factors.
-_MOST_COSET_ALIAS_ORDER = 3
+def _counted(generators: list[str], factor_names: list[str]) -> bool:
+    """Whether the relation's words outnumber the runs, so counting them is cheaper than listing them."""
+    return 2 * len(generators) > len(factor_names)
+
+
+#: The most effects the alias chains group by coset: every main effect, two- and three-factor interaction of 228
+#: factors. Past it a relation of up to 24 generators is listed, and a larger one refused.
+_MOST_COSET_EFFECTS = 2_000_000
 
 
 def _coset_alias_chains(
     generators: list[str], names: list[str], most: int
 ) -> list[tuple[frozenset[int], list[_SignedWord]]]:
-    """Return :func:`_generator_alias_chains` for a relation too large to list: the aliases of up to ``most`` factors.
+    """Return :func:`_generator_alias_chains` without listing the relation: the aliases of up to ``most`` factors.
 
     Two effects are aliased when their product is a word of the relation: when they reduce to the
     same vector against its generators' words (:func:`_reduced_generators`). An effect's vector and
@@ -2694,48 +2705,60 @@ def _coset_alias_chains(
     effects ``e`` and ``f`` is the product of theirs. So no word is listed, and 45 factors in 64
     runs (2**39 words) take a moment.
 
-    Raises
-    ------
-    ValueError
-        If ``most`` is above ``_MOST_COSET_ALIAS_ORDER``.
+    The first effect of an alias set lists all its aliases of up to ``most`` factors; an effect
+    after it lists those of up to two, which tell whether it is clear, as its set's chain is
+    written from the first.
     """
-    if most > _MOST_COSET_ALIAS_ORDER:
-        raise ValueError(
-            f"The defining relation of these {len(generators)} generators has {2 ** len(generators) - 1:,} words, "
-            f"more than the {MAX_RELATION_WORDS:,} that can be listed; without them the alias chains list aliases "
-            f"of up to {_MOST_COSET_ALIAS_ORDER} factors, so max_alias_order must be at most "
-            f"{_MOST_COSET_ALIAS_ORDER}; got {most}."
-        )
     rows = _reduced_generators(generators, names)
     factors = [_reduced(1 << i, 1, rows) for i in range(len(names))]
-    effects: dict[int, list[_SignedWord]] = {0: [(frozenset(), 1)]}  # the identity: an effect that is a word
-    for order in range(1, most + 1):
+    # the effects of each coset, in order of length and then of factors: the identity is an effect that is a word
+    groups: dict[int, list[_SignedWord]] = {0: [(frozenset(), 1)]}
+    keyed: list[tuple[frozenset[int], int, int]] = []  # the main effects and 2fis, each with its vector and sign
+    short: dict[int, int] = {}  # how many effects of each coset have up to two factors: they come first
+    for order in range(1, max(most, 2) + 1):
         for letters in itertools.combinations(range(len(names)), order):
             vector, sign = 0, 1
             for i in letters:
                 vector, sign = vector ^ factors[i][0], sign * factors[i][1]
-            effects.setdefault(vector, []).append((frozenset(letters), sign))
-    sign_of = {effect: sign for found in effects.values() for effect, sign in found}
-    vector_of = {effect: vector for vector, found in effects.items() for effect, _ in found}
+            groups.setdefault(vector, []).append((frozenset(letters), sign))
+            if order <= 2:  # the chains are of the main effects and two-factor interactions
+                keyed.append((frozenset(letters), vector, sign))
+        if order == 2:
+            short = {vector: len(members) for vector, members in groups.items()}
     chains: list[tuple[frozenset[int], list[_SignedWord]]] = []
-    keyed = [frozenset(letters) for order in (1, 2) for letters in itertools.combinations(range(len(names)), order)]
-    for effect in keyed:
-        aliases = [(f, sign_of[effect] * sign) for f, sign in effects[vector_of[effect]] if f != effect]
-        aliases.sort(key=lambda a: (len(a[0]), sorted(a[0])))
-        chains.append((effect, aliases))
+    written: set[int] = set()
+    for effect, vector, sign in keyed:
+        members = groups[vector][: short[vector]] if vector in written else groups[vector]
+        written.add(vector)
+        chains.append((effect, [(f, sign * f_sign) for f, f_sign in members if f != effect and len(f) <= most]))
     return chains
 
 
 def _generator_alias_chains(ctx: _EvalContext, most: int = 2) -> list[tuple[frozenset[int], list[_SignedWord]]]:
     """Alias chain (signed aliases) of every main effect and two-factor interaction.
 
-    The aliases are every effect times a word of the relation. A relation too large to list
-    gives the aliases of up to ``most`` factors only (:func:`_coset_alias_chains`).
+    The aliases are every effect times a word of the relation, found by coset with up to ``most``
+    factors (:func:`_coset_alias_chains`) where the effects are few enough, and otherwise from the
+    listed relation.
+
+    Raises
+    ------
+    ValueError
+        If the effects of up to ``most`` factors are more than ``_MOST_COSET_EFFECTS`` and the
+        relation has more than ``MAX_RELATION_WORDS`` words.
     """
     assert ctx.generators is not None  # callers check ``_generator_chains_apply``
     names = _treatment_names(ctx)
-    if 2 ** len(ctx.generators) - 1 > MAX_RELATION_WORDS:
+    n_effects = sum(math.comb(len(names), order) for order in range(1, max(most, 2) + 1))
+    if n_effects <= _MOST_COSET_EFFECTS:
         return _coset_alias_chains(ctx.generators, names, most)
+    if (n_words := 2 ** len(ctx.generators) - 1) > MAX_RELATION_WORDS:
+        raise ValueError(
+            f"The defining relation of these {len(ctx.generators)} generators has {n_words:,} words, more than the "
+            f"{MAX_RELATION_WORDS:,} that can be listed, and the {len(names)} factors have {n_effects:,} effects of "
+            f"up to max_alias_order={most} factors, more than the {_MOST_COSET_EFFECTS:,} that can be grouped "
+            "without the words. Lower max_alias_order."
+        )
     words = _signed_defining_relation(ctx.generators, names)
     effects = [frozenset([i]) for i in range(len(names))]
     effects += [frozenset(pair) for pair in itertools.combinations(range(len(names)), 2)]
@@ -2961,9 +2984,9 @@ def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:
 
     The pattern starts at ``A_3``, or at the shortest word when a word is shorter
     than three letters (a resolution II or I design), so that word is not hidden.
-    A relation too large to list is counted instead (:func:`_word_length_counts`).
+    A relation of more words than runs is counted instead (:func:`_word_length_counts`).
     """
-    if ctx.generators and 2 ** len(ctx.generators) - 1 > MAX_RELATION_WORDS:
+    if ctx.generators and _counted(ctx.generators, ctx.factor_names):
         counts = _word_length_counts(ctx.generators, ctx.factor_names)
         by_length, why = {length: n for length, n in enumerate(counts) if length and n}, ""
     else:
