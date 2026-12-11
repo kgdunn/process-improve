@@ -205,9 +205,7 @@ def _factor_groups(centred: np.ndarray, names: list[str], groups: list[list[str]
 
 
 def _residual_sum_sq(columns: np.ndarray, target: np.ndarray) -> float:
-    """Residual sum of squares of ``target`` regressed on ``columns`` (no intercept)."""
-    if columns.shape[1] == 0:
-        return float(target @ target)
+    """Residual sum of squares of ``target`` regressed on ``columns`` (no intercept); no columns leave all of it."""
     fitted = columns @ np.linalg.lstsq(columns, target, rcond=None)[0]
     return float(np.sum((target - fitted) ** 2))
 
