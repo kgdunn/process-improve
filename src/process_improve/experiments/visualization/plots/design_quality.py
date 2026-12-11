@@ -13,6 +13,7 @@ column of the design (``RunOrder`` and ``Block`` are not factors).
 from __future__ import annotations
 
 import contextlib
+import math
 import re
 from typing import Any
 
@@ -295,7 +296,28 @@ class PowerCurvePlot(BasePlot):
     whose ``model_summary`` gives ``n_obs`` and ``n_terms``; the latter
     assumes an orthogonal two-level design (every coefficient variance
     ``sigma^2 / N``).
+
+    Parameters
+    ----------
+    sigma_known : bool
+        Whether the analysis will be given sigma from past records, as
+        ``evaluate_design(..., sigma_known=True)`` takes it: each test then reads the
+        normal, not the t, and needs no residual degrees of freedom, so a saturated
+        design has a curve too. Default False.
+    **kwargs
+        The options of :class:`BasePlot`.
+
+    Raises
+    ------
+    TypeError
+        If ``sigma_known`` is not a bool.
     """  # noqa: RUF002
+
+    def __init__(self, *, sigma_known: bool = False, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(**kwargs)
+        if not isinstance(sigma_known, bool | np.bool_):
+            raise TypeError(f"sigma_known must be True or False; got sigma_known={sigma_known!r}.")
+        self.sigma_known = bool(sigma_known)
 
     def to_spec(self) -> ChartSpec:
         """Build a power curve ChartSpec.
@@ -307,7 +329,7 @@ class PowerCurvePlot(BasePlot):
         Raises
         ------
         ValueError
-            If the model is not estimable, or leaves no residual degrees of freedom.
+            If the model is not estimable, or leaves no residual degrees of freedom and sigma is not known.
         """
         alpha = round(1.0 - self.confidence_level, 10)
         if not 0.0 < alpha < 1.0:
@@ -319,17 +341,19 @@ class PowerCurvePlot(BasePlot):
         n_runs = design_info["n_runs"]
         n_terms = design_info["n_terms"]
         df2 = n_runs - n_terms
-        if df2 <= 0:
+        if df2 < 0 or (df2 == 0 and not self.sigma_known):  # fewer runs than terms cannot be fitted at all
             raise ValueError(
                 f"The model has {n_terms} terms for {n_runs} runs, which leaves no residual degrees of freedom to "
-                "test an effect against; use a model with fewer terms or a design with more runs."
+                "test an effect against; use a model with fewer terms or a design with more runs, or sigma_known=True "
+                "when the analysis will be given sigma from past records."
             )
+        error_df = math.inf if self.sigma_known else df2  # the test reads the normal when sigma is known
 
         sn_ratios = np.linspace(0.0, 4.0, 101)
         layers: list[LayerSpec] = []
         colours = [DOE_PALETTE["primary"], DOE_PALETTE["secondary"], DOE_PALETTE["cumulative"], DOE_PALETTE["negative"]]
         for k, (terms, c_jj) in enumerate(design_info["groups"]):
-            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, df2, alpha))
+            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, error_df, alpha))
             layers.append(
                 LayerSpec(
                     mark=MarkType.line,
@@ -363,7 +387,7 @@ class PowerCurvePlot(BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=annotations,
-            title=f"Power Curve (n={n_runs}, residual df={df2})",
+            title=f"Power Curve (n={n_runs}, {'sigma known' if self.sigma_known else f'residual df={df2}'})",
             x_title="Signal-to-Noise Ratio (Δ/σ)",  # noqa: RUF001
             y_title="Power (1 − β)",  # noqa: RUF001
         )
@@ -376,6 +400,7 @@ class PowerCurvePlot(BasePlot):
                 "n_runs": n_runs,
                 "n_terms": n_terms,
                 "residual_df": df2,
+                "sigma_known": self.sigma_known,
                 "alpha": alpha,
                 "model": design_info["model"],
             },
