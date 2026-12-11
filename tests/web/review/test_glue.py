@@ -148,7 +148,7 @@ def test_the_build_stores_each_example_as_the_page_would_draw_it(
     build_script: ModuleType, glue: ModuleType, stored: dict, tmp_path: Path
 ) -> None:
     build_script.write_review(tmp_path)
-    assert sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*.json")) == [
+    assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*.json")) == [
         "review/reviewer.json",  # where the relay reads it, under the page's address before 11 December 2026
         "second-opinion/examples.json",
     ]
