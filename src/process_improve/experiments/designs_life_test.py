@@ -180,6 +180,11 @@ _N_PEAKS = 4
 _EDGE_POINTS = 101
 #: Elfving's direction is solved this many times, each over the settings before and the tops its gain reached.
 _ELFVING_ROUNDS = 3
+#: The most times the region's setting of largest gain joins the polished plan (see ``_refined``).
+_MAX_REFINEMENTS = 10
+#: A round of ``_refined`` starts only when the region's largest gain passes the plan's own by this much. Rounds
+#: below it lowered the loss by at most 7e-6 and took up to 1.3 s; every round that mattered passed it by 1.2e-2.
+_WORTH_A_ROUND = 1e-3
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
 _SINGULAR = 1e8
 #: The largest condition number of a scaled information matrix whose coefficients all count as estimable.
@@ -292,9 +297,15 @@ def accelerated_life_test_plan(
     # The search does thousands of products of small matrices: BLAS threads waiting for each cost more than they
     # save, and under load a search of three stresses took five times as long.
     with one_blas_thread():
-        coded, fractions = _best_fractions(test, criterion)
-        limit = _limit(test, coded, fractions, criterion)
-        coded, counts = _whole_units(test, coded, fractions, int(n_units), criterion)
+        polished = _best_fractions(test, criterion)
+        refined = _refined(test, *polished, criterion)
+        limit = _limit(test, *refined, criterion)
+        # The rounding is a local search: from the refined fractions it can end at a worse plan than from the others.
+        plans = [polished] if refined[0] is polished[0] else [polished, refined]
+        coded, counts = min(
+            (_whole_units(test, *plan, int(n_units), criterion) for plan in plans),
+            key=lambda whole: -_plan_value(test, whole[0], whole[1] / n_units, criterion)[0],
+        )
         order = np.lexsort(coded.T[::-1])
         coded, counts = coded[order], counts[order]
         summary = _summary(test, test.settings(coded), counts)
@@ -798,6 +809,35 @@ def _best_fractions(test: _LifeTest, criterion: str) -> tuple[np.ndarray, np.nda
         new = 1.0 / (len(support) + 1)
         support, fractions = np.append(support, best), np.append(fractions * (1.0 - new), new)
     return _polished(test, candidates[support], fractions, criterion)
+
+
+def _refined(
+    test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add the region's setting of largest gain to the plan and polish it again, while that lowers the loss.
+
+    The polish climbs to the nearest top: for planning values one part in 1e12 apart, it stopped at plans whose
+    variance differed by 20% (#1554). A setting whose gain is above the plan's own lowers the loss when it joins,
+    as on the lattice, but here it is the best over the whole region. It can be a setting the plan already has,
+    which the polish left almost no units: the fractions chosen again give it its due.
+    """
+    value = _plan_value(test, coded, fractions, criterion)[0]
+    for _ in range(_MAX_REFINEMENTS):
+        weights, own = _estimable(test, test.settings(coded), fractions).gain_weights(criterion)
+        largest, tops = _largest_gain(test, weights, coded, _N_PEAKS)
+        if largest <= own + _WORTH_A_ROUND:
+            break
+        # The largest gain is a climb's top: each climb starts at a setting and keeps it when it finds no better.
+        top = tops[np.argmax(_gains(test.units(test.settings(tops)), weights))]
+        new = 1.0 / (len(fractions) + 1)
+        trial = np.vstack([coded, top]), np.append(fractions * (1.0 - new), new)
+        trial = trial[0], _reweighted(test, test.units(test.settings(trial[0])), trial[1], criterion)
+        trial = _polished(test, *trial, criterion)
+        trial_value = _plan_value(test, *trial, criterion)[0]
+        if not trial_value > value + _GAIN:
+            break
+        (coded, fractions), value = trial, trial_value
+    return coded, fractions
 
 
 def _polished(
