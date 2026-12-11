@@ -248,23 +248,43 @@ def _constraint_params(spec: DOEProblemSpec) -> dict[str, Any]:
 def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
-    A budget of ``max(q + 1, 6)`` blends gives the {q, 2} simplex lattice on the full
-    simplex (the simplex centroid for two or three components, whose ``2^q - 1`` blends fit
-    that budget), and a D-optimal choice of that many blends for the linear Scheffe model
-    when the components have bounds or constraints.
+    On the simplex, or the smaller simplex that lower bounds leave, Snee and Marquardt's screening design
+    (``design_type="mixture_screening"``, ``3q + 1`` blends) gives each component's effect over its whole range,
+    with a standard error and degrees of freedom to spare. Upper bounds that cut that simplex, a
+    ``min_when_used`` or constraints make another region: there a budget of ``max(q + 1, 6)`` blends gives a
+    D-optimal choice of blends for the linear Scheffe model.
     """
-    params: dict[str, Any] = {"model_type": "scheffe_linear", "budget": max(n + 1, 6), **_constraint_params(spec)}
+    if _is_simplex(spec):
+        design_type, params = "mixture_screening", {}
+    else:
+        design_type, params = "mixture", {**_linear_blends(n), **_constraint_params(spec)}
     return ExperimentalStage(
         stage_number=1,
         stage_name="Screening",
-        design_type="mixture",
+        design_type=design_type,
         design_params=params,
         factors=spec.factor_names,
-        estimated_runs=_built_runs(spec.factors, "mixture", params),
+        estimated_runs=_built_runs(spec.factors, design_type, params),
         purpose="Screen mixture components to identify significant proportions.",
         success_criteria={"min_significant_factors": 1},
         transition_rules=_screening_transition_rules(),
     )
+
+
+def _linear_blends(n: int) -> dict[str, Any]:
+    """Return the parameters of a D-optimal choice of ``max(n + 1, 6)`` blends for the linear Scheffe model."""
+    return {"model_type": "scheffe_linear", "budget": max(n + 1, 6)}
+
+
+def _is_simplex(spec: DOEProblemSpec) -> bool:
+    """Whether the components' region is the simplex, or the smaller simplex that lower bounds leave."""
+    from process_improve.experiments.designs_mixture import _simplex_of_lower_bounds  # noqa: PLC0415
+
+    try:
+        _simplex_of_lower_bounds(spec.factors, spec.constraints, "A mixture screening design")
+    except ValueError:
+        return False
+    return True
 
 
 def _optimal_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
@@ -824,7 +844,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     Screening drops its center points, then becomes a Plackett-Burman design. Optimization
     keeps two center points (one degree of freedom for pure error), then becomes a D-optimal
     quadratic design with three runs more than the model has coefficients, as does any
-    optimal design. Confirmation drops to three replicates.
+    optimal design. A mixture screening design becomes a D-optimal choice of ``max(q + 1, 6)``
+    blends for the linear Scheffe model. Confirmation drops to three replicates.
     """
     design_type, params = stage.design_type, stage.design_params
     variants: list[tuple[str, dict[str, Any]]] = [(design_type, params)]
@@ -833,6 +854,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     elif design_type in _OPTIMAL_TYPES or (design_type == "mixture" and "budget" in params):
         smallest = _n_parameters(factors, params.get("model_type", "interactions")) + _MIN_RESIDUAL_RUNS
         variants.append((design_type, {**params, "budget": smallest}))
+    elif design_type == "mixture_screening":
+        variants.append(("mixture", _linear_blends(len(factors))))
     elif stage.stage_name == "Screening" and design_type in _SHRINKABLE_SCREENING:
         if params.get("n_center_points"):
             variants.append((design_type, {**params, "n_center_points": 0}))
