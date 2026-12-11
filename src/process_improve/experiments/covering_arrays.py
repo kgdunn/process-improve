@@ -670,17 +670,18 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     table = pd.DataFrame(
         list(itertools.product(*(values[column] for column in factors))), columns=[names[c] for c in factors]
     )
-    # A narrower integer type wraps sooner, and the refusal below speaks of 64 bits.
-    table = table.astype({name: np.int64 for name in table if table[name].dtype.kind == "i"})
+    # A narrower integer type wraps sooner than the levels as Python integers would, and an unsigned one below zero:
+    # work them all in signed 64 bits, unless a level is past what those hold.
+    wide = np.iinfo(np.int64).max
+    table = table.astype(
+        {name: np.int64 for name in table if table[name].dtype.kind in "iu" and table[name].max() <= wide}
+    )
     try:
         holds = expression.evaluate(table)
     except (TypeError, ValueError, ArithmeticError) as err:
-        raise ValueError(f"The disallowed rule {rule!r} cannot be worked out on the levels: {err}.") from None
-    if _wraps(expression, table, holds):
         raise ValueError(
-            f"The disallowed rule {rule!r} cannot be worked out exactly on the levels: its arithmetic goes past what "
-            "64-bit numbers hold. Write the levels in smaller units."
-        )
+            f"The disallowed rule {rule!r} cannot be worked out on the levels: {str(err).rstrip('.')}."
+        ) from None
     grid = holds.to_numpy(dtype=bool).reshape(sizes)
     if not grid.any() or grid.all():
         raise ValueError(
@@ -688,49 +689,6 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
             f"{', '.join(names[column] for column in factors)}. Check the levels it names."
         )
     return _fewest_factors(grid, factors)
-
-
-def _wraps(expression: Any, table: pd.DataFrame, holds: pd.Series) -> bool:  # noqa: ANN401 - the workbench's Expression
-    """Return whether a rule's integer arithmetic wrapped: worked exactly, it holds on other combinations.
-
-    pandas works integer levels in 64 bits, and a sum or product past 2**63 wraps round without an error. Python's
-    integers do not wrap; floats stand in for them where a function (``exp``, ``log``) does not take them, and
-    then a level past 2**53 is rounded.
-    """
-    integers = {name for name in table if pd.api.types.is_integer_dtype(table[name])}
-    if not integers or _bitwise_on_integers(expression, integers):
-        # shortcut: pandas reads & | ~ on Python integers as and, or and not, and floats do not take them, so such a
-        # rule is not checked; #1842 checks each step of the arithmetic instead.
-        return False
-    with np.errstate(all="ignore"):
-        try:
-            worked = expression.evaluate(table.astype(dict.fromkeys(integers, object)))
-        except (TypeError, ValueError, ArithmeticError, AttributeError):  # a function (log) or a division by 0
-            worked = expression.evaluate(table.astype(dict.fromkeys(integers, float)))
-    return not np.array_equal(holds.to_numpy(dtype=bool), worked.to_numpy(dtype=bool))
-
-
-def _bitwise_on_integers(expression: Any, integers: set[Hashable]) -> bool:  # noqa: ANN401 - the workbench's Expression
-    """Return whether ``&``, ``|`` or ``~`` takes a number, not a condition, in a rule over integer levels."""
-
-    def number(side: ast.expr) -> bool:
-        if isinstance(side, ast.Name):
-            return expression._names[side.id] in integers
-        if isinstance(side, ast.Constant):
-            return not isinstance(side.value, bool)
-        if isinstance(side, ast.BinOp):
-            return not isinstance(side.op, ast.BitAnd | ast.BitOr)  # a bitwise one is checked on its own sides
-        if isinstance(side, ast.UnaryOp):
-            return isinstance(side.op, ast.USub | ast.UAdd)
-        return isinstance(side, ast.Call)
-
-    for node in ast.walk(expression._tree):
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd | ast.BitOr):
-            if number(node.left) or number(node.right):
-                return True
-        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Invert) and number(node.operand):
-            return True
-    return False
 
 
 def _check_condition(node: ast.expr, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:

@@ -248,23 +248,47 @@ def _constraint_params(spec: DOEProblemSpec) -> dict[str, Any]:
 def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
-    A budget of ``max(q + 1, 6)`` blends gives the {q, 2} simplex lattice on the full
-    simplex (the simplex centroid for two or three components, whose ``2^q - 1`` blends fit
-    that budget), and a D-optimal choice of that many blends for the linear Scheffe model
-    when the components have bounds or constraints.
+    From four components up, on the simplex or the smaller simplex that lower bounds leave, Snee and Marquardt's
+    screening design (``design_type="mixture_screening"``, ``3q + 1`` blends) gives each component's effect over
+    its whole range, with a standard error and degrees of freedom to spare. Upper bounds that cut that simplex, a
+    ``min_when_used`` or constraints make another region, which takes the blends of :func:`_linear_blends`; so do
+    three components, as their ten screening blends hold every blend of the optimization stage.
     """
-    params: dict[str, Any] = {"model_type": "scheffe_linear", "budget": max(n + 1, 6), **_constraint_params(spec)}
+    if n >= 4 and _is_simplex(spec):
+        design_type, params = "mixture_screening", {}
+    else:
+        design_type, params = "mixture", {**_linear_blends(n), **_constraint_params(spec)}
     return ExperimentalStage(
         stage_number=1,
         stage_name="Screening",
-        design_type="mixture",
+        design_type=design_type,
         design_params=params,
         factors=spec.factor_names,
-        estimated_runs=_built_runs(spec.factors, "mixture", params),
+        estimated_runs=_built_runs(spec.factors, design_type, params),
         purpose="Screen mixture components to identify significant proportions.",
         success_criteria={"min_significant_factors": 1},
         transition_rules=_screening_transition_rules(),
     )
+
+
+def _linear_blends(n: int) -> dict[str, Any]:
+    """Return the parameters of the blends for the linear Scheffe model.
+
+    In a region that bounds or constraints cut they are a D-optimal choice of ``max(n + 1, 6)`` blends; on the full
+    simplex, the ``n`` vertices and the centroid.
+    """
+    return {"model_type": "scheffe_linear", "budget": max(n + 1, 6)}
+
+
+def _is_simplex(spec: DOEProblemSpec) -> bool:
+    """Whether the components' region is the simplex, or the smaller simplex that lower bounds leave."""
+    from process_improve.experiments.designs_mixture import _simplex_of_lower_bounds  # noqa: PLC0415
+
+    try:
+        _simplex_of_lower_bounds(spec.factors, spec.constraints, "A mixture screening design")
+    except ValueError:
+        return False
+    return True
 
 
 def _optimal_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
@@ -824,7 +848,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     Screening drops its center points, then becomes a Plackett-Burman design. Optimization
     keeps two center points (one degree of freedom for pure error), then becomes a D-optimal
     quadratic design with three runs more than the model has coefficients, as does any
-    optimal design. Confirmation drops to three replicates.
+    optimal design. A mixture screening design becomes the blends of :func:`_linear_blends`.
+    Confirmation drops to three replicates.
     """
     design_type, params = stage.design_type, stage.design_params
     variants: list[tuple[str, dict[str, Any]]] = [(design_type, params)]
@@ -833,6 +858,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     elif design_type in _OPTIMAL_TYPES or (design_type == "mixture" and "budget" in params):
         smallest = _n_parameters(factors, params.get("model_type", "interactions")) + _MIN_RESIDUAL_RUNS
         variants.append((design_type, {**params, "budget": smallest}))
+    elif design_type == "mixture_screening":
+        variants.append(("mixture", _linear_blends(len(factors))))
     elif stage.stage_name == "Screening" and design_type in _SHRINKABLE_SCREENING:
         if params.get("n_center_points"):
             variants.append((design_type, {**params, "n_center_points": 0}))
@@ -929,7 +956,8 @@ def _shrink_to_budget(
 ) -> tuple[list[ExperimentalStage], list[str]]:
     """Take stages to smaller designs, the one furthest over its fraction first, until they fit or none can shrink.
 
-    Returns the stages as reduced and a description of each change.
+    When one step makes the plan fit, the step taken is the one that keeps the most runs, so a large design is not
+    given up where a smaller cut elsewhere does. Returns the stages as reduced and a description of each change.
     """
     options = [_variant_runs(stage, spec) for stage in stages]
     level = [0] * len(stages)
@@ -937,12 +965,16 @@ def _shrink_to_budget(
     def runs(i: int) -> int:
         return options[i][level[i]][2]
 
-    while sum(runs(i) for i in range(len(stages))) > budget:
+    allocated = [budget_alloc.get(_STAGE_BUDGET_KEYS.get(s.stage_name, ""), 0) for s in stages]
+    while (total := sum(runs(i) for i in range(len(stages)))) > budget:
         shrinkable = [i for i in range(len(stages)) if level[i] + 1 < len(options[i])]
         if not shrinkable:
             break
-        share = [budget_alloc.get(_STAGE_BUDGET_KEYS.get(s.stage_name, ""), 0) for s in stages]
-        level[max(shrinkable, key=lambda i: runs(i) - share[i])] += 1
+        saved = {i: runs(i) - options[i][level[i] + 1][2] for i in shrinkable}
+        if last := [i for i in shrinkable if total - saved[i] <= budget]:
+            level[min(last, key=saved.__getitem__)] += 1
+            break
+        level[max(shrinkable, key=lambda i: runs(i) - allocated[i])] += 1
 
     fitted: list[ExperimentalStage] = []
     changes: list[str] = []

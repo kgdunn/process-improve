@@ -247,6 +247,24 @@ class TestStudentizedResiduals:
         assert colors[8] == DOE_PALETTE["threshold_sme"]
         assert set(colors[:8] + colors[9:]) == {DIAGNOSTIC_COLORS["residual"]}
 
+    def test_the_runs_beyond_the_limits_are_named_as_the_analysis_names_them(self) -> None:
+        """A run left out for a missing response shifts the rows after it, not the labels (#1679)."""
+        data = _DELIVERY.set_axis(range(1, 26)).astype({"time": float})
+        data.loc[3, "time"] = np.nan
+        with pytest.warns(UserWarning, match="missing response"):
+            found = analyze_experiment(
+                data, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
+            )
+        for plot_type in ("residuals_vs_order", "residuals_vs_fitted"):  # the second draws the runs out of order
+            spec = create_plot(plot_type, analysis_results=found, studentized=True).to_spec()
+            assert spec.metadata["rows_beyond_simultaneous"] == [8]
+            assert spec.metadata["run_labels_beyond_simultaneous"] == [9]
+        assert found["residual_diagnostics"]["run_labels"][7] == 9
+        # Results without run_labels name no run.
+        del found["residual_diagnostics"]["run_labels"]
+        spec = create_plot("residuals_vs_order", analysis_results=found, studentized=True).to_spec()
+        assert spec.metadata["run_labels_beyond_simultaneous"] is None
+
     def test_a_run_between_the_limits_takes_the_individual_limits_color(self, delivery: dict[str, Any]) -> None:
         # At 90% the individual limit is 1.721: calls 9 and 20 (-1.9967) are beyond it, and only call 9
         # is beyond the simultaneous one.
@@ -430,6 +448,7 @@ class TestStudentizedResiduals:
         out = execute_tool_call("visualize_doe", asked)
         assert out["title"] == "Studentized Residuals vs Run Order"
         assert out["data"]["metadata"]["rows_beyond_simultaneous"] == [9]
+        assert out["data"]["metadata"]["run_labels_beyond_simultaneous"] == [8], "its position from 0, as run_labels"
         plain = execute_tool_call("visualize_doe", {**asked, "studentized": False})
         assert plain["title"] == "Residuals vs Run Order"
         predicted = execute_tool_call("visualize_doe", {**asked, "plot_type": "actual_vs_predicted"})

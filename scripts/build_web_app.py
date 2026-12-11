@@ -144,6 +144,7 @@ APP_FILES = (
     "worker.js",
     "python-boot.js",
     "runtime.json",
+    "start.txt",
     "bootstrap.py",
     "style.css",
     "favicon.svg",
