@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Piepel (1982) measures the effect of a component of a constrained mixture along a direction that stays inside the", "region. This file holds the three-component example of its section 4: a fitted equation on a region with four", "extreme vertices, and the effect of the first component along Piepel's direction and along Cox's. Each expected", "item has its printed text, where it is printed and manual: the reason it is not recomputed. The article was not", "at hand when this file was written: each number's printed text is as the maintainer checked it against the", "article on 11 December 2026, and each quotation is the printed number alone. not_captured lists what was left out.", "Read with process_improve.experiments.reference_catalogue."],
+ "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Piepel (1982) measures the effect of a component of a constrained mixture along a direction that stays inside the", "region. This file holds its three-component example: a fitted equation on a region with four", "extreme vertices, and the effect of the first component along Piepel's direction and along Cox's. Each expected", "item has its printed text, where it is printed and manual: the reason it is not recomputed. The article was not", "at hand when this file was written: each number's printed text is as issue 1563 of process-improve records it, from", "the maintainer's check against the article on 11 December 2026, and each quotation is the printed number alone.", "not_captured lists what was left out.", "Read with process_improve.experiments.reference_catalogue."],
  "source": {
   "key": "piepel-1982",
   "authors": ["Gregory F. Piepel"],
@@ -14,7 +14,7 @@
   "doi": "10.1080/00401706.1982.10487706",
   "url": "https://doi.org/10.1080/00401706.1982.10487706",
   "cite": "Piepel (1982), \"Measuring Component Effects in Constrained Mixture Experiments\", Technometrics 24(1), 29-39",
-  "read": "2026-12-11, the three-component example of section 4, by the maintainer's check of its numbers (issue 1563 of process-improve); the article itself was not at hand when this file was written",
+  "read": "2026-12-11, the three-component example, as issue 1563 of process-improve records the maintainer's check of its numbers; the article itself was not at hand when this file was written",
   "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers and a fitted equation) for citation and for checking software. The MIT licence of process-improve does not extend to them."
  },
  "experiments": [
@@ -24,7 +24,6 @@
    "topics": ["general"],
    "kind": "example",
    "where": {
-    "section": "4",
     "pages": "29-39",
     "tables": [],
     "figures": []
@@ -81,7 +80,7 @@
       "quote": ".40, .15, .45"
      },
      "check": {
-      "manual": "the mean of the region's four extreme vertices, (0.1, 0.1, 0.8), (0.7, 0.1, 0.2), (0.1, 0.2, 0.7) and (0.7, 0.2, 0.1): the library's mixture screening design of the region ends with this blend (verified); no check kind builds a constrained mixture region",
+      "manual": "the mean of the region's four extreme vertices, (0.1, 0.1, 0.8), (0.7, 0.1, 0.2), (0.1, 0.2, 0.7) and (0.7, 0.2, 0.1): analyze_experiment gives it as the reference blend of the equation fitted to those four vertices and their centroid (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
       "cause": "check_gap"
      }
     },
@@ -89,40 +88,14 @@
      "what": "effect",
      "term": "total effect of x1 along Piepel's direction",
      "value": "-.82",
-     "analysis": "x1 from 0.1 to 0.7, its whole range, along the line through the reference blend and the vertex of x1 in pseudocomponents: x2 and x3 keep the ratio of their distances above their lower bounds",
+     "analysis": "x1 from 0.1 to 0.7, its whole range, along the line through the reference blend and the vertex of x1 in pseudocomponents: x2 and x3 keep the ratio of their distances above their lower bounds, 0.05 to 0.35",
      "where": {
       "page": "29-39",
       "quote": "-.82"
      },
      "check": {
-      "manual": "analyze_experiment with effect_direction='piepel' gives -0.825 for the equation fitted without error to the region's four vertices and their centroid (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
-      "cause": "check_gap"
-     }
-    },
-    {
-     "what": "blend",
-     "term": "x1 = .1 on Piepel's direction",
-     "value": ".1, .19, .71",
-     "where": {
-      "page": "29-39",
-      "quote": ".1, .19, .71"
-     },
-     "check": {
-      "manual": "the library's blend on Piepel's direction at x1 = 0.1 is (0.1, 0.1875, 0.7125), printed to two decimals (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
-      "cause": "check_gap"
-     }
-    },
-    {
-     "what": "blend",
-     "term": "x1 = .5 on Piepel's direction",
-     "value": ".5, .14, .36",
-     "where": {
-      "page": "29-39",
-      "quote": ".5, .14, .36"
-     },
-     "check": {
-      "manual": "the library's blend on Piepel's direction at x1 = 0.5 is (0.5, 0.1375, 0.3625), printed to two decimals (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
-      "cause": "check_gap"
+      "manual": "the library has no effect of a component along Piepel's direction. By hand, the blend on it is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.7, 0.1125, 0.1875) at x1 = 0.7, where the equation gives 1.8625 and 1.0375: an effect of -0.825",
+      "cause": "library_gap"
      }
     },
     {
@@ -134,8 +107,8 @@
       "quote": "-.55"
      },
      "check": {
-      "manual": "the equation at the library's blend for x1 = 0.5 less the equation at its blend for x1 = 0.1 is -0.55 (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
-      "cause": "check_gap"
+      "manual": "the library has no effect of a component along Piepel's direction. By hand, the blend on it is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.5, 0.1375, 0.3625) at x1 = 0.5, where the equation gives 1.8625 and 1.3125: an effect of -0.55",
+      "cause": "library_gap"
      }
     },
     {
@@ -148,7 +121,7 @@
       "quote": "-.45"
      },
      "check": {
-      "manual": "along Cox's direction the equation falls by 0.75 for each unit of x1: -0.45 over the range of 0.6, as printed. Cox's line leaves the region below x1 = 0.2 and above 0.6, where x2 = 0.25 (1 - x1) passes its bounds, so analyze_experiment, which keeps the line inside the region, gives -0.30 over 0.2 to 0.6 (verified); the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
+      "manual": "along Cox's direction the equation falls by 0.75 for each unit of x1: -0.45 over the range of 0.6, as printed. Cox's line leaves the region below x1 = 0.2 and above 0.6, where x2 = 0.25 (1 - x1) passes its bounds, so analyze_experiment, which keeps the line inside the region, gives -0.30 over 0.2 to 0.6 (verified): a difference of method that is not counted with the checked numbers; the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
       "cause": "check_gap"
      }
     }
@@ -157,5 +130,5 @@
   }
  ],
  "designs": [],
- "not_captured": ["Everything outside the three-component example of section 4: the article's other examples, its formulas for the effect and its standard error (equation 6.1), and its figures. They were not looked at for a case.", "The page of each number and a verbatim quotation of its line: the pages given are the article's whole range, and each quotation is the printed number alone."]
+ "not_captured": ["Everything outside the three-component example: the article's other examples, its formulas for the effect and its standard error, and its figures. They were not looked at for a case.", "The two blends the article prints on Piepel's direction, at x1 = .1 and x1 = .5: issue 1563 does not record their digits, so the partial effect's reason gives the blends worked by hand.", "The section of the example, which issue 1563 does not record.", "The page of each number and a verbatim quotation of its line: the pages given are the article's whole range, and each quotation is the printed number alone."]
 }

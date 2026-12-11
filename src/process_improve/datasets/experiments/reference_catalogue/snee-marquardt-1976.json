@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Snee and Marquardt (1976) propose screening designs for the components of a mixture. This file holds the example of", "its section 5.1: eight components under lower and upper bounds, 16 of the region's 182 extreme vertices and four", "center runs (Table 4), and the linear blending model with each component's effect (Table 5). Each expected item has", "its printed text, where it is printed and a check, or manual: the reason it is not recomputed. The article was not", "at hand when this file was written: each number's printed text and its pages are those the maintainer checked", "against the article on 11 December 2026, and each quotation is the printed number alone. not_captured lists what", "was left out. Read with process_improve.experiments.reference_catalogue."],
+ "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Snee and Marquardt (1976) propose screening designs for the components of a mixture. This file holds the example of", "its section 5.1: eight components under lower and upper bounds, 16 of the region's 182 extreme vertices and four", "center runs (Table 4), and the linear blending model with each component's effect (Table 5). Each expected item has", "its printed text, where it is printed and a check, or manual: the reason it is not recomputed. The article was not", "at hand when this file was written: each number's printed text and its pages are as issue 1563 of process-improve", "records them, from the maintainer's check against the article on 11 December 2026, and each quotation is the", "printed number alone. not_captured lists what was left out.", "Read with process_improve.experiments.reference_catalogue."],
  "source": {
   "key": "snee-marquardt-1976",
   "authors": ["Ronald D. Snee", "Donald W. Marquardt"],
@@ -14,14 +14,14 @@
   "doi": "10.1080/00401706.1976.10489396",
   "url": "https://doi.org/10.1080/00401706.1976.10489396",
   "cite": "Snee and Marquardt (1976), \"Screening Concepts and Designs for Experiments with Mixtures\", Technometrics 18(1), 19-29",
-  "read": "2026-12-11, section 5.1, pp. 26-27, by the maintainer's check of its numbers (issue 1563 of process-improve); the article itself was not at hand when this file was written. The runs of Table 4 are taken from the data set SneeMq of the R package mixexp 1.2.7.1, and reproduce every number of that check",
+  "read": "2026-12-11, section 5.1, pp. 26-27, as issue 1563 of process-improve records the maintainer's check of its numbers; the article itself was not at hand when this file was written. The runs of Table 4 are taken from the data set SneeMq of the R package mixexp 1.2.7.1, and give every number that record computes",
   "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, a design and its data) for citation and for checking software. The MIT licence of process-improve does not extend to them."
  },
  "experiments": [
   {
    "name": "snee-marquardt-eight-component-screening",
    "title": "Screening eight components of a mixture under lower and upper bounds: 16 extreme vertices and four center runs, the linear blending model and each component's effect",
-   "topics": ["formulated-products"],
+   "topics": ["general"],
    "kind": "example",
    "where": {
     "section": "5.1",
@@ -1055,7 +1055,7 @@
      }
     },
     {
-     "what": "n_runs",
+     "what": "n_vertices",
      "term": "extreme vertices of the region",
      "value": "182",
      "where": {
@@ -1089,7 +1089,7 @@
       "quote": "26.291"
      },
      "check": {
-      "manual": "the eighth root of the determinant of the inverse of X'X, X the 16 vertices, is 8.314 (verified), not 26.291: the ratio is 3.162, the square root of 10; no check kind reads a determinant's root",
+      "manual": "the eighth root of the determinant of the inverse of X'X, X the 16 vertices, is 8.314 (verified), not the printed 26.291, and the cause is not known: the ratio is 3.162, the square root of 10; no check kind reads a determinant's root, so this difference is not counted with the checked numbers",
       "cause": "check_gap"
      }
     },
@@ -1120,7 +1120,7 @@
      }
     }
    ],
-   "notes": "The four center runs are held as the article prints the centroid, to three decimals (0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025). With the exact mean of the 16 vertices the residual mean square is 32.26, not the printed 32.37, so the article fitted the rounded blend. The total effect of a component is its coefficient less the mean of the other seven, and its effect is its range times its total effect. The center runs do not change the standard error of a total effect: it is a contrast that the direction to the centroid does not enter. Tried without success for the printed standard errors of the total effects: the rounded residual standard deviation 5.7, the exact centroid, and 16 or 17 runs in place of 20. The run numbers are this file's: the 16 vertices in the order of the data set, then the center runs."
+   "notes": "The four center runs are held as the article prints the centroid, to three decimals (0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025). With the exact mean of the 16 vertices the residual mean square is 32.26, not the printed 32.37, so the article fitted the rounded blend. The total effect of a component is its coefficient less the mean of the other seven, and its effect is its range times its total effect. The components' bounds are not among the numbers on issue 1563: they are the bounds with which the region has the printed 182 vertices, the 16 runs among them, and each range is the printed effect over the printed total effect. Tried without success for the printed standard errors of the total effects: the rounded residual standard deviation 5.7, the exact centroid, and 16 or 17 runs in place of 20. The run numbers are this file's: the 16 vertices in the order of the data set, then the center runs."
   }
  ],
  "designs": [],
