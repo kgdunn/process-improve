@@ -115,13 +115,29 @@ def test_the_prediction_variance_of_a_split_plot_design_uses_the_whole_plots() -
         (["WholePlot"], TypeError, "must map a column to a variance ratio"),
         ({"Plot": 1.0}, ValueError, "not a column of the design"),
         ({"WholePlot": -1.0}, ValueError, "at least 0"),
+        ({"WholePlot": "1.0"}, ValueError, "at least 0"),
     ],
-    ids=["not-a-mapping", "missing-column", "negative-ratio"],
+    ids=["not-a-mapping", "missing-column", "negative-ratio", "text-ratio"],
 )
 def test_a_bad_random_effects_is_refused(random_effects: object, error: type[Exception], match: str) -> None:
     rows = _split_plot().to_dict("records")
     with pytest.raises(error, match=match):
         create_plot("power_curve", design_data=rows, model="main_effects", random_effects=random_effects).to_spec()
+
+
+def test_the_response_is_refused_as_a_random_effect() -> None:
+    rows = _split_plot().assign(y=np.arange(16.0)).to_dict("records")
+    with pytest.raises(ValueError, match="names the response 'y'"):
+        create_plot("power_curve", design_data=rows, response_column="y", random_effects={"y": 1.0}).to_spec()
+
+
+def test_a_run_with_no_group_label_is_refused_not_put_in_the_last_group() -> None:
+    design = _split_plot()
+    design.loc[0, "WholePlot"] = np.nan
+    with pytest.raises(ValueError, match="'WholePlot' has runs with no group label"):
+        create_plot("power_curve", design_data=design.to_dict("records"), random_effects=RATIO).to_spec()
+    with pytest.raises(ValueError, match="no group label"):
+        evaluate_design(design, model="main_effects", metric="power", random_effects=RATIO)
 
 
 def test_the_power_curve_without_the_design_refuses_random_effects() -> None:

@@ -137,9 +137,11 @@ class VisualizeDoeInput(BaseModel):
         description=(
             "For power_curve, fds_plot and prediction_variance, when runs share random effects, such as a "
             "split-plot design's whole plots: each key the column of design_data that labels a run's group "
-            "(e.g. 'WholePlot'), each value that effect's variance over the run variance (1 is a common "
-            "assumption). The plot then uses X' V^-1 X in place of X'X, as evaluate_design and compare_designs "
-            "do with the same random_effects. Default: the runs are independent."
+            "(e.g. 'WholePlot'), each value that effect's variance over the run variance (a generated design "
+            "records its ratio in metadata['whole_plot_variance_ratio']). Name every column of plots: WholePlot "
+            "and SubPlot, or Row and Column; a column not named is read as a factor. The plot then uses "
+            "X' V^-1 X in place of X'X, as evaluate_design and compare_designs do with the same ratios. "
+            "Default: the runs are independent."
         ),
     )
     factor_labels: dict[str, str] | None = Field(

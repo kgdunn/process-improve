@@ -147,9 +147,11 @@ def visualize_doe(  # noqa: PLR0913
         - ``random_effects`` (dict of column name to variance ratio), for ``"power_curve"``,
           ``"fds_plot"`` and ``"prediction_variance"``: the columns of *design_data* that
           label the groups of runs that share a random effect (``"WholePlot"`` for a
-          split-plot design), each with its variance over the run variance. The plot then
-          uses ``X' V^-1 X`` in place of ``X'X``, as ``evaluate_design(..., random_effects=...)``
-          does.
+          split-plot design), each with its variance over the run variance (a generated
+          design records its ratio in ``metadata["whole_plot_variance_ratio"]``). Name every
+          column of plots, ``WholePlot`` and ``SubPlot`` or ``Row`` and ``Column``: a column
+          not named is read as a factor. The plot then uses ``X' V^-1 X`` in place of
+          ``X'X``, as ``evaluate_design(..., random_effects=...)`` does.
 
     Returns
     -------

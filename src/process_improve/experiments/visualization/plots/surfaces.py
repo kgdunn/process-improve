@@ -896,7 +896,9 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
         ------
         ValueError
             If the design cannot estimate the model, or a plotted factor is not a
-            quantitative factor of the design.
+            quantitative factor of the design, or ``random_effects`` names the response, a
+            column the design lacks, a ratio that is not a finite number of at least 0, or
+            runs with no group label.
         """
         import pandas as pd  # noqa: PLC0415
         from patsy import build_design_matrices  # noqa: PLC0415

@@ -7,7 +7,8 @@ terms it finds hard to tell apart.
 
 Both are computed by :func:`~process_improve.experiments.evaluate_design`'s
 machinery for an explicit model (see :func:`design_model`), over every factor
-column of the design (``RunOrder`` and ``Block`` are not factors).
+column of the design (``RunOrder``, ``Block``, ``WholePlot`` and the columns ``random_effects``
+names are not factors).
 """
 
 from __future__ import annotations
@@ -73,6 +74,8 @@ def design_frame(plot: BasePlot) -> tuple[pd.DataFrame, list[str]]:
 def design_groups(plot: BasePlot) -> dict[str, tuple[np.ndarray, float]] | None:
     """Return each random effect's group labels and variance ratio, or None; raise for a column the design lacks."""
     random_effects = getattr(plot, "random_effects", None)
+    if random_effects and plot.response_column in random_effects:
+        raise ValueError(f"random_effects names the response {plot.response_column!r}; name a column of groups of runs.")
     return _random_effect_groups(pd.DataFrame(plot.design_data), [], random_effects)[2]
 
 
@@ -216,7 +219,8 @@ class FDSPlot(RandomEffectsOption, BasePlot):
         Raises
         ------
         ValueError
-            If the design cannot estimate the model.
+            If the design cannot estimate the model, or ``random_effects`` names the response, a column the
+            design lacks, a ratio that is not a finite number of at least 0, or runs with no group label.
         """
         if not self.design_data:
             return ChartSpec(title="FDS Plot - no design data")
@@ -354,7 +358,8 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
         ------
         ValueError
             If the model is not estimable, or leaves no residual degrees of freedom and sigma is not known, or
-            ``random_effects`` is given without ``design_data``.
+            ``random_effects`` is given without ``design_data``, or names the response, a column the design
+            lacks, a ratio that is not a finite number of at least 0, or runs with no group label.
         """
         alpha = round(1.0 - self.confidence_level, 10)
         if not 0.0 < alpha < 1.0:
@@ -441,15 +446,17 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
             model = design_model(self, df, factors)
             ctx = design_context(df, factors, model, design_groups(self))
             assert ctx.XtX_inv is not None  # design_context raises when singular
-            groups: dict[float, list[str]] = {}
+            # Terms are grouped by their variance to 10 decimals; the power uses the group's first unrounded variance.
+            groups: dict[float, tuple[float, list[str]]] = {}
             for j, name in enumerate(term_names(ctx, factors)):
                 if not _is_intercept_col(name):
-                    groups.setdefault(round(float(ctx.XtX_inv[j, j]), 10), []).append(name)
+                    c_jj = float(ctx.XtX_inv[j, j])
+                    groups.setdefault(round(c_jj, 10), (c_jj, []))[1].append(name)
             return {
                 "n_runs": ctx.N,
                 "n_terms": ctx.p,
                 "model": model,
-                "groups": [(terms, c_jj) for c_jj, terms in groups.items()],
+                "groups": [(terms, c_jj) for c_jj, terms in groups.values()],
             }
 
         if self.random_effects:
