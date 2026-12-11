@@ -708,10 +708,10 @@ def test_the_names_are_exported() -> None:
         ({"levels": numbered(3, 2), "disallowed": [{"x9": 0}]}, "holds 'x9': 0, which is not a level in levels"),
         ({"levels": numbered(3, 2), "disallowed": [{"x0": 2}]}, "holds 'x0': 2, which is not a level in levels"),
         ({"levels": numbered(3, 2), "disallowed": [{"x0": 0}, {"x0": 1}]}, "disallowed leaves no run that is allowed"),
-        ({"levels": numbered(2000, 2), "strength": 4}, "more than 2,000,000 combinations of 4 levels"),
+        ({"levels": numbered(2000, 2), "strength": 4}, "more than 2,000,000 combinations of levels"),
         (
             {"levels": {"a": [0, 1]} | numbered(19, 30), "strength": 3},
-            "There are 26,470,800 combinations of 3 levels to cover, more than 2,000,000",
+            "There are 26,470,800 combinations of levels to cover, more than 2,000,000",
         ),
     ],
 )
@@ -829,6 +829,16 @@ def test_with_every_factor_in_the_set_the_array_has_the_higher_strength() -> Non
     assert result["lower_bound"] == 8
 
 
+def test_a_set_of_two_level_factors_at_strength_two_is_bounded_by_its_own_pairs() -> None:
+    """The bound of every pair of the 40 factors is not the bound of the pairs of 8 of them."""
+    levels = numbered(40, 2)
+    eight = [f"x{i}" for i in range(8)]
+    result = covering_array(levels, strength=1, higher_strength=[(eight, 2)], random_state=3)
+    assert_covers(result["design"][eight], {name: levels[name] for name in eight}, 2)
+    assert result["lower_bound"] == 4
+    assert len(result["design"]) == 6
+
+
 @pytest.mark.parametrize(
     ("higher_strength", "error", "message"),
     [
@@ -875,20 +885,26 @@ def test_the_tools_take_rules() -> None:
 
 
 def test_the_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
+    from process_improve.experiments._tools.covering_array import CoveringArrayInput
     from process_improve.tool_spec import execute_tool_call
 
-    sets = [[["browser", "system", "locale"], 3]]
+    # Each set is an object, not a pair: a tuple schema (prefixItems) is not read by every client.
+    assert "prefixItems" not in str(CoveringArrayInput.model_json_schema())
+
+    sets = [{"factors": ["browser", "system", "locale"], "strength": 3}]
     result = execute_tool_call("covering_array", {"levels": BROWSERS, "higher_strength": sets})
     design = pd.DataFrame(result["design"])
     assert_covers(design, BROWSERS, 2)
     assert combination_coverage(design[["browser", "system", "locale"]], strength=3) == 1.0
     assert result["n_runs"] == result["lower_bound"] == 36
     too_many = execute_tool_call(
-        "covering_array", {"levels": numbered(12, 10), "higher_strength": [[["x0", "x1", "x2", "x3"], 4]]}
+        "covering_array",
+        {"levels": numbered(12, 10), "higher_strength": [{"factors": ["x0", "x1", "x2", "x3"], "strength": 4}]},
     )
     assert too_many["error"].startswith("There are 16,600 combinations of levels to cover")
     too_high = execute_tool_call(
-        "covering_array", {"levels": numbered(6, 2), "higher_strength": [[list(numbered(6, 2)), 5]]}
+        "covering_array",
+        {"levels": numbered(6, 2), "higher_strength": [{"factors": list(numbered(6, 2)), "strength": 5}]},
     )
     assert (
         too_high["error"]

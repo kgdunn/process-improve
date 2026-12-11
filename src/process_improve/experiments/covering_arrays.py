@@ -216,8 +216,9 @@ def covering_array(
         top = max([strength, *(higher for _, higher in stronger)])
         pairs = _two_level_pairs(n_levels, top)
         if pairs is not None:
-            # No smaller array holds every pair of levels of this many two-level factors, once.
-            lower_bound = len(pairs) if times == 1 else lower_bound
+            # No smaller array holds every pair of levels of this many two-level factors, once. A set at a higher
+            # strength than all the factors' makes the pairs a start only: its bound is of every pair, not of the set's.
+            lower_bound = len(pairs) if times == 1 and top == strength else lower_bound
             starts.append(np.tile(pairs, (times, 1)))
         orthogonal = _bush(n_levels, top)
         if orthogonal is not None:
@@ -430,8 +431,8 @@ class _Coverage:
         groups = [(list(range(len(n_levels))), strength), *stronger]
         if sum(math.comb(len(f), t) * int(n_levels[f].min()) ** t for f, t in groups) > _MAX_COMBINATIONS:
             raise ValueError(
-                f"There are more than {_MAX_COMBINATIONS:,} combinations of {strength} levels to cover. Lower strength "
-                "or leave out factors."
+                f"There are more than {_MAX_COMBINATIONS:,} combinations of levels to cover. Lower strength or leave "
+                "out factors."
             )
         sets = list(dict.fromkeys(itertools.chain.from_iterable(itertools.combinations(f, t) for f, t in groups)))
         width = max(len(factors) for factors in sets)
@@ -447,7 +448,7 @@ class _Coverage:
         totals = sizes.prod(axis=1)
         if totals.sum() > _MAX_COMBINATIONS:
             raise ValueError(
-                f"There are {totals.sum():,} combinations of {strength} levels to cover, more than "
+                f"There are {totals.sum():,} combinations of levels to cover, more than "
                 f"{_MAX_COMBINATIONS:,}. Lower strength or leave out factors."
             )
         coverage = cls(
