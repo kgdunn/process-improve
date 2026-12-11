@@ -1077,7 +1077,7 @@ def _least_aliased_columns(array: np.ndarray, free: list[int], needed: list[int]
 def _mixed_projection_columns(
     array: np.ndarray, groups: dict[int, list[int]], counts: Counter[int]
 ) -> dict[int, list[int]]:
-    """Return ``counts[s]`` of the columns ``groups[s]`` for each level count ``s``, of least ``A3``, then ``A4``.
+    """Return ``counts[s]`` of the columns ``groups[s]`` for each level count ``s``, of least ``A2``, ``A3``, ``A4``.
 
     ``A3`` and ``A4`` are those of the generalized word-length pattern of Xu and Wu (2001), which for columns
     of several level counts are not ordered by the agreement moments :func:`projection_columns` uses. With
@@ -1196,14 +1196,17 @@ def _least_aliased_digits(
     """
     parts = [_prime_digits(int(array[:, c].max()) + 1) for c in range(array.shape[1])]
     digits = [(c, n, place) for c, held in enumerate(parts) if len(held) > 1 for n, place in held]
-    if not digits:  # every column is of a prime level count
+    if not digits or placed is None:  # every column is prime; or the array cannot hold the factors, digits or not
+        return placed
+    best = _aliasing_key(array, placed, needed)
+    if not any(best):  # nothing is aliased, so no set does better
         return placed
     view = np.column_stack([array, *((array[:, c] // place) % n for c, n, place in digits)])
     origin = [(c, 1) for c in range(array.shape[1])] + [(c, place) for c, _, place in digits]
     held, counts = Counter(_column_levels(view)), Counter(needed)
     n_sets = math.prod(math.comb(held[levels], n) for levels, n in counts.items())
-    # shortcut: a view too large to try every set is not searched, so in L64(4^21) the factors keep the columns
-    # given (its search from many starts took 30 s); a cheaper search of large arrays would lift the limit.
+    # shortcut: a search too large to try every set is not made, so eight 4-level and six 2-level factors in
+    # L64(4^21) keep the columns given (a search from many starts took 34 s); a cheaper search would lift it.
     if n_sets * math.comb(len(array), 2) > _EXHAUSTIVE_COLUMN_SEARCH:
         return placed
     found = _least_aliased_columns(view, _column_levels(view), needed)
@@ -1211,9 +1214,7 @@ def _least_aliased_digits(
         return placed
     candidate = [origin[column] for column, _ in found]
     key = _aliasing_key(array, candidate, needed)
-    if key[0] > 0 or (placed is not None and key >= _aliasing_key(array, placed, needed)):
-        return placed
-    return candidate
+    return candidate if key[0] == 0 and key < best else placed
 
 
 def _greedy_mixed(
@@ -1310,7 +1311,9 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
     a 3-level digit, a 4-level column as two 2-level digits) take their place when they alias less
     (:func:`_least_aliased_digits`): one 2-level and three 3-level factors in the L18 then take the
     6-level column's 2-level digit and columns 1, 4 and 5, not columns 0 to 3. The digits are searched
-    when every set of them can be tried: in the L16 and L32 arrays, not in ``L64(4^21)``. The chosen
+    only when every set of columns and digits can be tried, which depends on the array and on how many
+    factors of each level count it holds: eight 4-level and six 2-level factors in ``L64(4^21)`` keep
+    the columns found before. The chosen
     columns are checked to be balanced in every pair (strength 2) before use. No center points are added.
 
     Parameters

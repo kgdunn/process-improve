@@ -1189,10 +1189,15 @@ class TestTaguchiArrayAndColumns:
         assert chosen == least
         assert chosen[0] < a3_in_order
 
-    def test_the_digits_of_a_large_array_are_not_searched(self) -> None:
-        """L64(4^21): too many sets to try every one, so the factors keep the columns given, in order."""
+    def test_a_search_too_large_to_try_every_set_keeps_the_columns_given(self) -> None:
+        """Eight 4-level and six 2-level factors in L64(4^21): too many sets to try, so the columns stay in order."""
         result = generate_design(self._mixed({4: 8, 2: 6}), design_type="taguchi", orthogonal_array="L64")
         assert result.metadata["columns"] == list(range(14))
+
+    def test_columns_with_nothing_aliased_are_kept_without_a_search(self) -> None:
+        """Two 2-level factors in L16(4^5) alias nothing in the columns given, so no search replaces them."""
+        result = generate_design(self._mixed({2: 2}), design_type="taguchi", orthogonal_array="L16(4^5)")
+        assert result.metadata["columns"] == [0, 1]
 
     @pytest.mark.parametrize(
         ("design_type", "array", "message"),
