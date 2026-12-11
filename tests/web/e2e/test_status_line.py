@@ -234,22 +234,29 @@ def test_while_python_starts_the_line_has_a_fact_under_it_and_the_two_are_part_o
 
 
 @pytest.mark.parametrize("context_options", [LAPTOP, PHONE], ids=["a laptop", "a phone"])
-def test_the_fact_has_its_heading_and_its_room_before_the_page_writes_it(context, site, console):
-    """The page as it is first painted, its script not yet run, keeps the room: nothing moves as the fact is written."""
+def test_the_fact_has_its_heading_and_its_room_before_the_page_writes_it(open_context, site, console):
+    """The page as it is first painted, its script not yet run, keeps the room: nothing moves as the fact is written.
+
+    Each is a browser of its own: one refuses the script, and the other runs it. A reload of the first would not
+    do, since WebKit keeps the refusal for the page's next load.
+    """
     console.allow(r"app\.js|ERR_FAILED")  # the script is refused, to see the page without it
-    context.add_init_script("window.__pi?.hold('api_catalogue');")
-    page = context.new_page()
-    page.route("**/app.js", lambda route: route.abort())
-    page.goto(site)
-    painted = page.evaluate(FACT)
+    pages = []
+    for _ in range(2):
+        browser = open_context()
+        browser.add_init_script("window.__pi?.hold('api_catalogue');")
+        pages.append(browser.new_page())
+    unrun, run = pages
+    unrun.route("**/app.js", lambda route: route.abort())
+    unrun.goto(site)
+    painted = unrun.evaluate(FACT)
     assert painted["shown"]
     assert (painted["said"], painted["fact"]) == (HEADING, "")
 
-    page.unroute("**/app.js")
-    page.reload()
-    page.wait_for_function(WRITTEN)
-    written = page.evaluate(FACT)
-    assert written["fact"] == facts(page)[0]
+    run.goto(site)
+    run.wait_for_function(WRITTEN)
+    written = run.evaluate(FACT)
+    assert written["fact"] == facts(run)[0]
     assert written["box"] == pytest.approx(painted["box"], abs=0.5), "its room was kept, to within what can be seen"
 
 
