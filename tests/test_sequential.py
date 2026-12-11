@@ -190,6 +190,19 @@ class TestSteepestPathRefusals:
         with pytest.raises(ValueError, match="model has no"):
             steepest_path({"factor_names": ["A"]})
 
+    @pytest.mark.parametrize("ends", [(5.0, 5.0), (-math.inf, 5.0), (0.0, math.inf)])
+    def test_a_base_on_a_factor_coded_from_no_range_is_refused(self, ends: tuple[float, float]) -> None:
+        """A coding with equal ends divided by zero, and one with an infinite end turned the base into NaN."""
+        model = _model({"A": 2.0, "B": 1.0}, {"A": ends, "B": (0.0, 1.0)})
+        with pytest.raises(ValueError, match=r"'A' is coded from .+, which gives no coded unit"):
+            steepest_path(model, base={"A": 5.0})
+        assert steepest_path(model, base={"B": 0.5})["steps"][0]["coded"] == {"A": 0.0, "B": 0.0}
+
+    def test_a_run_on_a_factor_coded_from_no_range_is_refused(self) -> None:
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}, {"A": (5.0, 5.0), "B": (0.0, 1.0)}))
+        with pytest.raises(ValueError, match="which gives no coded unit"):
+            locate_on_path(path, {"A": 5.0, "B": 0.5})
+
 
 #: Box and Draper (2007), Exercise 6.4: the slopes b, rebuilt from the printed c, e and lambda0 (b = e + c a), and
 #: the coding x1 = X1 - 8, x2 = X2 - 14, x3 = 2(X3 - 7).

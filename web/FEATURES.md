@@ -247,8 +247,9 @@ Also:
     if the study has any, and no blocks. Learn fits the spread from whole plot to whole plot and from run
     to run (REML) for the coefficients' errors and p-values. In place of the ANOVA table and
     the lack-of-fit test, which have one error, a table tests each term against its own
-    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts, the best settings and the predictions
-    come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
+    coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
+    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -447,6 +448,19 @@ Also:
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
     reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
     interval and its p-value under it. The report holds the pictures too.
+- **Each effect against the change worth finding.** With the smallest change worth finding in
+  the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
+  findings name the effects that have each, and the table of the coefficients has a column for
+  it.
+  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+    factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
+    small to matter when all of it is within the change, and Cannot tell yet when it holds
+    changes on both sides of it, which more runs would settle. "Show the numbers" puts each
+    effect and its interval under the verdict. The coefficients' Effects view says each verdict
+    where the pointer rests on a bar, and its Python code computes them. A fit that uses every
+    run has no interval and so no verdict; nor has a fit on a transform's scale, a mixture, a
+    block, or a factor of three levels or more. Without a smallest change worth finding,
+    Learn is as it was.
 - **Choose how much the model holds.** As designed, the factors on their own, the factors
   and how pairs of them act together, or curves as well.
   - *Details:* As designed, main effects, main effects and two-factor interactions, or the
@@ -1051,12 +1065,12 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 80 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 81 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
-  - *Details:* 63 of the 80 terms have the link, and so do a design's name in the list of
+  - *Details:* 64 of the 81 terms have the link, and so do a design's name in the list of
     designs, the words over that list, Spare runs and Power, and each measure of "Compare them
     in detail" the map has a term for, all but the runs and whether a design fits the model. It opens in a tab of its own,
     so the study stays as it is. A finger, a mouse and the keyboard each reach it. Without a
