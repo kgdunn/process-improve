@@ -66,7 +66,7 @@ from process_improve.experiments._formula import (
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
 from process_improve.experiments._polytope_quadrature import box_rule
-from process_improve.experiments._words import joined
+from process_improve.experiments._words import MAX_RELATION_WORDS, joined
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
 from process_improve.experiments.designs_mixture_of_mixtures import (
     blending_products,
@@ -2341,7 +2341,18 @@ def _signed_defining_relation(generators: list[str], factor_names: list[str]) ->
     ``-ABCD``, since its runs satisfy ``ABCD = -1``.  The full defining relation is the
     closure under GF(2) multiplication of the generator words (all non-empty subsets);
     the sign of a product is the product of the signs.
+
+    Raises
+    ------
+    ValueError
+        If the relation has more than ``MAX_RELATION_WORDS`` words (24 generators), which would not fit in memory.
     """
+    if (n_words := 2 ** len(generators) - 1) > MAX_RELATION_WORDS:
+        msg = (
+            f"The defining relation of these {len(generators)} generators has {n_words:,} words, more than the "
+            f"{MAX_RELATION_WORDS:,} that can be listed."
+        )
+        raise ValueError(msg)
     base_words: list[_SignedWord] = []
     for gen in generators:
         lhs, _, rhs = gen.partition("=")

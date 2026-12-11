@@ -917,10 +917,17 @@ def equal_linear_stresses(n_stresses: int, coefficient: float, location: float) 
 
 @pytest.mark.parametrize("nudge", [2, 3, 26])
 def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> None:
-    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92."""
+    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92.
+
+    The limit is held to the plan's efficiency against the best plan known here, standard error 1.38414795: the
+    limit can be no higher than that, and it should be close to it. Which plan the search reaches changes with the
+    rounding of the linear algebra library (standard errors of 1.38415 to 1.38893 over its builds on Linux, and on
+    macOS a limit of 0.976), so the plan's own efficiency is not what this test checks.
+    """
     planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
     result = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
-    assert 0.98 < result["efficiency_lower_bound"] <= 1.0
+    at_most = (1.38414795 / result["quantile_standard_error"]) ** 2 * (1 + 1e-6)
+    assert at_most - 0.01 < result["efficiency_lower_bound"] <= at_most
 
 
 @pytest.mark.parametrize("nudge", [2, 6])

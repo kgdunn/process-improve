@@ -3258,7 +3258,8 @@ def _desirability_result(  # noqa: PLR0913
             fitted_results, fitted_models, factor_names, desirability["optimal_coded"], significance_level
         )
 
-    carried = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    linear = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    carried = (*linear, "shape", "exponent", "desirability_at_low", "desirability_at_high")
     desirability["responses"] = [
         {
             "name": model.get("response_name", f"Response {i + 1}"),
@@ -3346,6 +3347,27 @@ def optimize_responses(  # noqa: PLR0913
           concentrates desirability near the good end; below 1 flattens it.
         - ``"weight_high"`` (float, optional) - a separate exponent for the
           falling side of a ``"target"`` goal. Defaults to ``"weight"``.
+        - ``"shape"`` (str, default ``"linear"``) - ``"linear"`` is the ramp of
+          Derringer and Suich: 0 at or beyond a limit and 1 at the target or
+          the acceptable limit. ``"smooth"`` is the curve of Harrington, which
+          has no corner and never reaches 0, so a response that misses a limit
+          lowers the composite instead of setting it to 0. With it ``low`` and
+          ``high`` are specification limits, where the response is at the edge
+          of acceptable: a ``"target"`` goal scores 1 at the target and
+          ``exp(-1)``, about 0.37, at each limit; ``"maximize"`` and
+          ``"minimize"`` score about 0.37 at the limit to stay clear of and
+          0.99 at the other. A smooth goal takes no ``weight``, and not
+          ``"in_range"``. Its setting is searched for from starting points, so
+          ``proven_optimal`` is False unless the composite reaches 1.
+        - ``"exponent"`` (float, default 2) - for a smooth ``"target"`` goal:
+          how flat the curve is about the target. A larger exponent keeps the
+          desirability near 1 over more of the range and drops it faster at
+          the limits.
+        - ``"desirability_at_low"``, ``"desirability_at_high"`` (float,
+          optional) - for a smooth ``"maximize"`` or ``"minimize"`` goal: the
+          desirability at ``low`` and at ``high``, each strictly between 0 and
+          1, in place of 0.37 and 0.99. The curve is the one of Harrington's
+          form through those two points.
         - ``"importance"`` (float, default 1) - how much this response counts
           relative to the others when the composite is formed. Unlike
           ``weight``, it has no effect on this response's own ramp.
