@@ -1313,16 +1313,12 @@ def _contrast_variance(out: dict, rows: list[tuple[dict, float]]) -> float:
     """Return the variance of a contrast of a fit's coefficients, each row with its weight: ``w' V w``.
 
     ``V`` is the unscaled covariance the fit gives, ``(X'X)^-1``, times the error variance that its
-    standard errors use; without it, or for a level the coding leaves out, which is no row of the fit,
-    the estimates are taken as uncorrelated.
+    standard errors use. A level the coding leaves out is no row of the fit, so it has no standard error.
     """
-    unscaled = out.get("unscaled_covariance")
     position = {id(each): i for i, each in enumerate(out["coefficients"])}
-    if unscaled is None or any(id(row) not in position for row, _ in rows):
-        return sum((weight * row["std_error"]) ** 2 for row, weight in rows)
     index = [position[id(row)] for row, _ in rows]
     weights = np.array([weight for _, weight in rows])
-    covariance = np.asarray(unscaled)[np.ix_(index, index)]
+    covariance = np.asarray(out["unscaled_covariance"])[np.ix_(index, index)]
     first = rows[0][0]
     error_variance = first["std_error"] ** 2 / covariance[0, 0]
     return float(error_variance * weights @ covariance @ weights)
