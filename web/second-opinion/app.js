@@ -57,13 +57,19 @@ function watched() {
   return bottom > 0 && top < window.innerHeight;
 }
 
+/** Whether a pointer is down: the page is then not scrolled, so the button the press began on stays under it. */
+let pressed = false;
+document.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, () => { pressed = false; }, true);
+
 /**
  * Change what is on show, and keep the line that says what is happening on the screen through it. The table over
  * that line grows as calls are added, so the line would leave the screen with the reader still waiting for it. A
- * reader who has scrolled to another part of the page is left there.
+ * reader who has scrolled to another part of the page is left there, and so is one whose press is not yet over: a
+ * scroll would move the button out from under it, and the browser would send no click (#1686).
  */
 function following(change) {
-  const follows = watched();
+  const follows = watched() && !pressed;
   change();
   if (follows) $("status").scrollIntoView({ block: "nearest" });
 }
@@ -244,15 +250,35 @@ function drawResult(row, record) {
   return line;
 }
 
+/** Each row drawn last, by its id: what it showed, its call's record, and its elements. */
+let drawn = new Map();
+
 /**
- * Draw the table's rows. A result that is open keeps the place the reader scrolled it to, and the button the
- * reader is on stays the one in use: the rows are made anew, and a reader who works by keyboard would lose it.
+ * Draw the table's rows. A row that shows what it showed before keeps its elements, and only the rows that
+ * changed are put in: a press that began on a row's button while the next call ended would otherwise end on a new
+ * button, and the browser would send no click (#1686). A result that is open keeps the place the reader scrolled
+ * it to, and the button the reader is on stays the one in use when its row is made anew, as a reader who works by
+ * keyboard would otherwise lose it.
  */
 function drawRows() {
   const body = $("steps").querySelector("tbody");
   const at = document.activeElement?.closest?.(".steps__view")?.dataset.id;
   const scrolled = [...body.querySelectorAll("pre.json")].map((block) => [block, block.scrollTop]);
-  body.replaceChildren(...state.rows.flatMap(drawRow));
+  const before = drawn;
+  drawn = new Map();
+  const wanted = state.rows.flatMap((row) => {
+    const record = row.ms === null ? null : state.calls.find((each) => each.id === row.id);
+    const shows = JSON.stringify([row.step, row.tool, row.about, row.why, row.settings, row.started, row.ms, row.state, shown(row)]);
+    const last = before.get(row.id);
+    const nodes = last?.shows === shows && last.record === record ? last.nodes : drawRow(row);
+    drawn.set(row.id, { shows, record, nodes });
+    return nodes;
+  });
+  const keep = new Set(wanted);
+  for (const node of [...body.children]) if (!keep.has(node)) node.remove();
+  wanted.forEach((node, place) => {
+    if (body.children[place] !== node) body.insertBefore(node, body.children[place] ?? null);
+  });
   for (const [block, top] of scrolled) block.scrollTop = top;
   if (at) [...body.querySelectorAll(".steps__view")].find((view) => view.dataset.id === at)?.focus({ preventScroll: true });
 }
