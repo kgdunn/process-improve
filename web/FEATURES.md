@@ -1017,16 +1017,17 @@ Also:
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
 - **Something to read while Python starts.** Under the line that says how far the start has
-  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
-  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
-  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
-  the app works.
-  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
-    the line says Python is ready, and goes with it, about six seconds later: the page then
-    moves up by the fact's height. The first line after that one takes the fact's place sooner,
-    as does a line that stays, such as an error: an analysis that begins at once draws its
-    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
-    two together are tall on a phone. On a phone the line has room for two rows, so a line of
+  got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
+  Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
+  line over it changes, to the end of the first analysis. Each visit shows the next of 25:
+  most say what you can design or learn, and the rest say how the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays under
+    each line after the start: Python ready, the packages for fitting models, and the analysis
+    a reopened study begins, to "Analysis complete.". It goes with the last line, about six
+    seconds after it: at the top of the page, the page then moves up by the fact's height; a
+    reader scrolled down keeps their place. A line that stays, such as an error, takes the
+    fact's place at once. While the fact shows, the bar scrolls with the page, since the two
+    together are tall on a phone. On a phone the line has room for two rows, so a line of
     two rows moves nothing under it. A stage that a fact names is a link, as in any sentence. A
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
