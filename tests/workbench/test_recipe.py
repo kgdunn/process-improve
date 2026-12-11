@@ -318,7 +318,9 @@ WRAPS = pd.DataFrame({"a": [3037000500, 2], "b": [3037000500, 3]})  # 3037000500
         FilterRows(expression="a * b < 0"),  # wrapped, the first row would be kept
         AddColumn(name="p", expression="a ** 3"),
         AddColumn(name="p", expression="a ** 1000000000"),  # settled by its size, without working it exactly
-        AddColumn(name="p", expression="b - a * 3037000500 - 9223372036854775807"),
+        AddColumn(name="p", expression="b - 9223372036854775807 - 9"),  # 3 - (2**63 - 1) - 9 is below -2**63
+        AddColumn(name="p", expression="a + abs(-9223372036854775807 - 1)"),  # a constant: abs(-2**63)
+        AddColumn(name="p", expression="abs(10) ** 400"),  # numpy scalars, too large even for a float
         AddColumn(name="p", expression="-(b - b - 9223372036854775807 - 1)"),  # -(-2**63)
         AddColumn(name="p", expression="abs(b - b - 9223372036854775807 - 1)"),
     ],
@@ -348,6 +350,42 @@ def test_a_nullable_or_narrower_integer_column_is_checked_in_its_own_width() -> 
     narrow = pd.DataFrame({"a": np.array([50000, 1], dtype=np.int32)})
     with pytest.raises(ValueError, match="32-bit numbers"):
         AddColumn(name="p", expression="a * a").apply(narrow)
+
+
+@pytest.mark.parametrize("expression", ["a + 2 ** 63", "a > 9 ** 9 ** 8", "a * 10 ** 400"])
+def test_a_constant_past_64_bits_is_refused_at_once(expression: str) -> None:
+    """A column cannot take such a constant in pandas, and Python would take minutes to work out 9 ** 9 ** 8."""
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
+        AddColumn(name="p", expression=expression).apply(WRAPS)
+
+
+def test_an_unsigned_column_is_refused_below_zero_and_with_a_signed_one_past_2_to_the_53() -> None:
+    unsigned = pd.DataFrame({"u": np.array([5, 20], dtype=np.uint64), "s": [0, 1]})
+    with pytest.raises(ValueError, match="'u - 10' goes outside what 64-bit unsigned numbers hold, 0 to"):
+        AddColumn(name="p", expression="u - 10").apply(unsigned)
+    assert AddColumn(name="p", expression="u + s").apply(unsigned)["p"].tolist() == [5, 21]
+    big = pd.DataFrame({"u": np.array([2**63 + 1, 1], dtype=np.uint64), "s": [0, 1]})
+    with pytest.raises(ValueError, match="'u - s' works signed and unsigned 64-bit numbers together"):
+        AddColumn(name="p", expression="u - s").apply(big)
+    assert FilterRows(expression="u > s").apply(big).index.tolist() == [0]  # numpy compares them exactly
+
+
+def test_a_value_near_the_limit_is_worked_exactly_only_on_its_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rows far from the limits are settled in floats: only a row this close to 2**63 is worked exactly."""
+    from process_improve.workbench import _expressions
+
+    worked: list[int] = []
+    as_python = _expressions._as_python
+
+    def tracked(value: object) -> object:
+        if isinstance(value, pd.Series):
+            worked.append(len(value))
+        return as_python(value)
+
+    monkeypatch.setattr(_expressions, "_as_python", tracked)
+    rows = pd.DataFrame({"a": [5 * 10**18, 2**63 - 2, 7]})
+    assert AddColumn(name="p", expression="a + 1").apply(rows)["p"].tolist() == [5 * 10**18 + 1, 2**63 - 1, 8]
+    assert worked == [1]  # the one row close to 2**63
 
 
 def test_an_expression_has_a_length_limit() -> None:

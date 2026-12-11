@@ -251,6 +251,17 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
     narrow = {"a": [np.int32(50000), np.int32(1)], "b": [np.int32(50000), np.int32(1)], "c": [0, 1]}
     result = covering_array(narrow, disallowed=["a * b > 2147483648"], random_state=0)
     assert_covers(result["design"], narrow, 2, [{"a": 50000, "b": 50000}])
+    # Unsigned levels that 64 bits hold are worked as signed: 5 - 10 is below zero, not a wrapped large number.
+    unsigned = {"a": [np.uint64(5), np.uint64(20)], "b": [0, 1], "c": [0, 1]}
+    result = covering_array(unsigned, disallowed=["a - 10 < b"], random_state=0)
+    assert_covers(result["design"], unsigned, 2, [{"a": 5}])
+    # A level past 2**63 with a signed level: numpy works them in floats, which round past 2**53.
+    with pytest.raises(ValueError, match="works signed and unsigned 64-bit numbers together"):
+        covering_array(
+            {"a": [2**63 + 1, 2**63 + 8192, 1], "b": [0, 1], "c": [0, 1]},
+            disallowed=["a - b > 9223372036854775808"],
+            random_state=0,
+        )
 
 
 @pytest.mark.parametrize(

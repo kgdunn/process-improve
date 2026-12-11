@@ -670,8 +670,12 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     table = pd.DataFrame(
         list(itertools.product(*(values[column] for column in factors))), columns=[names[c] for c in factors]
     )
-    # A narrower integer type wraps sooner than the levels as Python integers would: work them all in 64 bits.
-    table = table.astype({name: np.int64 for name in table if table[name].dtype.kind == "i"})
+    # A narrower integer type wraps sooner than the levels as Python integers would, and an unsigned one below zero:
+    # work them all in signed 64 bits, unless a level is past what those hold.
+    wide = np.iinfo(np.int64).max
+    table = table.astype(
+        {name: np.int64 for name in table if table[name].dtype.kind in "iu" and table[name].max() <= wide}
+    )
     try:
         holds = expression.evaluate(table)
     except (TypeError, ValueError, ArithmeticError) as err:

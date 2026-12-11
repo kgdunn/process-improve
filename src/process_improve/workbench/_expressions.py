@@ -20,6 +20,7 @@ import ast
 import functools
 import io
 import keyword
+import math
 import operator
 import re
 import tokenize
@@ -167,7 +168,8 @@ class Expression:
         ------
         ValueError
             If a sum, difference, product, power, negation or ``abs`` of integers goes past what their type
-            holds (2**63 for 64-bit integers), which numpy would wrap round to a wrong number.
+            holds (2**63 for 64-bit integers), which numpy would wrap round to a wrong number, or works signed and
+            unsigned 64-bit integers past 2**53 together, which numpy does in floats that round them.
         """
         return self._value(self._tree, frame)
 
@@ -178,12 +180,13 @@ class Expression:
             return frame[self._names[node.id]]
         function, _, children = cast("_Operation", _operation(node))  # _check admitted it
         operands = [self._value(child, frame) for child in children]
-        result = function(*operands)
-        if function in _CAN_WRAP and (info := _integer_info(result)) is not None and _wraps(function, operands, info):
-            raise ValueError(
-                f"{self._shown(node)!r} goes past what {info.bits}-bit numbers hold, so it would wrap round to a "
-                "wrong number. Write the numbers in smaller units."
-            )
+        try:
+            result = _computed(function, operands)
+            past = _past_limits(function, operands, result) if function in _CAN_WRAP else ""
+        except OverflowError:  # a constant past 64 bits, which pandas cannot put beside a column
+            past = "goes past what 64-bit numbers hold. Write the numbers in smaller units"
+        if past:
+            raise ValueError(f"{self._shown(node)!r} {past}.")
         return result
 
     def to_code(self, frame: str = "df") -> str:
@@ -240,28 +243,83 @@ def _integer_info(value: object) -> np.iinfo | None:
     return np.iinfo(dtype) if isinstance(dtype, np.dtype) and np.issubdtype(dtype, np.integer) else None
 
 
+def _computed(function: Callable[..., Any], operands: list[Any]) -> Any:  # noqa: ANN401
+    """Return ``function`` of ``operands``, refusing a power of two constants past 64 bits before Python works it.
+
+    Python's integers do not wrap, but ``9 ** 9 ** 8`` would take minutes to work out.
+    """
+    if function is operator.pow and all(isinstance(operand, int) for operand in operands):
+        base, exponent = operands
+        if abs(base) > 1 and exponent * math.log2(abs(base)) > 64:  # past the widest integers numpy has
+            raise OverflowError
+    return function(*operands)
+
+
+def _past_limits(function: Callable[..., Any], operands: list[Any], result: Any) -> str:  # noqa: ANN401
+    """Return how ``function`` of ``operands`` goes past what ``result``'s type holds, or "" when it does not."""
+    if (info := _integer_info(result)) is not None:
+        if not _wraps(function, operands, info):
+            return ""
+        if info.min < 0:
+            return (
+                f"goes past what {info.bits}-bit numbers hold, so it would wrap round to a wrong number. "
+                "Write the numbers in smaller units"
+            )
+        return (
+            f"goes outside what {info.bits}-bit unsigned numbers hold, 0 to {info.max:,}, so it would wrap round to "
+            "a wrong number"
+        )
+    if _kind(result) == "f" and all(_kind(operand) in ("i", "u") for operand in operands):
+        # numpy works int64 with uint64 in floats, which hold integers exactly only up to 2**53
+        sizes = [np.abs(np.atleast_1d(np.asarray(_as_float(value), dtype=float))) for value in (*operands, result)]
+        if any(np.any(size > 2.0**53) for size in sizes):
+            return (
+                "works signed and unsigned 64-bit numbers together, which numpy does in floats that round numbers "
+                "past 2**53. Write the numbers in smaller units"
+            )
+    return ""
+
+
+def _kind(value: object) -> str:
+    """Return the numpy kind of ``value``'s type: "i" and "u" for integers, booleans among them; "f" for floats."""
+    if isinstance(value, int):
+        return "i"
+    if isinstance(value, float):
+        return "f"
+    dtype = getattr(value, "dtype", None)
+    dtype = getattr(dtype, "numpy_dtype", dtype)
+    return dtype.kind if isinstance(dtype, np.dtype) else ""
+
+
 def _wraps(function: Callable[..., Any], operands: list[Any], info: np.iinfo) -> bool:
     """Return whether ``function`` of integer ``operands`` goes past ``info``'s limits, on any row.
 
-    Floats give each value's size to far better than a factor of 2, which settles every value well inside the
-    limits or well past them. Python's integers, which do not wrap, settle the rest: by then every value is below
-    twice the limit, so working them exactly is quick, a power included.
+    Worked in floats, a value is off by less than a millionth of a millionth of the sizes it is made of
+    (``slack``), a power of up to a thousand included; a larger power of 2 or more is infinite. That settles every
+    row not that close to a limit. Python's integers, which do not wrap, settle the rows that are.
     """
-    limit = float(info.max) + 1
+    low, high = float(info.min), float(info.max) + 1
+    floats = [_as_float(operand) for operand in operands]
     with np.errstate(all="ignore"):
-        size = np.abs(np.atleast_1d(np.asarray(function(*map(_as_float, operands)), dtype=float)))
-    size = size[~np.isnan(size)]  # a missing value in a nullable column
-    if info.min < 0 and np.all(size < limit / 2):
+        value = np.atleast_1d(np.asarray(function(*floats), dtype=float))
+        size = np.abs(value)
+        if info.min < 0 and size[~np.isnan(size)].max(initial=0) < high * (1 - 1e-6):
+            return False  # far inside, whatever the slack: the usual case, settled with the least work
+        slack = 1e-12 * (size + sum(np.abs(np.asarray(f, dtype=float)) for f in floats))
+        if np.any(np.isinf(value) | (value + slack < low) | (value - slack >= high)):
+            return True
+        close = ~np.isnan(value) & ((value - slack < low) | (value + slack >= high))
+    if not close.any():
         return False
-    if np.any(size >= 2 * limit):
-        return True
-    exact = function(*map(_as_python, operands))
+    rows = np.flatnonzero(close)
+    exactly = abs if function is np.abs else function  # np.abs would take a Python integer back to 64 bits
+    exact = exactly(*(_as_python(o.iloc[rows] if isinstance(o, pd.Series) else o) for o in operands))
     values = exact.dropna() if isinstance(exact, pd.Series) else [exact]
     return any(not info.min <= int(value) <= info.max for value in values)
 
 
 def _as_float(value: Any) -> Any:  # noqa: ANN401 - a Series or a number
-    return value.astype(float) if isinstance(value, pd.Series) else float(value)
+    return value.astype(float) if isinstance(value, pd.Series) else np.float64(value)
 
 
 def _as_python(value: Any) -> Any:  # noqa: ANN401 - a Series or a number
