@@ -750,6 +750,13 @@ def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespa
         page.goto(f"{site}second-opinion/index.html")
         page.wait_for_selector("#own fieldset:enabled")
         yield running
+        # A review that ends asks the relay once more whether it takes reports (openDoor in app.js). A route still
+        # fetching that answer as the relay closed was reset, and Playwright raised the reset from the page's own
+        # teardown (seen in WebKit). So the page leaves while the relay still answers, and the routes let go, with
+        # their errors, before it closes: what a closing relay cuts is then no test's failure.
+        page.goto("about:blank", timeout=5_000)
+        for routed in (*page.context.pages, page.context):
+            routed.unroute_all(behavior="ignoreErrors")
 
 
 def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noqa: ANN401
@@ -2015,3 +2022,14 @@ def test_runs_that_factorial_left_are_read_at_once_and_taken_out_of_the_browser_
     assert page.input_value("#runs-text") == "", "a page that was not opened for the runs reads none"
     assert page.is_hidden(".review__runs"), "and does not show their form"
     assert page.evaluate("localStorage.getItem('second-opinion-runs')") is None, "and leaves none behind"
+
+
+def test_a_route_still_fetching_from_the_relay_as_it_closes_fails_no_test(page, desk) -> None:
+    """A review that ends asks the relay once more whether it takes reports, and the test can end before the answer.
+
+    Here the relay stops taking connections, so the page's request waits in its queue when the test ends, as under a
+    loaded runner. The relay's socket then closes under it: the reset is the relay's, and fails no teardown.
+    """
+    desk.relay.shutdown()
+    page.evaluate("() => { fetch('/api/review', { cache: 'no-store' }); }")
+    page.wait_for_timeout(500)  # the route's fetch is now queued at the relay
