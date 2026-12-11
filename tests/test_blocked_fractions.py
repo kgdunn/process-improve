@@ -83,12 +83,8 @@ def _relation(n_base: int, columns: list[int]) -> list[int]:
 
 @pytest.fixture
 def little_work(monkeypatch: pytest.MonkeyPatch):
-    """Give the minimum-aberration search no work, so it refuses at once; no refusal stays cached after."""
-    caches = [
-        blocked_minimum_aberration_generators,
-        minimum_aberration_generators,
-        trade_off._search_minimum_aberration,
-    ]
+    """Give the branch and bound no work, so it refuses at once; no refusal stays cached after."""
+    caches = [blocked_minimum_aberration_generators, minimum_aberration_generators, trade_off._blocked_branch_and_bound]
     for cached in caches:
         cached.cache_clear()
     monkeypatch.setattr(trade_off, "_SEARCH_WORK", 0)
@@ -212,8 +208,51 @@ def test_the_search_refuses_what_it_cannot_do() -> None:
 
 @pytest.mark.usefixtures("little_work")
 def test_the_search_refuses_at_its_work_limit() -> None:
-    with pytest.raises(SearchLimitError, match=r"work limit .+ the other 657,800 generator sets.+block_generators"):
+    message = r"cannot compare their 657,800 generator sets within its work limit.+block_generators"
+    with pytest.raises(SearchLimitError, match=message):
         blocked_minimum_aberration_generators(64, 13, 32)
+
+
+@pytest.mark.usefixtures("little_work")
+def test_a_refusal_is_kept_so_the_search_is_not_run_again() -> None:
+    for _ in range(2):
+        blocked_minimum_aberration_generators.cache_clear()  # it keeps no exception: the branch and bound does
+        with pytest.raises(SearchLimitError):
+            blocked_minimum_aberration_generators(64, 13, 32)
+    assert trade_off._blocked_branch_and_bound.cache_info().hits == 1
+
+
+def test_past_128_runs_the_branch_and_bound_is_not_tried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A partial set costs too much past 7 base factors for the search to finish: it is refused at once."""
+    monkeypatch.setattr(trade_off._AberrationSearch, "run", lambda *_: pytest.fail("searched"))
+    with pytest.raises(SearchLimitError, match="within its work limit"):
+        blocked_minimum_aberration_generators(256, 12, 2)
+
+
+@pytest.mark.parametrize(("n_runs", "k", "n_blocks"), [(32, 26, 2), (32, 27, 2), (32, 24, 4), (64, 45, 16)])
+def test_fractions_within_the_limit_are_scored_one_by_one(n_runs: int, k: int, n_blocks: int) -> None:
+    """Within the limit every set is scored, as the branch and bound would refuse these after 2 to 3 seconds."""
+    found = blocked_minimum_aberration_generators(n_runs, k, n_blocks)
+    relation = [_word_mask(generator.replace("=", ""), _factor_names(k)) for generator in found]
+    assert block_tails(k, (n_runs // n_blocks).bit_length() - 1, relation) is not None
+
+
+@pytest.mark.parametrize("n_base", [3, 4, pytest.param(5, marks=pytest.mark.slow)])
+def test_the_branch_and_bound_finds_the_fraction_that_scoring_every_set_finds(
+    monkeypatch: pytest.MonkeyPatch, n_base: int
+) -> None:
+    """The same generators, ties included, for every number of factors and blocks of 8, 16 or 32 runs."""
+    n_runs = 2**n_base
+    cases = [(k, 2**b) for b in range(1, n_base) for k in range(n_base + 1, min(n_runs - 2**b, n_base + 9) + 1)]
+    scored = {case: blocked_minimum_aberration_generators(n_runs, *case) for case in cases}
+    monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
+    monkeypatch.setattr(trade_off, "_least_aberrant_if_it_splits", lambda *_: None)
+    blocked_minimum_aberration_generators.cache_clear()
+    try:
+        searched = {case: blocked_minimum_aberration_generators(n_runs, *case) for case in cases}
+    finally:
+        blocked_minimum_aberration_generators.cache_clear()  # no result found under the patched limit stays cached
+    assert searched == scored
 
 
 @pytest.mark.parametrize(
@@ -497,12 +536,15 @@ def test_past_the_limit_the_least_aberrant_fraction_serves_when_it_splits(
         blocked_minimum_aberration_generators.cache_clear()  # no result found under the patched limit stays cached
 
 
-@pytest.mark.parametrize(("n_runs", "k", "error"), [(16, 5, "work limit"), (64, 51, "At most 50 factors")])
+@pytest.mark.parametrize(("n_runs", "k"), [(16, 5), (64, 51)])
 @pytest.mark.usefixtures("little_work")
 def test_past_the_limit_with_no_least_aberrant_fraction_the_search_is_refused(
-    monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int, error: str
+    monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int
 ) -> None:
-    """No fallback when the least aberrant fraction is past its own limit (16, 5), or past the letters (64, 51)."""
+    """No fallback when the least aberrant fraction is past its own limit (16, 5), or past the letters (64, 51).
+
+    The branch and bound runs instead, and here it has no work to do it with.
+    """
     monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
-    with pytest.raises(ValueError, match=error):
+    with pytest.raises(SearchLimitError, match="within its work limit"):
         blocked_minimum_aberration_generators(n_runs, k, 2)

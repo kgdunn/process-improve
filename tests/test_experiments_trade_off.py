@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from process_improve.experiments import trade_off
 from process_improve.experiments.designs_screening import _MIN_ABERRATION
 from process_improve.experiments.evaluate import _defining_relation_strings, _signed_defining_relation
 from process_improve.experiments.trade_off import (
@@ -213,45 +212,23 @@ class TestInputChecks:
             get_trade_off_table_entry(n_runs=64, n_factors=51, display=False)
 
 
-@pytest.fixture
-def little_work(monkeypatch: pytest.MonkeyPatch):
-    """Give the minimum-aberration search no work, so it refuses at once; no refusal stays cached after."""
-    caches = [minimum_aberration_generators, trade_off._search_minimum_aberration]
-    for cached in caches:
-        cached.cache_clear()
-    monkeypatch.setattr(trade_off, "_SEARCH_WORK", 0)
-    yield
-    for cached in caches:
-        cached.cache_clear()
-
-
 class TestMinimumAberrationGenerators:
     def test_full_factorial_is_not_a_fraction(self):
         with pytest.raises(ValueError, match="not a fractional factorial"):
             minimum_aberration_generators(16, 4)
 
-    @pytest.mark.slow
     def test_search_refuses_an_intractable_request(self):
-        """A search past its work limit is refused, in seconds, with an actionable message: 8.8 s of work."""
-        with pytest.raises(SearchLimitError, match=r"work limit .+ other 151,348,015 generator sets.+`generators`"):
+        """A huge search space is refused with an actionable message."""
+        with pytest.raises(SearchLimitError, match="above the limit"):
             minimum_aberration_generators(256, 12)
-
-    @pytest.mark.usefixtures("little_work")
-    def test_a_refusal_is_cached(self):
-        """A refusal takes the whole work limit, so it is not searched for again."""
-        for _ in range(2):
-            with pytest.raises(SearchLimitError, match="work limit"):
-                minimum_aberration_generators(16, 5)
-        assert trade_off._search_minimum_aberration.cache_info().hits == 1
 
     @pytest.mark.parametrize(("n_runs", "n_factors", "label"), [(64, 11, "2^(11-5) IV"), (128, 11, "2^(11-4) V")])
     def test_large_cells_fall_back_to_the_catalogue(self, n_runs, n_factors, label):
         """Past the search limit the tabulated minimum-aberration design is used (Chen, Sun and Wu 1993)."""
         assert get_trade_off_table_entry(n_runs=n_runs, n_factors=n_factors, display=False).label == label
 
-    @pytest.mark.usefixtures("little_work")
     def test_existing_but_unsearched_cell_is_not_blank(self):
-        """12 factors fit into 256 runs; a blank cell would say they cannot, though no design is found or listed."""
+        """12 factors fit into 256 runs; a blank cell would say they cannot, though no design is searched or listed."""
         table = trade_off_table(runs=[256], factors=[12], display=False)
         assert table.loc[256, 12] == "?"
 
@@ -373,34 +350,14 @@ def test_the_listed_32_run_fractions_have_the_published_word_length_patterns(k: 
 
 
 @pytest.mark.parametrize(
-    "k", [pytest.param(k, marks=[pytest.mark.slow] if 18 <= k <= 22 else []) for k in sorted(_PATTERNS_IN_32_RUNS)]
+    "k", [pytest.param(k, marks=[pytest.mark.slow] if 13 <= k <= 23 else []) for k in sorted(_PATTERNS_IN_32_RUNS)]
 )
 def test_the_listed_32_run_fractions_are_what_the_search_returns(k: int) -> None:
-    """The table holds what the search finds, scoring every set when it was listed: the branch and bound agrees."""
+    """The table holds what the exhaustive search finds; it is listed only because the search takes seconds."""
     from process_improve.experiments.designs_screening import _MIN_ABERRATION
     from process_improve.experiments.trade_off import _search_minimum_aberration
 
     assert _search_minimum_aberration(5, k) == _MIN_ABERRATION[k][32]
-
-
-@pytest.mark.parametrize(("n_base", "k"), [(3, 5), (3, 7), (4, 7), (4, 9), (5, 7), (5, 8), (6, 8)])
-def test_the_search_finds_the_first_least_aberrant_set_of_every_set(n_base: int, k: int) -> None:
-    """Against scoring every generator set in order: the same set, a tie going to the first (#1593)."""
-    import itertools
-
-    from process_improve.experiments.trade_off import (
-        _candidate_words,
-        _factor_names,
-        _search_minimum_aberration,
-        _word_counts,
-    )
-
-    names = _factor_names(k)[n_base:]
-    every = [
-        tuple(f"{name}={word}" for name, word in zip(names, words, strict=True))
-        for words in itertools.combinations(_candidate_words(n_base), k - n_base)
-    ]
-    assert _search_minimum_aberration(n_base, k) == min(every, key=lambda generators: _word_counts(n_base, generators))
 
 
 #: The word-length patterns (A3 to A7) of the minimum-aberration fractions of 26 to 31 factors in 32 runs, and of 12 to
