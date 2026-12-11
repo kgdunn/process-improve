@@ -180,6 +180,8 @@ _N_PEAKS = 4
 _EDGE_POINTS = 101
 #: Elfving's direction is solved this many times, each over the settings before and the tops its gain reached.
 _ELFVING_ROUNDS = 3
+#: The most times the region's setting of largest gain joins the polished plan (see ``_refined``).
+_MAX_REFINEMENTS = 10
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
 _SINGULAR = 1e8
 #: The largest condition number of a scaled information matrix whose coefficients all count as estimable.
@@ -797,7 +799,35 @@ def _best_fractions(test: _LifeTest, criterion: str) -> tuple[np.ndarray, np.nda
             break
         new = 1.0 / (len(support) + 1)
         support, fractions = np.append(support, best), np.append(fractions * (1.0 - new), new)
-    return _polished(test, candidates[support], fractions, criterion)
+    return _refined(test, *_polished(test, candidates[support], fractions, criterion), criterion)
+
+
+def _refined(
+    test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add the region's setting of largest gain to the plan and polish it again, while that lowers the loss.
+
+    The polish climbs to the nearest top: for planning values one part in 1e12 apart, it stopped at plans whose
+    variance differed by 20% (#1554). A setting whose gain is above the plan's own lowers the loss when it joins,
+    as on the lattice, but here the setting is the best over the whole region.
+    """
+    value = _plan_value(test, coded, fractions, criterion)[0]
+    for _ in range(_MAX_REFINEMENTS):
+        weights, own = _estimable(test, test.settings(coded), fractions).gain_weights(criterion)
+        largest, tops = _largest_gain(test, weights, coded, _N_PEAKS)
+        if largest <= own + _CERTIFIED:
+            break
+        # The largest gain is a climb's top: each climb starts at a setting and keeps it when it finds no better.
+        top = tops[np.argmax(_gains(test.units(test.settings(tops)), weights))]
+        new = 1.0 / (len(fractions) + 1)
+        trial = np.vstack([coded, top]), np.append(fractions * (1.0 - new), new)
+        trial = trial[0], _reweighted(test, test.units(test.settings(trial[0])), trial[1], criterion)
+        trial = _polished(test, *trial, criterion)
+        trial_value = _plan_value(test, *trial, criterion)[0]
+        if not trial_value > value + _GAIN:
+            break
+        (coded, fractions), value = trial, trial_value
+    return coded, fractions
 
 
 def _polished(

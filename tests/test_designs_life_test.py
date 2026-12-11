@@ -922,13 +922,26 @@ def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> No
     assert 0.98 < result["efficiency_lower_bound"] <= 1.0
 
 
+@pytest.mark.parametrize("nudge", [2, 6])
+def test_a_large_test_gets_the_best_plan_whatever_the_last_digits(nudge: int) -> None:
+    """The polish stopped at a plan of efficiency 0.83, and 100,000 units move at most 20 at a time (#1554).
+
+    With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970.
+    """
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
+    result = accelerated_life_test_plan(FOUR, planning, 100_000, 111.837, distribution="lognormal", quantile=0.9)
+    assert result["efficiency_lower_bound"] > 0.999
+
+
 @pytest.mark.parametrize("n_sets", [1, 8])
-def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int) -> None:
+def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Over equal stresses the climbs from the lattice missed the top of the gain: the limit said 0.99995 (#1554).
 
     A plan over six other settings has a variance only 0.9972 times the chosen plan's, so no limit may pass that.
     With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
+    The search without its last step chooses that plan: the step now finds one as good as the six settings.
     """
+    monkeypatch.setattr(life, "_refined", lambda _test, coded, fractions, _criterion: (coded, fractions))
     stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
     if n_sets > 1:
         rng = np.random.default_rng(0)
