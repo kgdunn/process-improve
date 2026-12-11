@@ -991,19 +991,30 @@ def counted(desk: SimpleNamespace) -> None:
     desk.relay.counts = ("", None, 0)
 
 
-def test_the_reviews_made_in_the_past_week_are_one_line_between_the_lists_and_the_form(page, desk, stored) -> None:
-    assert page.is_hidden("#week"), "no review passed in the week before today"
+#: The box of counts and the page under it, whose colours are told apart.
+PARTS = ("#sofar", "body")
+
+
+def test_the_reviews_made_in_the_past_week_head_a_box_folded_to_one_line_over_the_form(page, desk, stored) -> None:
+    assert page.is_hidden("#sofar"), "no review passed in the week before today"
     yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 24 * 3600))
     ends = [{"review": f"w{n}", "ended": "passed", "day": yesterday, "dollars": 0.4012} for n in range(3)]
     desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in ends), encoding="utf-8")
     desk.relay.counts = ("", None, 0)
     page.reload()
-    page.wait_for_selector("#week:not([hidden])")
-    assert page.inner_text("#week") == "3 reviews made in the past week"
+    page.wait_for_selector("#sofar:not([hidden])")
+    assert page.inner_text("#sofar summary") == "3 reviews made in the past week"
     assert page.inner_text("#week strong") == "3", "the number stands out, and the line reads as one sentence"
-    top = [page.locator(part).bounding_box()["y"] for part in ("#happens-title", "#week", "#own")]
+    top = [page.locator(part).bounding_box()["y"] for part in ("#happens-title", "#sofar", "#own")]
     assert top == sorted(top), "under the two lists and over the form"
-    assert page.is_hidden("#sofar"), "three reviews are too few for the counts, and not for one number"
+    assert page.locator("#sofar").bounding_box()["height"] < 60, "folded to its one line: the form is the first sight"
+    shade, ground = (page.eval_on_selector(part, "(el) => getComputedStyle(el).backgroundColor") for part in PARTS)
+    assert shade != ground, "a shaded box, set apart from the page"
+    assert page.is_hidden("#sofar-few")
+    page.click("#sofar summary")
+    assert page.is_visible("#sofar-few"), "three reviews are too few for the counts: the box says when they come"
+    assert page.is_hidden("#counts-totals dd")
+    assert page.is_hidden("#sofar-more")
 
 
 def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_opens_its_code(
@@ -1014,9 +1025,13 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
-    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar-title", "#counts-totals", "#own", "#counts")]
+    assert page.inner_text("#sofar summary") == "What the reviewer skill has done so far", "no review this week"
+    assert page.is_hidden("#counts-totals"), "folded away"
+    page.click("#sofar summary")
+    assert page.is_hidden("#sofar-title"), "its summary says it"
+    assert page.is_hidden("#sofar-few")
+    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar summary", "#counts-totals", "#own", "#counts")]
     assert top == sorted(top), "the four numbers stand at the top of the page, over the form; the charts are under it"
-    assert page.inner_text("#sofar-title") == "What the reviewer skill has done so far"
     assert page.get_attribute("#sofar a", "href") == "#counts", "a link at the numbers goes to their charts"
     totals = page.eval_on_selector_all(
         "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
