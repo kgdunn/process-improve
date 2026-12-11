@@ -644,6 +644,7 @@ def test_a_search_stopped_early_reports_a_lower_bound(monkeypatch: pytest.Monkey
     """With one round of additions the plan is not the best, and the bound still holds."""
     best = accelerated_life_test_plan(TEMPERATURE, PLANNING, 1000, 5000, criterion="d_optimal")
     monkeypatch.setattr(life, "_MAX_ADDITIONS", 1)
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     monkeypatch.setattr(life, "_polished", _unpolished)
     monkeypatch.setattr(
         life,
@@ -924,7 +925,7 @@ def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> No
 
 @pytest.mark.parametrize("nudge", [2, 6])
 def test_a_large_test_gets_the_best_plan_whatever_the_last_digits(nudge: int) -> None:
-    """The polish stopped at a plan of efficiency 0.83, and 100,000 units move at most 20 at a time (#1554).
+    """The polish stopped at a plan of efficiency 0.83, and the rounding moves at most 20 of 100,000 units (#1554).
 
     With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970.
     """
@@ -941,7 +942,7 @@ def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int, monkeypatc
     With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
     The search without its last step chooses that plan: the step now finds one as good as the six settings.
     """
-    monkeypatch.setattr(life, "_refined", lambda _test, coded, fractions, _criterion: (coded, fractions))
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
     if n_sets > 1:
         rng = np.random.default_rng(0)
