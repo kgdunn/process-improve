@@ -78,6 +78,15 @@ _EXCHANGE_PASSES = 30
 #: Gain in ``log det`` an exchange must make to count: less is rounding, which differs between platforms.
 _EXCHANGE_GAIN = 1e-10
 
+#: The swaps are screened from one inverse (:func:`_swap_gains`) only while the condition number of the centred
+#: columns is under this: past it the inverse is rounding error, even where ``slogdet`` finds a finite value for a
+#: singular matrix (a Box-Behnken design of three factors in four blocks).
+_SCREEN_CONDITION = 1e8
+
+#: A swap screened above this is scored afresh, which decides; the screen's rounding can put a gain of zero, a swap
+#: of two identical runs, on either side of ``_EXCHANGE_GAIN``.
+_SCREEN_MARGIN = -1e-6
+
 
 @dataclass
 class Blocking:
@@ -730,14 +739,16 @@ def _swap_gains(x: np.ndarray, labels: np.ndarray, n_blocks: int, run: int, othe
 def _first_gain(x: np.ndarray, labels: np.ndarray, n_blocks: int, run: int, start: int, value: float) -> int | None:
     """Return the first run from ``start`` on whose swap with ``run`` raises the within-block information, or None.
 
-    The swaps are scored together (:func:`_swap_gains`), and the one kept is scored afresh, so a
-    gain lost to rounding in the inverse never lowers the information. Before the information is
-    nonsingular there is no inverse, and each swap is scored afresh.
+    The swaps are screened together (:func:`_swap_gains`), and those that may gain are scored
+    afresh in order, so the swap kept is the one scoring each swap afresh would keep. Until the
+    centred columns are well conditioned (``_SCREEN_CONDITION``) the inverse cannot be trusted,
+    and each swap is scored afresh.
     """
     others = np.arange(start, len(labels))
     others = others[labels[others] != labels[run]]
-    if np.isfinite(value):
-        others = others[_swap_gains(x, labels, n_blocks, run, others) > _EXCHANGE_GAIN]
+    centred = _centred_within_blocks(x, labels, n_blocks)
+    if np.isfinite(value) and np.linalg.cond(centred) < _SCREEN_CONDITION:
+        others = others[_swap_gains(x, labels, n_blocks, run, others) > _SCREEN_MARGIN]
     for other in others:
         labels[run], labels[other] = labels[other], labels[run]
         gained = _within_block_information(x, labels, n_blocks) > value + _EXCHANGE_GAIN

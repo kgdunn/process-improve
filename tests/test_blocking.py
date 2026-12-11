@@ -321,17 +321,68 @@ def test_a_swap_s_gain_is_the_change_in_the_within_block_information() -> None:
         np.testing.assert_allclose(gains[kept], afresh[kept], atol=1e-9)
 
 
-@pytest.mark.parametrize(
-    ("design", "n_blocks"),
+#: A Box-Behnken design of three factors with one center run: in four blocks its quadratic columns can start
+#: singular while ``slogdet`` still finds a finite value, and the inverse of the screen is rounding error.
+_BOX_BEHNKEN = np.array(
     [
-        (np.array(list(itertools.product((-1.0, 1.0), repeat=5))), 4),
-        (np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=3))), 3),
-        (np.random.default_rng(5).uniform(-1, 1, size=(30, 4)), 5),
+        np.where(np.arange(3) == i, a, np.where(np.arange(3) == j, b, 0.0))
+        for i, j in itertools.combinations(range(3), 2)
+        for a in (-1.0, 1.0)
+        for b in (-1.0, 1.0)
+    ]
+    + [[0.0, 0.0, 0.0]]
+)
+
+
+#: Runs 11 and 12 are the same: swapping their blocks gains nothing, which the screen's rounding can score just
+#: above ``_EXCHANGE_GAIN`` and scoring afresh just below, so the screen keeps a margin. It starts singular.
+_TWO_IDENTICAL_RUNS = np.array(
+    [
+        [1, 1, 1, 1, -1],
+        [1, 1, 0, -1, 0],
+        [-1, -1, 1, 0, 0],
+        [-1, 0, 0, 0, 0],
+        [-1, 0, 1, -1, -1],
+        [-1, 1, 1, 1, 0],
+        [1, 1, 1, 1, -1],
+        [-1, -1, 0, 0, 0],
+        [-1, 0, 1, -1, 1],
+        [-1, 1, 0, -1, 1],
+        [1, 0, -1, -1, -1],
+        [-1, 0, -1, 0, 0],
+        [-1, 0, -1, 0, 0],
+        [1, 1, 0, 1, -1],
+        [1, -1, -1, 0, 0],
+        [-1, 1, -1, 0, 1],
+        [1, 1, 1, -1, 1],
+        [1, -1, 0, -1, 0],
+        [-1, -1, -1, 0, 0],
+        [-1, -1, -1, -1, 1],
+        [1, 0, -1, 1, 1],
+        [1, -1, 1, -1, 1],
+    ],
+    dtype=float,
+)
+_TWO_IDENTICAL_RUNS_START = np.array([1, 1, 0, 1, 1, 0, 2, 2, 0, 1, 2, 0, 0, 2, 0, 1, 0, 1, 2, 0, 2, 2])
+
+
+@pytest.mark.parametrize(
+    ("design", "model", "n_blocks", "seed"),
+    [
+        (np.array(list(itertools.product((-1.0, 1.0), repeat=5))), "interactions", 4, 0),
+        (np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=3))), "interactions", 3, 0),
+        (np.random.default_rng(5).uniform(-1, 1, size=(30, 4)), "interactions", 5, 0),
+        *((_BOX_BEHNKEN, "quadratic", 4, seed) for seed in (2, 9, 12, 17)),
+        (_TWO_IDENTICAL_RUNS, "quadratic", 3, None),
     ],
 )
-def test_the_climb_keeps_the_swaps_that_scoring_each_afresh_keeps(design, n_blocks) -> None:
-    """The swaps scored together reach the blocks that scoring each swap afresh reaches, swap for swap (#1593)."""
-    x = _blocking._model_columns(design, "interactions")
-    start = np.random.default_rng(0).permutation(np.arange(len(x)) % n_blocks)
+def test_the_climb_keeps_the_swaps_that_scoring_each_afresh_keeps(design, model, n_blocks, seed) -> None:
+    """The swaps screened together reach the blocks that scoring each swap afresh reaches, swap for swap (#1593)."""
+    x = _blocking._model_columns(design, model)
+    start = (
+        _TWO_IDENTICAL_RUNS_START
+        if seed is None
+        else np.random.default_rng(seed).permutation(np.arange(len(x)) % n_blocks)
+    )
     climbed, _ = _blocking._climb(x, start.copy(), n_blocks)
     np.testing.assert_array_equal(climbed, _climbed_afresh(x, start.copy(), n_blocks))

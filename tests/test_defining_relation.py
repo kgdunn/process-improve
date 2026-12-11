@@ -185,7 +185,21 @@ def test_the_resolution_past_128_runs_and_66_factors_is_the_shortest_word_counte
     assert _resolution(70, generators) == 4
 
 
-def test_fifty_factors_in_thirty_two_blocks_are_built_in_seconds():
-    """The block exchange scored each swap afresh, which took 21 s here (#1593)."""
+def test_fifty_factors_in_thirty_two_blocks_are_built_in_seconds(monkeypatch):
+    """The block exchange scored each swap afresh, at least the 8128 pairs of 128 runs, in 27 s (#1593).
+
+    Screened from one inverse, it scores afresh only the swaps that may gain: about 1600.
+    """
+    from process_improve.experiments import _blocking
+
+    scored = []
+    information = _blocking._within_block_information
+
+    def counted(x, labels, n_blocks):
+        scored.append(1)
+        return information(x, labels, n_blocks)
+
+    monkeypatch.setattr(_blocking, "_within_block_information", counted)
     design = fraction([f"X{i}" for i in range(50)], budget=128, n_blocks=32)
     assert design.design.groupby("Block").size().tolist() == [4] * 32
+    assert len(scored) < 4000, "fewer than half the 8128 pairs are scored afresh"
