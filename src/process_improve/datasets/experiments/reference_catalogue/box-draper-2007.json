@@ -58857,8 +58857,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "4"
      }
     },
     {
@@ -58871,8 +58879,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "5"
      }
     }
    ]
