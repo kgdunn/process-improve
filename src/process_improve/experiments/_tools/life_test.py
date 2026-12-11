@@ -16,9 +16,10 @@ from process_improve.tool_spec import clean, tool_spec
 #: a time on four cores, the slowest took 1.3 s; of 100 more, 2.8 s.
 MAX_TOOL_STRESSES = 4
 
-#: The most stresses a plan takes when a planning value is a prior. A prior stands as 256 sets of planning values: a
-#: plan of two stresses then took 0.7 s, of three 4.1 s and of four 7.4 s, near the safe mode's 10 s timeout.
-MAX_TOOL_PRIOR_STRESSES = 2
+#: The most stresses a plan is chosen for when a planning value is a prior, which stands as 256 sets of planning
+#: values. With a prior on every value, a plan of one stress took at most 0.93 s over 846 inputs (1.2 s four at a
+#: time); one of two stresses took up to 17 s, and 24 to 26 s four at a time, past the safe mode's 10 s timeout.
+MAX_TOOL_PRIOR_STRESSES = 1
 
 #: The most units the fit takes from a tool call.
 MAX_TOOL_UNITS = 5000
@@ -70,7 +71,7 @@ class LifeTestPlanInput(BaseModel):
             "for 'arrhenius', the power for 'inverse_power', the fall in the natural logarithm of life per unit "
             "of stress for 'linear'. Each is a number, or a prior when it is not well known, such as "
             "{'distribution': 'uniform', 'low': 0.5, 'high': 0.9}: a plan is then chosen, or evaluated, on average "
-            f"over the prior; one is chosen so for at most {MAX_TOOL_PRIOR_STRESSES} stresses. Give 'life_at_use' and "
+            f"over the prior; one is chosen so for {MAX_TOOL_PRIOR_STRESSES} stress only. Give 'life_at_use' and "
             "'sigma' a lognormal or uniform prior, as they are positive."
         ),
     )
@@ -157,9 +158,9 @@ def accelerated_life_test_plan_tool(spec: LifeTestPlanInput) -> dict[str, Any]:
             return {"error": "Give n_units, the units to test, or a plan of your own to evaluate."}
         elif len(stresses) > MAX_TOOL_PRIOR_STRESSES and any(isinstance(v, dict) for v in planning_values.values()):
             return {
-                "error": f"A plan of more than {MAX_TOOL_PRIOR_STRESSES} stresses is chosen here only for planning "
-                "values given as numbers: with a prior it takes too long. Give each as a number, evaluate a plan of "
-                "your own with `plan`, or choose the plan in Python code."
+                "error": f"With a prior, a plan is chosen here for {MAX_TOOL_PRIOR_STRESSES} stress only: for more "
+                "it takes too long. Give each planning value as a number, evaluate a plan of your own with `plan`, "
+                "or choose the plan in Python code."
             }
         else:
             found = accelerated_life_test_plan(

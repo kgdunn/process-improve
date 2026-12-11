@@ -165,24 +165,21 @@ def test_the_plan_tool_takes_a_prior() -> None:
     assert evaluated["precision_factor"] != pytest.approx(by_points["precision_factor"])
 
 
-def test_the_plan_tool_chooses_with_a_prior_for_at_most_two_stresses_and_checks_it() -> None:
-    stresses = {
-        **STRESSES,
-        "voltage": {"relationship": "inverse_power", "use": 10, "low": 12, "high": 30},
-        "humidity": {"relationship": "linear", "use": 40, "low": 50, "high": 85},
-    }
-    planning = {**PRIOR, "voltage": 2.0, "humidity": 0.03}
+def test_the_plan_tool_chooses_with_a_prior_for_one_stress_only_and_checks_it() -> None:
+    stresses = {**STRESSES, "voltage": {"relationship": "inverse_power", "use": 10, "low": 12, "high": 30}}
+    planning = {**PRIOR, "voltage": 2.0}
     tool_input = {"stresses": stresses, "planning_values": planning, "censoring_time": 3000, "n_units": 300}
-    assert "more than 2 stresses" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
-    plan = [
-        {"temperature": t, "voltage": v, "humidity": h, "n_units": 50}
-        for t in (90, 120)
-        for v in (12, 30)
-        for h in (50, 85)
-    ]
-    assert "error" not in execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": plan[:6]})
+    assert "1 stress only" in execute_tool_call("accelerated_life_test_plan", tool_input)["error"]
+    as_numbers = {**tool_input, "planning_values": {**PLANNING, "voltage": 2.0}}
+    assert "error" not in execute_tool_call("accelerated_life_test_plan", as_numbers)
+    plan = [{"temperature": t, "voltage": v, "n_units": 50} for t in (90, 120) for v in (12, 30)]
+    assert "error" not in execute_tool_call("accelerated_life_test_plan", {**tool_input, "plan": plan})
     wrong = {**tool_input, "stresses": STRESSES, "planning_values": {**PRIOR, "sigma": {"distribution": "uniform"}}}
     assert "sigma" in execute_tool_call("accelerated_life_test_plan", wrong)["error"]
-    negative = {**PRIOR, "sigma": {"distribution": "normal", "mean": 0.1, "sd": 0.5}}
+    negative = {**PRIOR, "sigma": {"distribution": "uniform", "low": -0.1, "high": 0.7}}
     refused = execute_tool_call("accelerated_life_test_plan", {**wrong, "planning_values": negative})
-    assert "lognormal or a uniform prior" in refused["error"]
+    assert "sigma goes down to -0.098" in refused["error"]
+    assert "its low is not above 0" in refused["error"]
+    too_wide = {**PRIOR, "temperature": {"distribution": "uniform", "low": -1e308, "high": 1e308}}
+    refused = execute_tool_call("accelerated_life_test_plan", {**wrong, "planning_values": too_wide})
+    assert "The prior of temperature gives values too large" in refused["error"]
