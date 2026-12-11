@@ -300,7 +300,9 @@ def dispatch_fractional_factorial(
         generators that reach a lower resolution raise ``ValueError``.
     generators : list[str] or None
         Explicit generator strings, e.g. ``["D=ABC", "E=AC"]``.  When given,
-        these are translated into ``fracfact`` generator notation.
+        these are translated into ``fracfact`` generator notation. A right-hand side may
+        name a factor that another generator derives: ``"F=CDE"`` with ``"E=ABCD"`` is
+        ``F=AB``, as ``"generators_used"`` then writes it.
     n_runs : int or None
         Runs of the fraction, a power of two: the minimum-aberration fraction of that size
         (#956). With *resolution*, the fraction must reach it. Ignored with *generators*.
@@ -743,7 +745,10 @@ def _written_generator(lhs: int, rhs: list[int], negated: bool, factor_names: li
 
 
 def _parse_generators(factor_names: list[str], generators: list[str]) -> tuple[list[int], list[tuple[list[int], bool]]]:
-    """Parse and validate generator strings into (derived indices, rhs terms)."""
+    """Parse and validate generator strings into (derived indices, rhs terms), the terms in the base factors.
+
+    A right-hand side may name a factor that another generator derives: see :func:`_in_base_factors`.
+    """
     derived_idx: list[int] = []
     rhs_indices: list[tuple[list[int], bool]] = []
     for g in generators:
@@ -764,14 +769,43 @@ def _parse_generators(factor_names: list[str], generators: list[str]) -> tuple[l
             raise ValueError(f"Generator {g!r}: factor {factor_names[lhs[0]]!r} is derived more than once.")
         derived_idx.append(lhs[0])
         rhs_indices.append((rhs, negated))
+    return derived_idx, _in_base_factors(derived_idx, rhs_indices, generators, factor_names)
 
-    base_idx = [i for i in range(len(factor_names)) if i not in derived_idx]
-    for (rhs, _neg), g in zip(rhs_indices, generators, strict=True):
-        not_base = [i for i in rhs if i not in base_idx]
-        if not_base:
-            names = [factor_names[i] for i in not_base]
-            raise ValueError(f"Generator {g!r}: right-hand factors {names} are themselves derived factors.")
-    return derived_idx, rhs_indices
+
+def _in_base_factors(
+    derived: list[int], terms: list[tuple[list[int], bool]], generators: list[str], factor_names: list[str]
+) -> list[tuple[list[int], bool]]:
+    """Write each generator's right-hand side in the base factors, putting a derived factor's own term in its place.
+
+    ``"6=345"`` with ``"5=1234"`` is 6 = 34 x 1234 = 12: a factor named twice cancels, since each column squared
+    is a column of ones, and the signs multiply. Each pass replaces the derived factors once, so a derived
+    factor still named after as many passes as there are generators is derived, through the others, from itself.
+
+    Raises
+    ------
+    ValueError
+        If the generators derive factors from one another in a cycle, or if a right-hand side cancels out, which
+        would leave its factor at one level.
+    """
+    for _ in derived:
+        rules = dict(zip(derived, terms, strict=True))
+        replaced = []
+        for rhs, negated in terms:
+            word, sign = set[int](), negated
+            for i in rhs:
+                part, part_negated = rules.get(i, ([i], False))
+                word ^= set(part)
+                sign ^= part_negated
+            replaced.append((sorted(word), sign))
+        terms = replaced
+    for lhs, (rhs, _negated), g in zip(derived, terms, generators, strict=True):
+        if cycle := [factor_names[i] for i in rhs if i in derived]:
+            msg = f"Generator {g!r}: written in the base factors through the other generators, it still names {cycle}"
+            raise ValueError(msg + ": the generators derive factors from one another in a cycle.")
+        if not rhs:
+            msg = f"Generator {g!r}: in the base factors its right-hand side cancels out, so {factor_names[lhs]!r} "
+            raise ValueError(msg + "would stay at one level.")
+    return terms
 
 
 def _fracfact_from_indices(k: int, derived_idx: list[int], rhs_indices: list[tuple[list[int], bool]]) -> np.ndarray:
