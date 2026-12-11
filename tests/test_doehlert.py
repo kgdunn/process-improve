@@ -303,6 +303,11 @@ def test_a_moved_design_carries_its_factors_to_the_next_move_and_the_next_factor
     assert wider.design_actual["T"].min() == 140
 
 
+def settings_of_runs(design) -> list[tuple[float, ...]]:
+    """Return the runs of a design in the factors' own units, in order, rounded as :func:`settings_of` rounds them."""
+    return [tuple(np.round(run, 9) + 0.0) for run in design.design_actual[design.factor_names].to_numpy(dtype=float)]
+
+
 def settings_of(design) -> set[tuple[float, ...]]:
     """Return the distinct runs of a design in the factors' own units, rounded so equal settings compare equal."""
     return {tuple(np.round(run, 9) + 0.0) for run in design.design_actual[design.factor_names].to_numpy(dtype=float)}
@@ -409,6 +414,37 @@ def test_a_factor_added_carries_the_runs_made_to_the_next_move():
     onto = shell_of(wider)[0]
     moved = move_doehlert(wider.metadata["factors"], onto, n_center_points=1, runs_made=chain)
     assert sum(moved.metadata["already_made"]) == 2 * 3
+
+
+def test_a_factor_added_after_a_move_carries_the_runs_of_every_earlier_design():
+    """The first design's runs, given through the move's runs_made, are found by a move back in three factors."""
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    new = Factor(name="t", low=10, high=30)
+    made_before = moved.metadata["runs_made"]
+    wider = add_doehlert_factor(moved.metadata["factors"], new, n_center_points=1, runs_made=made_before)
+    chain = wider.metadata["runs_made"]
+    assert len(chain) == 7 + 3 + 6  # the first design, the move's 3 new runs, then the 6 the new factor adds
+    assert (chain["t"].iloc[:10] == 20).all()
+    assert sum(wider.metadata["already_made"]) == 7  # the design moved to, as without runs_made
+    onto = {"T": 120, "P": 2, "t": 20}  # the first design's center, a run of the shell in three factors
+    back = move_doehlert(wider.metadata["factors"], onto, n_center_points=1, runs_made=chain)
+    first = {(*run, 20.0) for run in settings_of(generate_design(factors, design_type=TYPE, n_center_points=1))}
+    made = {run for run, flag in zip(settings_of_runs(back), back.metadata["already_made"], strict=True) if flag}
+    assert first <= made
+    without = add_doehlert_factor(moved.metadata["factors"], new, n_center_points=1)
+    again = move_doehlert(without.metadata["factors"], onto, 1, runs_made=without.metadata["runs_made"])
+    assert sum(back.metadata["already_made"]) == sum(again.metadata["already_made"]) + 3  # the first design's 3
+
+
+def test_runs_made_and_earlier_center_points_together_are_refused():
+    with pytest.raises(ValueError, match="Give runs_made or earlier_center_points, not both"):
+        add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), earlier_center_points=1, runs_made=[])
+
+
+def test_runs_made_of_an_added_factor_without_a_factor_are_refused():
+    with pytest.raises(ValueError, match=r"runs_made must give a setting of each factor \['x1', 'x2'\]"):
+        add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), runs_made=[{"x1": 0.0}])
 
 
 @pytest.mark.parametrize(("earlier", "made"), [(None, 3), (1, 1), (5, 3)])
