@@ -111,7 +111,7 @@ strategy = recommend_strategy(
     responses=[Response(name="Yield", goal="maximize", units="%")],
     budget=30,
 )
-print([(stage["design_type"], stage["estimated_runs"]) for stage in strategy["stages"]])  # [('full_factorial', 8), ('ccd', 17), ('replicates_at_optimum', 3)]
+print([(stage["design_type"], stage["estimated_runs"]) for stage in strategy["stages"]])  # [('full_factorial', 11), ('ccd', 16), ('replicates_at_optimum', 3)]
 ```
 
 ## Quick start: real data, real answers
