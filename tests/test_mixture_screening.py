@@ -408,3 +408,65 @@ def test_the_tool_makes_the_design_of_a_cut_region():
         "generate_design", {"factors": factors, "design_type": "mixture_screening", "budget": 14, "random_state": 2}
     )
     assert out["n_runs"] == 14
+
+
+class TestARegionThatIsASimplex:
+    """Bounds or constraints can leave a simplex: the design is the ``3q + 1`` blends in its own coordinates."""
+
+    def test_a_constraint_that_is_a_lower_bound_gives_the_design_of_that_lower_bound(self):
+        by_constraint, metadata = mixture_screening_design(components(4), _limits("x1 >= 0.1"))
+        by_bound, _ = mixture_screening_design(components(4, x1={"low": 0.1}))
+        assert metadata["method"] == "simplex_screening"
+        assert metadata["constraints"] == ["x1 >= 0.1"]
+        assert _is_row_of(by_constraint, by_bound).all()
+        assert _is_row_of(by_bound, by_constraint).all()
+
+    def test_a_constraint_that_cuts_nothing_leaves_the_simplex_design(self):
+        blends, _ = mixture_screening_design(components(4), _limits("x1 + x2 <= 1"))
+        assert _is_row_of(blends, mixture_screening_design(components(4))[0]).all()
+        assert len(blends) == 13
+
+    def test_upper_bounds_can_leave_an_inverted_simplex(self):
+        """No component above a half: the triangle whose vertices are the three 50:50 blends."""
+        half = {name: {"high": 0.5} for name in ("x1", "x2", "x3")}
+        design = generate_design(components(3, **half), design_type="mixture_screening", random_state=1)
+        blends = design.design_actual[["x1", "x2", "x3"]].to_numpy()
+        assert design.n_runs == 10
+        np.testing.assert_allclose(blends.sum(axis=1), 1.0)
+        assert (blends <= 0.5 + 1e-9).all()
+        assert (blends >= -1e-9).all()
+        assert _is_row_of(np.array([[0.5, 0.5, 0.0], [1 / 3, 1 / 3, 1 / 3], [0.25, 0.25, 0.5]]), blends).all()
+        with pytest.raises(ValueError, match="gives 10 runs"):
+            generate_design(components(3, **half), design_type="mixture_screening", budget=8)
+
+
+def test_a_thin_region_does_not_keep_the_search_going():
+    """A component with almost no range: the gains of the exchange are rounding, and it still ends."""
+    bounds = {"x1": {"low": 0.1, "high": 0.10001}} | {f"x{i}": {"high": 0.5} for i in range(2, 6)}
+    blends, metadata = mixture_screening_design(components(5, **bounds), budget=7, random_state=0)
+    assert len(blends) == 7
+    assert len(np.unique(blends.round(12), axis=0)) == 7
+    assert metadata["max_prediction_variance"] > 0
+
+
+def test_vertices_that_cannot_fit_the_model_are_refused_before_the_search():
+    bounds = {f"x{i}": {"high": 0.4} for i in range(1, 7)}
+    with pytest.raises(ValueError, match="has rank 5, fewer than the 6 terms"):
+        mixture_screening_design(components(6, **bounds), _limits("x1 >= 0.2", "x1 <= 0.2"), budget=8)
+
+
+def test_a_budget_counts_every_replicate_of_a_cut_region():
+    """Seven blends twice in 14 runs; the largest prediction variance is the finished design's."""
+    half = {f"x{i}": {"high": 0.5} for i in range(1, 6)}
+    once = generate_design(components(5, **half), design_type="mixture_screening", budget=7, random_state=0)
+    twice = generate_design(
+        components(5, **half), design_type="mixture_screening", budget=14, n_replicates=2, random_state=0
+    )
+    assert (once.n_runs, twice.n_runs) == (7, 14)
+    blends = twice.design_actual[[f"x{i}" for i in range(1, 6)]].to_numpy()
+    assert len(np.unique(blends.round(9), axis=0)) == 7
+    vertices = _region_vertices(components(5, **half))
+    variance = np.einsum("ij,jk,ik->i", vertices, np.linalg.inv(blends.T @ blends), vertices).max()
+    assert twice.metadata["max_prediction_variance"] == pytest.approx(variance)
+    assert twice.metadata["max_prediction_variance"] == pytest.approx(once.metadata["max_prediction_variance"] / 2)
+    assert twice.metadata["g_efficiency"] == pytest.approx(100 * 5 / (14 * variance))

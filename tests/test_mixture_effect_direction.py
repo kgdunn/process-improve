@@ -193,3 +193,30 @@ def test_the_tool_takes_the_direction() -> None:
     assert out["effects"]["x1"] == pytest.approx(-0.825)
     with pytest.raises(ToolInputInvalidError, match="effect_direction"):
         execute_tool_call("analyze_experiment", {**asked, "effect_direction": "orthogonal"})
+
+
+def test_a_component_the_design_holds_constant_sets_no_limit() -> None:
+    """x1 is 0.3 in every blend: along Piepel's direction it stays there, and the others cover their ranges."""
+    blends = pd.DataFrame(
+        [(0.3, 0.2, 0.1, 0.4), (0.3, 0.2, 0.3, 0.2), (0.3, 0.3, 0.3, 0.1), (0.3, 0.4, 0.2, 0.1), (0.3, 0.5, 0.1, 0.1)],
+        columns=["x1", "x2", "x3", "x4"],
+    )
+    coefficients = np.array([0.0, 1.0, 2.0, 4.0])
+    with pytest.warns(RuntimeWarning, match="rank 3"):  # the constant component is the intercept of the others
+        found = _effects(blends, blends.to_numpy() @ coefficients, "piepel")
+    for name, span in {"x1": [0.3, 0.3], "x2": [0.2, 0.5], "x3": [0.1, 0.3], "x4": [0.1, 0.4]}.items():
+        assert found["effect_range"][name] == pytest.approx(span)
+    reference, low = blends.mean().to_numpy(), blends.min().to_numpy()
+    for i, name in enumerate(blends.columns):
+        start, stop = found["effect_range"][name]
+        ends = [effect_blend(reference, low, i, x_i, "piepel") for x_i in (stop, start)]
+        assert ends[0][0] == pytest.approx(0.3)
+        assert found["effects"][name] == pytest.approx(coefficients @ (ends[0] - ends[1]))
+
+
+def test_one_blend_whose_proportions_round_has_no_effect_to_read() -> None:
+    """Four runs of one blend: its lower bounds sum to 1 less rounding, and nothing can move."""
+    blends = pd.DataFrame([(0.12, 0.09, 0.57, 0.22)] * 4, columns=["x1", "x2", "x3", "x4"])
+    with pytest.warns(RuntimeWarning, match="rank 1"):
+        found = _effects(blends, np.array([1.0, 1.1, 0.9, 1.0]), "piepel")
+    assert list(found["effects"].values()) == pytest.approx([0.0] * 4, abs=1e-12)

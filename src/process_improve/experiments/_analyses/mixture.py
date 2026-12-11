@@ -199,12 +199,16 @@ def run_mixture_significance(
     }
 
 
+#: A proportion this small is rounding, not something a component holds.
+_NOTHING = 1e-9
+
+
 def _origin(low: np.ndarray, direction: str) -> np.ndarray:
     """Return the blend the proportions are counted from: the lower bounds for Piepel's direction, else zero.
 
-    Lower bounds that leave nothing to blend (they sum to 1) give zero as well.
+    Lower bounds that leave nothing to blend (they sum to 1, to rounding) give zero as well.
     """
-    return low if direction == "piepel" and low.sum() < 1.0 else np.zeros_like(low)
+    return low if direction == "piepel" and low.sum() < 1.0 - _NOTHING else np.zeros_like(low)
 
 
 def effect_span(
@@ -217,7 +221,7 @@ def effect_span(
     rest = total - above[i]
     start, stop = float(low[i]), float(high[i])
     for j, held in enumerate(above):
-        if j == i or held <= 0:
+        if j == i or held <= _NOTHING:  # a component that holds nothing here does not move, so it sets no limit
             continue
         # x_j - origin_j = held * (total - (x_i - origin_i)) / rest must stay within component j's bounds.
         start = max(start, origin[i] + total - (high[j] - origin[j]) * rest / held)

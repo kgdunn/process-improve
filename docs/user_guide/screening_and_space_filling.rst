@@ -273,8 +273,9 @@ others, 0.6 x (10 - 5). With no lower bounds the two directions are the same lin
 lower bounds are the least of each component in the runs, and ``effect_range`` gives the
 span each effect is over.
 
-An upper bound that cuts the simplex, or a constraint, leaves a region that is not a
-simplex. The screening design is then Snee and Marquardt's for such a region: vertices
+An upper bound that cuts the simplex, or a constraint, leaves another region. With more
+vertices than components it is not a simplex, and the screening design is then Snee and
+Marquardt's for such a region: vertices
 of the region, chosen for the linear Scheffé model (the largest ``|X'X|``, no vertex
 twice), and the centroid of the chosen vertices. It has ``q + 10`` runs, their rule of
 thumb, or ``budget`` runs, at least ``q + 2``. A region with fewer vertices gives all of
@@ -309,8 +310,12 @@ vertex of the region, in units of the error variance, and ``g_efficiency`` is
 variance of at most 1 and a G-efficiency of at least 50%. The effects are read through
 the centroid of the design's blends, which is the design's centroid run.
 
-A region too large to list every vertex of takes a sample of its vertices, and
-``vertices_sampled`` in the metadata says so. A ``min_when_used`` or a constraint that
+A cut region can be a simplex itself: no component above a half of a three-component
+blend leaves the triangle between the three 50:50 blends. Such a region takes the
+``3q + 1`` blends of the simplex design, in its own coordinates. With ``n_replicates``,
+``budget`` counts every replicate, and ``max_prediction_variance`` is that of the
+finished design. A region too large to list every vertex of takes a sample of its
+vertices, and ``vertices_sampled`` in the metadata says so. A ``min_when_used`` or a constraint that
 leaves the region in pieces is refused, with the reason: ``design_type="mixture"``
 builds a design inside such a region. From four components on, a screening design
 cannot estimate every blending term of a pair.

@@ -603,7 +603,9 @@
       smaller simplex, and the design is built in L-pseudocomponents. Where
       upper bounds or constraints cut the simplex, the design is a subset of the
       region's vertices, D-optimal for the linear model with no vertex twice,
-      and the centroid of that subset: q + 10 runs by their rule of thumb. They
+      and the centroid of that subset: q + 10 runs by their rule of thumb. (A
+      cut region that is a simplex itself takes the 3q + 1 blends in its own
+      coordinates.) They
       look for a largest prediction variance over the vertices of at most the
       error variance and a G-efficiency of at least 50%.
   suitable_for:

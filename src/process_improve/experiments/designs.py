@@ -389,9 +389,12 @@ def _dispatch_mixture_screening(
             f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
             "blends than it has. Use design_type='mixture' for that model."
         )
-    return mixture_screening_design(
+    blends, meta = mixture_screening_design(
         factors, kwargs.get("constraints"), kwargs.get("budget"), kwargs.get("random_state")
     )
+    if "max_prediction_variance" in meta:  # of the finished design: each replicate of the blends divides it
+        meta["max_prediction_variance"] /= kwargs.get("n_replicates", 1)
+    return blends, meta
 
 
 def _dispatch_simplex_centroid(
@@ -789,7 +792,8 @@ _BUILDS_CENTER_POINTS = frozenset({"ccd", "box_behnken", "doehlert"})
 #: Design types with center runs of their own; ``n_center_points`` is then the total, at least theirs.
 _OWN_CENTER_RUNS = frozenset({"dsd", "omars", "omars_ilp"})
 
-#: Design types whose run count the design structure fixes, so a budget cannot change it.
+#: Design types whose run count the design structure fixes, so a budget cannot change it. A mixture
+#: screening design is not one: in a region that bounds or constraints cut, the budget is its size.
 _FIXED_SIZE = frozenset(
     {
         "full_factorial",
@@ -799,7 +803,6 @@ _FIXED_SIZE = frozenset(
         "doehlert",
         "ccd",
         "taguchi",
-        "mixture_screening",
         "simplex_centroid",
         "extreme_vertices",
     }
