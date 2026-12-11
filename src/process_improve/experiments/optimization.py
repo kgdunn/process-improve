@@ -3196,7 +3196,7 @@ def _check_alternatives(n_alternatives: int) -> int:
 
 
 #: What a model holds of the scatter of its predictions: the profiler's confidence band is worked from them.
-_SCATTER_KEYS = ("unscaled_covariance", "mse_residual", "df_residual", "prior_sigma")
+_SCATTER_KEYS = ("unscaled_covariance", "mse_residual", "df_residual", "prior_sigma", "error_variance", "error_df")
 
 
 def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
@@ -3829,14 +3829,18 @@ def _new_run_scatter(
     None when the model does not hold its residual mean square, its residual degrees of freedom and its
     unscaled covariance, or has no degrees of freedom left to estimate the error from. A model that holds
     a ``"prior_sigma"`` is scaled by it instead: the error is then known, not estimated, so the degrees of
-    freedom are infinite (the normal distribution) and a saturated fit has a scatter too.
+    freedom are infinite (the normal distribution) and a saturated fit has a scatter too. One that holds an
+    ``"error_variance"`` with its ``"error_df"`` (analyze_experiment's ``error``) is scaled by that error.
     """
     # A result of analyze_experiment holds these in its model summary.
     summary = model.get("model_summary") or {}
-    mse, df, prior = (model.get(key, summary.get(key)) for key in ("mse_residual", "df_residual", "prior_sigma"))
+    keys = ("mse_residual", "df_residual", "prior_sigma", "error_variance", "error_df")
+    mse, df, prior, error_variance, error_df = (model.get(key, summary.get(key)) for key in keys)
     covariance = model.get("unscaled_covariance")
     if prior is not None:
         mse, df = float(prior) ** 2, np.inf
+    elif error_variance is not None:
+        mse, df = error_variance, error_df
     if mse is None or df is None or covariance is None or float(df) <= 0:
         return None
     leverage = np.einsum("ij,jk,ik->i", matrix, np.asarray(covariance, dtype=float), matrix)
@@ -3873,6 +3877,9 @@ def feasible_region(
         - ``"prior_sigma"`` (float, optional) - the standard deviation of the error,
           when it is known from before these runs. It replaces the two above, and the
           new run is then normal about its prediction.
+        - ``"error_variance"`` and ``"error_df"`` (float, optional) - an error variance
+          estimated from other runs and its degrees of freedom, analyze_experiment's
+          ``error``. They replace the first two.
         - ``"unscaled_covariance"`` (2-D array) - the covariance of the coefficients
           over the residual variance, the inverse of ``X'X``, its rows and columns in
           the order of ``"coefficients"``. A statsmodels fit holds it as
