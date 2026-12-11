@@ -61,21 +61,25 @@ For any fractions :math:`w`, with :math:`\varphi(s)` the mean of
 :math:`c^\top M^{-1} F(s) M^{-1} c` and :math:`V` the mean variance, no plan has a variance
 below :math:`V^2 / \max_s \varphi(s)`; with :math:`d(s)` the mean of the trace of
 :math:`M^{-1} F(s)` and :math:`p` coefficients, no plan has a mean :math:`\ln \det M` per unit
-more than :math:`\max_s d(s) - p` above that of :math:`w`. The functions report the plan's
+more than :math:`p \ln(\max_s d(s) / p)` above that of :math:`w` (Atwood 1969). The functions report the plan's
 efficiency against the tighter of two such limits: from the best fractions the search found, and
 from the plan's own.
 
 The variance limit holds for any direction :math:`u` in place of :math:`M^{-1} c`: no plan has a
 variance below :math:`(u^\top c)^2 / \max_s u^\top F(s) u` (Elfving 1952). :math:`M^{-1} c` is the
 best direction only at the plan of least variance, which the search's small D term and its local
-optima keep it from. With planning values and not a prior, the limit is also taken at the direction
-that is best over the candidate settings, solved again with the settings where its gain is largest
-added (a cutting-plane step), which brings it close to the least variance. With one set of planning
-values the largest gain of a direction is on an edge of the test region, so the climbs to it also
-start from the best points of the edges.
+optima keep it from. The limit is also taken at the direction that is best over the candidate
+settings, solved again with the settings where its gain is largest added (a cutting-plane step), which
+brings it close to the least variance. With a prior, one direction serves every set of planning values,
+the best for the mean of their information. With one set of planning values the largest gain of a
+direction is on an edge of the test region, so the climbs to it also start from the best points of the
+edges.
 
 References
 ----------
+Atwood, C. L. (1969), "Optimal and efficient designs of experiments", *The Annals of Mathematical
+Statistics* 40(5), 1570-1602.
+
 Elfving, G. (1952), "Optimum allocation in linear regression theory", *The Annals of Mathematical
 Statistics* 23(2), 255-262.
 Meeker, W. Q. and Escobar, L. A. (1998), *Statistical Methods for Reliability Data*, Wiley.
@@ -876,20 +880,20 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
     largest, peaks = _largest_gain(test, weights, coded, _N_PEAKS)
     largest = max(largest, 1.0)
     if criterion == "d_optimal":
-        return precision.log_determinant + test.n_coefficients * (largest - 1.0)
+        # Atwood's limit: the plan's matrices scaled by the largest gain (the logarithm is below largest - 1).
+        return precision.log_determinant + test.n_coefficients * math.log(largest)
     limit = precision.variance / largest
-    if len(test.values) > 1:
-        # shortcut: a prior keeps the plan's own direction, as Elfving's is for one set of planning values (a prior's
-        # mean variance needs one for each set, chosen together); upgrade when a prior's limit is found loose.
-        return limit
     # The direction is best over the settings it is solved on; the region's tops its gain reaches are added to them,
     # so that each round's direction is nearer the one best over the whole region (a cutting-plane step).
-    settings, start = np.vstack([_candidates(len(test.stresses)), peaks]), precision.solved[0] / precision.variance
+    settings = np.vstack([_candidates(len(test.stresses)), peaks])
+    # shortcut: a prior takes one direction for all its sets of planning values, where its dual takes one for each
+    # (a variable for each coefficient of each set); upgrade when a wide prior's limit is found loose.
+    start = precision.solved.mean(axis=0) / precision.variance
     for _ in range(_ELFVING_ROUNDS):
         direction = _elfving_direction(test, settings, start)
         if direction is None:
             break
-        weights = (direction[:, None] * direction[None, :])[None]
+        weights = np.broadcast_to(np.outer(direction, direction), (len(test.values), len(direction), len(direction)))
         largest, tops = _largest_gain(test, weights, np.vstack([peaks, coded]), _N_PEAKS)
         limit = max(limit, float(direction @ test.contrast) ** 2 / largest)
         settings, start = np.vstack([settings, tops]), direction
@@ -900,11 +904,13 @@ def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) ->
     """Return the direction ``u`` with ``u'c = 1`` whose largest gain ``u'F(s)u`` over the settings is least.
 
     It is Elfving's dual of the plan of least variance over these settings, solved as the smallest ``t`` with
-    ``u'F(s)u <= t`` at each. The coefficients differ in size by orders of magnitude, so ``u`` is solved for in
-    units scaled by the information's diagonal. ``None`` when the solver gives no direction.
+    ``u'F(s)u <= t`` at each. With a prior, ``F(s)`` is the mean over the planning values: one direction for
+    them all is a special case of the prior's dual, which takes one for each set. The coefficients differ in size
+    by orders of magnitude, so ``u`` is solved for in units scaled by the information's diagonal. ``None`` when
+    the solver gives no direction.
     """
     rows, elements = test.units(test.settings(coded))
-    information = np.einsum("nap,nab,nbr->npr", rows, elements[:, 0], rows)
+    information = np.einsum("nap,nab,nbr->npr", rows, elements.mean(axis=1), rows)
     scale = np.sqrt(np.einsum("npp->p", information))
     scaled = information / scale[:, None] / scale[None, :]
     contrast = test.contrast / scale

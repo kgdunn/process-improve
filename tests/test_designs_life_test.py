@@ -975,3 +975,23 @@ def test_a_lost_direction_leaves_the_plan_s_own_limit(monkeypatch: pytest.Monkey
     monkeypatch.setattr(life, "_elfving_direction", lambda *_: None)
     without = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
     assert 0 < without["efficiency_lower_bound"] <= kept["efficiency_lower_bound"]
+
+
+@pytest.mark.parametrize("seed", [0, 5])
+def test_a_prior_takes_elfving_s_direction_too(seed: int) -> None:
+    """Four sets of planning values a millionth apart: the plan's own direction gave limits of 0.65 and 0.37."""
+    rng = np.random.default_rng(seed)
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    table = pd.DataFrame({name: value * np.exp(1e-6 * rng.standard_normal(4)) for name, value in planning.items()})
+    result = accelerated_life_test_plan(FOUR, table, 300, 5000, distribution="weibull", quantile=0.1)
+    assert 0.999 < result["efficiency_lower_bound"] <= 1.0
+
+
+def test_the_d_optimal_limit_is_atwood_s() -> None:
+    """Thirds at three settings on a line have a D-efficiency of (2/3)**(1/3); Atwood's limit says 6/7, not 0.846."""
+    test = life._life_test(LOAD, {"life_at_use": 10.0, "sigma": 1.0, "load": 1.0}, (1e9, "lognormal", 0.1), ranges=True)
+    coded, fractions = np.array([[0.0], [0.5], [1.0]]), np.full(3, 1 / 3)
+    precision = life._estimable(test, test.settings(coded), fractions)
+    bound = math.exp((precision.log_determinant - life._limit(test, coded, fractions, "d_optimal")) / 3)
+    assert bound == pytest.approx(6 / 7, rel=1e-9)
+    assert bound < (2 / 3) ** (1 / 3)
