@@ -1439,9 +1439,10 @@ const FINDINGS = {
   saturated: (f) =>
     "The model uses every run, so none is left to measure the noise with: " +
     (f.lenth ? "the effects are judged by Lenth's method." : "no effect can be tested."),
+  // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
   imprecise: (f, { label }) =>
-    `The model's predictions of ${label} change over these runs by only ${figures(f.precision, 2)} times their ` +
-    "uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
+    `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
+    "their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;

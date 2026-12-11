@@ -87,6 +87,18 @@ class TestSteepestPathAsSourcesSetItOut:
         assert (round(r1["coded"]["x1"], 2), r1["coded"]["x2"]) == (3.14, -1.0)
         assert round(r1["actual"]["x1"]) == 307
 
+    def test_a_lead_factor_coded_from_high_to_low_steps_up_the_slope(self) -> None:
+        """A coded from 120 down to 100 rises as its setting falls: 5 a step is half a coded unit, and B takes 1."""
+        model = _model({"A": 1.0, "B": 2.0}, {"A": (120, 100), "B": (1, 3)})
+        path = steepest_path(model, {"A": 5}, 3)
+        assert [row["actual"] for row in path["steps"]] == [
+            pytest.approx({"A": 110.0 - 5.0 * k, "B": 2.0 + k}) for k in range(4)
+        ]
+        assert [row["predicted_response"] for row in path["steps"]] == pytest.approx([50.0, 52.5, 55.0, 57.5])
+        assert locate_on_path(path, {"A": 105.0, "B": 3.0})["distance"] == pytest.approx(0.0, abs=1e-12)
+        design = next_design(path, at_step=1, design_type="full_factorial")
+        assert (design.design_actual["A"].min(), design.design_actual["A"].max()) == pytest.approx((95.0, 115.0))
+
     def test_a_coded_lead_step_without_the_coding(self) -> None:
         """A model with no coding steps its lead in coded units, and reports no actual settings."""
         path = steepest_path(_model({"A": 2.0, "B": -1.0}), step={"A": 1.0}, n_steps=2)
@@ -385,6 +397,16 @@ class TestSteepestPathAlongLimits:
         model = _model({"température": 2.0, "B": 1.0})
         (leg,) = steepest_path(model, constraints=["température + B == 0"])["legs"]
         assert leg["direction"]["coded"] == pytest.approx({"température": 0.5, "B": -0.5})
+        # Three accented names before the ``==`` put it three bytes beyond its character: cut by characters, it is lost.
+        (leg,) = steepest_path(_model({"é": 2.0, "B": 1.0}), constraints=["é+é+é+B==0"])["legs"]
+        assert leg["direction"]["coded"] == pytest.approx({"é": -0.1, "B": 0.3})
+
+    @pytest.mark.parametrize("limit", ["(A + B ==\n 0)", "(A + B\n == 0)", "(A +\n B) == 0", "(A +\r\n B) == 0"])
+    def test_an_equality_written_over_several_lines_is_read_as_on_one(self, limit: str) -> None:
+        """Python counts a column from the start of its line, so the ``==`` is found on the text as one line."""
+        model = _model({"A": 2.0, "B": 1.0})
+        (leg,) = steepest_path(model, constraints=[limit])["legs"]
+        assert leg["direction"]["coded"] == pytest.approx({"A": 0.5, "B": -0.5})
 
     def test_a_path_ends_at_a_corner_where_more_limits_meet_than_there_are_factors(self) -> None:
         """Three limits through one corner of two factors have dependent normals, all on at once."""
@@ -540,6 +562,23 @@ class TestSeveralResponses:
             {"up": 50.0 + 2.0 * math.sqrt(0.5), "cost": 50.0 - 3.0 * math.sqrt(0.5)}
         )
 
+    def test_each_response_pulls_along_its_gradient_at_the_base(self) -> None:
+        """50 + 2 A + 4 A B has the slopes (2 + 4 B, 4 A): (2, 0) at the center and (2, 4) at A = 1."""
+        models = {"curved": _model({"A": 2.0, "B": 0.0}, A__B=4.0), "plain": _model({"A": 1.0, "B": 0.0})}
+        centred = steepest_path(models, 0.5, 1)
+        assert centred["direction_vector"] == pytest.approx({"A": 1.0, "B": 0.0})
+        path = steepest_path(models, 0.5, 1, base={"A": 1.0})
+        assert path["responses"]["curved"]["gradient"] == pytest.approx({"A": 2.0, "B": 4.0})
+        assert path["responses"]["curved"]["gradient_norm"] == pytest.approx(math.sqrt(20.0))
+        pull = np.array([1.0, 2.0]) / math.sqrt(5.0) + np.array([1.0, 0.0])
+        assert list(path["direction_vector"].values()) == pytest.approx(pull / np.linalg.norm(pull))
+        assert path["steps"][0]["predicted_responses"] == pytest.approx({"curved": 52.0, "plain": 51.0})
+
+    def test_a_limit_the_base_is_on_lowers_the_fraction_of_the_steepest_rate(self) -> None:
+        """Slopes (2, 1) held on A + B = 0 leave the direction (1, -1): 1 / root 10 of the steepest rate."""
+        path = steepest_path({"y": _model({"A": 2.0, "B": 1.0})}, constraints=["A + B == 0"])
+        assert path["responses"]["y"]["fraction_of_steepest"] == pytest.approx(1 / math.sqrt(10.0))
+
     def test_weights_set_how_hard_each_response_pulls(self) -> None:
         models = {"up": _model({"A": 2.0, "B": 0.0}), "cost": _model({"A": 0.0, "B": 30.0})}
         goal = {"up": "maximize", "cost": "minimize"}
@@ -611,6 +650,19 @@ class TestSeveralResponses:
             steepest_path(models, goal={"first": "maximize", "second": "minimize"})
         with pytest.raises(NoSteepestDirectionError, match="each is flat there"):
             steepest_path({"first": _model({"A": 0.0}), "second": _model({"A": 0.0})})
+        # Slopes whose unit vectors are not exact in floating point cancel to round-off, not to zero.
+        models = {"first": _model({"A": 0.1, "B": 0.3}), "second": _model({"A": 0.7, "B": 2.1})}
+        with pytest.raises(NoSteepestDirectionError, match="their pulls cancel"):
+            steepest_path(models, goal={"first": "maximize", "second": "minimize"})
+
+    def test_models_that_are_not_models_are_refused(self) -> None:
+        up = _model({"A": 2.0, "B": 0.0})
+        with pytest.raises(ValueError, match="model is one fitted model, or a dict of the responses' models"):
+            steepest_path([up, up])  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="pass model as a dict of the responses' models and nothing else"):
+            steepest_path({"up": up, "cost": 3}, goal={"up": "maximize", "cost": "minimize"})  # type: ignore[dict-item]
+        with pytest.raises(ValueError, match=r"The model of 'cost' has no \['coefficients', 'factor_names'\]"):
+            steepest_path({"up": up, "cost": {}})
 
     def test_the_run_of_a_path_is_located_and_the_next_design_centred_on_it(self) -> None:
         ranges = {"A": (100, 120), "B": (1, 3)}
@@ -632,6 +684,8 @@ class TestSeveralResponses:
             ({"weights": {"up": math.inf}}, "weight must be a positive number"),
             ({"weights": {"up": True}}, "weight must be a positive number"),
             ({"n_steps": 0}, "n_steps must be a whole number"),
+            ({"weights": [1, 2]}, "weights is a dict of numbers by response"),
+            ({"goal": ["maximize", "minimize"]}, "goal is 'maximize', 'minimize' or a dict of them by response"),
         ],
     )
     def test_goals_and_weights_the_path_cannot_take_are_refused(self, options: dict, message: str) -> None:

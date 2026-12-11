@@ -3906,8 +3906,10 @@ def _fit_findings(
             {"kind": "fit", "explained": summary["r_squared"], "unseen": None if unseen is None else max(unseen, 0)}
         )
         # Box and Wetz's check, at the library's own threshold: below it the surface is not known well enough to read.
+        # Results that are all the same have no variation to explain, and their ratio is one of round-off.
         precision = summary.get("adequate_precision")
-        if precision is not None and precision_note(precision):
+        varies = summary["r_squared"] is not None and math.isfinite(summary["r_squared"])
+        if precision is not None and varies and precision_note(precision):
             found.append({"kind": "imprecise", "precision": precision})
     else:
         found.append({"kind": "saturated", "lenth": bool(lenth)})

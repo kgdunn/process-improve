@@ -137,7 +137,8 @@ def steepest_path(
     weights : dict or None
         With several responses, how hard each pulls, as ``{"yield": 2, "cost": 1}``: a positive
         number, 1 for a response left out. Equal weights follow the direction halfway between two
-        responses' own paths.
+        responses' own paths. Pulls that nearly cancel leave a direction that improves no response
+        by much: read each response's ``fraction_of_steepest``.
 
     Returns
     -------
@@ -176,9 +177,10 @@ def steepest_path(
         - ``gradient`` is the sum of the pulls, which ``theta`` and each ``multiple`` are of.
         - ``responses`` holds, for each response, its ``goal``, its ``weight``, its own
           ``gradient`` and ``gradient_norm`` at the base, and ``fraction_of_steepest``: how fast
-          the first leg improves it, as a fraction of its own steepest path's rate. That is 1 when
-          the path is its own, 0 when the path does not change it, and negative when the path
-          makes it worse, which more than two responses, or unequal weights, can do.
+          the first leg improves it, as a fraction of the rate of its own steepest path without
+          ``constraints``. That is 1 when the first leg is that path, 0 when the leg does not
+          change the response, and negative when the leg makes it worse, which more than two
+          responses, unequal weights or a limit the base is on can do.
         - each step holds ``predicted_responses``, by response, in place of ``predicted_response``.
 
     Raises
@@ -224,17 +226,17 @@ def steepest_path(
     >>> {name: round(its["fraction_of_steepest"], 3) for name, its in both["responses"].items()}
     {'y': 0.807, 'cost': 0.807}
     """
-    several = (
-        bool(model)
-        and "coefficients" not in model
-        and all(isinstance(one, Mapping) and "coefficients" in one for one in model.values())
-    )
-    if several:
+    if not isinstance(model, Mapping):
+        raise ValueError(  # noqa: TRY004 - a ValueError, as every other argument the path cannot take
+            "model is one fitted model, or a dict of the responses' models, as {'yield': fit_1, 'cost': fit_2}; "
+            f"got a {type(model).__name__}."
+        )
+    if model and "coefficients" not in model and all(isinstance(one, Mapping) for one in model.values()):
         return _compromise_path(model, (step, n_steps), base, goal, constraints, weights)
     if weights is not None or isinstance(goal, Mapping):
         raise ValueError(
             "weights, and a goal for each response, are for a path of several responses: pass model as a dict of "
-            "the responses' models, as {'yield': fit_1, 'cost': fit_2}."
+            "the responses' models and nothing else, as {'yield': fit_1, 'cost': fit_2}."
         )
     missing = [key for key in ("coefficients", "factor_names") if key not in model]
     if missing:
@@ -258,6 +260,11 @@ def _compromise_path(
     gradient of one model, the responses' models added up with those multipliers, so the path is
     that model's steepest ascent, limits and all.
     """
+    if not isinstance(goal, (str, Mapping)) or not isinstance(weights, (Mapping, type(None))):
+        raise ValueError(  # noqa: TRY004 - a ValueError, as every other argument the path cannot take
+            "With several responses, goal is 'maximize', 'minimize' or a dict of them by response, and weights "
+            "is a dict of numbers by response."
+        )
     goals = dict(goal) if isinstance(goal, Mapping) else dict.fromkeys(models, goal)
     pulls = dict.fromkeys(models, 1.0) | dict(weights or {})
     for given, what in ((goals, "goal"), (pulls, "weights")):
@@ -465,7 +472,7 @@ def next_design(
     factors = []
     for name, coded in centre.items():
         middle = _coded_to_actual({name: coded}, ranges)[name]
-        half = _unit(name, ranges) * widths.get(name, 1.0)
+        half = abs(_unit(name, ranges)) * widths.get(name, 1.0)  # a size, also for a factor coded high to low
         factors.append(Factor(name=name, low=middle - half, high=middle + half))
     return generate_design(factors, **design)
 
@@ -873,8 +880,12 @@ def _as_inequality(text: str) -> tuple[str, bool]:
         return text, False
     if len(body.ops) > 1:
         raise ValueError(f"An equality has two sides, as 'X1 + X2 + X3 == 1'; {text!r} chains more.")
-    # ast counts columns in UTF-8 bytes; the one ``==`` between the two sides is the comparison's.
-    raw, after, before = text.encode(), body.left.end_col_offset, body.comparators[0].col_offset
+    # ast counts columns within a line, so a limit written over several lines is read on one: a line break
+    # inside brackets is a space to Python. It counts them in UTF-8 bytes; the one ``==`` between the two
+    # sides is the comparison's.
+    flat = text.replace("\r", " ").replace("\n", " ")
+    body = cast("ast.Compare", ast.parse(flat, mode="eval").body)
+    raw, after, before = flat.encode(), body.left.end_col_offset, body.comparators[0].col_offset
     return (raw[:after] + raw[after:before].replace(b"==", b"<=", 1) + raw[before:]).decode(), True
 
 
@@ -1073,7 +1084,8 @@ def _increment(
                 f"The path does not move {lead!r}: its slope along the path at the base is zero, so a step in it "
                 f"cannot set the path. Lead with a factor the path moves: {movers}."
             )
-        return lead, way * (float(amount) / _unit(lead, ranges)) / abs(slope)
+        # A factor coded from its high end to its low end has a negative unit: the amount is a size, not a way.
+        return lead, way * (float(amount) / abs(_unit(lead, ranges))) / abs(slope)
     if isinstance(step, bool) or not (isinstance(step, numbers.Real) and math.isfinite(step) and step > 0):
         raise ValueError(f"step must be a positive number of coded units, or {{lead: amount}}; got {step!r}.")
     return None, way * float(step) / np.linalg.norm(way)

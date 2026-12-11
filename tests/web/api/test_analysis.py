@@ -231,6 +231,9 @@ def test_predictions_that_hardly_change_over_the_runs_are_a_finding(api, held, s
     assert precision < 4
     after_fit = analysis["findings"][kinds(analysis["findings"]).index("fit") + 1]
     assert after_fit == {"kind": "imprecise", "precision": precision, "terms": [], "picture": None}
+    # Results that are all the same leave a ratio of two round-off values, which is no finding.
+    constant = api.ok("api_analyze_runs", {**held, "responses": [62.0] * len(held["rows"])})
+    assert "imprecise" not in kinds(constant["findings"])
 
 
 def test_a_result_far_from_the_others_is_a_run_to_look_at_again(api, held, simulated):

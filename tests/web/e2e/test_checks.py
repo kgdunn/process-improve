@@ -63,7 +63,7 @@ def test_predictions_that_hardly_change_over_the_runs_are_a_check_to_look_at(bla
         "open": True,
     }
     said = page.locator(f"{CHECKS}[data-check=fit] p").all_text_contents()
-    assert said[0].startswith("The model's predictions of y change over these runs by only 3.2 times their uncertainty")
+    assert said[0].startswith("The model's predictions of y change over these runs by only 3.1 times their uncertainty")
     assert said[0] in page.locator("#findings").text_content(), "the sentence Learn's findings give"
     assert said[1].endswith("adequate precision = 3.171")
     assert "T matters most" in page.locator("#findings").text_content(), "an effect that stands out is not enough"
