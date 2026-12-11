@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import doctest
 import importlib
+import itertools
 import math
 
 import numpy as np
@@ -340,6 +341,92 @@ class TestSteepestPathAlongLimits:
         assert steepest_path(model, n_steps=2, constraints=[])["steps"] == expected
         assert [row["actual"]["A"] for row in expected] == pytest.approx([110.0, 105.0, 100.0])
 
+    def test_a_coding_from_high_to_low_takes_limits_too(self) -> None:
+        """A region's factor needs its low below its high, so any limit refused a coding that runs the other way."""
+        model = _model({"A": 2.0, "B": 1.0}, {"A": (120, 100), "B": (0, 2)})
+        path = steepest_path(model, 0.5, 4, constraints=["A >= 105"])
+        first, second = path["legs"]
+        # A falls as its coded setting rises: the path meets A = 105 half a coded unit of A from the center.
+        assert first["end"]["actual"] == pytest.approx({"A": 105.0, "B": 1.25})
+        assert first["meets"] == ["A >= 105"]
+        assert second["direction"]["coded"] == pytest.approx({"A": 0.0, "B": 1.0})
+        assert all(row["actual"]["A"] >= 105.0 - 1e-9 for row in path["steps"])
+        with pytest.raises(ValueError, match="'A' is coded from 5 to 5, which gives no coded unit"):
+            steepest_path(_model({"A": 2.0, "B": 1.0}, {"A": (5, 5), "B": (0, 2)}), constraints=["B <= 3"])
+
+    @pytest.mark.parametrize("length", [487, 500])
+    def test_an_equality_as_long_as_a_limit_may_be_is_taken(self, length: int) -> None:
+        """An equality was rewritten about 14 characters longer, and then refused as longer than 500."""
+        model = _model({"x1": 3.0, "x2": 1.0, "x3": -1.0})
+        base = {"x1": 0.2, "x2": 0.3, "x3": 0.5}
+        long = "x1+x2+x3" + "+0" * ((length - 11) // 2) + "==1"
+        long += " " * (length - len(long))
+        assert len(long) == length
+        path = steepest_path(model, 0.5, 2, base=base, constraints=[long])
+        short = steepest_path(model, 0.5, 2, base=base, constraints=["x1 + x2 + x3 == 1"])
+        assert path["steps"] == short["steps"]
+        with pytest.raises(ValueError, match="longer than 500 characters"):
+            steepest_path(model, 0.5, 2, base=base, constraints=[long + "+0" * 7])
+
+    def test_an_equality_s_normal_is_its_left_side_less_its_right(self) -> None:
+        model = _model({"x1": 3.0, "x2": 1.0, "x3": -1.0})
+        base = {"x1": 0.2, "x2": 0.3, "x3": 0.5}
+        (left,) = steepest_path(model, base=base, constraints=["x1 + x2 + x3 == 1"])["legs"]
+        (right,) = steepest_path(model, base=base, constraints=["1 == x1 + x2 + x3"])["legs"]
+        (both,) = steepest_path(model, base=base, constraints=["x1 + x2 == 1 - x3"])["legs"]
+        assert left["limits"][0]["normal"] == {"x1": 1.0, "x2": 1.0, "x3": 1.0}
+        assert right["limits"][0]["normal"] == {"x1": -1.0, "x2": -1.0, "x3": -1.0}
+        assert right["limits"][0]["multiple"] == pytest.approx(-left["limits"][0]["multiple"])
+        assert both["limits"][0]["normal"] == left["limits"][0]["normal"]
+        assert right["direction"] == left["direction"] == both["direction"]
+
+    def test_an_equality_of_a_factor_named_beyond_ascii_is_read_where_it_stands(self) -> None:
+        """Python counts a column in bytes: the ``==`` after an accented name sits further on than its characters."""
+        model = _model({"température": 2.0, "B": 1.0})
+        (leg,) = steepest_path(model, constraints=["température + B == 0"])["legs"]
+        assert leg["direction"]["coded"] == pytest.approx({"température": 0.5, "B": -0.5})
+
+    def test_a_path_ends_at_a_corner_where_more_limits_meet_than_there_are_factors(self) -> None:
+        """Three limits through one corner of two factors have dependent normals, all on at once."""
+        limits = ["A <= 1", "B <= 1", "A + B <= 2"]
+        path = steepest_path(_model({"A": 2.0, "B": 1.0}), 0.25, 20, constraints=limits)
+        first, second = path["legs"]
+        assert first["meets"] == ["A <= 1"]
+        assert second["meets"] == ["B <= 1", "A + B <= 2"]
+        assert path["end"]["coded"] == pytest.approx({"A": 1.0, "B": 1.0})
+        straight = steepest_path(_model({"A": 1.0, "B": 1.0}), 0.25, 20, constraints=limits)
+        assert straight["legs"][0]["meets"] == limits
+        assert straight["end"]["coded"] == pytest.approx({"A": 1.0, "B": 1.0})
+
+    def test_a_path_from_the_apex_of_a_pyramid_takes_the_nearest_direction_its_four_faces_allow(self) -> None:
+        """Four limits meet at the apex of a pyramid in three factors: any three of their normals give the fourth.
+
+        The direction the path leaves along is the one within the limits nearest the gradient. It is
+        checked against the nearest of the directions found by running along every set of the faces.
+        """
+        faces = np.array([[1.0, 0, 1], [-1.0, 0, 1], [0, 1.0, 1], [0, -1.0, 1]])
+        limits = ["A + C <= 1", "C - A <= 1", "B + C <= 1", "C - B <= 1"]
+        sets = [held for size in range(5) for held in itertools.combinations(range(4), size)]
+        rng = np.random.default_rng(798)
+        stopped = 0
+        for way in rng.normal(size=(200, 3)):
+            along = []
+            for held in sets:
+                rows = faces[list(held)]
+                direction = way - rows.T @ np.linalg.lstsq(rows.T, way, rcond=None)[0] if held else way
+                if (faces @ direction <= 1e-9).all():
+                    along.append(direction)
+            nearest = min(along, key=lambda direction: float(np.linalg.norm(way - direction)))
+            model = _model(dict(zip("ABC", way, strict=True)))
+            if np.linalg.norm(nearest) < 1e-9:
+                stopped += 1
+                with pytest.raises(ValueError, match="no direction within them follows the gradient"):
+                    steepest_path(model, base={"C": 1.0}, constraints=limits)
+            else:
+                first = steepest_path(model, base={"C": 1.0}, constraints=limits)["legs"][0]
+                assert list(first["direction"]["coded"].values()) == pytest.approx(nearest, abs=1e-9)
+        assert 0 < stopped < 200, "some gradients point out of the apex, and some along a face or an edge"
+
     def test_a_limit_held_along_a_long_leg_is_held_at_its_end(self) -> None:
         """Legs 1e8 coded units long left rounding in the slack of the limit they ran along.
 
@@ -431,6 +518,138 @@ class TestSteepestPathAlongLimits:
         model = _model({"A": -2.0, "B": 1.0}, {"A": (1, 3), "B": (0, 1)})
         with pytest.raises(ValueError, match=r"linear limits only; 'abs\(A\) == 2'"):
             steepest_path(model, base={"A": 2}, constraints=["abs(A) == 2"])
+
+
+class TestSeveralResponses:
+    """A path that improves several responses together: the sum of their pulls (#798 S3)."""
+
+    def test_equal_weights_go_halfway_between_the_two_paths(self) -> None:
+        up, cost = _model({"A": 2.0}), _model({"B": 3.0})
+        cost["factor_names"] = up["factor_names"] = ["A", "B"]
+        path = steepest_path({"up": up, "cost": cost}, 0.5, 2, goal={"up": "maximize", "cost": "minimize"})
+        assert path["direction"] == "compromise"
+        assert path["goal"] == {"up": "maximize", "cost": "minimize"}
+        assert path["direction_vector"] == pytest.approx({"A": math.sqrt(0.5), "B": -math.sqrt(0.5)})
+        assert path["gradient"] == pytest.approx({"A": 1.0, "B": -1.0})
+        for name, slope in (("up", 2.0), ("cost", 3.0)):
+            its = path["responses"][name]
+            assert its["gradient_norm"] == pytest.approx(slope)
+            assert its["fraction_of_steepest"] == pytest.approx(math.sqrt(0.5))
+        assert "predicted_response" not in path["steps"][1]
+        assert path["steps"][2]["predicted_responses"] == pytest.approx(
+            {"up": 50.0 + 2.0 * math.sqrt(0.5), "cost": 50.0 - 3.0 * math.sqrt(0.5)}
+        )
+
+    def test_weights_set_how_hard_each_response_pulls(self) -> None:
+        models = {"up": _model({"A": 2.0, "B": 0.0}), "cost": _model({"A": 0.0, "B": 30.0})}
+        goal = {"up": "maximize", "cost": "minimize"}
+        path = steepest_path(models, 0.5, 1, goal=goal, weights={"up": 3, "cost": 4})
+        assert path["increment"]["coded"] == pytest.approx({"A": 0.3, "B": -0.4})
+        assert {name: its["weight"] for name, its in path["responses"].items()} == {"up": 3.0, "cost": 4.0}
+        assert path["responses"]["up"]["fraction_of_steepest"] == pytest.approx(0.6)
+        assert path["responses"]["cost"]["fraction_of_steepest"] == pytest.approx(0.8)
+        # A weight left out is 1, and the units of a response do not count: 30 a coded unit pulls as hard as 2.
+        default = steepest_path(models, 0.5, 1, goal=goal, weights={"up": 1})
+        assert default["direction_vector"] == pytest.approx({"A": math.sqrt(0.5), "B": -math.sqrt(0.5)})
+
+    def test_one_goal_is_the_goal_of_every_response(self) -> None:
+        models = {"first": _model({"A": 1.0, "B": 0.0}), "second": _model({"A": 0.0, "B": 1.0})}
+        path = steepest_path(models, goal="minimize")
+        assert path["goal"] == {"first": "minimize", "second": "minimize"}
+        assert path["direction_vector"] == pytest.approx({"A": -math.sqrt(0.5), "B": -math.sqrt(0.5)})
+
+    def test_one_response_alone_follows_its_own_path(self) -> None:
+        model = _model({"A": 4.0, "B": 3.0}, {"A": (100, 120), "B": (1, 3)})
+        alone = steepest_path({"y": model}, {"A": 10}, 3, goal="minimize")
+        own = steepest_path(model, {"A": 10}, 3, goal="minimize")
+        assert alone["responses"]["y"]["fraction_of_steepest"] == pytest.approx(1.0)
+        assert [row["actual"] for row in alone["steps"]] == [pytest.approx(row["actual"]) for row in own["steps"]]
+        assert [row["predicted_responses"]["y"] for row in alone["steps"]] == pytest.approx(
+            [row["predicted_response"] for row in own["steps"]]
+        )
+
+    def test_a_third_response_can_be_made_worse_and_the_path_says_so(self) -> None:
+        models = {
+            "first": _model({"A": 1.0, "B": 0.0}),
+            "second": _model({"A": 0.0, "B": 1.0}),
+            "third": _model({"A": -1.0, "B": -1.0}),
+        }
+        path = steepest_path(models, weights={"first": 2, "second": 2, "third": 1})
+        assert path["responses"]["third"]["fraction_of_steepest"] == pytest.approx(-1.0)
+        assert path["responses"]["first"]["fraction_of_steepest"] == pytest.approx(math.sqrt(0.5))
+
+    def test_the_path_turns_along_its_limits_and_steps_a_lead_factor(self) -> None:
+        ranges = {"A": (100, 120), "B": (1, 3)}
+        models = {"up": _model({"A": 2.0, "B": 0.0}, ranges), "cost": _model({"A": 0.0, "B": 5.0}, ranges)}
+        goal = {"up": "maximize", "cost": "minimize"}
+        path = steepest_path(models, {"A": 5}, 4, goal=goal, constraints=["B >= 1"])
+        first, second = path["legs"]
+        assert path["lead"] == "A"
+        assert first["meets"] == ["B >= 1"]
+        assert first["end"]["actual"] == pytest.approx({"A": 120.0, "B": 1.0})
+        assert second["direction"]["coded"] == pytest.approx({"A": 1.0, "B": 0.0})
+        assert [row["actual"]["A"] for row in path["steps"][:3]] == pytest.approx([110.0, 115.0, 120.0])
+        assert path["steps"][2]["predicted_responses"] == pytest.approx({"up": 52.0, "cost": 45.0})
+
+    def test_models_on_different_factors_share_the_path_s_factors(self) -> None:
+        """A factor that a response's model leaves out has no slope in it."""
+        models = {"first": _model({"A": 2.0}), "second": _model({"B": 1.0, "C": 1.0})}
+        path = steepest_path(models, 1.0, 1)
+        assert list(path["direction_vector"]) == ["A", "B", "C"]
+        assert path["responses"]["first"]["gradient"] == {"A": 2.0, "B": 0.0, "C": 0.0}
+        assert path["gradient"] == pytest.approx({"A": 1.0, "B": math.sqrt(0.5), "C": math.sqrt(0.5)})
+
+    def test_a_response_flat_at_the_base_pulls_nowhere(self) -> None:
+        curved = _model({"A": 0.0, "B": 0.0}, A__B=4.0)
+        path = steepest_path({"curved": curved, "tilted": _model({"A": 1.0, "B": 2.0})}, 0.5, 1)
+        assert path["responses"]["curved"]["fraction_of_steepest"] == 0.0
+        assert path["direction_vector"] == pytest.approx({"A": 1 / math.sqrt(5), "B": 2 / math.sqrt(5)})
+
+    def test_pulls_that_cancel_leave_no_direction(self) -> None:
+        models = {"first": _model({"A": 1.0, "B": 0.0}), "second": _model({"A": 4.0, "B": 0.0})}
+        with pytest.raises(NoSteepestDirectionError, match="each is flat there, or their pulls cancel"):
+            steepest_path(models, goal={"first": "maximize", "second": "minimize"})
+        with pytest.raises(NoSteepestDirectionError, match="each is flat there"):
+            steepest_path({"first": _model({"A": 0.0}), "second": _model({"A": 0.0})})
+
+    def test_the_run_of_a_path_is_located_and_the_next_design_centred_on_it(self) -> None:
+        ranges = {"A": (100, 120), "B": (1, 3)}
+        models = {"up": _model({"A": 2.0, "B": 0.0}, ranges), "cost": _model({"A": 0.0, "B": 5.0}, ranges)}
+        path = steepest_path(models, 0.5, 4, goal={"up": "maximize", "cost": "minimize"})
+        assert locate_on_path(path, path["steps"][3]["actual"])["step"] == pytest.approx(3.0)
+        design = next_design(path, at_step=2, design_type="full_factorial")
+        centre = path["steps"][2]["actual"]
+        assert design.design_actual["A"].mean() == pytest.approx(centre["A"])
+        assert design.design_actual["B"].mean() == pytest.approx(centre["B"])
+
+    @pytest.mark.parametrize(
+        ("options", "message"),
+        [
+            ({"goal": {"up": "maximize"}}, r"goal names \['up'\], and the responses are \['cost', 'up'\]"),
+            ({"goal": {"up": "maximize", "cost": "lower"}}, "must be 'maximize' or 'minimize'; got {'cost': 'lower'}"),
+            ({"weights": {"yield": 2}}, r"weights names \['cost', 'up', 'yield'\]"),
+            ({"weights": {"up": 0}}, "weight must be a positive number; got {'up': 0}"),
+            ({"weights": {"up": math.inf}}, "weight must be a positive number"),
+            ({"weights": {"up": True}}, "weight must be a positive number"),
+            ({"n_steps": 0}, "n_steps must be a whole number"),
+        ],
+    )
+    def test_goals_and_weights_the_path_cannot_take_are_refused(self, options: dict, message: str) -> None:
+        models = {"up": _model({"A": 2.0, "B": 0.0}), "cost": _model({"A": 0.0, "B": 5.0})}
+        with pytest.raises(ValueError, match=message):
+            steepest_path(models, **options)
+
+    def test_models_the_path_cannot_put_together_are_refused(self) -> None:
+        up = _model({"A": 2.0}, {"A": (100, 120)})
+        with pytest.raises(ValueError, match="code A from different ranges"):
+            steepest_path({"up": up, "cost": _model({"A": 1.0}, {"A": (0, 1)})})
+        with pytest.raises(ValueError, match=r"The model of 'cost' has no \['factor_names'\]"):
+            steepest_path({"up": up, "cost": {"coefficients": []}})
+
+    @pytest.mark.parametrize("options", [{"weights": {"y": 1}}, {"goal": {"y": "maximize"}}])
+    def test_weights_and_a_goal_for_each_response_need_the_responses_models(self, options: dict) -> None:
+        with pytest.raises(ValueError, match="are for a path of several responses"):
+            steepest_path(_model({"A": 2.0}), **options)
 
 
 class TestLocateOnPath:
