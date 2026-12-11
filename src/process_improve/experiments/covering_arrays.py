@@ -670,6 +670,8 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     table = pd.DataFrame(
         list(itertools.product(*(values[column] for column in factors))), columns=[names[c] for c in factors]
     )
+    # A narrower integer type wraps sooner, and the refusal below speaks of 64 bits.
+    table = table.astype({name: np.int64 for name in table if table[name].dtype.kind == "i"})
     try:
         holds = expression.evaluate(table)
     except (TypeError, ValueError, ArithmeticError) as err:
@@ -689,19 +691,25 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
 
 
 def _wraps(expression: Any, table: pd.DataFrame, holds: pd.Series) -> bool:  # noqa: ANN401 - the workbench's Expression
-    """Return whether a rule's integer arithmetic wrapped: worked in floats, it holds on other combinations.
+    """Return whether a rule's integer arithmetic wrapped: worked exactly, it holds on other combinations.
 
-    pandas works integer levels in 64 bits, and a sum or product past 2**63 wraps round without an error.
+    pandas works integer levels in 64 bits, and a sum or product past 2**63 wraps round without an error. Python's
+    integers do not wrap; floats stand in for them where a function (``exp``, ``log``) does not take them, and
+    then a level past 2**53 is rounded.
     """
     integers = [name for name in table if pd.api.types.is_integer_dtype(table[name])]
     if not integers:
         return False
-    try:
-        with np.errstate(all="ignore"):
-            in_floats = expression.evaluate(table.astype(dict.fromkeys(integers, float)))
-    except (TypeError, ValueError, ArithmeticError):
-        return False  # bitwise arithmetic on the levels, which floats do not take
-    return not np.array_equal(holds.to_numpy(dtype=bool), in_floats.to_numpy(dtype=bool))
+    with np.errstate(all="ignore"):
+        for exact in (object, float):
+            try:
+                worked = expression.evaluate(table.astype(dict.fromkeys(integers, exact)))
+                break
+            except (TypeError, ValueError, ArithmeticError, AttributeError):
+                continue
+        else:
+            return False  # bitwise arithmetic with a function that takes neither
+    return not np.array_equal(holds.to_numpy(dtype=bool), worked.to_numpy(dtype=bool))
 
 
 def _check_condition(node: ast.expr, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:

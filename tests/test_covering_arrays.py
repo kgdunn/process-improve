@@ -237,6 +237,17 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
     # Within 64 bits the rule is worked as before: only the pair of the two large levels is disallowed.
     result = covering_array(levels, disallowed=["a + b > 6000000000"], random_state=0)
     assert_covers(result["design"], levels, 2, [{"a": 3037000500, "b": 3037000500}])
+    # A sum past 2**63 that floats would round back onto the level is caught too.
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
+        covering_array({"a": [2**63 - 1, 1], "b": [0, 1], "c": [0, 1]}, disallowed=["a + b > a"], random_state=0)
+    # Levels past 2**53, which floats round, are compared exactly and are not refused.
+    big = {"a": [2**53, 2**53 + 1], "b": [2**53 + 1, 2**53], "c": [0, 1]}
+    result = covering_array(big, disallowed=["a > b"], random_state=0)
+    assert_covers(result["design"], big, 2, [{"a": 2**53 + 1, "b": 2**53}])
+    # A narrower integer type is worked in 64 bits, as Python integers are: 50000 squared fits.
+    narrow = {"a": [np.int32(50000), np.int32(1)], "b": [np.int32(50000), np.int32(1)], "c": [0, 1]}
+    result = covering_array(narrow, disallowed=["a * b > 2147483648"], random_state=0)
+    assert_covers(result["design"], narrow, 2, [{"a": 50000, "b": 50000}])
 
 
 def test_a_factor_with_levels_true_and_false_stands_alone_in_a_rule() -> None:
