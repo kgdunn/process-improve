@@ -82,7 +82,9 @@ PAGES = {
     "Multivariate": {"/mva/", "/mva/index.html"},
     "About": {"/technical-details-how-factorial-works.html", "/about.html"},
     "Features": {"/features.html"},
-    "Opinion": {"/review/", "/review/index.html"},
+    # /review/ is its address before 11 December 2026: the server forwards it, so a line is counted only if no
+    # redirect answered it (a server set up before the move).
+    "Opinion": {"/second-opinion/", "/second-opinion/index.html", "/review/", "/review/index.html"},
     "Other": set(),
 }
 #: A reader's way through Second opinion, after its page: the steps of its relay that the log holds, each by the
@@ -90,7 +92,7 @@ PAGES = {
 #: opened, a code asked for, a review begun. The log holds no body, so no address and no report.
 #: A review that fixed rules write reaches no relay: as it ends, its page asks for BY_RULE past every cache, so the
 #: log holds one line for the review. The request holds nothing of the reader's table.
-BY_RULE = "/review/by-rule.txt"
+BY_RULE = "/second-opinion/by-rule.txt"
 STEPS = {"/api/review/code": "Codes", "/api/review/start": "Reviews", BY_RULE: "Rules"}
 #: What the report counts each day, in the order of its columns and of the file that keeps them. Second opinion's
 #: four stand together, last: its page, the codes and the reviews, read left to right, then the reviews by rule.

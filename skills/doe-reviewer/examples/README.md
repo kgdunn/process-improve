@@ -2,7 +2,7 @@
 
 Each folder holds a made-up report, written for this purpose, with faults put
 there on purpose, and the review that finds them. The page at
-<https://factori.al/review/> shows the same three.
+<https://factori.al/second-opinion/> shows the same three.
 
 | Folder | The report | Calls | Numbers reproduced |
 |---|---|---|---|

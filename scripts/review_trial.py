@@ -2,7 +2,7 @@
 
 The site makes a review in two halves. The relay on the server holds the language model
 (``deploy/factorial/review_relay.py``). The reader's browser runs each tool the model asks for
-(``web/review/bootstrap.py``). This script joins the same two halves in one process, with no browser, no email
+(``web/second-opinion/bootstrap.py``). This script joins the same two halves in one process, with no browser, no email
 and no server: a review made here asks the model what the site asks it, stops at the limits the site stops at,
 and is counted in the lines the site's log would hold.
 
@@ -35,7 +35,7 @@ from process_improve.review import link as review_link
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "skills" / "doe-reviewer" / "examples"
-#: Seconds before a turn the model did not answer is given again: the waits of the page (``web/review/own.js``).
+#: Seconds before a turn the model did not answer is given again: the waits of the page (``web/second-opinion/own.js``).
 AGAIN = (5, 20, 60)
 
 
@@ -49,7 +49,7 @@ def load(name: str, path: Path):
 
 
 relay = load("review_relay", ROOT / "deploy" / "factorial" / "review_relay.py")
-page = load("review_page", ROOT / "web" / "review" / "bootstrap.py")
+page = load("review_page", ROOT / "web" / "second-opinion" / "bootstrap.py")
 
 
 def ask(entry: str, **request) -> dict:

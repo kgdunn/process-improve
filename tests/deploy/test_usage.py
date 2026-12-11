@@ -110,10 +110,13 @@ def test_each_page_of_the_site_is_counted_under_its_own_name():
 
 def test_second_opinion_is_counted_by_its_page_the_codes_it_mailed_and_the_reviews_it_began():
     seen = day(
-        logged("/review/"),
-        logged("/review/index.html", status=304),
-        logged("/review", status=308),  # redirected to /review/, which is counted
-        logged("/review/examples.json"),  # the page's data, not a page
+        logged("/second-opinion/"),
+        logged("/second-opinion/index.html", status=304),
+        logged("/second-opinion", status=308),  # redirected to /second-opinion/, which is counted
+        logged("/second-opinion/examples.json"),  # the page's data, not a page
+        logged("/review/"),  # its address before the move, served by a server not yet set up again
+        logged("/review/", status=301),  # forwarded to /second-opinion/, which is counted there
+        logged("/review/reviewer.json"),  # the relay's brief, which the relay reads from disk: no page
         logged("/api/review"),  # the page asks whether reports are taken: no step of a reader's
         logged("/api/review/code", method="POST"),
         logged("/api/review/code", method="POST", status=429),  # refused: no code was mailed
@@ -122,15 +125,15 @@ def test_second_opinion_is_counted_by_its_page_the_codes_it_mailed_and_the_revie
         logged("/api/review/start", method="POST", status=401),  # a wrong code: no review began
         logged("/api/review/turn", method="POST"),  # a review under way: counted when it began
         logged("/api/review/stop", method="POST"),
-        logged("/review/by-rule.txt"),  # fixed rules wrote a review: no relay saw it, so its page asked for this
-        logged("/review/by-rule.txt"),
-        logged("/review/by-rule.txt", HEADLESS),  # the deploy's own check is no reader
-        logged("/review/by-rule.txt", status=404),  # a copy of the site without the file
-        logged("/review/by-rule.txt", method="POST", status=405),
+        logged("/second-opinion/by-rule.txt"),  # fixed rules wrote a review: no relay saw it, so its page asked
+        logged("/second-opinion/by-rule.txt"),
+        logged("/second-opinion/by-rule.txt", HEADLESS),  # the deploy's own check is no reader
+        logged("/second-opinion/by-rule.txt", status=404),  # a copy of the site without the file
+        logged("/second-opinion/by-rule.txt", method="POST", status=405),
     )
-    assert seen.pages == {"Opinion": 2}
+    assert seen.pages == {"Opinion": 3}
     assert seen.steps == {"Codes": 1, "Reviews": 1, "Rules": 2}
-    counted = {"Opinion": 2, "Readers": 1, "Codes": 1, "Reviews": 1, "Rules": 2}
+    counted = {"Opinion": 3, "Readers": 1, "Codes": 1, "Reviews": 1, "Rules": 2}
     assert {name: n for name, n in seen.counts().items() if n} == counted
     before = logged("/api/review/code", method="POST", when="2026-09-30T10:00")
     assert day(before, on="2026-09-30").steps == {}, "a day before the report's first is not counted"

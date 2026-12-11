@@ -139,7 +139,7 @@ SKIPS = "steps.change.outputs.run == 'true'"
 @pytest.mark.parametrize(
     ("changed", "outside"),
     [
-        ("web/review/index.html", True),
+        ("web/second-opinion/index.html", True),
         ("tests/web/e2e/test_review_page.py", True),
         ("docs/user_guide/index.rst", True),
         ("changelog.d/2026-12-09-a-change.fixed.md", True),
