@@ -73874,14 +73874,18 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2"
-       ]
+       "columns": ["x1", "x2"]
       },
       {
-       "manual": "the library's mixture design for a quadratic model in two components, generate_design(..., design_type='mixture', model_type='quadratic'), is these three blends (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1]
+        },
+        "count": ["vertex", "edge_midpoint"]
+       }
       }
      ]
     },
@@ -74010,15 +74014,19 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3"
-       ]
+       "columns": ["x1", "x2", "x3"]
       },
       {
-       "manual": "the library's mixture design for a quadratic model in three components adds the centroid to these six blends (7 runs); its D-optimal design with budget=6 is these six (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1]
+        },
+        "count": ["vertex", "edge_midpoint"]
+       }
       }
      ]
     },
@@ -74205,16 +74213,20 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3",
-        "x4"
-       ]
+       "columns": ["x1", "x2", "x3", "x4"]
       },
       {
-       "manual": "the library's mixture design for a quadratic model in four components adds the centroid (0.25, 0.25, 0.25, 0.25) to these ten blends (11 runs, verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1],
+         "x4": [0, 1]
+        },
+        "count": ["vertex", "edge_midpoint"]
+       }
       }
      ]
     },
@@ -74318,14 +74330,18 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2"
-       ]
+       "columns": ["x1", "x2"]
       },
       {
-       "manual": "the library's mixture design for a full cubic model in two components is these four blends (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1]
+        },
+        "count": ["vertex", "edge_third", "plane_centroid"]
+       }
       }
      ]
     },
@@ -74473,15 +74489,19 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3"
-       ]
+       "columns": ["x1", "x2", "x3"]
       },
       {
-       "manual": "the library's mixture design for a full cubic model in three components is these ten blends (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1]
+        },
+        "count": ["vertex", "edge_third", "plane_centroid"]
+       }
       }
      ]
     },
@@ -74729,16 +74749,20 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3",
-        "x4"
-       ]
+       "columns": ["x1", "x2", "x3", "x4"]
       },
       {
-       "manual": "the library's mixture design for a full cubic model in four components adds the centroid (0.25, 0.25, 0.25, 0.25) to these twenty blends (21 runs, verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1],
+         "x4": [0, 1]
+        },
+        "count": ["vertex", "edge_third", "plane_centroid"]
+       }
       }
      ]
     },
@@ -74921,15 +74945,19 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3"
-       ]
+       "columns": ["x1", "x2", "x3"]
       },
       {
-       "manual": "the library's mixture_candidates lists these axial points as its axial_blend, halfway from each vertex to the centroid (verified), but makes no design of the lattice, centroid and axial blends; no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1]
+        },
+        "count": ["vertex", "edge_midpoint", "centroid", "axial_blend"]
+       }
       }
      ]
     },
@@ -75161,16 +75189,20 @@
      "check": [
       {
        "kind": "distinct_runs",
-       "columns": [
-        "x1",
-        "x2",
-        "x3",
-        "x4"
-       ]
+       "columns": ["x1", "x2", "x3", "x4"]
       },
       {
-       "manual": "the library's mixture design for a special cubic model in four components is these fifteen blends (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 1],
+         "x2": [0, 1],
+         "x3": [0, 1],
+         "x4": [0, 1]
+        },
+        "count": ["vertex", "edge_midpoint", "plane_centroid", "centroid"]
+       }
       }
      ]
     },
@@ -75218,8 +75250,17 @@
       "quote": "the seven points are the same as those of the {3, 2} simplex lattice plus the centroid"
      },
      "check": {
-      "manual": "the three-component simplex centroid, not printed point by point; the library's mixture design for a quadratic or special cubic model in three components is these seven blends (verified); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 1],
+        "x2": [0, 1],
+        "x3": [0, 1]
+       },
+       "count": ["vertex", "edge_midpoint", "centroid"]
+      },
+      "printed": "7"
      }
     }
    ]
@@ -407078,8 +407119,8 @@
       "quote": "(b) z1 − (x1 − 0.2)/0.3, x1 = 0.3z1 + 0.2"
      },
      "check": {
-      "manual": "the L-pseudocomponent (x1 - L1)/(1 - L1 - L2 - L3) and its inverse, as the library's to_pseudocomponents and from_pseudocomponents compute them (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "manual": "the L-pseudocomponent (x1 - L1)/(1 - L1 - L2 - L3) and its inverse: a change of variables, like a coding, with no result of its own; the blends it maps are checked with from_pseudocomponents in this entry",
+      "cause": "not_a_result"
      }
     },
     {
@@ -407092,8 +407133,8 @@
       "quote": "z2 = (x2 − 0.2)/0.3, x2 = 0.3z2 + 0.2"
      },
      "check": {
-      "manual": "as for z1; no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "manual": "as for z1: a change of variables with no result of its own",
+      "cause": "not_a_result"
      }
     },
     {
@@ -407106,8 +407147,8 @@
       "quote": "z3 = (x3 − 0.3)/0.3, x3 = 0.3z3 + 0.3."
      },
      "check": {
-      "manual": "as for z1; no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "manual": "as for z1: a change of variables with no result of its own",
+      "cause": "not_a_result"
      }
     },
     {

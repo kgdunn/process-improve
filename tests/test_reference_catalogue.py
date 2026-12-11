@@ -2767,26 +2767,26 @@ _PIEPEL_BOUNDS = {"x1": [0.1, 0.7], "x2": [0.1, 0.2], "x3": [0.1, 0.8]}
 
 
 def test_the_candidate_blends_of_a_mixture_region_are_read_by_kind_count_or_nearest_blend():
-    from process_improve.experiments.reference_catalogue import _mixture_candidates
-
-    found = _mixture_candidates(_PIEPEL_BOUNDS)
+    """Piepel's region has four vertices and one centroid; a printed blend is matched to the nearest of its kind."""
+    candidates = reference_catalogue._mixture_candidates
+    found = candidates(_PIEPEL_BOUNDS)
     vertices = {tuple(round(v, 9) for v in blend) for blend in found["vertex"]}
     assert vertices == {(0.1, 0.1, 0.8), (0.7, 0.1, 0.2), (0.1, 0.2, 0.7), (0.7, 0.2, 0.1)}
-    assert _mixture_candidates(_PIEPEL_BOUNDS, count=["vertex", "centroid"]) == 5
-    assert _mixture_candidates(_PIEPEL_BOUNDS, nearest=[0.69, 0.21, 0.1])["vertex"] == pytest.approx([0.7, 0.2, 0.1])
-    two = _mixture_candidates(_PIEPEL_BOUNDS, nearest=[[0.1, 0.1, 0.8], [0.7, 0.1, 0.2]])["vertex"]
+    assert candidates(_PIEPEL_BOUNDS, count=["vertex", "centroid"]) == 5
+    assert candidates(_PIEPEL_BOUNDS, nearest=[0.69, 0.21, 0.1])["vertex"] == pytest.approx([0.7, 0.2, 0.1])
+    two = candidates(_PIEPEL_BOUNDS, nearest=[[0.1, 0.1, 0.8], [0.7, 0.1, 0.2]])["vertex"]
     assert np.allclose(two, [[0.1, 0.1, 0.8], [0.7, 0.1, 0.2]]), "one nearest blend for each printed one"
 
 
 def test_a_region_whose_components_add_up_to_less_than_1_is_read_in_the_source_s_proportions():
     """Another component is held at 0.5, so x1 and x2 add up to 0.5: the region's ends are (0.1, 0.4) and (0.4, 0.1)."""
-    from process_improve.experiments.reference_catalogue import _mixture_candidates
-
-    found = _mixture_candidates({"x1": [0.1, 0.4], "x2": [0.1, 0.4]}, total=0.5)["vertex"]
+    candidates = reference_catalogue._mixture_candidates
+    found = candidates({"x1": [0.1, 0.4], "x2": [0.1, 0.4]}, total=0.5)["vertex"]
     assert sorted(map(tuple, np.round(found, 9))) == [(0.1, 0.4), (0.4, 0.1)]
 
 
 def test_a_count_of_the_candidate_blends_and_a_pseudocomponent_blend_are_library_values():
+    """Piepel's region has 4 vertices; the L-pseudocomponent blend z = (1, 0, 0) is (0.5, 0.2, 0.3)."""
     entry = {"name": "region", "factors": [], "responses": [], "runs": None}
     count = {"kind": "library_value", "function": "mixture_candidates", "kwargs": {"bounds": _PIEPEL_BOUNDS}}
     printed = {"what": "n_vertices", "value": "four", "where": {}}

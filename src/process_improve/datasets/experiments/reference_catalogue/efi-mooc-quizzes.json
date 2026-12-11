@@ -12501,8 +12501,18 @@
       "quote": "With a step of $$+1$$ unit in $$x_A$$, from the baseline of (0, 0) Jason should have moved to $$+2$$ units in $$x_B$$."
      },
      "check": {
-      "manual": "a step along the path of steepest descent of the fit 276.2 - 9 x_A - 14 x_B + 1.5 x_A x_B, 14/9 = 1.56 in x_B per unit of x_A; run 6, at 556 mL, is at x_B = +1.56, on the path. The steepest_path check gives 1.56, which agrees with the printed +2 to its one digit, so no check here can show the option wrong as the answer key does",
-      "cause": "check_gap"
+      "kind": "steepest_path",
+      "model": "A*B",
+      "per": "A",
+      "change": 2.5,
+      "key": "B",
+      "units": "coded",
+      "printed": "+2",
+      "runs": [1, 2, 3, 4, 5],
+      "goal": "minimize",
+      "expression": true,
+      "disagreement": "the step is 14/9 = 1.56 in x_B per unit of x_A (run 6, at 556 mL, is at x_B = +1.56, on the path); the option's +2 is that step rounded to a whole unit, which the quiz keys incorrect",
+      "cause": "incorrect_option"
      }
     },
     {

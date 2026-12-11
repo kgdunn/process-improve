@@ -16201,8 +16201,14 @@
       "quote": "\\Delta x_{B,\\text{actual}} &= \\bf{-0.60}\\,\\,\\text{kg}"
      },
      "check": {
-      "manual": "a step along the path of steepest descent, b_B / b_A times the chosen step in A times B's half-range (67.5/112 x -1 x 1 kg = -0.603 kg); no check here computes a path step",
-      "cause": "check_gap"
+      "kind": "steepest_path",
+      "model": "A*B",
+      "per": "A",
+      "change": -10,
+      "key": "B",
+      "from_centre": true,
+      "goal": "minimize",
+      "printed": "-0.60"
      }
     },
     {
