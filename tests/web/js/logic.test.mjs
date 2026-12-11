@@ -173,6 +173,7 @@ import {
   screensOnly,
   stageParts,
   FACTS,
+  FACT_CHARS,
   FACT_WORDS,
   factFor,
   tradeOffBeyond,
@@ -2273,6 +2274,8 @@ describe("a fact to read while Python starts", () => {
     for (const fact of FACTS) {
       const words = fact.split(/\s+/);
       assert.ok(words.length <= FACT_WORDS, `${words.length} words, more than a glance takes in: ${fact}`);
+      const shown = fact.replace(/[[\]]/g, "").length;
+      assert.ok(shown <= FACT_CHARS, `${shown} characters, more than the room the page keeps: ${fact}`);
       assert.match(fact, /^[A-Z][a-z]+,? .*[a-z\]]\.$/, `a verb first, and a period last: ${fact}`);
       assert.doesNotMatch(fact, /\u2014|\bshares?\b|\bthe Python\b/, fact);
     }

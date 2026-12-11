@@ -865,11 +865,10 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) { position: relative; }
 /* A browser with no :has() cannot give the fact its room, and the fact would lie on the page: it shows none. */
 @supports not selector(:has(*)) { .status__fact { display: none; } }
-/* Room for the fact from the first paint, before the page's script has written it: one row, two in a narrow window,
-   three in the narrowest. The widths are where the longest fact wraps. */
+/* Room for the fact from the first paint, before the page's script has written it: one row, or two in a narrow
+   window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. */
 #fact-text { display: block; min-height: 1.4em; }
 @media (max-width: 640px) { #fact-text { min-height: 2.8em; } }
-@media (max-width: 340px) { #fact-text { min-height: 4.2em; } }
 section { scroll-margin-top: 120px; }
 /* On a tablet or a phone the bar is two rows: the mark, a new study and the two buttons, over the stages, which one
    row has no room for with their badges. The feedback button has what the first row has left. */

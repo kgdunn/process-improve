@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from tests.web.e2e._page import UNDER_BAR, generate, reveal, saved_studies, settled
+from tests.web.e2e._page import UNDER_BAR, WIDE_FONT, generate, reveal, saved_studies, settled
 
 WORD = '#panel-simulate .term[data-term="noise"]'
 TIP = ".term-tip:popover-open"
@@ -365,21 +365,26 @@ def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
     assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
 
 
-ROWS = """async () => { const {FACTS} = await import('./logic.js'); const at = document.querySelector('#fact-text');
-  const kept = at.getBoundingClientRect().height; at.style.minHeight = '0';
-  return FACTS.map((fact) => { at.textContent = fact.replace(/[\\[\\]]/g, '');
-    return [fact, at.getBoundingClientRect().height <= kept + 0.5]; }).filter(([, fits]) => !fits).map(([f]) => f); }"""
+#: The facts that take more rows than the room the page keeps for a fact, before it knows which one it is.
+TOO_LONG = """async () => { const {FACTS} = await import('./logic.js'); const at = document.querySelector('#fact-text');
+  at.textContent = ''; const kept = at.getBoundingClientRect().height; at.style.minHeight = '0';
+  return FACTS.filter((fact) => { at.textContent = fact.replace(/[\\[\\]]/g, '');
+    return at.getBoundingClientRect().height > kept + 0.5; }); }"""
 
 
 @pytest.mark.parametrize(
     "context_options",
-    [{"viewport": {"width": width, "height": 800}} for width in (320, 360, 700, 1440)],
-    ids=["320 px", "360 px", "700 px", "1440 px"],
+    [{"viewport": {"width": width, "height": 800}} for width in (320, 360, 660, 1440)],
+    ids=["320 px", "360 px", "660 px", "1440 px"],
 )
 def test_every_fact_fits_the_room_kept_for_it(context, site):
-    """A fact longer than its room would move the page as it is written: none is, down to a small phone."""
+    """A fact longer than its room would move the page as it is written: none is, down to a small phone.
+
+    The text is in the system's font, which differs from one device to the next: a wide one is the test.
+    """
     page = starting(context, site)
-    assert page.evaluate(ROWS) == []
+    page.add_style_tag(content=WIDE_FONT)
+    assert page.evaluate(TOO_LONG) == []
 
 
 @pytest.mark.parametrize("context_options", [LAPTOP], ids=["a laptop"])
