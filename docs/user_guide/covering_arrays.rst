@@ -76,10 +76,10 @@ three of them may fail in threes:
 
 .. code-block:: python
 
-   levels = {f"x{i}": ["a", "b", "c"] for i in range(1, 9)}
+   eight = {f"x{i}": ["a", "b", "c"] for i in range(1, 9)}
    for strength, higher in ((2, None), (2, [(["x1", "x2", "x3"], 3)]), (3, None)):
-       result = covering_array(levels, strength=strength, higher_strength=higher, random_state=0)
-       print(strength, higher is not None, len(result["design"]), result["lower_bound"])
+       mixed = covering_array(eight, strength=strength, higher_strength=higher, random_state=0)
+       print(strength, higher is not None, len(mixed["design"]), mixed["lower_bound"])
    # 2 False 14 9
    # 2 True 27 27
    # 3 False 49 27
