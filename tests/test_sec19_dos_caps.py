@@ -619,14 +619,27 @@ class TestDesignToolFactorCap:
             execute_tool_call(tool, {"factors": [{"name": "x", "low": 0, "high": 1}], **change})
 
     def test_a_full_factorial_of_many_levels_is_refused(self) -> None:
-        """Two factors of 200 levels make 40,000 runs, past the 2**15 of the cap, in two factors."""
+        """Two factors of 1,000 levels make a million runs in two factors: two million cells (#1819)."""
         from process_improve.experiments import Factor, generate_design
 
-        factors = [Factor(name=name, type="categorical", levels=[f"L{i}" for i in range(200)]) for name in "AB"]
-        with pytest.raises(ValueError, match="has 40,000 runs, more than the 32,768"):
-            generate_design(factors, design_type="full_factorial")
-        settings.max_factors_combinatorial = 16
-        assert generate_design(factors, design_type="full_factorial").n_runs == 40_000
+        def of(n_levels: int) -> list[Factor]:
+            return [Factor(name=x, type="categorical", levels=[f"L{i}" for i in range(n_levels)]) for x in "AB"]
+
+        with pytest.raises(ValueError, match=r"has 1,000,000 runs of 2 factors, more than the 1,000,000 cells"):
+            generate_design(of(1000), design_type="full_factorial")
+        settings.max_cells = 79_999
+        with pytest.raises(ValueError, match="has 40,000 runs of 2 factors"):
+            generate_design(of(200), design_type="full_factorial")
+        settings.max_cells = 80_000
+        assert generate_design(of(200), design_type="full_factorial").n_runs == 40_000
+
+    def test_a_textbook_full_factorial_past_two_to_the_cap_is_built(self) -> None:
+        """Montgomery's web page of 80,640 versions has more runs than 2**15, in 564,480 cells."""
+        from process_improve.experiments import Factor, generate_design
+
+        counts = [4, 8, 6, 5, 4, 3, 7]
+        factors = [Factor(name=f"X{i}", low=0, high=n - 1, levels=list(range(n))) for i, n in enumerate(counts)]
+        assert generate_design(factors, design_type="full_factorial", n_center_points=0).n_runs == 80_640
 
     def test_an_unknown_name_is_refused_with_a_short_message(self) -> None:
         """A long list of unknown names, or of factors, is cut to ten names and how many more (#1819)."""
