@@ -18,7 +18,7 @@ from patsy import PatsyError
 # Shared registration primitives consumed by the per-tool submodules. Declared
 # in __all__ so CodeQL does not flag them as unused globals (they are used from
 # sibling modules, not within this package __init__).
-__all__ = ["_EXPERIMENTS_TOOL_NAMES", "_TOOL_EXPECTED_EXCEPTIONS", "_register", "logger"]
+__all__ = ["MAX_DESIGN_FACTORS", "_EXPERIMENTS_TOOL_NAMES", "_TOOL_EXPECTED_EXCEPTIONS", "_register", "logger"]
 
 # Keep the logger name byte-identical to the pre-split ``experiments.tools``
 # module so log output and any name-based filtering are unaffected.
@@ -37,6 +37,11 @@ _TOOL_EXPECTED_EXCEPTIONS: tuple[type[BaseException], ...] = (
 )
 
 _EXPERIMENTS_TOOL_NAMES: list[str] = []
+
+#: Most factors a design tool takes. A design is runs x factors, so an unbounded list let one call build a
+#: matrix of hundreds of megabytes (#1819). Supersaturated designs and GO-SSDs have more factors than runs,
+#: and analyze_go_ssd takes at most 1,000 columns: a design of up to that many factors can be built and analysed.
+MAX_DESIGN_FACTORS = 1000
 
 
 def _register(name: str) -> None:

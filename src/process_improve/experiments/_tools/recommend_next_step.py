@@ -8,7 +8,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, MAX_DESIGN_FACTORS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
 Action = Literal[
@@ -34,6 +34,7 @@ class RecommendNextStepInput(BaseModel):
     factors: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_DESIGN_FACTORS,
         description=(
             "The study's factors, as for generate_design: continuous ({'name', 'low', 'high', 'units'}) or "
             "categorical at two levels ({'name', 'type': 'categorical', 'levels': [a, b]}). low and high set "

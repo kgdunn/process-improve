@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, MAX_DESIGN_FACTORS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
 
@@ -19,6 +19,7 @@ class GenerateDesignInput(BaseModel):
     factors: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_DESIGN_FACTORS,
         description=(
             "List of factor specifications (name, type, low/high or levels, units). Add 'hard_limits': true "
             "when low and high are limits of the process (a safety limit, an instrument's range): a CCD is then "

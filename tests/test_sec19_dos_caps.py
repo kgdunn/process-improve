@@ -569,3 +569,27 @@ class TestTermCapBeforeExpansion:
                 OptimizeResponsesInput.model_validate(spec)
         else:
             OptimizeResponsesInput.model_validate(spec)
+
+
+class TestDesignToolFactorCap:
+    """Every design tool refuses a factor list longer than MAX_DESIGN_FACTORS at its schema (#1819)."""
+
+    @pytest.mark.parametrize(
+        "tool",
+        [
+            "generate_design",
+            "write_run_sheet",
+            "read_run_sheet",
+            "recommend_strategy",
+            "recommend_next_step",
+            "suggest_next_runs",
+        ],
+    )
+    def test_a_factor_list_above_the_cap_is_refused(self, tool: str) -> None:
+        from process_improve.experiments._tools import MAX_DESIGN_FACTORS
+        from process_improve.tool_safety import ToolInputInvalidError
+        from process_improve.tool_spec import execute_tool_call
+
+        factors = [{"name": f"x{i}", "low": 0, "high": 1} for i in range(MAX_DESIGN_FACTORS + 1)]
+        with pytest.raises(ToolInputInvalidError, match=f"at most {MAX_DESIGN_FACTORS} items"):
+            execute_tool_call(tool, {"factors": factors})
