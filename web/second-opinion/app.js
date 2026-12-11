@@ -57,13 +57,19 @@ function watched() {
   return bottom > 0 && top < window.innerHeight;
 }
 
+/** Whether a pointer is down: the page is then not scrolled, so the button the press began on stays under it. */
+let pressed = false;
+document.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, () => { pressed = false; }, true);
+
 /**
  * Change what is on show, and keep the line that says what is happening on the screen through it. The table over
  * that line grows as calls are added, so the line would leave the screen with the reader still waiting for it. A
- * reader who has scrolled to another part of the page is left there.
+ * reader who has scrolled to another part of the page is left there, and so is one whose press is not yet over: a
+ * scroll would move the button out from under it, and the browser would send no click (#1686).
  */
 function following(change) {
-  const follows = watched();
+  const follows = watched() && !pressed;
   change();
   if (follows) $("status").scrollIntoView({ block: "nearest" });
 }
@@ -268,8 +274,8 @@ function drawRows() {
     drawn.set(row.id, { shows, record, nodes });
     return nodes;
   });
-  const kept = new Set(wanted);
-  for (const node of [...body.children]) if (!kept.has(node)) node.remove();
+  const keep = new Set(wanted);
+  for (const node of [...body.children]) if (!keep.has(node)) node.remove();
   wanted.forEach((node, place) => {
     if (body.children[place] !== node) body.insertBefore(node, body.children[place] ?? null);
   });

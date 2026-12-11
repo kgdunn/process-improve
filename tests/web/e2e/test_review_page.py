@@ -1615,10 +1615,11 @@ def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, d
 
 @pytest.mark.slow
 def test_a_press_on_a_row_s_button_opens_its_result_though_the_next_call_ends_during_it(page, desk, example) -> None:
-    """A row that has not changed keeps its elements when the table is drawn again (#1686).
+    """A row that has not changed keeps its elements when the table is drawn again, and stays where it is (#1686).
 
     The rows were made anew each time a call started or ended, so a press that began on a button ended on another
-    and the browser sent no click: on a phone, and in WebKit's run of the test above.
+    and the browser sent no click: on a phone, and in WebKit's run of the test above. With the status line on the
+    screen, the page also scrolled to keep it there, which moved the button out from under the press.
     """
     desk.model.script += asks(desk, example)
     choose(page, example["document"])
@@ -1626,12 +1627,17 @@ def test_a_press_on_a_row_s_button_opens_its_result_though_the_next_call_ends_du
     page.evaluate(GATE, "T3")
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T3][data-state=running]")
+    page.set_viewport_size({"width": 1280, "height": 1000})
+    page.evaluate("document.getElementById('status').scrollIntoView({ block: 'end' })")  # the reader watches it
     page.evaluate("document.querySelector('#steps tr[data-id=T1]').dataset.kept = 'yes'")
-    page.hover("#steps tr[data-id=T1] .steps__view")
+    button = page.locator("#steps tr[data-id=T1] .steps__view")
+    before = button.bounding_box()
+    page.mouse.move(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
     page.mouse.down()
     page.evaluate("window.__release()")
     page.wait_for_selector("#steps tr[data-id=T3][data-state=ok]")  # the table is drawn again under the press
     assert page.get_attribute("#steps tr[data-id=T1]", "data-kept") == "yes", "the row that did not change is kept"
+    assert button.bounding_box()["y"] == before["y"], "the page is not scrolled under the press"
     page.mouse.up()
     finished(page)
     opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
