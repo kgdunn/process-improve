@@ -2760,3 +2760,37 @@ def test_a_design_is_compared_with_one_the_library_makes_by_its_determinant_or_i
     errors = _relative_efficiency(entry, {**versus, "criterion": "se"})
     assert errors == pytest.approx(math.sqrt(12 / 10))  # 1/10 against 1/12, the same for every main effect
     assert _relative_efficiency(entry, {**versus, "criterion": "se", "gain": True}) == pytest.approx(9.5, abs=0.05)
+
+
+#: Piepel's (1982) region of three components, which has four extreme vertices.
+_PIEPEL_BOUNDS = {"x1": [0.1, 0.7], "x2": [0.1, 0.2], "x3": [0.1, 0.8]}
+
+
+def test_the_candidate_blends_of_a_mixture_region_are_read_by_kind_count_or_nearest_blend():
+    from process_improve.experiments.reference_catalogue import _mixture_candidates
+
+    found = _mixture_candidates(_PIEPEL_BOUNDS)
+    vertices = {tuple(round(v, 9) for v in blend) for blend in found["vertex"]}
+    assert vertices == {(0.1, 0.1, 0.8), (0.7, 0.1, 0.2), (0.1, 0.2, 0.7), (0.7, 0.2, 0.1)}
+    assert _mixture_candidates(_PIEPEL_BOUNDS, count=["vertex", "centroid"]) == 5
+    assert _mixture_candidates(_PIEPEL_BOUNDS, nearest=[0.69, 0.21, 0.1])["vertex"] == pytest.approx([0.7, 0.2, 0.1])
+    two = _mixture_candidates(_PIEPEL_BOUNDS, nearest=[[0.1, 0.1, 0.8], [0.7, 0.1, 0.2]])["vertex"]
+    assert np.allclose(two, [[0.1, 0.1, 0.8], [0.7, 0.1, 0.2]]), "one nearest blend for each printed one"
+
+
+def test_a_region_whose_components_add_up_to_less_than_1_is_read_in_the_source_s_proportions():
+    """Another component is held at 0.5, so x1 and x2 add up to 0.5: the region's ends are (0.1, 0.4) and (0.4, 0.1)."""
+    from process_improve.experiments.reference_catalogue import _mixture_candidates
+
+    found = _mixture_candidates({"x1": [0.1, 0.4], "x2": [0.1, 0.4]}, total=0.5)["vertex"]
+    assert sorted(map(tuple, np.round(found, 9))) == [(0.1, 0.4), (0.4, 0.1)]
+
+
+def test_a_count_of_the_candidate_blends_and_a_pseudocomponent_blend_are_library_values():
+    entry = {"name": "region", "factors": [], "responses": [], "runs": None}
+    count = {"kind": "library_value", "function": "mixture_candidates", "kwargs": {"bounds": _PIEPEL_BOUNDS}}
+    printed = {"what": "n_vertices", "value": "four", "where": {}}
+    assert reference_catalogue._reproduce(entry, printed, {**count, "key": "vertex.len", "printed": "4"}, FITS)[1]
+    blend = {"kind": "library_value", "function": "from_pseudocomponents", "args": [[1, 0, 0], [0.2, 0.2, 0.3]]}
+    printed = {"what": "design point", "value": ["0.5", "0.2", "0.3"], "where": {}}
+    assert reference_catalogue._reproduce(entry, printed, blend, FITS)[1], "L + (1 - sum of L) z, at z = (1, 0, 0)"

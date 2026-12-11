@@ -83,6 +83,7 @@ from process_improve.experiments.design_measures import (
     run_counts,
 )
 from process_improve.experiments.designs import generate_design
+from process_improve.experiments.designs_mixture_constrained import mixture_candidates, mixture_inequalities
 from process_improve.experiments.designs_mixture_process import mixture_process_model, process_terms
 from process_improve.experiments.designs_omars_ilp import generate_omars
 from process_improve.experiments.designs_response_surface import (
@@ -95,7 +96,7 @@ from process_improve.experiments.designs_response_surface import (
 )
 from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
-from process_improve.experiments.factor import Factor
+from process_improve.experiments.factor import Factor, FactorType
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
@@ -106,7 +107,7 @@ from process_improve.experiments.omars_trade_off import get_omars_trade_off_tabl
 from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses, restriction_basis
 from process_improve.experiments.projections import evaluate_projections
-from process_improve.experiments.pseudocomponents import u_simplex_check
+from process_improve.experiments.pseudocomponents import from_pseudocomponents, u_simplex_check
 from process_improve.experiments.random_effects import expected_mean_squares
 from process_improve.experiments.random_effects import fixed_columns as _fixed_columns
 from process_improve.experiments.run_order import run_order_trends
@@ -2436,7 +2437,43 @@ def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> lis
     return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
 
 
+def _mixture_candidates(
+    bounds: dict[str, list[float]],
+    nearest: list | None = None,
+    count: list[str] | None = None,
+    total: float = 1.0,
+) -> dict[str, list] | int:
+    """Return the library's candidate blends, by kind, of the region that limits on the components leave.
+
+    ``bounds`` maps each component to its ``[low, high]``, and the components add up to ``total``, which is less
+    than 1 when the source holds another component fixed. The kinds are those of
+    :func:`~process_improve.experiments.designs_mixture_constrained.mixture_candidates`: ``"vertex"``,
+    ``"edge_midpoint"``, ``"face_centroid"``, ``"centroid"`` and the others. ``count`` names kinds and returns how
+    many blends they hold together. With ``nearest``, a printed blend or a list of them, each kind holds only its
+    blend nearest to each: a printed vertex is compared with the library's nearest vertex, which differs from it
+    when the library has no such vertex.
+    """
+    factors = [
+        Factor(name=name, type=FactorType.mixture, low=low / total, high=high / total)
+        for name, (low, high) in bounds.items()
+    ]
+    found = mixture_candidates(*mixture_inequalities(factors, None))
+    if count is not None:
+        return sum(len(found[kind]) for kind in count)
+    if nearest is None:
+        return {kind: (blends * total).tolist() for kind, blends in found.items()}
+    wanted = np.atleast_2d(np.asarray(nearest, dtype=float))
+    picked = {
+        kind: np.array([blends[np.abs(blends * total - one).sum(axis=1).argmin()] for one in wanted]) * total
+        for kind, blends in found.items()
+        if len(blends)
+    }
+    return {kind: (rows if np.ndim(nearest) == 2 else rows[0]).tolist() for kind, rows in picked.items()}
+
+
 _LIBRARY: dict[str, Callable[..., Any]] = {
+    "from_pseudocomponents": lambda *args, **kwargs: np.asarray(from_pseudocomponents(*args, **kwargs)).tolist(),
+    "mixture_candidates": _mixture_candidates,
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
     "all_bias_levels": all_bias_levels,

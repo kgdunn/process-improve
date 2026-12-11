@@ -75587,18 +75587,23 @@
        "kind": "library_value",
        "function": "u_simplex_check",
        "args": [
-        [
-         0.5,
-         0.45,
-         0.4
-        ]
+        [0.5, 0.45, 0.4]
        ],
        "key": "inside",
        "printed": "1"
       },
       {
-       "manual": "the library's mixture_candidates finds the three vertices of (17.3.1), (0.50, 0.45, 0.05), (0.50, 0.10, 0.40) and (0.15, 0.45, 0.40) (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0, 0.5],
+         "x2": [0, 0.45],
+         "x3": [0, 0.4]
+        }
+       },
+       "key": "vertex.len",
+       "printed": "3"
       }
      ]
     },
@@ -75728,18 +75733,14 @@
        "kind": "library_value",
        "function": "u_simplex_check",
        "args": [
-        [
-         0.55,
-         0.5,
-         0.52
-        ]
+        [0.55, 0.5, 0.52]
        ],
        "key": "inside",
        "printed": "0"
       },
       {
-       "manual": "the U-simplex vertices of (17.3.1) each have one negative proportion; the library's mixture_candidates finds the six vertices of the part inside the simplex, a hexagon (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-       "cause": "check_gap"
+       "manual": "the U-simplex vertices of (17.3.1) each have one negative proportion; the library's mixture_candidates finds the six vertices of the part inside the simplex, a hexagon (verified); the caption says this in words and prints no count to compare",
+       "cause": "not_a_result"
       }
      ]
     }
@@ -402413,8 +402414,17 @@
       "quote": "S1, consisting of (1, 0, 0, 0) plus permutations. (4 points)"
      },
      "check": {
-      "manual": "C(4, 1); the library's simplex centroid for four components has these 4, 6, 4 and 1 blends (verified; entry box-draper-16-simplex-centroid-4); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 1],
+        "x2": [0, 1],
+        "x3": [0, 1],
+        "x4": [0, 1]
+       }
+      },
+      "key": "vertex.len"
      }
     },
     {
@@ -402427,8 +402437,17 @@
       "quote": "S2, consisting of (1/2, 1/2, 0, 0) plus permutations. (6 points)"
      },
      "check": {
-      "manual": "C(4, 2); the library's simplex centroid for four components has these 4, 6, 4 and 1 blends (verified; entry box-draper-16-simplex-centroid-4); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 1],
+        "x2": [0, 1],
+        "x3": [0, 1],
+        "x4": [0, 1]
+       }
+      },
+      "key": "edge_midpoint.len"
      }
     },
     {
@@ -402441,8 +402460,17 @@
       "quote": "S3, consisting of (1/3, 1/3, 1/3, 0) plus permutations. (4 points)"
      },
      "check": {
-      "manual": "C(4, 3); the library's simplex centroid for four components has these 4, 6, 4 and 1 blends (verified; entry box-draper-16-simplex-centroid-4); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 1],
+        "x2": [0, 1],
+        "x3": [0, 1],
+        "x4": [0, 1]
+       }
+      },
+      "key": "face_centroid.len"
      }
     },
     {
@@ -402455,8 +402483,17 @@
       "quote": "S4, consisting of (1/4, 1/4, 1/4, 0) plus permutations. (1 point)"
      },
      "check": {
-      "manual": "C(4, 4); the printed point (1/4, 1/4, 1/4, 0) is a misprint for (1/4, 1/4, 1/4, 1/4); the library's simplex centroid for four components has these 4, 6, 4 and 1 blends (verified; entry box-draper-16-simplex-centroid-4); no check kind makes a mixture design: the catalogue's design specifications build factors coded -1 to +1",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 1],
+        "x2": [0, 1],
+        "x3": [0, 1],
+        "x4": [0, 1]
+       }
+      },
+      "key": "centroid.len"
      }
     },
     {
@@ -404194,8 +404231,18 @@
        "printed": "8"
       },
       {
-       "manual": "the library's extreme_vertices, through mixture_candidates, finds the same eight vertices from the bounds (17.4.2) (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-       "cause": "check_gap"
+       "kind": "library_value",
+       "function": "mixture_candidates",
+       "kwargs": {
+        "bounds": {
+         "x1": [0.4, 0.6],
+         "x2": [0.1, 0.5],
+         "x3": [0.1, 0.5],
+         "x4": [0.03, 0.08]
+        }
+       },
+       "key": "vertex.len",
+       "printed": "8"
       }
      ]
     },
@@ -404209,8 +404256,18 @@
       "quote": "McLean and Anderson added seven additional design point locations"
      },
      "check": {
-      "manual": "the six face centroids and the overall centroid of Table 17.3; the library's mixture_candidates gives the same six face_centroid blends and the same centroid (verified), but its extreme vertices design uses edge midpoints instead and makes no design of the vertices with the face centroids; no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.4, 0.6],
+        "x2": [0.1, 0.5],
+        "x3": [0.1, 0.5],
+        "x4": [0.03, 0.08]
+       },
+       "count": ["face_centroid", "centroid"]
+      },
+      "printed": "7"
      }
     },
     {
@@ -404223,8 +404280,17 @@
       "quote": "The one-dimensional faces are the 12 edges of the polyhedron."
      },
      "check": {
-      "manual": "the library's mixture_candidates finds 12 edges (12 edge midpoints, verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.4, 0.6],
+        "x2": [0.1, 0.5],
+        "x3": [0.1, 0.5],
+        "x4": [0.03, 0.08]
+       }
+      },
+      "key": "edge_midpoint.len"
      }
     },
     {
@@ -406201,8 +406267,18 @@
       "quote": "all 15 of these derived points plus the six vertices, in a 21-point design"
      },
      "check": {
-      "manual": "the library's mixture_candidates finds six vertices for these bounds (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       }
+      },
+      "key": "vertex.len",
+      "printed": "6"
      }
     },
     {
@@ -406215,8 +406291,18 @@
       "quote": "Find the centroids of all the nine edges, of all five faces"
      },
      "check": {
-      "manual": "the library's mixture_candidates finds nine edge midpoints (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       }
+      },
+      "key": "edge_midpoint.len",
+      "printed": "9"
      }
     },
     {
@@ -406229,8 +406315,18 @@
       "quote": "Find the centroids of all the nine edges, of all five faces"
      },
      "check": {
-      "manual": "the library's mixture_candidates finds five face centroids (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       }
+      },
+      "key": "face_centroid.len",
+      "printed": "5"
      }
     },
     {
@@ -406276,8 +406372,18 @@
       "quote": "The six extreme vertices are (0.24, 0.25, 0.25, 0.26), (0.24, 0.25, 0.26, 0.25)"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.24, 0.25, 0.25, 0.26]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406295,8 +406401,18 @@
       "quote": "The six extreme vertices are (0.24, 0.25, 0.25, 0.26), (0.24, 0.25, 0.26, 0.25)"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.24, 0.25, 0.26, 0.25]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406314,8 +406430,18 @@
       "quote": "(0.24, 0.26, 0.25, 0.25), (0, 0.50, 0.25, 0.25), (0, 0.25, 0.50, 0.25)"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.24, 0.26, 0.25, 0.25]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406333,8 +406459,18 @@
       "quote": "(0.24, 0.26, 0.25, 0.25), (0, 0.50, 0.25, 0.25), (0, 0.25, 0.50, 0.25)"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.5, 0.25, 0.25]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406352,8 +406488,18 @@
       "quote": "(0.24, 0.26, 0.25, 0.25), (0, 0.50, 0.25, 0.25), (0, 0.25, 0.50, 0.25)"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.25, 0.5, 0.25]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406371,8 +406517,18 @@
       "quote": "(0, 0.25, 0.50, 0.25), (0, 0.25, 0.25, 0.50). The first, second, and third"
      },
      "check": {
-      "manual": "a vertex of the region; the library's mixture_candidates finds it among the six (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.25, 0.25, 0.5]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406390,8 +406546,18 @@
       "quote": "the first three points move and coalesce into the single point (0.25, 0.25, 0.25, 0.25)"
      },
      "check": {
-      "manual": "a vertex; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.25, 0.25, 0.25, 0.25]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406409,8 +406575,18 @@
       "quote": "six averages of pairs, giving (0, 0.375, 0.375, 0.250)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.375, 0.375, 0.25]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406428,8 +406604,18 @@
       "quote": "six averages of pairs, giving (0, 0.375, 0.375, 0.250), (0, 0.375, 0.250, 0.375)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.375, 0.25, 0.375]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406447,8 +406633,18 @@
       "quote": "(0, 0.250, 0.375, 0.375), (0.125, 0.375, 0.250, 0.250)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.25, 0.375, 0.375]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406466,8 +406662,18 @@
       "quote": "(0, 0.250, 0.375, 0.375), (0.125, 0.375, 0.250, 0.250)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.125, 0.375, 0.25, 0.25]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406485,8 +406691,18 @@
       "quote": "(0.125, 0.250, 0.375, 0.250), (0.125, 0.250, 0.250, 0.375)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.125, 0.25, 0.375, 0.25]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406504,8 +406720,18 @@
       "quote": "(0.125, 0.250, 0.375, 0.250), (0.125, 0.250, 0.250, 0.375)"
      },
      "check": {
-      "manual": "an edge midpoint; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.125, 0.25, 0.25, 0.375]
+      },
+      "key": "edge_midpoint"
      }
     },
     {
@@ -406523,8 +406749,18 @@
       "quote": "four averages of triples, giving (0, 0.333, 0.333, 0.333)"
      },
      "check": {
-      "manual": "a face centroid (1/12 = 0.0833, 1/3 = 0.3333); a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0, 0.333, 0.333, 0.333]
+      },
+      "key": "face_centroid"
      }
     },
     {
@@ -406542,8 +406778,18 @@
       "quote": "(0.083, 0.333, 0.333, 0.250), (0.083, 0.333, 0.250, 0.333)"
      },
      "check": {
-      "manual": "a face centroid (1/12 = 0.0833, 1/3 = 0.3333); a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.083, 0.333, 0.333, 0.25]
+      },
+      "key": "face_centroid"
      }
     },
     {
@@ -406561,8 +406807,18 @@
       "quote": "(0.083, 0.333, 0.333, 0.250), (0.083, 0.333, 0.250, 0.333)"
      },
      "check": {
-      "manual": "a face centroid (1/12 = 0.0833, 1/3 = 0.3333); a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.083, 0.333, 0.25, 0.333]
+      },
+      "key": "face_centroid"
      }
     },
     {
@@ -406580,8 +406836,18 @@
       "quote": "(0.083, 0.250, 0.333, 0.333); and one average of the four vertices"
      },
      "check": {
-      "manual": "a face centroid (1/12 = 0.0833, 1/3 = 0.3333); a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.083, 0.25, 0.333, 0.333]
+      },
+      "key": "face_centroid"
      }
     },
     {
@@ -406599,8 +406865,18 @@
       "quote": "one average of the four vertices at (0.0625, 0.3125, 0.3125, 0.3125)"
      },
      "check": {
-      "manual": "the overall centroid; a point of the region re-specified with x1 <= 0.25; the library's mixture_candidates gives it for that region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.0625, 0.3125, 0.3125, 0.3125]
+      },
+      "key": "centroid"
      }
     },
     {
@@ -406613,8 +406889,17 @@
       "quote": "This gives 15 design points in all, in the modified restricted region."
      },
      "check": {
-      "manual": "4 vertices, 6 edge midpoints, 4 face centroids and the centroid; the library's mixture_candidates gives 4, 6, 4 and 1 such points (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.25],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "count": ["vertex", "edge_midpoint", "face_centroid", "centroid"]
+      }
      }
     },
     {
@@ -406632,8 +406917,18 @@
       "quote": "substitute the average (0.24, 0.253, 0.253, 0.253) of the three close points"
      },
      "check": {
-      "manual": "(0.24, 0.25333, 0.25333, 0.25333), the library's face centroid of the face x1 = 0.24 of the original region (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0, 0.24],
+        "x2": [0.25, 0.75],
+        "x3": [0.25, 0.75],
+        "x4": [0.25, 0.75]
+       },
+       "nearest": [0.24, 0.253, 0.253, 0.253]
+      },
+      "key": "face_centroid"
      }
     }
    ],
@@ -406706,8 +407001,17 @@
       "quote": "(a) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6)."
      },
      "check": {
-      "manual": "the library's mixture_candidates for these bounds gives it (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.2, 1],
+        "x2": [0.2, 1],
+        "x3": [0.3, 1]
+       },
+       "nearest": [0.5, 0.2, 0.3]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406724,8 +407028,17 @@
       "quote": "(a) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6)."
      },
      "check": {
-      "manual": "the library's mixture_candidates for these bounds gives it (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.2, 1],
+        "x2": [0.2, 1],
+        "x3": [0.3, 1]
+       },
+       "nearest": [0.2, 0.5, 0.3]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406742,8 +407055,17 @@
       "quote": "(a) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6)."
      },
      "check": {
-      "manual": "the library's mixture_candidates for these bounds gives it (verified); no check kind builds a constrained mixture region or calls the library's mixture_candidates",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.2, 1],
+        "x2": [0.2, 1],
+        "x3": [0.3, 1]
+       },
+       "nearest": [0.2, 0.2, 0.6]
+      },
+      "key": "vertex"
      }
     },
     {
@@ -406802,8 +407124,12 @@
       "quote": "(c) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6); (0.35, 0.35, 0.30)"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [1, 0, 0],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406820,8 +407146,12 @@
       "quote": "(c) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6); (0.35, 0.35, 0.30)"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0, 1, 0],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406838,8 +407168,12 @@
       "quote": "(c) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6); (0.35, 0.35, 0.30)"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0, 0, 1],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406856,8 +407190,12 @@
       "quote": "(c) (0.5, 0.2, 0.3), (0.2, 0.5, 0.3), (0.2, 0.2, 0.6); (0.35, 0.35, 0.30)"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0.5, 0.5, 0],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406874,8 +407212,12 @@
       "quote": "(0.35, 0.20, 0.45), (0.20, 0.35, 0.45). If a centroid were added"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0.5, 0, 0.5],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406892,8 +407234,12 @@
       "quote": "(0.35, 0.20, 0.45), (0.20, 0.35, 0.45). If a centroid were added"
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified); no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0, 0.5, 0.5],
+       [0.2, 0.2, 0.3]
+      ]
      }
     },
     {
@@ -406910,8 +407256,12 @@
       "quote": "If a centroid were added, it would be at (0.30, 0.30, 0.40)."
      },
      "check": {
-      "manual": "the library's from_pseudocomponents with lower bounds (0.2, 0.2, 0.3) (verified), and the centroid of the library's mixture_candidates for these bounds; no check kind maps pseudocomponents back to the original components",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "from_pseudocomponents",
+      "args": [
+       [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+       [0.2, 0.2, 0.3]
+      ]
      }
     }
    ]
@@ -420846,8 +421196,26 @@
       "quote": "“vertex 3” ... is the average of true vertices (0.10, 0.40, 0, 0.40) and (0.20, 0.40, 0, 0.30)"
      },
      "check": {
-      "manual": "two true vertices of the restricted region whose average is the run; no check kind builds the extreme vertices of a constrained mixture region (the library's extreme_vertices lists all ten once the four components are rescaled to sum to 1, and these pairs average to runs 3 to 6)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [
+        [0.1, 0.4, 0.0, 0.4],
+        [0.2, 0.4, 0.0, 0.3]
+       ]
+      },
+      "key": "vertex",
+      "printed": [
+       ["0.10", "0.40", "0.00", "0.40"],
+       ["0.20", "0.40", "0.00", "0.30"]
+      ]
      }
     },
     {
@@ -420860,8 +421228,26 @@
       "quote": "“vertex 4” ... is the average of true vertices (0.10, 0.40, 0.08, 0.32) and (0.12, 0.40, 0.08, 0.30)"
      },
      "check": {
-      "manual": "two true vertices of the restricted region whose average is the run; no check kind builds the extreme vertices of a constrained mixture region (the library's extreme_vertices lists all ten once the four components are rescaled to sum to 1, and these pairs average to runs 3 to 6)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [
+        [0.1, 0.4, 0.08, 0.32],
+        [0.12, 0.4, 0.08, 0.3]
+       ]
+      },
+      "key": "vertex",
+      "printed": [
+       ["0.10", "0.40", "0.08", "0.32"],
+       ["0.12", "0.40", "0.08", "0.30"]
+      ]
      }
     },
     {
@@ -420874,8 +421260,26 @@
       "quote": "“vertex 5” ... is the average of true vertices (0.40, 0.10, 0, 0.40) and (0.40, 0.20, 0, 0.30)"
      },
      "check": {
-      "manual": "two true vertices of the restricted region whose average is the run; no check kind builds the extreme vertices of a constrained mixture region (the library's extreme_vertices lists all ten once the four components are rescaled to sum to 1, and these pairs average to runs 3 to 6)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [
+        [0.4, 0.1, 0.0, 0.4],
+        [0.4, 0.2, 0.0, 0.3]
+       ]
+      },
+      "key": "vertex",
+      "printed": [
+       ["0.40", "0.10", "0.00", "0.40"],
+       ["0.40", "0.20", "0.00", "0.30"]
+      ]
      }
     },
     {
@@ -420888,8 +421292,26 @@
       "quote": "“vertex 6” ... is the average of true vertices (0.40, 0.10, 0.08, 0.32) and (0.40, 0.12, 0.08, 0.30)"
      },
      "check": {
-      "manual": "two true vertices of the restricted region whose average is the run; no check kind builds the extreme vertices of a constrained mixture region (the library's extreme_vertices lists all ten once the four components are rescaled to sum to 1, and these pairs average to runs 3 to 6)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [
+        [0.4, 0.1, 0.08, 0.32],
+        [0.4, 0.12, 0.08, 0.3]
+       ]
+      },
+      "key": "vertex",
+      "printed": [
+       ["0.40", "0.10", "0.08", "0.32"],
+       ["0.40", "0.12", "0.08", "0.30"]
+      ]
      }
     },
     {
@@ -425990,8 +426412,20 @@
       "quote": "corner points (0.40, 0.12, 0.08, 0.30), near design point 6 in Table 19.1"
      },
      "check": {
-      "manual": "an end of the region's edge on x3 = 0.08 and x4 = 0.30, a true vertex; no check kind builds the vertices of a constrained mixture region (the library's extreme_vertices lists it among ten once the components are rescaled to sum to 1)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [0.4, 0.12, 0.08, 0.3]
+      },
+      "key": "vertex",
+      "printed": ["0.40", "0.12", "0.08", "0.30"]
      }
     },
     {
@@ -426004,8 +426438,20 @@
       "quote": "corner points (0.12, 0.40, 0.08, 0.30), near design point 4 in Table 19.1"
      },
      "check": {
-      "manual": "an end of the region's edge on x3 = 0.08 and x4 = 0.30, a true vertex; no check kind builds the vertices of a constrained mixture region (the library's extreme_vertices lists it among ten once the components are rescaled to sum to 1)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9,
+       "nearest": [0.12, 0.4, 0.08, 0.3]
+      },
+      "key": "vertex",
+      "printed": ["0.12", "0.40", "0.08", "0.30"]
      }
     },
     {
@@ -427184,8 +427630,19 @@
       "quote": "we can calculate the predicted response values at all ten true vertices"
      },
      "check": {
-      "manual": "a count in words of the region's true vertices; no check kind builds the vertices of a constrained mixture region (the library's extreme_vertices lists ten once the components are rescaled to sum to 1)",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_candidates",
+      "kwargs": {
+       "bounds": {
+        "x1": [0.1, 0.4],
+        "x2": [0.1, 0.4],
+        "x3": [0, 0.08],
+        "x4": [0.3, 0.7]
+       },
+       "total": 0.9
+      },
+      "key": "vertex.len",
+      "printed": "10"
      }
     },
     {
