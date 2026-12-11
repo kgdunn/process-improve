@@ -1375,7 +1375,7 @@ def analyze_experiment(  # noqa: PLR0913
         ``effects_coding``. An effect is the change in response from the lowest to the
         highest value of its model column: twice the coefficient for a main effect or
         interaction, the coefficient itself for a square such as ``I(A**2)``. With residual
-        degrees of freedom or a ``sigma``, the effects have ``effect_std_errors``, and
+        degrees of freedom, a ``sigma`` or an ``error``, the effects have ``effect_std_errors``, and
         ``effect_limits``: the individual and Bonferroni limits at ``significance_level`` for a chart
         of effects, and the degrees of freedom they use. A model with
         an ``I()`` term that is not a product of whole powers of the factors has no coded
@@ -1422,10 +1422,11 @@ def analyze_experiment(  # noqa: PLR0913
         coefficients together at ``1 - significance_level``, :math:`S_R (1 + p F / (n - p))`
         with :math:`S_R` the ``residual_sum_of_squares`` (Box, Hunter and Hunter, eq. 14.45);
         with a ``sigma``, :math:`S_R` plus sigma squared times the upper chi-square point on
-        :math:`p` degrees of freedom. It gives ``unscaled_covariance`` too, :math:`(X'X)^{-1}` itself
-        as rows of numbers in the order of the coefficients: with ``model_summary`` it is what
-        :func:`~process_improve.experiments.feasible_region` works the scatter of a new run from,
-        so that function takes the result as it is.
+        :math:`p` degrees of freedom; with an ``error``, :math:`S_R + p s^2 F`, its variance
+        :math:`s^2` with ``F`` on its degrees of freedom. It gives ``unscaled_covariance`` too,
+        :math:`(X'X)^{-1}` itself as rows of numbers in the order of the coefficients: with
+        ``model_summary`` it is what :func:`~process_improve.experiments.feasible_region` works the
+        scatter of a new run from, so that function takes the result as it is.
 
         ``"residual_diagnostics"`` tests the residuals for normality (Shapiro-Wilk),
         independence (Durbin-Watson) and constant variance (Breusch-Pagan), and gives each
@@ -1601,17 +1602,20 @@ def analyze_experiment(  # noqa: PLR0913
         intervals read the normal distribution, not the t, since sigma is not estimated from
         the runs: each ``t_value`` is a z value. A saturated design gets standard errors this
         way too. The ANOVA, the lack-of-fit test, Lenth's method and a mixture model's
-        ``"significance"`` and ``"effects"`` keep the residual. Give sigma in the units of the
+        ``"significance"`` keep the residual. Give sigma in the units of the
         response as it is fitted, after ``transform``. None (the default) uses the residual.
     error : "pure_error", tuple of (float, int), or None
         An error variance estimated from runs other than the residual's, with its degrees of
         freedom: ``(variance, df)`` from earlier runs or another fit (the residual mean square of
         a larger model, say), or ``"pure_error"``, the mean square of the replicated runs, within
-        each block when the model has the blocks. The analyses that ``sigma`` changes then use it
-        instead of the residual, and their tests and intervals read the t distribution on its
-        degrees of freedom; a saturated design gets standard errors this way too. Give the variance
-        in the units of the response as it is fitted, after ``transform``. Not with ``sigma``, and
-        ``"pure_error"`` not with ``weights``. None (the default) uses the residual.
+        each block when the model has the blocks. Runs are replicates when they share the settings
+        of the model's factors, as in the lack-of-fit test: runs that differ only in a factor left
+        out of the model count as replicates, and the factor's effect then inflates the error. The
+        analyses that ``sigma`` changes then use it instead of the residual, and their tests and
+        intervals read the t distribution on its degrees of freedom; a saturated design gets
+        standard errors this way too. Give the variance in the units of the response as it is
+        fitted, after ``transform``. Not with ``sigma``, and ``"pure_error"`` not with ``weights``.
+        None (the default) uses the residual.
     criterion : {"aicc", "aic", "bic", "p_value"}
         For ``"model_selection"``: what the search goes by. An information criterion
         (``"aicc"``, the default) keeps the model that scores lowest. ``"p_value"`` enters and

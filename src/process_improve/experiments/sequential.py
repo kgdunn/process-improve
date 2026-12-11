@@ -654,14 +654,15 @@ def _error_variance(scatter: Mapping[str, Any]) -> tuple[float, float]:
     """
     if "prior_sigma" in scatter:
         variance, df = float(scatter["prior_sigma"]) ** 2, math.inf
-    elif "error_variance" in scatter:
+    elif "error_variance" in scatter and float(scatter.get("error_df", 0)) > 0:
         variance, df = float(scatter["error_variance"]), float(scatter["error_df"])
     elif "mse_residual" in scatter and float(scatter.get("df_residual", 0)) > 0:
         variance, df = float(scatter["mse_residual"]), float(scatter["df_residual"])
     else:
         raise ValueError(
-            "The model has no estimate of the error: it needs mse_residual with df_residual above 0, or a "
-            "prior_sigma (analyze_experiment's sigma) for a saturated fit."
+            "The model has no estimate of the error: it needs mse_residual with df_residual above 0, an "
+            "error_variance with error_df above 0 (analyze_experiment's error), or a prior_sigma "
+            "(analyze_experiment's sigma)."
         )
     if not (math.isfinite(variance) and variance > 0):
         raise ValueError(f"The model's error variance is {variance}; the cone needs a finite one above 0.")

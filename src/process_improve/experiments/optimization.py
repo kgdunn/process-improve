@@ -3938,7 +3938,8 @@ def feasible_region(
     row of the model matrix and ``C`` the unscaled covariance. The probability for
     one response is the fraction of that distribution inside its window. A model with a
     ``"prior_sigma"`` takes ``prior_sigma ** 2`` for the mean square and the normal
-    distribution for the t, since its error is not estimated from these runs. Without a
+    distribution for the t, since its error is not estimated from these runs; one with an
+    ``"error_variance"`` takes it, and the t on its ``"error_df"``. Without a
     *residual_correlation* the responses' errors are taken as independent, so the
     probability of meeting every window is the product over the responses. Responses
     measured on the same run are often correlated, and the product is then a guide:

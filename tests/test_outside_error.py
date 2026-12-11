@@ -17,6 +17,7 @@ import pytest
 from scipy import stats
 
 from process_improve.experiments import analyze_experiment, feasible_region, steepest_ascent_cone
+from process_improve.experiments.visualization import visualize_doe
 
 pytestmark = pytest.mark.dataset
 
@@ -163,6 +164,28 @@ class TestWhatReadsIt:
         points = pd.DataFrame({"x1": np.linspace(-1, 1, 5), "x2": 0.0})
         region, expected = (feasible_region([m], {"y": (9, 13)}, points) for m in (given, written))
         np.testing.assert_allclose(region["probability"], expected["probability"])
+
+    def test_the_pareto_chart_s_limits_read_the_error_s_degrees_of_freedom(self) -> None:
+        """Exercise 5.22's saturated fraction has no residual: its limits are t on the 4 df of the centre runs."""
+        runs = _runs("box-draper-5-exercise-5-22")
+        result = analyze_experiment(
+            runs, response_column="y", model="x1 + x2 + x3 + x4 + x5", analysis_type="effects", error=(95.30, 4)
+        )
+        limits = visualize_doe(plot_type="pareto", analysis_results=result)["data"]["metadata"]["limits"]
+        assert limits["df_residual"] == 4
+        assert limits["individual"] == pytest.approx(result["effect_limits"]["individual_critical"])
+        assert limits["individual"] == pytest.approx(stats.t.ppf(0.975, 4))
+
+    def test_the_cone_refuses_an_error_variance_without_its_degrees_of_freedom(
+        self, tomato: tuple[pd.DataFrame, float]
+    ) -> None:
+        runs, pure = tomato
+        given = analyze_experiment(
+            runs, response_column="y", model="x1 + x2", analysis_type="coefficients", error=(pure, 33)
+        )
+        summary = {k: v for k, v in given["model_summary"].items() if k not in ("error_df", "df_residual")}
+        with pytest.raises(ValueError, match="error_df above 0"):
+            steepest_ascent_cone({**given, "model_summary": summary}, directions=[{"x1": 1.0, "x2": 0.5}])
 
 
 class TestRefused:

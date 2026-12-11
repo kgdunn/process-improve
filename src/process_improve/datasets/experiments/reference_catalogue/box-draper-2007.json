@@ -155177,7 +155177,10 @@
       "model": "1",
       "term": "Intercept",
       "response": "y",
-      "error_estimate": [0.00713671, 17]
+      "error_estimate": [
+       0.00713671,
+       17
+      ]
      }
     },
     {
@@ -155225,7 +155228,10 @@
       "model": "x1 + x2 + x3",
       "term": "Intercept",
       "response": "y",
-      "error_estimate": [0.00713671, 17]
+      "error_estimate": [
+       0.00713671,
+       17
+      ]
      }
     },
     {
@@ -159604,7 +159610,10 @@
       "model": "1",
       "term": "Intercept",
       "response": "Y",
-      "error_estimate": [73922.4, 17]
+      "error_estimate": [
+       73922.4,
+       17
+      ]
      }
     },
     {
@@ -159653,7 +159662,10 @@
       "model": "x1 + x2 + x3",
       "term": "Intercept",
       "response": "Y",
-      "error_estimate": [73922.4, 17]
+      "error_estimate": [
+       73922.4,
+       17
+      ]
      }
     },
     {
@@ -241052,10 +241064,16 @@
       "model": "(x1 + x2) ** 2 + I(x1 ** 2) + I(x2 ** 2)",
       "summary": {
        "statistic": "each",
-       "of": ["rep1", "rep2"]
+       "of": [
+        "rep1",
+        "rep2"
+       ]
       },
       "term": "x1",
-      "error_estimate": [1.462135, 33]
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241073,10 +241091,16 @@
       "model": "(x1 + x2) ** 2 + I(x1 ** 2) + I(x2 ** 2)",
       "summary": {
        "statistic": "each",
-       "of": ["rep1", "rep2"]
+       "of": [
+        "rep1",
+        "rep2"
+       ]
       },
       "term": "x2",
-      "error_estimate": [1.462135, 33]
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241094,10 +241118,16 @@
       "model": "(x1 + x2) ** 2 + I(x1 ** 2) + I(x2 ** 2)",
       "summary": {
        "statistic": "each",
-       "of": ["rep1", "rep2"]
+       "of": [
+        "rep1",
+        "rep2"
+       ]
       },
       "term": "x1²",
-      "error_estimate": [1.462135, 33]
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241115,10 +241145,16 @@
       "model": "(x1 + x2) ** 2 + I(x1 ** 2) + I(x2 ** 2)",
       "summary": {
        "statistic": "each",
-       "of": ["rep1", "rep2"]
+       "of": [
+        "rep1",
+        "rep2"
+       ]
       },
       "term": "x2²",
-      "error_estimate": [1.462135, 33]
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241136,10 +241172,16 @@
       "model": "(x1 + x2) ** 2 + I(x1 ** 2) + I(x2 ** 2)",
       "summary": {
        "statistic": "each",
-       "of": ["rep1", "rep2"]
+       "of": [
+        "rep1",
+        "rep2"
+       ]
       },
       "term": "x1·x2",
-      "error_estimate": [1.462135, 33]
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -269259,7 +269301,26 @@
       "term": "Intercept",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269317,7 +269378,26 @@
       "term": "x1",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269373,7 +269453,26 @@
       "term": "x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269429,7 +269528,26 @@
       "term": "x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error",
       "disagreement": "With σ² the pure-error mean square 7.043, as the original reference takes it, the standard error is 0.846, not 0.9; the other standard errors of the table reproduce this way, and the exercise expects minor numerical differences from the original reference's numbers.",
       "cause": "unexplained"
@@ -269489,7 +269607,26 @@
       "term": "x1²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269545,7 +269682,26 @@
       "term": "x2²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269603,7 +269759,26 @@
       "term": "x3²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269659,7 +269834,26 @@
       "term": "x1·x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269717,7 +269911,26 @@
       "term": "x1·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -269773,7 +269986,26 @@
       "term": "x2·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source3",
-      "runs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 19, 20],
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       16,
+       18,
+       19,
+       20
+      ],
       "error_estimate": "pure_error"
      }
     },
@@ -401455,8 +401687,20 @@
       "quote": "with standard error given by 0.7934 (from a regression printout)"
      },
      "check": {
-      "manual": "the standard error of ŷ at the centroid with σ² = 1, sqrt(x0'(X'X)^-1 x0) = sqrt(51/81) = 0.79349, which rounds to 0.7935 (the book's 0.7934 truncates it); the library's leverage there is 0.62963 (verified), but no check kind takes its square root; analyze_experiment(..., sigma=1) uses σ² = 1 (here s² = 1 on 20 df) in place of the residual and gives the interval 8 ± 1.96 x 0.7935 there (verified), but no check kind passes a sigma: without one the fit is saturated and its prediction intervals are NaN",
-      "cause": "check_gap"
+      "kind": "prediction",
+      "model": "scheffe_quadratic",
+      "point": {
+       "x1": 0.3333333333333333,
+       "x2": 0.3333333333333333,
+       "x3": 0.3333333333333333
+      },
+      "bound": "std_error",
+      "error_estimate": [
+       1,
+       20
+      ],
+      "disagreement": "sqrt(x0'(X'X)^-1 x0) with σ² = 1 = sqrt(51/81) = 0.79349, which rounds to 0.7935; the book truncates",
+      "cause": "source_rounding"
      }
     },
     {
