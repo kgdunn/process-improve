@@ -12,14 +12,21 @@ import { answer, loadGlue, onDemand, oneLine, provider, startPython } from "./py
 const say = (status, state = "busy") => self.postMessage({ status, state });
 const here = new URL(".", self.location.href);
 
+// The site times each start from its log (deploy/factorial/usage.py), which holds no line for what the browser has
+// kept, nor for Pyodide, which another site sends. So as the start reaches a step, the worker asks the site for one
+// small file, past every cache, with the step's name: "installing" and then "ready". A request holds nothing of the
+// reader or of their work, and the start waits for none: without a network it fails, and is left.
+const mark = (step) => fetch(`${new URL("start.txt", here)}?${step}`, { cache: "no-store" }).catch(() => {});
+
 async function boot() {
-  const python = await startPython(here, say);
+  const python = await startPython(here, say, { mark });
   const { pyodide, runtime, manifest } = python;
   // The page's own Python: the build's archive of it, kept by the browser as the wheel is, or the file as it is.
   const archive = manifest.glue && new URL(`wheels/${manifest.glue}`, here).href;
   const glue = await loadGlue(pyodide, "bootstrap", { archive, source: new URL("bootstrap.py", here).href });
   const version = pyodide.runPython("from importlib.metadata import version; version('process-improve')");
   say(`Ready: process-improve ${version}`, "ok");
+  mark("ready");
   const table = onDemand(runtime, manifest);
   // Once what a model is fitted with is in, whichever call or step asked for it: the library's analysis code is
   // imported, so that a first fit waits for nothing, and the page is told what it now runs on.

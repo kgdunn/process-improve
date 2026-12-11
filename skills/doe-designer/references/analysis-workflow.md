@@ -109,8 +109,10 @@ Run `residual_diagnostics` every time and actually read it.
   one is dropped, say so in the report and show the analysis both ways.
   To find one, call `visualize_doe` with `plot_type: "residuals_vs_order"` (or
   `"residuals_vs_fitted"`) and `studentized: true`: each run's externally
-  studentized residual, with two limits. `data.metadata` lists the rows beyond
-  each. Judge a run that was suspect before the analysis by the individual
+  studentized residual, with two limits. `data.metadata` names the runs beyond
+  each by the analysis's `run_labels` (`run_labels_beyond_individual`,
+  `run_labels_beyond_simultaneous`); its `rows_beyond_*` count from 1 among the
+  fitted runs only, so a run left out for a missing response shifts them. Judge a run that was suspect before the analysis by the individual
   limit, and the largest residual of the experiment by the simultaneous one.
   Do not use a fixed limit of 3: with fewer than ten residual degrees of
   freedom the internally studentized residual cannot reach it.
