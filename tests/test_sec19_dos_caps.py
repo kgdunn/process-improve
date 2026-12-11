@@ -593,3 +593,37 @@ class TestDesignToolFactorCap:
         factors = [{"name": f"x{i}", "low": 0, "high": 1} for i in range(MAX_DESIGN_FACTORS + 1)]
         with pytest.raises(ToolInputInvalidError, match=f"at most {MAX_DESIGN_FACTORS} items"):
             execute_tool_call(tool, {"factors": factors})
+        # At the cap the list passes: the call is refused for the unknown key alone, not for its length.
+        with pytest.raises(ToolInputInvalidError) as refused:
+            execute_tool_call(tool, {"factors": factors[:-1], "not_an_input": 1})
+        assert "Extra inputs are not permitted" in str(refused.value)
+        assert "at most" not in str(refused.value)
+
+    @pytest.mark.parametrize(
+        ("tool", "change", "message"),
+        [
+            ("generate_design", {"budget": 10_001}, "less than or equal to 10000"),
+            ("generate_design", {"n_replicates": 51}, "less than or equal to 50"),
+            ("generate_design", {"n_center_points": 51}, "less than or equal to 50"),
+            ("recommend_next_step", {"n_confirmation_runs": 51}, "less than or equal to 50"),
+            ("write_run_sheet", {"responses": [f"y{i}" for i in range(51)]}, "at most 50 items"),
+            ("create_simulator", {"outputs": [{"name": f"y{i}"} for i in range(51)]}, "at most 50 items"),
+            ("create_simulator", {"factors": [{"name": f"x{i}"} for i in range(1001)]}, "at most 1000 items"),
+        ],
+    )
+    def test_the_sizes_that_multiply_a_design_are_capped(self, tool: str, change: dict, message: str) -> None:
+        from process_improve.tool_safety import ToolInputInvalidError
+        from process_improve.tool_spec import execute_tool_call
+
+        with pytest.raises(ToolInputInvalidError, match=message):
+            execute_tool_call(tool, {"factors": [{"name": "x", "low": 0, "high": 1}], **change})
+
+    def test_a_full_factorial_of_many_levels_is_refused(self) -> None:
+        """Two factors of 200 levels make 40,000 runs, past the 2**15 of the cap, in two factors."""
+        from process_improve.experiments import Factor, generate_design
+
+        factors = [Factor(name=name, type="categorical", levels=[f"L{i}" for i in range(200)]) for name in "AB"]
+        with pytest.raises(ValueError, match="has 40,000 runs, more than the 32,768"):
+            generate_design(factors, design_type="full_factorial")
+        settings.max_factors_combinatorial = 16
+        assert generate_design(factors, design_type="full_factorial").n_runs == 40_000

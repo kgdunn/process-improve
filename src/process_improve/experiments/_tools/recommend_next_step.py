@@ -79,7 +79,7 @@ class RecommendNextStepInput(BaseModel):
             "every run inside them; to hold only some factors, mark those with 'hard_limits': true instead."
         ),
     )
-    n_confirmation_runs: int = Field(3, ge=1, description="Runs made to confirm an optimum.")
+    n_confirmation_runs: int = Field(3, ge=1, le=50, description="Runs made to confirm an optimum.")
     alpha: float = Field(0.05, gt=0.0, lt=1.0, description="Significance level of every test the decision reads.")
     random_state: int = Field(42, description="Seed for the search for the optimum and for runs chosen by exchange.")
     block: str | None = Field(

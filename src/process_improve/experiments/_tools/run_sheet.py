@@ -10,7 +10,13 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, MAX_DESIGN_FACTORS, _register, logger
+from process_improve.experiments._tools import (
+    _TOOL_EXPECTED_EXCEPTIONS,
+    MAX_DESIGN_FACTORS,
+    MAX_TOOL_RESPONSES,
+    _register,
+    logger,
+)
 from process_improve.tool_spec import clean, tool_spec
 
 _FACTORS = (
@@ -41,7 +47,9 @@ class WriteRunSheetInput(BaseModel):
         "actual", description="Write the settings in actual units, or coded from -1 (low) to +1 (high)."
     )
     labels: Literal["X"] | dict[str, str] | None = Field(None, description=_LABELS)
-    responses: list[str] = Field(["y"], description="Response columns, written empty for the results.")
+    responses: list[str] = Field(
+        ["y"], max_length=MAX_TOOL_RESPONSES, description="Response columns, written empty for the results."
+    )
     file_format: Literal["csv", "xlsx"] = Field(
         "csv", description="'csv' returns the sheet as CSV text; 'xlsx' as a base64-encoded Excel workbook."
     )

@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, MAX_DESIGN_FACTORS, _register, logger
+from process_improve.experiments._tools import (
+    _TOOL_EXPECTED_EXCEPTIONS,
+    MAX_DESIGN_FACTORS,
+    MAX_TOOL_RUNS,
+    _register,
+    logger,
+)
 from process_improve.tool_spec import clean, tool_spec
 
 
@@ -76,11 +82,13 @@ class GenerateDesignInput(BaseModel):
     budget: int | None = Field(
         None,
         ge=1,
+        le=MAX_TOOL_RUNS,
         description="Maximum number of experimental runs.",
     )
     n_center_points: int | None = Field(
         None,
         ge=0,
+        le=50,
         description=(
             "Number of center runs in the whole design; they are not replicated with n_replicates, "
             "but for an ORTH-augment DSD's own, which balance its categorical columns. "
@@ -92,6 +100,7 @@ class GenerateDesignInput(BaseModel):
     n_replicates: int = Field(
         1,
         ge=1,
+        le=50,
         description=(
             "Number of replicates of the design's runs, center runs excepted but for an ORTH-augment DSD's own "
             "(default: 1)."
