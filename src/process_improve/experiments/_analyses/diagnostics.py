@@ -121,9 +121,9 @@ def _run_residual_diagnostics(
     ``None``; a ``note`` says so only when a run order was given and could not be used.
 
     The lists of one entry per run (``residuals``, ``leverage``, ``cooks_distance`` and the
-    rest) are in the order of ``run_labels``, each run's label in the data: its row number
-    in a list of runs, counted from 0. A run left out for a missing value has no entry, and
-    the others keep their labels.
+    rest) are in the order of ``run_labels``, each run's row label in the data (the index of
+    the data frame; through the tool, its position in ``design_matrix`` from 0). A run left
+    out for a missing value has no entry, and the others keep their labels.
 
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are

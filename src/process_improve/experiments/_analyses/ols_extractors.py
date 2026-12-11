@@ -189,7 +189,6 @@ def _run_anova(
         table, notes = _type_ii_by_rank(ols_result, blocks)
     else:
         table = sm.stats.anova_lm(ols_result, typ=anova_type)
-        notes += _unlike_t_tests(table, ols_result, labels, anova_type)
     records = []
     for idx, row in table.iterrows():
         if is_block_term(str(idx), blocks):
@@ -212,36 +211,6 @@ def _run_anova(
     if notes:
         result["anova_note"] = " ".join(notes)
     return result
-
-
-_ADJUSTED_FOR = {1: "the terms before it", 2: "the terms that do not contain it"}
-
-
-def _unlike_t_tests(
-    table: pd.DataFrame, ols_result: RegressionResultsWrapper, labels: dict[str, str], anova_type: int
-) -> list[str]:
-    """Return a note when a term of one degree of freedom has another p-value in the coefficients' t-tests.
-
-    The two are the same test in an orthogonal design. In an unbalanced one they adjust the term for different
-    terms, and a reader who sees two p-values for one term needs to know which question each answers (#1679).
-    """
-    if anova_type not in _ADJUSTED_FOR:
-        return []
-    unlike = [
-        f"{labels.get(str(term), str(term))} ({row['PR(>F)']:.2g} and {ols_result.pvalues[term]:.2g})"
-        for term, row in table.iterrows()
-        if row["df"] == 1
-        and term in ols_result.pvalues.index
-        and not np.isclose(row["PR(>F)"], ols_result.pvalues[term], rtol=1e-6, atol=0.0)
-    ]
-    if not unlike:
-        return []
-    note = (
-        f"The ANOVA table and the t-tests of the coefficients, on the factors coded to -1/+1, give different "
-        f"p-values for {', '.join(unlike)}, as the design is not orthogonal. The ANOVA row tests the term adjusted "
-        f"for {_ADJUSTED_FOR[anova_type]}; the t-test tests the coefficient adjusted for every other term."
-    )
-    return [note]
 
 
 def _run_effects(

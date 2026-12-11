@@ -8,6 +8,7 @@ import json
 import re
 import warnings
 from importlib import resources
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -413,15 +414,39 @@ class TestAnova:
         )
         anova = {row["source"]: row["p_value"] for row in result["anova_table"]}
         t_test = {row["term"]: row["p_value"] for row in result["coefficients"]}
-        assert anova["A"] != pytest.approx(t_test["A"], rel=1e-6)
-        assert f"A ({anova['A']:.2g} and {t_test['A']:.2g})" in result["anova_note"]
+        assert f"{anova['A']:.2g}" == f"{t_test['A']:.2g}"
+        assert "A (" not in result["anova_note"]  # printed alike, the two are one test to the reader
+        assert f"B ({anova['B']:.2g} and {t_test['B']:.2g})" in result["anova_note"]
         assert "adjusted for the terms that do not contain it" in result["anova_note"]
         assert "A:B (" not in result["anova_note"]  # no term contains A:B, so its two tests are one
 
-    def test_an_orthogonal_design_has_no_such_note(self) -> None:
+    def test_the_note_quotes_the_coefficients_as_shown(self) -> None:
+        """With the coefficients in the factors' own units, the note quotes the p-values of that table."""
+        df = pd.DataFrame(_full_factorial(2), columns=list("AB")) * 50 + 100
+        df["y"] = [28.0, 36, 18, 31]
+        df = pd.concat([df, df.assign(y=df["y"] + [1.0, -2, 0.5, 1])], ignore_index=True)
+        result = analyze_experiment(
+            df, response_column="y", model="interactions", analysis_type=["anova", "coefficients"], coding="actual"
+        )
+        anova = {row["source"]: row["p_value"] for row in result["anova_table"]}
+        t_test = {row["term"]: row["p_value"] for row in result["coefficients"]}
+        assert f"A ({anova['A']:.2g} and {t_test['A']:.2g})" in result["anova_note"]
+
+    @pytest.mark.parametrize(
+        ("factor_b", "options"),
+        [
+            (["lo", "lo", "hi", "hi"] * 2, {}),  # balanced: a text factor is coded alike in both tables
+            ([-1, -1, 1, 1] * 2, {}),
+            ([-1, -1, 1, 1] * 2, {"sigma": 1.0}),  # the coefficients are then z-tests, another test
+        ],
+    )
+    def test_an_orthogonal_design_has_no_such_note(self, factor_b: list[Any], options: dict[str, Any]) -> None:
         """With every run replicated alike the two tests of a term agree, and nothing is noted."""
-        result = analyze_experiment(_two_factor_replicated(), response_column="y", analysis_type="anova")
-        assert "anova_note" not in result
+        df = pd.DataFrame({"A": [-1, 1] * 4, "B": factor_b, "y": [28.0, 36, 18, 31, 27, 34, 19, 30]})
+        both = analyze_experiment(
+            df, response_column="y", model="interactions", analysis_type=["anova", "coefficients"], **options
+        )
+        assert "anova_note" not in both
 
 
 #: Davies (1956), Example 5-5: the strength of synthetic yarn in four 3 x 3 Graeco-Latin squares. Each

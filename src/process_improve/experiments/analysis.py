@@ -42,6 +42,7 @@ from process_improve.experiments._analyses._shared import (
     average_fitted_variance,
     fit_weights,
     has_bare_block,
+    is_block_term,
     least_squares,
     precision_note,
     with_block_contrasts,
@@ -1312,10 +1313,10 @@ def analyze_experiment(  # noqa: PLR0913
 
         The ANOVA uses Type II sums of squares (reported as ``anova_type``). Each row has
         ``percent_of_total``, its sum of squares as a percent of the total that ``r_squared``
-        uses; with correlated terms the rows need not add to 100. In a design that is not
-        orthogonal, a term of one degree of freedom can have another p-value in the t-test of its
-        coefficient, which adjusts it for every other term; ``anova_note`` then names the term and
-        both p-values. The ANOVA
+        uses; with correlated terms the rows need not add to 100. With ``"coefficients"`` also
+        asked for, ``anova_note`` names each term of one degree of freedom whose row has another
+        p-value than the t-test of its coefficient, which adjusts it for every other term: in a
+        design that is not orthogonal, or with ``coding="actual"``. The ANOVA
         and significance test each term at the center of the design: they are computed
         with the numeric factors coded to -1/+1, so they do not depend on the factors'
         units. On the factors as given, a main effect alongside its interaction or square
@@ -1391,8 +1392,8 @@ def analyze_experiment(  # noqa: PLR0913
         ``"residual_diagnostics"`` tests the residuals for normality (Shapiro-Wilk),
         independence (Durbin-Watson) and constant variance (Breusch-Pagan), and gives each
         run's leverage, Cook's distance and studentized residuals, with ``run_labels``, each
-        run's label in the data (its row number in a list of runs, from 0), so that a run left
-        out for a missing value does not move the others. Its ``durbin_watson`` is
+        run's row label in ``design_matrix`` (its index), so that a run left out for a missing
+        value does not move the others. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order; a ``note`` says when the autocorrelation
@@ -1834,7 +1835,7 @@ def analyze_experiment(  # noqa: PLR0913
         chosen = results["model_selection"]
         for key in ("selected_formula", "candidate_model"):  # a mixture formula is searched as itself
             chosen[key] = chosen[key].replace(f"{response_col} ~", f"{reported_response} ~", 1)
-    return real_names(results, stand_ins)
+    return real_names(_noted(results, _unlike_t_tests(results, fit)), stand_ins)
 
 
 def _side_columns(
@@ -2121,6 +2122,35 @@ def _noted(anova: dict[str, Any], note: str | None) -> dict[str, Any]:
     if note is None or not anova.get("anova_table"):
         return anova
     return anova | {"anova_note": f"{anova['anova_note']} {note}" if anova.get("anova_note") else note}
+
+
+def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
+    """Return a note naming each term of one degree of freedom whose ANOVA row and coefficient t-test differ.
+
+    The two are one test when the term is orthogonal to the others. Otherwise, or with the coefficients in the
+    factors' own units, they adjust the term for different terms, and a reader shown two p-values for one term
+    needs to know which question each answers (#1679). With a known ``sigma`` the coefficients are z-tests, and a
+    mixture's ANOVA tests blending terms, so neither is compared.
+    """
+    if fit.sigma is not None or fit.mixture or "coefficients" not in results:
+        return None
+    t_tests = {row["term"]: row["p_value"] for row in results["coefficients"]}
+    unlike = []
+    for row in results.get("anova_table", []):
+        anova, t_test = row["p_value"], t_tests.get(row["source"])
+        if row["df"] != 1 or is_block_term(row["source"], (*fit.blocks, BLOCK_COL)) or anova is None or t_test is None:
+            continue
+        shown = f"{anova:.2g}", f"{t_test:.2g}"
+        # Printed alike, or alike but for rounding error, the two are one test to the reader.
+        if shown[0] != shown[1] and not np.isclose(anova, t_test, rtol=1e-4, atol=0.0):
+            unlike.append(f"{row['source']} ({shown[0]} and {shown[1]})")
+    if not unlike:
+        return None
+    return (
+        f"The ANOVA table and the t-tests of the coefficients give different p-values for {', '.join(unlike)}. "
+        "The ANOVA row tests the term adjusted for the terms that do not contain it; the t-test tests the "
+        "coefficient, on the scale of the coefficients table, adjusted for every other term."
+    )
 
 
 def _fit_criteria(ols_result: RegressionResultsWrapper) -> dict[str, float | None]:
