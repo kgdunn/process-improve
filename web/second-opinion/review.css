@@ -126,16 +126,24 @@ main.review { max-width: 1040px; }
    total in text, so nothing is read from the bar alone. One color: a bar's length is its count, its place its rank. */
 /* Four numbers over the charts: each number large, and what it counts under it in the quiet ink. */
 /* One line between the two lists and the form: the reviews made in the past week, the number large as the four are. */
-.review__week { margin: 24px 0 0; color: var(--muted); }
-.review__week strong { margin-right: 0.15em; color: var(--fg); font-size: 1.9rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 /* The four numbers stand at the top of the page, over the form: a panel with little room around them. */
-.review__sofar { margin: 24px 0 0; padding: 14px 20px; }
+/* What the service has counted: a shaded box folded to one line, so the form stays the page's first sight. */
+.review__sofar {
+  margin: 24px 0 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--corner);
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg)); color: var(--muted);
+}
+.review__sofar > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; }
+.review__sofar > summary::-webkit-details-marker { display: none; }
+.review__sofar > summary::before { content: "\25B8"; flex: none; }
+.review__sofar[open] > summary::before { content: "\25BE"; }
+.review__sofar > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.review__sofar summary strong { margin-right: 0.15em; color: var(--fg); font-variant-numeric: tabular-nums; }
 .review__sofar p { margin: 0; }
-.review__sofar #sofar-title { font-size: 1.05rem; font-weight: 600; }
-.review__totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 14px 24px; margin: 14px 0 6px; }
+.review__sofar #sofar-title { margin-top: 12px; color: var(--fg); font-weight: 600; }
+.review__totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px 24px; margin: 10px 0 6px; }
 .review__totals div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-.review__totals dt { color: var(--muted); font-size: 0.9rem; }
-.review__totals dd { margin: 0; font-size: 1.9rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.review__totals dt { font-size: 0.9rem; }
+.review__totals dd { margin: 0; color: var(--fg); font-size: 1.4rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 /* The note on the charts takes the grid's last cell, beside the third chart where two fit in a row. */
 .review__charts > .hint { margin: 0; align-self: end; }
 .review__charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 24px 48px; align-items: start; margin-top: 16px; }
@@ -203,6 +211,11 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
    the status line: each digit as wide as the next, so neither shifts. On a phone the three go under the words,
    which then keep the line's whole width. */
 .status { flex-wrap: wrap; row-gap: 6px; }
+/* While a review runs, its status line is shaded ochre, so a reader sees at a glance that it is still at work. */
+.status[data-state="busy"] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 16%, var(--panel));
+}
 .status__text { flex: 1 1 10rem; }
 .status__side { display: flex; flex: none; align-items: center; gap: 10px; margin-left: auto; }
 .status__count, .status__clock { color: var(--muted); font-variant-numeric: tabular-nums; }

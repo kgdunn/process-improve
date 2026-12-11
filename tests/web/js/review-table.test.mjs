@@ -1,12 +1,12 @@
-// A reader's own table of runs on the review page (web/review/table.js): what a column can be, the table the rules
+// A reader's own table of runs on the review page (web/second-opinion/table.js): what a column can be, the table the rules
 // review, and what the form says of it. The table is read, and reviewed, by Python in the worker; these are the
 // parts of the form that touch no document.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { shaped } from "../../../web/review/own.js";
-import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "../../../web/review/table.js";
+import { shaped } from "../../../web/second-opinion/own.js";
+import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "../../../web/second-opinion/table.js";
 
 const read = {
   columns: [

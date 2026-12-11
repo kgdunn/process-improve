@@ -1,9 +1,9 @@
-// The review page's table of tool calls (web/review/steps.js): which rows it holds, the state of each, and the
+// The review page's table of tool calls (web/second-opinion/steps.js): which rows it holds, the state of each, and the
 // words and numbers a row shows.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ENDINGS, KINDS, SETTINGS_MOST, STATES, WHY_MOST, clock, day, elapsed, ended, planned, pretty, progress, reason, recorded, settings, started, tokens } from "../../../web/review/steps.js";
+import { ENDINGS, KINDS, SETTINGS_MOST, STATES, WHY_MOST, clock, day, elapsed, ended, planned, pretty, progress, reason, recorded, settings, started, tokens } from "../../../web/second-opinion/steps.js";
 
 const ABOUT = { evaluate_design: "Scores a design", analyze_experiment: "Fits a model" };
 const CALLS = [

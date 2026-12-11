@@ -59203,8 +59203,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "4"
      }
     },
     {
@@ -59217,8 +59225,16 @@
       "quote": "for example, if c = 0, then a = 0.5257 and b = 0.8507"
      },
      "check": {
-      "manual": "the root of a^2 = (1/2){(1 - c^2) - (0.2 + 2c^2 - 3c^4)^1/2} at c = 0, a^2 = (1 - 0.2^1/2)/2 = 0.27639, a = 0.52573, and b = (1 - a^2)^1/2 = 0.85065; arithmetic. The library has no design that matches the moments of a region (the all-bias conditions of Appendix 13B)",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "all_bias_levels",
+      "args": [
+       6
+      ],
+      "kwargs": {
+       "degree": 1,
+       "true_degree": 3
+      },
+      "key": "5"
      }
     }
    ]
@@ -75899,8 +75915,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.60 ... 0.333, 0.250, 0.417"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.333",
+       "0.250",
+       "0.417"
+      ]
      }
     },
     {
@@ -75913,8 +75955,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.75 ... 0.364, 0.273, 0.364"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.364",
+       "0.273",
+       "0.364"
+      ]
      }
     },
     {
@@ -75927,8 +75995,34 @@
       "quote": "Table 18.1 r1 = 0.75 ... r2 = x2/x3 = 0.90 ... 0.387, 0.290, 0.323"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 0.75 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.75,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.387",
+       "0.290",
+       "0.323"
+      ]
      }
     },
     {
@@ -75941,8 +76035,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.60 ... 0.273, 0.273, 0.455"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.273",
+       "0.273",
+       "0.455"
+      ]
      }
     },
     {
@@ -75955,8 +76075,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.75 ... 0.300, 0.300, 0.400"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.300",
+       "0.300",
+       "0.400"
+      ]
      }
     },
     {
@@ -75969,8 +76115,34 @@
       "quote": "Table 18.1 r1 = 1.00 ... r2 = x2/x3 = 0.90 ... 0.321, 0.321, 0.357"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.00 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.0,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.321",
+       "0.321",
+       "0.357"
+      ]
      }
     },
     {
@@ -75983,8 +76155,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.60 ... 0.231, 0.288, 0.481"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.60: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.6
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.231",
+       "0.288",
+       "0.481"
+      ]
      }
     },
     {
@@ -75997,8 +76195,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.75 ... 0.255, 0.319, 0.426"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.75: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.75
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.255",
+       "0.319",
+       "0.426"
+      ]
      }
     },
     {
@@ -76011,8 +76235,34 @@
       "quote": "Table 18.1 r1 = 1.25 ... r2 = x2/x3 = 0.90 ... 0.275, 0.344, 0.382"
      },
      "check": {
-      "manual": "the blend at r1 = x2/x1 = 1.25 and r2 = x2/x3 = 0.90: x1 = r2/r, x2 = r1 r2/r, x3 = r1/r, r = r1 + r2 + r1 r2 (Eq. 18.1.2), rounded to three decimals; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 1.25,
+        "r2": 0.9
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3"
+       ]
+      ],
+      "printed": [
+       "0.275",
+       "0.344",
+       "0.382"
+      ]
      }
     },
     {
@@ -76025,8 +76275,29 @@
       "quote": "the center of the restricted region, (0.30, 0.30, 0.40), translates to (1, 0.75)"
      },
      "check": {
-      "manual": "r1 = 0.30/0.30 and r2 = 0.30/0.40: arithmetic; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
-      "cause": "not_a_result"
+      "kind": "library_value",
+      "function": "ratios_of_blend",
+      "args": [
+       {
+        "x1": 0.3,
+        "x2": 0.3,
+        "x3": 0.4
+       },
+       {
+        "r1": [
+         "x2",
+         "x1"
+        ],
+        "r2": [
+         "x2",
+         "x3"
+        ]
+       }
+      ],
+      "printed": [
+       "1",
+       "0.75"
+      ]
      }
     },
     {
@@ -76067,7 +76338,7 @@
       "quote": "r1 = 0.917 r1 = 1.083 r1 = 1"
      },
      "check": {
-      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
+      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure",
       "cause": "not_a_result"
      }
     },
@@ -76081,7 +76352,7 @@
       "quote": "r2 = 0.52 r2 = 0.75 r2 = 0.98"
      },
      "check": {
-      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure; the library has no designs in ratios of mixture components, nor a conversion from ratios to proportions",
+      "manual": "the levels of a choice of rays that covers the region badly, shown in a figure",
       "cause": "not_a_result"
      }
     }
@@ -407438,7 +407709,7 @@
    "factors": [
     {
      "name": "r1",
-     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, z1 + 3 where z1 = (r1 - 0.004)/0.003",
+     "description": "r1 = x1/(x2 + x3 + x4 + x5), baking powder to the rest, at its level 1 to 5, the coded value plus 3: r1 = 0.004 + 0.003 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -407454,7 +407725,7 @@
     },
     {
      "name": "r2",
-     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, z2 + 3 where z2 = (r2 - 0.057)/0.009",
+     "description": "r2 = x2/(x3 + x4 + x5), shortening to flour, sugar and water, at its level 1 to 5, the coded value plus 3: r2 = 0.057 + 0.009 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -407470,7 +407741,7 @@
     },
     {
      "name": "r3",
-     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, z3 + 3 where z3 = (r3 - 0.339)/0.030",
+     "description": "r3 = x3/(x4 + x5), flour to sugar and water, at its level 1 to 5, the coded value plus 3: r3 = 0.339 + 0.030 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -407486,7 +407757,7 @@
     },
     {
      "name": "r4",
-     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, z4 + 3 where z4 = (r4 - 0.707)/0.185",
+     "description": "r4 = x4/x5, sugar to water, at its level 1 to 5, the coded value plus 3: r4 = 0.707 + 0.185 times the level",
      "low": 1,
      "high": 5,
      "levels": [
@@ -408497,8 +408768,56 @@
       "quote": "x1 = baking powder (value at the center of the design = 0.0129)"
      },
      "check": {
-      "manual": "the centre's proportion of baking powder, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "0",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.012833, and the centre run of the table prints 0.0128; the printed 0.0129, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -408511,8 +408830,56 @@
       "quote": "x2 = shortening (value at the center of the design = 0.0762)"
      },
      "check": {
-      "manual": "the centre's proportion of shortening, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "1",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.076496, as the centre run of the table prints (0.0765); the printed 0.0762, which the book quotes from Kissell and Marshall, is three units off in its last digit",
+      "cause": "unexplained"
      }
     },
     {
@@ -408525,8 +408892,56 @@
       "quote": "x3 = flour (value at the center of the design = 0.2735)"
      },
      "check": {
-      "manual": "the centre's proportion of flour, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "2",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.273392, and the centre run of the table prints 0.2734; the printed 0.2735, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -408539,8 +408954,56 @@
       "quote": "x4 = sugar (value at the center of the design = 0.3556)"
      },
      "check": {
-      "manual": "the centre's proportion of sugar, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "3",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.355546, which rounds to 0.3555; the printed 0.3556, which the centre run of the table prints too, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {
@@ -408553,8 +409016,56 @@
       "quote": "x5 = water (value at the center of the design = 0.2818)"
      },
      "check": {
-      "manual": "the centre's proportion of water, as Kissell and Marshall give it; the library has no conversion between ratio variables and mixture proportions; Eqs. 18.2.7 and 18.2.8 at the levels 3 give 0.0128, 0.0765, 0.2734, 0.3555 and 0.2817",
-      "cause": "library_gap"
+      "kind": "library_value",
+      "function": "blend_of_ratios",
+      "args": [
+       {
+        "r1": 0.013,
+        "r2": 0.084,
+        "r3": 0.429,
+        "r4": 1.262
+       },
+       {
+        "r1": [
+         "x1",
+         [
+          "x2",
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r2": [
+         "x2",
+         [
+          "x3",
+          "x4",
+          "x5"
+         ]
+        ],
+        "r3": [
+         "x3",
+         [
+          "x4",
+          "x5"
+         ]
+        ],
+        "r4": [
+         "x4",
+         "x5"
+        ]
+       },
+       [
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5"
+       ]
+      ],
+      "key": "4",
+      "disagreement": "Eq. 18.2.7 at the centre's ratios, r1 = 0.013, r2 = 0.084, r3 = 0.429 and r4 = 1.262 (Eq. 18.2.8 at the levels 3), gives 0.281732, and the centre run of the table prints 0.2817; the printed 0.2818, quoted from Kissell and Marshall, is one unit off in its last digit",
+      "cause": "source_rounding"
      }
     },
     {

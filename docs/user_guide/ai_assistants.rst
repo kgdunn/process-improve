@@ -134,7 +134,7 @@ conclusion follow) are marked as not checked.
    }
 
 With a report as the fourth argument, each effect and coefficient it prints is compared with what the
-tools give. `Second opinion <https://factori.al/review/>`_ runs the same rules in your browser, on a
+tools give. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
 table you paste.
 
 An assistant somewhere else

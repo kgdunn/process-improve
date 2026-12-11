@@ -73,9 +73,10 @@ def test_the_built_worked_example_includes_the_comparison(built_example):
     assert compared["result"]["display"]["Box-Behnken [n=15]"][a_over_p] == "0.2173"
 
 
-#: Files the build writes beside the page, rather than copying from web/. The two under review/ hold the review
-#: page's examples and the reviewer's instructions; ``tests/web/review/test_glue.py`` checks what they hold.
-BUILT = {"demo.json", "wheels/manifest.json", "review/examples.json", "review/reviewer.json"}
+#: Files the build writes beside the page, rather than copying from web/: Second opinion's examples, and the
+#: reviewer's instructions, which the relay reads under review/; ``tests/web/review/test_glue.py`` checks what they
+#: hold.
+BUILT = {"demo.json", "wheels/manifest.json", "second-opinion/examples.json", "review/reviewer.json"}
 
 #: What ``write_catalog`` writes that the page loads: the fields of the planning panel and their list
 #: (``tests/web/page/test_field_pages.py`` checks it writes them).

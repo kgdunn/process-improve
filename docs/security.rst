@@ -16,7 +16,7 @@ In short
   leaves the device only when its user sends it, and a study shared with a colleague is encrypted
   in the browser first, with a key the server never receives.
 - **One page sends a document to a language model, when its user asks.** Second opinion
-  (https://factori.al/review/) reviews a report of a designed experiment. The browser takes the
+  (https://factori.al/second-opinion/) reviews a report of a designed experiment. The browser takes the
   text out of the file and shows it; on "Review my report" the text goes through the site's server
   to Anthropic, which runs the model. The calculations still run in the browser. The server keeps
   a copy of the text, with its calculations and its review and with no address, only if the form's

@@ -523,16 +523,21 @@ function drawBars(table, rows, name, link = () => null) {
 }
 
 /**
- * Show what the relay has counted: the reviews made in the past week, from the first one on, and, once it gives its
- * counts, four numbers at the top and three charts of the calls. A relay of before this line gives no `week`.
+ * Show what the relay has counted, in a box folded to one line over the form: the reviews made in the past week,
+ * from the first one on, and, once it gives its counts, four numbers in the box and three charts of the calls under
+ * the form. A week with no review heads the box with the numbers' title. A relay of before this line gives no `week`.
  */
 function drawCounts() {
   const { counts, week } = own.info ?? {};
+  if (!(week > 0) && !counts) return;
   if (week > 0) {
     const [number, counted] = weekSaid(week);
     $("week").replaceChildren(Object.assign(document.createElement("strong"), { textContent: number }), ` ${counted}`);
-    $("week").hidden = false;
-  }
+  } else $("week").textContent = $("sofar-title").textContent;
+  $("sofar-title").hidden = !(week > 0);
+  $("sofar-few").hidden = Boolean(counts);
+  $("sofar-more").hidden = !counts;
+  $("sofar").hidden = false;
   if (!counts) return;
   const total = ([name, number]) => {
     const pair = document.createElement("div");
@@ -544,7 +549,6 @@ function drawCounts() {
   drawBars($("counts-tools"), pareto(counts.tools), toolName, (tool) => codeOf(state.code, tool));
   drawBars($("counts-endings"), pareto(counts.outcomes), endingName);
   drawBars($("counts-times"), histogram(counts.milliseconds), (row) => row.name);
-  $("sofar").hidden = false;
   $("counts").hidden = false;
 }
 

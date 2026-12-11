@@ -107,7 +107,7 @@ mailed, and Reviews the reviews it began. Opinion, Codes and Reviews, read left 
 where readers leave; how each review ended is in the relay's journal ("See what the reviewer
 did", below). Rules counts the reviews that fixed rules wrote from a table of runs. Such a review
 is made in the reader's browser and reaches no relay, so its page asks for one small file
-(`/review/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
+(`/second-opinion/by-rule.txt`) as the review ends: the log holds that line, and nothing of the table.
 Under the table, a
 line of bars for each page shows its use over the period. Robots, link-preview fetchers and the deploy's own checks are not counted.
 
@@ -344,7 +344,7 @@ says why.
 ## Second opinion
 
 A reader's own report is reviewed by a language model that calls the app's tools. The tools run in the
-reader's browser (`web/review/`). The model's key cannot, so the page asks
+reader's browser (`web/second-opinion/`). The model's key cannot, so the page asks
 `https://factori.al/api/review`, and Caddy passes each request to [`review_relay.py`](review_relay.py), the
 review relay. It mails the reader a six-digit code to confirm the address. It sends the report's text to the
 model, under the instructions the site's build wrote (`review/reviewer.json`). It hands each tool call the
@@ -373,7 +373,7 @@ opens its form when the answer says so:
 
 - With `REVIEW_DAILY_DOLLARS=0`, or with no relay running, the form stands under "Not open yet".
 - With a budget and `REVIEW_ONLY` set, the relay takes reports from the addresses it lists, 20 a day each,
-  and the form opens only at `https://factori.al/review/?trial`. Every other reader sees "Not open yet".
+  and the form opens only at `https://factori.al/second-opinion/?trial`. Every other reader sees "Not open yet".
 - With a budget and `REVIEW_ONLY` empty, the form is open to everyone, one review a day for an address.
   A review that ended with no review that passed is given back to its address: always, and its code with it,
   when the model never answered or the relay was stopped, and twice a day otherwise
@@ -523,7 +523,7 @@ takes no report right now: the day's budget is spent, eight reviews are running,
 `review/reviewer.json` yet, which the next deploy writes. The page then says "No room right now". An empty
 answer with status `502` means the relay is not running, and `sudo journalctl -u factorial-review` says why.
 
-Then send a report of your own at `https://factori.al/review/?trial`, from an address in `REVIEW_ONLY`. To
+Then send a report of your own at `https://factori.al/second-opinion/?trial`, from an address in `REVIEW_ONLY`. To
 open Second opinion to everyone, empty `REVIEW_ONLY` and `sudo systemctl restart factorial-review`.
 
 **Before the server**, a review can be made on any computer that has a checkout and a key of the model's
