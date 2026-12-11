@@ -1,0 +1,2 @@
+- `accelerated_life_test_plan` and `evaluate_life_test_plan` no longer raise `RuntimeWarning: overflow encountered in exp` for a Weibull life when the censoring time is far past the life at a setting. The failure probability there was, and is, 1.
+- `analyze_life_test` no longer raises `RuntimeWarning: invalid value encountered in scalar multiply` before it refuses use conditions too far from the stresses tested.
