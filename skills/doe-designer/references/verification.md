@@ -106,7 +106,12 @@ Pull these from `evaluate_design` when they are relevant:
   copies of the design, and the runs, that each test needs to reach
   `target_power` (0.8 by default). Pass `sigma_known=True` when the analysis will
   be given sigma from past records rather than estimate it from the runs;
-  `compare_designs` and the `power_curve` plot take it too.
+  `compare_designs` and the `power_curve` plot take it too. For a split-plot
+  design pass `random_effects={"WholePlot": ratio}`, with the ratio the design
+  records in `metadata["whole_plot_variance_ratio"]`; the `power_curve`,
+  `fds_plot` and `prediction_variance` plots take it as `evaluate_design` does.
+  Name every column of plots (`WholePlot` and `SubPlot`, or `Row` and `Column`):
+  a column not named is read as a factor.
 - **`vif`** and **`condition_number`** - for optimal and non-orthogonal
   designs. VIFs of 1 mean perfectly orthogonal. Above about 5 the coefficient
   estimates start blurring into each other.
