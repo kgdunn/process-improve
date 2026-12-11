@@ -519,7 +519,9 @@ class _Fits:
     :func:`~process_improve.experiments.analyze_experiment` takes it), so its tables, and the
     response the other checks read, are on that scale. ``"settings": "as_printed"`` fits the
     settings as printed, not their exact values (see :func:`_coded_runs`). ``check["sigma"]`` is
-    an error standard deviation the source knows before the runs, as ``analyze_experiment`` takes it.
+    an error standard deviation the source knows before the runs, and ``check["error_estimate"]`` an error
+    variance with its degrees of freedom that the source estimates from other runs or another fit, or
+    ``"pure_error"``, as ``analyze_experiment`` takes them in ``sigma`` and ``error``.
     """
 
     def __init__(self) -> None:
@@ -537,6 +539,7 @@ class _Fits:
             check.get("transform"),
             as_printed,
             check.get("sigma"),
+            json.dumps(check.get("error_estimate")),
         )
         key = (experiment["name"], *options)
         if key not in self._done:
@@ -545,8 +548,8 @@ class _Fits:
 
     @staticmethod
     def _fit(experiment: dict, options: tuple) -> dict[str, Any]:
-        """Fit a model to a set of runs: the model, run positions, response, summary, transform, settings and sigma."""
-        model, positions, response, summary, transform, as_printed, sigma = options
+        """Fit a model to a set of runs: the model, run positions, response, summary, transform, settings and error."""
+        model, positions, response, summary, transform, as_printed, sigma, error = options
         settings, responses = _coded_runs(
             experiment,
             list(positions) if positions else None,
@@ -565,7 +568,13 @@ class _Fits:
                 try:
                     # The coefficients as the source prints them: fitted to the settings as given.
                     out |= analyze_experiment(
-                        settings, y, model=model, analysis_type=wanted, coding="actual", sigma=sigma
+                        settings,
+                        y,
+                        model=model,
+                        analysis_type=wanted,
+                        coding="actual",
+                        sigma=sigma,
+                        error=json.loads(error),
                     )
                     break
                 except (ValueError, np.linalg.LinAlgError, KeyError, ZeroDivisionError):
