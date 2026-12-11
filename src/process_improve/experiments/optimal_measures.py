@@ -194,7 +194,10 @@ def _candidates(candidates: pd.DataFrame | Mapping[str, Sequence[float]], label:
         raise ValueError("'fraction' names the column of the fractions in support_points; rename that factor.")
     if label == "candidates" and settings.duplicated().any():
         raise ValueError("candidates holds a setting more than once; give each setting once.")
-    return settings
+    # A category no setting has would give the model a column of zeros, which no measure can estimate.
+    return settings.apply(
+        lambda column: column.cat.remove_unused_categories() if column.dtype == "category" else column
+    )
 
 
 def _fractions(basis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
