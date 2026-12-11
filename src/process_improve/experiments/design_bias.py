@@ -406,6 +406,80 @@ def integrated_bias(
     return found
 
 
+def all_bias_levels(n_runs: int, degree: int = 1, true_degree: int = 2) -> list[float]:
+    r"""Return the levels of a design in one factor that meets the all-bias condition over [-1, 1].
+
+    A design meets the condition when its moments up to order :math:`d_1 + d_2` equal the region's
+    (module docstring). Runs in pairs :math:`\pm a_j` about the center give every odd moment 0, which
+    leaves one equation for each even order :math:`2m` up to :math:`d_1 + d_2`:
+    :math:`\sum_j a_j^{2m} = (N/2)/(2m + 1)`, the line's average of :math:`x^{2m}` being
+    :math:`1/(2m + 1)`. With as many pairs as equations, :math:`e = \lfloor (d_1 + d_2)/2 \rfloor`,
+    and the other :math:`N - 2e` runs at the center, the equations fix the :math:`a_j^2` as the
+    roots of one polynomial (Newton's identities). More pairs leave a family of designs; Box and
+    Draper's answer to Exercise 13.1 puts the extra pair at the center too (Box and Draper 2007,
+    section 13.6 and Appendix 13B).
+
+    Copies of a design have its moments, so a larger all-bias design is a smaller one repeated.
+
+    Parameters
+    ----------
+    n_runs : int
+        :math:`N`, the runs, at least :math:`2e`.
+    degree : int, default 1
+        :math:`d_1`, the degree of the polynomial fitted.
+    true_degree : int, default 2
+        :math:`d_2`, the degree of the true polynomial, above ``degree``.
+
+    Returns
+    -------
+    list[float]
+        The :math:`N` levels in coded units, in increasing order. Over a long design with few pairs a
+        level can lie beyond 1: two of eight runs at :math:`\pm 1.155` for a straight line against a
+        quadratic, the other six at the center.
+
+    Raises
+    ------
+    ValueError
+        If the degrees are not whole numbers with ``true_degree`` above ``degree``, ``n_runs`` is
+        below :math:`2e`, or no such design has ``n_runs`` runs: the roots are not real and
+        positive. None was found with :math:`d_1 + d_2` of 10 or more.
+
+    Examples
+    --------
+    Exercise 13.1: six runs for a straight line over [-1, 1] when the truth is cubic. The answer's
+    :math:`a = 0.5257` and :math:`b = 0.8507`, with two runs at the center:
+
+    >>> levels = all_bias_levels(6, degree=1, true_degree=3)
+    >>> [round(level, 4) for level in levels]
+    [-0.8507, -0.5257, 0.0, 0.0, 0.5257, 0.8507]
+    >>> integrated_bias(pd.DataFrame({"x": levels}), degree=1, true_degree=3)["all_bias"]
+    True
+    """
+    _check_degrees(1, degree, true_degree)
+    n_pairs = (degree + true_degree) // 2
+    if not (isinstance(n_runs, numbers.Integral) and not isinstance(n_runs, bool) and n_runs >= 2 * n_pairs):
+        raise ValueError(
+            f"An all-bias design for degree {degree} against {true_degree} needs {n_pairs} pairs of runs about "
+            f"the center, so a whole number of at least {2 * n_pairs} runs; got {n_runs!r}."
+        )
+    n_center = int(n_runs) - 2 * n_pairs
+    power_sums = [n_runs / 2 / (2 * m + 1) for m in range(1, n_pairs + 1)]
+    elementary = [1.0]  # of the squared distances, from their power sums (Newton's identities)
+    for m in range(1, n_pairs + 1):
+        elementary.append(sum((-1) ** (i - 1) * elementary[m - i] * power_sums[i - 1] for i in range(1, m + 1)) / m)
+    coefficients = [(-1) ** m * value for m, value in enumerate(elementary)]
+    # with many pairs the identities overflow a float; that is refused as a root that is not positive
+    squares = np.roots(coefficients) if np.isfinite(coefficients).all() else np.full(1, np.nan)
+    if not (np.allclose(squares.imag, 0.0, atol=1e-9) and np.all(squares.real > 0)):
+        raise ValueError(
+            f"No design of {n_runs} runs, {n_pairs} pairs about the center and {n_center} at it, has the line's "
+            f"moments up to order {degree + true_degree}: the squared distances would not be real and positive. "
+            "Fewer runs may have one, and copies of it keep its moments."
+        )
+    distances = sorted(float(np.sqrt(value)) for value in squares.real)
+    return [-d for d in reversed(distances)] + [0.0] * n_center + distances
+
+
 def lack_of_fit_detectability(
     design: pd.DataFrame | DesignResult,
     degree: int = 1,
