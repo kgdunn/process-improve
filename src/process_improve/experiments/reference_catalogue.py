@@ -971,12 +971,17 @@ def _optimum(out: dict, check: dict, experiment: dict) -> float:
     ``stationary_point.stationary_point_actual.T`` or ``canonical_analysis.eigenvectors.0.1``.
     An eigenvector's sign is arbitrary, so ``"abs": true`` compares its size only, and
     ``check["sign_of"]`` names the element the source prints positive: the vector is turned to
-    match, so the other elements keep their signs relative to it.
+    match, so the other elements keep their signs relative to it. ``check["flat_tolerance"]`` reads
+    the eigenvalues that small next to the largest as zero, as a source that takes them as zero does.
     """
+    options = {"flat_tolerance": check["flat_tolerance"]} if "flat_tolerance" in check else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         found = optimize_responses(
-            [_response_model(out, experiment)], method=check["method"], factor_ranges=_factor_ranges(experiment)
+            [_response_model(out, experiment)],
+            method=check["method"],
+            factor_ranges=_factor_ranges(experiment),
+            **options,
         )
     value = _read(found, check["key"])
     if check.get("sign_of"):

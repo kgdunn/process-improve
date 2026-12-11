@@ -1949,6 +1949,39 @@ class TestCanonicalForms:
             value = form["origin_response"] + form["linear"] * axes[ridge] + np.sum(result["eigenvalues"] * axes**2)
             assert value == pytest.approx(self._predict(coefficients, x))
         assert np.allclose(vectors @ origin, -np.array(form["offsets"]))
+        assert form["slopes"][:-1] == [None]
+        assert form["slopes"][-1] == form["linear"]
+        assert form["origin_distance"] == pytest.approx(np.linalg.norm(origin))
+
+    def test_small_eigenvalues_read_as_zero_give_the_limiting_form(self) -> None:
+        """#971 K2: Box and Draper's Example 11.3, with lambda2 and lambda3 taken as zero (Eqs. 11.2.3, 11.3.11).
+
+        The ridge form is centered only along the curved axis, at R on the plane of centres nearest the design
+        centre, and keeps a slope along both flat axes, so it is still exact.
+        """
+        terms = [("Intercept", 59.16), ("x1", 2.01), ("x2", 1.0), ("x3", 0.67), ("I(x1 ** 2)", -2.01)]
+        terms += [("I(x2 ** 2)", -0.72), ("I(x3 ** 2)", -1.01), ("x1:x2", -2.78), ("x1:x3", -2.18), ("x2:x3", -1.16)]
+        coefficients = [{"term": term, "coefficient": coefficient} for term, coefficient in terms]
+        names = ["x1", "x2", "x3"]
+        exact = _canonical_analysis(coefficients, names)
+        limiting = _canonical_analysis(coefficients, names, flat_tolerance=0.2)
+        assert (exact["classification"], exact["n_flat_axes"]) == ("saddle_point", 0)
+        assert (limiting["classification"], limiting["n_flat_axes"]) == ("stationary_ridge", 2)
+        form, vectors = limiting["ridge_form"], np.array(limiting["eigenvectors"])
+        assert form["origin_distance"] == pytest.approx(0.328, abs=5e-4)  # the book's OR = 0.3
+        assert form["origin_response"] == pytest.approx(59.538, abs=5e-4)  # the book's 60
+        assert form["slopes"][0] is None
+        assert None not in form["slopes"][1:]
+        origin = np.array(list(form["origin"].values()))
+        c = dict(terms)
+        for x in np.random.default_rng(3).uniform(-2, 2, size=(5, 3)):
+            axes = vectors @ (x - origin)
+            linear = sum(slope * axis for slope, axis in zip(form["slopes"], axes, strict=True) if slope is not None)
+            value = form["origin_response"] + linear + np.sum(limiting["eigenvalues"] * axes**2)
+            fitted = c["Intercept"] + sum(c[n] * v for n, v in zip(names, x, strict=True))
+            fitted += sum(c[f"I({n} ** 2)"] * v**2 for n, v in zip(names, x, strict=True))
+            fitted += c["x1:x2"] * x[0] * x[1] + c["x1:x3"] * x[0] * x[2] + c["x2:x3"] * x[1] * x[2]
+            assert value == pytest.approx(fitted)
 
     def test_the_ridge_form_of_a_ridge(self) -> None:
         """BHH's ridge: the origin nearest the center, 87.38, and a slope of 1.31 along the ridge."""
@@ -2001,6 +2034,9 @@ class TestCanonicalForms:
         assert form["origin"] == pytest.approx({"X1": 0.0, "X2": 0.0, "X3": 0.0})
         assert form["origin_response"] == pytest.approx(0.0)
         assert form["offsets"] == pytest.approx([0.0, 0.0, 0.0])
+        assert result["n_flat_axes"] == 2
+        assert form["slopes"][0] is None  # the rise along the plane is kept, whichever of its axes carries it
+        assert np.hypot(*form["slopes"][1:]) == pytest.approx(slope_x3)
 
     @pytest.mark.parametrize("coefficients", [_quadratic_2f_coeffs(), _saddle_2f_coeffs(), _bhh()])
     def test_the_rotated_form_reproduces_the_model(self, coefficients: list[dict]) -> None:
