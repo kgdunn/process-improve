@@ -697,19 +697,40 @@ def _wraps(expression: Any, table: pd.DataFrame, holds: pd.Series) -> bool:  # n
     integers do not wrap; floats stand in for them where a function (``exp``, ``log``) does not take them, and
     then a level past 2**53 is rounded.
     """
-    integers = [name for name in table if pd.api.types.is_integer_dtype(table[name])]
-    if not integers:
+    integers = {name for name in table if pd.api.types.is_integer_dtype(table[name])}
+    if not integers or _bitwise_on_integers(expression, integers):
+        # shortcut: pandas reads & | ~ on Python integers as and, or and not, and floats do not take them, so such a
+        # rule is not checked; #1842 checks each step of the arithmetic instead.
         return False
     with np.errstate(all="ignore"):
-        for exact in (object, float):
-            try:
-                worked = expression.evaluate(table.astype(dict.fromkeys(integers, exact)))
-                break
-            except (TypeError, ValueError, ArithmeticError, AttributeError):
-                continue
-        else:
-            return False  # bitwise arithmetic with a function that takes neither
+        try:
+            worked = expression.evaluate(table.astype(dict.fromkeys(integers, object)))
+        except (TypeError, ValueError, ArithmeticError, AttributeError):  # a function (log) or a division by 0
+            worked = expression.evaluate(table.astype(dict.fromkeys(integers, float)))
     return not np.array_equal(holds.to_numpy(dtype=bool), worked.to_numpy(dtype=bool))
+
+
+def _bitwise_on_integers(expression: Any, integers: set[Hashable]) -> bool:  # noqa: ANN401 - the workbench's Expression
+    """Return whether ``&``, ``|`` or ``~`` takes a number, not a condition, in a rule over integer levels."""
+
+    def number(side: ast.expr) -> bool:
+        if isinstance(side, ast.Name):
+            return expression._names[side.id] in integers
+        if isinstance(side, ast.Constant):
+            return not isinstance(side.value, bool)
+        if isinstance(side, ast.BinOp):
+            return not isinstance(side.op, ast.BitAnd | ast.BitOr)  # a bitwise one is checked on its own sides
+        if isinstance(side, ast.UnaryOp):
+            return isinstance(side.op, ast.USub | ast.UAdd)
+        return isinstance(side, ast.Call)
+
+    for node in ast.walk(expression._tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd | ast.BitOr):
+            if number(node.left) or number(node.right):
+                return True
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Invert) and number(node.operand):
+            return True
+    return False
 
 
 def _check_condition(node: ast.expr, rule: str, levels: dict[str, list[Hashable]], names: dict[str, str]) -> None:

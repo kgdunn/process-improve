@@ -250,6 +250,24 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
     assert_covers(result["design"], narrow, 2, [{"a": 50000, "b": 50000}])
 
 
+@pytest.mark.parametrize(
+    ("rule", "disallowed"),
+    [
+        # pandas reads | on Python integers as "or", so the exact pass would see a wrap that is not there
+        ("(a | b) > 5", [{"a": 10}, {"a": 100}]),
+        ("~a < -50", [{"a": 100}]),
+        # Python integers do not take log, so floats stand in; 100 is exact in a float
+        ("log(a) > 3", [{"a": 100}]),
+        # a Python integer refuses a division by 0 that 64-bit numbers make infinite; floats agree with them
+        ("(a - 1) / (b - 1) > 50", [{"a": 100, "b": 1}, {"a": 10, "b": 1}, {"a": 100, "b": 2}]),
+    ],
+)
+def test_a_rule_that_does_not_wrap_is_not_refused(rule: str, disallowed: list[dict]) -> None:
+    levels = {"a": [1, 10, 100], "b": [1, 2, 3], "c": [0, 1]}
+    result = covering_array(levels, disallowed=[rule], random_state=0)
+    assert_covers(result["design"], levels, 2, disallowed)
+
+
 def test_a_factor_with_levels_true_and_false_stands_alone_in_a_rule() -> None:
     """True is not the level 1, in a rule as in a mapping."""
     levels = {"flag": [True, False], "b": ["x", "y"], "c": [1, 2]}
