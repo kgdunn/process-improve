@@ -5,4 +5,6 @@
   components, a region that upper bounds, a `min_when_used` or constraints cut, and a budget the screening
   design does not fit keep the blends for the linear Scheffe model of before (#1563).
 - When one cut makes a plan fit its budget, `recommend_strategy` now takes the cut that keeps the most runs,
-  so a large stage is no longer given up where a smaller cut to another stage fits.
+  so a large stage is no longer given up where a smaller cut to another stage fits. Three factors with a budget
+  of 30 runs now keep the screening design's three center points and drop one of the central composite design's:
+  11, 16 and 3 runs, where the plan was 8, 17 and 3.
