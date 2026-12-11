@@ -993,6 +993,14 @@ def counted(desk: SimpleNamespace) -> None:
 
 #: The box of counts and the page under it, whose colours are told apart.
 PARTS = ("#sofar", "body")
+#: The ochre a running status line is shaded with, as this browser works it out from the page's own colours.
+OCHRE = """() => {
+  const probe = document.body.appendChild(document.createElement("div"));
+  probe.style.background = "color-mix(in srgb, var(--warn) 16%, var(--panel))";
+  const shade = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return shade;
+}"""
 
 
 def test_the_reviews_made_in_the_past_week_head_a_box_folded_to_one_line_over_the_form(page, desk, stored) -> None:
@@ -1713,12 +1721,16 @@ def test_the_wait_for_an_answer_is_counted_beside_the_status_and_a_tool_called_a
     page.wait_for_function("/^0:0[1-9]$/.test(document.querySelector('.status__clock').textContent)")
     assert page.is_visible(".status__clock"), "the reader sees that the page still waits, and for how long"
     assert "The reviewer skill is reading your report" in page.inner_text("#status .status__text")
+    shade = page.eval_on_selector("#status", "(line) => getComputedStyle(line).backgroundColor")
+    assert shade == page.evaluate(OCHRE), "shaded ochre while the review runs"
     # A screen reader reads the words out once. The count is a timer beside them, which it does not read each second.
     roles = [page.get_attribute(part, "role") for part in ("#status", "#status .status__text", ".status__clock")]
     assert roles == [None, "status", "timer"]
     desk.forward(held[0])
     finished(page)
     assert page.is_hidden(".status__clock"), "the count ends with the wait"
+    ended = page.eval_on_selector("#status", "(line) => getComputedStyle(line).backgroundColor")
+    assert ended != shade, "and plain once it has ended"
     about = page.locator("#steps tbody .steps__about").all_inner_texts()
     tools = [call["tool"] for call in example["calls"]]
     assert tools[1] == tools[2], "the example calls one tool twice in a row"

@@ -1467,7 +1467,8 @@ What a careful reader, or an organization, asks before using a tool.
     tool's name a link to its code. A run of a design is one line, and a matrix one line for each
     of its rows. While a review is made, the last calculation to end is open, to read while the
     next is awaited; it closes when the next has ended, and a row you open or close yourself
-    stays as you left it. While the page waits for the language model, the status line counts
+    stays as you left it. While a review runs, its status line is shaded ochre. While the page
+    waits for the language model, the status line counts
     the time waited, each second, and says what the model is writing: its next step, the input
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only

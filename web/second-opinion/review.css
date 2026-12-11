@@ -211,6 +211,11 @@ tr[data-state="crashed"] .steps__state::before { content: "✕"; }
    the status line: each digit as wide as the next, so neither shifts. On a phone the three go under the words,
    which then keep the line's whole width. */
 .status { flex-wrap: wrap; row-gap: 6px; }
+/* While a review runs, its status line is shaded ochre, so a reader sees at a glance that it is still at work. */
+.status[data-state="busy"] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 16%, var(--panel));
+}
 .status__text { flex: 1 1 10rem; }
 .status__side { display: flex; flex: none; align-items: center; gap: 10px; margin-left: auto; }
 .status__count, .status__clock { color: var(--muted); font-variant-numeric: tabular-nums; }
