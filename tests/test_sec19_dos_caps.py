@@ -569,3 +569,84 @@ class TestTermCapBeforeExpansion:
                 OptimizeResponsesInput.model_validate(spec)
         else:
             OptimizeResponsesInput.model_validate(spec)
+
+
+class TestDesignToolFactorCap:
+    """Every design tool refuses a factor list longer than MAX_DESIGN_FACTORS at its schema (#1819)."""
+
+    @pytest.mark.parametrize(
+        "tool",
+        [
+            "generate_design",
+            "write_run_sheet",
+            "read_run_sheet",
+            "recommend_strategy",
+            "recommend_next_step",
+            "suggest_next_runs",
+        ],
+    )
+    def test_a_factor_list_above_the_cap_is_refused(self, tool: str) -> None:
+        from process_improve.experiments._tools import MAX_DESIGN_FACTORS
+        from process_improve.tool_safety import ToolInputInvalidError
+        from process_improve.tool_spec import execute_tool_call
+
+        factors = [{"name": f"x{i}", "low": 0, "high": 1} for i in range(MAX_DESIGN_FACTORS + 1)]
+        with pytest.raises(ToolInputInvalidError, match=f"at most {MAX_DESIGN_FACTORS} items"):
+            execute_tool_call(tool, {"factors": factors})
+        # At the cap the list passes: the call is refused for the unknown key alone, not for its length.
+        with pytest.raises(ToolInputInvalidError) as refused:
+            execute_tool_call(tool, {"factors": factors[:-1], "not_an_input": 1})
+        assert "Extra inputs are not permitted" in str(refused.value)
+        assert "at most" not in str(refused.value)
+
+    @pytest.mark.parametrize(
+        ("tool", "change", "message"),
+        [
+            ("generate_design", {"budget": 10_001}, "less than or equal to 10000"),
+            ("generate_design", {"n_replicates": 51}, "less than or equal to 50"),
+            ("generate_design", {"n_center_points": 51}, "less than or equal to 50"),
+            ("recommend_next_step", {"n_confirmation_runs": 51}, "less than or equal to 50"),
+            ("write_run_sheet", {"responses": [f"y{i}" for i in range(51)]}, "at most 50 items"),
+            ("create_simulator", {"outputs": [{"name": f"y{i}"} for i in range(51)]}, "at most 50 items"),
+            ("create_simulator", {"factors": [{"name": f"x{i}"} for i in range(1001)]}, "at most 1000 items"),
+        ],
+    )
+    def test_the_sizes_that_multiply_a_design_are_capped(self, tool: str, change: dict, message: str) -> None:
+        from process_improve.tool_safety import ToolInputInvalidError
+        from process_improve.tool_spec import execute_tool_call
+
+        with pytest.raises(ToolInputInvalidError, match=message):
+            execute_tool_call(tool, {"factors": [{"name": "x", "low": 0, "high": 1}], **change})
+
+    def test_a_full_factorial_of_many_levels_is_refused(self) -> None:
+        """Two factors of 1,000 levels make a million runs in two factors: two million cells (#1819)."""
+        from process_improve.experiments import Factor, generate_design
+
+        def of(n_levels: int) -> list[Factor]:
+            return [Factor(name=x, type="categorical", levels=[f"L{i}" for i in range(n_levels)]) for x in "AB"]
+
+        with pytest.raises(ValueError, match=r"has 1,000,000 runs of 2 factors, more than the 1,000,000 cells"):
+            generate_design(of(1000), design_type="full_factorial")
+        settings.max_cells = 79_999
+        with pytest.raises(ValueError, match="has 40,000 runs of 2 factors"):
+            generate_design(of(200), design_type="full_factorial")
+        settings.max_cells = 80_000
+        assert generate_design(of(200), design_type="full_factorial").n_runs == 40_000
+
+    def test_a_textbook_full_factorial_past_two_to_the_cap_is_built(self) -> None:
+        """Montgomery's web page of 80,640 versions has more runs than 2**15, in 564,480 cells."""
+        from process_improve.experiments import Factor, generate_design
+
+        counts = [4, 8, 6, 5, 4, 3, 7]
+        factors = [Factor(name=f"X{i}", low=0, high=n - 1, levels=list(range(n))) for i, n in enumerate(counts)]
+        assert generate_design(factors, design_type="full_factorial", n_center_points=0).n_runs == 80_640
+
+    def test_an_unknown_name_is_refused_with_a_short_message(self) -> None:
+        """A long list of unknown names, or of factors, is cut to ten names and how many more (#1819)."""
+        from process_improve.experiments import Factor, generate_design
+
+        factors = [Factor(name=f"x{i}", low=0, high=1) for i in range(500)]
+        with pytest.raises(ValueError, match=r"\['z0', .*\] and 490 more are not factors") as refused:
+            generate_design(factors, "d_optimal", budget=600, hard_to_change=[f"z{i}" for i in range(500)])
+        assert "and 490 more." in str(refused.value)
+        assert len(str(refused.value)) < 400

@@ -82,7 +82,8 @@ def _dispatch_full_factorial(
     Two-level factors give the 2^k design in standard order (``ff2n``); a continuous factor with
     ``levels`` or a categorical factor with more than two levels gives the general
     (mixed-level) full factorial. More than ``settings.max_factors_combinatorial``
-    factors raise ``ValueError`` (SEC-19), as :func:`designs_factorial.full_factorial` does.
+    factors raise ``ValueError`` (SEC-19), as :func:`designs_factorial.full_factorial` does, and so do
+    levels whose runs times factors number more than ``settings.max_cells``.
     """
     from process_improve.config import settings  # noqa: PLC0415
 
@@ -94,6 +95,15 @@ def _dispatch_full_factorial(
             "settings.max_factors_combinatorial if this is intentional."
         )
     sets = [_factor_codes(f) for f in factors]
+    # Factors of many levels give many runs in few factors (#1819). The cap is on cells, as the tools' results are,
+    # not on 2**cap runs: textbook factorials of 80,640 runs in 7 factors are in the reference catalogue.
+    n_runs = math.prod(len(codes) for codes in sets)
+    if n_runs * len(factors) > settings.max_cells:
+        raise ValueError(
+            f"A full factorial of these levels has {n_runs:,} runs of {len(factors)} factors, more than the "
+            f"{settings.max_cells:,} cells of settings.max_cells. Use a fractional factorial, an optimal design or "
+            "fewer levels, or raise settings.max_cells if this is intentional."
+        )
     if all(len(codes) == 2 and codes.tolist() == [-1.0, 1.0] for codes in sets):
         return ff2n(len(factors)), {}
     grid = np.array(list(itertools.product(*sets[::-1])))[:, ::-1]

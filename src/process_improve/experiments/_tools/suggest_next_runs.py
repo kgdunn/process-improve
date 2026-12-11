@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, MAX_DESIGN_FACTORS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
 #: The most runs the model is fitted to: its cost grows with the cube of the runs, about 3 s at 200.
@@ -32,6 +32,7 @@ class SuggestNextRunsInput(BaseModel):
     factors: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_DESIGN_FACTORS,
         description=(
             "The study's factors, as for generate_design: numeric {'name', 'low', 'high', 'units'}, whose low and "
             "high bound where a run may be made; categorical {'name', 'type': 'categorical', 'levels'}; or the "
