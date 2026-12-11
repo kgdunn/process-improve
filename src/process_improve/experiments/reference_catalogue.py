@@ -1616,14 +1616,15 @@ def _design_property(check: dict) -> float:
     source compares the square of a rotatable design's axial distance. The property ``"fraction"``
     is the part of the full factorial a fractional design runs, printed as 1/4, and ``"blocks": b`` divides
     the property among b blocks, as a source gives the runs in each block. ``"metadata.<key>"`` reads a
-    number the construction records, such as a definitive screening design's ``conference_order``.
+    number the construction records, such as a definitive screening design's ``conference_order``, and
+    a path into it as :func:`_read` follows one: ``"metadata.factor_groups.len"`` counts the groups.
     """
     made = _made(json.dumps(check["design"], sort_keys=True))
     prop = check["property"]
     if prop == "fraction":
         value = made.n_runs / 2**made.n_factors
     elif prop.startswith("metadata."):  # a number the construction records, such as a DSD's conference order
-        value = float(made.metadata[prop.removeprefix("metadata.")])
+        value = _read(made.metadata, prop.removeprefix("metadata."))
     else:
         value = float(getattr(made, prop))
     value = value / check.get("blocks", 1)
@@ -3668,7 +3669,11 @@ _STRUCTURE_KINDS: dict[str, Callable[[dict, dict, str], tuple[str, bool]]] = {
 
 
 def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
-    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`)."""
+    """Return an array a design metric holds, such as the information matrix X'X (see :func:`_design_metric`).
+
+    ``"rows"`` and ``"columns"`` (0-based) pick part of it, as a source prints the correlations of the
+    main effects alone, the matrix's first rows and columns, without the interactions that follow them.
+    """
     if check.get("design"):
         source = json.dumps({"design": check["design"]}, sort_keys=True)
     else:
@@ -3676,7 +3681,10 @@ def _design_metric_array(experiment: dict, check: dict) -> np.ndarray:
         settings = _with_groups(settings, experiment, check)
         source = json.dumps({"columns": list(settings.columns), "runs": settings.to_dict("list")}, sort_keys=True)
     asked = json.dumps({k: check.get(k) for k in ("model", "metric", "options")}, sort_keys=True)
-    return np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    found = np.asarray(_walk(_evaluated(source, asked)[check["metric"]], check.get("key")), dtype=float)
+    if "rows" in check:
+        found = found[check["rows"]]
+    return found[..., check["columns"]] if "columns" in check else found
 
 
 def _normal_equations_array(experiment: dict, check: dict) -> np.ndarray:

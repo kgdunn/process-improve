@@ -339,7 +339,9 @@ The tests estimate sigma from the runs, on the residual degrees of freedom. When
 analysis will be given sigma instead, from past records (``analyze_experiment``'s
 ``sigma``), pass ``sigma_known=True``: the test of each coefficient then reads the normal
 distribution, not the t, and a saturated design has a power too. A term of several columns is
-still tested whole on the residual, as the ANOVA tests it.
+still tested whole on the residual, as the ANOVA tests it. The result records the choice under
+``power_sigma_known``, so a stored result says which test its powers are of.
+``compare_designs`` and the ``"power_curve"`` plot take the same ``sigma_known``.
 
 ``replicates_for_power`` turns the question round: how many copies of the design does each
 test need for its power at ``effect_size`` to reach ``target_power`` (0.8 by default)? A copy

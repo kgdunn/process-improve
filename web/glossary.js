@@ -101,6 +101,9 @@ export const GLOSSARY = {
     "correlated with the other terms in the runs fitted. 1 means uncorrelated; above 5, the standard error is more " +
     "than doubled.",
   effect: "The change in the response from a factor's low setting to its high one: twice its coefficient.",
+  verdict:
+    "An effect's interval, in the response's units, against the smallest change worth finding: Matters if all of " +
+    "it is beyond, Too small to matter if all is within, Cannot tell yet if it is on both sides.",
   "cox-direction":
     "The line on which one component's fraction of a blend changes while the others keep their proportions to each " +
     "other. The component's effect is the change in the fitted response along it.",
@@ -354,6 +357,7 @@ export const CONTEXT = {
   interval: "confidence_interval",
   vif: "variance_inflation_factor",
   effect: "main_effect",
+  verdict: "practical_significance",
   "randomization-test": "randomization_test",
   pse: "pseudo_standard_error",
   me: "margin_of_error",

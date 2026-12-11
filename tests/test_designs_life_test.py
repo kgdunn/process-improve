@@ -36,6 +36,12 @@ PRIOR = {
 }
 
 
+def _unpolished(test: object, coded: np.ndarray, fractions: np.ndarray, _criterion: str) -> tuple:
+    """Stand in for the polish: the settings and fractions as they are, joined."""
+    kept, joined, coded = life._joined(test, coded, fractions)  # type: ignore[arg-type]
+    return coded[kept], joined
+
+
 def _normal_elements(zeta: float) -> tuple[float, float, float]:
     """Return the textbook closed forms of the three elements for a normal error."""
     density, hazard = norm.pdf(zeta), norm.pdf(zeta) / norm.sf(zeta)
@@ -575,7 +581,7 @@ def test_the_fractions_of_three_stresses_are_found_before_the_iteration_limit(mo
         return result
 
     monkeypatch.setattr(life, "minimize", counted)
-    monkeypatch.setattr(life, "_polished", lambda _test, coded, fractions, _criterion: life._joined(coded, fractions))
+    monkeypatch.setattr(life, "_polished", _unpolished)
     life._best_fractions(test, "d_optimal")
     assert 0 < iterations[0] < 100
 
@@ -637,7 +643,7 @@ def test_a_search_stopped_early_reports_a_lower_bound(monkeypatch: pytest.Monkey
     """With one round of additions the plan is not the best, and the bound still holds."""
     best = accelerated_life_test_plan(TEMPERATURE, PLANNING, 1000, 5000, criterion="d_optimal")
     monkeypatch.setattr(life, "_MAX_ADDITIONS", 1)
-    monkeypatch.setattr(life, "_polished", lambda _test, coded, fractions, _criterion: life._joined(coded, fractions))
+    monkeypatch.setattr(life, "_polished", _unpolished)
     monkeypatch.setattr(
         life,
         "_whole_units",
@@ -697,10 +703,91 @@ def test_whole_units_take_nothing_from_an_empty_setting(monkeypatch: pytest.Monk
 
 
 def test_settings_that_meet_are_joined() -> None:
-    coded = np.array([[0.5, 0.5], [0.9, 0.1], [0.5004, 0.4996], [0.2, 0.2]])
-    settings, fractions = life._joined(coded, np.array([0.3, 0.4, 0.3 - 1e-12, 1e-12]))
-    assert settings.tolist() == [[0.9, 0.1], [0.5, 0.5]]
+    test = life._life_test(TEMPERATURE, PLANNING, (5000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.5], [0.9], [0.5004], [0.2]])
+    kept, fractions, _ = life._joined(test, coded, np.array([0.3, 0.4, 0.3 - 1e-12, 1e-12]))
+    assert coded[kept].tolist() == [[0.9], [0.5]]
     assert fractions == pytest.approx([0.4, 0.6])
+
+
+def test_a_setting_the_model_needs_is_not_joined() -> None:
+    """The voltage in use is its lowest level, so only the setting that moves off it estimates the voltage.
+
+    That setting is kept, and moved to the far end of the voltage's range: next to the first setting, the voltage's
+    coefficient would be estimable in name only.
+    """
+    test = life._life_test(TWO, TWO_PLANNING, (3000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 0.0005]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.4, 0.1]))
+    assert kept.tolist() == [0, 1, 2]
+    assert moved[kept].tolist() == [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    assert fractions == pytest.approx([0.5, 0.4, 0.1])
+    assert coded[2].tolist() == [0.0, 0.0005]  # the caller's settings are not changed
+    # With a fourth setting that estimates the voltage, the setting next to the first is joined to it.
+    coded = np.vstack([coded, [[1.0, 1.0]]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.3, 0.1, 0.1]))
+    assert kept.tolist() == [0, 1, 3]
+    assert moved[kept].tolist() == coded[kept].tolist()
+    assert fractions == pytest.approx([0.6, 0.3, 0.1])
+
+
+def test_the_setting_kept_apart_is_the_one_farthest_from_where_it_joined() -> None:
+    """A copy of a setting, a hair from it, is joined; the setting that moved off the voltage's level is kept."""
+    test = life._life_test(TWO, TWO_PLANNING, (3000, "weibull", 0.1), ranges=True)
+    coded = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 0.00001], [0.0, 0.0005]])
+    kept, fractions, moved = life._joined(test, coded, np.array([0.5, 0.3, 0.15, 0.05]))
+    assert kept.tolist() == [0, 1, 3]
+    assert moved[kept].tolist() == [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    assert fractions == pytest.approx([0.5, 0.45, 0.05])
+
+
+#: Four stresses, three of whose use is the lowest level, with planning values from a random search.
+FOUR = {
+    "temperature": {"relationship": "arrhenius", "use": 40, "low": 60, "high": 130},
+    "voltage": {"relationship": "inverse_power", "use": 10, "low": 10, "high": 30},
+    "humidity": {"relationship": "linear", "use": 40, "low": 40, "high": 95},
+    "vibration": {"relationship": "linear", "use": 1, "low": 1, "high": 5},
+}
+FOUR_PLANNING = {
+    "sigma": 1.38409,
+    "temperature": -0.081438,
+    "voltage": 4.24002,
+    "humidity": -0.095793,
+    "vibration": -0.392982,
+}
+
+
+def test_the_settings_that_estimate_the_stresses_in_use_stay_in_the_plan() -> None:
+    """The quantile in use hardly depends on a stress whose use is its lowest level.
+
+    The search gives the settings that estimate those stresses almost no units, and the rounding moves them next
+    to another setting; they stay, with one unit each, so that the plan estimates every coefficient, and none is
+    within the distance at which two settings are joined.
+    """
+    result = accelerated_life_test_plan(
+        FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, 300, 111.837, distribution="lognormal", quantile=0.9
+    )
+    plan = result["plan"]
+    assert len(plan) == 5
+    assert plan["n_units"].sum() == 300
+    assert (plan["n_units"] >= 1).all()
+    test = life._life_test(FOUR, {**FOUR_PLANNING, "life_at_use": 30_000}, (111.837, "lognormal", 0.9), ranges=True)
+    settings = np.column_stack(
+        [life._transformed(n, r, plan[n]) for n, r in zip(test.stresses, test.relationships, strict=True)]
+    )
+    coded = (settings - test.low) / (test.high - test.low)
+    gaps = np.abs(coded[:, None] - coded[None]).max(axis=-1) + np.eye(len(plan))
+    assert gaps.min() >= life._SAME_SETTING
+    # Only the bound's range: the quantile hardly depends on two coefficients, so the gain of a setting that
+    # estimates them is large and moves with the last digits of BLAS. With more BLAS threads, or life_at_use
+    # changed by 1e-12, the bound went from 0.45 to 0.99, and it was 0.86 on Windows, for plans whose variances
+    # differ by under 1%.
+    assert 0 < result["efficiency_lower_bound"] <= 1.0
+    # Too few failures are expected even with every setting the model needs: refused for that, not for the joins.
+    with pytest.raises(ValueError, match="failures by the censoring time"):
+        accelerated_life_test_plan(
+            FOUR, {**FOUR_PLANNING, "life_at_use": 30853735.67}, 300, 111.837, distribution="lognormal", quantile=0.9
+        )
 
 
 def test_exports() -> None:

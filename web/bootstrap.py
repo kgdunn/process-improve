@@ -3535,23 +3535,26 @@ def _analysis(
     zero = ROUND_OFF * float(y[done].abs().max())
     transform = _transform_of(spec)  # the runs hold the response on its model's scale (see _on_model_scale)
     raw = y if transform is None else y.map(lambda v: _put_back(v, transform) if pd.notna(v) else np.nan)
-    coefficients = [
-        {
-            **c,
-            "coefficient": _snapped(c["coefficient"], zero),
-            "label": _level_words(fit["labels"].get(c["term"], _pretty(c["term"])), spec),
-            "aliases": fit["chains"].get(c["term"], []),
-            "block": _block_contrast(c["term"], columns),
-            "vif": fit["vifs"].get(c["term"]),  # none for the intercept
-            # On the log scale a main effect is a ratio: the response's median from the factor's low to its high.
-            **(
-                {"ratio": _put_back(2 * c["coefficient"], "log") if c["term"] in names else None}
-                if transform == "log"
-                else {}
-            ),
-        }
-        for c in out.get("coefficients", [])
-    ]
+    coefficients = _with_verdicts(
+        [
+            {
+                **c,
+                "coefficient": _snapped(c["coefficient"], zero),
+                "label": _level_words(fit["labels"].get(c["term"], _pretty(c["term"])), spec),
+                "aliases": fit["chains"].get(c["term"], []),
+                "block": _block_contrast(c["term"], columns),
+                "vif": fit["vifs"].get(c["term"]),  # none for the intercept
+                # On the log scale a main effect is a ratio: the response's median from the factor's low to its high.
+                **(
+                    {"ratio": _put_back(2 * c["coefficient"], "log") if c["term"] in names else None}
+                    if transform == "log"
+                    else {}
+                ),
+            }
+            for c in out.get("coefficients", [])
+        ],
+        spec,
+    )
     lenth = fit["lenth"]
     if lenth:  # an effect is twice its coefficient at most, so twice the coefficients' round-off
         lenth["effects"] = [{**e, "effect": _snapped(e["effect"], 2 * zero)} for e in lenth["effects"]]
@@ -3922,6 +3925,65 @@ def _swing(term: str, coefficient: float) -> float:
     return abs(coefficient) if _SQUARE.fullmatch(term) else 2 * abs(coefficient)
 
 
+#: The verdicts on an effect against the smallest change worth finding, in the order the findings say them.
+VERDICTS = ("matters", "cannot_tell", "too_small")
+
+
+def _verdict(coefficient: dict, worth: float) -> str | None:
+    """Judge an effect's interval, in the response's units over its factors' ranges, against the change worth finding.
+
+    The interval is the coefficient's, at the study's significance level, times the term's swing (see :func:`_swing`).
+    ``matters`` when it lies wholly beyond the change, on one side of zero; ``too_small`` when it lies wholly inside
+    the band from minus to plus the change, so the runs leave out every change worth finding; and ``cannot_tell`` when
+    it crosses an edge of the band, which more runs would settle. None for a term with no interval: the fit uses every
+    run.
+    """
+    low, high = coefficient.get("ci_low"), coefficient.get("ci_high")
+    if low is None or high is None or not math.isfinite(low) or not math.isfinite(high):
+        return None
+    span = _swing(coefficient["term"], 1.0)
+    low, high = span * low, span * high
+    if low >= worth or high <= -worth:
+        return "matters"
+    return "too_small" if -worth < low and high < worth else "cannot_tell"
+
+
+def _with_verdicts(coefficients: list[dict], spec: dict) -> list[dict]:
+    """Give each effect its verdict against the smallest change worth finding, when the reader gave one.
+
+    Only an effect in the response's own units is judged, so none is on a transform's scale. The intercept, a block
+    and a term of a factor of three levels or more, which has no one effect, have none.
+    """
+    worth = (spec.get("response_info") or {}).get("smallest_change")
+    if not worth or _transform_of(spec) is not None:
+        return coefficients
+    simple = {f["name"] for f in spec["factors"] if not _several(f)}
+
+    def judged(c: dict) -> bool:
+        return c["term"] != "Intercept" and not c.get("block") and set(_factors_of(c["term"])) <= simple
+
+    return [{**c, "verdict": _verdict(c, worth) if judged(c) else None} for c in coefficients]
+
+
+def _verdict_findings(coefficients: list[dict], spec: dict) -> list[dict[str, Any]]:
+    """Find, for each verdict an effect has, the effects that have it, named as the table of coefficients names them."""
+    worth = (spec.get("response_info") or {}).get("smallest_change")
+    found = []
+    for verdict in VERDICTS:
+        terms = [c for c in coefficients if c.get("verdict") == verdict]
+        if terms:
+            found.append(
+                {
+                    "kind": "verdict",
+                    "verdict": verdict,
+                    "worth": worth,
+                    "terms": [c["term"] for c in terms],
+                    "names": [c["label"] for c in terms],
+                }
+            )
+    return found
+
+
 def _leading_finding(first: str, by_term: dict, judged: dict, simple: dict, spec: dict) -> list[dict[str, Any]]:
     """Find which factor matters most, and by how much when it moves the response steadily across its range.
 
@@ -3934,7 +3996,8 @@ def _leading_finding(first: str, by_term: dict, judged: dict, simple: dict, spec
         {"kind": "leads", **_effect(by_term[first], simple[first], spec), "terms": [first], "picture": "slope"}
     ]
     worth = (spec.get("response_info") or {}).get("smallest_change")
-    if worth and _transform_of(spec) is None:
+    # With an interval, the verdicts judge it against the change (see _verdict_findings), and say more than this.
+    if worth and _transform_of(spec) is None and by_term[first].get("verdict") is None:
         change = abs(2 * by_term[first]["coefficient"])
         found.append(
             {
@@ -3998,8 +4061,10 @@ def _findings(
 
     Each finding is ``{"kind": ..., ...}``, in the order the page says them: which factor matters most and by
     how much (``leads``, or ``leads_unsteadily``; then ``worth``, against the change the reader said is worth
-    finding), which others are real (``also``) or that none is (``none``), which terms show no sign of an effect
-    (``no_sign``) or cannot be told from each other (``tangled``), which effects depend on another factor
+    finding, when no effect has an interval), which others are real (``also``) or that none is (``none``), which
+    terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
+    yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
+    other (``tangled``), which effects depend on another factor
     (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``),
     whether a term may be missing (``lack_of_fit``), and which runs to look at again (``unusual``). The same
     results give the same findings.
@@ -4041,6 +4106,7 @@ def _findings(
         found += _no_sign_finding(judged, by_term, simple)
     elif mains:
         found.append({"kind": "none"})
+    found += _verdict_findings(coefficients, spec)
     tangled = [n for n in mains if n not in reach and (by_term[n].get("vif") or 0) > TANGLED_VIF]
     if tangled:
         found.append({"kind": "tangled", "factors": tangled})

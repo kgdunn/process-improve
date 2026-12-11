@@ -99,6 +99,7 @@ SAID_MOST = 60_000
 ABOUT = {
     "accelerated_life_test_plan": "Chooses or evaluates the plan of an accelerated life test",
     "analyze_experiment": "Fits a model to the runs and tests its terms",
+    "analyze_go_ssd": "Analyzes a group-orthogonal supersaturated design: groups, then factors",
     "analyze_life_test": "Fits failure times of a life test, censored units included",
     "analyze_omars": "Analyzes a definitive screening or OMARS design in stages",
     "augment_design": "Adds runs to a design that was already run",
