@@ -419,7 +419,12 @@ def all_bias_levels(n_runs: int, degree: int = 1, true_degree: int = 2) -> list[
     Draper's answer to Exercise 13.1 puts the extra pair at the center too (Box and Draper 2007,
     section 13.6 and Appendix 13B).
 
-    Copies of a design have its moments, so a larger all-bias design is a smaller one repeated.
+    Such a design exists for :math:`e` of 0 or 1 with any :math:`N`; for :math:`e = 2` with :math:`N`
+    of 4 to 7; for :math:`e = 3` with 6 to 8; for :math:`e = 4` with 9 or 10; and for no :math:`e` of
+    5 or more that was tried (to 30, exactly). With two or more pairs :math:`N` is at most
+    :math:`3.6e`: the :math:`a_j^2` have mean :math:`c/3` and mean square :math:`c/5`, with
+    :math:`c = N/(2e)`, and a variance of at least 0 needs :math:`c \le 9/5`. Repeating an all-bias
+    design gives a larger one, as copies keep its moments.
 
     Parameters
     ----------
@@ -433,16 +438,16 @@ def all_bias_levels(n_runs: int, degree: int = 1, true_degree: int = 2) -> list[
     Returns
     -------
     list[float]
-        The :math:`N` levels in coded units, in increasing order. Over a long design with few pairs a
-        level can lie beyond 1: two of eight runs at :math:`\pm 1.155` for a straight line against a
-        quadratic, the other six at the center.
+        The :math:`N` levels in coded units, in increasing order. With one pair and more than 6 runs
+        the pair lies beyond 1, at :math:`\pm\sqrt{N/6}`: two of eight runs at :math:`\pm 1.155` for a
+        straight line against a quadratic, the other six at the center.
 
     Raises
     ------
     ValueError
         If the degrees are not whole numbers with ``true_degree`` above ``degree``, ``n_runs`` is
-        below :math:`2e`, or no such design has ``n_runs`` runs: the roots are not real and
-        positive. None was found with :math:`d_1 + d_2` of 10 or more.
+        below :math:`2e` or 1, or no such design has ``n_runs`` runs: the roots are not real and
+        positive.
 
     Examples
     --------
@@ -455,14 +460,23 @@ def all_bias_levels(n_runs: int, degree: int = 1, true_degree: int = 2) -> list[
     >>> integrated_bias(pd.DataFrame({"x": levels}), degree=1, true_degree=3)["all_bias"]
     True
     """
+    if true_degree is None:  # _check_degrees reads None as no true polynomial
+        raise ValueError(f"true_degree must be a whole number above degree, {degree}; got None.")
     _check_degrees(1, degree, true_degree)
     n_pairs = (degree + true_degree) // 2
-    if not (isinstance(n_runs, numbers.Integral) and not isinstance(n_runs, bool) and n_runs >= 2 * n_pairs):
+    fewest = max(1, 2 * n_pairs)
+    if not (isinstance(n_runs, numbers.Integral) and not isinstance(n_runs, bool) and n_runs >= fewest):
         raise ValueError(
-            f"An all-bias design for degree {degree} against {true_degree} needs {n_pairs} pairs of runs about "
-            f"the center, so a whole number of at least {2 * n_pairs} runs; got {n_runs!r}."
+            f"An all-bias design for degree {degree} against {true_degree} puts {2 * n_pairs} runs in pairs about "
+            f"the center, so it needs a whole number of runs of at least {fewest}; got {n_runs!r}."
         )
     n_center = int(n_runs) - 2 * n_pairs
+    if n_pairs >= 2 and 5 * n_runs > 18 * n_pairs:  # in whole numbers, so a huge n_runs does not overflow a float
+        raise ValueError(
+            f"No design of {n_runs} runs, {n_pairs} pairs about the center and {n_center} at it, has the line's "
+            f"moments up to order {degree + true_degree}: with {n_pairs} pairs it has at most {18 * n_pairs // 5} "
+            "runs. Repeating an all-bias design of fewer runs keeps its moments."
+        )
     power_sums = [n_runs / 2 / (2 * m + 1) for m in range(1, n_pairs + 1)]
     elementary = [1.0]  # of the squared distances, from their power sums (Newton's identities)
     for m in range(1, n_pairs + 1):
@@ -473,8 +487,7 @@ def all_bias_levels(n_runs: int, degree: int = 1, true_degree: int = 2) -> list[
     if not (np.allclose(squares.imag, 0.0, atol=1e-9) and np.all(squares.real > 0)):
         raise ValueError(
             f"No design of {n_runs} runs, {n_pairs} pairs about the center and {n_center} at it, has the line's "
-            f"moments up to order {degree + true_degree}: the squared distances would not be real and positive. "
-            "Fewer runs may have one, and copies of it keep its moments."
+            f"moments up to order {degree + true_degree}: the squared distances would not be real and positive."
         )
     distances = sorted(float(np.sqrt(value)) for value in squares.real)
     return [-d for d in reversed(distances)] + [0.0] * n_center + distances

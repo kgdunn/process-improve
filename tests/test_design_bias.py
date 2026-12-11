@@ -186,8 +186,7 @@ class TestAllBiasLevels:
         assert len(levels) == n_runs
         assert levels == sorted(levels)
         assert levels == pytest.approx([-level for level in reversed(levels)], abs=1e-12)
-        if degree > 0:
-            assert integrated_bias(runs, degree=degree, true_degree=true_degree)["all_bias"]
+        assert integrated_bias(runs, degree=degree, true_degree=true_degree)["all_bias"]
         # the moments themselves, to order d1 + d2: 0 for an odd power, 1/(m + 1) for an even one
         for power in range(1, degree + true_degree + 1):
             expected = 0.0 if power % 2 else 1 / (power + 1)
@@ -206,11 +205,20 @@ class TestAllBiasLevels:
             distance = all_bias_distance(1, 2, n_runs - 2)
             assert all_bias_levels(n_runs)[-1] == pytest.approx(distance, rel=1e-12)
 
+    def test_a_numpy_whole_number_of_runs(self) -> None:
+        assert all_bias_levels(np.int64(6), 1, 3) == all_bias_levels(6, 1, 3)
+
     @pytest.mark.parametrize(
         ("kwargs", "message"),
         [
-            ({"n_runs": 3, "true_degree": 3}, "at least 4 runs; got 3"),
-            ({"n_runs": 8, "true_degree": 3}, "No design of 8 runs"),
+            ({"n_runs": 3, "true_degree": 3}, "of at least 4; got 3"),
+            ({"n_runs": 0, "degree": 0, "true_degree": 1}, "of at least 1; got 0"),
+            # two pairs: the squared distances' variance would be negative past 3.6 runs a pair
+            ({"n_runs": 8, "true_degree": 3}, "No design of 8 runs.*at most 7 runs. Repeating"),
+            ({"n_runs": 10**400, "true_degree": 3}, "at most 7 runs"),
+            # within that bound, the roots decide: none for 8 runs and 4 pairs, though 9 and 10 runs have one
+            ({"n_runs": 8, "true_degree": 7}, r"4 pairs .* not be real and positive\.$"),
+            ({"n_runs": 6, "true_degree": None}, "true_degree must be a whole number"),
             ({"n_runs": 10, "true_degree": 9}, "No design of 10 runs, 5 pairs"),
             ({"n_runs": 10**6, "true_degree": 4000}, "No design"),
             ({"n_runs": 6.0, "true_degree": 3}, "whole number"),
