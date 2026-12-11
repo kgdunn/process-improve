@@ -149,6 +149,15 @@ class AnalyzeExperimentInput(BaseModel):
             "scales the F tests, as commercial software does."
         ),
     )
+    effect_direction: Literal["cox", "piepel"] = Field(
+        "cox",
+        description=(
+            "For the effects of a mixture model: the line each component moves along through the centroid of the "
+            "design's blends. 'cox': the other components keep their proportions to each other. 'piepel': they keep "
+            "the proportions of what each holds above its lower bound, so with lower bounds the line covers the "
+            "component's whole range. The same with no lower bounds."
+        ),
+    )
     criterion: Literal["aicc", "aic", "bic", "p_value"] = Field(
         "aicc",
         description=(
@@ -271,6 +280,7 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             p_enter=spec.p_enter,
             p_leave=spec.p_leave,
             weights=spec.weights,
+            effect_direction=spec.effect_direction,
         )
         # The inverse of X'X is for feasible_region, which no tool calls: a term's worth of numbers squared that
         # an agent would only have to read past.
