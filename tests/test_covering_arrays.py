@@ -256,6 +256,12 @@ def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
         # pandas reads | on Python integers as "or", so the exact pass would see a wrap that is not there
         ("(a | b) > 5", [{"a": 10}, {"a": 100}]),
         ("~a < -50", [{"a": 100}]),
+        ("(4 | a) > 5", [{"a": 10}, {"a": 100}]),  # the constant first, so it is the side read
+        ("((a + 1) | b) > 50", [{"a": 100}]),
+        ("(-a | b) < -50", [{"a": 100}]),
+        ("(abs(a) | b) > 50", [{"a": 100}]),
+        # | between conditions is "or" in either reading, and the rule is checked as any other
+        ("(a > 50) | (b == 3)", [{"a": 100}, {"b": 3}]),
         # Python integers do not take log, so floats stand in; 100 is exact in a float
         ("log(a) > 3", [{"a": 100}]),
         # a Python integer refuses a division by 0 that 64-bit numbers make infinite; floats agree with them
