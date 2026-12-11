@@ -94,8 +94,8 @@
       "quote": "-.82"
      },
      "check": {
-      "manual": "the library has no effect of a component along Piepel's direction. By hand, the blend on it is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.7, 0.1125, 0.1875) at x1 = 0.7, where the equation gives 1.8625 and 1.0375: an effect of -0.825",
-      "cause": "library_gap"
+      "manual": "analyze_experiment, with analysis_type effects and effect_direction piepel, gives -0.825 for the equation fitted without error to the region's four extreme vertices and their centroid (verified). By hand, the blend on the direction is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.7, 0.1125, 0.1875) at x1 = 0.7, where the equation gives 1.8625 and 1.0375; the article prints no runs, and no check kind reads a component's effect along a direction from a fitted equation",
+      "cause": "check_gap"
      }
     },
     {
@@ -107,7 +107,7 @@
       "quote": "-.55"
      },
      "check": {
-      "manual": "the library has no effect of a component along Piepel's direction. By hand, the blend on it is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.5, 0.1375, 0.3625) at x1 = 0.5, where the equation gives 1.8625 and 1.3125: an effect of -0.55",
+      "manual": "the library gives a component's effect along Piepel's direction over the component's whole range, not over a part of it. By hand, the blend on the direction is (0.1, 0.1875, 0.7125) at x1 = 0.1 and (0.5, 0.1375, 0.3625) at x1 = 0.5, where the equation gives 1.8625 and 1.3125: an effect of -0.55",
       "cause": "library_gap"
      }
     },
