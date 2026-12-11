@@ -850,8 +850,12 @@ def _block_columns(entry: dict[str, Any]) -> list[str] | None:
 
 
 def _set_apart(entry: dict[str, Any]) -> set[str]:
-    """Return the columns that are no factor of the design: its blocks, and those of every other way to block it."""
-    apart = set(_block_columns(entry) or [])
+    """Return the columns that are no factor of the design: its blocks, and those of every other way to block it.
+
+    So are the fake factors ``design["fake_factors"]`` names: columns of a group-orthogonal
+    supersaturated design that no factor takes, printed beside the factors for their correlations.
+    """
+    apart = set(_block_columns(entry) or []) | set((entry.get("design") or {}).get("fake_factors") or [])
     for blocks in (entry.get("design") or {}).get("blockings") or []:
         apart |= {blocks} if isinstance(blocks, str) else set(blocks)
     return apart

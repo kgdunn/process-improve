@@ -555,11 +555,13 @@ def _planning_values(
         )
     names, values = _parameter_values(planning_values)
     values = values[:, [names.index(name) for name in wanted]]
-    if (values[:, [0, -1]] <= 0).any():
-        raise ValueError(
-            "life_at_use and sigma must be positive for every set of planning values. A normal prior can give a "
-            "negative value: use a lognormal or a uniform prior."
-        )
+    for name, column in (("life_at_use", values[:, 0]), ("sigma", values[:, -1])):
+        if (column <= 0).any():
+            raise ValueError(
+                f"life_at_use and sigma must be positive for every set of planning values; {name} goes down to "
+                f"{column.min():.3g}. A normal prior can give a value below 0, and a uniform one does when its low is "
+                "not above 0."
+            )
     values[:, 0] = np.log(values[:, 0])
     return values
 
