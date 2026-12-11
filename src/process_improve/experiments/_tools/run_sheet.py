@@ -10,7 +10,13 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools import (
+    _TOOL_EXPECTED_EXCEPTIONS,
+    MAX_DESIGN_FACTORS,
+    MAX_TOOL_RESPONSES,
+    _register,
+    logger,
+)
 from process_improve.tool_spec import clean, tool_spec
 
 _FACTORS = (
@@ -36,12 +42,14 @@ class WriteRunSheetInput(BaseModel):
             "'runs' recommend_next_step returns. A 'Block' value is kept."
         ),
     )
-    factors: list[dict[str, Any]] = Field(..., min_length=1, description=_FACTORS)
+    factors: list[dict[str, Any]] = Field(..., min_length=1, max_length=MAX_DESIGN_FACTORS, description=_FACTORS)
     units: Literal["actual", "coded"] = Field(
         "actual", description="Write the settings in actual units, or coded from -1 (low) to +1 (high)."
     )
     labels: Literal["X"] | dict[str, str] | None = Field(None, description=_LABELS)
-    responses: list[str] = Field(["y"], description="Response columns, written empty for the results.")
+    responses: list[str] = Field(
+        ["y"], max_length=MAX_TOOL_RESPONSES, description="Response columns, written empty for the results."
+    )
     file_format: Literal["csv", "xlsx"] = Field(
         "csv", description="'csv' returns the sheet as CSV text; 'xlsx' as a base64-encoded Excel workbook."
     )
@@ -54,7 +62,7 @@ class ReadRunSheetInput(BaseModel):
 
     csv_text: str | None = Field(None, description="The run sheet as CSV text, with a header row.")
     xlsx_base64: str | None = Field(None, description="The run sheet as a base64-encoded .xlsx or .xls workbook.")
-    factors: list[dict[str, Any]] = Field(..., min_length=1, description=_FACTORS)
+    factors: list[dict[str, Any]] = Field(..., min_length=1, max_length=MAX_DESIGN_FACTORS, description=_FACTORS)
     labels: Literal["X"] | dict[str, str] | None = Field(None, description=_LABELS)
     units: Literal["auto", "actual", "coded"] = Field(
         "auto",

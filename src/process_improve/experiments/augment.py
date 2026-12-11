@@ -43,7 +43,7 @@ from process_improve.experiments._formula import (
     with_stand_ins,
 )
 from process_improve.experiments.designs_response_surface import blocking_alpha, orthogonal_alpha
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, few_names
 from process_improve.experiments.evaluate import (
     _defining_relation_from_generators,
     _roman,
@@ -1835,7 +1835,9 @@ def augment_design(  # noqa: PLR0913
         raise ValueError(msg)
     unknown = sorted(set(hard_limits or []) - set(factor_names))
     if unknown:
-        raise ValueError(f"hard_limits names {unknown}, which are not factors of the design: {factor_names}.")
+        raise ValueError(
+            f"hard_limits names {few_names(unknown)}, which are not factors of the design: {few_names(factor_names)}."
+        )
     checked = _checked_region(region, factor_names)
     limited = set(hard_limits or []) | (set(factor_names) if checked is not None else set())  # the region's box
 

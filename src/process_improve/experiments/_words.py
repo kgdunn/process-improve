@@ -7,6 +7,10 @@ form (``ABD``, ``D=AB``). Otherwise they are joined with ``:``, the form a model
 
 from collections.abc import Iterable, Sequence
 
+#: The longest defining relation the package lists: 24 generators. The list doubles with each generator: 22 took
+#: 1.7 GB and 43 s, so 25 would take about 14 GB. A longer relation is refused, not left to run out of memory.
+MAX_RELATION_WORDS = 2**24 - 1
+
 
 def joined(parts: Iterable[str], factor_names: Sequence[str]) -> str:
     """Join the names of a word's factors in the form the design's names call for."""
