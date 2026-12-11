@@ -3224,15 +3224,15 @@ def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[st
     if missing:
         where = f" for response {goal['response']!r}" if goal.get("response") is not None else ""
         summary = model.get("model_summary") or {}
-        observed = [model.get(key, summary.get(key)) for key in ("response_min", "response_max")]
-        if None in observed:
+        seen_min, seen_max = (model.get(key, summary.get(key)) for key in ("response_min", "response_max"))
+        if seen_min is None or seen_max is None:
             msg = (
                 f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and its model "
                 "holds no 'response_min' and 'response_max' to take a limit from (the result of "
                 "analyze_experiment holds them): give the goal both 'low' and 'high'."
             )
             raise ValueError(msg)
-        least, most = map(float, observed)
+        least, most = float(seen_min), float(seen_max)
         if not least < most:
             msg = (
                 f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and the responses "
