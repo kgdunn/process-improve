@@ -2918,7 +2918,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             rows Y does not vary, such as one that draws every row of a
             PLS-DA from one class, is drawn again (:func:`_bootstrap_rows`).
         conf_level : float, default 0.95
-            Confidence level for the beta-coefficient intervals, in (0, 1).
+            Confidence level for the beta-coefficient intervals, in (0.5, 1.0).
         random_state : int, numpy.random.Generator or None, default None
             Random seed for reproducibility (K-fold shuffle and bootstrap).
         show_progress : bool, default True
