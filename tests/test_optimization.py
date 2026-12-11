@@ -2172,6 +2172,16 @@ class TestCanonicalAnalysisUnderRestrictions:
         assert point["eigenvalues"] == pytest.approx(found["eigenvalues"])
         assert point["inside_design_space"]
 
+    @pytest.mark.parametrize("restriction", ["A + B + C == 1", "C == 0.8"])
+    def test_the_distance_or_is_from_the_restrictions_point_nearest_the_center(self, restriction: str) -> None:
+        """Under restrictions OR is measured from their point nearest the design center, as the forms are."""
+        fitted = _three_factor(Intercept=10, A=1, B=2, C=-1, A_A=-2, B_B=-1, C_C=-0.5, A_B=0.3, A_C=0.2, B_C=-0.4)
+        found = self._restricted(fitted, [restriction])["canonical_analysis"]
+        start = np.array(list(found["restricted_form"]["origin"].values()))
+        origin = np.array(list(found["ridge_form"]["origin"].values()))
+        assert found["ridge_form"]["origin_distance"] == pytest.approx(np.linalg.norm(origin - start), rel=1e-9)
+        assert np.linalg.norm(origin - start) < np.linalg.norm(origin)
+
     def test_section_20_6(self) -> None:
         """Five ingredients: T is Appendix 19A's, and the stationary point lies far outside the mixture region."""
         names = [f"x{i}" for i in range(1, 6)]

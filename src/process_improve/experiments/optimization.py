@@ -802,10 +802,12 @@ def _canonical_analysis(
         ``"minimum"``, ``"saddle_point"``, ``"stationary_ridge"`` or
         ``"rising_ridge"``), and ``canonical_form_description``, which labels
         each canonical axis concave, convex, or flat (a zero eigenvalue). A
-        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``, and
-        ``classification_note`` says when an eigenvalue is small next to the
-        largest though not flat. Under restrictions the ``eigenvectors`` are those of
-        ``T B T'``, in the coordinates ``v``; ``canonical_axes`` gives each axis in the factors.
+        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``. A
+        ``"saddle_point"`` with ``n_flat_axes`` above 0 is a rising ridge of saddle centers: a
+        flat axis beside curved ones of both signs, with a slope along it. ``classification_note``
+        says when an eigenvalue is small next to the largest though not flat. Under restrictions
+        the ``eigenvectors`` are those of ``T B T'``, in the coordinates ``v``; ``canonical_axes``
+        gives each axis in the factors.
 
         ``ridge_form`` is the surface in the ridge form of Box and Draper (2007,
         Eq. 11.1.2), the form a ridge is read in: y = y0 + sum of theta_i X_i + sum of lambda_i X_i^2,
@@ -814,12 +816,14 @@ def _canonical_analysis(
         direction of the ridge too. Its ``origin`` x0 is the point nearest the design center where
         the response stops changing along every other axis, the point R of Box and Draper's
         Section 11.2. It holds the ``origin`` (coded), the ``origin_response`` y0 there, the
-        ``origin_distance`` OR from the design center, the ``linear`` coefficient theta along
+        ``origin_distance`` OR from the design center (under restrictions, from their point nearest
+        it, which for a blend is the centroid), the ``linear`` coefficient theta along
         the ridge, v_k'b, the ``slopes`` theta_i = v_i'b along each of the ridge's axes in the order
         of ``eigenvalues`` (``None`` along the others, whose X_i is centered), and each axis's
         ``offset``, the constant c_i of the plane X_i = v_i'x + c_i = 0. The form is exact for any
-        surface: a maximum, minimum or saddle is a ridge whose theta is zero and whose smallest
-        eigenvalue is not.
+        surface: a maximum, minimum or saddle is a ridge whose smallest eigenvalue is not zero. Where
+        flat eigenvalues are equal, their axes can be any orthonormal directions of the flat space,
+        so only the slopes' combined size along it is defined.
 
         Box and Draper take several small eigenvalues as zero to read a surface as the nearest
         limiting form of their Table 11.1, a line or a plane of centers (Eqs. 11.2.3 and 11.2.4).

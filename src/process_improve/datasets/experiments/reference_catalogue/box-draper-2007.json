@@ -33671,7 +33671,7 @@
       },
       "key": "canonical_analysis.classification",
       "printed": "rising_ridge",
-      "disagreement": "λ2 is 0.4% of λ1 in size, and the centre along its axis is 0.35 coded units from the design centre: close, so the library reads a stationary ridge, (c) of Figure 11.1, where the answer gives (d). Problem 4, the answer's (c), is the library's (d): the two answers look exchanged",
+      "disagreement": "λ2 is 0.4% of λ1 in size and is read as zero; the slope along its axis, 0.012, is below 0.1|λ1| = 0.41, so the library reads a stationary ridge, (c) of Figure 11.1, where the answer gives (d). Box and Draper's own test, where the centre along that axis lies (0.35 coded units from the design centre, close), also gives (c). Problem 4, the answer's (c), is the library's (d): the two answers look exchanged",
       "cause": "unexplained"
      }
     },
@@ -34806,7 +34806,7 @@
       },
       "key": "canonical_analysis.classification",
       "printed": "stationary_ridge",
-      "disagreement": "λ2 is 1% of λ1 in size, and the centre along its axis is 155 coded units from the design centre: remote, so the library reads a rising ridge, (d) of Figure 11.1, where the answer gives (c). Problem 2, the answer's (d), is the library's (c): the two answers look exchanged",
+      "disagreement": "λ2 is 1% of λ1 in size and is read as zero; the slope along its axis, 3.07, is above 0.1|λ1| = 0.10, so the library reads a rising ridge, (d) of Figure 11.1, where the answer gives (c). Box and Draper's own test, where the centre along that axis lies (155 coded units from the design centre, remote), also gives (d). Problem 2, the answer's (d), is the library's (c): the two answers look exchanged",
       "cause": "unexplained"
      }
     }
@@ -221384,7 +221384,7 @@
      "what": "canonical",
      "term": "limiting form, ŷS",
      "value": "60",
-     "analysis": "canonical analysis of b and B as (11.3.5) prints them, with λ2 and λ3 read as zero (flat_tolerance 0.2: they are 12% and 5% of λ1 in size): the ridge form's origin is then R, the point of the plane of centres nearest the design centre, and its origin_response is the response there, 59.54. The book reads 59.52 at the stationary point S on the same plane; both are 60",
+     "analysis": "the response at the stationary point S of b and B as (11.3.5) prints them, 59.52, the value the limiting form keeps on the plane of centres once λ2 and λ3 are read as zero. The ridge form with flat_tolerance 0.2 gives 59.54 at R, the point of that plane nearest the design centre; both are 60",
      "where": {
       "page": 351,
       "source_kind": "prose",
@@ -221448,10 +221448,9 @@
        ]
       ],
       "kwargs": {
-       "method": "canonical_analysis",
-       "flat_tolerance": 0.2
+       "method": "stationary_point"
       },
-      "key": "canonical_analysis.ridge_form.origin_response"
+      "key": "stationary_point.predicted_response"
      }
     },
     {
