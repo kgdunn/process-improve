@@ -604,8 +604,8 @@ def _potential_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np
 def _repulsion(columns: np.ndarray, point: np.ndarray) -> np.ndarray:
     """Return the energy of each sample point, held a factor to a row in ``columns``, against ``point``.
 
-    The squared distance is summed a factor at a time, in cdist's order and so to the same last bit: three
-    times faster than cdist for one point, and made twice at each exchange.
+    The squared distance is summed a factor at a time, in cdist's order: three times faster than cdist for one
+    point, and made twice at each exchange.
     """
     squared = (columns[0] - point[0]) ** 2
     for column, setting in zip(columns[1:], point[1:], strict=True):

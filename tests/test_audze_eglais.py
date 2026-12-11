@@ -90,12 +90,14 @@ def energy_from_cdist(pool: np.ndarray, runs: np.ndarray) -> np.ndarray:
 
 
 @pytest.mark.parametrize("k", [1, 2, 5, 9])
-def test_the_energy_against_one_point_is_cdists_to_the_last_bit(k):
+def test_the_energy_against_one_point_is_cdists(k):
     pool = np.random.default_rng(k).uniform(-1, 1, (300, k))
     pool[7] = pool[3]  # a point against itself takes the floor
     for row in (3, 150):
-        assert np.array_equal(
-            _repulsion(np.ascontiguousarray(pool.T), pool[row]), energy_from_cdist(pool, pool[[row]])[:, 0]
+        # The same sums in cdist's order: equal to the last bit on x86_64, but a build of SciPy that fuses the
+        # multiply and the add (arm64) rounds once less.
+        np.testing.assert_allclose(
+            _repulsion(np.ascontiguousarray(pool.T), pool[row]), energy_from_cdist(pool, pool[[row]])[:, 0], rtol=1e-14
         )
 
 
