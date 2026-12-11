@@ -55,7 +55,11 @@ def day(*entries: dict, on: str = "2026-10-12"):
     return days.get(on, usage.Day())
 
 
-#: The archive of the app's own Python, in the folder a build names by digest: the last file its worker asks for.
+#: The small file the app's worker asks for as its start reaches a step, with the step its query names.
+INSTALLING, READY = "/start.txt?installing", "/start.txt?ready"
+#: The process-improve wheel, in the folder a build names by digest: a browser asks for it once a build.
+WHEEL = "/wheels/0123456789abcdef/process_improve-2.7.0-py3-none-any.whl"
+#: The archive of the app's own Python, beside the wheel: the last file a start of an earlier build asked for.
 ARCHIVE = "/wheels/0123456789abcdef/bootstrap.zip"
 
 
@@ -191,41 +195,87 @@ def test_python_started_is_the_app_s_worker_reading_runtime_json():
     assert seen.python == 2
 
 
-def opened_and_started(opened: str, ready: str, agent: str = BROWSER, *, duration: float = 0, **fields) -> list[dict]:
+def started(opened: str, ready: str, agent: str = BROWSER, *, wheel: bool = False, **fields) -> list[dict]:
     """Return a start as the log holds it: the app's page, its response ended at ``opened`` after ``duration``
-    seconds, and its Python's archive downloaded by ``ready``. Pyodide, from jsDelivr, is not in this log.
+    seconds, the wheel if the browser had to download it, and the worker's asking for the small file as ready at
+    ``ready``. Pyodide, from jsDelivr, is not in this log.
     """
+    duration = fields.pop("duration", 0)
+    worker = {**fields, "referer": FROM_THE_WORKER, "duration": 0}
     return [
         logged("/", agent, when=opened, duration=duration, **fields),
-        logged(ARCHIVE, agent, when=ready, referer=FROM_THE_WORKER, **fields),
+        *([logged(WHEEL, agent, when=ready, **worker)] if wheel else []),
+        logged(READY, agent, when=ready, **worker),
     ]
 
 
-def test_a_start_is_timed_from_when_the_app_began_to_load_to_the_end_of_its_pythons_download():
+def test_a_start_is_timed_from_when_the_app_began_to_load_to_when_its_worker_said_python_was_ready():
     # The page's line is written when its response ended, half a second after it began.
-    seen = day(*opened_and_started("2026-10-12T10:00:00", "2026-10-12T10:00:07", duration=0.5))
-    assert seen.starts == {"First visit": [pytest.approx(7.5)]}
+    seen = day(*started("2026-10-12T10:00:00", "2026-10-12T10:00:07", duration=0.5))
+    assert seen.starts == {"Returning": [pytest.approx(7.5)]}, "a start that downloads nothing is timed"
 
 
-def test_a_readers_first_timed_start_is_a_first_visit_and_any_later_one_returning():
+def test_a_start_is_a_first_visit_one_after_a_deploy_or_returning_by_what_the_browser_downloaded():
     seen = day(
-        *opened_and_started("2026-10-12T10:00:00", "2026-10-12T10:00:09"),
-        *opened_and_started("2026-10-12T10:00:30", "2026-10-12T10:00:42", PHONE),  # another reader's first
-        *opened_and_started("2026-10-12T15:00:00", "2026-10-12T15:00:03"),  # after a deploy: Pyodide is kept
+        *started("2026-10-12T10:00:00", "2026-10-12T10:00:09", wheel=True),
+        *started("2026-10-12T10:00:30", "2026-10-12T10:00:42", PHONE, wheel=True),  # another reader's first
+        *started("2026-10-12T11:00:00", "2026-10-12T11:00:02"),  # all of it kept: nothing to download
+        *started("2026-10-12T15:00:00", "2026-10-12T15:00:05", wheel=True),  # a new build's wheel: Pyodide is kept
+        *started("2026-10-12T16:00:00", "2026-10-12T16:00:03", ip="192.0.2.0"),  # a reader from before the log read
     )
-    assert seen.starts == {"First visit": [pytest.approx(9), pytest.approx(12)], "Returning": [pytest.approx(3)]}
+    assert seen.starts == {
+        "First visit": [pytest.approx(9), pytest.approx(12)],
+        "Returning": [pytest.approx(2), pytest.approx(3)],
+        "After a deploy": [pytest.approx(5)],
+    }
 
 
 def test_a_start_is_not_timed_without_an_opening_before_it_or_long_after_it():
     seen = day(
-        logged(ARCHIVE, when="2026-10-12T09:00", referer=FROM_THE_WORKER),  # no opening of the app before it
-        *opened_and_started("2026-10-12T10:00", "2026-10-12T10:11"),  # the page was left open for 11 minutes
-        logged(ARCHIVE, when="2026-10-12T10:12", referer=FROM_THE_WORKER),  # that opening was paired already
-        *opened_and_started("2026-10-12T11:00", "2026-10-12T11:00:08", HEADLESS),  # the deploy's own check
+        logged(READY, when="2026-10-12T09:00", referer=FROM_THE_WORKER),  # no opening of the app before it
+        *started("2026-10-12T10:00", "2026-10-12T10:11"),  # the page was left open for 11 minutes
+        logged(READY, when="2026-10-12T10:12", referer=FROM_THE_WORKER),  # that opening was paired already
+        *started("2026-10-12T11:00", "2026-10-12T11:00:08", HEADLESS),  # the deploy's own check
         logged("/map/", when="2026-10-12T12:00"),  # a page that is not the app starts no Python
-        logged(ARCHIVE, when="2026-10-12T12:00:05", referer=FROM_THE_WORKER),
+        logged(READY, when="2026-10-12T12:00:05", referer=FROM_THE_WORKER),
     )
     assert seen.starts == {}
+
+
+def test_a_start_is_timed_by_the_app_s_worker_alone():
+    """The page, another page's worker or a curious reader can ask for the same file: none of them ends a start."""
+    seen = day(
+        logged("/", when="2026-10-12T10:00:00", duration=0),
+        logged(READY, when="2026-10-12T10:00:01", referer=FROM_THE_PAGE),
+        logged(READY, when="2026-10-12T10:00:02", referer=FROM_THE_MVA_WORKER),
+        logged(READY, when="2026-10-12T10:00:03"),  # no Referer at all
+        logged("/start.txt", when="2026-10-12T10:00:04", referer=FROM_THE_WORKER),  # no step named
+        logged(READY, when="2026-10-12T10:00:05", referer=FROM_THE_WORKER, status=404),  # a site without the file
+        logged(READY, when="2026-10-12T10:00:06", referer=FROM_THE_WORKER, duration=0),
+    )
+    assert seen.starts == {"Returning": [pytest.approx(6)]}
+
+
+def test_a_start_of_a_build_that_asked_for_no_such_file_is_not_timed():
+    """Before 11 December 2026 the worker's last request was for the archive of the app's own Python, and only a
+    browser that had not kept it asked: the log holds no end of such a start.
+    """
+    seen = day(
+        logged("/", when="2026-10-12T10:00:00"),
+        logged(WHEEL, when="2026-10-12T10:00:06", referer=FROM_THE_WORKER),
+        logged(ARCHIVE, when="2026-10-12T10:00:07", referer=FROM_THE_WORKER),
+    )
+    assert seen.starts == {}
+
+
+def test_the_app_s_worker_asks_for_the_file_and_names_the_steps_the_report_reads():
+    web = Path(__file__).resolve().parents[2] / "web"
+    worker, boot = ((web / name).read_text(encoding="utf-8") for name in ("worker.js", "python-boot.js"))
+    assert (web / usage.START.lstrip("/")).is_file()
+    assert f'fetch(`${{new URL("{usage.START.lstrip("/")}", here)}}?${{step}}`, {{ cache: "no-store" }})' in worker
+    assert f'mark("{usage.INSTALLING}");' in boot, "as process-improve is next"
+    assert "startPython(here, say, { mark })" in worker, "which the app's worker alone marks"
+    assert f'mark("{usage.READY}");' in worker
 
 
 def test_the_report_gives_the_median_start_and_the_time_9_in_10_took_no_longer_than():
@@ -233,31 +283,32 @@ def test_the_report_gives_the_median_start_and_the_time_9_in_10_took_no_longer_t
     entries = [
         entry
         for n, seconds in enumerate(first_visits)
-        for entry in opened_and_started("2026-10-11T10:00", f"2026-10-11T10:00:{seconds:02}", ip=f"198.51.100.{n}")
+        for entry in started("2026-10-11T10:00", f"2026-10-11T10:00:{seconds:02}", ip=f"198.51.100.{n}", wheel=True)
     ]
-    entries += opened_and_started("2026-10-12T10:00", "2026-10-12T10:00:02", ip="198.51.100.0")  # two returning
-    entries += opened_and_started("2026-10-12T11:00", "2026-10-12T11:00:03", ip="198.51.100.1")
+    entries += started("2026-10-12T09:00", "2026-10-12T09:00:05", ip="198.51.100.0", wheel=True)  # a new build
+    entries += started("2026-10-12T10:00", "2026-10-12T10:00:02", ip="198.51.100.0")  # two with nothing to download
+    entries += started("2026-10-12T11:00", "2026-10-12T11:00:03", ip="198.51.100.1")
     days, referrers = usage.tally(entries, SINCE)
     lines = usage.report(days, {}, referrers, date(2026, 10, 10), date(2026, 10, 12)).splitlines()
-    assert lines[-3:] == [
-        "From opening the app to Python ready, where the browser downloaded the app's Python:",
-        "  First visit  median 8.0 s, 9 in 10 within 30.0 s, of 5",
-        "  Returning    median 2.5 s, 9 in 10 within 3.0 s, of 2",
+    assert lines[-4:] == [
+        "From opening the app to Python ready:",
+        "  First visit     median 8.0 s, 9 in 10 within 30.0 s, of 5",
+        "  After a deploy  median 5.0 s, 9 in 10 within 5.0 s, of 1",
+        "  Returning       median 2.5 s, 9 in 10 within 3.0 s, of 2",
     ]
-    assert lines[-4] == "", "a blank line sets it apart"
+    assert lines[-5] == "", "a blank line sets it apart"
 
 
-#: The process-improve wheel, beside the archive: the worker asks for it once Pyodide and its packages are in.
-WHEEL = "/wheels/0123456789abcdef/process_improve-2.7.0-py3-none-any.whl"
-
-
-def started_in_parts(opened: str, worker: str, wheel: str, ready: str, **fields) -> list[dict]:
-    """Return a start with the worker's requests that split it: runtime.json as it starts, then the wheel."""
+def started_in_parts(opened: str, worker: str, installing: str, ready: str, **fields) -> list[dict]:
+    """Return a start with the worker's requests that split it: runtime.json as it starts, then the small file as
+    process-improve is next.
+    """
+    marks = {**fields, "referer": FROM_THE_WORKER, "duration": 0}
     return [
         logged("/", when=opened, duration=0, **fields),
-        logged("/runtime.json", when=worker, referer=FROM_THE_WORKER, duration=0, **fields),
-        logged(WHEEL, when=wheel, referer=FROM_THE_WORKER, duration=0, **fields),
-        logged(ARCHIVE, when=ready, referer=FROM_THE_WORKER, **fields),
+        logged("/runtime.json", when=worker, **marks),
+        logged(INSTALLING, when=installing, **marks),
+        logged(READY, when=ready, **marks),
     ]
 
 
@@ -266,19 +317,19 @@ def test_a_start_splits_into_the_page_pyodide_and_process_improve():
         *started_in_parts("2026-10-12T10:00:00", "2026-10-12T10:00:01", "2026-10-12T10:00:07", "2026-10-12T10:00:08"),
         logged("/runtime.json", when="2026-10-12T10:00:02", referer=FROM_THE_PAGE),  # the page's own copy: no mark
     )
-    assert seen.starts == {"First visit": [pytest.approx(8)]}
-    assert seen.parts == {"First visit": [(pytest.approx(1), pytest.approx(6), pytest.approx(1))]}
+    assert seen.starts == {"Returning": [pytest.approx(8)]}
+    assert seen.parts == {"Returning": [(pytest.approx(1), pytest.approx(6), pytest.approx(1))]}
 
 
 def test_a_start_whose_worker_requests_are_missing_is_timed_but_not_split():
     seen = day(
         logged("/", when="2026-10-12T10:00:00", duration=0),
-        logged(WHEEL, when="2026-10-12T10:00:07", referer=FROM_THE_WORKER),  # no runtime.json from the worker
-        logged(ARCHIVE, when="2026-10-12T10:00:08", referer=FROM_THE_WORKER),
-        *started_in_parts("2026-10-12T11:00:00", "2026-10-12T11:00:01", "2026-10-12T11:00:07", "2026-10-12T11:00:08"),
+        logged(INSTALLING, when="2026-10-12T10:00:07", referer=FROM_THE_WORKER),  # no runtime.json from the worker
+        logged(READY, when="2026-10-12T10:00:08", referer=FROM_THE_WORKER, duration=0),
+        *started_in_parts("2026-10-12T11:00:00", "2026-10-12T11:00:01", "2026-10-12T11:00:07", "2026-10-12T11:00:09"),
     )
-    assert seen.starts == {"First visit": [pytest.approx(8)], "Returning": [pytest.approx(8)]}
-    assert seen.parts == {"Returning": [(pytest.approx(1), pytest.approx(6), pytest.approx(1))]}, "the second only"
+    assert seen.starts == {"Returning": [pytest.approx(8), pytest.approx(9)]}
+    assert seen.parts == {"Returning": [(pytest.approx(1), pytest.approx(6), pytest.approx(2))]}, "the second only"
 
 
 def test_the_report_gives_the_median_of_each_part_of_a_start():
@@ -292,7 +343,7 @@ def test_the_report_gives_the_median_of_each_part_of_a_start():
     lines = usage.report(days, {}, referrers, date(2026, 10, 12), date(2026, 10, 12)).splitlines()
     assert lines[-2:] == [
         "Where the time went, the median of each part (medians, so they need not add up to the one above):",
-        "  First visit  page 1.5 s, Pyodide 6.0 s, process-improve 1.5 s, of 2",
+        "  Returning       page 1.5 s, Pyodide 6.0 s, process-improve 1.5 s, of 2",
     ]
 
 
