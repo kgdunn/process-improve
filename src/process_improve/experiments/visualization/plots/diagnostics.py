@@ -16,7 +16,7 @@ two residual plots draw each run's externally studentized residual, with limits 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy import stats
@@ -485,6 +485,25 @@ class NormalProbabilityPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
+def _fitted_rows(rows: list[dict[str, Any]], labels: list[Any] | None, n_runs: int) -> list[dict[str, Any]]:
+    """Return the rows of ``rows`` that the ``n_runs`` residuals belong to, in their order.
+
+    The fit leaves out a run with a missing value, so ``rows`` (every run) can be longer than the
+    residuals. The analysis's ``run_labels`` then pick the fitted runs, when they are positions in
+    ``rows``, as through the tools: each label a distinct position, and each row left out with a
+    missing value. A frame's own index (one that starts at 1, say) does not give positions, and
+    ``rows`` is returned as it is.
+    """
+    if len(rows) <= n_runs or labels is None or len(labels) != n_runs or len(set(labels)) != n_runs:
+        return rows
+    if not all(isinstance(at, int) and 0 <= at < len(rows) for at in labels):
+        return rows
+    left_out = set(range(len(rows))) - set(labels)
+    if not all(any(v is None or (isinstance(v, float) and np.isnan(v)) for v in rows[at].values()) for at in left_out):
+        return rows
+    return [rows[at] for at in labels]
+
+
 @register_plot("residuals_vs_order")
 class ResidualsVsOrderPlot(BasePlot):
     """Residuals vs run order plot.
@@ -499,6 +518,9 @@ class ResidualsVsOrderPlot(BasePlot):
     design's ``RunOrder`` column, from ``design_data`` in the residuals'
     order, when it gives each residual a distinct number; otherwise in the
     rows' order, which hides a drift when the rows are in standard order.
+    ``design_data`` may also hold every run, a run left out of the fit for a
+    missing value among them, when the analysis's ``run_labels`` are the
+    fitted runs' positions in it, as through the tools.
 
     With ``studentized=True`` each run's externally studentized residual is drawn in place of
     its residual, with the individual and the simultaneous limit (see :func:`_studentized`); it
@@ -518,7 +540,10 @@ class ResidualsVsOrderPlot(BasePlot):
         if not residuals:
             return ChartSpec(title="Residuals vs Order - no data")
 
-        order = run_order_positions([row.get("RunOrder") for row in self.design_data], len(residuals))
+        order = run_order_positions(
+            [row.get("RunOrder") for row in _fitted_rows(self.design_data, diag.get("run_labels"), len(residuals))],
+            len(residuals),
+        )
         positions = range(1, len(residuals) + 1) if order is None else order.tolist()
         if self.studentized:
             return _studentized_chart(
