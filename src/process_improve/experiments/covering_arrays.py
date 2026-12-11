@@ -144,12 +144,12 @@ def covering_array(
         lost or when a failure does not show in every run.
     random_state : int or numpy.random.Generator, optional
         The seed of the search. The same seed gives the same array.
-    higher_strength : sequence of (factors, strength) pairs, optional
-        Sets of factors whose combinations need a higher strength than the others: with
-        ``[(["system", "browser", "database"], 3)]`` every combination of the levels of those three
-        factors is in at least ``times`` runs, and every pair of all the factors as ``strength`` 2
-        asks. This is a covering array of variable strength. Each strength is above ``strength`` and
-        at most the number of factors in its set.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations need a higher
+        strength than the others: with ``[(["system", "browser", "database"], 3)]`` every
+        combination of the levels of those three factors is in at least ``times`` runs, and every
+        pair of all the factors as ``strength`` 2 asks. This is a covering array of variable
+        strength. Each strength is above ``strength`` and at most the number of factors in its set.
 
     Returns
     -------
