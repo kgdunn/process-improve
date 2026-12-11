@@ -63,7 +63,6 @@ from process_improve.experiments import (
     signal_to_noise,
     yates_table,
 )
-from process_improve.experiments._analyses._shared import precision_note
 from process_improve.experiments._desirability import composite_desirability, individual_desirability
 from process_improve.experiments._formula import suggest_identifier
 from process_improve.experiments._orthogonal_arrays import orthogonal_array
@@ -3909,6 +3908,9 @@ def _fit_findings(
         # Results that are all the same have no variation to explain, and their ratio is one of round-off.
         precision = summary.get("adequate_precision")
         varies = summary["r_squared"] is not None and math.isfinite(summary["r_squared"])
+        # The module loads statsmodels, which the page installs only for a fit; the fit is made by the time it is read.
+        from process_improve.experiments._analyses._shared import precision_note  # noqa: PLC0415
+
         if precision is not None and varies and precision_note(precision):
             found.append({"kind": "imprecise", "precision": precision})
     else:
