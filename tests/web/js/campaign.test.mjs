@@ -16,6 +16,7 @@ import {
   MANY_FACTORS_FORMAT,
   ONE_FACTOR_FORMAT,
   PROCEDURE_FORMAT,
+  SMOOTH_FORMAT,
   PROCEDURE_HELD,
   SCENARIOS_HELD,
   REF_PARAM,
@@ -637,6 +638,11 @@ describe("a campaign of several responses", () => {
     assert.deepEqual(back.goals, c.goals);
     const smooth = { ...three(), goals: { Cost: { shape: "smooth" } } };
     assert.deepEqual(checkCampaign(smooth).goals, smooth.goals, "the smooth curve is a shape a study keeps");
+    assert.equal(checkCampaign(smooth).v, SMOOTH_FORMAT, "in a format of its own: an earlier page does not know the shape");
+    assert.equal(CAMPAIGN_VERSION, SMOOTH_FORMAT, "the page reads it");
+    assert.equal(studyFormat(three().design.spec, { goals: smooth.goals }), SMOOTH_FORMAT);
+    assert.equal(studyFormat(three().design.spec, { goals: c.goals }), 1, "a goal of another shape keeps the study's format");
+    assert.ok(back.v < SMOOTH_FORMAT, "and so does the study read back");
     assert.deepEqual(shareable(c, false).goals, c.goals, "a link without results keeps them too");
     assert.equal(checkCampaign(three()).goals, undefined, "none set: none kept");
     assert.deepEqual(GOAL_SHAPES, ["less", "even", "more", "much_more", "smooth"]);
@@ -1133,7 +1139,7 @@ describe("how each run is made", () => {
     const kept = checkCampaign(told(steps));
     assert.equal(kept.procedure, steps, "as typed, its lines too");
     assert.equal(kept.v, PROCEDURE_FORMAT);
-    assert.equal(CAMPAIGN_VERSION, PROCEDURE_FORMAT, "the page reads it");
+    assert.ok(CAMPAIGN_VERSION >= PROCEDURE_FORMAT, "the page reads it");
     assert.equal(studyFormat(campaign().design.spec, { procedure: steps }), PROCEDURE_FORMAT);
   });
 
