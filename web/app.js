@@ -7856,7 +7856,7 @@ const MAP_KEY = "factorial-map";
 /** The smallest the floating map is, in pixels, and how far one press of an arrow key moves or resizes it. */
 const MAP_LEAST = { width: 260, height: 260 };
 const MAP_STEP = 24;
-let mapPlace = null; // the box the map last floated in: {left, top, width, height}, in the window's pixels
+let mapPlace = null; // the box the reader last floated the map in: {left, top, width, height}, in the window's pixels
 let mapFloats = false;
 /** The map's place on the page: beside the run sheet, in Run. While it floats it stands after the workspace, outside every stage, so no stage hides it. */
 const mapHome = $("#what-if-map").parentElement;
@@ -7873,7 +7873,19 @@ function mapRoom() {
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
-/** Float the map in ``box``, held inside the window (logic.js boxWithin); with no box, put it back in its place. */
+/**
+ * The box the floating map is shown in: where the reader put it, held inside the room it has now (logic.js
+ * boxWithin). The room changes with the window and with the bar's height, and the map goes back as the room does.
+ */
+const mapBox = () => boxWithin(mapPlace, mapRoom(), MAP_LEAST);
+
+/** Show the floating map in its box; one that does not float has its place on the page. */
+function placeMap() {
+  const box = mapFloats ? mapBox() : null;
+  for (const side of ["left", "top", "width", "height"]) $("#what-if-map").style[side] = box ? `${box[side]}px` : "";
+}
+
+/** Float the map in ``box``, held inside the window; with no box, put it back in its place. */
 function floatMap(box) {
   const map = $("#what-if-map");
   const turned = mapFloats !== Boolean(box);
@@ -7887,7 +7899,7 @@ function floatMap(box) {
     pressed?.focus();
   }
   map.classList.toggle("floating", mapFloats);
-  for (const side of ["left", "top", "width", "height"]) map.style[side] = mapFloats ? `${mapPlace[side]}px` : "";
+  placeMap();
   $("#what-if-map-move").hidden = !mapFloats;
   $("#what-if-map-grip").hidden = !mapFloats;
   const detach = $("#what-if-map-detach");
@@ -7931,7 +7943,7 @@ function mapHandle(part, changed) {
   let from = null;
   part.addEventListener("pointerdown", (event) => {
     if (!mapFloats || (event.target.closest("button") ?? part) !== part) return;
-    from = { x: event.clientX, y: event.clientY, box: mapPlace };
+    from = { x: event.clientX, y: event.clientY, box: mapBox() };
     part.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
@@ -7949,7 +7961,7 @@ function mapHandle(part, changed) {
     const by = part.matches("button") && mapFloats ? KEYS[event.key] : null;
     if (!by) return;
     event.preventDefault(); // the arrows move the map here, not the page
-    floatMap(changed(mapPlace, ...by));
+    floatMap(changed(mapBox(), ...by));
     keepMap();
   });
 }
@@ -11738,13 +11750,13 @@ $("#what-if-map-detach").onclick = detachMap;
 mapHandle($("#what-if-map-head"), mapMoved);
 mapHandle($("#what-if-map-move"), mapMoved);
 mapHandle($("#what-if-map-grip"), mapSized);
-window.addEventListener("resize", () => mapFloats && floatMap(mapPlace)); // held inside the window it has now
+window.addEventListener("resize", placeMap); // held inside the window it has now
 // The bar is taller with an error in it, and in a narrower window. What stays under it follows its height: the map
 // beside the run sheet and a section scrolled to, by --bar-height (style.css), and the floating map, held under it.
 new ResizeObserver(() => {
   const height = $("#studybar").getBoundingClientRect().height - factRoom(); // to the part of a pixel: a gap is kept under it
   document.documentElement.style.setProperty("--bar-height", `${height}px`);
-  if (mapFloats) floatMap(mapPlace);
+  placeMap();
 }).observe($("#studybar"));
 {
   // The map floats where the reader left it floating; put back since, it keeps that box for the next press of Detach.

@@ -867,12 +867,13 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 @supports not selector(:has(*)) { .status__fact { display: none; } }
 /* Room for the fact from the first paint, before the page's script has written it: one row, or two in a narrow
    window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. In a narrow window
-   the line over the fact has room for two rows as well, and stands in the middle of it: a line of the page's own
-   can take two there, and the page under the fact then stays where it is as the lines change. */
+   the line over the fact has room for two rows as well: a line of the page's own can take two there, and the page
+   under the fact then stays where it is as the lines change. The icon keeps that room, so a line of one row stands
+   level with it, in the middle. */
 #fact-text { display: block; min-height: 1.4em; }
 @media (max-width: 640px) {
   #fact-text { min-height: 2.8em; }
-  .status:has(> .status__fact:not([hidden])) .status__text { min-height: 3em; align-content: center; }
+  .status:has(> .status__fact:not([hidden])) .status__icon { min-height: 3em; }
 }
 /* A section scrolled to stops under the bar. The page's script measures the bar (--bar-height, app.js): an error
    in it makes it taller than the room this always left. */

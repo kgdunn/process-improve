@@ -116,6 +116,10 @@ UNDER = """() => document.querySelector('#what-if-map').getBoundingClientRect().
   - document.querySelector('#studybar').getBoundingClientRect().bottom"""
 
 
+#: Where the foot of the study's bar is, in the window.
+BAR = "document.querySelector('#studybar').getBoundingClientRect().bottom"
+
+
 def bar_height(page: Any) -> float:  # noqa: ANN401
     return page.evaluate("document.querySelector('#studybar').offsetHeight")
 
@@ -388,6 +392,22 @@ def test_a_detached_map_stays_under_a_bar_made_taller_by_an_error(detached):
     moved = floats(page)
     assert moved["bar"] > held["bar"] + 40, "the bar is taller"
     assert moved["box"]["top"] == round(moved["bar"]), "and the map has moved from under the error"
+    assert moved["kept"] == held["kept"], "where the reader put it is kept, not where the error pushed it"
+    page.evaluate("window.__pi.note('Analyzing...')")  # something else is said: the error goes
+    page.wait_for_function(f"Math.abs(({UNDER})()) < 1 && {BAR} < {moved['bar'] - 40}")
+    assert floats(page)["box"] == held["box"], "and the map is back where the reader put it"
+
+
+@LAPTOP
+def test_a_map_moved_while_an_error_shows_goes_from_where_it_is(detached):
+    page = detached
+    drag(page, "#what-if-map-title", 0, -3000)
+    fail(page)
+    page.wait_for_function(f"Math.abs(({UNDER})()) < 1")
+    pushed = floats(page)["box"]
+    page.focus(MOVE)
+    page.keyboard.press("ArrowDown")
+    assert floats(page)["box"] == {**pushed, "top": pushed["top"] + STEP}, "a step from where it is shown"
 
 
 @LAPTOP

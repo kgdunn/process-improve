@@ -365,10 +365,14 @@ def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
     assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
 
 
-#: How many rows the line takes, and where the status box and the first thing under the bar are.
+#: How many rows the line takes, how far the middle of its words is under the middle of its icon, and where the
+#: status box and the first thing under the bar are.
 ROWS = f"""() => {{ const text = document.querySelector('#status .status__text'); const range = document.createRange();
-  range.selectNodeContents(text); const box = document.querySelector('#status').getBoundingClientRect();
-  return {{ rows: Math.round(range.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)),
+  range.selectNodeContents(text); const words = range.getBoundingClientRect();
+  const icon = document.querySelector('#status .status__icon svg').getBoundingClientRect();
+  const box = document.querySelector('#status').getBoundingClientRect();
+  return {{ rows: Math.round(words.height / parseFloat(getComputedStyle(text).lineHeight)),
+            level: (words.top + words.bottom) / 2 - (icon.top + icon.bottom) / 2,
             box: [box.top, box.bottom], first: {UNDER_BAR} }}; }}"""
 
 
@@ -387,11 +391,34 @@ def test_on_a_phone_a_line_of_two_rows_moves_nothing_while_the_fact_shows(contex
     page.evaluate("window.__pi.note('Loading Python...')")
     short = page.evaluate(ROWS)
     assert short["rows"] == 1
+    assert abs(short["level"]) < 1, "a line of one row is level with its icon, in the middle of the room"
     page.evaluate("window.__pi.note('Showing the worked example while Python starts...')")
     long = page.evaluate(ROWS)
     assert long["rows"] == 2, "the test is of a line that takes two rows"
     assert long["box"] == pytest.approx(short["box"], abs=0.5), "the box had the room"
     assert long["first"] == pytest.approx(short["first"], abs=0.5), "and the page under it stays where it was"
+    assert abs(long["level"]) < 1
+
+
+#: The height the page has measured the bar to have: what stays under the bar is kept that far down.
+MEASURED = "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height'))"
+
+
+@pytest.mark.parametrize("context_options", [LAPTOP, PHONE], ids=["a laptop", "a phone"])
+def test_what_is_kept_under_the_bar_does_not_move_for_the_fact(context, site):
+    """The fact is in the bar for a while only, and scrolls away with the page: the height that the map beside the
+    run sheet and a section scrolled to are kept under is the bar's without it, the same once the fact has gone.
+    """
+    page = starting(context, site)
+    top, foot = page.evaluate(FACT)["bar"]
+    with_the_fact = page.evaluate(MEASURED)
+    assert with_the_fact < foot - top - 40, "the test is of a bar that the fact makes taller"
+    ready(page)
+    page.evaluate("window.__pi.note('Analyzing...')")
+    page.wait_for_function("document.querySelector('#fact').hidden")
+    bar = "document.querySelector('#studybar').getBoundingClientRect().height"
+    page.wait_for_function(f"Math.abs({MEASURED} - {bar}) < 0.01")
+    assert page.evaluate(MEASURED) == pytest.approx(with_the_fact, abs=0.5)
 
 
 @pytest.mark.parametrize("context_options", [PHONE], ids=["a phone"])
@@ -406,8 +433,7 @@ def test_a_section_scrolled_to_stops_under_a_bar_made_taller_by_an_error(blank_p
     page.evaluate(f"window.__pi.note({json.dumps(error)}, 'error')")
     page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
     assert page.evaluate(foot) > 120, "the test is of a bar taller than the room a section is left"
-    measured = "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height'))"
-    page.wait_for_function(f"{measured} > 120")
+    page.wait_for_function(f"{MEASURED} > 120")
     page.evaluate("scrollTo(0, 0); document.querySelector('#factors-card').scrollIntoView()")
     assert page.evaluate(f"{top} - {foot}") == pytest.approx(12, abs=0.5), "under the bar, with the same gap as the map"
 
