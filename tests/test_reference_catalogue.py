@@ -520,6 +520,28 @@ def test_a_printed_alpha_is_the_axial_distance_of_the_library_design():
     assert _same_runs(entry, ccd, "9")[1]
 
 
+def test_a_printed_hexagon_is_the_doehlert_design_once_its_second_column_is_scaled():
+    """The hexagon printed in the shell's own units: its second column is +/-0.866 where the library's is +/-1."""
+    from process_improve.experiments.reference_catalogue import _same_runs
+
+    half = math.sqrt(0.75)
+    hexagon = [[1, 0], [0.5, half], [-0.5, half], [-1, 0], [-0.5, -half], [0.5, -half], [0, 0]]
+    entry = _printed_design(["A", "B"], hexagon)
+    doehlert = {"design": {"design_type": "doehlert", "k": 2, "options": {"n_center_points": 1}}, "round": 3}
+    assert _same_runs(entry, doehlert, "7") == ("3 of 7 printed runs, of 7 the library's", False)
+    assert _same_runs(entry, {**doehlert, "scale": [1, half]}, "7") == ("7 of 7 printed runs, of 7 the library's", True)
+
+
+@pytest.mark.parametrize("scale", [[1, 0.866, 1], [0.866], 0.866])
+def test_a_same_runs_scale_without_one_number_for_each_column_is_refused(scale):
+    from process_improve.experiments.reference_catalogue import _same_runs
+
+    entry = _printed_design(["A", "B"], [[1, 0], [0, 0]])
+    doehlert = {"design": {"design_type": "doehlert", "k": 2, "options": {"n_center_points": 1}}, "scale": scale}
+    with pytest.raises(ValueError, match=r"takes one number for each of the library's 2 columns; it gives"):
+        _same_runs(entry, doehlert, "2")
+
+
 def test_a_stored_array_can_have_a_column_written_as_two():
     """The six levels of the first column of L18(6^1 3^6) are a two-level and a three-level column."""
     from process_improve.experiments.reference_catalogue import _array_runs
@@ -1504,9 +1526,9 @@ def test_a_run_count_keeps_the_runs_above_or_at_least_a_value():
 def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printed_ones():
     """Jones and Nachtsheim (2017), Table 2: 17 runs, six factors and two fake factors, with strong heredity."""
     from process_improve.experiments.omars import analyze_omars
-    from process_improve.experiments.reference_catalogue import _coded_runs, _omars_terms
+    from process_improve.experiments.reference_catalogue import _coded_runs, _omars_analysis, _omars_terms
 
-    (entry,) = reference_catalogue._selected("jones-nachtsheim-2017")[0]["experiments"]
+    (entry,) = [e for e in reference_experiments("jones-nachtsheim-2017") if e["name"].endswith("timing-study")]
     heredity = {"quadratic_heredity": "strong", "interaction_heredity": "strong"}
     printed = ["A", "B", "C", "E", "A·B", "A·C", "B·C", "A²"]
     found = "A, B, C, E, A:B, A:C, B:C, A^2"
@@ -1522,6 +1544,31 @@ def test_the_effects_an_omars_analysis_finds_active_are_compared_with_the_printe
     result = analyze_omars(settings, responses["Time"], **heredity)
     assert (result.initial_error_df, result.updated_error_df) == (2, 4)
     assert result.active_main_effects == ["A", "B", "C", "E"]
+
+    # A number of the same analysis, by a path into its result: the pooled error Figure S3's stage 1 prints.
+    assert _omars_analysis(entry, {"options": heredity, "key": "updated_rmse"}) == pytest.approx(2.0208, abs=5e-5)
+    assert _omars_analysis(entry, {"options": heredity, "key": "updated_error_df"}) == 4
+    # Its main-effect p-values are on the 2 degrees of freedom before pooling, not Figure S3's 4 (cause "method").
+    p_values = {"A": 0.001083, "B": 0.005637, "C": 0.022199, "E": 0.038224}
+    for term, p_value in p_values.items():
+        reported = _omars_analysis(entry, {"options": heredity, "key": f"main_effect_p_values.{term}"})
+        assert reported == pytest.approx(p_value), term
+
+
+def test_the_timing_study_takes_its_runs_from_the_full_factorial():
+    """Jones and Nachtsheim (2017): Table 2's settings of A, B and C, and its times, are runs of Table S1."""
+    study, factorial = (
+        next(e for e in reference_experiments("jones-nachtsheim-2017") if e["name"].endswith(name))
+        for name in ("timing-study", "timing-factorial")
+    )
+
+    def runs(entry: dict) -> list[tuple]:
+        table = pd.DataFrame(entry["runs"]["rows"], columns=entry["runs"]["columns"])
+        return [tuple(run) for run in table[["A", "B", "C", "Time"]].to_numpy().tolist()]
+
+    assert set(runs(study)) <= set(runs(factorial))
+    assert len(set(runs(factorial))) == 27
+    assert len(set(runs(study))) == 15  # Table 2's runs 9 and 13, and 10 and 14, are each one run of the factorial
 
 
 def test_a_library_label_or_a_line_it_displays_is_compared_word_for_word():

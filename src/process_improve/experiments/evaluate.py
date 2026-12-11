@@ -29,6 +29,7 @@ import re
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -425,9 +426,12 @@ def _random_effects_information(X: np.ndarray, random_effects: dict[str, tuple[n
     the number of groups is inverted. A random effect of ratio zero leaves ``V`` unchanged.
     """
     indicators, ratios = [], []
-    for labels, ratio in random_effects.values():
+    for name, (labels, ratio) in random_effects.items():
+        codes, _ = pd.factorize(labels)
+        if (codes < 0).any():
+            # pd.factorize codes a missing label -1, which indexing would read as the last group.
+            raise ValueError(f"Random effect {name!r} has runs with no group label; give every run its group.")
         if ratio > 0:
-            codes, _ = pd.factorize(labels)
             indicators.append(np.eye(int(codes.max()) + 1)[codes])
             ratios.append(np.full(indicators[-1].shape[1], 1.0 / ratio))
     if not indicators:
@@ -2979,7 +2983,7 @@ def _random_effect_groups(
     for name, ratio in random_effects.items():
         if name not in design_df.columns:
             raise ValueError(f"random_effects names {name!r}, which is not a column of the design.")
-        if not np.isfinite(ratio) or ratio < 0:
+        if isinstance(ratio, bool) or not isinstance(ratio, Real) or not np.isfinite(ratio) or ratio < 0:
             raise ValueError(
                 f"The variance ratio of random effect {name!r} must be a finite number of at least 0; got {ratio!r}."
             )

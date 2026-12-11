@@ -168,7 +168,7 @@ Designed Experiments
    :members: variance_dispersion
 
 .. automodule:: process_improve.experiments.design_bias
-   :members: region_moments, design_moments, integrated_bias, lack_of_fit_detectability
+   :members: region_moments, design_moments, integrated_bias, lack_of_fit_detectability, all_bias_levels
 
 .. automodule:: process_improve.experiments.true_process
    :members:

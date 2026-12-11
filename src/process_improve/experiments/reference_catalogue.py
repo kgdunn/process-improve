@@ -74,7 +74,7 @@ from process_improve.experiments.allocation import allocate_runs
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.crossed_arrays import signal_to_noise
-from process_improve.experiments.design_bias import lack_of_fit_detectability, region_moments
+from process_improve.experiments.design_bias import all_bias_levels, lack_of_fit_detectability, region_moments
 from process_improve.experiments.design_measures import (
     design_structure,
     projectivity,
@@ -99,8 +99,9 @@ from process_improve.experiments.factor import Factor
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
+from process_improve.experiments.mixture_conversions import proportions_to_ratios, ratios_to_proportions
 from process_improve.experiments.multistratum import multistratum_anova
-from process_improve.experiments.omars import analyze_omars
+from process_improve.experiments.omars import OmarsResult, analyze_omars
 from process_improve.experiments.omars_trade_off import get_omars_trade_off_table_entry, omars_minimum_runs
 from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses, restriction_basis
@@ -971,12 +972,17 @@ def _optimum(out: dict, check: dict, experiment: dict) -> float:
     ``stationary_point.stationary_point_actual.T`` or ``canonical_analysis.eigenvectors.0.1``.
     An eigenvector's sign is arbitrary, so ``"abs": true`` compares its size only, and
     ``check["sign_of"]`` names the element the source prints positive: the vector is turned to
-    match, so the other elements keep their signs relative to it.
+    match, so the other elements keep their signs relative to it. ``check["flat_tolerance"]`` reads
+    the eigenvalues that small next to the largest as zero, as a source that takes them as zero does.
     """
+    options = {"flat_tolerance": check["flat_tolerance"]} if "flat_tolerance" in check else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         found = optimize_responses(
-            [_response_model(out, experiment)], method=check["method"], factor_ranges=_factor_ranges(experiment)
+            [_response_model(out, experiment)],
+            method=check["method"],
+            factor_ranges=_factor_ranges(experiment),
+            **options,
         )
     value = _read(found, check["key"])
     if check.get("sign_of"):
@@ -1705,12 +1711,28 @@ def _same_runs(experiment: dict, check: dict, printed: str) -> tuple[str, bool]:
     number of runs, when the text is one, must be the number compared. ``check["round"]`` rounds
     both matrices to that many decimals first, for an axial distance printed as 1.414.
     ``check["runs"]`` keeps the printed runs at these 1-based positions, as one supplier's runs of a design.
+    ``check["scale"]`` multiplies each of the library's columns by its number, for a design a source
+    codes otherwise: the hexagon of a Doehlert design printed in the shell's own units, its second
+    column at +/-0.866, where the library stretches every column to +/-1.
+
+    Raises
+    ------
+    ValueError
+        If ``check["scale"]`` does not give one number for each of the library's columns.
     """
     if "array" in check:
         library, alpha = _array_runs(check), None
     else:
         made = _made(json.dumps(check["design"], sort_keys=True))
         library, alpha = made.design[made.factor_names].to_numpy(dtype=float), made.alpha
+    if "scale" in check:
+        scale = np.asarray(check["scale"], dtype=float)
+        if scale.shape != library.shape[1:]:  # one number would scale every column, and silently
+            raise ValueError(
+                f"A same_runs scale takes one number for each of the library's {library.shape[1]} columns; "
+                f"it gives {check['scale']!r}."
+            )
+        library = library * scale
     columns = check.get("columns") or [f["name"] for f in experiment["factors"]]
     positions = check.get("runs")
     if experiment["runs"].get("coded", True):
@@ -2401,10 +2423,25 @@ def _walk(found: Any, key: str | list[str] | None) -> Any:  # noqa: ANN401 - a l
     return found
 
 
+def _blend_of_ratios(ratios: dict[str, float], definition: dict[str, Any], components: list[str]) -> list[float]:
+    """Return the proportions, in the order of ``components``, of the blend that one set of ratios gives.
+
+    ``definition`` is as :func:`ratios_to_proportions` takes it, with each pair a list, as JSON writes it.
+    """
+    return ratios_to_proportions(pd.DataFrame([ratios]), definition)[components].iloc[0].tolist()
+
+
+def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> list[float]:
+    """Return the ratios, in the order of ``definition``, of one blend."""
+    return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
+
+
 _LIBRARY: dict[str, Callable[..., Any]] = {
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
+    "all_bias_levels": all_bias_levels,
     "allocate_runs": allocate_runs,
+    "blend_of_ratios": _blend_of_ratios,
     "blocking_alpha": blocking_alpha,
     "blocking_center_points": blocking_center_points,
     "ccd_center_points": ccd_center_points,
@@ -2418,6 +2455,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
     "process_terms": process_terms,
+    "ratios_of_blend": _ratios_of_blend,
     "region_moments": region_moments,
     "restriction_basis": lambda rows: restriction_basis(rows).tolist(),  # rows, read by index
     "t_value": t_value,
@@ -2516,19 +2554,38 @@ def _active(out: dict, check: dict) -> tuple[str, bool]:
     return ", ".join(sorted(found)), same
 
 
-def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
-    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+def _omars_result(experiment: dict, check: dict) -> OmarsResult:
+    """Return the library's analysis of an OMARS design of the entry's runs, with ``check["options"]``.
 
-    The entry's runs go to :func:`~process_improve.experiments.omars.analyze_omars` with
-    ``check["options"]``, such as the heredity the source assumes. The terms are written A, A·B and A²,
-    and an interaction agrees with its factors in either order.
+    The runs go to :func:`~process_improve.experiments.omars.analyze_omars` in coded units, with the
+    response ``check["response"]`` (the first by default) and the options, such as the heredity the source assumes.
     """
     settings, responses = _coded_runs(experiment, check.get("runs"))
     response = responses[check.get("response") or _first_scalar_response(experiment)]
-    result = analyze_omars(settings, response, **check.get("options", {}))
+    return analyze_omars(settings, response, **check.get("options", {}))
+
+
+def _omars_terms(experiment: dict, check: dict, _printed: str) -> tuple[str, bool]:
+    """Compare the effects the library's analysis of an OMARS design finds active with ``check["terms"]``.
+
+    The analysis is :func:`_omars_result`'s. The terms are written A, A·B and A², and an interaction
+    agrees with its factors in either order.
+    """
+    result = _omars_result(experiment, check)
     found = [*result.active_main_effects, *result.active_interactions, *result.active_quadratics]
     wanted = {frozenset(term.replace("²", "^2").split("·")) for term in check["terms"]}
     return ", ".join(found), {frozenset(term.split(":")) for term in found} == wanted
+
+
+def _omars_analysis(experiment: dict, check: dict) -> float:
+    """Return a number of the library's analysis of an OMARS design, :func:`_omars_result`'s.
+
+    ``check["key"]`` reads a field of the result: ``"updated_rmse"`` and ``"updated_error_df"``, the
+    error once the inactive main effects are pooled into it, which a source's first stage tests the
+    active ones against; or ``"main_effect_p_values.E"``, the p-value of the test that decides whether
+    E's main effect is active.
+    """
+    return _read(dataclasses.asdict(_omars_result(experiment, check)), check["key"])
 
 
 def _difference_of_means(experiment: dict, check: dict) -> float:
@@ -3630,6 +3687,7 @@ _VALUE_KINDS: dict[str, Callable[[dict, dict], float]] = {
     "marginal_means": _marginal_means,
     "nested_test": _nested_test,
     "nonadditivity": _nonadditivity,
+    "omars_analysis": _omars_analysis,
     "run_count": _run_count,
     "run_radius": _run_radius,
     "run_order_trends": _run_order_trends,

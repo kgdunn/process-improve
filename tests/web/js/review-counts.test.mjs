@@ -1,11 +1,11 @@
-// What the reviewer has done so far (web/review/counts.js): the rows of each Pareto chart and of the histogram of
+// What the reviewer has done so far (web/second-opinion/counts.js): the rows of each Pareto chart and of the histogram of
 // the calls' times, what a row is called,
 // where a tool's code is, and the four numbers over the charts.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "../../../web/review/counts.js";
-import { STATES } from "../../../web/review/steps.js";
+import { REPOSITORY, ROWS_MOST, codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "../../../web/second-opinion/counts.js";
+import { STATES } from "../../../web/second-opinion/steps.js";
 
 describe("the rows of a Pareto chart", () => {
   const ranked = [["evaluate_design", 6], ["analyze_experiment", 3], ["generate_design", 1]];

@@ -194,7 +194,15 @@ def _candidates(candidates: pd.DataFrame | Mapping[str, Sequence[float]], label:
         raise ValueError("'fraction' names the column of the fractions in support_points; rename that factor.")
     if label == "candidates" and settings.duplicated().any():
         raise ValueError("candidates holds a setting more than once; give each setting once.")
-    return settings
+
+    # A category no candidate has makes the model's columns linearly dependent, so no measure could be estimated.
+    # A design's categories are read as values instead, which the model checks against the candidates' levels.
+    def kept(column: pd.Series) -> pd.Series:
+        if column.dtype != "category":
+            return column
+        return column.cat.remove_unused_categories() if label == "candidates" else column.astype(object)
+
+    return settings.apply(kept)
 
 
 def _fractions(basis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

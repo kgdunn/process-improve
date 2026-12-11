@@ -856,7 +856,7 @@ Also:
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
 - **Get a second opinion.** A link beside the run sheet's downloads opens
-  [Second opinion](review/) in a new tab with the study's runs and the results they have.
+  [Second opinion](second-opinion/) in a new tab with the study's runs and the results they have.
   - *Details:* Fixed rules review the runs there, on your device: no language model, and
     nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
@@ -992,7 +992,8 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own.
+    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
+    line while Python starts, which has something to read under it (below).
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -1012,6 +1013,19 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **Something to read while Python starts.** Under the line that says how far the start has
+  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
+  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
+  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
+  the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
+    the line says Python is ready, and goes with it, about six seconds later: the page then
+    moves up by the fact's height. The first line after that one takes the fact's place sooner,
+    as does a line that stays, such as an error: an analysis that begins at once draws its
+    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
+    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+    screen reader says the line each time it changes, and does not say the fact again with it.
+    The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's
@@ -1254,7 +1268,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 24 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1282,7 +1296,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 24 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
@@ -1364,13 +1378,14 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a designed experiment: its
+- **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your
   own, open one of three stored examples, or run the reviewer skill on your own computer. A
   report is read by the reviewer, a skill of process-improve that a language model runs, and
   the page says so. A table of runs is reviewed by fixed rules on your device, with no
   language model, no email address and no cost: for now its form is on the page only when
-  "Get a second opinion", beside a study's run sheet in Factorial, opens the page.
+  "Get a second opinion", beside a study's run sheet in Factorial, opens the page. Its
+  address was `/review/` until 11 December 2026, and a link to that address still opens it.
   - *Details:* The page opens on one form, "Your report", and asks for nothing else. The form
     for a table of runs, "Your runs", is off the page for now: it is on show only when
     Factorial opens the page for a study's runs. There a line over the two forms says to use
@@ -1431,11 +1446,12 @@ What a careful reader, or an organization, asks before using a tool.
     it: we then keep the report's text, its calculations and its review, without your address,
     to test the reviewer skill, and the page names what is kept so that you can ask for it to be
     deleted. An address that has had its review of the day is told so when it asks for its code, under the
-    address, and is mailed no code. Between the two lists and the form, one line says how many reviews were made in the past
-    week: the reviews that passed their check in the seven days before today. It appears from the first
-    review on. Under it, "What the reviewer skill has done so far" gives four numbers: the
+    address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were
+    made in the past week: the reviews that passed their check in the seven days before today. It appears
+    from the first review on. Opened, it gives "What the reviewer skill has done so far" in four numbers: the
     reports reviewed, the total cost in dollars, the median time per tool call in
-    milliseconds, and how many of the reports' numbers the tools recomputed. Under the form, three charts of the calculations follow, each
+    milliseconds, and how many of the reports' numbers the tools recomputed. A week with no review heads the
+    box with that title instead. Under the form, three charts of the calculations follow, each
     with its running total: a Pareto chart of the tools that were called, a Pareto chart of
     how the calls ended, and a histogram on its side of how long a call took, in ten bins. A
     tool's name opens its code. The counts are a day behind, and appear from 5 reviews on. A note gives the day the
@@ -1465,7 +1481,8 @@ What a careful reader, or an organization, asks before using a tool.
     tool's name a link to its code. A run of a design is one line, and a matrix one line for each
     of its rows. While a review is made, the last calculation to end is open, to read while the
     next is awaited; it closes when the next has ended, and a row you open or close yourself
-    stays as you left it. While the page waits for the language model, the status line counts
+    stays as you left it. While a review runs, its status line is shaded ochre. While the page
+    waits for the language model, the status line counts
     the time waited, each second, and says what the model is writing: its next step, the input
     of a calculation and the tool it is for, or the review and which of its parts it has
     reached, with the number of characters written so far. The review reads as blocks one under the other, each as wide as the page: only

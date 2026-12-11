@@ -802,25 +802,36 @@ def _canonical_analysis(
         ``"minimum"``, ``"saddle_point"``, ``"stationary_ridge"`` or
         ``"rising_ridge"``), and ``canonical_form_description``, which labels
         each canonical axis concave, convex, or flat (a zero eigenvalue). A
-        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``, and
-        ``classification_note`` says when an eigenvalue is small next to the
-        largest though not flat. Under restrictions the ``eigenvectors`` are those of
-        ``T B T'``, in the coordinates ``v``; ``canonical_axes`` gives each axis in the factors.
+        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``. A
+        ``"saddle_point"`` with ``n_flat_axes`` above 0 is a rising ridge of saddle centers: a
+        flat axis beside curved ones of both signs, with a slope along it. ``classification_note``
+        says when an eigenvalue is small next to the largest though not flat. Under restrictions
+        the ``eigenvectors`` are those of ``T B T'``, in the coordinates ``v``; ``canonical_axes``
+        gives each axis in the factors.
 
         ``ridge_form`` is the surface in the ridge form of Box and Draper (2007,
-        Eq. 11.1.2), the form a ridge is read in: y = y0 + theta * X_k + sum of lambda_i X_i^2,
-        with X_i = v_i'(x - x0). Its axis ``k`` is that of the smallest
-        eigenvalue in size, the ridge's direction, and its ``origin`` x0 is the
-        point nearest the design center where the response stops changing
-        along every other axis that is not flat. It holds the ``origin`` (coded), the
-        ``origin_response`` y0 there, the ``linear`` coefficient theta along
-        the ridge, v_k'b, and each axis's ``offset``, the constant c_i of the
-        plane X_i = v_i'x + c_i = 0. The form is exact for any surface: a
-        maximum, minimum or saddle is a ridge whose theta is zero and whose
-        smallest eigenvalue is not. The one exception is a slope along a flat
-        axis other than ``k``, which only a surface with several flat axes
-        can have, and which the form leaves out (#971 K2). It is not Box and Draper's B canonical
-        form, which is centered on the stationary point (below).
+        Eq. 11.1.2), the form a ridge is read in: y = y0 + sum of theta_i X_i + sum of lambda_i X_i^2,
+        with X_i = v_i'(x - x0) and a linear term theta_i along the ridge's axes only. Its axis ``k``
+        is that of the smallest eigenvalue in size, the ridge's direction; each flat axis is a
+        direction of the ridge too. Its ``origin`` x0 is the point nearest the design center where
+        the response stops changing along every other axis, the point R of Box and Draper's
+        Section 11.2. It holds the ``origin`` (coded), the ``origin_response`` y0 there, the
+        ``origin_distance`` OR from the design center (under restrictions, from their point nearest
+        it, which for a blend is the centroid), the ``linear`` coefficient theta along
+        the ridge, v_k'b, the ``slopes`` theta_i = v_i'b along each of the ridge's axes in the order
+        of ``eigenvalues`` (``None`` along the others, whose X_i is centered), and each axis's
+        ``offset``, the constant c_i of the plane X_i = v_i'x + c_i = 0. The form is exact for any
+        surface: a maximum, minimum or saddle is a ridge whose smallest eigenvalue is not zero. Where
+        flat eigenvalues are equal, their axes can be any orthonormal directions of the flat space,
+        so only the slopes' combined size along it is defined.
+
+        Box and Draper take several small eigenvalues as zero to read a surface as the nearest
+        limiting form of their Table 11.1, a line or a plane of centers (Eqs. 11.2.3 and 11.2.4).
+        A ``flat_tolerance`` that reads them as flat does that here: the ``classification``, and
+        ``n_flat_axes``, the number of eigenvalues read as zero (1 a line, 2 a plane), name the
+        form, and the ridge form's origin is then R on that line or plane, its ``origin_response``
+        the response there and its ``slopes`` those along the line or plane. It is not Box and
+        Draper's B canonical form, which is centered on the stationary point (below).
 
         ``rotated_form`` is Box and Draper's A canonical form (Eq. 10.3.9), the
         axes rotated about the design center: y = b0 + sum of theta_i X_i + sum of
@@ -882,6 +893,7 @@ def _canonical_analysis(
         "eigenvalues": [float(e) for e in eigenvalues],
         "eigenvectors": [[float(v) for v in eigenvectors[:, i]] for i in range(len(eigenvalues))],
         "classification": shape.classification,
+        "n_flat_axes": int(shape.flat.sum()),
         "canonical_form_description": desc_parts,
         "factor_names": factor_names,
         "ridge_form": _ridge_form((b0, b, B), (eigenvalues, eigenvectors), frame, factor_names, shape.flat),
@@ -960,21 +972,25 @@ def _ridge_form(
     """Return Box and Draper's ridge form (Eq. 11.1.2), taking the last axis (the smallest eigenvalue) as the ridge.
 
     The origin x0 = -1/2 sum over the other curved axes of (v_i'b / lambda_i) v_i is the point nearest
-    the center where the gradient has no component along them, so the form keeps one linear term, along
+    the center where the gradient has no component along them, so the form keeps a linear term only along
     the ridge. An axis whose eigenvalue is *flat* has no such point and is left out, as the last axis
-    is (#965). *surface* is the fitted quadratic's intercept, linear vector b and matrix B, written in
-    the *frame*'s coordinates, and *eigen* the eigenvalues of B and its eigenvectors as columns.
+    is (#965), and keeps its linear term too (#971 K2). *surface* is the fitted quadratic's intercept,
+    linear vector b and matrix B, written in the *frame*'s coordinates, and *eigen* the eigenvalues of B
+    and its eigenvectors as columns.
     """
     b0, b, B = surface
     eigenvalues, eigenvectors = eigen
     others = ~flat
     others[-1] = False
     origin = eigenvectors[:, others] @ (-0.5 * (eigenvectors[:, others].T @ b) / eigenvalues[others])
+    slopes = eigenvectors.T @ b  # the origin has no part along an axis left out, so its slope there is v_i'b
     return {
         "ridge_axis": len(eigenvalues) - 1,
         "origin": dict(zip(factor_names, map(float, frame.place(origin)), strict=True)),
         "origin_response": float(b0 + b @ origin + origin @ B @ origin),
-        "linear": float(eigenvectors[:, -1] @ b),
+        "origin_distance": float(np.linalg.norm(origin)),
+        "linear": float(slopes[-1]),
+        "slopes": [None if centered else float(slope) for slope, centered in zip(slopes, others, strict=True)],
         "offsets": [float(-eigenvectors[:, i] @ origin) for i in range(len(eigenvalues))],
     }
 
@@ -3242,7 +3258,8 @@ def _desirability_result(  # noqa: PLR0913
             fitted_results, fitted_models, factor_names, desirability["optimal_coded"], significance_level
         )
 
-    carried = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    linear = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    carried = (*linear, "shape", "exponent", "desirability_at_low", "desirability_at_high")
     desirability["responses"] = [
         {
             "name": model.get("response_name", f"Response {i + 1}"),
@@ -3330,6 +3347,27 @@ def optimize_responses(  # noqa: PLR0913
           concentrates desirability near the good end; below 1 flattens it.
         - ``"weight_high"`` (float, optional) - a separate exponent for the
           falling side of a ``"target"`` goal. Defaults to ``"weight"``.
+        - ``"shape"`` (str, default ``"linear"``) - ``"linear"`` is the ramp of
+          Derringer and Suich: 0 at or beyond a limit and 1 at the target or
+          the acceptable limit. ``"smooth"`` is the curve of Harrington, which
+          has no corner and never reaches 0, so a response that misses a limit
+          lowers the composite instead of setting it to 0. With it ``low`` and
+          ``high`` are specification limits, where the response is at the edge
+          of acceptable: a ``"target"`` goal scores 1 at the target and
+          ``exp(-1)``, about 0.37, at each limit; ``"maximize"`` and
+          ``"minimize"`` score about 0.37 at the limit to stay clear of and
+          0.99 at the other. A smooth goal takes no ``weight``, and not
+          ``"in_range"``. Its setting is searched for from starting points, so
+          ``proven_optimal`` is False unless the composite reaches 1.
+        - ``"exponent"`` (float, default 2) - for a smooth ``"target"`` goal:
+          how flat the curve is about the target. A larger exponent keeps the
+          desirability near 1 over more of the range and drops it faster at
+          the limits.
+        - ``"desirability_at_low"``, ``"desirability_at_high"`` (float,
+          optional) - for a smooth ``"maximize"`` or ``"minimize"`` goal: the
+          desirability at ``low`` and at ``high``, each strictly between 0 and
+          1, in place of 0.37 and 0.99. The curve is the one of Harrington's
+          form through those two points.
         - ``"importance"`` (float, default 1) - how much this response counts
           relative to the others when the composite is formed. Unlike
           ``weight``, it has no effect on this response's own ramp.

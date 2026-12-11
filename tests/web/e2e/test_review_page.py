@@ -1,4 +1,4 @@
-"""The review page in Chromium, its Python answered natively by ``web/review/bootstrap.py``.
+"""The review page in Chromium, its Python answered natively by ``web/second-opinion/bootstrap.py``.
 
 The page opens on two ways to a second opinion: a table of runs of your own, which fixed rules review on the
 device with no language model, and a report of your own, which is off until the review relay says it takes
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.web._browser import close
-from tests.web._support import WEB, load_module
+from tests.web._support import ROOT, WEB, load_module, source
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,7 +42,7 @@ READER = "reader@example.com"
 #: The relay's address on the site, and what it says of itself when it has no budget: the form stays off.
 RELAY = re.compile(r"/api/review(/[a-z]+)?$")
 #: The file the page asks for as fixed rules finish a review, so that the site's log can count the review.
-BY_RULE = "/review/by-rule.txt"
+BY_RULE = "/second-opinion/by-rule.txt"
 NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
 OPEN = NOT_SET_UP | {"open": True, "set_up": True}
 
@@ -91,12 +91,12 @@ ASKED = """(() => { const example = structuredClone(window.__review.state.exampl
 @pytest.fixture(scope="module")
 def glue() -> ModuleType:
     """Load the page's Python from its file, as the worker does."""
-    return load_module("review_bootstrap_e2e", WEB / "review" / "bootstrap.py")
+    return load_module("review_bootstrap_e2e", WEB / "second-opinion" / "bootstrap.py")
 
 
 @pytest.fixture(scope="module")
 def stored(build_script: ModuleType) -> dict[str, Any]:
-    """Return ``review/examples.json`` as the build writes it."""
+    """Return ``second-opinion/examples.json`` as the build writes it."""
     return build_script.review_examples()
 
 
@@ -121,7 +121,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
     )
     context.route(RELAY, lambda route: route.fulfill(json=NOT_SET_UP))
     context.route(
-        re.compile(r"/review/examples\.json$"),
+        re.compile(r"/second-opinion/examples\.json$"),
         lambda route: route.fulfill(body=json.dumps(stored), content_type="application/json"),
     )
     opened = context.new_page()
@@ -139,7 +139,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
         return entry(payload)
 
     opened.expose_function("__reviewNative", answer)
-    opened.goto(f"{site}review/index.html")
+    opened.goto(f"{site}second-opinion/index.html")
     opened.wait_for_selector("#examples li")
     yield opened
     close(context)
@@ -172,8 +172,17 @@ def on_show(page: Any) -> list[str]:  # noqa: ANN401
     page.click("#say")
     page.wait_for_function("document.querySelector('#feedback-sent').textContent.includes('Tab on show')")
     listed = page.locator("#feedback-sent li").all_text_contents()
-    page.click("#feedback-dialog .sheet__head [data-close]")
+    close_feedback(page)
     return listed
+
+
+def close_feedback(page: Any) -> None:  # noqa: ANN401
+    """Close Feedback with its close button, once its screenshot is in: the dialog grows then, and moves the button."""
+    page.wait_for_function(
+        "!document.querySelector('#feedback-dialog [data-note=\"shot\"]').textContent.startsWith('Taking')"
+    )
+    page.click("#feedback-dialog .sheet__head [data-close]")
+    page.wait_for_function("!document.querySelector('#feedback-dialog').open")
 
 
 def ink(page: Any, token: str) -> str:  # noqa: ANN401
@@ -336,7 +345,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     assert page.is_hidden("#yourself pre"), "the heading folds it away again"
     page.click(".review__side a[href='#yourself']")
     assert page.is_visible("#yourself pre"), "and the link opens it again, at the address it already has"
-    page.goto(f"{site}review/index.html")
+    page.goto(f"{site}second-opinion/index.html")
     # The reviewer skill, where the page first names it, is a link to the same place, and there to its code.
     page.click("#yourself summary")
     page.click("ul[aria-labelledby=happens-title] a[href='#yourself']")
@@ -348,7 +357,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
         code.get_attribute("href") == "https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review"
     )
 
-    page.goto(f"{site}review/index.html#yourself")
+    page.goto(f"{site}second-opinion/index.html#yourself")
     page.reload()
     assert page.is_visible("#yourself pre"), "its address opens it too"
     commands = page.locator("#yourself pre").all_inner_texts()
@@ -361,7 +370,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
 
 def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, example) -> None:
     shown(page)
-    assert page.url == f"{site}review/index.html#{EXAMPLE}", "an example has an address"
+    assert page.url == f"{site}second-opinion/index.html#{EXAMPLE}", "an example has an address"
     assert page.inner_text("#shown-title") == example["review"]["title"]
     assert page.inner_text("#shown-kind").startswith("A finished analysis. It is made up")
     assert page.get_attribute(f"#examples a[href='#{EXAMPLE}']", "aria-current") == "true"
@@ -411,7 +420,7 @@ def test_feedback_is_in_the_top_line_and_the_review_ends_with_a_section_that_ope
     assert page.evaluate(topic) == "general"
     assert page.text_content("#feedback-dialog [data-note='shows']").endswith("including your report and its review.")
     assert not page.is_visible("#feedback-study"), "the page has no study to send"
-    page.click("#feedback-dialog .sheet__head [data-close]")
+    close_feedback(page)
 
     assert not page.is_visible("#say"), "no review is on show yet"
     shown(page)
@@ -439,11 +448,28 @@ def test_feedback_is_in_the_top_line_and_the_review_ends_with_a_section_that_ope
 
 def test_an_example_opens_from_its_address(page, site, stored) -> None:
     plan = stored["examples"][0]
-    page.goto(f"{site}review/index.html#{plan['name']}")
+    page.goto(f"{site}second-opinion/index.html#{plan['name']}")
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 500")
     assert page.inner_text("#shown-title") == plan["review"]["title"]
     assert page.text_content("#verdict") == plan["stored"]["rating"]
     assert page.text_content("#open-study") == f"Open the {plan['said']} in Factorial"
+
+
+def test_a_link_to_its_address_before_11_december_2026_opens_it_with_the_link_s_query_and_place(
+    page, site, stored
+) -> None:
+    """Links shared to /review/ still open the page, and the example they name; search engines move on."""
+    plan = stored["examples"][0]
+    page.goto(f"{site}review/?ref=post#{plan['name']}")
+    page.wait_for_url(f"{site}second-opinion/?ref=post#{plan['name']}")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 500")
+    assert page.inner_text("#shown-title") == plan["review"]["title"]
+    old = " ".join(source("review/index.html").split())
+    assert '<link rel="canonical" href="https://factori.al/second-opinion/">' in old
+    assert '<meta name="robots" content="noindex">' in old
+    caddy = (ROOT / "deploy" / "factorial" / "factorial.caddy").read_text(encoding="utf-8")
+    redirect = "@opinion path /review /review/ /review/index.html\n\tredir @opinion /second-opinion/{?query} permanent"
+    assert redirect in caddy, "a 301 on the server, keeping ?ref="
 
 
 def test_a_request_its_route_is_still_fetching_when_a_test_ends_fails_no_test_after_it(chromium, site) -> None:
@@ -457,20 +483,20 @@ def test_a_request_its_route_is_still_fetching_when_a_test_ends_fails_no_test_af
         context = chromium.new_context()
         context.route(RELAY, held)
         opened = context.new_page()
-        opened.goto(f"{site}review/index.html")
+        opened.goto(f"{site}second-opinion/index.html")
         while not waiting:
             opened.wait_for_timeout(20)
         close(context)
         after = chromium.new_context()  # Playwright raises what a route left behind from the calls that follow
-        after.new_page().goto(f"{site}review/index.html")
+        after.new_page().goto(f"{site}second-opinion/index.html")
         after.close()
 
 
 def test_examples_that_cannot_be_read_say_so_where_they_would_be(chromium, site) -> None:
     context = chromium.new_context()
-    context.route(re.compile(r"/review/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
+    context.route(re.compile(r"/second-opinion/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
     opened = context.new_page()
-    opened.goto(f"{site}review/index.html")
+    opened.goto(f"{site}second-opinion/index.html")
     opened.wait_for_selector("#examples li")
     assert opened.inner_text("#examples") == "The examples could not be read (HTTP 503)."
     assert opened.locator("#own-title").is_visible(), "the rest of the page is there"
@@ -681,7 +707,7 @@ def reopened(page: Any, site: str, says: dict | int, search: str = "") -> None: 
     """Open the page again with the relay saying ``says`` of itself, or answering with that HTTP status."""
     answer = {"status": says, "body": "Bad Gateway"} if isinstance(says, int) else {"json": says}
     page.context.route(RELAY, lambda route: route.fulfill(**answer))
-    page.goto(f"{site}review/index.html{search}")
+    page.goto(f"{site}second-opinion/index.html{search}")
     page.wait_for_selector("#examples li")
     page.wait_for_load_state("networkidle")
 
@@ -730,9 +756,16 @@ def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespa
     glue.designs_from(app)
     with kit.desk(site.rstrip("/"), tmp_path, monkeypatch) as running:
         page.context.route(RELAY, running.forward)
-        page.goto(f"{site}review/index.html")
+        page.goto(f"{site}second-opinion/index.html")
         page.wait_for_selector("#own fieldset:enabled")
         yield running
+        # A review that ends asks the relay once more whether it takes reports (openDoor in app.js). A route still
+        # fetching that answer as the relay closed was reset, and Playwright raised the reset from the page's own
+        # teardown (seen in WebKit). So the page leaves while the relay still answers, and the routes let go, with
+        # their errors, before it closes: what a closing relay cuts is then no test's failure.
+        page.goto("about:blank", timeout=5_000)
+        for routed in (*page.context.pages, page.context):
+            routed.unroute_all(behavior="ignoreErrors")
 
 
 def choose(page: Any, text: str, name: str = "Seal strength.md") -> None:  # noqa: ANN401
@@ -974,19 +1007,38 @@ def counted(desk: SimpleNamespace) -> None:
     desk.relay.counts = ("", None, 0)
 
 
-def test_the_reviews_made_in_the_past_week_are_one_line_between_the_lists_and_the_form(page, desk, stored) -> None:
-    assert page.is_hidden("#week"), "no review passed in the week before today"
+#: The box of counts and the page under it, whose colours are told apart.
+PARTS = ("#sofar", "body")
+#: The ochre a running status line is shaded with, as this browser works it out from the page's own colours.
+OCHRE = """() => {
+  const probe = document.body.appendChild(document.createElement("div"));
+  probe.style.background = "color-mix(in srgb, var(--warn) 16%, var(--panel))";
+  const shade = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return shade;
+}"""
+
+
+def test_the_reviews_made_in_the_past_week_head_a_box_folded_to_one_line_over_the_form(page, desk, stored) -> None:
+    assert page.is_hidden("#sofar"), "no review passed in the week before today"
     yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 24 * 3600))
     ends = [{"review": f"w{n}", "ended": "passed", "day": yesterday, "dollars": 0.4012} for n in range(3)]
     desk.relay.journal.write_text("".join(json.dumps(line) + "\n" for line in ends), encoding="utf-8")
     desk.relay.counts = ("", None, 0)
     page.reload()
-    page.wait_for_selector("#week:not([hidden])")
-    assert page.inner_text("#week") == "3 reviews made in the past week"
+    page.wait_for_selector("#sofar:not([hidden])")
+    assert page.inner_text("#sofar summary") == "3 reviews made in the past week"
     assert page.inner_text("#week strong") == "3", "the number stands out, and the line reads as one sentence"
-    top = [page.locator(part).bounding_box()["y"] for part in ("#happens-title", "#week", "#own")]
+    top = [page.locator(part).bounding_box()["y"] for part in ("#happens-title", "#sofar", "#own")]
     assert top == sorted(top), "under the two lists and over the form"
-    assert page.is_hidden("#sofar"), "three reviews are too few for the counts, and not for one number"
+    assert page.locator("#sofar").bounding_box()["height"] < 60, "folded to its one line: the form is the first sight"
+    shade, ground = (page.eval_on_selector(part, "(el) => getComputedStyle(el).backgroundColor") for part in PARTS)
+    assert shade != ground, "a shaded box, set apart from the page"
+    assert page.is_hidden("#sofar-few")
+    page.click("#sofar summary")
+    assert page.is_visible("#sofar-few"), "three reviews are too few for the counts: the box says when they come"
+    assert page.is_hidden("#counts-totals dd")
+    assert page.is_hidden("#sofar-more")
 
 
 def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_opens_its_code(
@@ -997,9 +1049,13 @@ def test_what_the_reviewer_has_done_is_four_numbers_and_three_charts_and_a_tool_
     counted(desk)
     page.reload()
     page.wait_for_selector("#counts:not([hidden]) #counts-tools a")
-    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar-title", "#counts-totals", "#own", "#counts")]
+    assert page.inner_text("#sofar summary") == "What the reviewer skill has done so far", "no review this week"
+    assert page.is_hidden("#counts-totals"), "folded away"
+    page.click("#sofar summary")
+    assert page.is_hidden("#sofar-title"), "its summary says it"
+    assert page.is_hidden("#sofar-few")
+    top = [page.locator(part).bounding_box()["y"] for part in ("#sofar summary", "#counts-totals", "#own", "#counts")]
     assert top == sorted(top), "the four numbers stand at the top of the page, over the form; the charts are under it"
-    assert page.inner_text("#sofar-title") == "What the reviewer skill has done so far"
     assert page.get_attribute("#sofar a", "href") == "#counts", "a link at the numbers goes to their charts"
     totals = page.eval_on_selector_all(
         "#counts-totals div", "(pairs) => pairs.map((pair) => pair.innerText.split('\\n'))"
@@ -1557,6 +1613,37 @@ def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, d
     assert page.locator("#steps .steps__view").all_inner_texts() == ["Hide result", *["View result"] * 3]
 
 
+@pytest.mark.slow
+def test_a_press_on_a_row_s_button_opens_its_result_though_the_next_call_ends_during_it(page, desk, example) -> None:
+    """A row that has not changed keeps its elements when the table is drawn again, and stays where it is (#1686).
+
+    The rows were made anew each time a call started or ended, so a press that began on a button ended on another
+    and the browser sent no click: on a phone, and in WebKit's run of the test above. With the status line on the
+    screen, the page also scrolled to keep it there, which moved the button out from under the press.
+    """
+    desk.model.script += asks(desk, example)
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.evaluate(GATE, "T3")
+    page.click("#review-it")
+    page.wait_for_selector("#steps tr[data-id=T3][data-state=running]")
+    page.set_viewport_size({"width": 1280, "height": 1000})
+    page.evaluate("document.getElementById('status').scrollIntoView({ block: 'end' })")  # the reader watches it
+    page.evaluate("document.querySelector('#steps tr[data-id=T1]').dataset.kept = 'yes'")
+    button = page.locator("#steps tr[data-id=T1] .steps__view")
+    before = button.bounding_box()
+    page.mouse.move(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
+    page.mouse.down()
+    page.evaluate("window.__release()")
+    page.wait_for_selector("#steps tr[data-id=T3][data-state=ok]")  # the table is drawn again under the press
+    assert page.get_attribute("#steps tr[data-id=T1]", "data-kept") == "yes", "the row that did not change is kept"
+    assert button.bounding_box()["y"] == before["y"], "the page is not scrolled under the press"
+    page.mouse.up()
+    finished(page)
+    opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
+    assert opened == ["result-T1"], "the press opened the first call's result"
+
+
 #: Let a test put the page away and bring it back, as a phone does when its reader opens another app.
 AWAY = """() => { let state = "visible";
   Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
@@ -1681,12 +1768,16 @@ def test_the_wait_for_an_answer_is_counted_beside_the_status_and_a_tool_called_a
     page.wait_for_function("/^0:0[1-9]$/.test(document.querySelector('.status__clock').textContent)")
     assert page.is_visible(".status__clock"), "the reader sees that the page still waits, and for how long"
     assert "The reviewer skill is reading your report" in page.inner_text("#status .status__text")
+    shade = page.eval_on_selector("#status", "(line) => getComputedStyle(line).backgroundColor")
+    assert shade == page.evaluate(OCHRE), "shaded ochre while the review runs"
     # A screen reader reads the words out once. The count is a timer beside them, which it does not read each second.
     roles = [page.get_attribute(part, "role") for part in ("#status", "#status .status__text", ".status__clock")]
     assert roles == [None, "status", "timer"]
     desk.forward(held[0])
     finished(page)
     assert page.is_hidden(".status__clock"), "the count ends with the wait"
+    ended = page.eval_on_selector("#status", "(line) => getComputedStyle(line).backgroundColor")
+    assert ended != shade, "and plain once it has ended"
     about = page.locator("#steps tbody .steps__about").all_inner_texts()
     tools = [call["tool"] for call in example["calls"]]
     assert tools[1] == tools[2], "the example calls one tool twice in a row"
@@ -1971,3 +2062,14 @@ def test_runs_that_factorial_left_are_read_at_once_and_taken_out_of_the_browser_
     assert page.input_value("#runs-text") == "", "a page that was not opened for the runs reads none"
     assert page.is_hidden(".review__runs"), "and does not show their form"
     assert page.evaluate("localStorage.getItem('second-opinion-runs')") is None, "and leaves none behind"
+
+
+def test_a_route_still_fetching_from_the_relay_as_it_closes_fails_no_test(page, desk) -> None:
+    """A review that ends asks the relay once more whether it takes reports, and the test can end before the answer.
+
+    Here the relay stops taking connections, so the page's request waits in its queue when the test ends, as under a
+    loaded runner. The relay's socket then closes under it: the reset is the relay's, and fails no teardown.
+    """
+    desk.relay.shutdown()
+    page.evaluate("() => { fetch('/api/review', { cache: 'no-store' }); }")
+    page.wait_for_timeout(500)  # the route's fetch is now queued at the relay
