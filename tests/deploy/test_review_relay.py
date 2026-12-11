@@ -11,6 +11,7 @@ it, stop a review and a day at their limits, and write nothing of a document to 
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import json
 import random
@@ -106,11 +107,9 @@ def brief(tmp_path) -> Path:
     return path
 
 
-def serving(
-    model, clock, folder: Path, brief: Path, budget: float = 5.0, only: tuple[str, ...] = (), alert: str = ""
-) -> Any:  # noqa: ANN401
-    """Start the relay on a free local port, keeping its counts in ``folder``."""
-    given = {"brief": brief, "clock": clock, "only": only, "alert": alert}
+def serving(model, clock, folder: Path, brief: Path, budget: float = 5.0, **given: Any) -> Any:  # noqa: ANN401
+    """Start the relay on a free local port, keeping its counts in ``folder``; ``given`` are its other settings."""
+    given |= {"brief": brief, "clock": clock}
     running = relay.Server(("127.0.0.1", 0), MAIL, model.client(), folder, budget, **given)
     threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return running
@@ -149,9 +148,12 @@ def start(server, outbox, to: str = READER, report: str = REPORT, **changes: obj
     """Sign an address in, send its report, and give the first turn, which holds no result, as the page does.
 
     Return the status and JSON of the first turn, with what ``start`` answered: the session, and the case's name.
-    A start that is refused is returned as it was.
+    A code or a start that is refused is returned as it was.
     """
-    sent = {"email": to, "code": code_for(server, outbox, to), "document": {"kind": "pdf", "text": report}}
+    status, refused = ask(server, "/code", {"email": to}, {"X-Real-IP": "203.0.113.7"})
+    if status != 200:
+        return status, refused
+    sent = {"email": to, "code": outbox.code(), "document": {"kind": "pdf", "text": report}}
     status, began = ask(server, "/start", sent | {"keep": False} | changes)
     if status != 200:
         return status, began
@@ -195,7 +197,7 @@ def until(done, seconds: float = 5.0) -> bool:
 def test_it_says_it_is_open_and_how_long_a_report_may_be(server):
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
     said = {"open": True, "set_up": True, "trial": False, "characters": 200_000, "kinds": list(relay.KINDS)}
-    assert (status, reply) == (200, {"ok": True} | said | {"counts": None})
+    assert (status, reply) == (200, {"ok": True} | said | {"counts": None, "week": 0})
 
 
 # --------------------------------------------------------------------------- the counts the page draws
@@ -251,6 +253,32 @@ def test_the_page_is_given_the_journals_counts_through_yesterday(server, clock):
     assert ["generate_design", 2] in counted["tools"]
 
 
+def test_the_page_is_given_how_many_reviews_passed_in_the_week_before_today(server, clock):
+    assert relay.WEEK_DAYS == 7
+    today = relay.day(clock.now)
+    on = [(dt.date.fromisoformat(today) - dt.timedelta(days=back)).isoformat() for back in range(9)]
+    lines = [
+        *reviewed("today", on[0]),
+        *reviewed("yesterday", on[1]),
+        *reviewed("stopped", on[1], ended="stopped"),
+        *reviewed("a week back", on[7]),
+        *reviewed("eight days back", on[8]),
+        '{"review": "cut", "ended": "pas',
+    ]
+    server.journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]
+    assert reply["week"] == 2, "yesterday's and the one of a week back: not today's, not one that did not pass"
+    assert reply["counts"] is None, "one number tells no review apart, so it is given before the counts are"
+    assert relay.week([], today) == 0
+
+    with server.journal.open("a", encoding="utf-8") as journal:
+        journal.write("\n".join(reviewed("later", on[0])) + "\n")
+    clock.now += 24 * 3600
+    assert ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")[1]["week"] == 3, (
+        "a day on, today's two count and the one of a week back has left"
+    )
+
+
 def test_fewer_reviews_than_can_hide_one_are_not_counted(server):
     assert relay.COUNTED_FROM == 5
     server.journal.write_text("\n".join(EARLIER[: -len(reviewed("e", "2026-10-17"))]) + "\n", encoding="utf-8")
@@ -266,7 +294,7 @@ def test_reviews_with_no_tool_call_among_them_are_not_counted(server):
 def test_a_journal_that_cannot_be_counted_leaves_the_form_open(server, capsys):
     server.journal.write_text('{"ended": "passed"}\n', encoding="utf-8")  # an end with no review, day or cost
     status, reply = ask(server, "", b"", {"Origin": None, "Content-Type": None}, method="GET")
-    assert (status, reply["open"], reply["counts"]) == (200, True, None)
+    assert (status, reply["open"], reply["counts"], reply["week"]) == (200, True, None, 0)
     assert "the journal could not be counted (KeyError)" in capsys.readouterr().err
 
 
@@ -306,6 +334,33 @@ def test_a_trial_takes_reports_from_the_addresses_it_lists_and_no_other(outbox, 
         running.ledger.counts["reviews"][running.ledger.box(listed)] = relay.TRIAL_PER_MAILBOX
         status, reply = start(running, outbox, listed)
         assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trusted_address_has_a_trials_reviews_a_day_while_any_other_has_one(outbox, model, clock, brief, tmp_path):
+    trusted = "Maker+hard.case@Example.org"
+    with serving(model, clock, tmp_path, brief, trusted=("maker@example.org",)) as running:
+        said = ask(running, "", b"", method="GET")[1]
+        assert (said["open"], said["trial"]) == (True, False), "the form stays open to everyone"
+
+        for _ in range(3):
+            status, reply = passes(running, outbox, model, trusted)
+            assert (status, reply["done"]) == (200, "passed")
+        running.ledger.counts["reviews"][running.ledger.box(trusted)] = relay.TRIAL_PER_MAILBOX
+        status, reply = start(running, outbox, trusted)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+
+        assert passes(running, outbox, model, READER)[0] == 200
+        status, reply = start(running, outbox, READER)
+        assert (status, reply["error"]) == (429, "that address has had its review for today: try again tomorrow (UTC)")
+        running.shutdown()
+
+
+def test_a_trial_refuses_a_trusted_address_that_it_does_not_list(outbox, model, clock, brief, tmp_path):
+    with serving(model, clock, tmp_path, brief, only=("maker@example.org",), trusted=(READER,)) as running:
+        status, reply = ask(running, "/code", {"email": READER})
+        assert (status, reply) == (403, {"ok": False, "error": relay.TRIAL})
+        assert not outbox.emails
         running.shutdown()
 
 
@@ -492,6 +547,23 @@ def test_a_mailbox_gets_one_review_a_day_and_the_count_outlives_a_restart(server
         again.shutdown()
 
 
+def test_an_address_that_has_had_its_review_is_told_so_when_it_asks_for_a_code(server, outbox, model, clock):
+    had = "that address has had its review for today: try again tomorrow (UTC)"
+    assert passes(server, outbox, model)[1]["done"] == "passed"
+    box, mailed = server.ledger.box(READER), len(outbox.emails)
+    status, reply = ask(server, "/code", {"email": "Reader+again@example.com"}, {"X-Real-IP": "203.0.113.7"})
+    assert (status, reply) == (429, {"ok": False, "error": had}), "told before a code is mailed, not after it is typed"
+    assert len(outbox.emails) == mailed, "no code is mailed"
+    assert server.ledger.counts["codes"] == {box: 1}, "and none is counted"
+    assert len(server.asked[relay.network("203.0.113.7")]) == 2, "the ask counts for its network, six an hour at most"
+
+    server.codes[box] = ("123456", clock.now + relay.CODE_SECONDS, relay.TRIES)  # a code it still held
+    sent = {"email": READER, "code": "123456", "document": {"kind": "pdf", "text": REPORT}, "keep": False}
+    status, reply = ask(server, "/start", sent)
+    assert (status, reply["error"]) == (429, had), "a review is still refused at its start"
+    assert ask(server, "/code", {"email": "other@example.com"})[0] == 200, "another address has its code"
+
+
 def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox, model):
     model.script += [says(stop="end_turn")] * 3
     box = server.ledger.box(READER)
@@ -501,7 +573,7 @@ def test_a_review_that_ended_with_none_is_given_back_twice_a_day(server, outbox,
     assert (server.ledger.counts["reviews"], server.ledger.counts["given_back"]) == ({box: 1}, {box: 2})
     kept = json.loads(server.ledger.file.read_text(encoding="utf-8"))
     assert kept["given_back"] == {box: 2}, "kept on disk: a restart hands out no more"
-    assert ask(server, "/code", {"email": READER})[0] == 429, "and a mailbox has three codes a day to start with"
+    assert ask(server, "/code", {"email": READER})[0] == 429, "its review is had, and so are its three codes"
 
 
 def test_a_review_the_model_never_answered_is_given_back_whatever_the_day_gave(server, outbox, model):
@@ -1206,7 +1278,7 @@ def test_a_silent_review_is_dropped_when_the_page_asks_whether_reviews_are_taken
     assert [line["ended"] for line in journal(server) if "ended" in line] == ["abandoned"], "it ended once"
 
 
-def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review(
+def test_the_maintainer_is_mailed_the_line_of_each_review_that_ended_and_what_the_day_has_come_to(
     outbox, model, clock, brief, tmp_path, capsys
 ):
     call, check = use("call", tool="evaluate_design", input={"runs": 8}), use("check", review=REVIEW)
@@ -1217,9 +1289,11 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         assert until(lambda: len(outbox.emails) == 2), "the code, and then the alert"
         alert, line = outbox.emails[1], journal(server)[-1]
         assert outbox.sent_to[1] == [MAINTAINER]
-        assert alert["Subject"] == f"Second opinion: review {reply['case']} ended as stopped"
+        assert alert["Subject"] == "Second opinion: review 1 of today ended as stopped"
         words = alert.get_content()
+        assert f"Review    {reply['case']}" in words
         assert "stopped: The reviewer stopped before its review passed the checker." in words
+        assert f"Today     review 1 of the day (UTC); {server.ledger.dollars:.2f} of 5.00 dollars spent" in words
         assert f"Report    pdf, {len(REPORT)} characters" in words
         assert f"Dollars   {line['dollars']}" in words
         assert "Kept      yes, as the case of that name" in words
@@ -1230,10 +1304,14 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
 
         passed = start(server, outbox, "second@example.com")[1]["session"]
         assert turn(server, passed, [check], output="OK", outcome="passed", passed=True)[1]["done"] == "passed"
-        assert not until(lambda: len(outbox.emails) > 3, seconds=0.2), "a review that passed mails nobody"
+        assert until(lambda: len(outbox.emails) == 4), "a review that passed is mailed too: every review is counted"
+        assert outbox.sent_to[3] == [MAINTAINER]
+        assert outbox.emails[3]["Subject"] == "Second opinion: review 2 of today ended as passed"
+        assert "passed: The review passed its checker." in outbox.emails[3].get_content()
+        assert "second@example.com" not in outbox.emails[3].get_content(), "it names no reader"
 
         server.tell(line | {"kept": False, "given_back": False, "status": 524})
-        words = outbox.emails[3].get_content()
+        words = outbox.emails[4].get_content()
         assert "Kept      no" in words
         assert "Status    524 (the HTTP status" in words
         assert "Again     no" in words
@@ -1244,7 +1322,9 @@ def test_the_maintainer_is_mailed_the_line_of_a_review_that_ended_with_no_review
         outbox.fail = OSError("no route")
         server.tell(line)
         assert "the maintainer was not told of a review (OSError)" in capsys.readouterr().err
-        assert len(outbox.emails) == 4, "the two codes, and the two alerts that went"
+        assert len(outbox.emails) == 5, "the two codes, and the three emails to the maintainer that went"
+        server.journal.write_text("not a line of the journal\n", encoding="utf-8")
+        assert server.ended_on(line["day"]) == 0, "a journal that cannot be read counts nothing, and stops no email"
         server.shutdown()
 
 
@@ -1516,13 +1596,16 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
     assert given["mail"] == MAIL
     assert given["model"].api_key == "a-key"
     assert (given["budget"], given["folder"], given["origin"], given["only"]) == (2.5, tmp_path, ORIGIN, [])
-    assert given["alert"] == "", "nobody is mailed a review that ended with no review, until an address is given"
+    assert given["trusted"] == [], "every address has one review a day, until some are trusted with more"
+    assert given["alert"] == "", "nobody is mailed a review that ended, until an address is given"
     assert relay.settings(environ | {"REVIEW_ALERT_EMAIL": MAINTAINER})["alert"] == MAINTAINER
     assert given["brief"] == Path("/srv/factorial/current/review/reviewer.json")
     other = relay.settings(environ | {"REVIEW_ORIGIN": "http://127.0.0.1:8000", "REVIEW_BRIEF": "/tmp/brief.json"})  # noqa: S108
     assert (other["origin"], other["brief"]) == ("http://127.0.0.1:8000", Path("/tmp/brief.json"))  # noqa: S108
     trial = relay.settings(environ | {"REVIEW_ONLY": "maker@example.org, second@example.org"})
     assert trial["only"] == ["maker@example.org", "second@example.org"]
+    more = relay.settings(environ | {"REVIEW_TRUSTED": "maker@example.org,second@example.org"})
+    assert (more["only"], more["trusted"]) == ([], ["maker@example.org", "second@example.org"])
 
 
 @pytest.mark.parametrize(
@@ -1533,6 +1616,7 @@ def test_the_settings_come_from_the_environment_and_the_credentials(tmp_path):
         ({"SMTP_PORT": "smtp"}, "SMTP_PORT is not a port number"),
         ({"REVIEW_DAILY_DOLLARS": "five"}, "REVIEW_DAILY_DOLLARS is not an amount in dollars, such as 5 or 2.50"),
         ({"REVIEW_ONLY": "maker@example.org; nobody"}, "REVIEW_ONLY is not a list of email addresses"),
+        ({"REVIEW_TRUSTED": "maker@example.org nobody"}, "REVIEW_TRUSTED is not a list of email addresses"),
         ({"REVIEW_ALERT_EMAIL": "maker@example.org, nobody"}, "REVIEW_ALERT_EMAIL is not one email address"),
         ({"SMTP_USER": "sender"}, "SMTP_USER is set, but the credential smtp-password"),
         ({"REVIEW_DAILY_DOLLARS": "5"}, "REVIEW_DAILY_DOLLARS is set, but the credential model-key"),
@@ -1673,7 +1757,8 @@ def test_the_servers_files_agree_with_the_relay(tmp_path):
     environ = dict(line.split("=", 1) for line in examples.splitlines() if line and not line.startswith("#"))
     assert set(environ) >= {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM_EMAIL", "REVIEW_DAILY_DOLLARS"}
     assert environ["REVIEW_ONLY"] == "", "as installed it is no trial: a report is taken from any address"
-    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended with no review"
+    assert environ["REVIEW_TRUSTED"] == "", "no address has more than its one review a day"
+    assert environ["REVIEW_ALERT_EMAIL"] == "", "and nobody is mailed a review that ended"
     with pytest.raises(ValueError, match="SMTP_HOST and SMTP_FROM_EMAIL"):  # as installed, before they are filled in
         relay.settings(environ | {"STATE_DIRECTORY": str(tmp_path)})
     filled = {"SMTP_HOST": "smtp.example.net", "SMTP_FROM_EMAIL": "review@factori.al", "SMTP_USER": "sender"}

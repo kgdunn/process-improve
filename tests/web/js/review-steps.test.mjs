@@ -192,6 +192,8 @@ describe("the line under the table", () => {
     const stopped = first.map((each) => (each.state === "running" ? { ...each, state: "stopped" } : each));
     assert.equal(progress(stopped, { known: false, quit: true }), "Step 1: evaluate_design was stopped.");
     assert.equal(progress([], { known: false, quit: true }), "No step ran.");
+    assert.equal(progress([], { known: false, made: true }), "No tool was run: the review needed no calculation.");
+    assert.equal(progress([], { known: false, quit: true, made: true }), "No step ran.", "a stop is said first");
     const rows = ended(started([], CALLS[0], ABOUT, AT), { id: "T1", outcome: "ok", seconds: 0.04 });
     assert.equal(progress(rows, { known: false, quit: true }), "1 step ran on this device in 40 ms.");
   });

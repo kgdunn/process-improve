@@ -732,7 +732,7 @@ const state = {
   curve: { fit: null, problem: null, target: null }, // the curves' fit from api_functional, why there is none, a target
   scenarios: [], // the settings the reader kept from the what-if panel, each {name, settings}: the study's what_if
   next: null, // the next step, {design, key, offers, notes, recommendation, waiting}: what api_next_runs returned for it
-  suggested: null, // the runs a model of every run suggested, {design, n, result}: what api_suggest_runs returned
+  suggested: null, // the runs a model of every run suggested, {design, n, windows, result}: what api_suggest_runs returned
   widened: false, // the study was started with its ranges widened, nothing having stood out in the study before
   settings: {}, // the study's own settings, as the study keeps them (campaign.js studySettings): its color map
   buildsOn: [], // the study this one was started from, as the study keeps it (its builds_on): the round before
@@ -8827,6 +8827,7 @@ function windowTyped(e) {
   scheduleSave(); // the windows go with the study
   scheduleWindow();
   drawGoals(); // the window is the goal its response is judged against
+  if (state.suggested) renderNext(); // the runs suggested held the windows as they were
 }
 
 /** Judge the windows again a moment from now: an end was typed, or the what-if panel's settings moved. */
@@ -8845,6 +8846,7 @@ function windowCleared() {
   scheduleSave();
   findWindow();
   drawGoals();
+  if (state.suggested) renderNext(); // the runs suggested held the windows as they were
 }
 
 /** Judge the windows typed (bootstrap.specification), and show what they give; with none typed, nothing. */
@@ -9045,6 +9047,15 @@ function suggestable(design) {
   return aimed && !isMixture(design.spec.design_type) && !design.spec.factors.some(isCategorical);
 }
 
+/** What runs from a model of every run are asked with: the analysis's request, and the windows typed in [Learn] while it shows them. */
+const suggestedAsk = () => ({ ...analysisRequest(), windows: $("#window").hidden ? {} : sentWindows() });
+
+/** What the runs suggested were found for: the results, the response and the windows. Another, and they are not shown. */
+const suggestedKey = (ask) => JSON.stringify([ask.responses, ask.more_responses, ask.response, ask.windows]);
+
+/** A chance as the page writes it: never "0%" or "100%" of a chance that is not. */
+const chanceWords = (chance) => (chance > 0 && chance < 0.005 ? "less than 1%" : wholeShare(chance));
+
 /**
  * Runs from a model of every run (bootstrap.suggest_runs): a Gaussian process of every run with a result, and the
  * runs where it expects the most to gain over the best so far, each because it looks better or because little is
@@ -9073,41 +9084,53 @@ function suggestedPart(design) {
     const n = Number(count.value);
     setStatus("Fitting a model of every run...", "busy");
     const asking = statusTicket;
-    const reply = await call("api_suggest_runs", { ...analysisRequest(), n_runs: n });
+    const ask = suggestedAsk(); // the other responses are held inside the windows typed in [Learn]
+    const reply = await call("api_suggest_runs", { ...ask, n_runs: n });
     if (dropped(state.design !== design, asking)) return;
     if (!reply.ok) {
       setStatus(reply.error, "error");
       return;
     }
-    state.suggested = { design, n, result: reply.result };
+    state.suggested = { design, n, key: suggestedKey(ask), windows: ask.windows, result: reply.result };
     setStatus("Runs suggested: see [Next].");
     renderNext();
   };
   const actions = el("p", "actions", "");
   actions.append(label, " ", ask);
   part.append(actions);
-  const found = state.suggested?.design === design ? state.suggested.result : null;
+  const shown = state.suggested?.design === design && state.suggested.key === suggestedKey(suggestedAsk());
+  const found = shown ? state.suggested.result : null;
   if (!found) return [part];
   const factors = design.spec.factors;
   const info = design.spec.response_info ?? {};
+  const held = found.held ?? [];
   const rows = found.runs.map((run, i) => [
     i + 1,
     ...factors.map((f) => stepSetting(f, run.settings[f.name])),
     withUnit(Number(run.predicted.toPrecision(4)), info.units ?? ""),
+    ...(held.length ? [chanceWords(run.within_windows)] : []),
     run.why,
   ]);
   const add = el("button", "button", found.runs.length === 1 ? "Add this run" : `Add these ${found.runs.length} runs`);
   add.type = "button";
   add.id = "add-suggested";
-  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n });
+  add.onclick = () => addRuns("suggested", { n_runs: state.suggested.n, windows: state.suggested.windows });
   const go = el("p", "actions", "");
   go.append(add);
   part.append(
-    table(["Run", ...factors.map((f) => f.name), "The model predicts", "Why here"], rows),
+    table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows, by the models"] : []), "Why here"], rows),
+    ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
+    ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
     go,
   );
   return [part];
+}
+
+/** What holding the other responses inside their windows does to where the runs go, and what the chance shown is of. */
+function windowsHeldWords(held) {
+  const labels = listNames(held.map((name) => wordsOf(name).label));
+  return `Where a run goes weighs the chance that the models put ${labels} inside the windows typed in [Learn], shown for each run. That is a chance for the models' means: a single run scatters around them, so it is inside the windows less surely.`;
 }
 
 let roundsTicket = 0;

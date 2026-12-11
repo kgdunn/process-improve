@@ -23,7 +23,8 @@
 
 import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
-import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals } from "./counts.js";
+import { installFeedback } from "../feedback.js";
+import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "./counts.js";
 import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
@@ -33,9 +34,10 @@ const $ = (id) => document.getElementById(id);
 /**
  * What the page holds: each tool's short line, the examples, the one on show, the table's rows and its calls, and
  * which rows show their result (`view`): the ones the reader opened, the ones the reader closed, and `latest`, the
- * last call to end, which the page opens itself while the reader waits for the next.
+ * last call to end, which the page opens itself while the reader waits for the next. `table` says that what the
+ * reader gave is a table of runs, and not a report.
  */
-const state = { about: {}, code: null, examples: [], example: null, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
+const state = { about: {}, code: null, examples: [], example: null, table: false, rows: [], known: true, recorded: null, calls: [], report: null, view: null, quit: false };
 
 /** No row shows its result: the table is another review's now. */
 const folded = () => ({ opened: new Set(), closed: new Set(), latest: null });
@@ -255,11 +257,14 @@ function drawRows() {
   if (at) [...body.querySelectorAll(".steps__view")].find((view) => view.dataset.id === at)?.focus({ preventScroll: true });
 }
 
+/** The line under the table. Once the review is written no step is waited for, though it called no tool. */
+const sofar = () => progress(state.rows, { ...state, made: Boolean(state.report) });
+
 function draw() {
   following(() => {
     drawRows();
     $("steps").setAttribute("aria-busy", String(state.rows.some((row) => row.state === "running")));
-    $("progress").textContent = progress(state.rows, { known: state.known, recorded: state.recorded, quit: state.quit });
+    $("progress").textContent = sofar();
   });
 }
 
@@ -294,13 +299,25 @@ const watching = [];
  * drawn, the frame is as tall as the review, so the page scrolls and the frame does not, and it follows the page's
  * color mode. The framed page is told that it never scrolls: on a phone a frame that could scroll holds a swipe
  * that was meant for the page.
+ *
+ * A tag in the review ("T1", "aliasing") is a link to a place in it, written "#T1". A frame filled from srcdoc
+ * reads a link against this page's address, so that link meant this page, at "#T1": following it loaded this page
+ * into the frame, which the site lets no frame show, and the frame went blank. Written against the frame's own
+ * address (FRAMED), the link goes to its place with no script: the browser scrolls this page to it, and the place
+ * is ringed (PLACED) so that a reader sees where the tag led.
  */
+const FRAMED = "about:srcdoc";
+// The framed page ends as one of its sections does: the page's own section follows it, in the same sheet (review.css).
+const PLACED = ":target { outline: 3px solid var(--accent); outline-offset: 4px; } [id] { scroll-margin-top: 16px; } main { padding-bottom: 28px; }";
+
 function frameReview(html) {
   const frame = $("report");
   for (const watcher of watching.splice(0)) watcher.disconnect();
   const review = new DOMParser().parseFromString(html, "text/html");
   for (const dead of review.querySelectorAll("script, #copy, #copied")) dead.remove();
   for (const link of review.querySelectorAll('a[href^="https:"]')) link.setAttribute("target", "_blank");
+  for (const link of review.querySelectorAll('a[href^="#"]')) link.setAttribute("href", FRAMED + link.getAttribute("href"));
+  review.head.append(Object.assign(review.createElement("style"), { textContent: PLACED }));
   review.documentElement.style.overflow = "hidden";
   frame.addEventListener(
     "load",
@@ -354,7 +371,7 @@ function ready(made, source) {
   const follows = watched();
   settle();
   showReview(made, source);
-  $("progress").append(" ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
+  $("progress").replaceChildren(sofar(), " ", Object.assign(document.createElement("a"), { href: "#report-title", textContent: "Read the review." }));
   status(`The review is ready: ${made.rating}.`, "ok");
   // once its frame is as tall as the review: the page is then long enough to bring the heading to the top
   if (follows) $("report").addEventListener("load", () => $("report-title").scrollIntoView(), { once: true });
@@ -505,9 +522,17 @@ function drawBars(table, rows, name, link = () => null) {
   table.tBodies[0].replaceChildren(...drawn);
 }
 
-/** Show what the relay has counted, once it gives its counts: four numbers at the top, and three charts of the calls. */
+/**
+ * Show what the relay has counted: the reviews made in the past week, from the first one on, and, once it gives its
+ * counts, four numbers at the top and three charts of the calls. A relay of before this line gives no `week`.
+ */
 function drawCounts() {
-  const counts = own.info?.counts;
+  const { counts, week } = own.info ?? {};
+  if (week > 0) {
+    const [number, counted] = weekSaid(week);
+    $("week").replaceChildren(Object.assign(document.createElement("strong"), { textContent: number }), ` ${counted}`);
+    $("week").hidden = false;
+  }
   if (!counts) return;
   const total = ([name, number]) => {
     const pair = document.createElement("div");
@@ -620,7 +645,7 @@ function showReport(text, written, shape = "") {
  * its text, or a table of runs, {name, kind: "table", text, shape}, as the rules read it.
  */
 function showOwn(given = own) {
-  Object.assign(state, { example: null, rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
+  Object.assign(state, { example: null, table: given.kind === "table", rows: [], calls: [], known: false, recorded: null, report: null, view: folded(), quit: false });
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   for (const link of $("examples").querySelectorAll("a")) link.removeAttribute("aria-current");
   $("shown-title").textContent = given.name;
@@ -769,6 +794,16 @@ async function readRuns(file = null, title = "") {
     tell("runs-said", sentence(err.message), err.failed ? "error" : "todo");
   }
   $("read-runs").disabled = false;
+}
+
+/**
+ * Put the form for a table of runs on the page, with the words that go with it (data-runs). It is off the page for
+ * now, so that the page asks for one thing, a report: only "Get a second opinion" in Factorial, which opens the page
+ * at "#runs", shows it.
+ */
+function withRuns() {
+  if (location.hash !== "#runs") return;
+  for (const part of document.querySelectorAll("[data-runs]")) part.hidden = false;
 }
 
 /**
@@ -1023,7 +1058,7 @@ async function carry(first, body = null) {
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback on Factorial's start page.`;
+  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback, at the top of this page.`;
   $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
   // What the wait for the model's answer says: what the relay says the model is writing, once it says so (`heard`).
@@ -1192,6 +1227,21 @@ async function start() {
   resume(); // after the examples: a table's row names its tool in the words they hold
 }
 
+/** What is on show, in a word or two that hold nothing of a reader's report: the form, an example by its name, or a review of the reader's own. */
+const onShow = () => ($("shown").hidden ? "the form" : (state.example?.name ?? (state.table ? "your table" : "your report")));
+
+// Feedback, from the button in the page's top line and from the review's ninth section: what the page adds names
+// the build and what is on show, and no word of a report. The reader sees the list, and the screenshot, before Send.
+installFeedback({
+  context: () => ({
+    commit: state.code?.commit ?? null,
+    tab: `Second opinion: ${onShow()}`,
+    browser: navigator.userAgent,
+    window: `${window.innerWidth} x ${window.innerHeight}`,
+  }),
+  shows: "your report and its review",
+});
+
 $("run").addEventListener("click", () => run({ ...state.example, calls: state.example.calls.map(asked), known: true }));
 $("copy-script").addEventListener("click", async () => {
   await navigator.clipboard.writeText(state.report.script);
@@ -1222,4 +1272,5 @@ window.__review = { state, run, own, runs };
 
 start();
 openDoor();
+withRuns();
 takeHanded();
