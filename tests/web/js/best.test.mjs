@@ -895,7 +895,8 @@ describe("the settings that balance the responses", () => {
   });
 
   test("the choices the table offers", () => {
-    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more"]);
+    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more", "smooth"]);
+    assert.equal(GOOD_END.smooth, "Smoothly");
     assert.deepEqual(IMPORTANCES, [1, 2, 3, 4, 5]);
     assert.equal(IMPORTANCE, 3);
     assert.equal(SHAPE, "even");

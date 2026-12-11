@@ -583,7 +583,9 @@ Also:
   best together. You set each response's acceptable range and its importance, and a picture
   shows where every response is acceptable.
   - *Details:* The settings of the best overall desirability, with each response's
-    acceptable range, importance and shape to edit. For a mixture of four components or more
+    acceptable range, importance and shape to edit. A response can be counted smoothly, on a
+    curve with no cut-off: outside its acceptable range it lowers the overall desirability
+    and does not rule the settings out. For a mixture of four components or more
     the picture is over three of them, the others held at the balanced blend.
 - **What one goal costs another.** A chart puts one response against another, with thousands
   of settings tried on the models: you see how much of one must be given up for the other.

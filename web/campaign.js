@@ -895,8 +895,8 @@ function laterResults(data, names, n, factorNames, first) {
   return out;
 }
 
-/** The shapes a response's desirability can have in the balance; mirrors bootstrap.SHAPES, as best.js does. */
-export const GOAL_SHAPES = ["less", "even", "more", "much_more"];
+/** The shapes a response's desirability can have in the balance; mirrors bootstrap.SHAPES and SMOOTH, as best.js does. */
+export const GOAL_SHAPES = ["less", "even", "more", "much_more", "smooth"];
 
 /**
  * What the reader set of each response's goal in the balance, by its column: its acceptable range (``low``,
