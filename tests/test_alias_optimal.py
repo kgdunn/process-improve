@@ -700,3 +700,86 @@ def test_a_grid_too_large_for_the_row_exchange_is_searched_one_factor_at_a_time(
         build("ABC", 8, **kwargs)
         assert pools
         assert all(near is None for near in pools)
+
+
+def test_the_points_of_a_grid_too_large_to_list_are_made_as_a_run_reaches_them():
+    """A sampled point's neighbours are its one-factor moves, made once with their model rows, to twice the sample."""
+    from process_improve.experiments.designs_constrained import model_matrix, region_with_rules
+
+    region = region_with_rules([*factors_named("ABC"), Factor(name="K", type="categorical", levels=list("xyz"))], [])
+    sample = np.array(list(itertools.product([-1.0, 0.0, 1.0], repeat=3)))[::2]  # every level is in it
+    cats = np.arange(len(sample))[:, None] % 3
+    f_rows = model_matrix(region, sample, cats, "interactions")
+    extra = np.arange(f_rows.shape[1]) >= 6  # the terms past the intercept and the main effects are the alias terms
+    lattice = designs_alias._Lattice(region, "interactions", (sample, cats), (f_rows, extra))
+    assert lattice.n_moves == 3 * 2 + 2
+
+    near = lattice[0]
+    coded, held = lattice.points
+    points = np.c_[coded, held]
+    assert len(near) == lattice.n_moves
+    assert ((points[near] != points[0]).sum(axis=1) == 1).all()
+    assert len(np.unique(points, axis=0)) == len(points) > len(sample)
+    made = model_matrix(region, coded, held.astype(int), "interactions")
+    assert np.array_equal(lattice.rows[0][: len(points)], made[:, ~extra])
+    assert np.array_equal(lattice.rows[1][: len(points)], made[:, extra])
+    assert lattice[0] is near  # made once
+
+    for row in range(len(sample)):
+        lattice[row]
+    assert len(lattice.points[0]) == 2 * len(sample)  # past twice the sample, a run moves among the points held
+
+
+def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
+    """A sampled grid's runs move along one factor at a time to points the sample did not hold (#1653).
+
+    The full grid of eight factors is cut to a sample of 100 points: the search must reach
+    points past the sample, and the design's measures are those of its runs. In blocks the
+    row exchange keeps to the sample.
+    """
+    from process_improve.experiments import designs_constrained
+
+    monkeypatch.setattr(designs_constrained, "MAX_CANDIDATES", 100)
+    monkeypatch.setattr(designs_constrained, "_SAMPLED_CANDIDATES", 100)
+    monkeypatch.setattr(designs_alias, "_START_WORK", 1000)  # the coordinate exchange, at once
+    monkeypatch.setattr(designs_alias, "_MIN_STARTS", 10)
+    pools: list = []
+    original = designs_alias._least_aliased
+
+    def recorded(rows, candidates, floor, neighbours=None, fixed=None, blocks=None):
+        pools.append(neighbours)
+        return original(rows, candidates, floor, neighbours, fixed, blocks)
+
+    monkeypatch.setattr(designs_alias, "_least_aliased", recorded)
+    names = "ABCDEFGH"
+    found = build(names, 12)
+    assert found.metadata["grid_sampled"]
+    assert found.metadata["n_candidates"] == 100
+    assert pools
+    assert all(isinstance(near, designs_alias._Lattice) for near in pools)
+    x = settings(found, names)
+    assert set(np.unique(x)) == {-1.0, 1.0}
+    sample = designs_constrained._lattice_points([2] * 8, 8, 100) * 2.0 - 1.0
+    assert not {row.tobytes() for row in x} <= {row.tobytes() for row in sample}
+    _, total = measures(x, "main_effects", "interactions")
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
+
+    pools.clear()
+    blocked = build(names, 12, n_blocks=2)
+    assert pools
+    assert all(near is None for near in pools)
+    assert blocked.metadata["grid_sampled"]
+
+
+@pytest.mark.slow
+def test_seventeen_two_level_factors_are_searched_past_the_sample():
+    """Past 2^16 corners the grid is sampled, and the coordinate exchange searches the whole grid (#1653)."""
+    names = "ABCDEFGHJKLMNPQRS"
+    found = build(names, 24)
+    assert found.metadata["grid_sampled"]
+    x = settings(found, names)
+    assert set(np.unique(x)) == {-1.0, 1.0}
+    _, total = measures(x, "main_effects", "interactions")
+    assert found.metadata["alias_sum_of_squares"] == pytest.approx(total, abs=1e-9)
+    assert found.metadata["d_efficiency_relative_to_d_optimal"] >= 0.9 - 1e-9
