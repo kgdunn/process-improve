@@ -150,13 +150,17 @@ def _settings_of(runs_made: pd.DataFrame | Sequence[Mapping[str, float]], names:
     Raises
     ------
     ValueError
-        If a factor has no column.
+        If a factor has no column, or a run has no setting of a factor.
     """
-    table = pd.DataFrame(runs_made)
+    table = pd.DataFrame(runs_made) if len(runs_made) else pd.DataFrame(columns=names)  # [] has no columns
     missing = [name for name in names if name not in table.columns]
     if missing:
         raise ValueError(f"runs_made must give a setting of each factor {names} in every run; it has no {missing}.")
-    return table[names].to_numpy(dtype=float)
+    settings = table[names].to_numpy(dtype=float)
+    unset = np.flatnonzero(~np.isfinite(settings).all(axis=1)).tolist()
+    if unset:  # a missing key or a NaN would be carried into every later runs_made
+        raise ValueError(f"runs_made must give a setting of each factor {names} in every run; runs {unset} do not.")
+    return settings
 
 
 def _snapped(earlier: np.ndarray, runs: np.ndarray, halves: np.ndarray) -> np.ndarray:
@@ -224,7 +228,7 @@ def move_doehlert(
     ValueError
         If ``onto`` does not give a setting of every factor, names one that is not a factor, or is not a
         run of the design's shell; if a factor with ``hard_limits`` would move; or if ``runs_made`` has
-        no column for a factor.
+        no column for a factor, or a run without a setting of one.
 
     Examples
     --------
@@ -310,14 +314,16 @@ def add_doehlert_factor(
     runs_made : pandas.DataFrame, sequence of mappings, or None
         Every run made so far in ``factors``, in their own units, one column (or key) per factor:
         the ``metadata["runs_made"]`` of the design the factor is added to, when it came from
-        :func:`move_doehlert`. Each was made with the new factor at the middle of its range. None
+        :func:`move_doehlert` or from this function. Each was made with the new factor at the middle
+        of its range. None
         takes the runs of the design of ``factors`` with ``earlier_center_points`` center runs.
 
     Returns
     -------
     DesignResult
         The design in ``k + 1`` factors. ``metadata["already_made"]`` holds one flag per run of
-        ``design_actual``: true for a run of the earlier design, each counted once.
+        ``design_actual``: true for a run of the earlier design, or of ``runs_made``, each run made
+        counted once.
         ``metadata["factors"]`` holds ``factors`` and ``new_factor``, and ``metadata["runs_made"]`` the
         runs made once this design is run (``runs_made``, or the earlier design's with its
         ``earlier_center_points`` center runs, with the new factor at its middle, then the new runs), to
@@ -327,7 +333,8 @@ def add_doehlert_factor(
     ------
     ValueError
         If a factor has no ``low`` and ``high``, ``earlier_center_points`` is not a whole number of 1 or more,
-        ``runs_made`` has no column for a factor, or both ``runs_made`` and ``earlier_center_points`` are given.
+        ``runs_made`` has no column for a factor or a run without a setting of one, or both ``runs_made`` and
+        ``earlier_center_points`` are given.
 
     Examples
     --------

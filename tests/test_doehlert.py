@@ -437,6 +437,41 @@ def test_a_factor_added_after_a_move_carries_the_runs_of_every_earlier_design():
     assert sum(back.metadata["already_made"]) == sum(again.metadata["already_made"]) + 3  # the first design's 3
 
 
+@pytest.mark.parametrize(("decimals", "made"), [(None, 13), (4, 13), (1, 7)])
+def test_runs_made_rounded_on_a_run_sheet_are_found_when_a_factor_is_added(decimals, made):
+    """In three factors a level is not a round number: rounded to 4 decimals it is still found, to 1 it is not."""
+    factors = [Factor(name="T", low=100, high=160), Factor(name="P", low=1, high=3), Factor(name="t", low=10, high=30)]
+    moved = move_doehlert(factors, {"T": 160, "P": 2, "t": 20}, n_center_points=1)
+    chain = moved.metadata["runs_made"]
+    sheet = chain if decimals is None else chain.round(decimals)
+    wider = add_doehlert_factor(moved.metadata["factors"], Factor(name="u", low=0, high=4), 1, runs_made=sheet)
+    assert (wider.n_runs, sum(wider.metadata["already_made"])) == (21, made)
+
+
+@pytest.mark.parametrize("unset", [{"T": 120.0}, {"T": 120.0, "P": float("nan")}])
+@pytest.mark.parametrize("added", [False, True])
+def test_runs_made_with_a_run_without_a_setting_are_refused(unset, added):
+    """A missing key or a NaN would be carried into every later runs_made."""
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    made = [*generate_design(factors, design_type=TYPE, n_center_points=1).design_actual.to_dict("records"), unset]
+
+    def make() -> object:
+        if added:
+            return add_doehlert_factor(factors, Factor(name="t", low=10, high=30), 1, runs_made=made)
+        return move_doehlert(factors, {"T": 140, "P": 2}, n_center_points=1, runs_made=made)
+
+    with pytest.raises(ValueError, match=r"runs_made must give a setting of each factor .+ runs \[7\] do not"):
+        make()
+
+
+def test_an_empty_list_of_runs_made_marks_no_run():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, {"T": 140, "P": 2}, n_center_points=1, runs_made=[])
+    wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), 1, runs_made=[])
+    assert not any(moved.metadata["already_made"])
+    assert not any(wider.metadata["already_made"])
+
+
 def test_runs_made_and_earlier_center_points_together_are_refused():
     with pytest.raises(ValueError, match="Give runs_made or earlier_center_points, not both"):
         add_doehlert_factor(factors_of(2), Factor(name="new", low=5, high=9), earlier_center_points=1, runs_made=[])
