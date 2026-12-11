@@ -16,6 +16,7 @@ Jones, B. and Nachtsheim, C. J. (2011). Efficient designs with minimal aliasing.
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass
 from numbers import Real
 from typing import TYPE_CHECKING, NamedTuple
@@ -421,6 +422,52 @@ def _orthogonal_starts(primary: np.ndarray, budget: int) -> list[np.ndarray]:
     return starts
 
 
+#: Every design of the candidates is scored when that work (designs x model terms x all terms x (runs + model terms))
+#: stays under this: 27 candidates in five runs, which the exchanges can miss (#1653), take about a second.
+_EVERY_DESIGN_WORK = 50_000_000
+
+
+def _every_design(
+    candidates: tuple[np.ndarray, np.ndarray],
+    budget: int,
+    min_d_efficiency: float,
+    fixed: tuple[np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, dict[str, float]] | None:
+    """Return the least aliased of every design of ``budget`` candidates, repeats allowed, or None if they are too many.
+
+    The exchanges can miss a least aliased design that few designs share: three factors on
+    three levels in five runs at a floor of 0.5 reach ``tr(A'A) = 0`` in 6 designs of 169,911,
+    and 7 seeds of 10 stopped at 0.47 (#1653). Of the designs that meet the floor, the least
+    aliased is returned, the most efficient of those that tie; the D-optimal design's
+    ``tr(A'A)`` is the least of the designs that tie for the most efficient.
+    """
+    primary, alias = candidates
+    n_terms = primary.shape[1]
+    n_designs = math.comb(len(primary) + budget - 1, budget)
+    if n_designs * n_terms * (n_terms + alias.shape[1]) * (budget + n_terms) > _EVERY_DESIGN_WORK:
+        return None
+    every = itertools.chain.from_iterable(itertools.combinations_with_replacement(range(len(primary)), budget))
+    rows = np.fromiter(every, dtype=np.intp, count=n_designs * budget).reshape(n_designs, budget)
+    info = np.broadcast_to(fixed[0].T @ fixed[0], (n_designs, n_terms, n_terms)).copy()
+    cross = np.broadcast_to(fixed[0].T @ fixed[1], (n_designs, n_terms, alias.shape[1])).copy()
+    for run in rows.T:  # a run at a time, so no array holds every run of every design
+        info += primary[run, :, None] * primary[run, None, :]
+        cross += primary[run, :, None] * alias[run, None, :]
+    sign, log_dets = np.linalg.slogdet(info)
+    log_dets[sign <= 0] = -np.inf
+    most = log_dets.max()
+    allowed = log_dets >= most + n_terms * np.log(min_d_efficiency) - _TOL
+    totals = np.full(n_designs, np.inf)
+    totals[allowed] = (np.linalg.solve(info[allowed], cross[allowed]) ** 2).sum(axis=(1, 2))
+    pick = np.lexsort((-log_dets, np.round(totals / _TOL)))[0]
+    return rows[pick], {
+        "alias_sum_of_squares": max(float(totals[pick]), 0.0),
+        "d_efficiency_relative_to_d_optimal": float(np.exp((log_dets[pick] - most) / n_terms)),
+        "log_det_information": float(log_dets[pick]),
+        "alias_sum_of_squares_of_d_optimal": float(totals[log_dets >= most - _TOL].min()),
+    }
+
+
 def _search(
     candidates: tuple[np.ndarray, np.ndarray],
     budget: int,
@@ -458,6 +505,8 @@ def _search(
     """
     primary, alias = candidates
     fixed = fixed if fixed is not None else (primary[:0], alias[:0])
+    if blocks is None and (exact := _every_design(candidates, budget, min_d_efficiency, fixed)) is not None:
+        return exact
     n_coefficients = primary.shape[1] if blocks is None else blocks.n_counted
     criterion = Criterion.d()
     if blocks is not None:
@@ -582,8 +631,10 @@ def alias_optimal_design(
     When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
     region only. Supply ``candidates`` with a middle setting to let a run use it.
 
-    The search is a row exchange from many starts: exact on the small cases the tests
-    enumerate, a heuristic on large ones, where two seeds can give designs whose
+    When every design of the candidates can be scored in about a second (27 candidates in
+    five runs), and the design is not in blocks, every design is: the least aliased design is
+    then exact, and ``random_state`` does not change it. Otherwise the search is a row exchange
+    from many starts, a heuristic on large problems, where two seeds can give designs whose
     ``tr(A'A)`` differ by a few percent. On a grid too large for the row exchange it is a
     coordinate exchange, which moves a run along one factor at a time and so scores a run's
     neighbours at each exchange, not every point of the grid: fourteen two-level factors in
