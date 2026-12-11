@@ -61,25 +61,26 @@ For any fractions :math:`w`, with :math:`\varphi(s)` the mean of
 :math:`c^\top M^{-1} F(s) M^{-1} c` and :math:`V` the mean variance, no plan has a variance
 below :math:`V^2 / \max_s \varphi(s)`; with :math:`d(s)` the mean of the trace of
 :math:`M^{-1} F(s)` and :math:`p` coefficients, no plan has a mean :math:`\ln \det M` per unit
-more than :math:`p \ln(\max_s d(s) / p)` above that of :math:`w` (Atwood 1969). The functions report the plan's
-efficiency against the tighter of two such limits: from the best fractions the search found, and
-from the plan's own.
+more than :math:`p \ln(\max_s d(s) / p)` above that of :math:`w` (Atwood 1969). The functions
+report the plan's efficiency against the tighter of two such limits: from the best fractions the
+search found, and from the plan's own.
 
 The variance limit holds for any direction :math:`u` in place of :math:`M^{-1} c`: no plan has a
 variance below :math:`(u^\top c)^2 / \max_s u^\top F(s) u` (Elfving 1952). :math:`M^{-1} c` is the
 best direction only at the plan of least variance, which the search's small D term and its local
 optima keep it from. The limit is also taken at the direction that is best over the candidate
-settings, solved again with the settings where its gain is largest added (a cutting-plane step), which
-brings it close to the least variance. With a prior, one direction serves every set of planning values,
-the best for the mean of their information. With one set of planning values the largest gain of a
-direction is on an edge of the test region, so the climbs to it also start from the best points of the
-edges.
+settings, solved again with the settings where its gain is largest added (a cutting-plane step).
+With one set of planning values that brings it close to the least variance. With a prior, one
+direction serves every set of planning values, the best for the mean of their information; the
+prior's own dual takes one for each set, so a wide prior's limit can stay loose. With one set of
+planning values the largest gain of a direction is on an edge of the test region, and with a prior
+the climbs from the lattice alone missed its top, so the climbs also start from the best points of
+the edges.
 
 References
 ----------
 Atwood, C. L. (1969), "Optimal and efficient designs of experiments", *The Annals of Mathematical
 Statistics* 40(5), 1570-1602.
-
 Elfving, G. (1952), "Optimum allocation in linear regression theory", *The Annals of Mathematical
 Statistics* 23(2), 255-262.
 Meeker, W. Q. and Escobar, L. A. (1998), *Statistical Methods for Reliability Data*, Wiley.
@@ -944,8 +945,9 @@ def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) ->
 def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_peaks: int) -> tuple[float, np.ndarray]:
     """Return the largest gain of a unit over the test region, and the tops the climbs reached.
 
-    The gain is climbed from *starts* and from the *n_peaks* candidate settings with the largest gain, and with one
-    set of planning values and a weight of rank one, from the *n_peaks* edges' best points (:func:`_edge_tops`).
+    The gain is climbed from *starts*, from the *n_peaks* candidate settings with the largest gain, and from the
+    *n_peaks* edges' best points (:func:`_edge_tops`). The top is on an edge with one set of planning values and a
+    weight of rank one; with a prior the climbs from the lattice alone missed it by up to 3.4% (#1554).
     """
 
     def gain(at: np.ndarray) -> tuple[float, np.ndarray]:
@@ -955,8 +957,7 @@ def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_pe
 
     candidates = _candidates(len(test.stresses))
     on_lattice = _gains(test.units(test.settings(candidates)), weights)
-    if len(test.values) == 1 and np.linalg.matrix_rank(weights[0]) == 1:
-        starts = np.vstack([starts, _edge_tops(test, weights)[:n_peaks]])
+    starts = np.vstack([starts, _edge_tops(test, weights)[:n_peaks]])
     climbs = [_climbed(gain, start) for start in np.vstack([candidates[np.argsort(on_lattice)[-n_peaks:]], starts])]
     return max(float(on_lattice.max()), *(top for top, _ in climbs)), np.array([at for _, at in climbs])
 
