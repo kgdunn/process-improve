@@ -1,0 +1,1 @@
+- `PLS.cross_validate`'s `conf_level` parameter docstring said "in (0, 1)" but the code requires `0.5 < conf_level < 1.0`; the docstring now matches the runtime check and the sibling `PLS.prediction_interval`.
