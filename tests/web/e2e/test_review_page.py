@@ -1,4 +1,4 @@
-"""The review page in Chromium, its Python answered natively by ``web/review/bootstrap.py``.
+"""The review page in Chromium, its Python answered natively by ``web/second-opinion/bootstrap.py``.
 
 The page opens on two ways to a second opinion: a table of runs of your own, which fixed rules review on the
 device with no language model, and a report of your own, which is off until the review relay says it takes
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.web._browser import close
-from tests.web._support import WEB, load_module
+from tests.web._support import ROOT, WEB, load_module, source
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,7 +42,7 @@ READER = "reader@example.com"
 #: The relay's address on the site, and what it says of itself when it has no budget: the form stays off.
 RELAY = re.compile(r"/api/review(/[a-z]+)?$")
 #: The file the page asks for as fixed rules finish a review, so that the site's log can count the review.
-BY_RULE = "/review/by-rule.txt"
+BY_RULE = "/second-opinion/by-rule.txt"
 NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
 OPEN = NOT_SET_UP | {"open": True, "set_up": True}
 
@@ -91,12 +91,12 @@ ASKED = """(() => { const example = structuredClone(window.__review.state.exampl
 @pytest.fixture(scope="module")
 def glue() -> ModuleType:
     """Load the page's Python from its file, as the worker does."""
-    return load_module("review_bootstrap_e2e", WEB / "review" / "bootstrap.py")
+    return load_module("review_bootstrap_e2e", WEB / "second-opinion" / "bootstrap.py")
 
 
 @pytest.fixture(scope="module")
 def stored(build_script: ModuleType) -> dict[str, Any]:
-    """Return ``review/examples.json`` as the build writes it."""
+    """Return ``second-opinion/examples.json`` as the build writes it."""
     return build_script.review_examples()
 
 
@@ -121,7 +121,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
     )
     context.route(RELAY, lambda route: route.fulfill(json=NOT_SET_UP))
     context.route(
-        re.compile(r"/review/examples\.json$"),
+        re.compile(r"/second-opinion/examples\.json$"),
         lambda route: route.fulfill(body=json.dumps(stored), content_type="application/json"),
     )
     opened = context.new_page()
@@ -139,7 +139,7 @@ def page(chromium: Any, site: str, glue: ModuleType, stored: dict) -> Iterator[A
         return entry(payload)
 
     opened.expose_function("__reviewNative", answer)
-    opened.goto(f"{site}review/index.html")
+    opened.goto(f"{site}second-opinion/index.html")
     opened.wait_for_selector("#examples li")
     yield opened
     close(context)
@@ -336,7 +336,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
     assert page.is_hidden("#yourself pre"), "the heading folds it away again"
     page.click(".review__side a[href='#yourself']")
     assert page.is_visible("#yourself pre"), "and the link opens it again, at the address it already has"
-    page.goto(f"{site}review/index.html")
+    page.goto(f"{site}second-opinion/index.html")
     # The reviewer skill, where the page first names it, is a link to the same place, and there to its code.
     page.click("#yourself summary")
     page.click("ul[aria-labelledby=happens-title] a[href='#yourself']")
@@ -348,7 +348,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
         code.get_attribute("href") == "https://github.com/kgdunn/process-improve/tree/main/src/process_improve/review"
     )
 
-    page.goto(f"{site}review/index.html#yourself")
+    page.goto(f"{site}second-opinion/index.html#yourself")
     page.reload()
     assert page.is_visible("#yourself pre"), "its address opens it too"
     commands = page.locator("#yourself pre").all_inner_texts()
@@ -361,7 +361,7 @@ def test_the_way_to_run_it_yourself_is_folded_away_and_one_link_away(page, site)
 
 def test_an_example_opens_as_it_was_stored_and_starts_no_python(page, site, example) -> None:
     shown(page)
-    assert page.url == f"{site}review/index.html#{EXAMPLE}", "an example has an address"
+    assert page.url == f"{site}second-opinion/index.html#{EXAMPLE}", "an example has an address"
     assert page.inner_text("#shown-title") == example["review"]["title"]
     assert page.inner_text("#shown-kind").startswith("A finished analysis. It is made up")
     assert page.get_attribute(f"#examples a[href='#{EXAMPLE}']", "aria-current") == "true"
@@ -439,11 +439,28 @@ def test_feedback_is_in_the_top_line_and_the_review_ends_with_a_section_that_ope
 
 def test_an_example_opens_from_its_address(page, site, stored) -> None:
     plan = stored["examples"][0]
-    page.goto(f"{site}review/index.html#{plan['name']}")
+    page.goto(f"{site}second-opinion/index.html#{plan['name']}")
     page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 500")
     assert page.inner_text("#shown-title") == plan["review"]["title"]
     assert page.text_content("#verdict") == plan["stored"]["rating"]
     assert page.text_content("#open-study") == f"Open the {plan['said']} in Factorial"
+
+
+def test_a_link_to_its_address_before_11_december_2026_opens_it_with_the_link_s_query_and_place(
+    page, site, stored
+) -> None:
+    """Links shared to /review/ still open the page, and the example they name; search engines move on."""
+    plan = stored["examples"][0]
+    page.goto(f"{site}review/?ref=post#{plan['name']}")
+    page.wait_for_url(f"{site}second-opinion/?ref=post#{plan['name']}")
+    page.wait_for_function("parseFloat(document.getElementById('report').style.height) > 500")
+    assert page.inner_text("#shown-title") == plan["review"]["title"]
+    old = " ".join(source("review/index.html").split())
+    assert '<link rel="canonical" href="https://factori.al/second-opinion/">' in old
+    assert '<meta name="robots" content="noindex">' in old
+    caddy = (ROOT / "deploy" / "factorial" / "factorial.caddy").read_text(encoding="utf-8")
+    redirect = "@opinion path /review /review/ /review/index.html\n\tredir @opinion /second-opinion/{?query} permanent"
+    assert redirect in caddy, "a 301 on the server, keeping ?ref="
 
 
 def test_a_request_its_route_is_still_fetching_when_a_test_ends_fails_no_test_after_it(chromium, site) -> None:
@@ -457,20 +474,20 @@ def test_a_request_its_route_is_still_fetching_when_a_test_ends_fails_no_test_af
         context = chromium.new_context()
         context.route(RELAY, held)
         opened = context.new_page()
-        opened.goto(f"{site}review/index.html")
+        opened.goto(f"{site}second-opinion/index.html")
         while not waiting:
             opened.wait_for_timeout(20)
         close(context)
         after = chromium.new_context()  # Playwright raises what a route left behind from the calls that follow
-        after.new_page().goto(f"{site}review/index.html")
+        after.new_page().goto(f"{site}second-opinion/index.html")
         after.close()
 
 
 def test_examples_that_cannot_be_read_say_so_where_they_would_be(chromium, site) -> None:
     context = chromium.new_context()
-    context.route(re.compile(r"/review/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
+    context.route(re.compile(r"/second-opinion/examples\.json$"), lambda route: route.fulfill(status=503, body="down"))
     opened = context.new_page()
-    opened.goto(f"{site}review/index.html")
+    opened.goto(f"{site}second-opinion/index.html")
     opened.wait_for_selector("#examples li")
     assert opened.inner_text("#examples") == "The examples could not be read (HTTP 503)."
     assert opened.locator("#own-title").is_visible(), "the rest of the page is there"
@@ -681,7 +698,7 @@ def reopened(page: Any, site: str, says: dict | int, search: str = "") -> None: 
     """Open the page again with the relay saying ``says`` of itself, or answering with that HTTP status."""
     answer = {"status": says, "body": "Bad Gateway"} if isinstance(says, int) else {"json": says}
     page.context.route(RELAY, lambda route: route.fulfill(**answer))
-    page.goto(f"{site}review/index.html{search}")
+    page.goto(f"{site}second-opinion/index.html{search}")
     page.wait_for_selector("#examples li")
     page.wait_for_load_state("networkidle")
 
@@ -730,7 +747,7 @@ def desk(page, site, glue, app, monkeypatch, tmp_path) -> Iterator[SimpleNamespa
     glue.designs_from(app)
     with kit.desk(site.rstrip("/"), tmp_path, monkeypatch) as running:
         page.context.route(RELAY, running.forward)
-        page.goto(f"{site}review/index.html")
+        page.goto(f"{site}second-opinion/index.html")
         page.wait_for_selector("#own fieldset:enabled")
         yield running
 

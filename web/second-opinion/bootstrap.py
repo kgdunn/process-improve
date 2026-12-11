@@ -1,6 +1,6 @@
 """Python glue between the review page and the reviewer's checks.
 
-Pyodide loads this file into the page's worker (``web/review/worker.js``). The page calls the
+Pyodide loads this file into the page's worker (``web/second-opinion/worker.js``). The page calls the
 ``api_*`` functions at the bottom; each takes and returns a JSON string, so only plain text crosses
 into JavaScript. ``api_call`` runs one tool of the process-improve registry and returns its line of
 the trace; ``api_report`` checks a review against the lines made here and draws its page.
@@ -241,10 +241,10 @@ _BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n"}
 _SPACES = re.compile(r" {3,}")
 _HEADING = re.compile(r"heading ([1-6])")
 #: What a line of a report is, in one character. A reader of a file gives it with each line, and the page draws
-#: the report by it (``shaped`` in ``web/review/own.js``); the text that is reviewed holds no sign of it. A heading
-#: is its level, 1 to 6. The others: a paragraph, an item of a list, a row of a table (a bar between its cells), a
-#: row of a sheet (a tab between its cells), a mark of where a page or a sheet starts, a line of a page as it was
-#: set, and a blank line.
+#: the report by it (``shaped`` in ``web/second-opinion/own.js``); the text that is reviewed holds no sign of it. A
+#: heading is its level, 1 to 6. The others: a paragraph, an item of a list, a row of a table (a bar between its
+#: cells), a row of a sheet (a tab between its cells), a mark of where a page or a sheet starts, a line of a page as
+#: it was set, and a blank line.
 PARAGRAPH, ITEM, ROW, CELLS, MARK, SET, BLANK = "p", "i", "r", "c", "m", "s", " "
 
 
@@ -485,7 +485,7 @@ _APP: list[ModuleType] = []
 def designs_from(app: ModuleType) -> None:
     """Take the designed-experiments page's own Python, which makes the study a review's link opens.
 
-    The worker loads it when the first review asks for its link (``web/review/worker.js``). That file refuses to
+    The worker loads it when the first review asks for its link (``web/second-opinion/worker.js``). That file refuses to
     import a package it found absent until its own worker says the package is in. Here nothing is installed while
     a call runs, so it is told at once that every one is.
     """

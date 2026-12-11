@@ -1,4 +1,4 @@
-"""``web/review/bootstrap.py``, asked what the review page asks it, answered natively.
+"""``web/second-opinion/bootstrap.py``, asked what the review page asks it, answered natively.
 
 The page's Python runs one tool call at a time and then checks a review against the calls it made. The
 recorder, the checker and the page that draws a review are the package's own reviewer
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 @pytest.fixture(scope="module")
 def glue() -> ModuleType:
     """Load the glue from its file, as the worker does."""
-    return load_module("review_bootstrap", WEB / "review" / "bootstrap.py")
+    return load_module("review_bootstrap", WEB / "second-opinion" / "bootstrap.py")
 
 
 @pytest.fixture(scope="module")
@@ -148,10 +148,13 @@ def test_the_build_stores_each_example_as_the_page_would_draw_it(
     build_script: ModuleType, glue: ModuleType, stored: dict, tmp_path: Path
 ) -> None:
     build_script.write_review(tmp_path)
-    assert sorted(path.name for path in (tmp_path / "review").iterdir()) == ["examples.json", "reviewer.json"]
+    assert sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*.json")) == [
+        "review/reviewer.json",  # where the relay reads it, under the page's address before 11 December 2026
+        "second-opinion/examples.json",
+    ]
     reviewer = json.loads((tmp_path / "review" / "reviewer.json").read_text(encoding="utf-8"))
     assert reviewer == brief(), "what the server's reviewer is told: the package's own instructions, tools and words"
-    written = json.loads((tmp_path / "review" / "examples.json").read_text(encoding="utf-8"))
+    written = json.loads((tmp_path / "second-opinion" / "examples.json").read_text(encoding="utf-8"))
     assert written == stored
     assert written["tools"] == ask(glue, "api_tools", {})["tools"], "each tool's line, with no Python started"
 

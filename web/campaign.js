@@ -128,7 +128,7 @@ const COLUMNS_HELD = FACTORS_HELD + 20;
 export const LINK_KEY = "#c=";
 
 /**
- * Where Factorial leaves a study's run sheet for Second opinion (review/), in the browser's storage: {title, text},
+ * Where Factorial leaves a study's run sheet for Second opinion (second-opinion/), in the browser's storage: {title, text},
  * the text as CSV. "Get a second opinion", beside the run sheet, writes it and opens that page at "#runs"; the page
  * takes it out once, and reads it as a table that was pasted.
  */

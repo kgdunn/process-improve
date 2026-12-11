@@ -17,6 +17,12 @@ factori.al {
 	# shared before it, and tells a search engine the page's address is the new one.
 	redir /about.html /technical-details-how-factorial-works.html{?query} permanent
 
+	# Second opinion moved from /review/ to /second-opinion/, on 11 December 2026: the same, for the links shared
+	# before it. A link's place in the page (#runs, an example's name) is the browser's, which keeps it. The relay
+	# keeps its address, /api/review, and reads the reviewer's instructions under /review/ (build_web_app.py).
+	@opinion path /review /review/ /review/index.html
+	redir @opinion /second-opinion/{?query} permanent
+
 	# Feedback: the one request that carries anything of a reader's, sent only when they press Send in the
 	# app's Feedback dialog. Caddy holds the whole body, at most 4 MB, before it passes it on, and tells the
 	# relay (feedback_relay.py) the reader's address in X-Real-IP, by which the relay counts reports. The

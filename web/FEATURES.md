@@ -842,7 +842,7 @@ Also:
 - **Run sheet (.csv).** It opens in any spreadsheet or program.
   - *Details:* "or as .csv", beside the workbook.
 - **Get a second opinion.** A link beside the run sheet's downloads opens
-  [Second opinion](review/) in a new tab with the study's runs and the results they have.
+  [Second opinion](second-opinion/) in a new tab with the study's runs and the results they have.
   - *Details:* Fixed rules review the runs there, on your device: no language model, and
     nothing is sent. The page shows what it took each column to be before it reviews.
 - **A notebook.** It holds the study's code, with a cell that draws each figure of the
@@ -1350,13 +1350,14 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
     loading, SPE and T² plots, and "Why are these rows different?". The app does not link to
     it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
-- **[Second opinion](review/).** A second opinion on a designed experiment: its
+- **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your
   own, open one of three stored examples, or run the reviewer skill on your own computer. A
   report is read by the reviewer, a skill of process-improve that a language model runs, and
   the page says so. A table of runs is reviewed by fixed rules on your device, with no
   language model, no email address and no cost: for now its form is on the page only when
-  "Get a second opinion", beside a study's run sheet in Factorial, opens the page.
+  "Get a second opinion", beside a study's run sheet in Factorial, opens the page. Its
+  address was `/review/` until 11 December 2026, and a link to that address still opens it.
   - *Details:* The page opens on one form, "Your report", and asks for nothing else. The form
     for a table of runs, "Your runs", is off the page for now: it is on show only when
     Factorial opens the page for a study's runs. There a line over the two forms says to use
