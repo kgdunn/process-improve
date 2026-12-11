@@ -600,7 +600,12 @@
       the linear Scheffé model with 2q + 1 degrees of freedom to spare, but the
       blending terms of pairs are not all estimable for four or more
       components. Lower bounds leave a
-      smaller simplex, and the design is built in L-pseudocomponents.
+      smaller simplex, and the design is built in L-pseudocomponents. Where
+      upper bounds or constraints cut the simplex, the design is a subset of the
+      region's vertices, D-optimal for the linear model with no vertex twice,
+      and the centroid of that subset: q + 10 runs by their rule of thumb. They
+      look for a largest prediction variance over the vertices of at most the
+      error variance and a G-efficiency of at least 50%.
   suitable_for:
     - "Many ingredients, few of which are expected to matter"
     - "A first, linear look at a blend before a design for blending terms"
@@ -611,7 +616,7 @@
     supports_quadratic: "No: blending terms of pairs are not all estimable from four components on"
     supports_interaction: "No"
   min_runs:
-    formula: "3q + 1: the pure, axial check and end-effect blends of each of the q components, and the centroid"
+    formula: "3q + 1: the pure, axial check and end-effect blends of each of the q components, and the centroid; q + 10 in a region that upper bounds or constraints cut"
     examples: {"4": 13, "6": 19, "10": 31}
   supports_models:
     - scheffe_linear
@@ -620,7 +625,7 @@
     - "Four blends on each component's Cox axis, from leaving it out to the pure component (in pseudocomponents under lower bounds)"
     - "Degrees of freedom to spare, which show curvature along the axes"
   disadvantages:
-    - "Covers only the simplex, or the smaller simplex that lower bounds leave"
+    - "In a cut region the runs are vertices and one centroid: no blend lies between them on a component's line"
   common_misconceptions:
     - "A small effect means the component can be left out - it means the response changes little along its Cox axis through the centroid"
   references:

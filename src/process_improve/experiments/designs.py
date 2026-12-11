@@ -389,7 +389,9 @@ def _dispatch_mixture_screening(
             f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
             "blends than it has. Use design_type='mixture' for that model."
         )
-    return mixture_screening_design(factors, kwargs.get("constraints"))
+    return mixture_screening_design(
+        factors, kwargs.get("constraints"), kwargs.get("budget"), kwargs.get("random_state")
+    )
 
 
 def _dispatch_simplex_centroid(
@@ -1248,7 +1250,9 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
-        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
+        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components;
+        where upper bounds or constraints cut the simplex, ``q + 10`` runs or *budget* runs: vertices of
+        the region and their centroid),
         ``"simplex_centroid"`` (Scheffé's ``2^q - 1`` blends of equal proportions of every set of
         components), ``"extreme_vertices"`` (McLean and Anderson's vertices, facet centroids and
         centroid of a constrained mixture region),

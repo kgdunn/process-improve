@@ -273,9 +273,47 @@ others, 0.6 x (10 - 5). With no lower bounds the two directions are the same lin
 lower bounds are the least of each component in the runs, and ``effect_range`` gives the
 span each effect is over.
 
-An upper bound that cuts the simplex, a ``min_when_used`` or constraints are refused,
-with the reason: ``design_type="mixture"`` builds a design inside such a region. From
-four components on, the screening design cannot estimate every blending term of a pair.
+An upper bound that cuts the simplex, or a constraint, leaves a region that is not a
+simplex. The screening design is then Snee and Marquardt's for such a region: vertices
+of the region, chosen for the linear Scheffé model (the largest ``|X'X|``, no vertex
+twice), and the centroid of the chosen vertices. It has ``q + 10`` runs, their rule of
+thumb, or ``budget`` runs, at least ``q + 2``. A region with fewer vertices gives all of
+them and their centroid.
+
+.. code-block:: python
+
+   limits = {
+       "resin": (0.10, 0.45),
+       "filler": (0.05, 0.50),
+       "pigment": (0.00, 0.10),
+       "solvent": (0.10, 0.40),
+       "binder": (0.05, 0.25),
+   }
+   cut = [Factor(name=name, type="mixture", low=low, high=high) for name, (low, high) in limits.items()]
+   screen = generate_design(cut, design_type="mixture_screening", random_state=1)
+   print(screen.n_runs, screen.metadata["n_vertices"])  # 15 26
+   print(round(screen.metadata["max_prediction_variance"], 2), round(screen.metadata["g_efficiency"]))  # 0.39 85
+
+   runs = screen.design_actual[list(limits)]
+   viscosity = pd.Series(runs.to_numpy() @ [30, 10, 12, 2, 11], name="viscosity")
+   found = analyze_experiment(
+       runs, viscosity, model="scheffe_linear", analysis_type="effects", effect_direction="piepel"
+   )
+   print({name: round(effect, 1) for name, effect in found["effects"].items()})
+   # {'resin': 7.6, 'filler': -2.5, 'pigment': -0.2, 'solvent': -4.4, 'binder': -0.6}
+
+The region has 26 vertices, and the design is 14 of them and their centroid.
+``max_prediction_variance`` is the largest variance of a predicted response over every
+vertex of the region, in units of the error variance, and ``g_efficiency`` is
+``100 q / (n d)`` for ``n`` runs and that variance ``d``. Snee and Marquardt look for a
+variance of at most 1 and a G-efficiency of at least 50%. The effects are read through
+the centroid of the design's blends, which is the design's centroid run.
+
+A region too large to list every vertex of takes a sample of its vertices, and
+``vertices_sampled`` in the metadata says so. A ``min_when_used`` or a constraint that
+leaves the region in pieces is refused, with the reason: ``design_type="mixture"``
+builds a design inside such a region. From four components on, a screening design
+cannot estimate every blending term of a pair.
 
 - Piepel, G. F. (1982). Measuring component effects in constrained mixture experiments.
   *Technometrics* 24(1), 29-39.

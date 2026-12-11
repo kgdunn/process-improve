@@ -7,8 +7,15 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 
-from process_improve.experiments import Factor, analyze_experiment, generate_design
-from process_improve.experiments.designs_mixture import mixture_screening_design
+from process_improve.experiments import (
+    Constraint,
+    Factor,
+    analyze_experiment,
+    designs_mixture_constrained,
+    generate_design,
+)
+from process_improve.experiments.designs_mixture import _distinct_d_optimal, mixture_screening_design
+from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
 from process_improve.tool_spec import execute_tool_call
 
 
@@ -68,16 +75,15 @@ def test_lower_bounds_give_the_design_in_l_pseudocomponents():
     ("factors", "options", "match"),
     [
         (components(2), {}, "3 components or more; got 2"),
-        (components(3, x3={"high": 0.6}), {}, r"upper bounds of \['x3'\]"),
-        (components(3, x1={"low": 0.2}, x2={"high": 0.7}), {}, r"upper bounds of \['x2'\]"),
         (components(3, x1={"min_when_used": 0.1}), {}, "min_when_used"),
-        (components(3), {"constraints": ["x1 + x2 <= 0.8"]}, "constraints"),
+        (components(3, x1={"min_when_used": 0.1}, x3={"high": 0.6}), {}, r"upper bounds of \['x3'\]"),
+        (components(4), {"constraints": ["count_nonzero(x1, x2, x3, x4) <= 2"]}, "constraints make another region"),
         ([*components(3), Factor(name="T", low=20, high=40)], {}, r"process factors \['T'\] need an optimal design"),
         (components(3, x1={"low": 0.5}, x2={"low": 0.5}), {}, "lower bounds of the components sum to 1"),
         (components(3), {"model_type": "scheffe_quadratic"}, "for the Scheffé linear model"),
     ],
 )
-def test_a_region_other_than_a_simplex_is_refused(factors, options, match):
+def test_a_region_in_pieces_and_other_requests_are_refused(factors, options, match):
     with pytest.raises(ValueError, match=match):
         generate_design(factors, design_type="mixture_screening", **options)
 
@@ -210,3 +216,195 @@ def test_the_tool_makes_it():
         {"factors": [{"name": f"x{i}", "type": "mixture"} for i in range(1, 5)], "design_type": "mixture_screening"},
     )
     assert out["n_runs"] == 13
+
+
+# ---------------------------------------------------------------------------
+# A region that upper bounds or constraints cut: the extreme-vertices screening design
+# ---------------------------------------------------------------------------
+
+#: The eight components of Snee and Marquardt's example 5.1, with their lower and upper bounds.
+_EIGHT = {
+    "x1": (0.10, 0.45), "x2": (0.05, 0.50), "x3": (0.0, 0.10), "x4": (0.0, 0.10),
+    "x5": (0.10, 0.60), "x6": (0.05, 0.20), "x7": (0.0, 0.05), "x8": (0.0, 0.05),
+}  # fmt: skip
+#: The 16 vertices of the design the paper ran (its Table 4).
+_PUBLISHED = np.array(
+    [
+        [0.10, 0.50, 0.00, 0.00, 0.10, 0.20, 0.05, 0.05],
+        [0.10, 0.05, 0.00, 0.00, 0.55, 0.20, 0.05, 0.05],
+        [0.10, 0.50, 0.00, 0.10, 0.10, 0.20, 0.00, 0.00],
+        [0.15, 0.05, 0.00, 0.10, 0.60, 0.05, 0.05, 0.00],
+        [0.10, 0.05, 0.10, 0.00, 0.55, 0.20, 0.00, 0.00],
+        [0.10, 0.50, 0.10, 0.10, 0.10, 0.05, 0.00, 0.05],
+        [0.10, 0.05, 0.10, 0.10, 0.55, 0.05, 0.00, 0.05],
+        [0.40, 0.05, 0.10, 0.10, 0.10, 0.20, 0.05, 0.00],
+        [0.35, 0.05, 0.10, 0.10, 0.10, 0.20, 0.05, 0.05],
+        [0.30, 0.50, 0.00, 0.00, 0.10, 0.05, 0.00, 0.05],
+        [0.10, 0.50, 0.10, 0.00, 0.20, 0.05, 0.05, 0.00],
+        [0.45, 0.05, 0.00, 0.00, 0.45, 0.05, 0.00, 0.00],
+        [0.45, 0.20, 0.00, 0.10, 0.10, 0.05, 0.05, 0.05],
+        [0.45, 0.15, 0.00, 0.10, 0.10, 0.20, 0.00, 0.00],
+        [0.45, 0.25, 0.10, 0.00, 0.10, 0.05, 0.05, 0.00],
+        [0.45, 0.10, 0.10, 0.00, 0.10, 0.20, 0.00, 0.05],
+    ]
+)
+
+
+def _eight() -> list[Factor]:
+    return [Factor(name=name, type="mixture", low=low, high=high) for name, (low, high) in _EIGHT.items()]
+
+
+def _region_vertices(factors: list[Factor], constraints: list | None = None) -> np.ndarray:
+    return extreme_vertices(*mixture_inequalities(factors, constraints))
+
+
+def _is_row_of(rows: np.ndarray, points: np.ndarray) -> np.ndarray:
+    return (np.abs(rows[:, None, :] - points[None, :, :]).max(axis=2) < 1e-9).any(axis=1)
+
+
+def _limits(*expressions: str) -> list[Constraint]:
+    return [Constraint(expression=expression) for expression in expressions]
+
+
+def _d_criterion(blends: np.ndarray) -> float:
+    """Return the paper's ``|(X'X)^-1|^(1/q)``, which a better design makes smaller."""
+    return float(np.linalg.det(np.linalg.inv(blends.T @ blends)) ** (1 / blends.shape[1]))
+
+
+class TestTheEightComponentExample:
+    """Section 5.1 of the paper: 182 vertices, of which 16 were run."""
+
+    def test_the_region_has_the_vertices_the_paper_counts(self):
+        vertices = _region_vertices(_eight())
+        assert len(vertices) == 182
+        assert _is_row_of(_PUBLISHED, vertices).all()
+
+    def test_the_default_is_q_plus_ten_runs_of_distinct_vertices_and_their_centroid(self):
+        blends, metadata = mixture_screening_design(_eight(), random_state=1)
+        chosen, centroid = blends[:-1], blends[-1]
+        assert len(blends) == 8 + 10
+        assert len(np.unique(chosen.round(9), axis=0)) == 17
+        assert _is_row_of(chosen, _region_vertices(_eight())).all()
+        assert centroid == pytest.approx(chosen.mean(axis=0))
+        np.testing.assert_allclose(blends.sum(axis=1), 1.0)
+        low, high = np.array(list(_EIGHT.values())).T
+        assert ((blends >= low - 1e-9) & (blends <= high + 1e-9)).all()
+        assert metadata["method"] == "extreme_vertices_screening"
+        assert metadata["model_type"] == "scheffe_linear"
+        assert metadata["n_vertices"] == 182
+        assert metadata["vertices_sampled"] is False
+
+    def test_the_statistics_are_those_the_paper_judges_a_design_by(self):
+        """The largest prediction variance at a vertex, 1.0 or less, and 100 q / (n d), 50% or more."""
+        blends, metadata = mixture_screening_design(_eight(), random_state=1)
+        vertices = _region_vertices(_eight())
+        variance = np.einsum("ij,jk,ik->i", vertices, np.linalg.inv(blends.T @ blends), vertices)
+        assert metadata["max_prediction_variance"] == pytest.approx(variance.max())
+        assert metadata["g_efficiency"] == pytest.approx(100 * 8 / (18 * variance.max()))
+        assert metadata["max_prediction_variance"] <= 1.0
+        assert metadata["g_efficiency"] >= 50.0
+
+    def test_the_papers_own_design_has_the_statistics_it_prints(self):
+        """Of its 16 vertices: a largest prediction variance of 0.61 and a G-efficiency of 82%."""
+        vertices = _region_vertices(_eight())
+        variance = np.einsum("ij,jk,ik->i", vertices, np.linalg.inv(_PUBLISHED.T @ _PUBLISHED), vertices).max()
+        assert variance == pytest.approx(0.61, abs=0.005)
+        assert 100 * 8 / (16 * variance) == pytest.approx(82, abs=0.5)
+
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_sixteen_vertices_are_as_good_as_the_sixteen_the_paper_ran(self, seed):
+        blends, _ = mixture_screening_design(_eight(), budget=17, random_state=seed)
+        assert len(blends) == 17
+        assert _d_criterion(blends[:-1]) <= _d_criterion(_PUBLISHED)
+
+    def test_the_same_seed_gives_the_same_design(self):
+        first, _ = mixture_screening_design(_eight(), random_state=5)
+        again, _ = mixture_screening_design(_eight(), random_state=np.random.default_rng(5))
+        np.testing.assert_array_equal(first, again)
+
+    def test_generate_design_makes_it_to_a_budget(self):
+        result = generate_design(_eight(), design_type="mixture_screening", budget=20, random_state=1)
+        assert result.n_runs == 20
+        assert result.metadata["method"] == "extreme_vertices_screening"
+        np.testing.assert_allclose(result.design_actual[list(_EIGHT)].sum(axis=1), 1.0)
+
+    def test_the_effects_are_read_through_the_designs_own_centroid(self):
+        result = generate_design(_eight(), design_type="mixture_screening", random_state=1)
+        blends = result.design_actual[list(_EIGHT)]
+        y = blends.to_numpy() @ np.arange(1.0, 9.0) + np.random.default_rng(0).normal(0, 0.1, len(blends))
+        found = analyze_experiment(
+            blends, pd.Series(y, name="y"), model="scheffe_linear", analysis_type="effects", effect_direction="piepel"
+        )
+        centroid, _ = mixture_screening_design(_eight(), random_state=1)
+        assert list(found["effect_reference"].values()) == pytest.approx(centroid[-1])
+        assert all(error > 0 for error in found["effect_std_errors"].values())
+
+
+def test_a_region_with_few_vertices_gives_them_all():
+    """Piepel's (1982) region has four vertices: the design is those and their centroid, whatever the budget."""
+    bounds = {"x1": {"low": 0.1, "high": 0.7}, "x2": {"low": 0.1, "high": 0.2}, "x3": {"low": 0.1, "high": 0.8}}
+    blends, metadata = mixture_screening_design(components(3, **bounds), budget=12)
+    assert metadata["n_vertices"] == 4
+    assert {tuple(row) for row in blends[:-1].round(9)} == {
+        (0.1, 0.1, 0.8), (0.7, 0.1, 0.2), (0.1, 0.2, 0.7), (0.7, 0.2, 0.1)
+    }  # fmt: skip
+    assert blends[-1] == pytest.approx([0.40, 0.15, 0.45])
+
+
+def test_a_constraint_cuts_the_region_too():
+    """At least 0.4 of x1 and x2 together: the vertex of x3 alone gives way to two on that limit."""
+    blends, metadata = mixture_screening_design(components(3), _limits("x1 + x2 >= 0.4"))
+    assert (blends[:, 0] + blends[:, 1] >= 0.4 - 1e-9).all()
+    assert metadata["n_vertices"] == 4
+    assert metadata["constraints"] == ["x1 + x2 >= 0.4"]
+    assert generate_design(components(3), design_type="mixture_screening", constraints=["x1 + x2 >= 0.4"]).n_runs == 5
+
+
+@pytest.mark.parametrize(
+    ("factors", "options", "match"),
+    [
+        (components(3, x3={"high": 0.6}), {"budget": 4}, "needs 5 runs or more for 3 components"),
+        (components(3, x1={"high": 0.2}, x2={"high": 0.2}, x3={"high": 0.2}), {}, "No mixture satisfies"),
+        (components(3), {"constraints": _limits("x1 >= 0.7", "x2 >= 0.7")}, "No mixture satisfies all the constraints"),
+        (components(3, x1={"high": 0.2}, x2={"high": 0.3}, x3={"high": 0.5}), {}, "leave one blend only"),
+        (components(3), {"constraints": _limits("x3 <= 0.5", "x3 >= 0.5")}, "has rank 2, fewer than the 3 terms"),
+        ([*components(3, x3={"high": 0.6}), Factor(name="T", low=20, high=40)], {}, "every factor to be a mixture"),
+    ],
+)
+def test_a_cut_region_the_design_cannot_cover_is_refused(factors, options, match):
+    with pytest.raises(ValueError, match=match):
+        mixture_screening_design(factors, **options)
+
+
+def test_a_region_with_too_many_vertices_to_list_takes_those_linear_programs_reach(monkeypatch):
+    monkeypatch.setattr(designs_mixture_constrained, "MAX_VERTEX_SUBSETS", 10)
+    blends, metadata = mixture_screening_design(_eight(), random_state=1)
+    assert metadata["vertices_sampled"] is True
+    assert metadata["n_vertices"] < 182
+    assert _is_row_of(blends[:-1], _region_vertices_listed()).all()
+
+
+def _region_vertices_listed() -> np.ndarray:
+    """Return every vertex of the eight-component region, whatever limit a test has set."""
+    return designs_mixture_constrained.sampled_vertices(*mixture_inequalities(_eight(), None))
+
+
+@pytest.mark.parametrize("n", [3, 4, 5])
+def test_the_exchange_finds_the_best_distinct_subset(n):
+    """Of the six vertices of a hexagon inside the triangle, against every subset in turn."""
+    bounds = {name: {"low": 0.1, "high": 0.6} for name in ("x1", "x2", "x3")}
+    vertices = _region_vertices(components(3, **bounds))
+    assert len(vertices) == 6
+    rows = _distinct_d_optimal(vertices, n, np.random.default_rng(0))
+    assert len(set(rows.tolist())) == n
+    best = max(np.linalg.det(vertices[list(s)].T @ vertices[list(s)]) for s in itertools.combinations(range(6), n))
+    assert np.linalg.det(vertices[rows].T @ vertices[rows]) == pytest.approx(best)
+    assert _distinct_d_optimal(vertices, 6, np.random.default_rng(0)).tolist() == list(range(6))
+
+
+def test_the_tool_makes_the_design_of_a_cut_region():
+    factors = [{"name": name, "type": "mixture", "low": low, "high": high} for name, (low, high) in _EIGHT.items()]
+    out = execute_tool_call(
+        "generate_design", {"factors": factors, "design_type": "mixture_screening", "budget": 14, "random_state": 2}
+    )
+    assert out["n_runs"] == 14
