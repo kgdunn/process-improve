@@ -25,6 +25,7 @@ from process_improve.experiments._blocking import (
     _any_clear_words,
     _sets_of_blocks,
     _tail,
+    _word_mask,
     block_tails,
     confounding_blocks,
     defining_subgroup,
@@ -78,6 +79,22 @@ def _pattern(columns: list[int]) -> tuple[int, ...]:
 def _relation(n_base: int, columns: list[int]) -> list[int]:
     """Return the generators' words as bit masks over the factors: each extra factor times its word."""
     return [columns[j] | 1 << j for j in range(n_base, len(columns))]
+
+
+@pytest.fixture
+def little_work(monkeypatch: pytest.MonkeyPatch):
+    """Give the minimum-aberration search no work, so it refuses at once; no refusal stays cached after."""
+    caches = [
+        blocked_minimum_aberration_generators,
+        minimum_aberration_generators,
+        trade_off._search_minimum_aberration,
+    ]
+    for cached in caches:
+        cached.cache_clear()
+    monkeypatch.setattr(trade_off, "_SEARCH_WORK", 0)
+    yield
+    for cached in caches:
+        cached.cache_clear()
 
 
 def _design(names: str, **options):
@@ -191,8 +208,38 @@ def test_the_search_refuses_what_it_cannot_do() -> None:
         blocked_minimum_aberration_generators(32, 5, 2)
     with pytest.raises(ValueError, match="power of 2"):
         blocked_minimum_aberration_generators(12, 5, 2)
-    with pytest.raises(SearchLimitError, match=r"would have to score 657,800 generator sets.+block_generators"):
+
+
+@pytest.mark.usefixtures("little_work")
+def test_the_search_refuses_at_its_work_limit() -> None:
+    with pytest.raises(SearchLimitError, match=r"work limit .+ the other 657,800 generator sets.+block_generators"):
         blocked_minimum_aberration_generators(64, 13, 32)
+
+
+@pytest.mark.parametrize(
+    ("n_runs", "k", "n_blocks", "generators", "pattern"),
+    [
+        (64, 13, 32, ("G=ABC", "H=ABD", "J=ABE", "K=ACD", "L=ACF", "M=DEF", "N=BCDEF"), [0, 22, 0, 60, 0]),
+        (
+            64,
+            16,
+            32,
+            ("G=ABC", "H=ABD", "J=ABE", "K=ABF", "L=ACD", "M=ACE", "N=ADF", "O=BEF", "P=ACDEF", "Q=BCDEF"),
+            [0, 59, 0, 262, 0],
+        ),
+        (128, 12, 64, ("H=ABC", "J=DEF", "K=ABDEG", "L=ACDFG", "M=BCEFG"), [0, 3, 0, 24, 0]),
+    ],
+)
+def test_fractions_past_the_old_limit_are_found(n_runs, k, n_blocks, generators, pattern) -> None:
+    """0.66 to 5.3 million generator sets, refused before the branch and bound (#1593).
+
+    The generators are those that scoring every set finds, run past its limit: 1 to 8 seconds each.
+    """
+    found = blocked_minimum_aberration_generators(n_runs, k, n_blocks)
+    assert found == generators
+    assert trade_off._word_counts(n_runs.bit_length() - 1, found)[3:8] == pattern
+    relation = [_word_mask(generator.replace("=", ""), _factor_names(k)) for generator in found]
+    assert block_tails(k, (n_runs // n_blocks).bit_length() - 1, relation) is not None
 
 
 # --------------------------------------------------------------------------- the block words
@@ -354,6 +401,13 @@ def test_generators_that_are_given_are_kept() -> None:
         _design("ABCDE", generators=["E=ABCD"], n_blocks=8)
 
 
+def test_thirteen_factors_in_64_runs_and_32_blocks_are_built() -> None:
+    """Refused before the branch and bound (#1593): 658,000 generator sets."""
+    runs = _design("ABCDEFGHJKLMN", budget=64, n_blocks=32).design
+    assert runs.groupby("Block").size().tolist() == [2] * 32
+
+
+@pytest.mark.usefixtures("little_work")
 def test_too_many_fractions_to_score_is_said() -> None:
     with pytest.raises(SearchLimitError, match="Supply the generators and the block generators yourself"):
         _design("ABCDEFGHJKLMN", budget=64, n_blocks=32)
@@ -429,34 +483,26 @@ def test_the_tool_makes_the_design() -> None:
 def test_past_the_limit_the_least_aberrant_fraction_serves_when_it_splits(
     monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int, n_blocks: int, splits: bool
 ) -> None:
-    """Too many sets to score: the least aberrant fraction of all is the best of those that split, if it splits."""
-    unblocked = minimum_aberration_generators(n_runs, k)  # searched under the real limit, as the fallback finds it
+    """Many sets to score: the least aberrant fraction of all serves if it splits, as it is the best of those that do.
+
+    When it does not split, the search runs over the fractions that do.
+    """
+    unblocked = minimum_aberration_generators(n_runs, k)
+    searched = blocked_minimum_aberration_generators(n_runs, k, n_blocks)
     monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
     blocked_minimum_aberration_generators.cache_clear()
     try:
-        if splits:
-            found = blocked_minimum_aberration_generators(n_runs, k, n_blocks)
-            assert found == unblocked
-        else:
-            with pytest.raises(SearchLimitError, match="above the limit of 0"):
-                blocked_minimum_aberration_generators(n_runs, k, n_blocks)
+        assert blocked_minimum_aberration_generators(n_runs, k, n_blocks) == (unblocked if splits else searched)
     finally:
-        # No result found under the patched limit stays cached, in either search.
-        blocked_minimum_aberration_generators.cache_clear()
-        minimum_aberration_generators.cache_clear()
+        blocked_minimum_aberration_generators.cache_clear()  # no result found under the patched limit stays cached
 
 
-@pytest.mark.parametrize(("n_runs", "k"), [(16, 5), (64, 51)])
+@pytest.mark.parametrize(("n_runs", "k", "error"), [(16, 5, "work limit"), (64, 51, "At most 50 factors")])
+@pytest.mark.usefixtures("little_work")
 def test_past_the_limit_with_no_least_aberrant_fraction_the_search_is_refused(
-    monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int
+    monkeypatch: pytest.MonkeyPatch, n_runs: int, k: int, error: str
 ) -> None:
     """No fallback when the least aberrant fraction is past its own limit (16, 5), or past the letters (64, 51)."""
     monkeypatch.setattr(trade_off, "_MAX_CANDIDATE_SETS", 0)
-    blocked_minimum_aberration_generators.cache_clear()
-    minimum_aberration_generators.cache_clear()
-    try:
-        with pytest.raises(SearchLimitError, match="above the limit of 0"):
-            blocked_minimum_aberration_generators(n_runs, k, 2)
-    finally:
-        blocked_minimum_aberration_generators.cache_clear()
-        minimum_aberration_generators.cache_clear()
+    with pytest.raises(ValueError, match=error):
+        blocked_minimum_aberration_generators(n_runs, k, 2)
