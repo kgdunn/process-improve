@@ -389,7 +389,12 @@ def _dispatch_mixture_screening(
             f"A mixture screening design is for the Scheffé linear model; model_type={model_type!r} needs more "
             "blends than it has. Use design_type='mixture' for that model."
         )
-    return mixture_screening_design(factors, kwargs.get("constraints"))
+    blends, meta = mixture_screening_design(
+        factors, kwargs.get("constraints"), kwargs.get("budget"), kwargs.get("random_state")
+    )
+    if "max_prediction_variance" in meta:  # of the finished design: each replicate of the blends divides it
+        meta["max_prediction_variance"] /= kwargs.get("n_replicates", 1)
+    return blends, meta
 
 
 def _dispatch_simplex_centroid(
@@ -787,7 +792,8 @@ _BUILDS_CENTER_POINTS = frozenset({"ccd", "box_behnken", "doehlert"})
 #: Design types with center runs of their own; ``n_center_points`` is then the total, at least theirs.
 _OWN_CENTER_RUNS = frozenset({"dsd", "omars", "omars_ilp"})
 
-#: Design types whose run count the design structure fixes, so a budget cannot change it.
+#: Design types whose run count the design structure fixes, so a budget cannot change it. A mixture
+#: screening design is not one: in a region that bounds or constraints cut, the budget is its size.
 _FIXED_SIZE = frozenset(
     {
         "full_factorial",
@@ -797,7 +803,6 @@ _FIXED_SIZE = frozenset(
         "doehlert",
         "ccd",
         "taguchi",
-        "mixture_screening",
         "simplex_centroid",
         "extreme_vertices",
     }
@@ -1248,7 +1253,9 @@ def generate_design(  # noqa: PLR0913
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
         (least aliasing of the ``alias_terms`` at a D-efficiency floor), ``"mixture"``,
-        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components),
+        ``"mixture_screening"`` (Snee and Marquardt's ``3q + 1`` blends for screening ``q`` components;
+        where upper bounds or constraints cut the simplex, ``q + 10`` runs or *budget* runs: vertices of
+        the region and their centroid),
         ``"simplex_centroid"`` (Scheffé's ``2^q - 1`` blends of equal proportions of every set of
         components), ``"extreme_vertices"`` (McLean and Anderson's vertices, facet centroids and
         centroid of a constrained mixture region),
@@ -1351,7 +1358,11 @@ def generate_design(  # noqa: PLR0913
         sets that cancel in every categorical column; without *n_center_points*, a pair of
         center runs, its categorical factors at opposite levels, is added for each block
         the squares need one in. A design with no numeric factor, and any other design,
-        is split into near-equal blocks after it is built.
+        is split into near-equal blocks after it is built, chosen for the largest of the
+        quadratic, interactions and main-effects models they leave estimable
+        (``metadata["blocking"]["model"]``). A Box-Behnken or Doehlert design whose runs
+        cannot hold the quadratic model and a mean for each block is blocked for a smaller
+        model, with a ``UserWarning``.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.

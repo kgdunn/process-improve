@@ -99,9 +99,11 @@ def _studentized_chart(
     """Return the chart of each run's externally studentized residual against ``x``, with the two limits.
 
     The individual limits are dashed and the simultaneous ones solid. A run beyond a limit takes
-    that limit's color, and ``metadata`` lists those runs by their row number, from 1. The limits
-    are drawn as lines of the data, not as annotations, so that both stay in view when every run
-    is well within them. ``connect`` joins the points in the order of ``x``.
+    that limit's color, and ``metadata`` lists those runs by their row number among the residuals,
+    from 1, and by their ``run_labels`` from the analysis (None without them), the labels its other
+    per-run lists use: a run left out for a missing response shifts the row numbers after it, not the
+    labels. The limits are drawn as lines of the data, not as annotations, so that both stay in view
+    when every run is well within them. ``connect`` joins the points in the order of ``x``.
     """
     found = _studentized(plot)
     if found is None:
@@ -177,6 +179,11 @@ def _studentized_chart(
         style={"color": DIAGNOSTIC_COLORS["reference_line"], "dash": "dash", "width": 1},
     )
     panel = PanelSpec(layers=layers, annotations=[zero], title=title, x_title=x_title, y_title=y_title)
+    beyond = {
+        name: sorted(row for _, value, row in drawn if abs(value) > limit)
+        for name, limit in (("individual", individual), ("simultaneous", simultaneous))
+    }
+    labels = plot._get_residual_diagnostics().get("run_labels")  # none in results from before run_labels
     return ChartSpec(
         panels=[panel],
         title=title,
@@ -188,8 +195,11 @@ def _studentized_chart(
             "degrees_of_freedom": limits["degrees_of_freedom"],
             "individual_limit": individual,
             "simultaneous_limit": simultaneous,
-            "rows_beyond_individual": sorted(row for _, value, row in drawn if abs(value) > individual),
-            "rows_beyond_simultaneous": sorted(row for _, value, row in drawn if abs(value) > simultaneous),
+            **{f"rows_beyond_{name}": rows for name, rows in beyond.items()},
+            **{
+                f"run_labels_beyond_{name}": None if labels is None else [labels[row - 1] for row in rows]
+                for name, rows in beyond.items()
+            },
         },
     )
 

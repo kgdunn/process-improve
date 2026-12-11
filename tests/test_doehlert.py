@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import doctest
 import itertools
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -15,6 +17,7 @@ from process_improve.experiments import (
     compare_designs,
     designs,
     designs_doehlert,
+    designs_utils,
     evaluate_design,
     generate_design,
     move_doehlert,
@@ -107,6 +110,66 @@ def test_the_design_can_be_evaluated_and_set_beside_a_box_behnken_design():
     compared = compare_designs({"Doehlert": design, "Box-Behnken": beside}, model="quadratic")
     assert compared.values["Doehlert [n=13]"]["fits"] is True
     assert compared.values["Doehlert [n=13]"]["residual_df"] == 3  # k (k - 1) / 2 for lack of fit
+
+
+@pytest.mark.parametrize(
+    ("design_type", "k", "n_blocks", "needed", "has", "centers"),
+    [(TYPE, 2, 3, 8, 7, 2), (TYPE, 3, 5, 14, 13, 2), ("box_behnken", 3, 5, 14, 13, 2)],  # the family's other member
+)
+def test_blocks_that_leave_too_few_runs_for_the_quadratic_model_warn_and_say_the_model_used(
+    design_type, k, n_blocks, needed, has, centers
+):
+    """The quadratic model's k(k + 3)/2 terms and a mean for each block need more runs than one center run gives."""
+    with pytest.warns(UserWarning, match=rf"need {needed} runs, and the design has {has}") as caught:
+        design = generate_design(
+            factors_of(k), design_type=design_type, n_center_points=1, n_blocks=n_blocks, random_state=0
+        )
+    assert design.metadata["blocking"]["model"] == "interactions"
+    said = str(caught[0].message)
+    assert f"the model's {k * (k + 3) // 2} terms besides the intercept" in said
+    assert "chosen for the 'interactions' model instead, as the design's metadata records" in said
+    assert "metadata[" not in said  # the browser app shows the message as it is
+    assert f"n_center_points={centers}" in said
+    # The center runs the warning gives are enough: the blocks are then chosen for the quadratic model, in silence.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        enough = generate_design(
+            factors_of(k), design_type=design_type, n_center_points=centers, n_blocks=n_blocks, random_state=0
+        )
+    assert enough.metadata["blocking"]["model"] == "quadratic"
+
+
+def test_a_box_behnken_design_with_no_center_run_is_told_to_add_one_not_to_use_fewer_blocks():
+    """Without a center run the quadratic model cannot be fitted even in one block, so the blocks are not the cause."""
+    with pytest.warns(UserWarning, match="even in one block: without a center run") as caught:
+        design = generate_design(
+            factors_of(3), design_type="box_behnken", n_center_points=0, n_blocks=2, random_state=0
+        )
+    assert design.metadata["blocking"]["model"] == "interactions"
+    said = str(caught[0].message)
+    assert said.endswith("Add center runs (n_center_points=1).")
+    assert "fewer blocks" not in said
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        one = generate_design(factors_of(3), design_type="box_behnken", n_center_points=1, n_blocks=2, random_state=0)
+    assert one.metadata["blocking"]["model"] == "quadratic"
+
+
+def test_blocks_the_exchange_could_not_fit_the_quadratic_model_into_are_told_to_be_fewer(monkeypatch):
+    """Runs enough, a center run, and still a smaller model: no design of 2 to 4 factors that was tried does this.
+
+    The exchange is made to return the smaller model, to check what the warning would then say.
+    """
+    chosen = designs_utils.exchange_blocks
+    monkeypatch.setattr(
+        designs_utils,
+        "exchange_blocks",
+        lambda *args: dataclasses.replace(chosen(*args), model="main_effects"),
+    )
+    with pytest.warns(UserWarning, match="that the exchange tried keeps every term estimable") as caught:
+        generate_design(factors_of(2), design_type=TYPE, n_center_points=3, n_blocks=2, random_state=0)
+    assert "chosen for the 'main_effects' model instead" in str(caught[0].message)
+    assert str(caught[0].message).endswith("Use fewer blocks.")
 
 
 @pytest.mark.parametrize(
@@ -240,6 +303,114 @@ def test_a_moved_design_carries_its_factors_to_the_next_move_and_the_next_factor
     assert wider.design_actual["T"].min() == 140
 
 
+def settings_of(design) -> set[tuple[float, ...]]:
+    """Return the distinct runs of a design in the factors' own units, rounded so equal settings compare equal."""
+    return {tuple(np.round(run, 9) + 0.0) for run in design.design_actual[design.factor_names].to_numpy(dtype=float)}
+
+
+def shell_of(design) -> list[dict[str, float]]:
+    """Return the runs of a design other than its center, in the factors' own units, whatever the run order."""
+    away = (design.design[design.factor_names] != 0).any(axis=1).to_numpy()
+    return design.design_actual[design.factor_names][away].to_dict(orient="records")
+
+
+@pytest.mark.parametrize("k", [2, 3])
+def test_a_second_move_finds_the_runs_of_every_earlier_design(k):
+    """Two moves, the second onto each run of the first: a run is made when the first design or the move had it."""
+    factors = factors_of(k)
+    first = generate_design(factors, design_type=TYPE, n_center_points=1, random_state=0)
+    turned = 0
+    for onto in shell_of(first)[:3]:  # three of the k(k + 1) first moves, to keep the test short
+        moved = move_doehlert(factors, onto, n_center_points=1)
+        made_before = settings_of(first) | settings_of(moved)
+        assert len(moved.metadata["runs_made"]) == len(made_before)  # every run made, each once
+        for again_onto in shell_of(moved):
+            chain = moved.metadata["runs_made"]
+            again = move_doehlert(moved.metadata["factors"], again_onto, n_center_points=1, runs_made=chain)
+            assert sum(again.metadata["already_made"]) == len(settings_of(again) & made_before)
+            alone = move_doehlert(moved.metadata["factors"], again_onto, n_center_points=1)
+            turned += sum(again.metadata["already_made"]) > sum(alone.metadata["already_made"])
+    assert turned  # a move that turns back towards the first design finds runs the move just before did not have
+
+
+def test_a_move_back_onto_the_first_design_finds_all_its_runs_and_only_one_center_run():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    chain = moved.metadata["runs_made"]
+    assert list(chain.columns) == ["T", "P"]
+    assert len(chain) == 7 + 3  # the first design's runs, then the three the move added
+    back = move_doehlert(moved.metadata["factors"], {"T": 120, "P": 2}, n_center_points=3, runs_made=chain)
+    assert settings_of(back) == settings_of(generate_design(factors, design_type=TYPE, n_center_points=1))
+    # The first design's six shell runs and one center run: the first move took as many center runs as its own.
+    assert sum(back.metadata["already_made"]) == 7
+    assert sum(move_doehlert(moved.metadata["factors"], {"T": 120, "P": 2}, 3).metadata["already_made"]) == 4
+    assert len(back.metadata["runs_made"]) == len(chain) + 2  # two center runs are new
+
+
+def test_the_first_move_records_every_center_run_of_a_design_with_as_many_as_the_move():
+    """The defaults: a design of 3 center runs, moved with 3, records 14 runs made, and a move back finds all 9."""
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    first = generate_design(factors, design_type=TYPE, random_state=0)
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2})
+    chain = moved.metadata["runs_made"]
+    assert len(chain) == first.n_runs + moved.n_runs - sum(moved.metadata["already_made"]) == 14
+    back = move_doehlert(moved.metadata["factors"], {"T": 120, "P": 2}, runs_made=chain)
+    assert (back.n_runs, sum(back.metadata["already_made"])) == (9, 9)
+
+
+def test_a_design_with_another_number_of_center_runs_is_given_as_the_runs_made():
+    """A design of 3 center runs moved with 1: its design_actual records the 3, which the default cannot know."""
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    first = generate_design(factors, design_type=TYPE, random_state=0)
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1, runs_made=first.design_actual)
+    assert len(moved.metadata["runs_made"]) == 9 + 3
+    back = move_doehlert(moved.metadata["factors"], {"T": 120, "P": 2}, runs_made=moved.metadata["runs_made"])
+    assert sum(back.metadata["already_made"]) == 9
+    guessed = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    back = move_doehlert(guessed.metadata["factors"], {"T": 120, "P": 2}, runs_made=guessed.metadata["runs_made"])
+    assert sum(back.metadata["already_made"]) == 7  # the default took one center run, as the move had
+
+
+@pytest.mark.parametrize(("decimals", "made"), [(None, 13), (4, 13), (1, 7)])
+def test_runs_made_rounded_as_a_run_sheet_prints_them_are_taken_as_the_runs_they_record(decimals, made):
+    """Within a thousandth of each half-range a run made is the run of the design; P = 2.3 is not 2.333."""
+    factors = [Factor(name="T", low=100, high=160), Factor(name="P", low=1, high=3), Factor(name="t", low=10, high=30)]
+    first = generate_design(factors, design_type=TYPE, n_center_points=1, random_state=0)
+    moved = move_doehlert(factors, shell_of(first)[0], n_center_points=1)
+    chain = moved.metadata["runs_made"]
+    sheet = chain if decimals is None else chain.round(decimals)
+    back = move_doehlert(moved.metadata["factors"], {"T": 130, "P": 2, "t": 20}, n_center_points=1, runs_made=sheet)
+    assert (back.n_runs, sum(back.metadata["already_made"])) == (13, made)
+    assert len(back.metadata["runs_made"]) == len(chain) + 13 - made
+
+
+def test_the_runs_made_can_be_carried_as_json_records():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    moved = move_doehlert(factors, onto={"T": 140, "P": 2}, n_center_points=1)
+    carried = json.loads(json.dumps(_jsonable(moved.metadata)))
+    factors_again = [Factor.model_validate(f) for f in carried["factors"]]
+    back = move_doehlert(factors_again, {"T": 120, "P": 2}, n_center_points=1, runs_made=carried["runs_made"])
+    assert sum(back.metadata["already_made"]) == 7
+
+
+def test_runs_made_without_a_factor_are_refused():
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    with pytest.raises(ValueError, match=r"runs_made must give a setting of each factor \['T', 'P'\].+no \['P'\]"):
+        move_doehlert(factors, {"T": 140, "P": 2}, runs_made=[{"T": 140.0}])
+
+
+def test_a_factor_added_carries_the_runs_made_to_the_next_move():
+    factors = factors_of(2)
+    wider = add_doehlert_factor(factors, Factor(name="new", low=5, high=9), n_center_points=1)
+    chain = wider.metadata["runs_made"]
+    assert list(chain.columns) == ["x1", "x2", "new"]
+    assert len(chain) == wider.n_runs  # the earlier design's 7 runs, with the new factor at 7, and the 6 new ones
+    assert (chain["new"].iloc[:7] == 7).all()
+    onto = shell_of(wider)[0]
+    moved = move_doehlert(wider.metadata["factors"], onto, n_center_points=1, runs_made=chain)
+    assert sum(moved.metadata["already_made"]) == 2 * 3
+
+
 @pytest.mark.parametrize(("earlier", "made"), [(None, 3), (1, 1), (5, 3)])
 def test_the_earlier_designs_center_runs_are_counted_as_made_up_to_those_it_had(earlier, made):
     """Three center runs now: those the earlier design made are marked, and no more than three."""
@@ -248,6 +419,16 @@ def test_the_earlier_designs_center_runs_are_counted_as_made_up_to_those_it_had(
     at_center = (wider.design[wider.factor_names] == 0).all(axis=1).to_numpy()
     assert np.array(wider.metadata["already_made"])[at_center].sum() == made
     assert sum(wider.metadata["already_made"]) == 6 + made
+
+
+def test_a_factor_added_records_every_center_run_the_earlier_design_made():
+    """The earlier design made 3 center runs and the new one has 1: all 3 are runs made, as 15 runs were made."""
+    factors = [Factor(name="T", low=100, high=140), Factor(name="P", low=1, high=3)]
+    wider = add_doehlert_factor(factors, Factor(name="t", low=10, high=30), n_center_points=1, earlier_center_points=3)
+    chain = wider.metadata["runs_made"]
+    assert len(chain) == 9 + wider.n_runs - sum(wider.metadata["already_made"]) == 15
+    assert ((chain == {"T": 120, "P": 2, "t": 20}).all(axis=1)).sum() == 3
+    assert sum(wider.metadata["already_made"]) == 7  # the new design has only one center run to match
 
 
 @pytest.mark.parametrize("earlier", [0, -1, 1.5, True])
