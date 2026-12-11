@@ -11,6 +11,7 @@ from scipy import integrate
 
 from process_improve.experiments import Factor, design_bias, evaluate_design, generate_design
 from process_improve.experiments.design_bias import (
+    all_bias_levels,
     design_moments,
     integrated_bias,
     lack_of_fit_detectability,
@@ -172,6 +173,63 @@ class TestLackOfFitDetectability:
         assert found["lack_of_fit_df"] == 0
         assert found["expected_lack_of_fit_mean_square"] is None
         assert "expected_lack_of_fit_mean_square" not in lack_of_fit_detectability(DESIGN_A)
+
+
+class TestAllBiasLevels:
+    @pytest.mark.parametrize(
+        ("n_runs", "degree", "true_degree"),
+        [(2, 1, 2), (6, 1, 2), (4, 1, 3), (6, 1, 3), (7, 1, 3), (6, 2, 3), (8, 2, 4), (9, 1, 7), (10, 3, 5), (5, 0, 1)],
+    )
+    def test_the_levels_meet_the_all_bias_condition(self, n_runs: int, degree: int, true_degree: int) -> None:
+        levels = all_bias_levels(n_runs, degree=degree, true_degree=true_degree)
+        runs = pd.DataFrame({"x": levels})
+        assert len(levels) == n_runs
+        assert levels == sorted(levels)
+        assert levels == pytest.approx([-level for level in reversed(levels)], abs=1e-12)
+        assert integrated_bias(runs, degree=degree, true_degree=true_degree)["all_bias"]
+        # the moments themselves, to order d1 + d2: 0 for an odd power, 1/(m + 1) for an even one
+        for power in range(1, degree + true_degree + 1):
+            expected = 0.0 if power % 2 else 1 / (power + 1)
+            assert np.mean(np.asarray(levels) ** power) == pytest.approx(expected, abs=1e-10)
+
+    def test_exercise_13_1(self) -> None:
+        """Box and Draper's answer with c = 0: a = 0.5257 and b = 0.8507, a^2 = (1 - 0.2^1/2)/2."""
+        levels = all_bias_levels(6, degree=1, true_degree=3)
+        assert levels[2:4] == [0.0, 0.0]
+        assert levels[4] == pytest.approx(((1 - 0.2**0.5) / 2) ** 0.5, rel=1e-12)
+        assert levels[5] == pytest.approx(((1 + 0.2**0.5) / 2) ** 0.5, rel=1e-12)
+
+    def test_it_agrees_with_the_first_order_two_level_design(self) -> None:
+        """One factor, two runs at +/- a and the rest at the center: Section 6.2's a."""
+        for n_runs in range(2, 9):
+            distance = all_bias_distance(1, 2, n_runs - 2)
+            assert all_bias_levels(n_runs)[-1] == pytest.approx(distance, rel=1e-12)
+
+    def test_a_numpy_whole_number_of_runs(self) -> None:
+        assert all_bias_levels(np.int64(6), 1, 3) == all_bias_levels(6, 1, 3)
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"n_runs": 3, "true_degree": 3}, "of at least 4; got 3"),
+            ({"n_runs": 0, "degree": 0, "true_degree": 1}, "of at least 1; got 0"),
+            # two pairs: the squared distances' variance would be negative past 3.6 runs a pair
+            ({"n_runs": 8, "true_degree": 3}, "No design of 8 runs.*at most 7 runs. Repeating"),
+            ({"n_runs": 10**400, "true_degree": 3}, "at most 7 runs"),
+            # within that bound, the roots decide: none for 8 runs and 4 pairs, though 9 and 10 runs have one
+            ({"n_runs": 8, "true_degree": 7}, r"4 pairs .* not be real and positive\.$"),
+            ({"n_runs": 6, "true_degree": None}, "true_degree must be a whole number"),
+            ({"n_runs": 10, "true_degree": 9}, "No design of 10 runs, 5 pairs"),
+            ({"n_runs": 10**6, "true_degree": 4000}, "No design"),
+            ({"n_runs": 6.0, "true_degree": 3}, "whole number"),
+            ({"n_runs": True}, "whole number"),
+            ({"n_runs": 6, "degree": 2, "true_degree": 2}, "true_degree must be above"),
+            ({"n_runs": 6, "degree": -1}, "whole number"),
+        ],
+    )
+    def test_refusals(self, kwargs: dict, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            all_bias_levels(**kwargs)
 
 
 @pytest.mark.parametrize(

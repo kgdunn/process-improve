@@ -74,7 +74,7 @@ from process_improve.experiments.allocation import allocate_runs
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.crossed_arrays import signal_to_noise
-from process_improve.experiments.design_bias import lack_of_fit_detectability, region_moments
+from process_improve.experiments.design_bias import all_bias_levels, lack_of_fit_detectability, region_moments
 from process_improve.experiments.design_measures import (
     design_structure,
     projectivity,
@@ -2418,6 +2418,7 @@ def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> lis
 _LIBRARY: dict[str, Callable[..., Any]] = {
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
+    "all_bias_levels": all_bias_levels,
     "allocate_runs": allocate_runs,
     "blend_of_ratios": _blend_of_ratios,
     "blocking_alpha": blocking_alpha,
