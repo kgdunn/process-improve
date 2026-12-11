@@ -614,7 +614,8 @@ function setStatus(text, state = "ok") {
   const box = $("#status");
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
-  if (pythonReady || state === "error" || state === "todo") endFact();
+  const stays = state === "error" || state === "todo"; // until something else is said
+  if (pythonReady || stays) endFact();
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;
@@ -627,7 +628,7 @@ function setStatus(text, state = "ok") {
       box.classList.add("fading");
       statusTimer = setTimeout(hideStatus, STATUS_FADE);
     }, STATUS_SHOWN);
-  } else if (state === "error" || state === "todo" || !box.hidden) {
+  } else if (stays || !box.hidden) {
     show();
   } else {
     statusTimer = setTimeout(show, STATUS_WAIT);

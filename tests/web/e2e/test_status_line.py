@@ -176,8 +176,18 @@ def starting(context, site):
     page = context.new_page()
     page.goto(site)
     page.wait_for_function("window.__pi.count('api_catalogue') === 1")
+    page.locator("#welcome").wait_for(state="visible")  # the page has opened: it scrolls and moves nothing more
     page.evaluate("window.__pi.note('Loading Python and its packages...')")
     return page
+
+
+def ready(page) -> None:
+    """Let Python start, and wait for the page to have its first reply: what waits on Python is then enabled.
+
+    The worker says it is ready just before that reply, so the line alone does not say the page has it.
+    """
+    page.evaluate("window.__pi.release('api_catalogue')")
+    page.wait_for_function("!document.querySelector('#simulate').disabled")
 
 
 @pytest.mark.slow
@@ -199,11 +209,11 @@ def test_while_python_starts_the_line_has_a_fact_under_it_and_the_two_are_part_o
     assert (later["fact"], later["box"], later["first"]) == (first["fact"], first["box"], first["first"])
 
     # Python has started. The fact stays while the line says so, and goes with it: the page moves up.
-    page.evaluate("window.__pi.release('api_catalogue')")
-    page.wait_for_function("document.querySelector('#status .status__text').textContent.startsWith('Ready')")
-    ready = page.evaluate(FACT)
-    assert ready["shown"], "a reader in the middle of the fact still has it"
-    assert ready["first"] == first["first"], "and nothing has moved yet"
+    ready(page)
+    started = page.evaluate(FACT)
+    assert started["line"].startswith("Ready")
+    assert started["shown"], "a reader in the middle of the fact still has it"
+    assert started["first"] == first["first"], "and nothing has moved yet"
     settled(page)
     assert page.evaluate(FACT)["shown"], "nor does what the page asks of Python as it is ready take it away"
     page.locator("#status").wait_for(state="hidden", timeout=15_000)
@@ -301,8 +311,8 @@ def test_python_that_cannot_start_has_the_room_for_its_error(context, site):
 def test_the_first_line_after_python_is_ready_takes_the_place_of_the_fact(context, site, state):
     """An analysis that begins as Python is ready draws its charts where they stay: the fact does not wait under it."""
     page = starting(context, site)
-    page.evaluate("window.__pi.release('api_catalogue')")
-    page.wait_for_function("document.querySelector('#status .status__text').textContent.startsWith('Ready')")
+    ready(page)
+    assert page.evaluate(FACT)["line"].startswith("Ready")
     assert page.evaluate(FACT)["shown"]
     page.evaluate(f"window.__pi.note('Analyzing...', '{state}')")
     after = page.evaluate(FACT)
@@ -349,7 +359,7 @@ def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
     page = starting(context, site)
     page.evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 400)")
     assert page.evaluate(FACT)["bar"][1] <= 0, "the bar and the fact are off the top"
-    page.evaluate("window.__pi.release('api_catalogue')")
+    ready(page)
     page.evaluate("window.__pi.note('Analyzing...')")
     page.wait_for_function("document.querySelector('#fact').hidden")
     assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
