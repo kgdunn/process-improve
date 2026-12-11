@@ -688,6 +688,12 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: optimize_responses([_quadratic_model()], method="stationary_point", region=DesignRegion(_coded("AB"))),
         r"region is honored by 'desirability', 'pareto_front' and, for a box region, the steepest paths",
     ),
+    "Optimize: a limit that the steepest path leaves out": (
+        lambda: optimize_responses(
+            [_quadratic_model()], method="steepest_ascent", region=DesignRegion(_coded("AB"), ["A * B <= 0.5"])
+        ),
+        r"turns along linear limits only; it leaves out \['A \* B <= 0\.5'\]",
+    ),
     "Optimize: limits that no setting reaches": (
         lambda: optimize_responses(
             [_quadratic_model()], goals=[{"response": "y", "goal": "maximize", "low": 500.0, "high": 600.0}]
