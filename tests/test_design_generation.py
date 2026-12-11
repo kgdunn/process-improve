@@ -1167,6 +1167,33 @@ class TestTaguchiArrayAndColumns:
             assert (chosen, _word_length_pattern(in_order)[0]) == ((0.5, 1.5), 1.833333333)
         assert columns is None or result.metadata["columns"] == columns
 
+    @pytest.mark.parametrize(("counts", "a3_in_order"), [({4: 2, 2: 4}, 7.0), ({4: 1, 2: 7}, 9.0)])
+    def test_two_level_factors_take_the_least_aliased_digits_of_four_level_columns(
+        self, counts: dict[int, int], a3_in_order: float
+    ) -> None:
+        """L16(4^5): each 4-level column is also two 2-level digits, and the factors take the least aliased (#1594).
+
+        In order, the 2-level factors took both digits of the first columns the 4-level factors left.
+        """
+        result = generate_design(self._mixed(counts), design_type="taguchi", orthogonal_array="L16(4^5)")
+        stored = orthogonal_array("L16(4^5)")
+        least = min(
+            _word_length_pattern(np.column_stack([stored[:, list(whole)], *two]))
+            for whole in itertools.combinations(range(5), counts[4])
+            for two in itertools.combinations(
+                [digit for c in range(5) if c not in whole for digit in (stored[:, c] % 2, stored[:, c] // 2)],
+                counts[2],
+            )
+        )
+        chosen = _word_length_pattern(result.design[result.factor_names].to_numpy(dtype=float))
+        assert chosen == least
+        assert chosen[0] < a3_in_order
+
+    def test_the_digits_of_a_large_array_are_not_searched(self) -> None:
+        """L64(4^21): too many sets to try every one, so the factors keep the columns given, in order."""
+        result = generate_design(self._mixed({4: 8, 2: 6}), design_type="taguchi", orthogonal_array="L64")
+        assert result.metadata["columns"] == list(range(14))
+
     @pytest.mark.parametrize(
         ("design_type", "array", "message"),
         [
