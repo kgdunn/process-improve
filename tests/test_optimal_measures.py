@@ -87,6 +87,28 @@ def test_a_table_of_candidates_and_a_categorical_factor() -> None:
     np.testing.assert_allclose(points["fraction"], 0.25)
 
 
+def test_a_category_that_no_candidate_has_is_ignored() -> None:
+    """An unused category made the model's columns linearly dependent, and the error blamed the candidates."""
+    kind = pd.Categorical(["a"] * 3 + ["b"] * 3, categories=["a", "b", "c"])
+    candidates = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "kind": kind})
+    design = candidates.iloc[[0, 2, 3, 5]]
+
+    measure = optimal_measure(candidates, model="main_effects", design=design)
+
+    np.testing.assert_allclose(measure["support_points"]["fraction"], 0.25)
+    assert measure["d_efficiency"] == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="level that no candidate has"):
+        optimal_measure(candidates, model="main_effects", design=design.assign(kind=["a", "a", "b", "c"]))
+
+
+def test_a_design_that_leaves_out_a_level_is_singular_and_categories_in_another_order_are_read_as_values() -> None:
+    kind = pd.Categorical(["a"] * 3 + ["b"] * 3, categories=["a", "b"])
+    candidates = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "kind": kind})
+    assert optimal_measure(candidates, model="main_effects", design=candidates.iloc[[0, 1, 2]])["d_efficiency"] == 0.0
+    reordered = candidates.iloc[[0, 2, 3, 5]].assign(kind=lambda d: d["kind"].cat.reorder_categories(["b", "a"]))
+    assert optimal_measure(candidates, model="main_effects", design=reordered)["d_efficiency"] == pytest.approx(1.0)
+
+
 def test_the_order_of_the_candidates_does_not_change_the_measure() -> None:
     """A support point's variance, which reaches p at the optimum, can round below the bound and was dropped."""
     candidates = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "kind": ["a"] * 3 + ["b"] * 3})
