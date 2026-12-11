@@ -1,0 +1,5868 @@
+{
+ "schema": 1,
+ "about": [
+  "Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.",
+  "Jones, Lekivetz, Majumdar, Nachtsheim and Stallrich (2020) build group-orthogonal supersaturated designs (GO-SSDs) as the Kronecker product of a Hadamard matrix and some rows of another: the factors fall in groups whose columns are orthogonal to every other group's, and the first group gives fake factors for an unbiased estimate of the error. They analyse them in two stages, the groups and then the factors in each active group. designs: the 12-run GO-SSD of Table 1 with its correlation matrix (Table 2), and the catalogue of Table 3. experiments: the timing study of Section 6 (Table 8), whose data are not printed. Each expected item has its printed text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed. not_captured lists what was left out. Read with process_improve.experiments.reference_catalogue."
+ ],
+ "source": {
+  "key": "jones-et-al-2020",
+  "authors": [
+   "Bradley Jones",
+   "Ryan Lekivetz",
+   "Dibyen Majumdar",
+   "Christopher J. Nachtsheim",
+   "Jonathan W. Stallrich"
+  ],
+  "title": "Construction, Properties, and Analysis of Group-Orthogonal Supersaturated Designs",
+  "work": "Technometrics",
+  "volume": "62",
+  "issue": "3",
+  "pages": "403-414",
+  "year": 2020,
+  "publisher": "American Statistical Association and the American Society for Quality",
+  "doi": "10.1080/00401706.2019.1654926",
+  "url": "https://doi.org/10.1080/00401706.2019.1654926",
+  "cite": "Jones, Lekivetz, Majumdar, Nachtsheim and Stallrich (2020), \"Construction, Properties, and Analysis of Group-Orthogonal Supersaturated Designs\", Technometrics 62(3), 403-414",
+  "read": "2026-12-10, the article, pp. 403-414, without its supplementary material",
+  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
+ },
+ "designs": [
+  {
+   "name": "jones2020-table-1-go-ssd-12-runs",
+   "title": "The 12-run group-orthogonal supersaturated design (GO-SSD) of 16 columns: 12 factors in three groups and three fake factors",
+   "topics": [
+    "general"
+   ],
+   "kind": "design",
+   "where": {
+    "section": "2.1, Design Construction",
+    "pages": "404-405",
+    "tables": [
+     "Table 1",
+     "Table 2"
+    ],
+    "figures": []
+   },
+   "factors": [
+    {
+     "name": "P1",
+     "description": "fake factor P1, a column of the first group",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "P2",
+     "description": "fake factor P2, a column of the first group",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "P3",
+     "description": "fake factor P3, a column of the first group",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "A",
+     "description": "factor A, in group 2",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "B",
+     "description": "factor B, in group 2",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "C",
+     "description": "factor C, in group 2",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "D",
+     "description": "factor D, in group 2",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "E",
+     "description": "factor E, in group 3",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "F",
+     "description": "factor F, in group 3",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "G",
+     "description": "factor G, in group 3",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "H",
+     "description": "factor H, in group 3",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "I",
+     "description": "factor I, in group 4",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "J",
+     "description": "factor J, in group 4",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "K",
+     "description": "factor K, in group 4",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "L",
+     "description": "factor L, in group 4",
+     "low": -1,
+     "high": 1,
+     "units": "",
+     "type": "numeric"
+    }
+   ],
+   "responses": [],
+   "design": {
+    "type": "group-orthogonal supersaturated design",
+    "details": "D = H ⊗ T, H the Hadamard matrix of order 4 and T its first three rows; the first group is the intercept and the fake factors P1 to P3",
+    "n_runs": 12,
+    "treatment_factors": 12,
+    "fake_factors": [
+     "P1",
+     "P2",
+     "P3"
+    ]
+   },
+   "runs": {
+    "columns": [
+     "Run",
+     "Const.",
+     "P1",
+     "P2",
+     "P3",
+     "A",
+     "B",
+     "C",
+     "D",
+     "E",
+     "F",
+     "G",
+     "H",
+     "I",
+     "J",
+     "K",
+     "L"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     [
+      2,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1
+     ],
+     [
+      3,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1
+     ],
+     [
+      4,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1
+     ],
+     [
+      5,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      -1,
+      1,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      -1,
+      1
+     ],
+     [
+      6,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1
+     ],
+     [
+      7,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1
+     ],
+     [
+      8,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1
+     ],
+     [
+      9,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1
+     ],
+     [
+      10,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      1
+     ],
+     [
+      11,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      -1,
+      1,
+      1,
+      -1,
+      1,
+      -1
+     ],
+     [
+      12,
+      1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      1,
+      -1,
+      -1
+     ]
+    ],
+    "coded": true,
+    "notes": "As printed in Table 1: the intercept, the three fake factors and the 12 factors."
+   },
+   "notes": "H and T are printed on p. 404; H is the Sylvester Hadamard matrix of order 4, which the library uses for an order that is a power of 2, so its design is Table 1's columns A to L, row for row, before the runs are randomized. The example of p. 404 swaps the letters w and q of Section 2.1 (rows mq = 12, columns mw = 16, p = mw - 1); its numbers are right.",
+   "expected": [
+    {
+     "what": "design",
+     "term": "Table 1",
+     "value": "12 × 16 group-orthogonal supersaturated design (GO-SSD)",
+     "analysis": "columns A to L, the 12 factors, against the library's GO-SSD of 12 factors in four groups; P1 to P3 are the fake factors, which the library leaves out of the design and counts in its error degrees of freedom",
+     "where": {
+      "page": 405,
+      "source_kind": "table",
+      "quote": "Table 1. 12 × 16 group-orthogonal supersaturated design (GO-SSD)."
+     },
+     "check": {
+      "kind": "same_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "columns": [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E",
+       "F",
+       "G",
+       "H",
+       "I",
+       "J",
+       "K",
+       "L"
+      ],
+      "printed": "12"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": null,
+     "value": "12",
+     "analysis": "the rows of D = H ⊗ T, m w for H of order m = 4 and T of w = 3 rows",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "The number of rows is mq = 12 and the number of columns is mw = 16 as required."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": null,
+     "value": "16",
+     "analysis": "the columns of D = H ⊗ T, m q for q = 4 columns of T: the intercept, the fake factors and the factors",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "The number of rows is mq = 12 and the number of columns is mw = 16 as required."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": null,
+     "value": "15",
+     "analysis": "the columns of D less the intercept",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "the block-diagonal correlation matrix of the p = mw − 1 = 15 factors"
+     },
+     "check": {
+      "manual": "arithmetic on the 16 columns checked above: 16 − 1. The example writes it p = mw − 1, and the rows and columns mq = 12 and mw = 16, where Section 2.1 on the same page defines X as an mw × mq matrix with p = mq − 1: the letters w and q are swapped in the example; its numbers are right",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": null,
+     "value": "four",
+     "analysis": "the groups of D, one for each column of H: the fake factors' group and three groups of factors",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "Therefore, there are four groups of four factors each of which has a rank of three, so the rank of the matrix X is 4 × 3 = 12"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "printed": "4"
+     }
+    },
+    {
+     "what": "group size",
+     "term": null,
+     "value": "four",
+     "analysis": "the columns of each group, the columns of T",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "Therefore, there are four groups of four factors each of which has a rank of three, so the rank of the matrix X is 4 × 3 = 12"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "printed": "4"
+     }
+    },
+    {
+     "what": "group rank",
+     "term": null,
+     "value": "three",
+     "analysis": "the rank of each group, the rows of T",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "the rank of each group of factors is equal to the number of rows in T (i.e., w = 3 in the motivating case)"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "printed": "3"
+     }
+    },
+    {
+     "what": "rank",
+     "term": "X",
+     "value": "12",
+     "analysis": "four groups of rank three",
+     "where": {
+      "page": 404,
+      "source_kind": "prose",
+      "quote": "Therefore, there are four groups of four factors each of which has a rank of three, so the rank of the matrix X is 4 × 3 = 12"
+     },
+     "check": {
+      "manual": "arithmetic on the groups and their rank, checked above: 4 × 3",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "error df",
+     "term": null,
+     "value": "two",
+     "analysis": "the fake factors' columns less the intercept, Rank(T) − 1, which the 12 factors leave for error",
+     "where": {
+      "page": 412,
+      "source_kind": "prose",
+      "quote": "We used these columns to estimate the error variance with two degrees of freedom."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.error_df",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "printed": "2"
+     }
+    },
+    {
+     "what": "UE(s2)",
+     "term": null,
+     "value": "n(p − n)/(p − 1)",
+     "analysis": "UE(s²) of D, the intercept, fake factors and factors, n = 12 runs and p = 16 columns: the lower bound the paper proves D attains (Proposition 1), 12 × 4 / 15 = 3.2",
+     "where": {
+      "page": 412,
+      "source_kind": "math",
+      "quote": "UE(s2) = np(p − n)/(p(p − 1)) = n(p − n)/(p − 1), which is the lower bound of UE(s2)"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.ue_s2",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      },
+      "printed": "12 * (16 - 12) / (16 - 1)",
+      "expression": true
+     }
+    },
+    {
+     "what": "numerator df",
+     "term": "group F-test",
+     "value": "3",
+     "analysis": "the degrees of freedom of a group's mean square MSi, the rank of its columns: the group rank the library records, Rank(T), which analyze_go_ssd tests each group on",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "under the null hypothesis, the quantity MSi/s2ε has an F distribution with Rank(T) = 3 numerator degrees of freedom and Rank(T) − 1 = 2 denominator degrees of freedom"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "denominator df",
+     "term": "group F-test",
+     "value": "2",
+     "analysis": "the error degrees of freedom the 12 factors leave, the fake factors' Rank(T) − 1: the library's error_df, analyze_go_ssd's initial_error_df",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "under the null hypothesis, the quantity MSi/s2ε has an F distribution with Rank(T) = 3 numerator degrees of freedom and Rank(T) − 1 = 2 denominator degrees of freedom"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.error_df",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "number of group tests",
+     "term": null,
+     "value": "3",
+     "analysis": "the groups of factors, m − 1 for m = 4, one F-test each: the library's factor_groups",
+     "where": {
+      "page": 407,
+      "source_kind": "prose",
+      "quote": "We perform the same F-test for each of the m − 1 = 3 groups."
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.factor_groups.len",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "correlation matrix",
+     "term": "Table 2",
+     "value": "block diagonal: 1/2 and −1/2 among P1 to P3, 1/3 and −1/3 within each group of factors, 0 between groups",
+     "analysis": "the Pearson correlations of the printed columns P1 to L, the first 15 rows and columns of the library's matrix, before the two-factor interactions",
+     "where": {
+      "page": 405,
+      "source_kind": "table",
+      "quote": "Table 2. Correlation matrix for the 12×16 design in Table 1."
+     },
+     "check": {
+      "kind": "design_metric",
+      "metric": "column_correlation",
+      "model": "P1 + P2 + P3 + A + B + C + D + E + F + G + H + I + J + K + L",
+      "key": "matrix",
+      "rows": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14
+      ],
+      "columns": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14
+      ],
+      "printed": [
+       [
+        "1",
+        "-1/2",
+        "1/2",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "-1/2",
+        "1",
+        "1/2",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "1/2",
+        "1/2",
+        "1",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "1",
+        "1/3",
+        "1/3",
+        "-1/3",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "1",
+        "-1/3",
+        "1/3",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "-1/3",
+        "1",
+        "1/3",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "-1/3",
+        "1/3",
+        "1/3",
+        "1",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1",
+        "1/3",
+        "1/3",
+        "-1/3",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "1",
+        "-1/3",
+        "1/3",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "-1/3",
+        "1",
+        "1/3",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "-1/3",
+        "1/3",
+        "1/3",
+        "1",
+        "0",
+        "0",
+        "0",
+        "0"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1",
+        "1/3",
+        "1/3",
+        "-1/3"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "1",
+        "-1/3",
+        "1/3"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1/3",
+        "-1/3",
+        "1",
+        "1/3"
+       ],
+       [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "-1/3",
+        "1/3",
+        "1/3",
+        "1"
+       ]
+      ],
+      "expression": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "jones2020-table-3-go-ssd-catalogue",
+   "title": "The GO-SSDs of at most 120 runs and 128 columns: runs, columns, groups, and the size and rank of each group",
+   "topics": [
+    "general"
+   ],
+   "kind": "design",
+   "where": {
+    "section": "3. Available Designs",
+    "pages": "406",
+    "tables": [
+     "Table 3"
+    ],
+    "figures": []
+   },
+   "design": {
+    "type": "group-orthogonal supersaturated designs",
+    "factors": "12 to 112"
+   },
+   "notes": "Each row is checked on the design the library makes for (m - 1) q factors, every column of groups 2 to m, in N runs and m groups: N = m w runs and C = m q columns, from H of order m and the first w of the q rows of a Hadamard matrix of order q, with q/2 < w < q. Section 2.1 (p. 404) asks for m = 0 (mod 4); the table also lists m = 2, a Hadamard order too.",
+   "expected": [
+    {
+     "what": "n_runs",
+     "term": "N6 C8 G2",
+     "value": "6",
+     "analysis": "the GO-SSD the library makes for 4 factors, its most, in 6 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 4,
+       "options": {
+        "budget": 6,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N6 C8 G2",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 4 factors, its most, in 6 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 4,
+       "options": {
+        "budget": 6,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N6 C8 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 4 factors, its most, in 6 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 4,
+       "options": {
+        "budget": 6,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N6 C8 G2",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 4 factors, its most, in 6 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 4,
+       "options": {
+        "budget": 6,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N6 C8 G2",
+     "value": "3",
+     "analysis": "the GO-SSD the library makes for 4 factors, its most, in 6 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 4,
+       "options": {
+        "budget": 6,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N6 C8 G2",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N6 C8 G2 2 4 3 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 8 / 6",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N10 C16 G2",
+     "value": "10",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 10 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 10,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N10 C16 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 10 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 10,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N10 C16 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 10 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 10,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N10 C16 G2",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 10 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 10,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N10 C16 G2",
+     "value": "5",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 10 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 10,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N10 C16 G2",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N10 C16 G2 2 8 5 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 16 / 10",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N12 C16 G2",
+     "value": "12",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 12 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 12,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N12 C16 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 12 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 12,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N12 C16 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 12 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 12,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N12 C16 G2",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 12 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 12,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N12 C16 G2",
+     "value": "6",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 12 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 12,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N12 C16 G2",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G2 2 8 6 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 16 / 12",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N14 C16 G2",
+     "value": "14",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 14 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 14,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N14 C16 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 14 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 14,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N14 C16 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 14 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 14,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N14 C16 G2",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 14 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 14,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N14 C16 G2",
+     "value": "7",
+     "analysis": "the GO-SSD the library makes for 8 factors, its most, in 14 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 8,
+       "options": {
+        "budget": 14,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N14 C16 G2",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N14 C16 G2 2 8 7 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 16 / 14",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N18 C32 G2",
+     "value": "18",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 18 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 18,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N18 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 18 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 18,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N18 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 18 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 18,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N18 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 18 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 18,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N18 C32 G2",
+     "value": "9",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 18 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 18,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N18 C32 G2",
+     "value": "1.78",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N18 C32 G2 2 16 9 1.78"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 18",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N20 C32 G2",
+     "value": "20",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 20 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 20,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N20 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 20 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 20,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N20 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 20 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 20,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N20 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 20 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 20,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N20 C32 G2",
+     "value": "10",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 20 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 20,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N20 C32 G2",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G2 2 16 10 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 20",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N22 C32 G2",
+     "value": "22",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 22 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 22,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N22 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 22 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 22,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N22 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 22 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 22,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N22 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 22 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 22,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N22 C32 G2",
+     "value": "11",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 22 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 22,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N22 C32 G2",
+     "value": "1.45",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N22 C32 G2 2 16 11 1.45"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 22",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N24 C32 G2",
+     "value": "24",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 24 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 24,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N24 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 24 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 24,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N24 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 24 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 24,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N24 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 24 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 24,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N24 C32 G2",
+     "value": "12",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 24 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 24,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N24 C32 G2",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G2 2 16 12 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 24",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N26 C32 G2",
+     "value": "26",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 26 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 26,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N26 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 26 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 26,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N26 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 26 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 26,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N26 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 26 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 26,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N26 C32 G2",
+     "value": "13",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 26 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 26,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N26 C32 G2",
+     "value": "1.23",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N26 C32 G2 2 16 13 1.23"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 26",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N28 C32 G2",
+     "value": "28",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 28 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 28,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N28 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 28 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 28,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N28 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 28 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 28,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N28 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 28 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 28,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N28 C32 G2",
+     "value": "14",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 28 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 28,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N28 C32 G2",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G2 2 16 14 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 28",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N30 C32 G2",
+     "value": "30",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 30 runs and 2 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 30,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N30 C32 G2",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 30 runs and 2 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 30,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N30 C32 G2",
+     "value": "2",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 30 runs and 2 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 30,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N30 C32 G2",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 30 runs and 2 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 30,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N30 C32 G2",
+     "value": "15",
+     "analysis": "the GO-SSD the library makes for 16 factors, its most, in 30 runs and 2 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 16,
+       "options": {
+        "budget": 30,
+        "n_groups": 2
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N30 C32 G2",
+     "value": "1.07",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N30 C32 G2 2 16 15 1.07"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 30",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N12 C16 G4",
+     "value": "12",
+     "analysis": "the GO-SSD the library makes for 12 factors, its most, in 12 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "budget": 12,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N12 C16 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 12 factors, its most, in 12 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "budget": 12,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N12 C16 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 12 factors, its most, in 12 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "budget": 12,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N12 C16 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 12 factors, its most, in 12 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "budget": 12,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N12 C16 G4",
+     "value": "3",
+     "analysis": "the GO-SSD the library makes for 12 factors, its most, in 12 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 12,
+       "options": {
+        "budget": 12,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N12 C16 G4",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N12 C16 G4 4 4 3 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 16 / 12",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N20 C32 G4",
+     "value": "20",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 20 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 20,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N20 C32 G4",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 20 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 20,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N20 C32 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 20 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 20,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N20 C32 G4",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 20 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 20,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N20 C32 G4",
+     "value": "5",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 20 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 20,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N20 C32 G4",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N20 C32 G4 4 8 5 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 20",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N24 C32 G4",
+     "value": "24",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 24 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 24,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N24 C32 G4",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 24 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 24,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N24 C32 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 24 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 24,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N24 C32 G4",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 24 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 24,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N24 C32 G4",
+     "value": "6",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 24 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 24,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N24 C32 G4",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G4 4 8 6 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 24",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N28 C32 G4",
+     "value": "28",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 28 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 28,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N28 C32 G4",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 28 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 28,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N28 C32 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 28 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 28,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N28 C32 G4",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 28 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 28,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N28 C32 G4",
+     "value": "7",
+     "analysis": "the GO-SSD the library makes for 24 factors, its most, in 28 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 24,
+       "options": {
+        "budget": 28,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N28 C32 G4",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N28 C32 G4 4 8 7 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 28",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N36 C64 G4",
+     "value": "36",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 36 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 36,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N36 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 36 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 36,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N36 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 36 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 36,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N36 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 36 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 36,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N36 C64 G4",
+     "value": "9",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 36 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 36,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N36 C64 G4",
+     "value": "1.78",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N36 C64 G4 4 16 9 1.78"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 36",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N40 C64 G4",
+     "value": "40",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 40 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 40,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N40 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 40 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 40,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N40 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 40 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 40,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N40 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 40 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 40,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N40 C64 G4",
+     "value": "10",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 40 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 40,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N40 C64 G4",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G4 4 16 10 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 40",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N44 C64 G4",
+     "value": "44",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 44 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 44,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N44 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 44 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 44,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N44 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 44 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 44,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N44 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 44 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 44,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N44 C64 G4",
+     "value": "11",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 44 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 44,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N44 C64 G4",
+     "value": "1.45",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N44 C64 G4 4 16 11 1.45"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 44",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N48 C64 G4",
+     "value": "48",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 48 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 48,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N48 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 48 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 48,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N48 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 48 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 48,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N48 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 48 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 48,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N48 C64 G4",
+     "value": "12",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 48 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 48,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N48 C64 G4",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G4 4 16 12 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 48",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N52 C64 G4",
+     "value": "52",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 52 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 52,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N52 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 52 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 52,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N52 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 52 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 52,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N52 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 52 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 52,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N52 C64 G4",
+     "value": "13",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 52 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 52,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N52 C64 G4",
+     "value": "1.23",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N52 C64 G4 4 16 13 1.23"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 52",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N56 C64 G4",
+     "value": "56",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 56 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 56,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N56 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 56 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 56,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N56 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 56 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 56,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N56 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 56 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 56,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N56 C64 G4",
+     "value": "14",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 56 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 56,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N56 C64 G4",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G4 4 16 14 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 56",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N60 C64 G4",
+     "value": "60",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 60 runs and 4 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 60,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N60 C64 G4",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 60 runs and 4 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 60,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N60 C64 G4",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 60 runs and 4 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 60,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N60 C64 G4",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 60 runs and 4 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 60,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N60 C64 G4",
+     "value": "15",
+     "analysis": "the GO-SSD the library makes for 48 factors, its most, in 60 runs and 4 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 48,
+       "options": {
+        "budget": 60,
+        "n_groups": 4
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N60 C64 G4",
+     "value": "1.07",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N60 C64 G4 4 16 15 1.07"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 60",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N24 C32 G8",
+     "value": "24",
+     "analysis": "the GO-SSD the library makes for 28 factors, its most, in 24 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 28,
+       "options": {
+        "budget": 24,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N24 C32 G8",
+     "value": "32",
+     "analysis": "the GO-SSD the library makes for 28 factors, its most, in 24 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 28,
+       "options": {
+        "budget": 24,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N24 C32 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 28 factors, its most, in 24 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 28,
+       "options": {
+        "budget": 24,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N24 C32 G8",
+     "value": "4",
+     "analysis": "the GO-SSD the library makes for 28 factors, its most, in 24 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 28,
+       "options": {
+        "budget": 24,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N24 C32 G8",
+     "value": "3",
+     "analysis": "the GO-SSD the library makes for 28 factors, its most, in 24 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 28,
+       "options": {
+        "budget": 24,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N24 C32 G8",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N24 C32 G8 8 4 3 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 32 / 24",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N40 C64 G8",
+     "value": "40",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 40 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 40,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N40 C64 G8",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 40 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 40,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N40 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 40 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 40,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N40 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 40 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 40,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N40 C64 G8",
+     "value": "5",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 40 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 40,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N40 C64 G8",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N40 C64 G8 8 8 5 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 40",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N48 C64 G8",
+     "value": "48",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 48 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 48,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N48 C64 G8",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 48 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 48,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N48 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 48 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 48,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N48 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 48 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 48,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N48 C64 G8",
+     "value": "6",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 48 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 48,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N48 C64 G8",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N48 C64 G8 8 8 6 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 48",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N56 C64 G8",
+     "value": "56",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 56 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 56,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N56 C64 G8",
+     "value": "64",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 56 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 56,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N56 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 56 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 56,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N56 C64 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 56 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 56,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N56 C64 G8",
+     "value": "7",
+     "analysis": "the GO-SSD the library makes for 56 factors, its most, in 56 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 56,
+       "options": {
+        "budget": 56,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N56 C64 G8",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N56 C64 G8 8 8 7 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 64 / 56",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N72 C128 G8",
+     "value": "72",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 72 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 72,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N72 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 72 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 72,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N72 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 72 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 72,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N72 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 72 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 72,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N72 C128 G8",
+     "value": "9",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 72 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 72,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N72 C128 G8",
+     "value": "1.78",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N72 C128 G8 8 16 9 1.78"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 72",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N80 C128 G8",
+     "value": "80",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 80 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 80,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N80 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 80 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 80,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N80 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 80 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 80,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N80 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 80 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 80,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N80 C128 G8",
+     "value": "10",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 80 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 80,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N80 C128 G8",
+     "value": "1.60",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N80 C128 G8 8 16 10 1.60"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 80",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N88 C128 G8",
+     "value": "88",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 88 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 88,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N88 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 88 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 88,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N88 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 88 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 88,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N88 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 88 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 88,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N88 C128 G8",
+     "value": "11",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 88 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 88,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N88 C128 G8",
+     "value": "1.45",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N88 C128 G8 8 16 11 1.45"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 88",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N96 C128 G8",
+     "value": "96",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 96 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 96,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N96 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 96 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 96,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N96 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 96 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 96,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N96 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 96 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 96,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N96 C128 G8",
+     "value": "12",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 96 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 96,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N96 C128 G8",
+     "value": "1.33",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N96 C128 G8 8 16 12 1.33"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 96",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N104 C128 G8",
+     "value": "104",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 104 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 104,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N104 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 104 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 104,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N104 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 104 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 104,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N104 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 104 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 104,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N104 C128 G8",
+     "value": "13",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 104 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 104,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N104 C128 G8",
+     "value": "1.23",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N104 C128 G8 8 16 13 1.23"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 104",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N112 C128 G8",
+     "value": "112",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 112 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 112,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N112 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 112 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 112,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N112 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 112 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 112,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N112 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 112 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 112,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N112 C128 G8",
+     "value": "14",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 112 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 112,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N112 C128 G8",
+     "value": "1.14",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N112 C128 G8 8 16 14 1.14"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 112",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "n_runs",
+     "term": "N120 C128 G8",
+     "value": "120",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 120 runs and 8 groups",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 120,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_columns",
+     "term": "N120 C128 G8",
+     "value": "128",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 120 runs and 8 groups: m q columns",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_columns",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 120,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "n_groups",
+     "term": "N120 C128 G8",
+     "value": "8",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 120 runs and 8 groups: the Hadamard order m",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.n_groups",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 120,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group size",
+     "term": "N120 C128 G8",
+     "value": "16",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 120 runs and 8 groups: the columns in T, q",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_size",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 120,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "group rank",
+     "term": "N120 C128 G8",
+     "value": "15",
+     "analysis": "the GO-SSD the library makes for 112 factors, its most, in 120 runs and 8 groups: the rows in T, w",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "kind": "design_property",
+      "property": "metadata.group_rank",
+      "design": {
+       "design_type": "go_ssd",
+       "k": 112,
+       "options": {
+        "budget": 120,
+        "n_groups": 8
+       }
+      }
+     }
+    },
+    {
+     "what": "columns to rows ratio",
+     "term": "N120 C128 G8",
+     "value": "1.07",
+     "analysis": "c / n",
+     "where": {
+      "page": 406,
+      "source_kind": "table",
+      "quote": "Table 3 ... N120 C128 G8 8 16 15 1.07"
+     },
+     "check": {
+      "manual": "arithmetic on the columns and runs checked beside it: 128 / 120",
+      "cause": "not_a_result"
+     }
+    }
+   ]
+  }
+ ],
+ "experiments": [
+  {
+   "name": "jones2020-timing-study-go-ssd",
+   "title": "Time a design tool takes to generate a design, in the 12-run GO-SSD of 12 factors: the active factors and their estimates",
+   "topics": [
+    "computing"
+   ],
+   "kind": "example",
+   "where": {
+    "section": "6. An Example: Time Required for Custom Design Construction",
+    "pages": "411-412",
+    "tables": [
+     "Table 6",
+     "Table 7",
+     "Table 8"
+    ],
+    "figures": []
+   },
+   "factors": [
+    {
+     "name": "A",
+     "description": "Quadratic Terms in Model",
+     "low": "No",
+     "high": "Yes",
+     "units": "",
+     "type": "categorical"
+    },
+    {
+     "name": "B",
+     "description": "Optimality Criterion",
+     "low": "D",
+     "high": "A",
+     "units": "",
+     "type": "categorical"
+    },
+    {
+     "name": "C",
+     "description": "Seed",
+     "low": "12345",
+     "high": "Random",
+     "units": "",
+     "type": "categorical"
+    },
+    {
+     "name": "D",
+     "description": "Simulate Responses",
+     "low": "No",
+     "high": "Yes",
+     "units": "",
+     "type": "categorical"
+    },
+    {
+     "name": "E",
+     "description": "Number of Starts",
+     "low": 100,
+     "high": 1000,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "F",
+     "description": "Extra Runs",
+     "low": 0,
+     "high": 12,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "G",
+     "description": "More Extra Runs",
+     "low": 0,
+     "high": 4,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "H",
+     "description": "Save X Matrix",
+     "low": "No",
+     "high": "Yes",
+     "units": "",
+     "type": "categorical"
+    },
+    {
+     "name": "I",
+     "description": "Extra Factors",
+     "low": 0,
+     "high": 8,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "J",
+     "description": "More Extra Factors",
+     "low": 0,
+     "high": 4,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "K",
+     "description": "Replicated Runs",
+     "low": 0,
+     "high": 2,
+     "units": "",
+     "type": "numeric"
+    },
+    {
+     "name": "L",
+     "description": "Use Alias Terms",
+     "low": "No",
+     "high": "Yes",
+     "units": "",
+     "type": "categorical"
+    }
+   ],
+   "responses": [
+    {
+     "name": "log_time",
+     "description": "logarithm of the time the tool took to generate the design",
+     "units": "log s"
+    }
+   ],
+   "design": {
+    "type": "group-orthogonal supersaturated design",
+    "details": "the 12-run GO-SSD of Table 1, its 12 factor columns A to L given the factors in the order of Table 5; its first four columns, the intercept and three fake factors, leave two degrees of freedom for error",
+    "n_runs": 12,
+    "treatment_factors": 12
+   },
+   "notes": "The factors take the columns of Table 1 in the order of Table 5, so groups 2, 3 and 4 hold A to D, E to H and I to L, as the paper's three groups of four factors. Table 8 is consistent with the analysis of the library run on the design: two active factors in group 2 and in group 4, one in group 3, and 6 degrees of freedom for error once every inactive part is pooled.",
+   "data_source": "the supplementary material of the article holds the design and the timing data; it was not read",
+   "expected": [
+    {
+     "what": "active effects",
+     "term": "log(time)",
+     "value": "A, B, E, I and J",
+     "analysis": "the two-stage analysis of Section 4.1, with the fake factors' two degrees of freedom for error",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8. Active factors, coefficient estimates, standard errors, and p-values from GO-SSD experiment."
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so analyze_go_ssd cannot be run on them",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "A",
+     "value": "0.642",
+     "analysis": "least squares on the active factors, coded",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Quadratic Terms in Model [Yes] 0.642 0.071 0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the estimate cannot be recomputed",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "A",
+     "value": "0.071",
+     "analysis": "on the pooled error estimate",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Quadratic Terms in Model [Yes] 0.642 0.071 0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the error estimate cannot be recomputed. The design alone gives the ratio of the standard errors: a factor with another active factor of its group, at correlation 1/3, has sqrt(9/8) = 1.061 times the standard error of a factor alone in its group, and 0.071/0.067 = 1.060",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "A",
+     "value": "0.0001",
+     "analysis": "two-sided t-test",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Quadratic Terms in Model [Yes] 0.642 0.071 0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "B",
+     "value": "0.346",
+     "analysis": "least squares on the active factors, coded",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Optimality Criterion [A] 0.346 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the estimate cannot be recomputed",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "B",
+     "value": "0.071",
+     "analysis": "on the pooled error estimate",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Optimality Criterion [A] 0.346 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the error estimate cannot be recomputed. The design alone gives the ratio of the standard errors: a factor with another active factor of its group, at correlation 1/3, has sqrt(9/8) = 1.061 times the standard error of a factor alone in its group, and 0.071/0.067 = 1.060",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "B",
+     "value": "0.0028",
+     "analysis": "two-sided t-test",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Optimality Criterion [A] 0.346 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "E",
+     "value": "1.238",
+     "analysis": "least squares on the active factors, coded",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Number of Starts (100,1000) 1.238 0.067 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the estimate cannot be recomputed",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "E",
+     "value": "0.067",
+     "analysis": "on the pooled error estimate",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Number of Starts (100,1000) 1.238 0.067 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the error estimate cannot be recomputed. The design alone gives the ratio of the standard errors: a factor with another active factor of its group, at correlation 1/3, has sqrt(9/8) = 1.061 times the standard error of a factor alone in its group, and 0.071/0.067 = 1.060",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "E",
+     "value": "<0.0001",
+     "analysis": "two-sided t-test",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Number of Starts (100,1000) 1.238 0.067 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "I",
+     "value": "0.687",
+     "analysis": "least squares on the active factors, coded",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Extra Factors (0,8) 0.687 0.071 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the estimate cannot be recomputed",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "I",
+     "value": "0.071",
+     "analysis": "on the pooled error estimate",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Extra Factors (0,8) 0.687 0.071 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the error estimate cannot be recomputed. The design alone gives the ratio of the standard errors: a factor with another active factor of its group, at correlation 1/3, has sqrt(9/8) = 1.061 times the standard error of a factor alone in its group, and 0.071/0.067 = 1.060",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "I",
+     "value": "<0.0001",
+     "analysis": "two-sided t-test",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... Extra Factors (0,8) 0.687 0.071 <0.0001"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "J",
+     "value": "0.348",
+     "analysis": "least squares on the active factors, coded",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... More Extra Factors (0,4) 0.348 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the estimate cannot be recomputed",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "J",
+     "value": "0.071",
+     "analysis": "on the pooled error estimate",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... More Extra Factors (0,4) 0.348 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read, so the error estimate cannot be recomputed. The design alone gives the ratio of the standard errors: a factor with another active factor of its group, at correlation 1/3, has sqrt(9/8) = 1.061 times the standard error of a factor alone in its group, and 0.071/0.067 = 1.060",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "p_value",
+     "term": "J",
+     "value": "0.0028",
+     "analysis": "two-sided t-test",
+     "where": {
+      "page": 412,
+      "source_kind": "table",
+      "quote": "Table 8 ... More Extra Factors (0,4) 0.348 0.071 0.0028"
+     },
+     "check": {
+      "manual": "the 12 runs and their times are in the supplementary material, which was not read. The printed estimate over its standard error, on 6 degrees of freedom (12 runs less the six terms, every inactive part pooled into the error), gives this p-value within the rounding of the printed estimate and standard error",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 0, More Extra Runs 0",
+     "value": "26",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 0 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 12, More Extra Runs 0",
+     "value": "38",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 12 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 0, More Extra Runs 4",
+     "value": "30",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 0 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of runs",
+     "term": "Extra Runs 12, More Extra Runs 4",
+     "value": "42",
+     "analysis": "the runs of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 6. The number of runs in the generated experiment as a function of the Extra Runs and More Extra Runs factors."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 26 + 12 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 0, More Extra Factors 0",
+     "value": "8",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 0 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 8, More Extra Factors 0",
+     "value": "16",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 8 + 0",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 0, More Extra Factors 4",
+     "value": "12",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 0 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of factors",
+     "term": "Extra Factors 8, More Extra Factors 4",
+     "value": "20",
+     "analysis": "the factors of the design the tool is asked to generate",
+     "where": {
+      "page": 411,
+      "source_kind": "table",
+      "quote": "Table 7. The effect of Extra Factors and More Extra Factors on the number of factors in the generated design."
+     },
+     "check": {
+      "manual": "an input of the timing study, printed in full, not a result: 8 + 8 + 4",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "number of terms",
+     "term": "main effects model",
+     "value": "13",
+     "analysis": "the intercept and the 12 factors",
+     "where": {
+      "page": 412,
+      "source_kind": "prose",
+      "quote": "The resulting design has 12 rows and 12 factor columns. The main effects model has 13 terms."
+     },
+     "check": {
+      "manual": "arithmetic: the 12 factors of the design checked in Table 1, and the intercept",
+      "cause": "not_a_result"
+     }
+    }
+   ]
+  }
+ ],
+ "not_captured": [
+  "Section 2.2 and Propositions 2 and 3 (pp. 406, 412-413): which interaction columns are orthogonal to which main-effect columns, statements with no number to recompute.",
+  "Section 4.1, the steps of the analysis (pp. 407-408): analyze_go_ssd implements them. The numbers p. 407 prints for the 12-run example, the F-tests' degrees of freedom and the number of groups tested, are checked on Table 1's design; the section prints no data to analyse. The paper finds the inactive factors whose degrees of freedom are pooled by forward stepwise regression; analyze_go_ssd pools what the best-subset model of each active group leaves.",
+  "Section 5, Table 4 and Figures 1 and 2 (pp. 408-410): the simulation study of power and Type I error rates against the Lasso and the Dantzig selector, random simulations not reproducible from the paper. Its three designs, N24 C32 G8, N20 C32 G4 and N40 C64 G8, are rows of Table 3, checked there; their 28, 24 and 56 factors are (m - 1) q. The text of p. 408 names the third N40 C64 G4 once, where it means N40 C64 G8.",
+  "Table 5 (p. 411): the estimates, standard errors and p-values of the 32-run fractional factorial the timing study ran first, on the factors and levels of the timing study: its runs and times are in the supplementary material, which was not read."
+ ]
+}

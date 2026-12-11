@@ -186,7 +186,8 @@ def test_a_family_s_records_are_what_its_card_says(records):
     supersaturated = [r for r in records if r["family"] == "supersaturated"]
     assert len(supersaturated) >= 5
     for record in supersaturated:
-        assert record["n_runs"] <= record["n_factors"], record["id"]
+        if record["kind"] != "facts":  # a table of designs' sizes, such as Jones et al.'s (2020), has no one size
+            assert record["n_runs"] <= record["n_factors"], record["id"]
 
 
 def test_every_family_with_a_year_names_the_work_that_published_it():
@@ -478,6 +479,21 @@ def test_each_way_a_source_blocks_the_runs_is_a_record_of_its_own():
     assert design_catalog._published_record(entry, _SOURCE)["n_blocks"] == 2, (
         "the first arrangement, unless one is named"
     )
+
+
+def test_the_fake_factors_of_a_go_ssd_are_no_factors_of_its_record():
+    """Jones et al. (2020), Table 1: P1 to P3 are printed for their correlations; the design has 12 factors."""
+    entry = next(e for e in reference_designs("jones-et-al-2020") if e["name"] == "jones2020-table-1-go-ssd-12-runs")
+    record = design_catalog._published_record(entry, _SOURCE)
+    assert [f["name"] for f in record["factors"]] == list("ABCDEFGHIJKL")
+    assert (record["n_runs"], record["n_factors"], record["kind"], record["family"]) == (
+        12,
+        12,
+        "design",
+        "supersaturated",
+    )
+    unmarked = {**entry, "design": {k: v for k, v in entry["design"].items() if k != "fake_factors"}}
+    assert design_catalog._published_record(unmarked, _SOURCE)["n_factors"] == 15
 
 
 @pytest.mark.dataset

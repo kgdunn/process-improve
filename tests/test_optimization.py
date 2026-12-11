@@ -58,6 +58,11 @@ def _linear_2f_coeffs() -> list[dict]:
     ]
 
 
+def _linear_2f_model() -> dict:
+    """Return the first-order model y = 30 + 4*A + 3*B, with its factor names."""
+    return {"coefficients": _linear_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+
+
 def _saddle_2f_coeffs() -> list[dict]:
     """Two-factor quadratic with saddle point: y = 50 + 2*A - A^2 + 3*B^2."""
     return [
@@ -576,26 +581,26 @@ class TestSteepestPath:
 
     def test_ascent_direction(self) -> None:
         """For y=30+4A+3B, ascent direction is positive for both factors."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="ascent")
+        result = _steepest_path(_linear_2f_model(), direction="ascent")
         dv = result["direction_vector"]
         assert dv["A"] > 0
         assert dv["B"] > 0
 
     def test_descent_direction(self) -> None:
         """Descent direction is negative for both factors."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="descent")
+        result = _steepest_path(_linear_2f_model(), direction="descent")
         dv = result["direction_vector"]
         assert dv["A"] < 0
         assert dv["B"] < 0
 
     def test_step_count(self) -> None:
         """Steps list has n_steps+1 entries (including step 0 at center)."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, n_steps=5)
+        result = _steepest_path(_linear_2f_model(), n_steps=5)
         assert len(result["steps"]) == 6
 
     def test_first_step_is_center(self) -> None:
         """Step 0 is at the design center (all coded values zero)."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F)
+        result = _steepest_path(_linear_2f_model())
         step0 = result["steps"][0]
         assert step0["step"] == 0
         assert step0["coded"]["A"] == pytest.approx(0.0)
@@ -603,14 +608,14 @@ class TestSteepestPath:
 
     def test_predicted_response_increases_for_ascent(self) -> None:
         """Each ascent step gives a higher predicted response."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, direction="ascent")
+        result = _steepest_path(_linear_2f_model(), direction="ascent")
         responses = [s["predicted_response"] for s in result["steps"]]
         for i in range(1, len(responses)):
             assert responses[i] > responses[i - 1]
 
     def test_actual_values_with_factor_ranges(self) -> None:
         """Factor ranges trigger actual-unit conversion in step entries."""
-        result = _steepest_path(_linear_2f_coeffs(), FACTOR_NAMES_2F, factor_ranges=FACTOR_RANGES_2F)
+        result = _steepest_path(_linear_2f_model(), factor_ranges=FACTOR_RANGES_2F)
         step1 = result["steps"][1]
         assert "actual" in step1
         assert "A" in step1["actual"]
@@ -623,7 +628,7 @@ class TestSteepestPath:
             {"term": "A", "coefficient": 0.0},
             {"term": "B", "coefficient": 0.0},
         ]
-        result = _steepest_path(coeffs, FACTOR_NAMES_2F)
+        result = _steepest_path({"coefficients": coeffs, "factor_names": FACTOR_NAMES_2F})
         assert "error" in result
 
     @staticmethod
@@ -711,6 +716,156 @@ class TestSteepestPath:
         with pytest.warns(UserWarning, match=r"it is ignored by 'steepest_ascent'\.$"):
             path = optimize_responses([model], method="steepest_ascent", region=region)["steepest_path"]
         assert path["legs"][0]["meets"] == []
+
+    def test_a_limit_that_is_not_linear_is_left_out_with_a_warning(self) -> None:
+        """#798: a count_nonzero rule or a curved limit made the whole path raise; the path follows the linear one."""
+        region = DesignRegion(
+            [Factor(name="A", low=0, high=200), Factor(name="B", low=0, high=5)],
+            ["count_nonzero(A, B) <= 1", "A + 10*B <= 160", "A * B <= 1000"],
+        )
+        left_out = re.escape("leaves out ['count_nonzero(A, B) <= 1', 'A * B <= 1000']")
+        with pytest.warns(UserWarning, match=left_out):
+            path = optimize_responses([_linear_2f_model()], method="steepest_ascent", n_steps=8, region=region)[
+                "steepest_path"
+            ]
+        assert path["legs"][0]["meets"] == ["A + 10*B <= 160"]
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert max(totals) == pytest.approx(160.0)
+        assert all(total <= 160.0 + 1e-9 for total in totals)
+
+    def test_a_center_that_breaks_a_limit_is_refused_and_a_base_inside_starts_the_path(self) -> None:
+        """#798: the center, A + 10*B = 205, breaks A + 10*B <= 200; the path starts from a base that keeps it."""
+        region = self._region("A + 10*B <= 200")
+        with pytest.raises(ValueError, match=re.escape("The base of the path breaks the limit 'A + 10*B <= 200'")):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region)
+        with pytest.raises(ValueError, match=re.escape("The base of the path breaks the limit 'A + 10*B <= 200'")):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region, base={"A": 0.5})
+        path = optimize_responses(
+            [_linear_2f_model()], method="steepest_ascent", n_steps=4, region=region, base={"A": -0.5}
+        )["steepest_path"]
+        assert path["steps"][0]["coded"] == pytest.approx({"A": -0.5, "B": 0.0})
+        assert path["steps"][0]["actual"] == pytest.approx({"A": 162.5, "B": 3.0})
+        assert path["legs"][0]["meets"] == ["A + 10*B <= 200"]
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert totals[0] == pytest.approx(192.5)
+        assert max(totals) == pytest.approx(200.0)
+
+    def test_a_base_on_a_limit_runs_along_it_from_the_first_step(self) -> None:
+        """A = 170 and B = 3 sit on A + 10*B >= 200, which the descent would cross: the first leg runs along it."""
+        path = optimize_responses(
+            [_linear_2f_model()],
+            method="steepest_descent",
+            n_steps=4,
+            region=self._region("A + 10*B >= 200"),
+            base={"A": -0.2},
+        )["steepest_path"]
+        assert path["legs"][0]["limits"][0]["limit"] == "A + 10*B >= 200"
+        totals = [step["actual"]["A"] + 10 * step["actual"]["B"] for step in path["steps"]]
+        assert totals == pytest.approx([200.0] * 5)
+        assert path["steps"][-1]["predicted_response"] < path["steps"][0]["predicted_response"]
+
+    def test_the_path_leaves_the_base_along_the_gradient_there(self) -> None:
+        """On a curved surface the slopes at the base, not the linear coefficients, set the first step."""
+        model = {"coefficients": _quadratic_2f_coeffs(), "factor_names": FACTOR_NAMES_2F}
+        path = optimize_responses([model], method="steepest_ascent", n_steps=2, base={"A": 0.5})["steepest_path"]
+        # dy/dA = 5.25 - 6A + 1.5B and dy/dB = -2 - 3B + 1.5A, at A = 0.5 and B = 0.
+        assert path["gradient"] == pytest.approx({"A": 2.25, "B": -1.25})
+        assert path["steps"][0]["coded"] == pytest.approx({"A": 0.5, "B": 0.0})
+
+    def test_the_default_base_is_the_center(self) -> None:
+        """A base at the center, or naming no factor, gives the path without one."""
+        default = optimize_responses([_linear_2f_model()], method="steepest_ascent", factor_ranges=FACTOR_RANGES_2F)
+        for base in ({}, {"A": 0.0, "B": 0.0}):
+            given = optimize_responses(
+                [_linear_2f_model()], method="steepest_ascent", factor_ranges=FACTOR_RANGES_2F, base=base
+            )
+            assert given["steepest_path"] == default["steepest_path"]
+
+    def test_a_model_flat_at_the_base_reports_the_base(self) -> None:
+        """10 + 2A + 2B - A^2 - B^2 tops out at A = B = 1: its slopes there are zero, its linear coefficients not."""
+        model = {
+            "factor_names": FACTOR_NAMES_2F,
+            "coefficients": [
+                {"term": "Intercept", "coefficient": 10.0},
+                {"term": "A", "coefficient": 2.0},
+                {"term": "B", "coefficient": 2.0},
+                {"term": "I(A ** 2)", "coefficient": -1.0},
+                {"term": "I(B ** 2)", "coefficient": -1.0},
+            ],
+        }
+        result = optimize_responses([model], method="steepest_ascent", base={"A": 1.0, "B": 1.0})["steepest_path"]
+        assert set(result) == {"error"}
+        assert result["error"].startswith("The fitted model is flat at the base of the path")
+
+    @pytest.mark.parametrize(
+        ("options", "message"),
+        [
+            ({"base": {"C": 0.5}}, r"base must give finite coded values for factors among \['A', 'B'\]"),
+            ({"base": {"A": float("nan")}}, "base must give finite coded values"),
+            ({"base": {"A": float("inf")}}, "base must give finite coded values"),
+            (
+                {"base": {"A": 0.5}, "method": "stationary_point"},
+                "base goes with method='steepest_ascent' or 'steepest_descent'; got method='stationary_point'",
+            ),
+        ],
+    )
+    def test_a_base_the_path_cannot_start_from_is_refused(self, options: dict, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            optimize_responses([_linear_2f_model()], **{"method": "steepest_ascent", **options})
+
+    @staticmethod
+    def _coded_path(*constraints: str) -> dict:
+        """Climb 30 + 4A + 3B, A and B from -1 to +1, in a region of these constraints."""
+        region = DesignRegion([Factor(name="A", low=-1, high=1), Factor(name="B", low=-1, high=1)], list(constraints))
+        return optimize_responses([_linear_2f_model()], method="steepest_ascent", n_steps=6, region=region)[
+            "steepest_path"
+        ]
+
+    @pytest.mark.parametrize("written", [["A <= B <= 0.8"], ["(A <= B) and (B <= 0.8)"], ["B >= A and not (B > 0.8)"]])
+    def test_a_chain_or_an_and_of_linear_limits_is_followed_piece_by_piece(self, written: list[str]) -> None:
+        """The region reads these as no linear form; the path left them out and stepped past both limits."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            path = self._coded_path(*written)
+        assert path["steps"] == self._coded_path("A <= B", "B <= 0.8")["steps"]
+        assert all(s["coded"]["A"] <= s["coded"]["B"] + 1e-9 <= 0.8 + 2e-9 for s in path["steps"])
+        assert path["end"]["coded"] == pytest.approx({"A": 0.8, "B": 0.8})
+
+    def test_an_and_with_a_curved_clause_leaves_out_that_clause_only(self) -> None:
+        with pytest.warns(UserWarning, match=re.escape("leaves out ['A * B <= 0.5']")):
+            path = self._coded_path("A <= B and A * B <= 0.5")
+        assert path["legs"][0]["limits"][0]["limit"] == "A <= B"
+
+    def test_a_factor_s_min_when_used_is_named_among_the_limits_left_out(self) -> None:
+        """A is 0 or at least 40; the path down A steps to 25, inside the gap, so the warning names it."""
+        model = {"factor_names": FACTOR_NAMES_2F, "coefficients": [{"term": "A", "coefficient": -4.0}]}
+        region = DesignRegion([Factor(name="A", low=0, high=100, min_when_used=40), Factor(name="B", low=0, high=10)])
+        with pytest.warns(UserWarning, match=re.escape("leaves out ['A == 0 or A >= 40']")):
+            path = optimize_responses([model], method="steepest_ascent", n_steps=2, region=region)["steepest_path"]
+        assert [step["actual"]["A"] for step in path["steps"]] == pytest.approx([50.0, 25.0, 0.0])
+
+    def test_a_base_where_the_limits_stop_the_path_is_refused(self) -> None:
+        """At the corner of two factors with hard_limits no direction within them climbs 30 + 4A + 3B."""
+        region = DesignRegion(
+            [
+                Factor(name=name, low=how["low"], high=how["high"], hard_limits=True)
+                for name, how in FACTOR_RANGES_2F.items()
+            ]
+        )
+        with pytest.raises(ValueError, match="The base is where the limits stop the path"):
+            optimize_responses([_linear_2f_model()], method="steepest_ascent", region=region, base={"A": 1.0, "B": 1.0})
+
+    @pytest.mark.parametrize(
+        ("ends", "actual"), [((5.0, 5.0), 5.0), ((1e12, 1e12 + 1), 1e12 + 0.65)], ids=["no width", "far from 0"]
+    )
+    def test_the_base_is_taken_as_coded(self, ends: tuple[float, float], actual: float) -> None:
+        """A coding of equal ends divided by zero on the way to actual units and back; one far from 0 lost digits."""
+        ranges = {"A": {"low": ends[0], "high": ends[1]}}
+        path = optimize_responses(
+            [_linear_2f_model()], method="steepest_ascent", n_steps=1, factor_ranges=ranges, base={"A": 0.3}
+        )["steepest_path"]
+        assert path["steps"][0]["coded"] == {"A": 0.3, "B": 0.0}
+        assert path["steps"][0]["actual"]["A"] == pytest.approx(actual, abs=1e-3)
 
 
 # ---------------------------------------------------------------------------
@@ -1914,6 +2069,252 @@ class TestCanonicalForms:
         result = _canonical_analysis(coefficients, FACTOR_NAMES_2F)
         assert result["axis_angles"] == [pytest.approx({"A": 0.0, "B": 90.0}), pytest.approx({"A": 90.0, "B": 0.0})]
         assert result["determinant"] == pytest.approx(-3.0 * -1.5)
+
+
+def _bures() -> dict:
+    """Box and Draper (2007) Section 20.5: a Scheffe quadratic in three ingredients, the equation of Exercise 19.4."""
+    terms = {"x1": -0.00658, "x2": -0.00243, "x3": 0.00367, "x1:x2": 0.34265, "x1:x3": 0.47074, "x2:x3": 0.14115}
+    return {
+        "response_name": "shrinkage",
+        "factor_names": ["x1", "x2", "x3"],
+        "coefficients": [{"term": term, "coefficient": value} for term, value in terms.items()],
+    }
+
+
+def _cake() -> dict:
+    """Box and Draper (2007) Section 20.6: a Scheffe quadratic in five ingredients, b and B as printed."""
+    linear = [-1605003, 4487, 559, -7418, -13347]
+    upper = {
+        (1, 2): 1731252, (1, 3): 1674333, (1, 4): 1427295, (1, 5): 1904909, (2, 3): -6202,
+        (2, 4): 912, (2, 5): 7783, (3, 4): 15718, (3, 5): 4486, (4, 5): 41439,
+    }  # fmt: skip
+    coefficients = [{"term": f"x{i}", "coefficient": float(v)} for i, v in enumerate(linear, start=1)]
+    coefficients += [{"term": f"x{i}:x{j}", "coefficient": 2.0 * v} for (i, j), v in upper.items()]
+    return {"response_name": "quality", "factor_names": [f"x{i}" for i in range(1, 6)], "coefficients": coefficients}
+
+
+def _three_factor(**terms: float) -> dict:
+    """Return a second-order model in A, B and C with the given terms, ``A_B`` for ``A:B``."""
+    coefficients = [{"term": term.replace("_", ":"), "coefficient": value} for term, value in terms.items()]
+    return {"response_name": "y", "factor_names": ["A", "B", "C"], "coefficients": coefficients}
+
+
+class TestCanonicalAnalysisUnderRestrictions:
+    """Box and Draper (2007) Section 20.4: the canonical reduction in the directions T that keep A x = c (#971 K6)."""
+
+    @staticmethod
+    def _restricted(fitted: dict, restrictions: list[str], **options: object) -> dict:
+        return optimize_responses([fitted], method="canonical_analysis", restrictions=restrictions, **options)
+
+    def test_section_20_5(self) -> None:
+        """v_S, the eigenvalues of T B T', M, the W equations, the boundaries and the centroid, as printed."""
+        out = self._restricted(_bures(), ["x1 + x2 + x3 == 1"])
+        found, point = out["canonical_analysis"], out["stationary_point"]
+        form = found["restricted_form"]
+        assert form["origin"] == pytest.approx(dict.fromkeys(["x1", "x2", "x3"], 1 / 3))
+        assert np.array([list(row.values()) for row in form["basis"]]) == pytest.approx(
+            np.array([[-0.707107, 0, 0.707107], [0.408248, -0.816497, 0.408248]]), abs=1e-6
+        )
+        assert form["stationary_point"] == pytest.approx([0.0104, 0.3882], abs=5e-5)
+        assert found["eigenvalues"] == pytest.approx([-0.2550, -0.0632], abs=5e-5)
+        assert found["classification"] == "maximum"
+        # M = [0.9474 0.3200; -0.3200 0.9474], each column's sign the book's.
+        m = np.array(found["eigenvectors"]).T * np.sign([found["eigenvectors"][0][0], found["eigenvectors"][1][1]])
+        assert m == pytest.approx(np.array([[0.9474, 0.3200], [-0.3200, 0.9474]]), abs=5e-5)
+        # W1 = -0.801 x1 + 0.261 x2 + 0.539 x3 + 0.114, printed with a positive coefficient on x3.
+        first = found["canonical_axes"][0]
+        sign = np.sign(first["coefficients"]["x3"])
+        assert [sign * c for c in first["coefficients"].values()] == pytest.approx([-0.801, 0.261, 0.539], abs=5e-4)
+        assert sign * first["constant"] == pytest.approx(0.114, abs=5e-4)  # the centroid's W1
+        # W1 = 0, the second axis, meets x2 = 0 at (0.49, 0, 0.51); the axes' lengths are in the ratio 1 : 2.
+        crossing = found["canonical_axes"][1]["zero_crossings"]["x2"]
+        assert list(crossing.values()) == pytest.approx([0.49, 0.0, 0.51], abs=5e-3)
+        assert np.sqrt(found["eigenvalues"][0] / found["eigenvalues"][1]) == pytest.approx(2.0, abs=0.05)
+        # x_S = (0.484, 0.016, 0.499), and y_S 0.1163 on the equation's scale (the book's 11.62 is in percent).
+        assert list(point["stationary_point_coded"].values()) == pytest.approx([0.484, 0.016, 0.499], abs=5e-4)
+        assert point["predicted_response"] == pytest.approx(0.1163, abs=5e-5)
+        assert point["eigenvalues"] == pytest.approx(found["eigenvalues"])
+        assert point["inside_design_space"]
+
+    def test_section_20_6(self) -> None:
+        """Five ingredients: T is Appendix 19A's, and the stationary point lies far outside the mixture region."""
+        names = [f"x{i}" for i in range(1, 6)]
+        out = self._restricted(_cake(), [" + ".join(names) + " == 1"])
+        basis = np.array([list(row.values()) for row in out["canonical_analysis"]["restricted_form"]["basis"]])
+        assert basis == pytest.approx(
+            np.array(
+                [
+                    [-0.632456, -0.316228, 0, 0.316228, 0.632456],
+                    [0.534522, -0.267261, -0.534522, -0.267261, 0.534522],
+                    [-0.316228, 0.632456, 0, -0.632456, 0.316228],
+                    [0.119523, -0.478091, 0.717137, -0.478091, 0.119523],
+                ]
+            ),
+            abs=1e-6,
+        )
+        point = out["stationary_point"]
+        assert list(point["stationary_point_coded"].values()) == pytest.approx(
+            [0.335, -1.872, 9.084, -3.783, -2.763], abs=5e-4
+        )
+        assert not point["inside_design_space"]  # three components are negative
+
+    @pytest.mark.parametrize(("model", "total"), [(_bures(), 1.0), (_cake(), 1.0), (_bures(), 0.9)])
+    def test_under_the_mixture_row_the_w_coefficients_sum_to_zero_and_the_b_form_is_exact(
+        self, model: dict, total: float
+    ) -> None:
+        """W = M'T(x - x_S) moves no total, and y = y_S + sum of lambda_i W_i^2 everywhere on the restriction."""
+        names = model["factor_names"]
+        out = self._restricted(model, [f"{' + '.join(names)} == {total}"])
+        found, y_s = out["canonical_analysis"], out["stationary_point"]["predicted_response"]
+        coefficients = np.array([list(axis["coefficients"].values()) for axis in found["canonical_axes"]])
+        constants = np.array([axis["constant"] for axis in found["canonical_axes"]])
+        assert coefficients.sum(axis=1) == pytest.approx(np.zeros(len(coefficients)), abs=1e-12)
+        basis = np.array([list(row.values()) for row in found["restricted_form"]["basis"]])
+        v_s = np.array(found["restricted_form"]["stationary_point"])
+        b0, b, big_b = _extract_b_and_B(model["coefficients"], names)
+        for blend in np.random.default_rng(3).dirichlet(np.ones(len(names)), size=5) * total:
+            w = coefficients @ blend + constants
+            assert w == pytest.approx(np.array(found["eigenvectors"]) @ (basis @ blend - v_s))  # M'(v - v_S), v = T x
+            assert y_s + np.sum(np.array(found["eigenvalues"]) * w**2) == pytest.approx(
+                b0 + b @ blend + blend @ big_b @ blend, rel=1e-9, abs=1e-12
+            )
+
+    def test_a_restriction_that_fixes_one_factor_is_the_analysis_of_the_other_two(self) -> None:
+        """C held at 0.5: the same eigenvalues and stationary point as the model with C = 0.5 put in, and W has no C."""
+        terms = {"Intercept": 50.0, "A": 2.0, "B": -1.0, "C": 1.0, "A_B": 1.0, "A_C": 0.5, "B_C": -1.0}
+        squares = {"I(A ** 2)": -3.0, "I(B ** 2)": -2.0, "I(C ** 2)": -1.0}
+        held = self._restricted(_three_factor(**terms, **squares), ["C == 0.5"])
+        put_in = optimize_responses(
+            [
+                {
+                    "response_name": "y",
+                    "factor_names": ["A", "B"],
+                    "coefficients": [
+                        {"term": "Intercept", "coefficient": 50.0 + 0.5 - 0.25},
+                        {"term": "A", "coefficient": 2.0 + 0.25},
+                        {"term": "B", "coefficient": -1.0 - 0.5},
+                        {"term": "I(A ** 2)", "coefficient": -3.0},
+                        {"term": "I(B ** 2)", "coefficient": -2.0},
+                        {"term": "A:B", "coefficient": 1.0},
+                    ],
+                }
+            ],
+            method="canonical_analysis",
+        )
+        assert held["canonical_analysis"]["eigenvalues"] == pytest.approx(put_in["canonical_analysis"]["eigenvalues"])
+        point = held["stationary_point"]["stationary_point_coded"]
+        assert point == pytest.approx({**put_in["stationary_point"]["stationary_point_coded"], "C": 0.5})
+        assert held["stationary_point"]["predicted_response"] == pytest.approx(
+            put_in["stationary_point"]["predicted_response"]
+        )
+        for axis in held["canonical_analysis"]["canonical_axes"]:
+            assert axis["coefficients"]["C"] == pytest.approx(0.0, abs=1e-12)
+            assert axis["zero_crossings"]["C"] is None  # the axis runs in C = 0.5, parallel to C = 0
+        assert held["canonical_analysis"]["restricted_form"]["origin"] == pytest.approx({"A": 0, "B": 0, "C": 0.5})
+
+    def test_one_restriction_on_two_factors_leaves_one_axis(self) -> None:
+        """A + B = 1 in a two-factor model: one eigenvalue, the curvature along (1, -1) / sqrt(2)."""
+        fitted = {"response_name": "y", "factor_names": FACTOR_NAMES_2F, "coefficients": _quadratic_2f_coeffs()}
+        out = self._restricted(fitted, ["A + B == 1"])
+        found = out["canonical_analysis"]
+        direction = np.array([1.0, -1.0]) / np.sqrt(2)
+        _, _, big_b = _extract_b_and_B(_quadratic_2f_coeffs(), FACTOR_NAMES_2F)
+        assert found["eigenvalues"] == pytest.approx([direction @ big_b @ direction])
+        assert np.abs(found["eigenvectors"]) == pytest.approx(np.ones((1, 1)))
+        (axis,) = found["canonical_axes"]
+        assert np.abs(list(axis["coefficients"].values())) == pytest.approx(np.abs(direction))
+        point = out["stationary_point"]["stationary_point_coded"]
+        assert point["A"] + point["B"] == pytest.approx(1.0)
+        assert found["restricted_form"]["origin"] == pytest.approx({"A": 0.5, "B": 0.5})
+
+    def test_a_flat_direction_on_the_restrictions_is_a_ridge(self) -> None:
+        """On A + B + C = 0 the curvature (A - B)^2 / 2 leaves (1, 1, -2) flat: a stationary ridge, or a rising one."""
+        squares = {"I(A ** 2)": 0.5, "I(B ** 2)": 0.5, "A_B": -1.0}
+        still = self._restricted(_three_factor(Intercept=1.0, A=1.0, B=-1.0, C=0.0, **squares), ["A + B + C == 0"])
+        found = still["canonical_analysis"]
+        assert found["classification"] == "stationary_ridge"
+        assert found["ridge_of"] == "minima"
+        assert found["eigenvalues"] == pytest.approx([1.0, 0.0], abs=1e-12)
+        assert still["stationary_point"]["classification"] == "stationary_ridge"
+        assert sum(still["stationary_point"]["stationary_point_coded"].values()) == pytest.approx(0.0, abs=1e-12)
+
+        rising = self._restricted(_three_factor(Intercept=1.0, A=1.0, B=0.0, C=-1.0, **squares), ["A + B + C == 0"])
+        assert rising["canonical_analysis"]["classification"] == "rising_ridge"
+        assert "canonical_axes" not in rising["canonical_analysis"]
+        assert rising["canonical_analysis"]["restricted_form"]["stationary_point"] is None
+        assert "No stationary point" in rising["stationary_point"]["error"]
+        assert "'ridge_analysis' with the same restrictions" in rising["stationary_point"]["error"]  # not steepest
+
+    def test_no_curvature_in_the_directions_left_is_reported(self) -> None:
+        """A B has no curvature once A is held: there is nothing to reduce."""
+        out = self._restricted(_three_factor(Intercept=1.0, A=1.0, B=1.0, C=1.0, A_B=1.0), ["A == 0.5", "C == 0"])
+        assert "no curvature in the directions the restrictions leave" in out["canonical_analysis"]["error"]
+        assert "no curvature in the directions the restrictions leave" in out["stationary_point"]["error"]
+
+    @pytest.mark.parametrize(
+        ("restrictions", "match"),
+        [
+            (["x1 == 0.2", "x2 == 0.3", "x3 == 0.5"], "fix every factor"),
+            (["x1 + x2 + x3 == 1", "x1 + x2 + x3 == 0.9"], "cannot all hold at once"),
+            (["x1 + x2 + x3 <= 1"], "must be one equality"),
+            (["x3 == 0.2"], "the restrictions do not hold the components' total"),
+            (["x1 + x2 == 0.6"], "the restrictions do not hold the components' total"),
+            (["x1 + x2 + x3 == 0"], "at 0, but the components of a blend take a positive total"),
+            (["x1 + x2 + x3 == -1"], "at -1, but the components of a blend take a positive total"),
+        ],
+    )
+    @pytest.mark.parametrize("method", ["canonical_analysis", "ridge_analysis"])
+    def test_bad_restrictions_are_refused(self, restrictions: list[str], match: str, method: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            optimize_responses([_bures()], method=method, restrictions=restrictions)
+
+    def test_the_mixture_region_still_decides_inside_under_restrictions(self) -> None:
+        """x1 at most 0.3: the stationary blend (0.484, 0.016, 0.499) is outside, with or without the restriction."""
+        bounds = {"x1": (0.0, 0.3), "x2": (0.0, 1.0), "x3": (0.0, 1.0)}
+        region = DesignRegion([Factor(name=n, type="mixture", low=lo, high=hi) for n, (lo, hi) in bounds.items()])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the region is used, so no warning that it is ignored
+            free = optimize_responses([_bures()], method="canonical_analysis", region=region)
+            held = self._restricted(_bures(), ["x1 + x2 + x3 == 1"], region=region)
+        assert free["stationary_point"]["inside_design_space"] is False
+        assert held["stationary_point"]["inside_design_space"] is False
+        assert held["stationary_point"]["stationary_point_coded"] == pytest.approx(
+            free["stationary_point"]["stationary_point_coded"]
+        )
+        assert held["canonical_analysis"]["eigenvalues"] == pytest.approx([-0.2550, -0.0632], abs=5e-5)
+        with pytest.raises(ValueError, match=r"at 0\.9, but a mixture region's proportions sum to 1"):
+            self._restricted(_bures(), ["x1 + x2 + x3 == 0.9"], region=region)
+
+    def test_a_factor_no_term_uses_is_taken_when_no_direction_left_moves_it_alone(self) -> None:
+        """C fixed, or tied to A, leaves no flat direction along C alone; left free, it is refused."""
+        model = _three_factor(Intercept=1.0, A=1.0, B=-1.0, A_B=0.5, **{"I(A ** 2)": -2.0, "I(B ** 2)": -1.0})
+        fixed = self._restricted(model, ["C == 0.5"])
+        assert fixed["canonical_analysis"]["classification"] == "maximum"
+        assert fixed["stationary_point"]["stationary_point_coded"]["C"] == pytest.approx(0.5)
+        tied = self._restricted(model, ["A + C == 1"])
+        assert tied["canonical_analysis"]["classification"] == "maximum"
+        for restrictions in (None, ["A + B == 0"]):
+            with pytest.raises(ValueError, match=r"No term of the model uses \['C'\]"):
+                optimize_responses([model], method="canonical_analysis", restrictions=restrictions)
+
+    def test_a_blend_without_restrictions_is_told_to_give_them(self) -> None:
+        found = optimize_responses([_bures()], method="canonical_analysis")["canonical_analysis"]
+        assert "Give restrictions that hold the components' total" in found["error"]
+
+    def test_the_tool_takes_restrictions_and_caps_them(self) -> None:
+        from process_improve.experiments._tools.optimize_responses import (
+            OptimizeResponsesInput,
+            optimize_responses_tool,
+        )
+
+        asked = {"fitted_models": [_bures()], "method": "canonical_analysis", "restrictions": ["x1 + x2 + x3 == 1"]}
+        found = optimize_responses_tool(OptimizeResponsesInput.model_validate(asked))
+        assert found["canonical_analysis"]["eigenvalues"] == pytest.approx([-0.2550, -0.0632], abs=5e-5)
+        refused = optimize_responses_tool(OptimizeResponsesInput.model_validate({**asked, "restrictions": ["x3 == 1"]}))
+        assert "the restrictions do not hold the components' total" in refused["error"]
+        for bad in (["x1 + x2 + x3 == 1"] * 51, ["x1 == " + "1" * 600], []):
+            with pytest.raises(ValueError, match="restrictions"):
+                OptimizeResponsesInput.model_validate({**asked, "restrictions": bad})
 
 
 class TestFeasibleRegion:

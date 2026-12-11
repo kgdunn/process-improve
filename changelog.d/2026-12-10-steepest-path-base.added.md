@@ -1,0 +1,1 @@
+- `optimize_responses(method="steepest_ascent")` and `"steepest_descent"`, and the `optimize_responses` tool, take a `base`: the coded point the path starts from, by factor name, in place of the design center. A path whose center breaks one of the region's limits can start inside them, or go on from a step of an earlier path, without going to `steepest_path` (#798).
