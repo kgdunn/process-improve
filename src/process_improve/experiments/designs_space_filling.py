@@ -153,7 +153,7 @@ def _maximin_lhs(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     sq = ((design[:, None, :] - design[None, :, :]) ** 2).sum(axis=2)
     np.fill_diagonal(sq, np.inf)
     terms = sq**-half_p  # each pair's fraction of phi_p ** p; zero on the diagonal
-    total = terms.sum()  # kept up to date: summing the n-by-n terms at every attempt made the search O(n^3)
+    total = anchor = terms.sum()  # kept up to date: summing the n-by-n terms at every attempt made the search O(n^3)
     others = np.ones(n, dtype=bool)
     failures = 0
     for _ in range(_MAX_SWAPS_PER_CELL * n * k):
@@ -172,6 +172,8 @@ def _maximin_lhs(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
             terms[i, others], terms[j, others] = new_i**-half_p, new_j**-half_p
             terms[others, i], terms[others, j] = terms[i, others], terms[j, others]
             total += 2 * delta  # each pair is in terms twice
+            if total < anchor / 2:  # the updates' error is relative to the total they began from: sum again
+                total = anchor = terms.sum()
             failures = 0
         else:
             failures += 1
