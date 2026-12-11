@@ -544,6 +544,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: generate_design(_coded("ABCD"), "ccd", n_blocks=5),
         r"confounds .+ with blocks",
     ),
+    "Design: blocks that leave a Doehlert design short of the quadratic model": (
+        lambda: generate_design(_coded("AB"), "doehlert", n_center_points=1, n_blocks=3, random_state=0),
+        r"cannot fit the quadratic model it is built for in 3 blocks",
+    ),
     "Design: a budget that falls between two fractions": (
         lambda: generate_design(_coded("ABCDE"), "fractional_factorial", budget=12, n_center_points=0),
         r"run\(s\) for the fraction",
