@@ -1019,9 +1019,10 @@ Also:
   the app works.
   - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
     the line says Python is ready, and goes with it, about six seconds later: the page then
-    moves up by the fact's height. A start that fails shows its error in the fact's place. A
-    stage that a fact names is a link, as in any sentence. A screen reader says the line each
-    time it changes, and does not say the fact again with it. The browser keeps which fact is next, and no more.
+    moves up by the fact's height. A line that stays, such as an error, takes the fact's place.
+    A stage that a fact names is a link, as in any sentence. A screen reader says the line each
+    time it changes, and does not say the fact again with it. The browser keeps which fact is
+    next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's

@@ -579,7 +579,6 @@ function pythonFailed(reason) {
   if (pythonFailure) return;
   pythonFailure = reason;
   if (!pythonErrors.at(-1)?.endsWith(reason)) pythonErrors = keepError(pythonErrors, reason); // a reply may have said it
-  endFact(); // the room is the error's
   setStatus(reason, "error");
   $("#run-example").disabled = true;
   python.fail(reason);
@@ -611,6 +610,7 @@ function setStatus(text, state = "ok") {
   const box = $("#status");
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
+  if (state === "error" || state === "todo") endFact(); // a line that stays has the fact's room
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;

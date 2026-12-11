@@ -286,3 +286,14 @@ def test_python_that_cannot_start_has_the_room_for_its_error(context, site):
     page.evaluate("window.__pi.release('api_catalogue')")
     page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
     assert not page.evaluate(FACT)["shown"], "the fact gives way to what went wrong"
+
+
+def test_a_line_that_stays_takes_the_place_of_the_fact(context, site):
+    """Python is ready and the fact still shows: a line that asks something of the reader has its room at once."""
+    page = starting(context, site)
+    page.evaluate("window.__pi.release('api_catalogue')")
+    page.wait_for_function("document.querySelector('#status .status__text').textContent.startsWith('Ready')")
+    assert page.evaluate(FACT)["shown"]
+    page.evaluate("window.__pi.note('Type a result first.', 'todo')")
+    after = page.evaluate(FACT)
+    assert (after["shown"], after["line"]) == (False, "Type a result first.")
