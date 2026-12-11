@@ -133,3 +133,10 @@ def test_the_resolution_is_the_shortest_word_the_listing_finds():
         assert _resolution(n_base + p, generators) == listed
         counted += p > n_base
     assert counted > 200
+
+
+@pytest.mark.slow
+def test_fifty_factors_in_thirty_two_blocks_are_built_in_seconds():
+    """The block exchange scored each swap afresh, which took 21 s here (#1593)."""
+    design = fraction([f"X{i}" for i in range(50)], budget=128, n_blocks=32)
+    assert design.design.groupby("Block").size().tolist() == [4] * 32

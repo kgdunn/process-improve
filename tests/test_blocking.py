@@ -279,3 +279,59 @@ def test_blocking_center_points_of_box_and_drapers_exercise_15_8_and_a_rotatable
     assert blocking_center_points(8**0.25, 8, 0, 3) < 0
     with pytest.raises(ValueError, match="alpha must be positive"):
         blocking_center_points(0.0, 8, 4, 3)
+
+
+def _climbed_afresh(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> np.ndarray:
+    """Climb as the exchange was first written: score every swap afresh and keep the first that gains."""
+    value = _blocking._within_block_information(x, labels, n_blocks)
+    for _ in range(_blocking._EXCHANGE_PASSES):
+        improved = False
+        for i, j in itertools.combinations(range(len(labels)), 2):
+            if labels[i] == labels[j]:
+                continue
+            labels[i], labels[j] = labels[j], labels[i]
+            trial = _blocking._within_block_information(x, labels, n_blocks)
+            if trial > value + _blocking._EXCHANGE_GAIN:
+                value, improved = trial, True
+            else:
+                labels[i], labels[j] = labels[j], labels[i]
+        if not improved:
+            break
+    return labels
+
+
+def test_a_swap_s_gain_is_the_change_in_the_within_block_information() -> None:
+    """Scored from one inverse, each swap's gain is the change in ``log det(Xc'Xc)`` scored afresh (#1593)."""
+    rng = np.random.default_rng(3)
+    x = _blocking._model_columns(rng.choice([-1.0, 0.0, 1.0], size=(13, 3)), "quadratic")
+    labels = np.arange(13) % 3  # blocks of 5, 4 and 4 runs
+    value = _blocking._within_block_information(x, labels, 3)
+    for run in range(13):
+        others = np.flatnonzero(labels != labels[run])
+        afresh = []
+        for other in others:
+            swapped = labels.copy()
+            swapped[[run, other]] = swapped[[other, run]]
+            afresh.append(_blocking._within_block_information(x, swapped, 3) - value)
+        gains, afresh = _blocking._swap_gains(x, labels, 3, run, others), np.array(afresh)
+        # a swap that leaves a column inestimable scores -inf, or rounding error afresh: neither is kept
+        assert np.array_equal(gains > _blocking._EXCHANGE_GAIN, afresh > _blocking._EXCHANGE_GAIN)
+        kept = afresh > -10
+        assert (~kept).sum() < len(kept)
+        np.testing.assert_allclose(gains[kept], afresh[kept], atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("design", "n_blocks"),
+    [
+        (np.array(list(itertools.product((-1.0, 1.0), repeat=5))), 4),
+        (np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=3))), 3),
+        (np.random.default_rng(5).uniform(-1, 1, size=(30, 4)), 5),
+    ],
+)
+def test_the_climb_keeps_the_swaps_that_scoring_each_afresh_keeps(design, n_blocks) -> None:
+    """The swaps scored together reach the blocks that scoring each swap afresh reaches, swap for swap (#1593)."""
+    x = _blocking._model_columns(design, "interactions")
+    start = np.random.default_rng(0).permutation(np.arange(len(x)) % n_blocks)
+    climbed, _ = _blocking._climb(x, start.copy(), n_blocks)
+    np.testing.assert_array_equal(climbed, _climbed_afresh(x, start.copy(), n_blocks))

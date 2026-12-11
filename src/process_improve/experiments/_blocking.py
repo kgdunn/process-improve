@@ -675,11 +675,9 @@ def _model_columns(design: np.ndarray, model: str) -> np.ndarray:
 
 def _centred_within_blocks(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> np.ndarray:
     """Return ``x`` with each column centered within each block: what is left once each block has its own mean."""
-    centred = x.copy()
-    for block in range(n_blocks):
-        rows = labels == block
-        centred[rows] -= centred[rows].mean(axis=0)
-    return centred
+    member = labels[:, None] == np.arange(n_blocks)
+    means = (member.T @ x) / np.maximum(member.sum(axis=0), 1)[:, None]  # an empty block has no mean to take
+    return x - means[labels]
 
 
 def _within_block_information(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> float:
@@ -694,20 +692,74 @@ def _estimable(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> bool:
     return int(np.linalg.matrix_rank(_centred_within_blocks(x, labels, n_blocks))) == x.shape[1]
 
 
+def _swap_gains(x: np.ndarray, labels: np.ndarray, n_blocks: int, run: int, others: np.ndarray) -> np.ndarray:
+    """Return the change in ``log det(Xc'Xc)`` from swapping the blocks of ``run`` and of each of ``others``.
+
+    A swap of runs i and j in blocks a and b changes two block sums only, ``S_a`` by
+    ``d = x_j - x_i`` and ``S_b`` by ``-d``, so ``Xc'Xc = X'X - sum_c S_c S_c' / n_c`` changes
+    by ``U W U'`` with ``U = [S_a, S_b, d]``. By Sylvester's identity its determinant changes by
+    the factor ``det(I + W U' C^-1 U)``, a 3 x 3 determinant: one inverse scores every swap.
+    The runs of ``others`` are in other blocks than ``run``, and ``Xc'Xc`` is nonsingular.
+    """
+    member = labels[:, None] == np.arange(n_blocks)
+    sizes = member.sum(axis=0)
+    sums = member.T @ x
+    centred = x - (sums / sizes[:, None])[labels]
+    c_inv = np.linalg.inv(centred.T @ centred)
+    across = sums @ c_inv @ sums.T  # S_c' C^-1 S_e for every pair of blocks
+    to_sums = x @ (c_inv @ sums.T)  # x_j' C^-1 S_c for every run and block
+    xq = x @ c_inv
+    a, b = labels[run], labels[others]
+    k = np.empty((len(others), 3, 3))
+    k[:, 0, 0], k[:, 1, 1], k[:, 0, 1] = across[a, a], across[b, b], across[a, b]
+    k[:, 0, 2] = to_sums[others, a] - to_sums[run, a]
+    k[:, 1, 2] = to_sums[others, b] - to_sums[run, b]
+    q_others = np.einsum("ij,ij->i", xq[others], x[others])
+    k[:, 2, 2] = q_others - 2 * xq[others] @ x[run] + xq[run] @ x[run]
+    k[:, 1, 0], k[:, 2, 0], k[:, 2, 1] = k[:, 0, 1], k[:, 0, 2], k[:, 1, 2]
+    w = np.zeros((len(others), 3, 3))
+    w[:, 0, 2] = w[:, 2, 0] = -1.0 / sizes[a]
+    w[:, 1, 2] = w[:, 2, 1] = 1.0 / sizes[b]
+    w[:, 2, 2] = -1.0 / sizes[a] - 1.0 / sizes[b]
+    factor = np.linalg.det(np.eye(3) + w @ k)
+    gains = np.full(len(others), -np.inf)
+    gains[factor > 0] = np.log(factor[factor > 0])
+    return gains
+
+
+def _first_gain(x: np.ndarray, labels: np.ndarray, n_blocks: int, run: int, start: int, value: float) -> int | None:
+    """Return the first run from ``start`` on whose swap with ``run`` raises the within-block information, or None.
+
+    The swaps are scored together (:func:`_swap_gains`), and the one kept is scored afresh, so a
+    gain lost to rounding in the inverse never lowers the information. Before the information is
+    nonsingular there is no inverse, and each swap is scored afresh.
+    """
+    others = np.arange(start, len(labels))
+    others = others[labels[others] != labels[run]]
+    if np.isfinite(value):
+        others = others[_swap_gains(x, labels, n_blocks, run, others) > _EXCHANGE_GAIN]
+    for other in others:
+        labels[run], labels[other] = labels[other], labels[run]
+        gained = _within_block_information(x, labels, n_blocks) > value + _EXCHANGE_GAIN
+        labels[run], labels[other] = labels[other], labels[run]
+        if gained:
+            return int(other)
+    return None
+
+
 def _climb(x: np.ndarray, labels: np.ndarray, n_blocks: int) -> tuple[np.ndarray, float]:
-    """Swap the blocks of two runs while that raises the within-block information; return the labels and its value."""
+    """Swap the blocks of two runs while that raises the within-block information; return the labels and its value.
+
+    The pairs of runs are taken in order, and a swap is kept as soon as it gains (:func:`_first_gain`).
+    """
     value = _within_block_information(x, labels, n_blocks)
     for _ in range(_EXCHANGE_PASSES):
         improved = False
-        for i, j in itertools.combinations(range(len(labels)), 2):
-            if labels[i] == labels[j]:
-                continue
-            labels[i], labels[j] = labels[j], labels[i]
-            trial = _within_block_information(x, labels, n_blocks)
-            if trial > value + _EXCHANGE_GAIN:
-                value, improved = trial, True
-            else:
-                labels[i], labels[j] = labels[j], labels[i]
+        for run in range(len(labels) - 1):
+            start = run + 1
+            while (other := _first_gain(x, labels, n_blocks, run, start, value)) is not None:
+                labels[run], labels[other] = labels[other], labels[run]
+                value, improved, start = _within_block_information(x, labels, n_blocks), True, other + 1
         if not improved:
             break
     return labels, value
