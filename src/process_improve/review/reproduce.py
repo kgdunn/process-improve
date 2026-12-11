@@ -8,7 +8,7 @@ Usage
 ::
 
     python -m process_improve.review code review.json trace.jsonl > reproduce_review.py
-    python reproduce_review.py
+    uv run reproduce_review.py      # or: python reproduce_review.py, with process-improve installed
 
 What goes into the script
 -------------------------
@@ -21,16 +21,28 @@ from __future__ import annotations
 
 import json
 import re
-from importlib.metadata import version
+from importlib.metadata import metadata, version
 from pathlib import Path
 from pprint import pformat
 from typing import Any
 
 from process_improve.review.schema import places, within
 
-HEAD = '''"""Reproduce a review of a designed experiment.
+# The first four lines are the script's own list of what it needs (PEP 723), which ``uv run`` reads: it makes an
+# environment with that release of the package and runs the script in it, and installs nothing anywhere else.
+HEAD = '''# /// script
+# requires-python = "{python}"
+# dependencies = ["process-improve=={version}"]
+# ///
+"""Reproduce a review of a designed experiment.
 
 Every number the review gives as computed comes from one of the calls below.
+
+With uv, one command gets what the script needs and runs it:
+
+    uv run reproduce_review.py
+
+Without uv:
 
     pip install "process-improve=={version}"
     python reproduce_review.py
@@ -80,7 +92,8 @@ def script(review: dict[str, Any], calls: list[dict[str, Any]]) -> str:
     """Return the script: the data once, each call, then a check of each computed number."""
     # A call that crashed gave no number, and would stop the script where it stopped the review.
     calls = [c for c in calls if CALL_ID.fullmatch(str(c["id"])) and c.get("outcome") != "crashed"]
-    out = [HEAD.format(title=repr(str(review["title"])), version=version("process-improve"))]
+    python = metadata("process-improve")["Requires-Python"]
+    out = [HEAD.format(title=repr(str(review["title"])), version=version("process-improve"), python=python)]
     names: dict[str, str] = {}  # a table used by several calls is written once
     for call in calls:
         args = dict(call["input"])
