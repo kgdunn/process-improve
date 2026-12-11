@@ -2496,7 +2496,7 @@ def _library_call(check: dict, experiment: dict | None = None) -> tuple[Any, str
     args = check.get("args", [])
     if check.get("design_from_runs"):  # a function of a design, given the entry's runs
         settings, responses = _coded_runs(experiment or {}, check.get("runs"))
-        shared = sorted(set(settings) & set(responses)) if check.get("with_responses") else []
+        shared = sorted(set(map(str, settings)) & set(map(str, responses))) if check.get("with_responses") else []
         if shared:  # a covariate that is analysed as a response too: one table cannot hold it coded and as measured
             name = (experiment or {}).get("name", "The experiment")
             raise ValueError(
