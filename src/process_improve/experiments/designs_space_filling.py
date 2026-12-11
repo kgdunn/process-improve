@@ -730,8 +730,10 @@ def _entropy_and_gradient(
 def _add_outer(matrix: np.ndarray, left: np.ndarray, right: np.ndarray) -> np.ndarray:
     """Return ``matrix + outer(left, right)``, worked in ``matrix``'s own memory by BLAS's rank-one update.
 
-    ``matrix += np.outer(left, right)`` first writes the outer product to a temporary the size of
-    ``matrix``: 200 MB at 500 runs, and five times the time of the update.
+    ``matrix`` is overwritten when it is a C-ordered array of floats, as the weights are; any other is
+    copied first. ``matrix += np.outer(left, right)`` first writes the outer product to a temporary the
+    size of ``matrix``: 200 MB at 500 runs, and five times the time of the update. BLAS may round the
+    last bit of a sum otherwise than numpy does.
     """
     return dger(1.0, right, left, a=matrix.T, overwrite_a=True).T
 
@@ -1169,16 +1171,20 @@ def _swap_lowers_maxpro(design: np.ndarray, column: int, pair: np.ndarray) -> bo
     """Return whether swapping the two runs ``pair``'s values of ``column`` lowers the MaxPro sum of ``design``.
 
     The pair's own term and the terms between other runs do not change, so the terms of the two runs with the
-    others decide it, scaled by the largest of them so that none overflows.
+    others decide it, scaled by the largest of them so that none overflows. Each run's terms are summed first:
+    in one factor a swap only reorders the runs, and the two sums are then the same numbers added in another
+    order, which rounding must not take as a gain.
     """
     others = np.ones(len(design), dtype=bool)
     others[pair] = False
+    if not others.any():  # two runs: a swap changes only the sign of their difference
+        return False
     runs = design[pair]
     swapped = runs.copy()
     swapped[:, column] = runs[::-1, column]
     terms = _log_pair_terms(np.stack([runs, swapped])[:, :, None, :] - design[others], None)
-    before, after = np.exp(terms - terms.max()).sum(axis=(1, 2))
-    return bool(after < before)
+    (first, second), (first_swapped, second_swapped) = np.exp(terms - terms.max()).sum(axis=2)
+    return bool(first_swapped + second_swapped < first + second)
 
 
 def _log_maxpro_and_gradient(
@@ -1201,7 +1207,7 @@ def _log_maxpro_and_gradient(
     # Each run's sum, in np.add.at's order over both ends of the pairs so that it is the same to the last bit; bincount
     # does it in half the time (np.add.at took 40% of a search at 500 runs).
     ends, signed = np.concatenate([i, j]), np.concatenate([pair_grad, -pair_grad])
-    grad = np.stack([np.bincount(ends, column, len(x)) for column in signed.T], axis=1)
+    grad = np.stack([np.bincount(ends, column, len(x)) for column in signed.T], axis=1).astype(float)  # int if no pair
     return float(total), grad[n_fixed:].ravel()
 
 
@@ -1210,8 +1216,8 @@ def _maxpro_box(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     starts = [qmc.LatinHypercube(d=k, rng=rng).random(n) for _ in range(_LHS_STARTS)]
     design = min(starts, key=maxpro_criterion)
     # A swap changes only the pairs of the two runs with the others, so comparing those decides it: the sum over every
-    # pair at each swap made the search cubic in the runs (over 2 minutes at 500 runs). Two runs have no others.
-    for _ in range(50 * n * k if n > 2 else 0):
+    # pair at each swap made the search cubic in the runs (over 2 minutes at 500 runs).
+    for _ in range(50 * n * k):
         column, pair = int(rng.integers(k)), rng.choice(n, 2, replace=False)
         if _swap_lowers_maxpro(design, column, pair):
             design[pair, column] = design[pair[::-1], column]
