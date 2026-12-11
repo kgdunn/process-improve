@@ -172,8 +172,17 @@ def on_show(page: Any) -> list[str]:  # noqa: ANN401
     page.click("#say")
     page.wait_for_function("document.querySelector('#feedback-sent').textContent.includes('Tab on show')")
     listed = page.locator("#feedback-sent li").all_text_contents()
-    page.click("#feedback-dialog .sheet__head [data-close]")
+    close_feedback(page)
     return listed
+
+
+def close_feedback(page: Any) -> None:  # noqa: ANN401
+    """Close Feedback with its close button, once its screenshot is in: the dialog grows then, and moves the button."""
+    page.wait_for_function(
+        "!document.querySelector('#feedback-dialog [data-note=\"shot\"]').textContent.startsWith('Taking')"
+    )
+    page.click("#feedback-dialog .sheet__head [data-close]")
+    page.wait_for_function("!document.querySelector('#feedback-dialog').open")
 
 
 def ink(page: Any, token: str) -> str:  # noqa: ANN401
@@ -411,7 +420,7 @@ def test_feedback_is_in_the_top_line_and_the_review_ends_with_a_section_that_ope
     assert page.evaluate(topic) == "general"
     assert page.text_content("#feedback-dialog [data-note='shows']").endswith("including your report and its review.")
     assert not page.is_visible("#feedback-study"), "the page has no study to send"
-    page.click("#feedback-dialog .sheet__head [data-close]")
+    close_feedback(page)
 
     assert not page.is_visible("#say"), "no review is on show yet"
     shown(page)

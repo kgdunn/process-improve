@@ -12,8 +12,8 @@ from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _regis
 from process_improve.experiments._tools.nonlinear_design import PriorInput
 from process_improve.tool_spec import clean, tool_spec
 
-#: The most stresses a plan takes, as many as the plan itself does. Of 40 random plans of four stresses made four at
-#: a time on four cores, the slowest took 1.3 s; of 100 more, 2.8 s.
+#: The most stresses a plan takes, as many as the plan itself does. Of 177 random plans of four stresses, the slowest
+#: took 2.6 s of one core, and the mean 0.9 s (#1554).
 MAX_TOOL_STRESSES = 4
 
 #: The most stresses a plan is chosen for when a planning value is a prior, which stands as 256 sets of planning

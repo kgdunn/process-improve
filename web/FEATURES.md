@@ -992,7 +992,8 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own.
+    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
+    line while Python starts, which has something to read under it (below).
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -1012,6 +1013,19 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **Something to read while Python starts.** Under the line that says how far the start has
+  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
+  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
+  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
+  the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
+    the line says Python is ready, and goes with it, about six seconds later: the page then
+    moves up by the fact's height. The first line after that one takes the fact's place sooner,
+    as does a line that stays, such as an error: an analysis that begins at once draws its
+    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
+    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+    screen reader says the line each time it changes, and does not say the fact again with it.
+    The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's
@@ -1254,7 +1268,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 24 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1282,7 +1296,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 24 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
