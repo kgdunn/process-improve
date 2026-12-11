@@ -1012,6 +1012,16 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **Something to read while Python starts.** Under the line that says how far the start has
+  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
+  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
+  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
+  the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
+    the line says Python is ready, and goes with it, about six seconds later: the page then
+    moves up by the fact's height. A start that fails shows its error in the fact's place. A
+    stage that a fact names is a link, as in any sentence. A screen reader says the line each
+    time it changes, and does not say the fact again with it. The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's
