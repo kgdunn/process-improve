@@ -3206,6 +3206,47 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in found.items() if value is not None}
 
 
+def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+    """Return a scored goal with the limits and the target it leaves out.
+
+    A limit left out is taken from the responses the model was fitted to (its ``response_range``): the
+    least and the greatest of them, so that the worst result is at one limit and the best at the other.
+    With a target, the range is centered on the target and reaches the result farthest from it, so every
+    result is inside it. A target left out is the midpoint of the limits.
+    """
+    kind = goal.get("goal")
+    no_target = kind == "target" and goal.get("target") is None
+    missing = [key for key in ("low", "high") if goal.get(key) is None]
+    if kind not in SCORED_GOALS or not (missing or no_target):
+        return goal
+    filled = dict(goal)
+    if missing:
+        where = f" for response {goal['response']!r}" if goal.get("response") is not None else ""
+        observed = model.get("response_range") or (model.get("model_summary") or {}).get("response_range")
+        if observed is None:
+            msg = (
+                f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and its model "
+                "holds no 'response_range' to take a limit from (the result of analyze_experiment holds one): "
+                "give the goal both 'low' and 'high'."
+            )
+            raise ValueError(msg)
+        least, most = float(observed["low"]), float(observed["high"])
+        if not least < most:
+            msg = (
+                f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}, and the responses "
+                f"its model was fitted to are all {least:g}, which is no range: give the goal both 'low' and 'high'."
+            )
+            raise ValueError(msg)
+        if kind == "target" and not no_target:
+            target = float(goal["target"])
+            half = max(target - least, most - target)
+            least, most = target - half, target + half
+        filled |= {key: {"low": least, "high": most}[key] for key in missing}
+    if no_target:
+        filled["target"] = (float(filled["low"]) + float(filled["high"])) / 2.0
+    return filled
+
+
 def _desirability_result(  # noqa: PLR0913
     *,
     fitted_models: list[dict[str, Any]],
@@ -3233,6 +3274,7 @@ def _desirability_result(  # noqa: PLR0913
         can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
+    aligned_goals = [_with_default_limits(g, m) for g, m in zip(aligned_goals, fitted_models, strict=True)]
     for goal in aligned_goals:
         check_goal(goal)
     importances = response_importance
@@ -3338,10 +3380,20 @@ def optimize_responses(  # noqa: PLR0913
           desirability is 1 there, and it is left out of the composite. At
           least one goal must be of another kind. ``"pareto_front"`` takes
           the other three only.
-        - ``"target"`` (float, optional) - target value (required when
-          ``goal="target"``).
+        - ``"target"`` (float, optional) - target value, for
+          ``goal="target"``. Left out, it is the midpoint of ``low`` and
+          ``high``.
         - ``"low"`` (float) - lower acceptable bound.
-        - ``"high"`` (float) - upper acceptable bound.
+        - ``"high"`` (float) - upper acceptable bound. For the
+          ``"desirability"`` method, a goal to maximize, minimize or reach a
+          target may leave ``low`` or ``high`` out when its model holds the
+          range of its responses (``model_summary["response_range"]``, as the
+          result of ``analyze_experiment`` does): the limit is then the least
+          or the greatest response observed, so the worst result is at one
+          limit and the best at the other. With a ``target`` given, the range
+          is centered on the target and reaches the result farthest from it.
+          The limits used are in the result's ``responses``. An
+          ``"in_range"`` goal needs both.
         - ``"weight"`` (float, default 1) - the exponent shaping *this*
           response's desirability ramp between ``low`` and ``high``. Above 1
           concentrates desirability near the good end; below 1 flattens it.
