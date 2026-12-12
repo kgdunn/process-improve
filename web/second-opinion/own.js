@@ -243,7 +243,6 @@ export const unanswered = (reason) => ({
   seconds: 0,
   refused_parts: 0,
   passed: false,
-  record: null, // the relay from before 12 December 2026 refuses a result without it
 });
 
 /** The parts of a design that a study keeps, and the longest title it takes (checkCampaign in ../campaign.js). */

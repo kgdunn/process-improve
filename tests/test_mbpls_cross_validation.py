@@ -396,3 +396,12 @@ def test_only_the_fits_specification_warnings_are_silenced() -> None:
     blocks["wide"].iloc[4, 0] = 1e155  # its square overflows
     with pytest.warns(RuntimeWarning, match="overflow"):
         MBPLS.select_n_components(blocks, y, max_components=1, cv=3, n_repeats=1, random_state=0)
+
+
+def test_a_numpy_integer_cv_is_a_number_of_shuffled_folds() -> None:
+    """``np.int64(5)`` gives the folds ``5`` gives; scikit-learn would read it as five unshuffled folds (#1149)."""
+    blocks, y = _two_block_data()
+    settings = {"max_components": 2, "n_repeats": 1, "random_state": 0}
+    numpy = MBPLS.select_n_components(blocks, y, cv=np.int64(5), **settings)
+    plain = MBPLS.select_n_components(blocks, y, cv=5, **settings)
+    np.testing.assert_array_equal(np.asarray(numpy.per_fold_rmsecv), np.asarray(plain.per_fold_rmsecv))

@@ -39,6 +39,8 @@ import statsmodels.api as sm
 from patsy import build_design_matrices, dmatrices
 from scipy import optimize, stats
 
+from .prediction import refuse_lost_points
+
 #: The families offered, each with its canonical link (the default).
 FAMILIES: dict[str, tuple[type, str]] = {
     "binomial": (sm.families.Binomial, "logit"),
@@ -275,7 +277,9 @@ def run_glm(
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
     if new_points is not None:
-        result["predictions"] = means(np.asarray(build_design_matrices([exog.design_info], new_points)[0], dtype=float))
+        rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
+        refuse_lost_points(rows.index, new_points)
+        result["predictions"] = means(rows.to_numpy(dtype=float))
     return result
 
 
