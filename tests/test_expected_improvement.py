@@ -107,7 +107,7 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
     monkeypatch.setattr(region, "sample_frame", lambda n, rng: drawn)  # noqa: ARG005 - the region's own signature
     monkeypatch.setattr(region, "feasible", lambda coded: np.zeros(len(coded), dtype=bool))
     score = ei._Score(fit, ei._Limits({}, {}), float(runs["y"].min()), ei._Aim("minimize"))
-    setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1))
+    setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1), None)
     gains = score(ei._actual(drawn, FACTORS))
     assert gain == pytest.approx(gains.max())
     best = drawn.iloc[[int(np.argmax(gains))]].reset_index(drop=True)
@@ -378,6 +378,61 @@ def test_a_blend_is_proposed_as_proportions_that_sum_to_one():
     assert proposed.sum(axis=1) == pytest.approx([1.0, 1.0], abs=1e-12)
     assert (proposed >= 0).all()
     assert proposed[0] == pytest.approx(best, abs=0.02)
+
+
+_BATCH = [
+    Factor(name="A", type="categorical", levels=["a1", "a2"]),
+    Factor(name="B", type="categorical", levels=["b1", "b2", "b3"]),
+]
+_SETTINGS = [("a1", "b1"), ("a1", "b2"), ("a1", "b3"), ("a2", "b1"), ("a2", "b2"), ("a2", "b3")]
+
+
+def _made(n: int) -> pd.DataFrame:
+    """Return the first ``n`` of the six settings of A and B, with an output for each."""
+    return pd.DataFrame(_SETTINGS[:n], columns=["A", "B"]).assign(y=[3.0, 5.0, 4.0, 6.0, 2.0, 7.5][:n])
+
+
+def test_without_noise_a_batch_stops_before_it_repeats_a_run():
+    """Two of the six settings are left: a third run would repeat one whose output is known (#1374)."""
+    found = suggest_next_runs(_BATCH, _made(4), "y", n_runs=3, noise=False)
+    proposed = list(found.runs[["A", "B"]].itertuples(index=False, name=None))
+    assert sorted(proposed) == [("a2", "b2"), ("a2", "b3")]
+    assert (found.runs["expected_improvement"] > 0.01).all()
+
+
+def test_without_noise_no_run_is_proposed_once_every_setting_is_run():
+    with pytest.raises(ValueError, match="no run is left to propose"):
+        suggest_next_runs(_BATCH, _made(6), "y", noise=False)
+    found = execute_tool_call(
+        "suggest_next_runs",
+        {
+            "factors": [f.model_dump() for f in _BATCH],
+            "runs": _made(6).to_dict("records"),
+            "response_column": "y",
+            "noise": False,
+        },
+    )
+    assert "no run is left to propose" in found["error"]
+
+
+def test_without_noise_the_last_setting_left_is_proposed_however_little_it_gains():
+    """One setting is left, of an expected improvement near 0: a repeat of the best run scores more, and is not run."""
+    runs = _made(5).assign(y=[10.0, 9.0, 0.0, 9.5, 8.5])
+    found = suggest_next_runs(_BATCH, runs, "y", n_runs=2, noise=False)
+    assert list(found.runs[["A", "B"]].itertuples(index=False, name=None)) == [("a2", "b3")]
+
+
+def test_without_noise_a_best_run_on_a_bound_is_not_run_again():
+    """The best run is at the upper bound: the run proposed is new, with little to gain, not an error."""
+    runs = pd.DataFrame({"x": np.linspace(0, 1, 5)}).assign(y=lambda d: d["x"])
+    found = suggest_next_runs([Factor(name="x", low=0, high=1)], runs, "y", noise=False)
+    assert not np.isclose(found.runs["x"], runs["x"]).any()
+    assert found.improvement_ratio < 0.01
+
+
+def test_with_noise_a_batch_may_repeat_a_run():
+    """With a noise term a repeat is a replicate, which narrows the mean there."""
+    assert len(suggest_next_runs(_BATCH, _made(4), "y", n_runs=3).runs) == 3
 
 
 def test_the_tool_takes_a_categorical_factor():
