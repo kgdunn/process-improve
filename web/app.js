@@ -246,6 +246,7 @@ import {
   boxWithin,
   bySignificance,
   failedLimitWords,
+  repeatedWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -9263,12 +9264,6 @@ function suggestedPart(design) {
     go,
   );
   return [part];
-}
-
-/** Why fewer runs are suggested than were asked for: rounded as a plant sets them, some are the same run. */
-function repeatedWords(repeated, left) {
-  const some = repeated === 1 ? "One run" : `${repeated} runs`;
-  return `${some} of the ${repeated + left} asked for would be the same run as one above once rounded as a plant sets it, so ${left === 1 ? "1 run is" : `${left} runs are`} suggested: the model puts its runs close together near the best so far.`;
 }
 
 /** What holding the other responses inside their windows does to where the runs go, and what the chance shown is of. */

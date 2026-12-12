@@ -43,13 +43,15 @@ def test_runs_that_round_to_one_run_are_shown_once_and_the_page_says_so(page):
     page.select_option("#suggested-count", "8")
     page.click("#suggest-runs")
     page.wait_for_selector(f"{PART} tbody tr")
-    shown = page.locator(f"{PART} tbody tr").count()
+    rows = page.locator(f"{PART} tbody tr")
+    shown = [rows.nth(i).inner_text() for i in range(rows.count())]
+    assert len(set(shown)) == len(shown), "each run shown once"
     repeated = last_reply(page, "api_suggest_runs")["result"]["repeated"]
     assert repeated > 0
-    assert shown + repeated == 8
     said = page.text_content(PART)
-    assert "of the 8 asked for would be the same run as one above once rounded as a plant sets it" in said
-    assert page.text_content("#add-suggested") == f"Add these {shown} runs"
+    assert "of the 8 asked for would" in said
+    assert "the same as a run above once rounded as a plant sets" in said
+    assert page.text_content("#add-suggested") == f"Add these {len(shown)} runs"
 
 
 def set_goal(page, goal: str, target: object = None) -> None:

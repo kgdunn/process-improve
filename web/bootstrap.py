@@ -13260,12 +13260,15 @@ def suggest_runs(request: dict) -> dict:
 
     suggested, kept = [], set()
     for _, run in found.runs.iterrows():
-        settings = {f["name"]: _plant_setting(f, float(run[f["name"]])) for f in spec["factors"]}
-        if not _runnable(spec, _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float)):
-            settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
-        if (same := tuple(settings.values())) in kept:
-            continue  # the batch gathers its runs near the best, closer together than a plant sets them apart
+        rounded = {f["name"]: _plant_setting(f, float(run[f["name"]])) for f in spec["factors"]}
+        # Two runs the plant sets alike are one run, even where one is kept unrounded at the edge of a limit:
+        # the batch gathers its runs near the best, closer together than a plant sets them apart.
+        if (same := tuple(rounded.values())) in kept:
+            continue
         kept.add(same)
+        settings = rounded
+        if not _runnable(spec, _coded(pd.DataFrame([rounded]), spec["factors"]).to_numpy(dtype=float)):
+            settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
         predicted = float(run["predicted"])
         nearer = loss(predicted) < loss(found.best)
         gain = float(run["expected_improvement"])
@@ -13290,7 +13293,7 @@ def suggest_runs(request: dict) -> dict:
         "improvement_ratio": None if none_inside else found.improvement_ratio,
         "held": list(held),
         "stop": stop,
-        "repeated": asked - len(suggested),
+        "repeated": len(found.runs) - len(suggested),
     }
 
 

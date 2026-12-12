@@ -2361,6 +2361,19 @@ export function failedLimitWords(proposed) {
   );
 }
 
+/**
+ * Why fewer runs are suggested than were asked for (bootstrap.suggest_runs's `repeated`): rounded as a plant sets
+ * them, some of the model's runs are the same run as one above.
+ */
+export function repeatedWords(repeated, left) {
+  const some = repeated === 1 ? "One run" : `${repeated} runs`;
+  const same = repeated === 1 ? "would be the same as a run above once rounded as a plant sets it" : "would each be the same as a run above once rounded as a plant sets them";
+  return (
+    `${some} of the ${repeated + left} asked for ${same}, so ${left === 1 ? "1 run is" : `${left} runs are`} suggested: ` +
+    "the model put runs closer together than a plant sets them apart. Make these, then ask again with their results."
+  );
+}
+
 export function limitEffect(entry, probes, mixture = false) {
   if (entry.problem) return "";
   // A limit for some levels of a categorical factor: said in words first, then what it does at the levels shown.

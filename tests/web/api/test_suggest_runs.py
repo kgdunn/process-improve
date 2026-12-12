@@ -103,6 +103,17 @@ def test_a_run_rounding_would_take_past_a_limit_keeps_its_setting_unrounded(
     assert settings["T"] != 10 * 200, "the setting the model chose, not the rounded one"
 
 
+def test_runs_kept_unrounded_at_a_limit_are_still_suggested_once(api, bootstrap, held, simulated):
+    """A run kept unrounded on a limit's edge is still one run with another that the plant sets alike (#1374)."""
+    asked = {"factors": held["spec"]["factors"], "constraints": [{"expression": "T + 25*P <= 224.97"}]}
+    spec = {**held["spec"], "constraints": api.ok("api_limits", asked)["constraints"]}
+    found = suggested(api, {**held, "spec": spec}, simulated, n_runs=8)
+    factors = spec["factors"]
+    plant = [tuple(bootstrap._plant_setting(f, run["settings"][f["name"]]) for f in factors) for run in found["runs"]]
+    assert found["repeated"] > 0, "the case this guards: runs held unrounded at the limit that the plant sets alike"
+    assert len(set(plant)) == len(plant) == 8 - found["repeated"]
+
+
 # --------------------------------------------------------------------------- the windows typed in Learn
 #: A yield to make as large as it can be, and a cost the windows typed in Learn hold.
 TWO = [
@@ -214,6 +225,8 @@ def test_runs_that_round_to_one_run_are_suggested_once_and_added_once(api, two):
     assert found["runs"][0] == api.ok("api_suggest_runs", {**two, "n_runs": 1})["runs"][0], "the first run is kept"
     grown = api.ok("api_add_runs", {**two, "kind": "suggested", "n_runs": 8})
     assert grown["added"] == len(settings)
+    added = [tuple(row[grown["columns"].index(name)] for name in found["runs"][0]["settings"]) for row in grown["rows"]]
+    assert sorted(added[-len(settings) :]) == sorted(settings), "the runs added are the runs shown, in a run order"
     assert api.ok("api_suggest_runs", {**two, "n_runs": 2})["repeated"] == 0, (
         "nothing left out of a batch that holds no repeat"
     )
