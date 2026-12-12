@@ -33,7 +33,7 @@ import pandas as pd
 from scipy import optimize, stats
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 #: The range of powers searched for the maximum-likelihood ``lambda``.
 _LAMBDA_RANGE = (-3.0, 3.0)
@@ -98,18 +98,27 @@ def check_alpha(alpha: float) -> None:
         raise ValueError(f"alpha must be between 0 and 1; got {alpha!r}.")
 
 
-def _critical_sse(profile: _Profile, alpha: float, interval: str) -> float:
-    """Return the residual sum of squares that bounds the ``1 - alpha`` interval, by the convention ``interval``."""
+def _critical_sse(
+    s_min: float, n_runs: int, residual_df: int, alpha: float, interval: str, parameters: int = 1
+) -> float:
+    """Return the residual sum of squares that bounds the ``1 - alpha`` region, by the convention ``interval``.
+
+    ``parameters`` is the number of powers chosen together: 1 for ``lambda``, 2 for the shifted family's
+    ``(lambda, shift)``. The chi-square has that many degrees of freedom, and the ``"t"`` convention's
+    ``t^2 / nu`` becomes ``parameters * F / nu``, F on ``parameters`` and ``nu`` degrees of freedom, which
+    is the same for one power.
+    """
     if interval not in INTERVALS:
         raise ValueError(f"interval must be one of {INTERVALS}; got {interval!r}.")
+    chi2 = float(stats.chi2.ppf(1 - alpha, df=parameters))
     if interval == "likelihood":
-        return profile.s_min * float(np.exp(stats.chi2.ppf(1 - alpha, df=1) / profile.n_runs))
-    nu = profile.residual_df
+        return s_min * float(np.exp(chi2 / n_runs))
+    nu = residual_df
     if nu < 1:
         raise ValueError(f"The {interval!r} interval needs residual degrees of freedom; the model leaves none.")
     if interval == "chi2_residual":
-        return profile.s_min * float(np.exp(stats.chi2.ppf(1 - alpha, df=1) / nu))
-    return profile.s_min * (1 + float(stats.t.ppf(1 - alpha / 2, nu)) ** 2 / nu)
+        return s_min * float(np.exp(chi2 / nu))
+    return s_min * (1 + parameters * float(stats.f.ppf(1 - alpha, parameters, nu)) / nu)
 
 
 def _limits(profile: _Profile, critical: float) -> tuple[float, float]:
@@ -161,7 +170,123 @@ def box_cox_profile(
     """
     check_alpha(alpha)
     profile = _profile(y, exog)
-    return profile.lmbda, _limits(profile, _critical_sse(profile, alpha, interval))
+    critical = _critical_sse(profile.s_min, profile.n_runs, profile.residual_df, alpha, interval)
+    return profile.lmbda, _limits(profile, critical)
+
+
+#: Grid step in ``lambda`` for the shifted family's surface, whose least point is then refined.
+_SURFACE_STEP = 0.01
+
+
+def _surface(y: np.ndarray, basis: np.ndarray, lambdas: np.ndarray, shift: float) -> np.ndarray:
+    """Return S(lambda, shift) at each of ``lambdas``: the residual SS of the scaled power of ``y + shift``.
+
+    The scale is the geometric mean of ``y + shift``, so the transform's Jacobian is 1 at every
+    ``(lambda, shift)`` and the sums of squares compare across both, as the likelihood does.
+    """
+    log_v = np.log(y + shift)[:, None]
+    log_gm = float(np.mean(log_v))
+    power = lambdas[None, :]
+    nonzero = np.where(power == 0.0, 1.0, power)
+    scaled = np.where(
+        power == 0.0, np.exp(log_gm) * log_v, np.expm1(power * log_v) / nonzero * np.exp((1.0 - power) * log_gm)
+    )
+    resid = scaled - basis @ (basis.T @ scaled)
+    return np.maximum(np.einsum("ij,ij->j", resid, resid), 1e-300)
+
+
+def box_cox_shifted_profile(
+    y: np.ndarray, exog: np.ndarray, shifts: Sequence[float], alpha: float = 0.05
+) -> dict[str, Any]:
+    """Choose the power and the shift of the shifted Box-Cox family together, with their joint region.
+
+    The family is Box and Draper's (2007, Eq. 8.4.7), ``((y + shift)**lambda - 1) / lambda``. Each pair is
+    judged by S(lambda, shift), the residual sum of squares of the model ``exog`` fitted to the scaled
+    power, over ``lambda`` from -3 to 3 in steps of 0.01 and the ``shifts`` given; the least pair is then
+    refined between the grid's points around it. A region holds the pairs whose S is at most a
+    critical value, set by each convention as for one power (see the module's text), with a chi-square
+    on 2 degrees of freedom, or F on 2 and nu for ``"t"``: the contours Box and Draper draw in their
+    Figure 8.10. For two powers the ``"t"`` and ``"chi2_residual"`` bounds are the same number, as
+    ``1 + 2 F / nu = alpha**(-2 / nu) = exp(chi2_2 / nu)``.
+
+    Parameters
+    ----------
+    y : numpy.ndarray
+        The response; every value plus every shift must be positive.
+    exog : numpy.ndarray
+        The model matrix the response is regressed on.
+    shifts : Sequence[float]
+        The shifts to search, at least two, in increasing order.
+    alpha : float
+        One minus the confidence level of the regions.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``lambda`` and ``shift``, the least pair; ``sse``, its S, on ``residual_df`` degrees of freedom;
+        ``confidence_level``; ``regions``, keyed by convention, each with its ``critical_sse`` and
+        ``unshifted_inside``, whether some power with no shift is in the region (None when a response is
+        0 or less, so no shift is not possible), or None for a convention on the residual degrees of
+        freedom when the model leaves none; and ``lambdas``, ``shifts`` and ``sse_grid``, S at each shift
+        (a row) and power (a column), to draw the regions' contours. A least pair at an end of ``shifts``
+        says the range searched is too narrow.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` is not between 0 and 1, ``shifts`` holds fewer than two values, is not
+        increasing, or leaves a response plus a shift at 0 or less.
+    """
+    check_alpha(alpha)
+    y = np.asarray(y, dtype=float)
+    grid = np.asarray(shifts, dtype=float)
+    if grid.ndim != 1 or grid.size < 2 or not np.all(np.isfinite(grid)) or np.any(np.diff(grid) <= 0):
+        raise ValueError(f"shifts must be two or more finite values in increasing order; got {list(shifts)!r}.")
+    if y.min() + grid[0] <= 0:
+        raise ValueError(
+            f"Every response plus every shift must be positive: the least response is {y.min():g}, "
+            f"so the shifts must be above {-y.min():g}; the first is {grid[0]:g}."
+        )
+    exog = np.asarray(exog, dtype=float)
+    u, singular, _ = np.linalg.svd(exog, full_matrices=False)
+    basis = u[:, singular > singular.max(initial=0.0) * max(exog.shape) * np.finfo(float).eps]
+    lambdas = np.round(np.arange(_LAMBDA_RANGE[0], _LAMBDA_RANGE[1] + _SURFACE_STEP / 2, _SURFACE_STEP), 6)
+    values = np.array([_surface(y, basis, lambdas, float(shift)) for shift in grid])
+    row, column = np.unravel_index(int(np.argmin(values)), values.shape)
+
+    def sse(pair: np.ndarray) -> float:
+        return float(_surface(y, basis, pair[:1], float(pair[1]))[0])
+
+    bounds = [
+        (lambdas[max(column - 1, 0)], lambdas[min(column + 1, len(lambdas) - 1)]),
+        (grid[max(row - 1, 0)], grid[min(row + 1, len(grid) - 1)]),
+    ]
+    start = np.array([lambdas[column], grid[row]])
+    refined = optimize.minimize(sse, start, method="L-BFGS-B", bounds=bounds)
+    best = refined.x if refined.success and sse(refined.x) <= values[row, column] else start
+    s_min = sse(best)
+    residual_df = len(y) - basis.shape[1]
+    unshifted = None if y.min() <= 0 else _profile(y, exog).s_min
+    regions: dict[str, Any] = {}
+    for name in INTERVALS:
+        try:
+            critical = _critical_sse(s_min, len(y), residual_df, alpha, name, parameters=2)
+        except ValueError:  # a convention on the residual df, for a model that leaves none
+            regions[name] = None
+            continue
+        inside = None if unshifted is None else bool(unshifted <= critical)
+        regions[name] = {"critical_sse": critical, "unshifted_inside": inside}
+    return {
+        "lambda": float(best[0]),
+        "shift": float(best[1]),
+        "sse": s_min,
+        "residual_df": residual_df,
+        "confidence_level": 1.0 - alpha,
+        "regions": regions,
+        "lambdas": [float(v) for v in lambdas],
+        "shifts": [float(v) for v in grid],
+        "sse_grid": values.tolist(),
+    }
 
 
 def box_cox_transform(y: np.ndarray, lmbda: float) -> np.ndarray:
@@ -188,6 +313,7 @@ def _run_box_cox(
     response_col: str,
     exog: np.ndarray | None = None,
     alpha: float = 0.05,
+    shifts: Sequence[float] | None = None,
 ) -> dict[str, Any]:
     """Box-Cox diagnostic: the model-based ``lambda``, its confidence interval and a recommendation.
 
@@ -202,6 +328,9 @@ def _run_box_cox(
         choosing ``lambda`` from the response's own distribution.
     alpha : float
         One minus the confidence level of the interval for ``lambda``.
+    shifts : Sequence[float] or None
+        Shifts to search with the power, for the shifted family (:func:`box_cox_shifted_profile`).
+        None (the default) chooses the power alone.
 
     Returns
     -------
@@ -210,20 +339,22 @@ def _run_box_cox(
         ``confidence_level``; ``sse``, the least residual sum of squares of the scaled power, on
         ``residual_df`` degrees of freedom; ``intervals``, each convention's ``lambda_ci`` and its
         ``critical_sse``, keyed by name (``"t"`` and ``"chi2_residual"`` are None when the model
-        leaves no residual degrees of freedom); ``transformed_values`` and ``recommendation``. Or
-        an ``error``.
+        leaves no residual degrees of freedom); ``transformed_values`` and ``recommendation``; and,
+        with ``shifts``, ``shifted``, the power and the shift chosen together. Or an ``error``, beside
+        ``shifted`` when a response is 0 or less and the shifts make every one positive.
     """
     y = np.asarray(design_df[response_col], dtype=float)
+    model_matrix = np.ones((len(y), 1)) if exog is None else np.asarray(exog, dtype=float)
+    shifted = {} if shifts is None else {"shifted": box_cox_shifted_profile(y, model_matrix, shifts, alpha)}
 
     if np.any(y <= 0):
-        return {"box_cox": {"error": "Box-Cox requires all positive response values."}}
+        return {"box_cox": {"error": "Box-Cox requires all positive response values.", **shifted}}
 
-    model_matrix = np.ones((len(y), 1)) if exog is None else np.asarray(exog, dtype=float)
     profile = _profile(y, model_matrix)
     intervals: dict[str, Any] = {}
     for name in INTERVALS:
         try:
-            critical = _critical_sse(profile, alpha, name)
+            critical = _critical_sse(profile.s_min, profile.n_runs, profile.residual_df, alpha, name)
         except ValueError:  # a convention on the residual df, for a model that leaves none
             intervals[name] = None
             continue
@@ -240,5 +371,6 @@ def _run_box_cox(
             "intervals": intervals,
             "transformed_values": [float(v) for v in box_cox_transform(y, profile.lmbda)],
             "recommendation": _recommendation(profile.lmbda, (ci[0], ci[1])),
+            **shifted,
         }
     }

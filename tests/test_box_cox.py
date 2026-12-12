@@ -8,6 +8,7 @@ eye, agree with the solved ones to within 0.03.
 
 from __future__ import annotations
 
+import itertools
 import json
 import warnings
 
@@ -18,7 +19,12 @@ from patsy import dmatrix
 from scipy import stats
 
 from process_improve.experiments import analyze_experiment, reference_catalogue
-from process_improve.experiments._analyses.box_cox import _profile, box_cox_profile
+from process_improve.experiments._analyses.box_cox import (
+    _profile,
+    _run_box_cox,
+    box_cox_profile,
+    box_cox_shifted_profile,
+)
 
 
 def _runs(source: str, name: str) -> pd.DataFrame:
@@ -163,3 +169,88 @@ def test_analyze_experiment_refuses_a_significance_level_outside_zero_to_one():
         analyze_experiment(
             runs, response_column="y", model="main_effects", analysis_type="box_cox", significance_level=0
         )
+
+
+# --------------------------------------------------------------------------- the shifted family (#801 F7)
+def _textile() -> tuple[np.ndarray, np.ndarray]:
+    """Return Box and Draper's textile runs (Section 8.4) and their planar model's matrix."""
+    runs = _runs("box-draper-2007", "box-draper-8-textile-transformation")
+    return runs["Y"].to_numpy(dtype=float), np.asarray(dmatrix("x1 + x2 + x3", runs), dtype=float)
+
+
+def test_the_textile_runs_need_no_shift_as_box_and_draper_find():
+    """Box and Draper, p. 292, from Figure 8.10: "There is no indication that a nonzero value of lambda2 is needed"."""
+    y, exog = _textile()
+    found = box_cox_shifted_profile(y, exog, np.linspace(-85.0, 500.0, 118))
+    assert (found["lambda"], found["shift"]) == (pytest.approx(-0.041, abs=1e-3), pytest.approx(-7.2, abs=0.1))
+    assert found["residual_df"] == 23
+    assert all(region["unshifted_inside"] for region in found["regions"].values())
+    # The least S over every shift is below the unshifted one, which the one-power analysis finds.
+    assert found["sse"] <= _profile(y, exog).s_min
+    assert len(found["sse_grid"]) == 118
+    assert len(found["sse_grid"][0]) == len(found["lambdas"]) == 601
+
+
+def test_the_shift_a_response_was_made_with_is_found_and_s_is_the_likelihood():
+    """Runs whose log of y + 15 is linear in the factors: the pair chosen is near (0, 15)."""
+    rng = np.random.default_rng(1)
+    settings = np.array(list(itertools.product([-1.0, 0.0, 1.0], repeat=3)))
+    exog = np.column_stack([np.ones(len(settings)), settings])
+    y = np.exp(3 + settings @ [0.6, -0.4, 0.3] + rng.normal(0, 0.05, len(settings))) - 15.0
+    found = box_cox_shifted_profile(y, exog, np.linspace(-y.min() + 0.5, 60.0, 120))
+    assert (found["lambda"], found["shift"]) == (pytest.approx(0.0, abs=0.1), pytest.approx(15.0, abs=1.0))
+    assert found["regions"]["likelihood"]["unshifted_inside"] is None, "a response below 0 needs a shift"
+
+    def log_likelihood(power: float, shift: float) -> float:
+        shifted = y + shift
+        z = (shifted**power - 1) / power
+        resid = z - exog @ np.linalg.lstsq(exog, z, rcond=None)[0]
+        return -len(y) / 2 * np.log(resid @ resid) + (power - 1) * np.log(shifted).sum()
+
+    assert -len(y) / 2 * np.log(found["sse"]) == pytest.approx(log_likelihood(found["lambda"], found["shift"]))
+
+
+def test_the_two_powers_regions_take_two_degrees_of_freedom():
+    y, exog = _textile()
+    found = box_cox_shifted_profile(y, exog, [-80.0, 0.0, 80.0], alpha=0.1)
+    s_min, nu, n = found["sse"], found["residual_df"], len(y)
+    regions = {name: region["critical_sse"] for name, region in found["regions"].items()}
+    assert regions["likelihood"] == pytest.approx(s_min * np.exp(stats.chi2.ppf(0.9, 2) / n))
+    assert regions["chi2_residual"] == pytest.approx(s_min * np.exp(stats.chi2.ppf(0.9, 2) / nu))
+    assert regions["t"] == pytest.approx(s_min * (1 + 2 * stats.f.ppf(0.9, 2, nu) / nu))
+    assert regions["t"] == pytest.approx(regions["chi2_residual"]), "1 + 2 F / nu = exp(chi2_2 / nu)"
+    assert found["confidence_level"] == pytest.approx(0.9)
+
+
+def test_a_model_that_leaves_no_residual_df_has_only_the_likelihood_region():
+    y = np.array([3.0, 5.0, 4.0, 9.0])
+    found = box_cox_shifted_profile(y, np.eye(4), [0.0, 1.0])
+    assert found["regions"]["t"] is None
+    assert found["regions"]["chi2_residual"] is None
+    assert found["regions"]["likelihood"] is not None
+
+
+@pytest.mark.parametrize(
+    ("shifts", "message"),
+    [
+        ([1.0], "two or more finite values in increasing order"),
+        ([2.0, 1.0], "two or more finite values in increasing order"),
+        ([0.0, float("inf")], "two or more finite values in increasing order"),
+        ([-3.0, 1.0], "the shifts must be above -2; the first is -3"),
+    ],
+)
+def test_shifts_that_cannot_be_searched_are_refused(shifts, message):
+    y = np.array([2.0, 5.0, 4.0, 9.0, 3.0])
+    with pytest.raises(ValueError, match=message):
+        box_cox_shifted_profile(y, np.ones((5, 1)), shifts)
+
+
+def test_the_box_cox_analysis_adds_the_shifted_family_when_given_shifts():
+    runs = pd.DataFrame({"x": [-1.0, -1.0, 0.0, 0.0, 1.0, 1.0], "y": [-1.0, -0.5, 2.0, 2.5, 7.0, 8.0]})
+    exog = np.column_stack([np.ones(6), runs["x"]])
+    found = _run_box_cox(runs, "y", exog=exog, shifts=[1.5, 3.0, 6.0])["box_cox"]
+    assert found["error"] == "Box-Cox requires all positive response values."
+    assert found["shifted"]["shifts"] == [1.5, 3.0, 6.0]
+    positive = _run_box_cox(runs.assign(y=runs["y"] + 2), "y", exog=exog, shifts=[0.0, 2.0])["box_cox"]
+    assert positive["shifted"]["regions"]["likelihood"]["unshifted_inside"] is not None
+    assert "shifted" not in _run_box_cox(runs.assign(y=runs["y"] + 2), "y", exog=exog)["box_cox"]
