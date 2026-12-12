@@ -12,16 +12,19 @@ from __future__ import annotations
 import contextlib
 import itertools
 import re
+import textwrap
 import types
 import warnings
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve import tool_safety
+from process_improve import _warnings, tool_safety, tool_spec
+from process_improve._warnings import user_stacklevel
 from process_improve.batch import BatchScaler, DTWAligner, determine_scaling, smooth_trajectories
 from process_improve.batch.preprocessing import batch_dtw
 from process_improve.experiments import (
@@ -835,3 +838,79 @@ def test_a_warning_under_mutation_testing_names_the_callers_line(monkeypatch: py
         PCA(n_components=1, algorithm="nipals", max_iter=1).fit(X)
     found = [w for w in caught if "without converging" in str(w.message)]
     assert [w.filename for w in found] == [__file__]
+
+
+def _library_module(source: str) -> dict:
+    """Run ``source`` as if it were a module of process_improve, and return its namespace.
+
+    Its file is named under tests/, which coverage leaves out: named under process_improve, coverage would look for
+    a source file that does not exist, and its report would fail.
+    """
+    namespace = {"__name__": "process_improve._callback_case", "warnings": warnings, "user_stacklevel": user_stacklevel}
+    exec(compile(textwrap.dedent(source), str(Path(__file__).with_name("_callback_case.py")), "exec"), namespace)  # noqa: S102
+    return namespace
+
+
+_CALLBACKS = _library_module(
+    """
+    import pandas as pd
+    from scipy.optimize import minimize_scalar
+
+    def objective(x):
+        warnings.warn("raised inside a callback", UserWarning, stacklevel=user_stacklevel())
+        return float(x) ** 2
+
+    def minimises():
+        return minimize_scalar(objective, bounds=(0.0, 1.0), method="bounded")
+
+    def applies():
+        return pd.Series([1.0, 2.0]).apply(objective)
+
+    def calls(function):
+        return function()
+    """
+)
+
+
+@pytest.mark.parametrize("through", ["minimises", "applies"])
+def test_a_warning_raised_in_a_callback_of_scipy_or_pandas_names_the_callers_line(through: str) -> None:
+    """The library hands one of its functions to scipy or pandas, which call it back, and that function warns.
+
+    The walk stopped at the first frame of scipy or pandas (#1169), so the warning named their line, and the
+    tool layer, which leaves out what those packages raise, dropped it.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _CALLBACKS[through]()
+    assert {w.filename for w in caught if "inside a callback" in str(w.message)} == {__file__}
+
+    _, kept = tool_spec._call_recording_warnings(lambda _: _CALLBACKS[through](), None)
+    assert [str(w.message) for w in kept] == ["raised inside a callback"]
+
+
+def test_a_warning_names_scipy_when_the_caller_hands_the_library_to_scipy() -> None:
+    """With nothing of the library beyond scipy's frames, the warning names the first of them, as before."""
+    from scipy.optimize import minimize_scalar
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        minimize_scalar(_CALLBACKS["objective"], bounds=(0.0, 1.0), method="bounded")
+    found = {Path(w.filename).parts[-3:-1] for w in caught if "inside a callback" in str(w.message)}
+    assert found == {("scipy", "optimize")}
+
+
+def test_the_packages_called_back_are_those_the_tool_layer_leaves_out() -> None:
+    """The tool layer leaves out what these packages raise, so the walk passes over the same packages."""
+    assert set(tool_spec._FOREIGN_PACKAGES) - _warnings._LIBRARY_PACKAGES == _warnings._CALLBACK_PACKAGES
+
+
+def test_a_warning_raised_in_the_callers_own_function_names_that_function() -> None:
+    """A caller's function that the library calls is outside the library, so the walk stops there."""
+
+    def callers_function() -> float:
+        return _CALLBACKS["objective"](1.0)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _CALLBACKS["calls"](callers_function)
+    assert [(w.filename, w.lineno) for w in caught] == [(__file__, callers_function.__code__.co_firstlineno + 1)]
