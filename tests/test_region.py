@@ -27,6 +27,7 @@ from process_improve.experiments._region_geometry import box_share, uniform_poin
 from process_improve.experiments._region_quadrature import _integral, columns_named, curved_share
 from process_improve.experiments.designs import _as_constraints
 from process_improve.experiments.factor import as_constraints
+from process_improve.experiments.optimization import _within_region
 
 # The heat limit of tests/test_designs_constrained.py: it cuts the corner (150, 60) off the box.
 HEAT_FACTORS = [Factor(name="T", low=100, high=150), Factor(name="D", low=20, high=60)]
@@ -1272,6 +1273,9 @@ class TestFeasible:
         region = DesignRegion(factors, ["a + b + c >= 0.4"])
         point = [*fats, *rest, *([0.5] if process else [])]
         assert bool(region.feasible(np.array([point]))[0]) is inside
+        # and so does the check of a setting the optimizer finds, given in the model's column order
+        names = region.names[-1:] + region.names[:-1]
+        assert _within_region(region, names, np.array(point[-1:] + point[:-1])) is inside
 
     def test_a_blend_written_to_five_decimals_meets_a_bound_to_its_rounding(self):
         """A low of 1/30, written 0.03333, is inside the bound as the candidate check takes it (#1742)."""

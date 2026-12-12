@@ -1,0 +1,1 @@
+- `optimize_responses` over a mixture-process region judges a setting whose proportions are written with five decimals or fewer to its rounding, on each limit and on the sum of 1, as `DesignRegion.feasible` does: three parts of 0.13333 meet `a + b + c >= 0.4` in the setting's `within_region` as they do in the region (#1742).
