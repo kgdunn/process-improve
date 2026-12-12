@@ -332,6 +332,45 @@ def test_a_bounded_triangle_is_drawn_only_where_the_bounds_allow_and_up_to_each_
         assert np.abs(drawn - corner).max(axis=1).min() < 1e-9, corner
 
 
+def corners_of(low: np.ndarray, high: np.ndarray, total: float) -> list[np.ndarray]:
+    """Return the corners of the region of three proportions summing to ``total``: two on a bound, one the rest."""
+    found = []
+    for i, j in itertools.combinations(range(3), 2):
+        for at_i, at_j in itertools.product((low[i], high[i]), (low[j], high[j])):
+            corner = np.empty(3)
+            corner[[i, j]], corner[3 - i - j] = (at_i, at_j), total - at_i - at_j
+            if low[3 - i - j] - 1e-9 <= corner[3 - i - j] <= high[3 - i - j] + 1e-9:
+                found.append(corner)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "total", "off"),
+    [
+        ((0.05, 0.0, 0.1), (0.4, 0.3, 0.6), 0.8, 0.0),  # of three of four components, the fourth held at 0.2
+        ((0.0, 0.1558, 0.0), (0.837, 1.0, 1.0), 1.0, 0.0036),  # two corners less than a step apart, at the tip
+    ],
+    ids=["three sharing 0.8", "two corners at the lattice's tip"],
+)
+def test_the_lattice_of_a_triangle_reaches_its_bounds_and_its_corners(bootstrap, low, high, total, off):
+    """Each blend sums to the total within its bounds, and each corner of the region is on the grid or near it (#1531).
+
+    At the lattice's tip the one blend past an upper bound has two corners within a step of it, where the upper bound
+    meets each lower bound: it is moved between them, less than half a step from each, as one point can be.
+    """
+    low, high = np.array(low), np.array(high)
+    grid, places = bootstrap._lattice(low, high, total)
+    assert len(places) == len(grid)
+    np.testing.assert_allclose(grid.sum(axis=1), total, atol=1e-9)
+    assert (grid >= low - 1e-9).all()
+    assert (grid <= high + 1e-9).all()
+    np.testing.assert_allclose(grid.max(axis=0), np.minimum(high, total - (low.sum() - low)), atol=1e-9)
+    step = (total - low.sum()) / bootstrap.TERNARY_STEPS
+    misses = [np.abs(grid - corner).max(axis=1).min() for corner in corners_of(low, high, total)]
+    assert max(misses) == pytest.approx(off, abs=1e-4)
+    assert max(misses) < step / 2
+
+
 def test_four_components_are_traced_along_their_cox_directions(api, plotly):
     design = make(api, "simplex lattice, degree 2", 4, n_replicates=2)
     y = blended(proportions(design), TRUE_BLEND).tolist()
