@@ -187,7 +187,8 @@ def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> 
     """
     for number, row in kept:
         place = row[at]
-        if isinstance(place, bool) or not isinstance(place, int | float) or not math.isfinite(float(place)):
+        finite = isinstance(place, int) or (isinstance(place, float) and math.isfinite(place))
+        if isinstance(place, bool) or not finite:
             raise ValueError(f"Row {number} of the table has no number in its run order: each run has its place.")
     rank: dict[Any, int] = {}
     for _, row in kept:
