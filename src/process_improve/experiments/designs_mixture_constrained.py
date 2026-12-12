@@ -789,14 +789,14 @@ def _rounded(blends: np.ndarray) -> np.ndarray:
 
 
 def _sums_to_one(blends: np.ndarray) -> np.ndarray:
-    """Return whether each blend sums to 1: to 1.1e-5, or to its rounding when it may be rounded."""
+    """Return whether each blend sums to 1: to 1.1e-5, and to its rounding on top when it may be rounded."""
     off = np.abs(blends.sum(axis=1) - 1.0)
-    return np.isclose(off, 0.0, atol=1e-6 + 1e-5) | (_rounded(blends) & (off <= blends.shape[1] * _ROUNDING))
+    return off <= 1.1e-5 + np.where(_rounded(blends), blends.shape[1] * _ROUNDING, 0.0)
 
 
 def _meets_constraints(blends: np.ndarray, a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
-    """Return whether each blend the caller gave meets every constraint: to its rounding when it may be rounded."""
-    slack = np.where(_rounded(blends)[:, None], _ROUNDING * np.abs(a_mat).sum(axis=1), _TOL)
+    """Return whether each blend the caller gave meets every constraint: to ``_TOL``, and its rounding on top."""
+    slack = _TOL + np.where(_rounded(blends)[:, None], _ROUNDING * np.abs(a_mat).sum(axis=1), 0.0)
     return np.all(blends @ a_mat.T <= b_vec + slack, axis=1)
 
 

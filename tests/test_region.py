@@ -1273,6 +1273,15 @@ class TestFeasible:
         point = [*fats, *rest, *([0.5] if process else [])]
         assert bool(region.feasible(np.array([point]))[0]) is inside
 
+    def test_a_blend_written_to_five_decimals_meets_a_bound_to_its_rounding(self):
+        """A low of 1/30, written 0.03333, is inside the bound as the candidate check takes it (#1742)."""
+        factors = [Factor(name="a", type="mixture", low=1 / 30), *(Factor(name=n, type="mixture") for n in "bc")]
+        region = DesignRegion(factors)
+        assert region.feasible(np.array([[0.03333, 0.48333, 0.48334], [0.0333, 0.4833, 0.4834]])).tolist() == [
+            True,
+            False,
+        ]
+
 
 # ---------------------------------------------------------------------------
 # Vertices

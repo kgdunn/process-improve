@@ -365,6 +365,12 @@ class DesignRegion:
             (:meth:`vertices`, :meth:`shadow`, :meth:`slice_polygon`) pass, whose rounding
             (see :meth:`vertices`) moves a coordinate by at most ``1e-10`` in coded units,
             or a few times that for a factor whose values pass 100000 times its range.
+            A blend whose proportions are written with five decimals or fewer meets its
+            bounds, a limit and the sum of 1 to its rounding as well, on top of ``tol``:
+            ``0.13333`` three times meets ``a + b + c >= 0.4``, as a candidate of
+            :func:`~process_improve.experiments.designs_mixture_constrained.constrained_mixture_design`
+            does (#1742). A point the package makes itself, such as a lattice point, is
+            judged the same way.
         labels : Mapping[str, Any] or None
             Each point's level of every categorical factor the rules name (a DataFrame,
             or a mapping from name to values). Needed when the region has rules: a point
@@ -381,20 +387,15 @@ class DesignRegion:
         ValueError
             If the region has rules and ``labels`` is missing or lacks one of their factors.
         """
-        from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded  # noqa: PLC0415
-
         x = np.atleast_2d(np.asarray(x, dtype=float))
-        low, high = np.array(self.bounds, dtype=float).reshape(-1, 2).T
-        # a blend written with five decimals or fewer meets a limit, and sums to 1, to its rounding (#1742)
+        ok = self._meets_limits(x, tol)
         mixture = self._mixture_columns
-        rounded = _rounded(x[:, mixture]) if mixture else np.zeros(len(x), dtype=bool)
-        margin = np.full(x.shape, tol)
-        margin[np.ix_(rounded, mixture)] = max(tol, _ROUNDING)
-        ok = np.all((x >= low - margin) & (x <= high + margin), axis=1)
-        if self.kind != "box":
-            ok &= np.abs(x[:, mixture].sum(axis=1) - 1.0) <= np.where(rounded, len(mixture) * _ROUNDING, 1e-6)
-        for g, widen, moved in zip(self._inequalities, self._widen(), self._rounding_slack(), strict=True):
-            ok &= g(x) <= np.where(rounded, max(tol * widen, moved), tol * widen)
+        if mixture and not ok.all():
+            from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded  # noqa: PLC0415
+
+            # a blend written with five decimals or fewer meets a limit, and sums to 1, to its rounding (#1742)
+            retry = ~ok & _rounded(x[:, mixture])
+            ok[retry] = self._meets_limits(x[retry], tol, _ROUNDING)
         for _name, trace in self._traces(x, tol):
             ok &= ~trace
         if self._sets is not None:
@@ -749,15 +750,38 @@ class DesignRegion:
             self._cache["widen"] = np.asarray(widen, dtype=float).reshape(len(self._inequalities))
         return self._cache["widen"]
 
-    def _rounding_slack(self) -> np.ndarray:
-        """Return, per inequality, the most a blend's rounding to five decimals moves its value: 0 off the blend."""
-        if self.kind == "mixture":
-            from process_improve.experiments.designs_mixture_constrained import _ROUNDING  # noqa: PLC0415
+    def _meets_limits(self, x: np.ndarray, tol: float, rounding: float = 0.0) -> np.ndarray:
+        """Return whether each row of ``x`` is inside the bounds, sums to 1 and meets every inequality.
 
-            return _ROUNDING * np.abs(self._a).sum(axis=1)
-        if self.kind == "mixture_process":
-            return np.concatenate([part._rounding_slack() for part in self._parts])
-        return np.zeros(len(self._inequalities))
+        ``rounding`` is the most each mixture proportion may be off from the blend it rounds: it widens a proportion's
+        bounds, the sum and each limit by the most that moves them, on top of ``tol``, and a process variable by
+        nothing.
+        """
+        low, high = np.array(self.bounds, dtype=float).reshape(-1, 2).T
+        mixture = self._mixture_columns
+        margin = np.full(len(low), tol)
+        margin[mixture] += rounding
+        ok = np.all((x >= low - margin) & (x <= high + margin), axis=1)
+        if self.kind != "box":
+            ok &= np.abs(x[:, mixture].sum(axis=1) - 1.0) <= 1e-6 + len(mixture) * rounding
+        for g, widen, moved in zip(self._inequalities, self._widen(), self._proportion_weights(), strict=True):
+            ok &= g(x) <= tol * widen + rounding * moved
+        return ok
+
+    def _proportion_weights(self) -> np.ndarray:
+        """Return, per inequality, the sum of its proportions' absolute coefficients: 0 for a limit on no proportion.
+
+        Times the rounding of a blend, it is the most that rounding moves the limit's value.
+        """
+        if "weights" not in self._cache:
+            if self.kind == "mixture":
+                weights = np.abs(self._a).sum(axis=1)
+            elif self.kind == "mixture_process":
+                weights = np.concatenate([part._proportion_weights() for part in self._parts])
+            else:
+                weights = np.zeros(len(self._inequalities))
+            self._cache["weights"] = weights
+        return self._cache["weights"]
 
     def sample(self, n: int, rng: np.random.Generator) -> np.ndarray:
         """Draw ``n`` points uniformly from the region, in design units: an ``(n, 0)`` array without continuous factors.
