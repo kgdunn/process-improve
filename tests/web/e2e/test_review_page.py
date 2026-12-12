@@ -210,19 +210,18 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert page.get_attribute("#email", "type") == "email"
     assert page.get_attribute("#code", "autocomplete") == "one-time-code"
     fields = page.evaluate("Array.from(document.querySelectorAll('#own input, #own button'), (each) => each.id)")
-    assert fields == ["file", "email", "send-code", "code", "keep", "review-it"], "the report first, then whose it is"
+    assert fields == ["file", "email", "send-code", "code", "updates", "review-it"], "the report first, then whose"
     said = page.inner_text("#file-hint")
     assert "the file itself goes nowhere" in said, "what leaves the device is said where the file is chosen"
     assert "The text goes to our server and to Anthropic" in said
-    assert "We keep a copy only if the box below is ticked." in said
-    assert page.is_checked("#keep"), "a review is kept as a test case unless its reader unticks the box"
-    assert page.inner_text("label[for=keep]").strip() == "You may keep my upload to improve this tool"
-    meant = page.inner_text(f"#{page.get_attribute('#keep', 'aria-describedby')}")
-    assert "Your email address is not kept with them. Untick the box and we keep no copy." in meant
+    assert "We keep no copy." in said
+    assert not page.is_checked("#updates"), "nobody is kept up to date who did not tick the box"
+    assert page.is_hidden("#updates-box"), "asked only once a relay says it keeps a list of updates"
 
     # Not open: every control is off, the reason is the controls' description, and nothing is sent.
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
-    assert all(page.locator(control).is_disabled() for control in ("#email", "#file", "#code", "#keep", "#send-code"))
+    controls = ("#email", "#file", "#code", "#updates", "#send-code")
+    assert all(page.locator(control).is_disabled() for control in controls)
     assert page.is_disabled("#review-it")
     described = page.get_attribute("#own fieldset", "aria-describedby")
     assert page.inner_text(f"#{described}").startswith("Not open yet.")
@@ -828,17 +827,11 @@ def signed_in(page: Any, desk: SimpleNamespace) -> str:  # noqa: ANN401
     return code
 
 
-def said_kept(page: Any) -> str:  # noqa: ANN401
-    """Return what the page says of the case that is kept, in one line."""
-    return " ".join(page.inner_text("#kept").split())
-
-
-def assert_the_case(folder: Path, example: dict, sent: str) -> None:
-    """Check that a kept case holds the text sent, each call as it ran in the browser, the review, and no address."""
-    case = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
-    assert sorted(case) == ["case.json", "report.txt", "review.json", "trace.jsonl"]
-    assert case["report.txt"].split() == sent.split()
-    trace = [json.loads(line) for line in case["trace.jsonl"].splitlines()]
+def assert_the_calls(page: Any, example: dict) -> None:  # noqa: ANN401
+    """Check the calls the page offers to save: each as it ran in the browser, as the example's stored calls ran."""
+    with page.expect_download() as saved:
+        page.click("#save-calls")
+    trace = [json.loads(line) for line in Path(saved.value.path()).read_text(encoding="utf-8").splitlines()]
     ran, stored = (
         dict(leaves([(c["id"], c["tool"], c["input"], c["output"]) for c in calls]))
         for calls in (trace, example["calls"])
@@ -847,8 +840,6 @@ def assert_the_case(folder: Path, example: dict, sent: str) -> None:
     # The calls ran here, and the example's on another machine: a fit's last digits follow the processor (6 or
     # 5.9999999999999964), so the numbers agree to 1e-9 and everything else exactly.
     assert [path for path, value in stored.items() if not agree(ran[path], value)] == []
-    assert json.loads(case["review.json"]) == example["review"]
-    assert READER not in "".join(case.values())
 
 
 def leaves(value: object, path: tuple = ()) -> Iterator[tuple[tuple, object]]:
@@ -892,13 +883,14 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.inner_text("#shown-title") == "Seal strength.md"
     assert page.inner_text("#shown-kind").startswith("Your report: the text of a file of plain text, as the reviewer")
     assert page.is_hidden("#again"), "there is no stored run to make again"
-    assert page.is_hidden("#kept"), "nothing is kept of a report that was only chosen"
     sent = page.text_content("#document")
     assert sent.split() == example["document"].split(), "the reader sees what is sent before it is sent"
     assert desk.model.requests == [], "choosing a file sends nothing"
 
     signed_in(page, desk)
     assert desk.mail.sent_to == [[READER]]
+    assert page.is_visible("#updates-box"), "the relay of today keeps a list of updates: the reader is asked"
+    page.check("#updates")
     page.evaluate(GATE, "T2")
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
@@ -911,10 +903,6 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
     assert "The review is running" in page.inner_text("#own-said")
     assert page.input_value("#code") == "", "a code is good for one review"
-    told = "This report is kept under the name ([0-9a-f]{12}), with its calculations and its review. To have it "
-    name = re.fullmatch(
-        told + "deleted, send us that name through Feedback, at the top of this page.", said_kept(page)
-    )[1]
     page.click(f"#examples a[href='#{EXAMPLE}']")
     assert page.inner_text("#shown-title") == "Seal strength.md"
 
@@ -942,10 +930,12 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
     steps = [(line["name"], line["outcome"]) for line in kept if "step" in line]
     assert steps == [("spec", "ok"), *[("call", "ok")] * 4, ("check", "passed")]
     assert kept[-1]["ended"] == "passed"
-    assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the relay keeps no address"
-
-    assert (kept[-1]["review"], kept[-1]["kept"]) == (name, True), "the box was ticked: the page named the case"
-    assert_the_case(desk.relay.cases / name, example, sent)
+    assert READER not in desk.relay.journal.read_text(encoding="utf-8"), "the journal holds no address"
+    assert listed(desk) == [READER], "the box was ticked: the address, and no word of the report"
+    assert sorted(path.name for path in desk.relay.journal.parent.iterdir()) == [
+        "day.json", "key", "reviewer.json", "reviews.jsonl", "updates.jsonl",
+    ], "and no copy of the report"  # fmt: skip
+    assert_the_calls(page, example)
 
 
 @pytest.mark.slow
@@ -1223,6 +1213,12 @@ def journal(desk: SimpleNamespace) -> list[dict]:
     return [json.loads(line) for line in desk.relay.journal.read_text(encoding="utf-8").splitlines()]
 
 
+def listed(desk: SimpleNamespace) -> list[str]:
+    """Return the addresses the relay keeps to tell of Second opinion's news; none before the first."""
+    held = desk.relay.updates.read_text(encoding="utf-8") if desk.relay.updates.exists() else ""
+    return [json.loads(line)["email"] for line in held.splitlines()]
+
+
 @pytest.mark.slow
 def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whole(page, desk, example) -> None:
     """The reviewer gives the part that was wrong, the relay puts it in, and the page checks the whole as before."""
@@ -1231,7 +1227,6 @@ def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whol
     revise = desk.use("revise", parts={"summary": example["review"]["summary"]})
     desk.model.script += [*calls, desk.says(desk.use("check", review=short)), desk.says(revise)]
     choose(page, example["document"])
-    sent = page.text_content("#document")
     signed_in(page, desk)
     page.click("#review-it")
     finished(page)
@@ -1243,7 +1238,7 @@ def test_a_review_that_its_check_refuses_is_corrected_by_one_part_and_drawn_whol
     steps = [line for line in kept if "step" in line]
     assert [(line["name"], line["outcome"]) for line in steps[-2:]] == [("check", "failed"), ("revise", "passed")]
     assert steps[-1]["asked"] < steps[-2]["asked"] / 5, "it wrote one part, not the review again"
-    assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+    assert_the_calls(page, example)
 
 
 @pytest.mark.slow
@@ -1284,7 +1279,6 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, mon
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
     assert page.evaluate("window.__locks") == ["screen"], "a phone that sleeps would stop the review"
-    told = said_kept(page)
     held = page.evaluate(HELD)
     assert (held["calls"], len(held["body"]["results"])) == ([], 1), "the turn it last gave: what the spec printed"
     assert held["text"] == sent
@@ -1295,7 +1289,6 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, mon
     finished(page)
     assert page.inner_text("#shown-title") == "Seal strength.md"
     assert page.text_content("#document") == sent
-    assert said_kept(page) == told, "the same review, kept under the same name"
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [(f"T{n}", "ok") for n in (1, 2, 3, 4)]
     reasons = page.locator("#steps .steps__why").all_inner_texts()
     assert reasons == [why(call) for call in example["calls"]], "each row still says why its calculation was made"
@@ -1305,7 +1298,7 @@ def test_a_review_goes_on_when_its_page_is_loaded_again(page, desk, example, mon
     kept = journal(desk)
     assert [line["step"] for line in kept if "step" in line] == [1, 2, 3, 4, 5, 6], "each call is counted once"
     assert [line["ended"] for line in kept if "ended" in line] == ["passed"]
-    assert_the_case(desk.relay.cases / kept[-1]["review"], example, sent)
+    assert_the_calls(page, example)
     assert page.evaluate(HELD) is None, "the tab keeps nothing of a review that has ended"
     page.wait_for_selector("#own fieldset:enabled")  # the relay is asked again: the review's place is free
     assert page.is_hidden("#own-closed")
@@ -1863,12 +1856,9 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     ]
     choose(page, example["document"])
     signed_in(page, desk)
-    page.uncheck("#keep")
     page.click("#review-it")
     page.wait_for_selector("#status[data-state=error]")
-    assert page.is_hidden("#kept")
-    assert not desk.relay.cases.exists(), "the box was unticked: no copy is kept"
-    assert json.loads(desk.relay.journal.read_text(encoding="utf-8").splitlines()[-1])["kept"] is False
+    assert listed(desk) == [], "the box was not ticked: no address is kept"
     assert page.locator("#faults li").all_inner_texts() == [
         "The reviewer stopped before its review passed the checker.",
         "No review was made of this report.",
@@ -1877,6 +1867,42 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
+
+
+@pytest.mark.slow
+def test_a_relay_from_before_12_december_2026_is_sent_what_it_takes_and_nobody_is_asked_for_updates(
+    page, desk, example
+) -> None:
+    """That relay takes a start only with ``keep`` and a result only with ``record``: the page sends both, empty."""
+    asked = []
+
+    def older(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
+        if route.request.method == "POST":
+            asked.append((route.request.url.rpartition("/")[2], route.request.post_data_json))
+            desk.forward(route)
+            return
+        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
+        said = route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review", headers=headers).json()
+        route.fulfill(json={key: value for key, value in said.items() if key != "updates"})
+
+    page.context.route(RELAY, older)
+    page.reload()
+    page.wait_for_selector("#own fieldset:enabled")
+    assert page.is_hidden("#updates-box"), "that relay keeps no list of updates"
+    call = example["calls"][0]
+    desk.model.script += [
+        desk.says(desk.use("call", tool=call["tool"], input=call["input"])),
+        desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn"),
+    ]
+    choose(page, example["document"])
+    signed_in(page, desk)
+    page.click("#review-it")
+    page.wait_for_selector("#status[data-state=error]")
+    [start] = [body for step, body in asked if step == "start"]
+    assert (sorted(start), start["keep"]) == (["code", "document", "email", "keep"], False), "the keys it takes"
+    results = [result for step, body in asked if step == "turn" for result in body["results"].values()]
+    assert len(results) == 1
+    assert results[0]["record"] is None
 
 
 # --------------------------------------------------------------------------- a table of runs, reviewed by fixed rules

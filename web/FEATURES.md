@@ -1472,10 +1472,9 @@ What a careful reader, or an organization, asks before using a tool.
     experiment to review": no tool is run, and the table of calculations says so. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
-    that you can ask for a new code and send the report again. A box, "You may keep my upload to improve this tool", is ticked until you untick
-    it: we then keep the report's text, its calculations and its review, without your address,
-    to test the reviewer skill, and the page names what is kept so that you can ask for it to be
-    deleted. An address that has had its review of the day is told so when it asks for its code, under the
+    that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep
+    me up to date", is not ticked until you tick it: we then keep your email address, and nothing else, to
+    tell you when Second opinion changes. An address that has had its review of the day is told so when it asks for its code, under the
     address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were
     made in the past week: the reviews that passed their check in the seven days before today. It appears
     from the first review on. Opened, it gives "What the reviewer skill has done so far" in four numbers: the

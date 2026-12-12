@@ -19,10 +19,10 @@ In short
   (https://factori.al/second-opinion/) reviews a report of a designed experiment. The browser takes the
   text out of the file and shows it; on "Review my report" the text goes through the site's server
   to Anthropic, which runs the model. The calculations still run in the browser. The server keeps
-  a copy of the text, with its calculations and its review and with no address, only if the form's
-  box "You may keep my upload to improve this tool" is ticked, as it is until the user unticks
-  it. A table of runs given to the same page ("Your runs") is reviewed by fixed rules in the
-  browser, and is sent nowhere: the site counts only that a review was made, from one request
+  no copy of the text. It keeps the user's email address only if they tick the form's box "Keep me
+  up to date", which is not ticked until they tick it, to tell them when Second opinion changes. A
+  table of runs given to the same page ("Your runs") is reviewed by fixed rules in the browser, and
+  is sent nowhere: the site counts only that a review was made, from one request
   that holds nothing of the table. Nothing else on the site calls an AI service.
 - **The page can reach four hosts and no other**, by its Content-Security-Policy: ``factori.al``,
   ``cdn.jsdelivr.net``, ``pypi.org`` and ``files.pythonhosted.org``. It sets no cookie and loads no
