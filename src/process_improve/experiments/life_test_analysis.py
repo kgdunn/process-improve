@@ -167,7 +167,9 @@ def analyze_life_test(
     if not np.isfinite(scaled).all() or np.linalg.eigvalsh(scaled).min() <= _UNDETERMINED:
         raise ValueError("The data do not determine every coefficient: too few units failed at some settings.")
     covariance = np.linalg.inv(scaled) / np.outer(scale, scale)
-    with np.errstate(over="ignore"):
+    # An interval past a float's range overflows, and an infinite life times an interval end that underflows
+    # to 0 is NaN; _finite refuses both just below.
+    with np.errstate(over="ignore", invalid="ignore"):
         summary = _summary(theta, covariance, names, (distribution, quantile, conflevel))
     if not _finite(summary):
         raise ValueError(
