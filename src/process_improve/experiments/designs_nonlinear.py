@@ -33,8 +33,8 @@ derivative divided by :math:`\sqrt{v}` and :math:`M` the information of all the 
 that of the chosen runs, with :math:`\bar d` the mean of :math:`d` over them. The same holds
 from any other division of the runs over any settings, and the function takes the smallest of
 three such limits: from the runs as they are, from fractions re-weighted towards the best ones on
-the same settings, and from fractions spread over those settings and a sample of the region, which
-a wide prior needs. It reports the result as a D-efficiency.
+the same settings, and from fractions spread over those settings, the region's corners and a random
+sample of it, which a wide prior needs. It reports the result as a D-efficiency.
 
 References
 ----------
@@ -48,6 +48,7 @@ Science* 10(3), 273-304.
 from __future__ import annotations
 
 import ast
+import contextlib
 import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -109,6 +110,8 @@ _REWEIGHTS = 200
 #: the best ones: a wide prior can need more settings than the runs have, and the limit from them is then far tighter.
 _SPREAD_SETTINGS = 256
 _SPREAD_STEPS = 300
+#: How close, in the criterion, the spread fractions' limit over their own settings must come to stop the steps.
+_SPREAD_CLOSE = 1e-3
 #: What a singular design scores in the joint search, in place of minus infinity.
 _SINGULAR = 1e8
 #: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
@@ -1044,9 +1047,10 @@ def _efficiency_bound(
     ``w``, with ``d(x)`` the mean over the prior of ``g' M^-1 g``, no ``n`` runs can have a criterion above
     that of ``w`` plus ``n * (max d - sum of w * d over its settings)``. The limit is computed for the chosen
     runs' own fractions, for fractions re-weighted towards the best ones on the same settings, which is the
-    tighter of the two when the runs cannot be divided evenly, and for fractions spread over the same settings
-    and a sample of the region, which is the tightest when the best design needs more settings than the runs
-    have: with a wide prior, the first two can overstate how far the runs are from the best many times over.
+    tighter of the two when the runs cannot be divided evenly, and for fractions spread over the same settings,
+    the region's corners and a random sample of it, which can be far tighter when the best design needs more
+    settings than the runs have: with a wide prior, the first two can overstate how far the runs are from the
+    best many times over. A singular measure gives no limit, so only finite limits count.
     """
     support, counts = np.unique(coded, axis=0, return_counts=True)
     rows = problem.gradients(support)
@@ -1078,24 +1082,53 @@ def _efficiency_bound(
     for _ in range(_REWEIGHTS):
         at_support = variances(rows, weights)[1](rows)
         weights = weights * at_support / (weights @ at_support)
-    spread_rows = np.concatenate([rows, sample_rows[:_SPREAD_SETTINGS]])
-    spread = _spread_fractions(spread_rows, fixed_information, n_runs)
-    gap = min(limit(rows, own), limit(rows, weights), limit(spread_rows, spread)) - variances(rows, own)[0]
+    spread_rows = np.concatenate([rows, _corner_rows(problem), sample_rows[:_SPREAD_SETTINGS]])
+    # shortcut: the fractions of a table prior of more than 2**_QUADRATURE_POWER values are found on evenly spaced
+    # rows of it; any fractions give a valid limit, taken over the whole prior. Use every row if such a bound is poor.
+    every = math.ceil(n_values / 2**_QUADRATURE_POWER)
+    spread = _spread_fractions(spread_rows[:, ::every], fixed_information[::every], n_runs)
+    # A singular measure gives a limit of minus infinity, which says nothing: only finite limits bound the runs.
+    limits = [limit(rows, own), limit(rows, weights), limit(spread_rows, spread)]
+    gap = min((x for x in limits if math.isfinite(x)), default=math.inf) - variances(rows, own)[0]
     return float(math.exp(-max(gap, 0.0) / len(problem.parameters)))
+
+
+def _corner_rows(problem: _Problem) -> np.ndarray:
+    """Return the derivatives at the corners of the region that keep to the constraints, for few enough factors.
+
+    The best settings of a wide prior are often corners, which a random sample of the region misses. A corner where
+    the model is not defined is left out, as no run can go there.
+    """
+    k = len(problem.factors)
+    if k > _MOST_CORNERS:
+        return np.empty((0, len(problem.values), len(problem.parameters)))
+    corners = np.array(list(itertools.product((0.0, 1.0), repeat=k)))
+    corners = corners[problem.inside(corners)]
+    try:
+        return problem.gradients(corners)
+    except ValueError:
+        defined = []
+        for corner in corners:
+            with contextlib.suppress(ValueError):
+                defined.append(problem.gradients(corner[None]))
+        return np.concatenate(defined) if defined else np.empty((0, len(problem.values), len(problem.parameters)))
 
 
 def _spread_fractions(rows: np.ndarray, fixed_information: np.ndarray, n_runs: int) -> np.ndarray:
     """Return fractions over the settings of ``rows`` that raise the criterion, from equal ones.
 
     Each step multiplies a setting's fraction by its ``d`` over the fractions' mean ``d``: the multiplicative
-    algorithm, which raises the criterion and keeps every fraction above 0. Each setting's information for every
-    parameter value is formed once, so that a step is two products of a matrix and a vector.
+    algorithm, which raises the criterion and keeps every fraction above 0. It stops once the limit from the
+    fractions over these settings is within ``_SPREAD_CLOSE`` of their criterion: more steps gain no more than that.
     """
-    n_values, n_parameters = rows.shape[1:]
-    outer = np.einsum("nqi,nqj->nqij", rows, rows).reshape(len(rows), -1)
+    by_value = np.ascontiguousarray(rows.transpose(1, 2, 0))  # one matrix of the settings' derivatives per value
+    n_values = len(by_value)
     weights = np.full(len(rows), 1.0 / len(rows))
     for _ in range(_SPREAD_STEPS):
-        information = fixed_information + n_runs * (weights @ outer).reshape(n_values, n_parameters, n_parameters)
-        at_settings = outer @ np.linalg.inv(information).ravel()
-        weights = weights * at_settings / (weights @ at_settings)
+        information = fixed_information + n_runs * (by_value * weights) @ by_value.transpose(0, 2, 1)
+        at_settings = (np.linalg.inv(information) @ by_value * by_value).sum(axis=(0, 1)) / n_values
+        mean = weights @ at_settings
+        if n_runs * (at_settings.max() - mean) < _SPREAD_CLOSE:
+            break
+        weights = weights * at_settings / mean
     return weights

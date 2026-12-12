@@ -1,4 +1,6 @@
-- `nonlinear_design`: `d_efficiency_lower_bound` is also taken from fractions spread over the runs' settings and a
-  sample of the region, moved towards the best ones. A wide prior can need more settings than the runs have, and
-  the bound from the runs' own settings could then read far below the efficiency (0.23 against 0.98 for five runs
-  of a logistic model); it now comes within a percent of it in the cases checked. The bound can only rise.
+- `nonlinear_design`: `d_efficiency_lower_bound` is also taken from fractions spread over the runs' settings, the
+  corners of the region (up to ten factors) and a random sample of it, moved towards the best ones. A wide prior can
+  need more settings than the runs have, and the bound from the runs' own settings could then read far below the
+  efficiency: for eight runs of a logistic model in four factors it read 0.37 against an efficiency of 0.90, and now
+  reads 0.90. It can still be below the efficiency where the best settings are neither corners nor near the sample.
+  The bound can only rise.

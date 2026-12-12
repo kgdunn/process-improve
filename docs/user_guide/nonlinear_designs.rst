@@ -151,7 +151,9 @@ that many runs, from the general equivalence theorem.
 The bound compares with a design that may place any fraction of the runs at a setting, which a few
 whole runs cannot match, so a design that is the best there is can be below 1. It is a bound and
 not the efficiency itself. A wide prior can need more settings than the runs have, so the bound is
-also taken from fractions spread over a sample of the region; that keeps it close to the efficiency.
+also taken from fractions spread over the runs' settings, the corners of the region and a random
+sample of it. That brings it closer to the efficiency, but it can still be below it, most where the
+best settings are neither corners nor near the sample.
 
 Adding runs to a design
 -----------------------

@@ -401,6 +401,41 @@ def test_the_bound_is_close_to_the_efficiency_when_the_best_design_needs_more_se
     assert result["d_efficiency_lower_bound"] > efficiency - 0.01
 
 
+@pytest.mark.slow
+def test_the_bound_holds_in_a_constrained_region() -> None:
+    """Four runs of a Poisson model in two factors with a wide prior, inside ``x1 + x2 <= 1.2``.
+
+    The constraint cuts off the corner ``(1, 1)``, so the corners the bound takes in are fewer than the box has, and
+    its fractions are spread over the region the constraint keeps. The bound stays below the efficiency against the
+    best design measure over a grid of that region, which holds the cut's vertices ``(1, 0.2)`` and ``(0.2, 1)``.
+    """
+    two = [Factor(name="x1", low=0, high=1), Factor(name="x2", low=0, high=1)]
+    prior = {
+        "a": 0.0,
+        "b": {"distribution": "uniform", "low": -3.0, "high": 3.0},
+        "c": {"distribution": "uniform", "low": -3.0, "high": 3.0},
+    }
+    _, values = nonlinear._parameter_values(prior)
+    result = nonlinear_design(
+        "exp(a + b * x1 + c * x2)",
+        two,
+        prior,
+        n_runs=4,
+        response="poisson",
+        constraints=["x1 + x2 <= 1.2"],
+        random_state=0,
+    )
+    grid = np.array(list(itertools.product(np.linspace(0, 1, 21), repeat=2)))
+    grid = grid[grid.sum(axis=1) <= 1.2 + 1e-12]
+    settings = np.column_stack([np.ones(len(grid)), grid])
+    root_mean = np.exp((settings @ values.T) / 2)  # the derivatives of a Poisson mean over its standard deviation
+    _, best, shortfall = _best_measure(root_mean[:, :, None] * settings[:, None, :])
+    efficiency = math.exp((result["expected_log_determinant"] - (best + 3 * math.log(4))) / 3)
+
+    assert shortfall < 2e-3
+    assert result["d_efficiency_lower_bound"] <= efficiency
+
+
 def test_the_bound_is_below_the_efficiency_of_a_poor_design() -> None:
     """For exponential decay the efficiency of runs at ``time`` is ``(rate * time)**2 * exp(2 - 2 * rate * time)``."""
     names, low, high = nonlinear._region([Factor(name="time", low=0, high=40)])
