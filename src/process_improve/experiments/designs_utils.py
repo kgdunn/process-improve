@@ -24,6 +24,7 @@ from process_improve.experiments._blocking import (
     foldover_center_pairs,
     is_regular_two_level,
 )
+from process_improve.experiments.designs_three_level_screening import quadratic_projection
 from process_improve.experiments.structures import Column, Expt, c, gather
 
 if TYPE_CHECKING:
@@ -472,6 +473,26 @@ def _given_blocks(matrix: np.ndarray, factors: list[Factor], n_blocks: int, gene
     return confounding_blocks(numeric, n_blocks, [f.name for f in factors], generators)
 
 
+def _projection_after_blocking(metadata: dict[str, Any], runs: np.ndarray, labels: np.ndarray) -> None:
+    """Count again the factors in which every choice fits the quadratic model, once each block has its own mean."""
+    if "quadratic_projection" not in metadata:
+        return
+    before, after = metadata["quadratic_projection"], quadratic_projection(runs, labels)
+    metadata["quadratic_projection"] = after
+    if after < before:
+        now = {
+            0: "the square of some factor cannot be told apart from the blocks",
+            1: "each factor alone fits its line and square",
+        }.get(after, f"every choice of {after} factors fits the full quadratic model")
+        warnings.warn(
+            f"With a mean for each of its {len(np.unique(labels))} blocks, {now}, where in one block every choice of "
+            f"{before} factors does. Fewer blocks, or the blocks of another random_state, may keep it; "
+            "metadata['quadratic_projection'] gives the number.",
+            category=UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def _blocking_metadata(blocking: Blocking) -> dict[str, Any]:
     """Describe how the blocks were made, for ``metadata["blocking"]``."""
     info: dict[str, Any] = {
@@ -715,6 +736,7 @@ def build_design_result(  # noqa: PLR0913
         design_coded["Block"] = block_assignments
         design_actual["Block"] = block_assignments
         metadata["blocking"] = _blocking_metadata(blocking)
+        _projection_after_blocking(metadata, _numeric_codes(matrix, factors), blocking.labels)
 
     # 6. Plots: the runs of a design with plots carry their whole plot (and subplot), or row and column, as Block does.
     metadata = _with_plot_columns((design_coded, design_actual), metadata, n_replicates, perm)

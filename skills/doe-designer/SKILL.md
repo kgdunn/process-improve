@@ -84,7 +84,8 @@ python scripts/doe_tool.py call generate_design --input design_spec.json
 ```
 
 Design types available: `full_factorial`, `fractional_factorial`,
-`plackett_burman`, `box_behnken`, `doehlert`, `regular_simplex`, `koshal`, `ccd`, `dsd`,
+`plackett_burman`, `box_behnken`, `doehlert`, `regular_simplex`, `koshal`, `three_level_screening`,
+`ccd`, `dsd`,
 `d_optimal`, `i_optimal`, `a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`,
 `extreme_vertices`, `taguchi`.
 Omit `design_type` to let the tool choose from the factors and budget.

@@ -45,6 +45,7 @@ class GenerateDesignInput(BaseModel):
             "doehlert",
             "regular_simplex",
             "koshal",
+            "three_level_screening",
             "ccd",
             "dsd",
             "omars",

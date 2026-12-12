@@ -258,6 +258,12 @@ def _blend(*factors: dict, **change: object) -> Callable[[Example], dict]:
     return lambda _: {"design_type": "simplex_lattice", "factors": sent, **change}
 
 
+#: The library's refusal of a limit on a blend that is not straight in the proportions.
+CURVED_BLEND = (
+    "Constraint 'A * B <= 0.1' is not linear in the mixture proportions. Mixture regions accept linear constraints, "
+    "e.g. 'x1 + 2*x2 <= 0.8', and a ratio of two linear expressions against a number, e.g. 'x1 / x2 <= 2.5'."
+)
+
 #: A process variable of a mixture: a thickness, with a range in its own units.
 THICKNESS = {"name": "Thickness", "low": 40, "high": 80, "units": "um", "process": True}
 
@@ -1879,8 +1885,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_make_design",
         _blend(design_type="extreme_vertices"),
         (
-            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or "
-            "choose the simplex lattice or simplex centroid."
+            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or a "
+            "limit, or choose the simplex lattice or simplex centroid."
         ),
     ),
     "mixture: a lattice of degree 3": (
@@ -1920,13 +1926,37 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         ),
         "These blends make 2130 runs, and a study holds 2000 at most: choose fewer blends or replicates.",
     ),
-    "mixture: limits on the settings": (
+    "mixture: limits on a simplex lattice": (
         "api_make_design",
         _blend(constraints=[{"expression": "A + B <= 0.8"}]),
         (
-            "A mixture takes no limits on the settings on this page: give each component its lower and upper "
-            "proportions instead, or remove the limits."
+            "The Simplex lattice (mixture) design covers every blend, and cannot keep its blends inside your limits: "
+            "choose extreme vertices, or remove the limits."
         ),
+    ),
+    "mixture: limits on a mixture with process variables": (
+        "api_make_design",
+        _crossed(constraints=[{"expression": "A + B <= 0.8"}]),
+        "Limits on a mixture with process variables are not yet offered on this page: remove the limits.",
+    ),
+    "mixture: a limit not straight in the proportions": (
+        "api_make_design",
+        _blend(design_type="extreme_vertices", constraints=[{"expression": "A * B <= 0.1"}]),
+        CURVED_BLEND,
+    ),
+    "mixture: limits that leave no blend": (
+        "api_make_design",
+        _blend(
+            design_type="extreme_vertices", constraints=[{"expression": "A + B <= 0.3"}, {"expression": "A >= 0.5"}]
+        ),
+        "No blend in your bounds meets every limit: loosen a limit, or widen a bound.",
+    ),
+    "mixture: limits that leave one blend": (
+        "api_make_design",
+        _blend(
+            design_type="extreme_vertices", constraints=[{"expression": "A + B <= 0.5"}, {"expression": "A >= 0.5"}]
+        ),
+        "Your bounds and limits leave one blend only: loosen a limit, or widen a bound.",
     ),
     "mixture: a model for factors with ranges": (
         "api_analyze_runs",
