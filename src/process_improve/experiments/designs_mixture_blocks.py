@@ -61,7 +61,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
+from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded, scheffe_matrix
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 
 if TYPE_CHECKING:
@@ -96,7 +96,9 @@ def _proportions(values: Sequence[float], q: int, what: str) -> np.ndarray:
     found = np.asarray(values, dtype=float)
     if found.shape != (q,) or not np.isfinite(found).all() or (found < -_TOL).any():
         raise ValueError(f"{what} must be {q} finite numbers, none below 0; got {values!r}.")
-    if abs(found.sum() - 1.0) > _SUM_TOL:
+    off = abs(found.sum() - 1.0)
+    # proportions written with five decimals or fewer sum to 1 to their rounding, as 0.33333 three times does (#1742)
+    if off > _SUM_TOL + (q * _ROUNDING if _rounded(found[None, :])[0] else 0.0):
         raise ValueError(f"{what} must add to 1, as the proportions of one blend do; they add to {found.sum():.9g}.")
     found = np.clip(found, 0.0, None)  # a value rounded just below 0, as 1 - 0.8 - 0.2 is
     return found / found.sum()
@@ -182,9 +184,10 @@ def orthogonal_mixture_blocks(
     levels : sequence of float or None, default None
         The proportions :math:`(a, b, c)` or :math:`(a, b, c, d)`, adding to 1; each run of a
         square is one ordering of them. ``None`` searches for the levels that make
-        :math:`|X'X|` largest.
+        :math:`|X'X|` largest. Proportions written with five decimals or fewer add to 1 to
+        their rounding: ``0.33333`` three times is the centroid.
     common_run : sequence of float, "search" or None, default None
-        The blend run once in every block, adding to 1. ``None`` takes the centroid, as Box and
+        The blend run once in every block, adding to 1 as the ``levels`` do. ``None`` takes the centroid, as Box and
         Draper (2007, section 18.5) do: with the levels searched for three components, it makes
         :math:`|X'X|` largest. It need not otherwise: for four components, or with ``levels``
         given, a pure component as the common run can give a larger :math:`|X'X|`. ``"search"``
@@ -207,8 +210,8 @@ def orthogonal_mixture_blocks(
     ------
     ValueError
         If ``n_components`` is not 3 or 4, the ``levels`` or ``common_run`` are not proportions
-        adding to 1, ``common_run`` is a string other than ``"search"``, or the ``components`` are
-        not that many distinct names.
+        adding to 1 (to their rounding, when written with five decimals or fewer), ``common_run``
+        is a string other than ``"search"``, or the ``components`` are not that many distinct names.
 
     Warns
     -----

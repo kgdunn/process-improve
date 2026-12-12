@@ -203,6 +203,14 @@ def test_refusals(kwargs: dict, message: str) -> None:
         orthogonal_mixture_blocks(**kwargs)
 
 
+def test_a_common_run_written_to_five_decimals_is_the_blend_it_rounds() -> None:
+    """0.33333 three times sums to 0.99999: the centroid to its rounding (#1742), while 0.3333 is refused."""
+    design = orthogonal_mixture_blocks(3, common_run=[0.33333] * 3)
+    np.testing.assert_allclose(design["common_run"], [1 / 3] * 3, rtol=0, atol=1e-15)
+    with pytest.raises(ValueError, match=r"they add to 0\.9999\.$"):
+        orthogonal_mixture_blocks(3, common_run=[0.3333] * 3)
+
+
 class TestBlocksOrthogonal:
     def test_a_quadratic_needs_equal_products_as_well(self) -> None:
         """The pure blends and three centroids have equal means of x_i, not of x_i x_j."""
