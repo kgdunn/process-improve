@@ -1085,7 +1085,8 @@ def test_a_list_that_cannot_be_written_ends_no_review(server, outbox, model, cap
     model.script.append(says(stop="end_turn"))
     server.updates.mkdir()  # a folder stands where the file should
     assert start(server, outbox, updates=True)[1]["done"] == "stopped"
-    assert "an address was not added to the updates (IsADirectoryError)" in capsys.readouterr().err
+    # Its class is the system's: IsADirectoryError on Linux and macOS, PermissionError on Windows.
+    assert "an address was not added to the updates (" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("updates", ["yes", 1, 0])
