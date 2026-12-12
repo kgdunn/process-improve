@@ -26,6 +26,7 @@ from process_improve.experiments.designs_constrained import (
     _candidate_cap,
     _ExchangeState,
     _greedy_start,
+    _improves,
     _n_starts,
     _orthogonal_runs,
     _phi_p,
@@ -507,6 +508,43 @@ def test_k_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(mo
     monkeypatch.setattr(np.linalg, "eigh", any_basis)
     assert [Criterion.k().best_swap(info, f_design, f_cand) for _ in range(5)] == [first] * 5
     assert first[2] > 0
+
+
+def test_starts_whose_criteria_tie_in_the_last_bits_keep_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of starts whose criteria tie to within rounding, the first is kept, so every BLAS kernel returns it (#1169).
+
+    Equally good K-optimal designs gave ``-log 2`` as ``-0.6931471805599468`` under one kernel and
+    ``-0.6931471805599455`` under another, and the larger, which the kernel picked, was kept.
+    """
+    starts = [np.array([0, 1, 2]), np.array([3, 4, 5]), np.array([6, 7, 8])]
+    values = iter([-0.6931471805599468, -0.6931471805599455, -0.5])
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._climbed_starts", lambda *_: iter(starts))
+    monkeypatch.setattr(Criterion, "value", lambda _self, _info: next(values))
+    f = np.eye(9)
+    rows, value = fedorov_exchange(f, 3, np.empty((0, 9)), np.random.default_rng(0), Criterion.k())
+    assert rows.tolist() == [6, 7, 8]  # a start better by more than rounding still wins
+    assert value == -0.5
+
+    values = iter([-0.6931471805599468, -0.6931471805599455])
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._climbed_starts", lambda *_: iter(starts[:2]))
+    rows, _ = fedorov_exchange(f, 3, np.empty((0, 9)), np.random.default_rng(0), Criterion.k())
+    assert rows.tolist() == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("value", "best", "expected"),
+    [
+        (-0.6931471805599455, -0.6931471805599468, False),  # the last bits: a tie
+        (1e12 + 1.0, 1e12, False),  # relative to the size of the criterion
+        (1e-9 + 1e-12, 1e-9, False),  # absolute near zero
+        (-0.69, -0.6931471805599468, True),
+        (-50.0, -np.inf, True),  # any start beats one with no design yet
+        (-np.inf, -np.inf, False),
+        (np.nan, -1.0, False),
+    ],
+)
+def test_improves_is_a_gain_beyond_rounding(value: float, best: float, *, expected: bool) -> None:
+    assert _improves(value, best) is expected
 
 
 # ---------------------------------------------------------------------------

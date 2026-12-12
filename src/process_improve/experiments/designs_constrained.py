@@ -1567,7 +1567,21 @@ def _swap_eigenvalues(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray
 
 
 #: Swaps whose K-criterion is within this fraction of the best swap's tie with it (:func:`_best_k_swap`).
-_K_TIE = 1e-9
+#: Relative tolerance under which two criterion values tie: the K swaps, and the starts of every search.
+_TIE = 1e-9
+
+
+def _improves(value: float, best: float) -> bool:
+    """Whether a start's criterion ``value`` beats ``best`` by more than rounding.
+
+    Starts that climb to equally good designs give criteria that differ in the last bits, and which of
+    them is larger depends on the BLAS kernel: under one, ``-log 2`` is ``-0.6931471805599468``, under
+    another ``-0.6931471805599455``. Keeping the first of such starts returns the same design on every
+    processor (#1169).
+    """
+    if not np.isfinite(best):
+        return bool(value > best)
+    return bool(value > best + _TIE * max(1.0, abs(best)))
 
 
 def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> tuple[int, int, float]:
@@ -1577,7 +1591,7 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     ``((v' b)^2 - (v' a)^2) / lambda`` along the extreme eigenvectors ``v``, and the most
     promising ones are scored exactly with batched eigenvalue solves, as for E-optimality.
 
-    Of the swaps that tie for the best score, to within ``_K_TIE``, the one with the first design
+    Of the swaps that tie for the best score, to within ``_TIE``, the one with the first design
     row, then the first candidate, is made. On a grid many swaps tie exactly, and an extreme
     eigenvalue is usually repeated, so its eigenvector is any vector of its eigenspace, chosen by
     the BLAS kernel's rounding. Taking the first maximum in the order that vector ranks the swaps
@@ -1599,7 +1613,7 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     with np.errstate(divide="ignore", invalid="ignore"):
         score = np.where(eig[:, 0] > 1e-12 * eig[:, -1], -np.log(eig[:, -1] / eig[:, 0]), -np.inf)
     top = float(np.max(score))
-    tied = np.flatnonzero(score >= top - _K_TIE * max(1.0, abs(top)))  # every swap when all are singular
+    tied = np.flatnonzero(score >= top - _TIE * max(1.0, abs(top)))  # every swap when all are singular
     best = int(tied[np.argmin(order[tied])])  # order holds each swap's (design row, candidate) as a flat index
     gain = float(score[best] - current)
     return (int(pairs[0][best]), int(pairs[1][best]), gain) if gain > 1e-12 else (0, 0, 0.0)
@@ -1681,7 +1695,7 @@ def _g_exchange(
             start_rows = _g_polish(f_cand, f_fixed, start_rows, region)
         x = np.vstack([f_fixed, f_cand[start_rows]])
         value = criterion.value(x.T @ x)
-        if value > best_value or len(best_rows) == 0:
+        if _improves(value, best_value) or len(best_rows) == 0:
             best_rows, best_value = start_rows, value
     return best_rows, best_value
 
@@ -1729,7 +1743,8 @@ def fedorov_exchange(
     ``f_fixed`` stay in the design and are never swapped out. Candidates may repeat,
     which gives replicated runs where the criterion wants them. The best of several
     random starts is kept: ``_N_STARTS`` for E and K, and up to ``_MAX_STARTS`` for a
-    small D, A or I problem (see :func:`_n_starts`).
+    small D, A or I problem (see :func:`_n_starts`). Of starts whose criteria tie, to
+    within rounding, the first is kept (:func:`_improves`).
 
     Returns
     -------
@@ -1744,7 +1759,7 @@ def fedorov_exchange(
     for rows in _climbed_starts(f_cand, n_free, f_fixed, rng, criterion):
         x = np.vstack([f_fixed, f_cand[rows]])
         value = criterion.value(x.T @ x)
-        if value > best_value or len(best_rows) == 0:  # keep a design even if every start is singular
+        if _improves(value, best_value) or len(best_rows) == 0:  # keep a design even if every start is singular
             best_rows, best_value = rows.copy(), value
     return best_rows, best_value
 
@@ -2002,7 +2017,7 @@ def select_runs(
         coded, cats, _moves = polish_runs(pool.coded[rows], pool.cats[rows], f_fixed, criterion, lattice)
         x = np.vstack([f_fixed, lattice.model_rows(coded, cats)])
         value = criterion.value(x.T @ x)
-        if value > best[3] or not len(best[1]):  # keep a design even if every start is singular
+        if _improves(value, best[3]) or not len(best[1]):  # keep a design even if every start is singular
             best = (None, coded, cats, value)
     return best
 
