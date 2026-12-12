@@ -521,7 +521,9 @@ class _Fits:
     :func:`~process_improve.experiments.analyze_experiment` takes it), so its tables, and the
     response the other checks read, are on that scale. ``"settings": "as_printed"`` fits the
     settings as printed, not their exact values (see :func:`_coded_runs`). ``check["sigma"]`` is
-    an error standard deviation the source knows before the runs, as ``analyze_experiment`` takes it.
+    an error standard deviation the source knows before the runs, and ``check["error_estimate"]`` an error
+    variance with its degrees of freedom that the source estimates from other runs or another fit, or
+    ``"pure_error"``, as ``analyze_experiment`` takes them in ``sigma`` and ``error``.
     """
 
     def __init__(self) -> None:
@@ -539,6 +541,7 @@ class _Fits:
             check.get("transform"),
             as_printed,
             check.get("sigma"),
+            json.dumps(check.get("error_estimate")),
         )
         key = (experiment["name"], *options)
         if key not in self._done:
@@ -547,8 +550,8 @@ class _Fits:
 
     @staticmethod
     def _fit(experiment: dict, options: tuple) -> dict[str, Any]:
-        """Fit a model to a set of runs: the model, run positions, response, summary, transform, settings and sigma."""
-        model, positions, response, summary, transform, as_printed, sigma = options
+        """Fit a model to a set of runs: the model, run positions, response, summary, transform, settings and error."""
+        model, positions, response, summary, transform, as_printed, sigma, error = options
         settings, responses = _coded_runs(
             experiment,
             list(positions) if positions else None,
@@ -567,7 +570,13 @@ class _Fits:
                 try:
                     # The coefficients as the source prints them: fitted to the settings as given.
                     out |= analyze_experiment(
-                        settings, y, model=model, analysis_type=wanted, coding="actual", sigma=sigma
+                        settings,
+                        y,
+                        model=model,
+                        analysis_type=wanted,
+                        coding="actual",
+                        sigma=sigma,
+                        error=json.loads(error),
                     )
                     break
                 except (ValueError, np.linalg.LinAlgError, KeyError, ZeroDivisionError):
@@ -826,14 +835,22 @@ def _prediction(out: dict, check: dict, experiment: dict) -> float:
     prediction. ``"leverage"`` is x0'(X'X)^-1 x0, the variance of the predicted mean in units of σ²,
     and ``"std_error"`` the standard error of the predicted mean: the adjusted mean's, at the
     covariate's average, in an analysis of covariance. ``check["error"]`` reads the prediction's
-    error at a run instead (see :func:`_prediction_error`).
+    error at a run instead (see :func:`_prediction_error`). A ``check["sigma"]`` or
+    ``check["error_estimate"]`` (see :class:`_Fits`) takes the place of the residual, as it does in
+    ``analyze_experiment``.
     """
     names = [f["name"] for f in experiment["factors"]]
     point = pd.DataFrame([dict.fromkeys(names, 0.0) | check["point"]])[names]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         found = analyze_experiment(
-            out["settings"], out["y"], model=check["model"], analysis_type="prediction", new_points=point
+            out["settings"],
+            out["y"],
+            model=check["model"],
+            analysis_type="prediction",
+            new_points=point,
+            sigma=check.get("sigma"),
+            error=check.get("error_estimate"),
         )
     prediction = found["predictions"][0]
     bound = check.get("bound", "predicted")
@@ -842,7 +859,9 @@ def _prediction(out: dict, check: dict, experiment: dict) -> float:
         return float(prediction[f"{interval}_high"] - prediction[f"{interval}_low"]) / 2
     if bound == "std_error":
         half_width = float(prediction["ci_high"] - prediction["ci_low"]) / 2
-        return half_width / float(t_value(0.975, out["model_summary"]["df_residual"]))
+        summary = out["model_summary"]
+        df = summary.get("error_df", summary["df_residual"]) if summary.get("prior_sigma") is None else math.inf
+        return half_width / float(t_value(0.975, df))
     if bound == "leverage":
         matrix = dmatrix(check["model"], out["settings"], return_type="dataframe")
         at = np.asarray(build_design_matrices([matrix.design_info], point)[0])[0]

@@ -307,8 +307,8 @@ def run_mixture_effects(
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             f"its {_DIRECTION_NOTES[direction]} through the "
             "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
-            "effect_std_errors gives each effect's standard error (from sigma when one is given), None when "
-            "there is no error variance or the design cannot estimate the effect."
+            "effect_std_errors gives each effect's standard error (from sigma or the error when one is given), "
+            "None when there is no error variance or the design cannot estimate the effect."
         ),
     }
 
