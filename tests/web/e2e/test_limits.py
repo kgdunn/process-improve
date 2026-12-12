@@ -104,18 +104,19 @@ def test_two_factors_that_add_up_to_a_total_are_one_factor_and_the_limit_says_wh
     )
 
 
-def test_with_limits_a_study_has_up_to_fourteen_factors_and_the_page_says_so(fresh_page):
-    """An optimal design takes fifteen factors, so it is the limits, not the design, that hold the brief back."""
+def test_with_a_limit_a_study_of_seventeen_factors_makes_an_optimal_design(fresh_page):
+    """Limits take as many factors as a study (#1284), past the 16 whose corners the region lists one by one."""
     page = fresh_page
-    # The limit comes first: the designs of fifteen factors without it take over 30 s to list on a busy machine.
+    # The limit comes first: the designs of many factors without it take over 30 s to list on a busy machine.
     set_factors(page, factors_named(*"AB"))
     type_limit(page, "A + B <= 1")
-    set_factors(page, factors_named(*"ABCDEFGHIJKLMNO"))
-    message = "With limits on the settings, the page makes designs in up to 14 factors; you have 15."
-    page.wait_for_function("(said) => document.querySelector('#candidates').textContent === said", arg=message)
+    set_factors(page, factors_named(*"ABCDEFGHIJKLMNOPQ"))
+    page.wait_for_function("!document.querySelector('#candidates').textContent.startsWith('Reading the limits')")
+    candidates_done(page)
     choose(page, design_type="d_optimal")
-    assert not page.locator("#design-type option:checked").is_disabled()
-    assert page.locator("#generate").is_disabled()
+    assert page.locator("#generate").is_enabled()
+    generate(page)
+    assert len(run_sheet(page)) > 17
 
 
 @pytest.mark.slow
