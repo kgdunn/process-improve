@@ -74,8 +74,12 @@ def test_the_result_is_a_fixed_point_of_the_reweighting(weight: str, response: l
     estimates = np.linalg.lstsq(exog * root[:, None], np.array(response) * root, rcond=None)[0]
     np.testing.assert_allclose(fit["estimates"], estimates, atol=1e-7)
     residuals = np.array(response) - exog @ estimates
-    by_t = math.sqrt(weights @ residuals**2 / 9)  # the t weight's scale; the others take the median
-    scale = by_t if weight == "t" else float(np.median(np.abs(residuals))) / 0.6745
+    if weight == "t":
+        scale = math.sqrt(weights @ residuals**2 / 9)
+    else:  # each residual over sqrt(1 - h); the median leaves out the p - 1 = 1 smallest
+        leverage = np.diag(exog @ np.linalg.inv(exog.T @ exog) @ exog.T)
+        residuals = residuals / np.sqrt(1 - leverage)
+        scale = float(np.median(np.sort(np.abs(residuals))[1:])) / 0.6745
     np.testing.assert_allclose(_weight_of(residuals / scale, weight, _DEFAULT_TUNING[weight]), weights, atol=1e-8)
 
 
@@ -146,10 +150,12 @@ def test_a_model_with_blocks_gives_box_and_draper_s_least_squares_column() -> No
     assert fit["residual_df"] == 10
 
 
-def test_a_run_missing_a_factor_setting_is_left_out() -> None:
+@pytest.mark.parametrize("column", ["x", "y"])
+def test_a_run_missing_a_factor_setting_or_its_response_is_left_out(column: str) -> None:
     runs = _line(DATA_B)
-    runs.loc[3, "x"] = np.nan
-    fit = robust_fit(runs, "y", "x")
+    runs.loc[3, column] = np.nan
+    with pytest.warns(UserWarning, match="1 run"):
+        fit = robust_fit(runs, "y", "x")
     assert 3 not in fit["weights"].index
     assert len(fit["weights"]) == 10
 
@@ -175,7 +181,8 @@ def test_weights_that_keep_changing_warn(monkeypatch: pytest.MonkeyPatch) -> Non
         ({"weight": "cauchy"}, "weight must be one of"),
         ({"tuning": 0}, "tuning must be positive"),
         ({"tuning": float("nan")}, "tuning must be positive"),
-        ({"response": "z"}, "is not a column"),
+        ({"response": "z"}, "not found in data"),
+        ({"model": "z ~ x"}, "The formula models 'z'"),
     ],
 )
 def test_bad_arguments_are_refused(kwargs: dict, message: str) -> None:
@@ -184,12 +191,86 @@ def test_bad_arguments_are_refused(kwargs: dict, message: str) -> None:
         robust_fit(**call)
 
 
-@pytest.mark.parametrize("bad", [np.inf, np.nan, "high"])
+@pytest.mark.parametrize("bad", [np.inf, "high"])
 def test_a_response_that_is_not_a_finite_number_is_refused(bad: object) -> None:
     runs = _line(DATA_A).astype({"y": object})
     runs.loc[2, "y"] = bad
-    with pytest.raises(ValueError, match="finite number in every run"):
+    with pytest.raises(ValueError, match="finite number in each run"):
         robust_fit(runs, "y", "x")
+
+
+def test_a_true_or_false_response_is_refused() -> None:
+    runs = pd.DataFrame({"x": X, "y": [True, False] * 5 + [True]})
+    with pytest.raises(ValueError, match="finite number in each run"):
+        robust_fit(runs, "y", "x")
+
+
+def test_numbers_held_as_objects_or_text_are_fitted_as_numbers() -> None:
+    expected = robust_fit(_line(DATA_B), "y", "x")["estimates"]
+    for column in (pd.Series(DATA_B, dtype=object), pd.Series(DATA_B).astype(str)):
+        np.testing.assert_allclose(robust_fit(_line(DATA_B).assign(y=column), "y", "x")["estimates"], expected)
+
+
+def test_a_keyword_response_is_fitted_under_a_stand_in() -> None:
+    expected = robust_fit(_line(DATA_B), "y", "x")["estimates"]
+    fit = robust_fit(_line(DATA_B).rename(columns={"y": "lambda"}), "lambda", "x")
+    np.testing.assert_allclose(fit["estimates"], expected)
+    assert list(fit["estimates"].index) == ["Intercept", "x"]
+
+
+def test_run_order_and_blocks_are_not_factors() -> None:
+    """A named model leaves out RunOrder and adds a Block column as sum-coded contrasts, as analyze_experiment does."""
+    runs = pd.DataFrame(
+        {"x1": [-1, 1] * 6, "x2": [-1, -1, 1, 1] * 3, "Block": [1] * 6 + [2] * 6, "RunOrder": range(12)}
+    )
+    runs["y"] = 10 + 2 * runs["x1"] - runs["x2"] + np.where(runs["Block"] == 2, 3.0, 0.0) + [0.1, -0.2] * 6
+    fit = robust_fit(runs, "y", "interactions", "huber")
+    assert list(fit["estimates"].index) == ["Intercept", "Block1", "x1", "x2", "x1:x2"]
+    assert fit["estimates"]["Block1"] == pytest.approx(-1.5, abs=0.1)
+
+
+def test_a_quadratic_model_squares_only_the_numeric_factors() -> None:
+    runs = pd.DataFrame({"x": [-1.0, 0, 1] * 4, "kind": ["a"] * 6 + ["b"] * 6})
+    runs["y"] = 5 + runs["x"] + runs["x"] ** 2 + np.where(runs["kind"] == "b", 2.0, 0.0) + [0.1, -0.1, 0.0, 0.2] * 3
+    fit = robust_fit(runs, "y", "quadratic", "huber")
+    assert "I(x ** 2)" in fit["estimates"].index
+    assert not any("kind ** 2" in term for term in fit["estimates"].index)
+
+
+def test_a_model_the_runs_cannot_estimate_is_refused() -> None:
+    """An intercept beside mixture components that sum to 1: four terms of rank three."""
+    blends = pd.DataFrame(
+        {"a": [1, 0, 0, 0.5, 0.5, 0, 1 / 3, 0.6, 0.2, 0.2], "b": [0, 1, 0, 0.5, 0, 0.5, 1 / 3, 0.2, 0.6, 0.2]}
+    )
+    blends["c"] = 1 - blends["a"] - blends["b"]
+    blends["y"] = [10.0, 12, 9, 11.5, 9.8, 10.4, 10.6, 10.5, 11.6, 9.6]
+    with pytest.raises(ValueError, match="only 3 of the model's 4 terms"):
+        robust_fit(blends, "y", "main_effects")
+
+
+def test_bisquare_weights_that_leave_a_term_unestimable_are_refused() -> None:
+    """Level c's two runs are 40 apart: the bisquare weighs both at 0, and nothing is left to estimate c."""
+    runs = pd.DataFrame(
+        {
+            "A": ["a"] * 6 + ["b"] * 6 + ["c"] * 2,
+            "y": [10.1, 9.8, 10.3, 9.9, 10.0, 10.2, 12.1, 11.8, 12.2, 11.9, 12.0, 12.3, 0.0, 40.0],
+        }
+    )
+    with pytest.raises(ValueError, match=r"leave out the runs \[12, 13\]"):
+        robust_fit(runs, "y", "A", "bisquare")
+
+
+def test_the_median_scale_allows_for_the_runs_a_model_fits_by_itself() -> None:
+    """Four levels of one run each are fitted exactly; the scale comes from the replicated level.
+
+    Without the leverage adjustment and the p - 1 smallest left out, the median residual is 0 and the
+    Huber fit lands on one run of level e.
+    """
+    runs = pd.DataFrame({"A": [*"abcd", *"eeeee"], "y": [1.0, 2, 3, 4, 10, 10.2, 9.9, 10.1, 30]})
+    fit = robust_fit(runs, "y", "A", "huber")
+    assert fit["weights"].idxmin() == 8
+    assert fit["weights"].drop(8).min() > 0.9
+    assert 0.5 < fit["residual_sd"] < 2
 
 
 def test_a_model_with_no_residual_degree_of_freedom_is_refused() -> None:

@@ -162,8 +162,8 @@ iteratively reweighted least squares (Box and Draper, 2007, Section 3.13):
    print(robust["weights"].idxmin(), f"{robust['weights'].min():.2f}")                   # 8 0.25
    print(f"{robust['estimates']['cases']:.3f}")                                          # 1.508
 
-Call 9, the run beyond the simultaneous limit, has a weight of 0.25, where most runs have a weight
-near 1. The time per case falls from 1.616 minutes in the least squares fit to 1.508.
+Call 9, the run beyond the simultaneous limit, has a weight of 0.25, where a run the fit follows
+closely weighs up to 1.2, which is (f + 1)/f at f = 5. The time per case falls from 1.616 minutes in the least squares fit to 1.508.
 
 - ``weight="t"`` is the fit for errors from a t distribution on ``tuning`` degrees of freedom. Fewer
   degrees of freedom allow more outlying runs, and ``math.inf`` is least squares.
