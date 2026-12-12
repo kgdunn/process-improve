@@ -32,7 +32,6 @@ LIMITS = {
     "Responses in a study": lambda app: app.MAX_RESPONSES,
     "Levels of a categorical factor": lambda app: app.MAX_LEVELS,
     "Limits on the settings": lambda app: app.MAX_CONSTRAINTS,
-    "Factors in a study with limits on the settings": lambda app: app.MAX_LIMITED_FACTORS,
     "Blocks in a design the app makes": lambda app: app.MAX_BLOCKS,
     "Blocks in runs as given": lambda app: app.MAX_GIVEN_BLOCKS,
     "Replicates of each run": lambda app: app.MAX_REPLICATES,

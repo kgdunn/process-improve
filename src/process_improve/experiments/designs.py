@@ -880,6 +880,7 @@ def _center_points_by_rule(
         return n_center_points, alpha
     from process_improve.experiments.designs_response_surface import (  # noqa: PLC0415
         _fractional_cube,
+        _plackett_burman_cube,
         ccd_center_points,
     )
 
@@ -894,9 +895,12 @@ def _center_points_by_rule(
             f"with alpha={alpha!r} and n_blocks={ccd['n_blocks']!r}, give the number of center runs instead."
         )
     k = len(factors)
-    cube_runs = (
-        2**k if ccd["cube"] == "full" else len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
-    )
+    if ccd["cube"] == "full":
+        cube_runs = 2**k
+    elif ccd["cube"] == "plackett_burman":  # rotatable; the cube is the same for one center run or more
+        cube_runs = len(_plackett_burman_cube(k, (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0])
+    else:
+        cube_runs = len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
     return int(ccd_center_points(n_center_points, cube_runs, k, ccd["n_replicates"])), "rotatable"
 
 
@@ -982,7 +986,7 @@ def _refuse_unused_arguments(
     if not uses_fraction and (resolution is not None or generators is not None):
         raise ValueError(
             f"resolution and generators define a fractional factorial; design_type={design_type!r}"
-            + (" with cube='full'" if design_type == "ccd" else "")
+            + (f" with cube={cube!r}" if design_type == "ccd" else "")
             + " does not use them. Use design_type='fractional_factorial', or a CCD with cube='fractional'."
         )
 
@@ -1463,9 +1467,12 @@ def generate_design(  # noqa: PLR0913
         When ``"fractional"`` and *generators* or *resolution* is given, they
         define the cube; otherwise it is the minimum-aberration half-fraction,
         which must leave the full quadratic model estimable (resolution V, or for
-        three factors Hartley's small composite design). A cube given that aliases
+        two and three factors Hartley's small composite design). A cube given that aliases
         two-factor interactions in pairs is built with a warning, for a model with
         one interaction of each pair; ``metadata["aliased_interactions"]`` lists the pairs.
+        ``"plackett_burman"`` (3 or more factors) takes ``k`` columns of a Plackett-Burman
+        design, a small composite design that for five factors and for seven or more has fewer
+        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns.
     categorical_method : {"dsd", "orth"}
         For a DSD with two-level categorical factors, how they are added (Jones and
         Nachtsheim 2013): ``"dsd"`` (default), the DSD-augment method, two center runs

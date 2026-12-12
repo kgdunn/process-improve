@@ -889,8 +889,9 @@ const OWN_FIGURES = {
       'fitted = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}',
       "figure = go.Figure()",
       "for name, (start, stop) in spans.items():",
-      best
-        ? "    change = np.unique(np.append(np.linspace(start, stop, 41), 0.0))  # and the best blend itself, at 0"
+      // Through the best blend, or the centroid beside process variables, the page's lines hold the blend itself.
+      best || set
+        ? `    change = np.unique(np.append(np.linspace(start, stop, 41), 0.0))  # and the ${best ? "best blend" : "centroid"} itself, at 0`
         : "    change = np.linspace(start, stop, 41)",
       "    fraction = through[name] + change",
       "    others, rest = through.drop(name), 1 - through[name]",
