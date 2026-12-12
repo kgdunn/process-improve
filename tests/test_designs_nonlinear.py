@@ -767,7 +767,8 @@ def test_a_continuous_factor_keeps_to_a_constraint_beside_a_categorical_one() ->
         ({"model": "exp(-rate_a * catalyst * time) * rate_b"}, "uses the categorical factor 'catalyst' as a number"),
         ({"model": "exp(-(rate_a * (catalyst == 'C') + rate_b) * time)"}, "'C', which is not one of its levels"),
         ({"model": "exp(-(rate_a * (catalyst != 'A') + rate_b) * time)"}, "write it as catalyst == 'A'"),
-        ({"model": "exp(-(rate_a * ('A' == catalyst) + rate_b) * time)"}, "'catalyst' as a number"),
+        ({"model": "exp(-(rate_a * (catalyst == rate_b)) * time)"}, "write it as catalyst == 'A'"),
+        ({"fixed_runs": pd.DataFrame({"time": [4.0], "catalyst": [None]})}, "sets 'catalyst' to None, which is not"),
         ({"fixed_runs": pd.DataFrame({"time": [4.0], "catalyst": ["Z"]})}, "sets 'catalyst' to 'Z', which is not"),
         ({"constraints": ["catalyst <= 1"]}, "constraints may use the continuous factors"),
         ({"model": "2 * " + BY_CATALYST, "response": "binomial"}, r"time=\d.*, catalyst='[AB]' with the parameters"),
@@ -778,6 +779,64 @@ def test_what_a_categorical_factor_refuses(change: dict, message: str) -> None:
 
     with pytest.raises(ValueError, match=message):
         nonlinear_design(**arguments)
+
+
+def test_levels_written_either_side_and_with_a_sign_are_read_as_levels() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[-1, 0, 1])]
+    model = "exp(-(k + d * (line == -1) + e * (1 == line)) * time)"
+
+    result = nonlinear_design(model, lines, {"k": 0.2, "d": 0.1, "e": 0.3}, n_runs=6, random_state=0)
+
+    assert sorted(result["support_points"]["line"]) == [-1, 0, 1]
+    assert result["design"]["line"].dtype == np.int64, "numeric levels come back as numbers"
+
+
+def test_a_callable_gets_numeric_levels_as_numbers() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[1, 2])]
+
+    result = nonlinear_design(lambda time, line, r: np.exp(-r * line * time), lines, {"r": 0.2}, n_runs=2)
+
+    assert result["support_points"].to_dict("list") == {
+        "time": pytest.approx([2.5, 5.0], rel=1e-5),
+        "line": [2, 1],
+        "n_runs": [1, 1],
+    }
+
+
+def test_true_is_not_the_level_one() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[1, 2, 3])]
+    made = pd.DataFrame({"time": [1.0], "line": [True]})
+
+    with pytest.raises(ValueError, match="sets 'line' to True, which is not one of its levels: 1, 2, 3"):
+        nonlinear_design("exp(-(k + d * (line == 1)) * time)", lines, {"k": 0.2, "d": 0.1}, n_runs=3, fixed_runs=made)
+
+
+def test_a_parameter_for_each_of_eight_levels_is_told_apart_from_any_start() -> None:
+    """Starts that miss a level are singular, which each level of the runs in turn avoids."""
+    levels = [f"l{i}" for i in range(8)]
+    model = "exp(-(" + " + ".join(f"r{i} * (c == '{v}')" for i, v in enumerate(levels)) + ") * time)"
+    plant = [Factor(name="time", low=0, high=40), Factor(name="c", type="categorical", levels=levels)]
+
+    result = nonlinear_design(model, plant, {f"r{i}": 0.1 * (i + 1) for i in range(8)}, n_runs=8, random_state=0)
+
+    assert sorted(result["design"]["c"]) == levels
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("seed", [0, 2, 4])
+def test_runs_fewer_than_the_levels_find_the_levels_the_model_needs(seed: int) -> None:
+    """Three of twelve levels have a parameter, and three runs: a start that holds one of them is singular, and
+    the exchange climbs out by a ridge that rises with the rank. These seeds were refused before.
+    """
+    plant = [
+        Factor(name="time", low=0, high=40),
+        Factor(name="c", type="categorical", levels=[f"l{i}" for i in range(12)]),
+    ]
+    model = "exp(-(a * (c == 'l3') + b * (c == 'l7') + d * (c == 'l9')) * time)"
+
+    result = nonlinear_design(model, plant, {"a": 0.05, "b": 0.2, "d": 0.1}, n_runs=3, random_state=seed)
+
+    assert sorted(result["design"]["c"]) == ["l3", "l7", "l9"]
 
 
 def test_runs_at_two_levels_are_two_support_points_however_near() -> None:

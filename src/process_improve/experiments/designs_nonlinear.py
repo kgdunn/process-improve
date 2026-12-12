@@ -121,6 +121,8 @@ _SPREAD_STEPS = 300
 _SPREAD_CLOSE = 1e-3
 #: What a singular design scores in the joint search, in place of minus infinity.
 _SINGULAR = 1e8
+#: The ridge, relative to the information's mean diagonal, that ranks the moves of an exchange from singular runs.
+_RIDGE = 1e-9
 #: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
 #: the machine precision for a central difference, and a step too small to round for the complex-step derivative.
 _STEP = float(np.finfo(float).eps) ** (1.0 / 3.0)
@@ -291,8 +293,21 @@ class _Problem:
 
 
 def _labels(levels: tuple[Any, ...], index: Any) -> Any:  # noqa: ANN401 - a level is whatever the factor holds
-    """Return the level at each index, which is a categorical factor's setting."""
-    return np.asarray(levels, dtype=object)[np.rint(index).astype(int)]
+    """Return the level at each index, which is a categorical factor's setting: numbers as numbers, so arithmetic
+    on them works in a callable model, and any other labels as objects.
+    """
+    numbers = all(isinstance(level, int | float) and not isinstance(level, bool) for level in levels)
+    return (np.asarray(levels) if numbers else np.asarray(levels, dtype=object))[np.rint(index).astype(int)]
+
+
+def _level_index(levels: tuple[Any, ...], value: Any) -> int | None:  # noqa: ANN401 - a level is whatever it holds
+    """Return the index of the level that ``value`` is, or None: ``True`` is not the level ``1``, nor a gap any."""
+    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
+        return None
+    for i, level in enumerate(levels):
+        if isinstance(level, bool | np.bool_) == isinstance(value, bool | np.bool_) and level == value:
+            return i
+    return None
 
 
 def _invalid_means(response: str, mean: np.ndarray) -> tuple[np.ndarray, str]:
@@ -672,7 +687,12 @@ def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarra
         raise ValueError(f"Two factors have the same name: {names}.")
     if "n_runs" in names:
         raise ValueError("No factor may be named 'n_runs', the support points' column of the runs at each.")
-    levels = tuple(tuple(f.levels) if f.type == FactorType.categorical else None for f in factors)  # type: ignore[arg-type]
+    levels = tuple(
+        tuple(v.item() if isinstance(v, np.generic) else v for v in f.levels)  # type: ignore[union-attr]
+        if f.type == FactorType.categorical
+        else None
+        for f in factors
+    )
     low = [0.0 if labels is not None else f.low for f, labels in zip(factors, levels, strict=True)]
     high = [len(labels) - 1.0 if labels is not None else f.high for f, labels in zip(factors, levels, strict=True)]
     return names, np.array(low, dtype=float), np.array(high, dtype=float), levels
@@ -814,24 +834,39 @@ class _Levels(ast.NodeTransformer):
         self.indicators: dict[str, tuple[int, int]] = {}  # the name of each comparison, its factor and level index
 
     def visit_Compare(self, node: ast.Compare) -> ast.AST:
-        name = self.lookup.get(node.left.id, "") if isinstance(node.left, ast.Name) else ""
-        labels = self.categorical.get(name)
-        if labels is None:
+        sides = [node.left, *node.comparators]
+        names = [self.lookup.get(side.id, "") if isinstance(side, ast.Name) else "" for side in sides]
+        name = next((n for n in names if n in self.categorical), "")
+        if not name:
             return self.generic_visit(node)  # not a categorical factor's comparison, which the compiler refuses
-        level = node.comparators[0]
-        if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq) or not isinstance(level, ast.Constant):
+        labels = self.categorical[name]
+        level = _literal(sides[1] if names[0] == name else sides[0])
+        if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq) or level is _NO_LEVEL:
             raise ValueError(
                 f"The model compares the categorical factor {_shown(name)} as {ast.unparse(node)!r}: write it as "
                 f"{name} == {labels[0]!r}, which is 1 at that level and 0 at the others."
             )
-        if level.value not in labels:
+        index = _level_index(labels, level)
+        if index is None:
             raise ValueError(
-                f"The model compares {_shown(name)} with {level.value!r}, which is not one of its levels: "
+                f"The model compares {_shown(name)} with {level!r}, which is not one of its levels: "
                 f"{', '.join(map(repr, labels))}."
             )
-        key = f"{name} == {level.value!r}"
-        self.indicators[key] = (self.factors.index(name), labels.index(level.value))
+        key = f"{name} == {labels[index]!r}"
+        self.indicators[key] = (self.factors.index(name), index)
         return ast.copy_location(ast.Name(id=key, ctx=ast.Load()), node)
+
+
+#: Stands for a part of an expression that is not a constant, and for a column that names no unknown level.
+_NO_LEVEL = object()
+
+
+def _literal(node: ast.AST) -> Any:  # noqa: ANN401 - a level is whatever the factor holds
+    """Return the constant that ``node`` writes, a signed number included, or ``_NO_LEVEL``."""
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return _NO_LEVEL
 
 
 def _parsed(
@@ -891,13 +926,14 @@ def _fixed_settings(fixed_runs: pd.DataFrame | None, problem: _Problem, label: s
     for name, labels in zip(factors, problem.levels, strict=True):
         column = fixed_runs[name]
         if labels is not None:
-            unknown = ~column.isin(labels)
-            if unknown.any():
+            index = [_level_index(labels, value) for value in column]
+            unknown = next((value for value, i in zip(column, index, strict=True) if i is None), _NO_LEVEL)
+            if unknown is not _NO_LEVEL:
                 raise ValueError(
-                    f"{label} sets {name!r} to {column[unknown].iloc[0]!r}, which is not one of its levels: "
+                    f"{label} sets {name!r} to {unknown!r}, which is not one of its levels: "
                     f"{', '.join(map(repr, labels))}."
                 )
-            column = column.map({level: float(i) for i, level in enumerate(labels)})
+            column = pd.Series(index, dtype=float)
         columns.append(column.to_numpy(dtype=float))
     settings = np.column_stack(columns) if columns else np.zeros((len(fixed_runs), 0))
     if not np.isfinite(settings).all():
@@ -1139,7 +1175,18 @@ def _exchange(problem: _Problem, coded: np.ndarray, fixed_information: np.ndarra
     """
     gradients = problem.gradients(coded)
     information = fixed_information + _information(gradients)
-    value = float(_expected_log_determinant(information))
+    p = information.shape[-1]
+    # While the runs are singular, as a start that misses levels a model gives parameters to can be, a move is
+    # judged by the criterion with a small ridge, below every finite value, which rises with the rank.
+    ridge = _RIDGE * max(float(np.einsum("qii->", information)) / information.size * p, _TINY) * np.eye(p)
+
+    def judged(info: np.ndarray, current: float) -> np.ndarray:
+        values = _expected_log_determinant(info)
+        if current >= -_SINGULAR:
+            return values
+        return np.where(np.isfinite(values), values, _expected_log_determinant(info + ridge) - 2 * _SINGULAR)
+
+    value = float(judged(information, -math.inf))
     while True:  # it ends: the criterion is bounded over the region, and each further pass raises it by a set amount
         before = value
         for i, j in itertools.product(range(coded.shape[0]), range(coded.shape[1])):
@@ -1150,14 +1197,14 @@ def _exchange(problem: _Problem, coded: np.ndarray, fixed_information: np.ndarra
                 trial = np.tile(coded[i], (len(grid), 1))
                 trial[:, j] = grid
                 rows = problem.gradients(trial)
-                values = _expected_log_determinant(rest[None] + rows[:, :, :, None] * rows[:, :, None, :])
+                values = judged(rest[None] + rows[:, :, :, None] * rows[:, :, None, :], value)
                 values[~problem.inside(trial)] = -np.inf  # the run stays where it is if no setting keeps to them
                 best = int(np.argmax(values))
                 if values[best] > value:
                     value, coded[i, j], gradients[i] = float(values[best]), grid[best], rows[best]
                 grid = np.linspace(grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)], _GRID)
             information = rest + _information(gradients[[i]])
-        if not value > max(before, -_SINGULAR) + _COARSE_GAIN:
+        if not value > before + _COARSE_GAIN:
             return coded
 
 
@@ -1232,6 +1279,19 @@ def _random_inside(problem: _Problem, n: int, rng: np.random.Generator, least: i
     )
 
 
+def _balanced(problem: _Problem, coded: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Set each categorical factor of the runs to its levels in turn, shuffled, so the runs hold as many as they can.
+
+    A model can give each level a parameter, and runs drawn at random often miss a level; the constraints do not
+    name a categorical factor, so the runs keep to them.
+    """
+    for j, levels in enumerate(problem.levels):
+        if levels is not None:
+            index = rng.permutation(np.resize(rng.permutation(len(levels)), len(coded)))
+            coded[:, j] = np.linspace(0.0, 1.0, len(levels))[index]
+    return coded
+
+
 def _search(problem: _Problem, n_runs: int, fixed_information: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Return the coded settings of the best ``n_runs`` runs found."""
 
@@ -1245,7 +1305,8 @@ def _search(problem: _Problem, n_runs: int, fixed_information: np.ndarray, rng: 
     coarse = replace(problem, values=problem.values[:_COARSE])
     one_each = np.ones(n_runs)
     starts = [
-        _exchange(coarse, _random_inside(problem, n_runs, rng), fixed_information[:_COARSE]) for _ in range(_N_STARTS)
+        _exchange(coarse, _balanced(problem, _random_inside(problem, n_runs, rng), rng), fixed_information[:_COARSE])
+        for _ in range(_N_STARTS)
     ]
     value, coded = _climbed(value_of(one_each), max(starts, key=value_of(one_each)), problem)
     # Runs that ended at one place become one support point, which is then moved as a whole.

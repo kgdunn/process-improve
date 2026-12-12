@@ -115,6 +115,10 @@ def test_the_design_tool_adds_the_prior_information() -> None:
         ({"parameter_priors": {"v_max": 2.0, "k_m": {"distribution": "gamma", "mean": 1.0}}}, "distribution"),
         ({"parameter_priors": None, "parameter_values": [{f"p{i}": 1.0 for i in range(9)}]}, "at most 8 parameters"),
         ({"random_state": -1}, "greater than or equal to 0"),
+        (
+            {"factors": [*FACTORS, {"name": "line", "type": "categorical", "levels": list(range(21))}]},
+            "Factor 'line' has 21 levels; a tool call takes at most 20",
+        ),
     ],
 )
 def test_the_design_tool_refuses_an_input_outside_its_contract(change, message) -> None:
