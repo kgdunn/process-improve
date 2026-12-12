@@ -71,8 +71,8 @@ export const hasLimits = () => currentLimits().length > 0;
 /** What keys a run sheet to the limits: each one by its factors' places, so a rename leaves it. */
 export const limitsKey = (names) => currentLimits().map((limit) => positional(limit.expression, names));
 
-/** The factors and limits Python reads: what makes the brief ready or not. */
-const limitsRequest = () => ({ factors: hooks.factors(), constraints: currentLimits() });
+/** The factors and limits Python reads: what makes the brief ready or not. A mixture's are told over its blends. */
+const limitsRequest = () => ({ factors: hooks.factors(), constraints: currentLimits(), ...(hooks.mixture() ? { mixture: true } : {}) });
 
 /**
  * The request api_limits answers: the limits; the settings marked "cannot run", with a proposal
@@ -318,7 +318,7 @@ async function check() {
   const before = answeredLimits;
   reply = got;
   answered = key;
-  answeredLimits = JSON.stringify({ factors: sent.factors, constraints: sent.constraints });
+  answeredLimits = JSON.stringify({ factors: sent.factors, constraints: sent.constraints, ...(sent.mixture ? { mixture: true } : {}) });
   for (const row of rows()) if (document.activeElement !== field(row, "expression")) takeCanonical(row);
   render();
   renderCorners(reply.ok ? reply.result : null, sent.factors);
@@ -342,7 +342,8 @@ function render() {
     box.toggleAttribute("aria-invalid", Boolean(problem));
     row.querySelector(".limit-problem").textContent = problem ?? "";
     row.querySelector(".limit-problem").hidden = !problem;
-    row.querySelector(".limit-effect").textContent = entry && !problem ? limitEffect(entry, reply.result.probes) : "";
+    const effect = entry && !problem ? limitEffect(entry, reply.result.probes, reply.result.mixture === true) : "";
+    row.querySelector(".limit-effect").textContent = effect;
     renderBounds(row, entry);
   }
   renderLevels(fresh && reply.ok ? reply.result.levels : null);
@@ -452,8 +453,8 @@ function typeInto(piece) {
  * Wire the panel to the page: ``call`` reaches Python, ``factors`` reads the brief's, ``changed`` is
  * told of every change, and ``runs`` gives the run sheet's runs for the picture to draw.
  */
-export function installLimits({ call, factors, changed: onChange, runs }) {
-  hooks = { call, factors, changed: onChange };
+export function installLimits({ call, factors, mixture, changed: onChange, runs }) {
+  hooks = { call, factors, mixture, changed: onChange };
   installPicture({ changed: schedule, runs });
   installCorners({
     changed: schedule,
