@@ -2699,7 +2699,13 @@ def _ridge_within_bounds(
             for name, (low, high) in zip(factor_names, box, strict=True)
         )
     if "path" in ridge:
-        ridge["first_bound"] = _first_bound(coefficients, factor_names, box, direction, (max_radius, at))
+        # A sphere no larger than the largest |bound| can stay inside the box all the way, so the first bound is
+        # sought out to the box's farthest corner from the focus, unless the restrictions reach less far.
+        low, high = np.array(box).T
+        focus = np.zeros(len(box)) if at.focus is None else np.asarray(at.focus, dtype=float)
+        reach = farthest or float(np.linalg.norm(np.maximum(np.abs(low - focus), np.abs(high - focus))))
+        seen = [entry["radius"] for entry in ridge["path"]]
+        ridge["first_bound"] = _first_bound(coefficients, factor_names, box, direction, (reach, at), seen)
     unfollowed = farthest is None and (len(set(box)) > 1 or box[0][0] != -box[0][1])
     if at.radii is None and at.multipliers is None and unfollowed:
         warnings.warn(
@@ -2718,15 +2724,18 @@ def _first_bound(
     box: list[tuple[float, float]],
     direction: str,
     reach: tuple[float, _RidgeAt],
+    seen: Sequence[float] = (),
 ) -> dict[str, Any] | None:
     """Return where the ridge first meets a bound of the box, with the restriction that holds it there; else None.
 
-    *reach* is the radius the ridge is traced to, and the focus and restrictions it is traced with. The ridge's
-    points at ``_BOUND_RADII`` radii find the first one outside the box, and bisection on the radius between it and
-    the one before finds where the ridge meets the bound (Box and Draper 2007, Section 19.5). The point carries the
-    path entry's keys, the ``factor`` and the ``bound`` it meets, and the ``restriction`` that holds the factor
-    there, to add to the restrictions for the next stage of the analysis. None when the ridge stays inside the box,
-    or starts outside it.
+    *reach* is the radius the ridge is traced to, and the focus and restrictions it is traced with; *seen* holds
+    the radii of the path already reported, which are traced too, so that a point the path flags as outside is not
+    missed. The ridge's points at ``_BOUND_RADII`` radii find the first one outside the box, bisection on the
+    radius between it and the one before finds the factor that leaves first, and a second bisection, on that
+    factor's own side of its bound, finds the point on the bound (Box and Draper 2007, Section 19.5). The point
+    carries the path entry's keys, the ``factor`` and the ``bound`` it meets, and the ``restriction`` that holds
+    the factor there, to add to the restrictions for the next stage of the analysis. None when the ridge does not
+    go from inside the box to outside it, as when the focus is outside.
     """
     max_radius, at = reach
     low, high = np.array(box).T
@@ -2739,26 +2748,43 @@ def _first_bound(
         x = np.array([entry["coded"][name] for name in factor_names])
         return np.maximum(low - x, x - high)
 
+    def bisected(past: Callable[[float], bool], inside: float, outside: float) -> tuple[float, float]:
+        for _ in range(_BOUND_BISECTIONS):
+            middle = (inside + outside) / 2
+            inside, outside = (inside, middle) if past(middle) else (middle, outside)
+        return inside, outside
+
     # shortcut: a ridge that leaves the box and comes back between two of the radii is not seen; use more radii if
     # a ridge is found to do so.
-    path = traced(np.linspace(0.0, max_radius, _BOUND_RADII + 1).tolist())
+    radii = np.union1d(np.linspace(0.0, max_radius, _BOUND_RADII + 1), [r for r in seen if r <= max_radius])
+    path = traced(radii.tolist())
     first = next((i for i, entry in enumerate(path) if beyond(entry).max() > _BOUND_TOLERANCE), None)
     if not first:  # inside all the way, or outside from the start
         return None
-    inside, outside = path[first - 1]["radius"], path[first]["radius"]
-    for _ in range(_BOUND_BISECTIONS):
-        middle = (inside + outside) / 2
-        if beyond(traced([middle])[0]).max() > _BOUND_TOLERANCE:
-            outside = middle
-        else:
-            inside = middle
+    _, outside = bisected(
+        lambda radius: bool(beyond(traced([radius])[0]).max() > _BOUND_TOLERANCE),
+        path[first - 1]["radius"],
+        path[first]["radius"],
+    )
+    # The tolerance, which a factor held on its bound needs, finds the factor; its own side of the bound then finds
+    # the point on the bound, not the tolerance past it.
     j = int(np.argmax(beyond(traced([outside])[0])))
-    value = float(low[j] if path[first]["coded"][factor_names[j]] < low[j] else high[j])
+    name = factor_names[j]
+    side = -1.0 if traced([outside])[0]["coded"][name] < low[j] else 1.0
+    value = float(low[j] if side < 0 else high[j])
+    on_bound = path[first - 1]["radius"]
+    # A ridge from a focus on the bound leaves it at once; bisecting towards radius 0 would ask for spheres too
+    # small to solve.
+    if side * (path[first - 1]["coded"][name] - value) < -_BOUND_TOLERANCE:
+        on_bound, _ = bisected(
+            lambda radius: side * (traced([radius])[0]["coded"][name] - value) > 0, on_bound, outside
+        )
     return {
-        **traced([inside])[0],
-        "factor": factor_names[j],
+        **traced([on_bound])[0],
+        "inside_search_bounds": True,
+        "factor": name,
         "bound": value,
-        "restriction": f"{factor_names[j]} == {value!r}",
+        "restriction": f"{name} == {value!r}",
     }
 
 
@@ -3636,7 +3662,11 @@ def optimize_responses(  # noqa: PLR0913
         2007, Section 19.5): the path entry there, the ``factor`` and the
         ``bound`` it meets, and the ``restriction`` that holds the factor at it,
         such as ``"x3 == 0.08"``, to add to *restrictions* for the next stage,
-        with the point as the *focus*. It is None when the ridge stays inside.
+        with the point as the *focus* (a factor whose name is not an
+        identifier cannot be named in a restriction). It is sought past the
+        path's largest radius, out to the box's farthest corner from the focus,
+        and is None when the ridge does not go from inside the box to outside
+        it, as when the focus is outside.
 
         That default suits a two-level design but understates a central
         composite design, whose axial runs sit at plus or minus alpha: leaving

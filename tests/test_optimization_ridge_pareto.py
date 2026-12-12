@@ -955,9 +955,38 @@ def test_the_bound_met_is_the_next_stage_s_restriction() -> None:
     assert met["predicted_response"] > first["predicted_response"]
 
 
-def test_a_ridge_inside_its_box_meets_no_bound() -> None:
-    """The default spheres reach radius 1, which the cube from -1 to 1 holds."""
-    assert optimize_responses([model("y", HOERL)], method="ridge_analysis")["ridge_analysis"]["first_bound"] is None
+def test_the_first_bound_is_sought_past_the_largest_bound() -> None:
+    """The path stops at radius 1, which the cube from -1 to 1 holds; the ridge meets A = 1 further out."""
+    ridge = optimize_responses([model("y", HOERL)], method="ridge_analysis")["ridge_analysis"]
+    assert max(entry["radius"] for entry in ridge["path"]) == pytest.approx(1.0)
+    met = ridge["first_bound"]
+    assert (met["factor"], met["restriction"], met["inside_search_bounds"]) == ("A", "A == 1.0", True)
+    assert 1 < met["radius"] < np.sqrt(2)
+
+
+def test_a_ridge_that_starts_outside_its_box_meets_no_bound() -> None:
+    """Without a focus, the solubility ridge starts at x3 = 0.225, past the bound of 0.08."""
+    assert solubility_stage(["x1 + x2 + x3 + x4 == 0.9"], None)["first_bound"] is None
+
+
+def test_the_point_is_on_the_bound_so_the_next_stage_keeps_its_restriction() -> None:
+    """A restriction that ties x1 to ten times x3 would turn a point 1e-9 past x3's bound into one off x1's."""
+    names = ["x1", "x2", "x3"]
+    terms = {"Intercept": 0.0, "x1": 1.0, "x2": 0.5, "x3": 2.0, "I(x1 ** 2)": -0.3, "I(x2 ** 2)": -0.2}
+    terms |= {"I(x3 ** 2)": 0.1, "x1:x2": 0.4, "x1:x3": 0.2, "x2:x3": -0.3}
+    fit = {
+        "response_name": "y",
+        "factor_names": names,
+        "coefficients": [{"term": t, "coefficient": v} for t, v in terms.items()],
+    }
+    bounds = {"x1": (-10, 10), "x2": (-5, 5), "x3": (-0.5, 0.1)}
+    stage = {"method": "ridge_analysis", "search_bounds": bounds}
+    met = optimize_responses([fit], restrictions=["x1 == 10 * x3"], **stage)["ridge_analysis"]["first_bound"]
+    assert met["restriction"] == "x3 == 0.1"
+    assert met["coded"]["x3"] == pytest.approx(0.1, abs=1e-14)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        optimize_responses([fit], restrictions=["x1 == 10 * x3", met["restriction"]], focus=met["coded"], **stage)
 
 
 def test_the_first_bound_is_where_the_ridge_leaves_the_box() -> None:
@@ -976,3 +1005,27 @@ def test_the_first_bound_is_where_the_ridge_leaves_the_box() -> None:
         [model("y", HOERL)], method="ridge_analysis", radii=[met["radius"] - 1e-6, met["radius"] + 1e-6]
     )["ridge_analysis"]["path"]
     assert [entry["coded"]["A"] <= 0.4 for entry in near] == [True, False]
+
+
+def test_the_agent_tool_takes_the_focus_of_the_next_stage() -> None:
+    """Through the tool, the solubility ridge from Table 19.2's start meets x3 = 0.08 as the function finds."""
+    from process_improve.experiments._tools.optimize_responses import (
+        OptimizeResponsesInput,
+        optimize_responses_tool,
+    )
+
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    spec = OptimizeResponsesInput(
+        fitted_models=[fit],
+        method="ridge_analysis",
+        restrictions=["x1 + x2 + x3 + x4 == 0.9"],
+        focus=SOLUBILITY_START,
+        search_bounds={name: list(bounds) for name, bounds in SOLUBILITY_BOUNDS.items()},
+    )
+    met = optimize_responses_tool(spec)["ridge_analysis"]["first_bound"]
+    assert met["restriction"] == "x3 == 0.08"
+    assert met["predicted_response"] == pytest.approx(8.101, abs=5e-4)
