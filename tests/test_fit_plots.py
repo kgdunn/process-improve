@@ -350,12 +350,16 @@ class TestStudentizedResiduals:
         # A frame indexed from 1 (as a generated design is) with its last response missing has run_labels
         # 1 to 24, each a position in the 25 rows; the responses at those positions show they are not. A
         # missing value in a column the fit does not use, on the first row, does not change that.
+        # The analysis is given no RunOrder, so the plot reads it from design_data.
         runs = _DELIVERY.set_axis(range(1, 26)).assign(RunOrder=np.arange(25, 0, -1), note="")
         runs.loc[25, "time"] = np.nan
         runs.loc[1, "note"] = None
         with pytest.warns(UserWarning, match="left out of the analysis"):
             found = analyze_experiment(
-                runs, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
+                runs.drop(columns="RunOrder"),
+                response_column="time",
+                model="time ~ cases + distance",
+                analysis_type=["residual_diagnostics"],
             )
         assert found["residual_diagnostics"]["run_labels"] == list(range(1, 25))
         rows = runs.to_dict(orient="records")
@@ -370,7 +374,10 @@ class TestStudentizedResiduals:
         runs.loc[6, "time"] = np.nan
         with pytest.warns(UserWarning, match="left out of the analysis"):
             found = analyze_experiment(
-                runs, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
+                runs.drop(columns="RunOrder"),
+                response_column="time",
+                model="time ~ cases + distance",
+                analysis_type=["residual_diagnostics"],
             )
         drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=runs.to_dict(orient="records"))
         in_rows_order = list(enumerate(found["residual_diagnostics"]["residuals"], start=1))
@@ -412,12 +419,33 @@ class TestStudentizedResiduals:
         # Logs of the delivery times are fitted; the row at a label holds -1, whose log is not a fitted value.
         rows = [{**run, "RunOrder": 26 - at} for at, run in enumerate(_DELIVERY.to_dict(orient="records"))]
         discover_tools()
-        asked = {"design_matrix": rows, "response_column": "time", "transform": "log"}
+        asked = {"design_matrix": _DELIVERY.to_dict(orient="records"), "response_column": "time", "transform": "log"}
         found = execute_tool_call("analyze_experiment", {**asked, "analysis_type": ["residual_diagnostics"]})
         given = [*rows, {"RunOrder": 1}]
         given[3] = {**given[3], "time": -1.0}
         drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=given).to_spec()
         assert [p["run_order"] for p in _layer(drawn, "Residuals").data] == list(range(1, 26)), "the rows' order"
+
+    @pytest.mark.parametrize("given", ["no response", "rows shuffled", "no design_data"])
+    def test_the_run_order_the_analysis_used_is_drawn(self, given: str) -> None:
+        # #1679: design_data without the response, or with its rows in another order than the data the
+        # analysis was given, drew the residuals in the rows' order, though the analysis used the run order.
+        order = np.random.default_rng(1679).permutation(25) + 1
+        runs = _DELIVERY.assign(RunOrder=order)
+        runs.loc[6, "time"] = np.nan
+        with pytest.warns(UserWarning, match="left out of the analysis"):
+            found = analyze_experiment(
+                runs, response_column="time", model="time ~ cases + distance", analysis_type=["residual_diagnostics"]
+            )
+        rows = {
+            "no response": runs.drop(columns="time").to_dict(orient="records"),
+            "rows shuffled": runs.iloc[::-1].to_dict(orient="records"),
+            "no design_data": None,
+        }[given]
+        drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=rows).to_spec()
+        fitted = np.delete(order, 6)
+        expected = sorted(zip(fitted.tolist(), found["residual_diagnostics"]["residuals"], strict=True))
+        assert [(p["run_order"], p["residual"]) for p in _layer(drawn, "Residuals").data] == expected
 
     def test_the_titles_and_the_axis_say_what_is_drawn(self, delivery: dict[str, Any]) -> None:
         in_order = create_plot("residuals_vs_order", analysis_results=delivery, studentized=True).to_spec()

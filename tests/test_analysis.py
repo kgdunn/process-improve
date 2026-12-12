@@ -779,6 +779,7 @@ class TestResidualsInRunOrder:
         assert found["lag1_autocorrelation"] == pytest.approx((centred[:-1] @ centred[1:]) / (centred @ centred))
         assert found["std_error"] == pytest.approx(0.25)  # 1/sqrt(16)
         assert found["durbin_watson"] == pytest.approx(np.sum(np.diff(e) ** 2) / (e @ e))
+        assert found["positions"] == df["RunOrder"].tolist(), "each residual's place, for the run-order plot"
         # The existing statistic keeps its meaning: the rows' order.
         rows = np.asarray(diag["residuals"])
         assert diag["durbin_watson"] == pytest.approx(np.sum(np.diff(rows) ** 2) / (rows @ rows))
@@ -810,6 +811,7 @@ class TestResidualsInRunOrder:
             "std_error": None,
             "durbin_watson": None,
             "serially_dependent": None,
+            "positions": None,
         }
         assert "note" not in diag
 

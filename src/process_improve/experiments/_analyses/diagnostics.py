@@ -24,6 +24,7 @@ _NOT_IN_RUN_ORDER: dict[str, Any] = {
     "std_error": None,
     "durbin_watson": None,
     "serially_dependent": None,
+    "positions": None,
 }
 
 
@@ -73,7 +74,7 @@ def _in_run_order(
         )
     in_order = residuals[np.argsort(order, kind="stable")]
     if np.ptp(in_order) == 0:  # residuals without spread have no autocorrelation (0/0)
-        return {**_NOT_IN_RUN_ORDER, "known": True}, None
+        return {**_NOT_IN_RUN_ORDER, "known": True, "positions": order.tolist()}, None
     found = autocorrelation(in_order.tolist(), lags=1)
     r1, std_error = found["autocorrelation"][0], found["std_error"]
     # Box, Hunter and Hunter (1978) randomize the run order because successive runs of a process are
@@ -87,6 +88,7 @@ def _in_run_order(
         "std_error": std_error,
         "durbin_watson": float(durbin_watson(in_order)),
         "serially_dependent": bool(dependent),
+        "positions": order.tolist(),
     }
     note = (
         f"In run order the residuals have a lag-1 autocorrelation of {r1:.2f}, more than twice its standard error "
