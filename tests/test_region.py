@@ -1823,6 +1823,74 @@ class TestGeometry:
         monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 3)  # one kept vertex per block
         np.testing.assert_array_equal(geometry.box_vertices(a, b), whole)
 
+    @pytest.mark.parametrize("seed", range(4))
+    def test_box_vertices_from_matched_edges_are_those_of_the_pairwise_test(self, monkeypatch, seed):
+        """Past a product of ``_PRODUCT_CELLS`` the edges between simple vertices are matched by sorting (#1284).
+
+        Rows of -1, 0 and 1 with whole-number bounds cut through corners and edges, so some vertices lie on more than
+        ``k`` boundaries; a pair with such an end is still tested pair by pair.
+        """
+        rng = np.random.default_rng(seed)
+        for trial in range(40):
+            k, m = int(rng.integers(2, 9)), int(rng.integers(1, 5))
+            if trial % 2:
+                a, b = rng.normal(size=(m, k)), rng.uniform(-0.5, 1.0, m)
+            else:
+                a, b = rng.integers(-1, 2, size=(m, k)).astype(float), rng.integers(-1, 2, size=m).astype(float)
+                a[~a.any(axis=1), 0] = 1.0
+            norm = np.linalg.norm(a, axis=1)
+            a, b = a / norm[:, None], b / norm
+            monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 2**40)
+            pairwise = geometry.box_vertices(a, b)
+            monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 0)
+            np.testing.assert_array_equal(geometry.box_vertices(a, b), pairwise)
+
+    @pytest.mark.parametrize("seed", range(4))
+    def test_box_vertices_by_rank_are_those_of_the_third_vertex_test(self, monkeypatch, seed):
+        """Two degenerate vertices are joined when their shared boundaries have rank ``k - 1`` (#1284).
+
+        That test is used where a cut through many corners leaves many vertices, as here when every cut is taken
+        as large; the test that no third vertex lies on the shared boundaries decides in a small region.
+        """
+        rng = np.random.default_rng(seed)
+        for _ in range(40):
+            k, m = int(rng.integers(2, 9)), int(rng.integers(1, 5))
+            a, b = rng.integers(-1, 2, size=(m, k)).astype(float), rng.integers(-1, 2, size=m).astype(float)
+            a[~a.any(axis=1), 0] = 1.0
+            norm = np.linalg.norm(a, axis=1)
+            a, b = a / norm[:, None], b / norm
+            third_vertex = geometry.box_vertices(a, b)
+            monkeypatch.setattr(geometry, "_THIRD_VERTEX_CELLS", -1)
+            np.testing.assert_array_equal(geometry.box_vertices(a, b), third_vertex)
+            monkeypatch.undo()
+
+    def test_box_vertices_count_the_pairs_tested_last(self):
+        """A cut that the last pairs tested take past ``max_vertices`` is refused, as one that starts past it is.
+
+        The limit ``x2 <= 1`` lies on the box's top face, so the two top corners are on three boundaries and the pair
+        is tested: joined, it takes the cut of ``-x1 + x2 <= 1`` from four vertices to five.
+        """
+        a, b = np.array([[0.0, 1.0], [-1.0, 1.0]]), np.array([1.0, 1.0])
+        a, b = a / np.linalg.norm(a, axis=1)[:, None], b / np.linalg.norm(a, axis=1)
+        with pytest.raises(ValueError, match="more than 4 vertices"):
+            geometry.box_vertices(a, b, 4)
+        assert len(geometry.box_vertices(a, b, 5)) == 5
+
+    def test_box_vertices_where_the_rank_is_unclear(self, monkeypatch):
+        """Rows 1e-8 apart leave the rank of the shared boundaries unclear, so the third-vertex test decides."""
+        monkeypatch.setattr(geometry, "_THIRD_VERTEX_CELLS", -1)
+        a = np.array(
+            [
+                [-0.02709460207824617, 0.9996328738783161],
+                [-0.027094601589081488, 0.9996328738915747],
+                [-0.027094583710053927, 0.9996328743761776],
+                [-0.027094602049144188, 0.999632873879105],
+            ]
+        )
+        b = np.array([-0.005020888191419258, -0.005020888140409779, -0.005020888014909011, -0.0050208882795484125])
+        expected = [[-1.0, -1.0], [-1.0, -0.03212729], [0.00973854, -0.00475877], [1.0, -1.0], [1.0, 0.0220818]]
+        np.testing.assert_allclose(geometry.box_vertices(a, b), expected, atol=1e-8)
+
     def test_box_vertices_count_shared_boundaries_a_block_at_a_time(self):
         """One dense (kept x removed) matrix took 0.3 GB here, 2.5 GB at 15 factors and 6 GB at 16.
 

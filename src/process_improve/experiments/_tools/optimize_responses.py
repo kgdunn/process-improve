@@ -185,6 +185,14 @@ class OptimizeResponsesInput(BaseModel):
             "zero. A Scheffe mixture model takes them when they hold the components' total."
         ),
     )
+    focus: dict[str, _Coded] | None = Field(
+        None,
+        description=(
+            "For 'ridge_analysis': the coded point the spheres are centered on, by factor name, as "
+            '{"x3": 0.08}, in place of the design center; a factor left out is at 0. To trace the next stage, '
+            "give an earlier stage's 'first_bound' point here and add its 'restriction' to 'restrictions'."
+        ),
+    )
     n_alternatives: int = Field(
         0,
         ge=0,
@@ -352,6 +360,7 @@ def optimize_responses_tool(spec: OptimizeResponsesInput) -> dict[str, Any]:
             n_alternatives=spec.n_alternatives,
             flat_tolerance=spec.flat_tolerance,
             restrictions=spec.restrictions,
+            focus=spec.focus,
             base=spec.base,
         )
         return clean(result)

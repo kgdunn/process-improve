@@ -372,6 +372,70 @@ def test_the_design_for_a_prior_against_the_best_design_measure() -> None:
     assert result["d_efficiency_lower_bound"] > 0.99
 
 
+@pytest.mark.slow
+def test_the_bound_is_close_to_the_efficiency_when_the_best_design_needs_more_settings_than_runs() -> None:
+    """Five runs of a logistic model with a wide prior, whose best design measure has more than five settings.
+
+    The limits from the runs' own settings alone gave a bound of 0.23 here, against an efficiency of 0.98: the
+    largest ``d`` over the region is far above its mean over five settings. Spread over a sample of the region,
+    the fractions come close to the best measure, and the bound comes within a percent of the efficiency.
+    """
+    prior = {
+        "intercept": {"distribution": "uniform", "low": -4.0, "high": 4.0},
+        "slope": {"distribution": "uniform", "low": 0.3, "high": 3.0},
+    }
+    _, values = nonlinear._parameter_values(prior)
+
+    def rows(dose: np.ndarray) -> np.ndarray:
+        probability = 1 / (1 + np.exp(-(values[None, :, 0] + values[None, :, 1] * dose[:, None])))
+        weight = np.sqrt(probability * (1 - probability))
+        return np.stack([weight, weight * dose[:, None]], axis=2)
+
+    result = nonlinear_design(LOGISTIC, DOSE, prior, n_runs=5, response="binomial", random_state=0)
+    weights, best, shortfall = _best_measure(rows(np.linspace(-10, 10, 401)))
+    efficiency = math.exp((result["expected_log_determinant"] - (best + 2 * math.log(5))) / 2)
+
+    assert shortfall < 2e-3
+    assert (weights > 1e-3).sum() > 5
+    assert result["d_efficiency_lower_bound"] <= efficiency
+    assert result["d_efficiency_lower_bound"] > efficiency - 0.01
+
+
+@pytest.mark.slow
+def test_the_bound_holds_in_a_constrained_region() -> None:
+    """Four runs of a Poisson model in two factors with a wide prior, inside ``x1 + x2 <= 1.2``.
+
+    The constraint cuts off the corner ``(1, 1)``, so the corners the bound takes in are fewer than the box has, and
+    its fractions are spread over the region the constraint keeps. The bound stays below the efficiency against the
+    best design measure over a grid of that region, which holds the cut's vertices ``(1, 0.2)`` and ``(0.2, 1)``.
+    """
+    two = [Factor(name="x1", low=0, high=1), Factor(name="x2", low=0, high=1)]
+    prior = {
+        "a": 0.0,
+        "b": {"distribution": "uniform", "low": -3.0, "high": 3.0},
+        "c": {"distribution": "uniform", "low": -3.0, "high": 3.0},
+    }
+    _, values = nonlinear._parameter_values(prior)
+    result = nonlinear_design(
+        "exp(a + b * x1 + c * x2)",
+        two,
+        prior,
+        n_runs=4,
+        response="poisson",
+        constraints=["x1 + x2 <= 1.2"],
+        random_state=0,
+    )
+    grid = np.array(list(itertools.product(np.linspace(0, 1, 21), repeat=2)))
+    grid = grid[grid.sum(axis=1) <= 1.2 + 1e-12]
+    settings = np.column_stack([np.ones(len(grid)), grid])
+    root_mean = np.exp((settings @ values.T) / 2)  # the derivatives of a Poisson mean over its standard deviation
+    _, best, shortfall = _best_measure(root_mean[:, :, None] * settings[:, None, :])
+    efficiency = math.exp((result["expected_log_determinant"] - (best + 3 * math.log(4))) / 3)
+
+    assert shortfall < 2e-3
+    assert result["d_efficiency_lower_bound"] <= efficiency
+
+
 def test_the_bound_is_below_the_efficiency_of_a_poor_design() -> None:
     """For exponential decay the efficiency of runs at ``time`` is ``(rate * time)**2 * exp(2 - 2 * rate * time)``."""
     names, low, high = nonlinear._region([Factor(name="time", low=0, high=40)])
@@ -403,6 +467,31 @@ def test_the_bound_of_runs_that_cannot_be_divided_evenly_is_their_efficiency() -
     assert _support(result).ravel() == pytest.approx([-1.0, 0.0, 1.0], abs=1e-7)
     assert sorted(result["support_points"]["n_runs"]) == [2, 2, 3]
     assert result["d_efficiency_lower_bound"] == pytest.approx((27 * 12 / 343) ** (1 / 3), abs=1e-9)
+
+
+def _linear_problem(model: str, n_factors: int, low: float = 0.0) -> nonlinear._Problem:
+    names, lows, highs = nonlinear._region([Factor(name=f"x{i}", low=low, high=1) for i in range(n_factors)])
+    mean = nonlinear._mean(model, names, ["b"])
+    return nonlinear._with_exact_slopes(
+        nonlinear._Problem(names, lows, highs, ["b"], np.array([[2.0]]), mean, "normal")
+    )
+
+
+def test_the_corners_are_left_out_for_many_factors() -> None:
+    """Eleven factors have 2048 corners, too many to add to the sample the bound is found over."""
+    problem = _linear_problem(" + ".join(f"b * x{i}" for i in range(11)), 11)
+
+    assert nonlinear._corner_rows(problem).shape == (0, 1, 1)
+    assert nonlinear._corner_rows(_linear_problem("b * x0", 1)).shape == (2, 1, 1)
+
+
+def test_a_corner_where_the_model_is_not_defined_is_left_out() -> None:
+    """``b * log(x0) + x1`` has no value where ``x0`` is 0, so only the two corners where it is 1 remain."""
+    rows = nonlinear._corner_rows(_linear_problem("b * log(x0) + x1", 2))
+
+    assert rows.shape == (2, 1, 1)
+    assert rows.ravel() == pytest.approx([0.0, 0.0])
+    assert nonlinear._corner_rows(_linear_problem("b * log(x0)", 1, low=-1)).shape == (1, 1, 1)
 
 
 # ---------------------------------------------------------------------------
